@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Application\EventSubscriber;
 
+use App\Shared\Application\Factory\FrontendUrlFactory;
 use App\Shared\Domain\Bus\Event\DomainEventSubscriberInterface;
 use App\User\Application\Factory\EmailFactoryInterface;
 use App\User\Domain\Event\EmailChangeRequestedEvent;
@@ -28,7 +29,7 @@ final readonly class EmailChangeRequestedEventSubscriber implements
         private MailerInterface $mailer,
         private EmailFactoryInterface $emailFactory,
         private TranslatorInterface $translator,
-        private string $apiBaseUrl
+        private FrontendUrlFactory $frontendUrlFactory
     ) {
     }
 
@@ -65,7 +66,10 @@ final readonly class EmailChangeRequestedEventSubscriber implements
         EmailChangeRequestedEvent $event,
         string $token
     ): \Symfony\Component\Mime\Email {
-        $url = $this->apiBaseUrl . '/email-change/confirm?token=' . urlencode($token);
+        $url = $this->frontendUrlFactory->create(
+            '/email-change/confirm',
+            ['token' => $token]
+        );
 
         return $this->emailFactory->create(
             $event->newEmail,
@@ -83,7 +87,10 @@ final readonly class EmailChangeRequestedEventSubscriber implements
         EmailChangeRequestedEvent $event,
         string $token
     ): \Symfony\Component\Mime\Email {
-        $url = $this->apiBaseUrl . '/email-change/cancel?token=' . urlencode($token);
+        $url = $this->frontendUrlFactory->create(
+            '/email-change/cancel',
+            ['token' => $token]
+        );
 
         return $this->emailFactory->create(
             $event->oldEmail,

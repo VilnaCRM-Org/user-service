@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\EventSubscriber;
 
+use App\Shared\Application\Factory\FrontendUrlFactory;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\EventSubscriber\EmailChangeRequestedEventSubscriber;
 use App\User\Application\Factory\EmailFactoryInterface;
@@ -44,7 +45,7 @@ final class EmailChangeRequestedEventSubscriberTest extends UnitTestCase
             $this->mailer,
             $this->emailFactory,
             $translator,
-            'https://app.test'
+            new FrontendUrlFactory('https://app.test')
         );
     }
 

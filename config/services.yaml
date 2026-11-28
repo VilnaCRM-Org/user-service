@@ -308,10 +308,6 @@ services:
     arguments:
       $frontendBaseUrl: '%env(FRONTEND_BASE_URL)%'
 
-  App\User\Application\EventSubscriber\EmailChangeRequestedEventSubscriber:
-    arguments:
-      $apiBaseUrl: '%env(API_BASE_URL)%'
-
   App\User\Application\Validator\CompositePasswordResetTokenValidator:
     arguments:
       $validators:
