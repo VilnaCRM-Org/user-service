@@ -7,6 +7,20 @@ parameters:
   api_url_prefix: '%env(API_PREFIX)%'
   social_oauth_enabled_default: true
   social_oauth_enabled: '%env(bool:default:social_oauth_enabled_default:SOCIAL_OAUTH_ENABLED)%'
+  # HTTP status of each domain exception in GraphQL errors (extensions.status).
+  # Keep identical to `exceptionToStatus` in config/api_platform/resources/*.yaml
+  # (a unit test enforces it).
+  domain_exception_to_status:
+    'App\User\Domain\Exception\UserTimedOutException': 429
+    'App\User\Domain\Exception\UserNotFoundException': 404
+    'App\User\Domain\Exception\InvalidPasswordException': 400
+    'App\User\Domain\Exception\TokenNotFoundException': 404
+    'App\User\Domain\Exception\DuplicateEmailException': 409
+    'App\User\Domain\Exception\PasswordResetTokenNotFoundException': 404
+    'App\User\Domain\Exception\PasswordResetTokenExpiredException': 400
+    'App\User\Domain\Exception\PasswordResetTokenAlreadyUsedException': 400
+    'App\User\Domain\Exception\PasswordResetTokenMismatchException': 400
+    'App\User\Domain\Exception\PasswordResetRateLimitExceededException': 429
 
 services:
   # default configuration for services in *this* file
@@ -81,6 +95,25 @@ services:
       - '@App\Shared\Application\OpenApi\Factory\OpenApiFactory.inner'
       - !tagged_iterator 'app.openapi_endpoint_factory'
       - '%env(API_URL)%'
+    autoconfigure: false
+
+  App\Shared\Application\Normalizer\DomainExceptionNormalizer:
+    arguments:
+      $exceptionToStatus: '%domain_exception_to_status%'
+
+  # Add `extensions.code` to API Platform's GraphQL HTTP and validation errors.
+  # autoconfigure is off: the decorator inherits the decorated normalizer's
+  # serializer.normalizer tag (and its priority); a second tag would register it twice.
+  App\Shared\Application\Normalizer\HttpExceptionCodeNormalizer:
+    decorates: 'api_platform.graphql.normalizer.http_exception'
+    arguments:
+      $inner: '@.inner'
+    autoconfigure: false
+
+  App\Shared\Application\Normalizer\ValidationExceptionCodeNormalizer:
+    decorates: 'api_platform.graphql.normalizer.validation_exception'
+    arguments:
+      $inner: '@.inner'
     autoconfigure: false
 
   App\OAuth\Application\Collection\OAuthProviderCollection:

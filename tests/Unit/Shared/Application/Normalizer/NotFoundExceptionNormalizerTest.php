@@ -50,6 +50,44 @@ final class NotFoundExceptionNormalizerTest extends UnitTestCase
         );
     }
 
+    public function testNormalizeUserIriGetsUserNotFoundCode(): void
+    {
+        $this->translatorMock->method('trans')->willReturn('translated');
+        $iri = '"/api/users/' . $this->faker->uuid() . '"';
+        $error = new Error(
+            message: $this->faker->word(),
+            path: ['deleteUser'],
+            previous: new NotFoundHttpException('Item ' . $iri . ' not found.')
+        );
+
+        $normalized = $this->normalizer->normalize($error);
+
+        $this->assertSame('translated', $normalized['message']);
+        $this->assertSame(['deleteUser'], $normalized['path']);
+        $this->assertSame(
+            ['code' => 'USER_NOT_FOUND', 'status' => 404],
+            $normalized['extensions']
+        );
+    }
+
+    public function testNormalizeOtherItemGetsGenericNotFoundCode(): void
+    {
+        $this->translatorMock->method('trans')->willReturn('translated');
+        $error = new Error(
+            message: $this->faker->word(),
+            previous: new NotFoundHttpException(
+                'Item "/api/oauth/clients/1" not found.'
+            )
+        );
+
+        $normalized = $this->normalizer->normalize($error);
+
+        $this->assertSame(
+            ['code' => 'NOT_FOUND', 'status' => 404],
+            $normalized['extensions']
+        );
+    }
+
     public function testSupportsNormalization(): void
     {
         $exception = new NotFoundHttpException();

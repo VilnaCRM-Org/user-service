@@ -67,6 +67,12 @@ Here is an example:
 
 Learn more about [Developer Guide](developer-guide.md).
 
+### Error codes
+
+Every GraphQL domain, not-found, validation and HTTP-level error carries a stable `extensions.code`
+(for example `INVALID_PASSWORD` or `USER_NOT_FOUND`) next to the translated `message`. Branch on
+the code, not on the message. See [GraphQL Error Codes](graphql-error-codes.md) for the full list.
+
 ## GraphQL Password Reset Feature
 
 The User Service now provides comprehensive password reset functionality through GraphQL mutations. This feature consists of two mutations that enable secure password recovery workflows.

@@ -7,6 +7,8 @@ namespace App\Tests\Unit\Shared\Application\Normalizer;
 use App\Shared\Application\Normalizer\DomainExceptionNormalizer;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Exception\DomainException;
+use App\User\Domain\Exception\InvalidPasswordException;
+use App\User\Domain\Exception\UserTimedOutException;
 use GraphQL\Error\Error;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -22,8 +24,10 @@ final class DomainExceptionNormalizerTest extends UnitTestCase
         parent::setUp();
 
         $this->translatorMock = $this->createMock(TranslatorInterface::class);
-        $this->normalizer =
-            new DomainExceptionNormalizer($this->translatorMock);
+        $this->normalizer = new DomainExceptionNormalizer(
+            $this->translatorMock,
+            [InvalidPasswordException::class => 400]
+        );
 
         $this->previousException = $this->buildPreviousException();
     }
@@ -44,6 +48,60 @@ final class DomainExceptionNormalizerTest extends UnitTestCase
         $normalizedError = $this->normalizer->normalize($graphqlError);
 
         $this->assertEquals($errorText, $normalizedError['message']);
+    }
+
+    public function testNormalizeAddsCodeStatusAndKeepsErrorShape(): void
+    {
+        $this->translatorMock->method('trans')->willReturn('Old password');
+        $error = new Error(
+            message: 'Internal',
+            path: ['updateUser'],
+            previous: new InvalidPasswordException()
+        );
+
+        $normalized = $this->normalizer->normalize($error);
+
+        $this->assertSame('Old password', $normalized['message']);
+        $this->assertSame(['updateUser'], $normalized['path']);
+        $this->assertSame(
+            ['code' => 'INVALID_PASSWORD', 'status' => 400],
+            $normalized['extensions']
+        );
+    }
+
+    public function testNormalizeExposesExceptionDataAsExtensions(): void
+    {
+        $this->translatorMock->method('trans')->willReturn('Too soon');
+        $retryAt = new \DateTimeImmutable('2026-01-02T14:05:00+00:00');
+        $error = new Error(
+            message: 'Internal',
+            previous: new UserTimedOutException($retryAt)
+        );
+
+        $normalized = $this->normalizer->normalize($error);
+
+        $this->assertSame(
+            'CONFIRMATION_RESEND_TOO_SOON',
+            $normalized['extensions']['code']
+        );
+        $this->assertSame(
+            '2026-01-02T14:05:00+00:00',
+            $normalized['extensions']['retryAt']
+        );
+    }
+
+    public function testNormalizeFallsBackToBadRequestForUnmappedException(): void
+    {
+        $this->translatorMock->method('trans')->willReturn('Unmapped');
+        $error = new Error(
+            message: 'Internal',
+            previous: $this->previousException
+        );
+
+        $normalized = $this->normalizer->normalize($error);
+
+        $this->assertSame(400, $normalized['extensions']['status']);
+        $this->assertSame('TEST_CODE', $normalized['extensions']['code']);
     }
 
     public function testSupportsNormalizationWithoutPrevious(): void
@@ -98,33 +156,13 @@ final class DomainExceptionNormalizerTest extends UnitTestCase
 
     private function buildPreviousException(): DomainException
     {
-        $template = $this->faker->word();
-        $args = [];
-        return new class($template, $args) extends DomainException {
-            /**
-             * @param array<string> $args
-             */
-            public function __construct(
-                private string $template,
-                private array $args
-            ) {
-                parent::__construct();
-            }
+        $exception = $this->createMock(DomainException::class);
+        $exception->method('getTranslationTemplate')
+            ->willReturn($this->faker->word());
+        $exception->method('getTranslationArgs')->willReturn([]);
+        $exception->method('getErrorExtensions')->willReturn([]);
+        $exception->method('getErrorCode')->willReturn('TEST_CODE');
 
-            #[\Override]
-            public function getTranslationTemplate(): string
-            {
-                return $this->template;
-            }
-
-            /**
-             * @return array<string>
-             */
-            #[\Override]
-            public function getTranslationArgs(): array
-            {
-                return $this->args;
-            }
-        };
+        return $exception;
     }
 }
