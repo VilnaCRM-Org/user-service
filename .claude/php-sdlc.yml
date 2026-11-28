@@ -1,0 +1,54 @@
+schema_version: 1
+project:
+  name: "user-service"
+  repo: "VilnaCRM-Org/user-service"
+php:
+  version: "8.4"
+framework:
+  name: symfony
+  version: "7.4"
+  api_platform: "4.1"
+  graphql: true
+persistence:
+  mapper: doctrine-odm
+  engine: mongodb
+architecture:
+  source_root: src
+  bounded_contexts: ["Internal", "OAuth", "User"]
+  shared_context: Shared
+make:
+  ci: ci
+  start: start
+  tests: test
+  e2e: behat
+  psalm: psalm
+  deptrac: deptrac
+  phpinsights: phpinsights
+  infection: infection
+  ai_review_loop: ai-review-loop
+  pr_comments: pr-comments
+  fr_nfr_gate: bmad-fr-nfr-review-gate
+  load_tests: load-tests
+  post_review_findings: null
+quality:
+  phpinsights:
+    quality: 100
+    architecture: 100
+    style: 100
+    complexity: 94
+  deptrac_violations: 0
+  psalm_errors: 0
+  infection_msi: 100
+ci:
+  provider: github-actions
+  workflows: ["E2E testing", "Generate Changelog and Create Release", "CLI testing", "Cache Performance Tests", "Static analysis and fixers", "Codecov Report", "Copilot Setup", "Architecture static analysis tool", "GraphQL spec backward comparability", "Mutation testing", "Load testing", "Memory leak testing", "openapi-diff", "Validate OpenAPI Spec", "code quality", "code quality", "Publish PoC Application Images", "Schemathesis API Validation", "checks", "Template Sync", "Unit and Integration testing", "Static analysis for load tests"]
+  required_checks: []
+review:
+  coderabbit: true
+  ai_review_agents: [claude]
+  request_changes_blocking: true
+capabilities:
+  structurizr: true
+  observability_emf: false
+  load_testing: true
+  publish_pr_comments: false

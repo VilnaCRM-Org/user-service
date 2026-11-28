@@ -27,5 +27,15 @@ final class UpdateUserMutationInputTest extends UnitTestCase
         $this->assertEquals($initials, $input->initials);
         $this->assertEquals($email, $input->email);
         $this->assertEquals($newPassword, $input->newPassword);
+        $this->assertNull($input->userId);
+    }
+
+    public function testConstructCarriesTheUpdatedUserId(): void
+    {
+        $userId = $this->faker->uuid();
+
+        $input = new UpdateUserMutationInput(null, null, null, null, $userId);
+
+        $this->assertSame($userId, $input->userId);
     }
 }
