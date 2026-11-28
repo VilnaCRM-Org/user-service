@@ -48,7 +48,8 @@ final class SecurityHardeningContext implements Context
             'OPTIONS',
             $path,
             self::DEFAULT_ORIGIN,
-            $headers
+            $headers,
+            'POST'
         );
     }
 
@@ -333,13 +334,14 @@ final class SecurityHardeningContext implements Context
         string $method,
         string $path,
         string $origin,
-        string $requestedHeaders = 'Authorization'
+        string $requestedHeaders = 'Authorization',
+        string $requestedMethod = 'GET'
     ): void {
         $headers = $this->buildBaseHeaders();
         $headers['HTTP_ORIGIN'] = $origin;
 
         if ($method === 'OPTIONS') {
-            $headers['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] = 'GET';
+            $headers['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] = $requestedMethod;
             $headers['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] = $requestedHeaders;
         }
 

@@ -41,6 +41,7 @@ Feature: CORS Configuration
   Scenario: CORS preflight still rejects an unlisted request header
     When an OPTIONS request is send to "/api/users" with Origin header requesting headers "x-not-allowed"
     Then the response status code should be 400
+    And the response body should contain "Unauthorized header x-not-allowed"
 
   Scenario: CORS credentials header present on sign-in response
     Given user with email "cors-signin@test.com" and password "passWORD1" exists
