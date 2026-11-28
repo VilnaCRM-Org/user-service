@@ -118,7 +118,21 @@ final class BusEnvelopeTest extends UnitTestCase
 
     public function testRejectsAnOccurredAtThatIsNotUtc(): void
     {
-        $malformed = [
+        $this->assertAllRejected(
+            'occurredAt',
+            array_map(
+                static fn (string $time): array => [self::ID, self::TYPE, $time, null],
+                $this->malformedTimes()
+            )
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function malformedTimes(): array
+    {
+        return [
             '2026-11-28T10:15:30+02:00',
             '2026-11-28T10:15:30',
             '2026-11-28',
@@ -132,14 +146,6 @@ final class BusEnvelopeTest extends UnitTestCase
             "2026-11-28T10:15:30Z\n",
             'x2026-11-28T10:15:30Z',
         ];
-
-        $this->assertAllRejected(
-            'occurredAt',
-            array_map(
-                static fn (string $time): array => [self::ID, self::TYPE, $time, null],
-                $malformed
-            )
-        );
     }
 
     public function testRejectsAUserIdThatIsNotALowercaseUuid(): void
