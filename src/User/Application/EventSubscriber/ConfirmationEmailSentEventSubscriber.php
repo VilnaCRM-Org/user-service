@@ -51,7 +51,6 @@ final readonly class ConfirmationEmailSentEventSubscriber implements
             ),
             'email/email_confirmation.html.twig',
             [
-                'token' => $tokenValue,
                 'confirmationUrl' => $confirmationUrl,
             ]
         );

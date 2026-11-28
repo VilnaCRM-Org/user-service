@@ -134,7 +134,6 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
                 $confirmationUrl,
                 'email/email_confirmation.html.twig',
                 [
-                    'token' => $tokenValue,
                     'confirmationUrl' => $confirmationUrl,
                 ]
             )->willReturn($email);

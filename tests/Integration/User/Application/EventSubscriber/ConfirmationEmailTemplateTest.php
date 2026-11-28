@@ -25,16 +25,17 @@ final class ConfirmationEmailTemplateTest extends UserIntegrationTestCase
 
         $html = $this->twig->render(
             'email/email_confirmation.html.twig',
-            ['token' => 'a+b', 'confirmationUrl' => $url, 'content' => 'x']
+            ['confirmationUrl' => $url, 'content' => 'x']
         );
 
+        $text = html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $escapedUrl = htmlspecialchars($url, ENT_QUOTES);
         $this->assertSame(
             2,
             substr_count($html, 'href="' . $escapedUrl . '"')
         );
         $this->assertStringContainsString('class="button"', $html);
-        $this->assertStringContainsString('24 hours', $html);
+        $this->assertStringContainsString('24 hours', $text);
         $this->assertStringNotContainsString('email_confirmation.', $html);
     }
 
@@ -44,11 +45,13 @@ final class ConfirmationEmailTemplateTest extends UserIntegrationTestCase
 
         $html = $this->twig->render(
             'email/email_confirmation.html.twig',
-            ['token' => 't', 'confirmationUrl' => 'http://x.test/c?token=t']
+            ['confirmationUrl' => 'http://x.test/c?token=t']
         );
 
-        $this->assertStringContainsString('24 годин', $html);
-        $this->assertStringNotContainsString('24 hours', $html);
+        $text = html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        $this->assertStringContainsString('24 годин', $text);
+        $this->assertStringNotContainsString('24 hours', $text);
     }
 
     public function testPasswordNotificationTemplateHoldsNoLink(): void

@@ -52,9 +52,28 @@ final readonly class FrontendUrlFactory
         $parts = parse_url($url);
 
         return is_array($parts)
-            && in_array($parts['scheme'] ?? '', ['http', 'https'], true)
-            && ($parts['host'] ?? '') !== ''
-            && array_diff_key($parts, array_flip(['scheme', 'host', 'port'])) === []
-            && !preg_match('/[?#@]/', $url);
+            && $this->hasHttpSchemeAndHost($parts)
+            && $this->hasOnlyOriginParts($parts)
+            && preg_match('/[?#@]/', $url) !== 1;
+    }
+
+    /**
+     * @param array<string, int|string> $parts
+     */
+    private function hasHttpSchemeAndHost(array $parts): bool
+    {
+        return in_array($parts['scheme'] ?? '', ['http', 'https'], true)
+            && ($parts['host'] ?? '') !== '';
+    }
+
+    /**
+     * @param array<string, int|string> $parts
+     */
+    private function hasOnlyOriginParts(array $parts): bool
+    {
+        return array_diff_key(
+            $parts,
+            array_flip(['scheme', 'host', 'port'])
+        ) === [];
     }
 }

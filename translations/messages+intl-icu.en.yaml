@@ -43,7 +43,7 @@ password_reset:
   expires_info: 'This link will expire in 1 hour.'
 email_confirmation:
   title: 'Confirm Your Email'
-  message: 'Thank you for registering. Click the button below to confirm your email address.'
+  message: 'Click the button below to confirm your email address.'
   button: 'Confirm Email'
   link_info: 'If the button does not work, open this link'
   expires_info: 'This link will expire in 24 hours.'
