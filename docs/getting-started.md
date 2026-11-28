@@ -176,7 +176,9 @@ Canonical BMAD planning artifacts under `specs/` remain the source of truth.
 For the current implementation transition, expose the active bundle through
 `docs/planning` or set `BMALPH_ACTIVE_SPEC_BUNDLE=<bundle-dir>` before
 `make bmalph-setup` to refresh the ignored `_bmad-output/planning-artifacts`
-mirror.
+mirror. `make bmalph-setup` also rewrites the local `_bmad/config.yaml` so
+planning runs use `specs/`; rerun it after any direct `bmalph upgrade --force`
+to restore the repository defaults.
 
 For autonomous specs-first planning from a short request, use the `bmad-autonomous-planning` skill in the current AI session. The canonical workflow lives in `.claude/skills/bmad-autonomous-planning/SKILL.md`, and Codex can start from `.agents/skills/bmad-autonomous-planning/SKILL.md`.
 

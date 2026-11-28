@@ -1,43 +1,24 @@
 # Passkey Authentication Current-Head Impact Context
 
-Generated: 2026-06-07T16:52:00Z
+Generated: 2026-11-28T00:00:00Z
 
-Reviewed local HEAD: `57cf5e1bfd221eed70f42d1351f066702ba4d5ce`
+Reviewed pushed PR head: `3b15d74e` (follow-up commits through `a2fd07b` are
+listed in the November 28 section below)
 
-Current local-tree note: this evidence was refreshed in the dirty PR working
-tree after the WebAuthn Level 3 OpenAPI attestation-schema remediation. At the
-time of refresh, `git diff --name-only refs/heads/main...HEAD | wc -l` reported
-287 pushed PR files and `git diff --name-only refs/heads/main | wc -l` reported
-318 local-tree files. The local-only delta still requires commit/push or a
-clean pushed-head checkout before remote CI/GitHub completion gates can pass.
+Base ref: `refs/remotes/origin/main` at `a95c1e8`. Main was merged into the PR
+branch in `9624d65`; `git diff --name-only origin/main...HEAD` reports 307 PR
+files at `a2fd07b`.
 
-Base ref: `refs/remotes/origin/main`
-
-Current PR head bridge scope for this evidence refresh: the browser transcript
-is source-impact bridged to the active PR head, and the strict BMAD report
-records the exact pushed SHA reviewed after each remediation commit.
-
-Previous strict-gate graph artifact reported as stale before this remediation
-and retained here only as historical context:
-`/home/kravtsov/tmp/bmad-pr286-strict-20260531_182458/`
-`review-loop-final-noapproval-e650f0d4-20260601_124135/`
-`bmad-required-impact-and-github-context.md`
+Earlier evidence in this file (June 2026, reviewed heads `57cf5e1b` and older)
+is retained as history and is labeled by date. The Graphify artifacts mentioned
+there were local review evidence and are not committed.
 
 This file records current-head relationship evidence for the post-graph changes.
-The local Graphify artifact was regenerated with:
-
-```bash
-/home/kravtsov/.cache/uv/archive-v0/5ZCKDI9OgasHyZPzNKgqk/bin/graphify \
-  update . --force --no-cluster
-```
-
-Generated `graphify-out/` artifacts are local review evidence and are not
-committed. The latest local refresh completed on 2026-06-07T16:52:00Z after the
-WebAuthn Level 3 OpenAPI attestation-schema remediation and produced 20,958
-nodes and 36,692 edges in `graphify-out/graph.json`. This committed evidence
-file records the reviewed local HEAD and dirty-tree counts because remote
-pushed-head corroboration is still externally pending.
-The refreshed graph includes:
+The June 2026 local Graphify refresh (2026-06-07T16:52:00Z, after the WebAuthn
+Level 3 OpenAPI attestation-schema remediation) produced 20,958 nodes and
+36,692 edges in `graphify-out/graph.json`; that output is a local artifact, not
+committed, and was not regenerated for the November 28 changes.
+The June refresh included:
 
 - `src/Shared/Application/OpenApi/Transformer/PasskeyCredentialRequestSchemaTransformer.php`
 - `tests/Unit/Shared/Application/OpenApi/Transformer/PasskeyCredentialRequestSchemaTransformerTest.php`
@@ -222,6 +203,79 @@ The final strict skill/coverage remediation adds:
 - Focused unit and integration coverage for REST/GraphQL passkey registration
   rate limiting and REST existing-email signup rejection without challenge
   persistence.
+
+## November 28 Current-Head Changes (after `57cf5e1b`)
+
+Merge of main (`9624d65`, plus `fc7c1e9` and `6168ef7`): brings the main
+security hardening (#312-#337: first-party token checks, owner-scoped user
+reads, GraphQL per-endpoint rate limits, atomic lockout counter, 2FA brute-force
+and TOTP replay protection, hashed reset tokens, case-insensitive email
+handling) into the passkey branch. Main's `resolveNested()` was combined with the
+PR's `ApiRateLimitPayloadValueResolver`.
+
+Follow-up commits, in order:
+
+- `7d5ff96` `PasskeyUserResolver` reuses `FindUserByEmailQueryHandlerInterface`
+  for sign-up availability and sign-in lookup, so legacy mixed-case accounts are
+  found and block duplicate sign-up. Ambiguous (duplicate) emails are a `409` on
+  sign-up and an unknown user on sign-in options. New
+  `PasskeyUserResolverTest`.
+- `59baf25` Removed the AWS DocumentDB CA bundle download, its Dockerfile ARGs
+  and `DocumentDbCaBundleImageTest`; TLS stays configurable through `MONGODB_URL`
+  options.
+- `a0b28c0` `symfony.yml` adds `$HOME/.config/symfony-cli/bin` to `GITHUB_PATH`
+  and calls `symfony` directly.
+- `2c9f0c1` `composer.lock` update for published advisories (ODM 2.17.4,
+  otphp 11.5.1, Twig 3.31.1, Symfony 7.4.24/25, 8.1.12/13; `symfony/*` is pinned
+  to 7.4.* by `extra.symfony.require`, which moved six 8.1.0 packages to 7.4).
+- `495333d` `normalize-graphql-passkey-descriptions.php` is idempotent: it passes
+  when API Platform 4.3.12 already emits the custom descriptions, and fails only
+  when a description is missing or a generated default remains.
+  `708b952` and `3b15d74` add and tidy a test that reads the descriptions from
+  `AuthPayload.yaml` so the YAML and the script cannot drift.
+- `b59c5da` `ApiRateLimitGraphQlQueryValueResolver` extracted from
+  `ApiRateLimitPayloadValueResolver` (class complexity 53 to 33 and 21).
+- `6a8a8f0` `#[\Override]` on `eraseCredentials()` after the security-core 7.4
+  alignment.
+- `0f5234a`, `81ba6fb` The nested `variables.input` pending-session fallback was
+  dead code, because `ApiRateLimitPayloadValueResolver::resolve()` already
+  recurses; the fallback and `resolveNested()` were removed.
+- `ac2086e` `cs_bmalph_prepare_transition_artifacts` refuses a transition
+  directory that equals or contains the project root or the source bundle.
+- `554ee53` `ApiRateLimitOAuthSocialTargetResolver` limits `HEAD` like `GET`.
+- `9b0d3de` `PasskeyCredentialValidator` catches `Exception`, not `Throwable`, so
+  PHP errors surface as 5xx. `c2fd655` splits its tests into
+  `PasskeyCredentialValidatorTestCase` and `PasskeyCredentialValidatorErrorsTest`.
+- `217fc36` `PasskeyCredentialRepositoryInterface::recordUsage()` updates the
+  credential record with a conditional write keyed on the previously stored
+  record, so concurrent assertions cannot roll the signature counter back; a lost
+  update is a `401`. Failed assertions publish the sign-in failed event
+  (`invalid_passkey`) through `PasskeyAuthenticationIssuer::publishFailure()`.
+- `74b03b5` The public passkey access rule is anchored to the four
+  `options`/`complete` endpoints.
+- `4683052` When sign-up rollback fails, the original error is rethrown and both
+  errors are logged.
+- `3614be6` `ApiRateLimitGraphQlRootFields` expands each fragment once, closing an
+  exponential fragment-expansion DoS.
+- `a2fd07b` The `graphQLGetUsers` load thresholds are back to 300 ms (average) and
+  8000 ms (spike). The cause of the slowdown is not yet established; the
+  `load_test` environment replaces `ApiRateLimitListener` with a no-op, so the
+  rate-limit resolvers are excluded, and the GraphQL schema grew from 73 to 91
+  types and from 22 to 28 mutations. K6 profiling is still required.
+
+Relationship edges added by these commits:
+
+- `CompletePasskeySignInCommandHandler`
+  -> `PasskeyCredentialRepositoryInterface::recordUsage()` (conditional write)
+  -> `MongoDBPasskeyCredentialRepository` (detaches the managed document)
+  -> `401` and `PasskeyAuthenticationIssuer::publishFailure()` on a lost update
+- `PasskeyUserResolver`
+  -> `FindUserByEmailQueryHandlerInterface`
+  -> `EmailNormalizer` and `findByEmailCaseInsensitive`
+  -> `DuplicateEmailException` mapped to `409` (sign-up) or no user (sign-in)
+- `ApiRateLimitPayloadValueResolver`
+  -> `ApiRateLimitGraphQlQueryValueResolver`
+  -> `ApiRateLimitGraphQlQueryInspector`
 
 ## Relationship Edges
 

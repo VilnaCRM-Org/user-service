@@ -88,6 +88,8 @@ Acceptance:
 - The credential counter/record is updated after successful verification.
 - Tokens are issued through `IssuedSessionFactory`.
 - The sign-in event is published through `SignInPublisher`.
+- When the user has two-factor authentication enabled, no tokens are issued. The response carries a pending two-factor session id (empty access and refresh tokens) and the client continues with the existing `POST /api/signin/2fa` flow.
+- A failed assertion, including a lost concurrent update of the credential record, returns `401 Invalid passkey credential.` and publishes a sign-in failed event.
 
 ## Non-Functional Requirements
 

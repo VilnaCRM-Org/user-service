@@ -60,7 +60,7 @@ The reviewer must inspect check runs/statuses for the exact reviewed SHA, for
 example:
 
 ```bash
-gh pr view "$PR_NUMBER" --repo "$OWNER/$REPO" --json headRefOid,statusCheckRollup
+gh pr view "$PR" --repo "$PR_REPO" --json headRefOid,statusCheckRollup
 ```
 
 The BMAD gate stays `pending` or `failure` until the expected current-head check

@@ -89,7 +89,7 @@ Transition mirror for `bmalph implement`:
   timeout is configurable with `PASSKEY_TIMEOUT_SECONDS`. Both values must be
   greater than `0` and no more than `600`.
 - Passkey completion now atomically claims an active challenge before verification, preventing replay races without an application-level read/modify/write window.
-- Rate-limit target resolution now covers passkey public and authenticated endpoints without adding user-enumeration paths.
+- Rate-limit target resolution now covers passkey public and authenticated endpoints. Sign-in options keep the same response shape for known and unknown emails. Sign-up returns `409 Email is already registered.` for a taken email (including ambiguous case-insensitive duplicates), which is accepted: it is the same disclosure password registration already makes (`DuplicateEmailException` maps to 409).
 
 ## Subagent Execution Log
 

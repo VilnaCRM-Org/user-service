@@ -156,7 +156,9 @@ fixed paths, so the active implementation bundle is mirrored under
 `docs/planning` or, for local generated state,
 `_bmad-output/planning-artifacts`. Set `BMALPH_ACTIVE_SPEC_BUNDLE=<bundle-dir>`
 when running `make bmalph-setup` to prepare the ignored local transition mirror
-from a specific `specs/<bundle-dir>` bundle.
+from a specific `specs/<bundle-dir>` bundle. `make bmalph-setup` also rewrites
+the local `_bmad/config.yaml` so planning runs use `specs/`; rerun it after any
+direct `bmalph upgrade --force` to restore the repository defaults.
 
 For specs-only planning from a short feature description, use the `bmad-autonomous-planning` skill from your current AI agent session. The canonical workflow lives in `.claude/skills/bmad-autonomous-planning/SKILL.md`, and Codex can start from `.agents/skills/bmad-autonomous-planning/SKILL.md`.
 

@@ -29,8 +29,9 @@ Evidence and standards:
   rates, and challenge backlog for the six passkey REST operations and matching
   GraphQL mutations.
 
-Current PR smoke/average/stress/spike evidence, collected on 2026-06-01 UTC
-against isolated Compose project `user-service-pr286-passkey-load` with the
+Historical PR smoke/average/stress/spike evidence, collected on 2026-06-01 UTC
+for the PR head at that time (not re-run for the current head; re-run
+`make load-tests` before relying on it), against isolated Compose project `user-service-pr286-passkey-load` with the
 repeatable `MONGODB_VERSION=7.0` load-test setting after
 `make setup-load-test-db`:
 
@@ -42,8 +43,7 @@ repeatable `MONGODB_VERSION=7.0` load-test setting after
   `164.63ms`, stress `73.29ms`, spike `201.87ms`.
 - Durable sanitized summary:
   `specs/passkey-authentication/passkey-load-run-20260601T022759Z.sanitized.md`.
-  Raw local logs:
-  `/home/kravtsov/tmp/pr286-passkey-load-mongo7-after-setup-20260601T022759Z`.
+  Raw local logs: local artifact, not committed.
 
 Suggested repeatable validation targets:
 
