@@ -21,6 +21,26 @@ use Symfony\Component\Serializer\SerializerInterface;
  */
 final readonly class ApiRateLimitGraphQlResolver
 {
+    public const MUTATION_SIGN_IN = 'signInUser';
+    public const MUTATION_REFRESH_TOKEN = 'refreshTokenUser';
+    public const MUTATION_COMPLETE_TWO_FACTOR = 'completeTwoFactorUser';
+    public const MUTATION_CONFIRM_PASSWORD_RESET = 'confirmPasswordResetUser';
+    public const MUTATION_SIGN_OUT = 'signOutUser';
+    public const MUTATION_SIGN_OUT_ALL = 'signOutAllUser';
+
+    /**
+     * Every GraphQL mutation field this resolver throttles. Must stay equal to the
+     * field names in .github/graphql-spec/spec; a unit test enforces it.
+     */
+    public const THROTTLED_MUTATIONS = [
+        self::MUTATION_SIGN_IN,
+        self::MUTATION_REFRESH_TOKEN,
+        self::MUTATION_COMPLETE_TWO_FACTOR,
+        self::MUTATION_CONFIRM_PASSWORD_RESET,
+        self::MUTATION_SIGN_OUT,
+        self::MUTATION_SIGN_OUT_ALL,
+    ];
+
     private const GRAPHQL_PATH = '/api/graphql';
 
     /**
@@ -129,16 +149,16 @@ final readonly class ApiRateLimitGraphQlResolver
         array $input
     ): array {
         return match ($mutation) {
-            'signIn' => $this->resolveSignInTargets($request, $input),
-            'refreshToken' => [
+            self::MUTATION_SIGN_IN => $this->resolveSignInTargets($request, $input),
+            self::MUTATION_REFRESH_TOKEN => [
                 ['name' => 'refresh_token', 'key' => $this->buildIpKey($request)],
             ],
-            'completeTwoFactor' => $this->resolveTwoFactorTargets($request, $input),
-            'confirmPasswordReset' => [
+            self::MUTATION_COMPLETE_TWO_FACTOR => $this->resolveTwoFactorTargets($request, $input),
+            self::MUTATION_CONFIRM_PASSWORD_RESET => [
                 ['name' => 'password_reset_confirm', 'key' => $this->buildIpKey($request)],
             ],
-            'signOut' => $this->resolveAuthenticatedTargets($request, 'signout'),
-            'signOutAll' => $this->resolveAuthenticatedTargets($request, 'signout_all'),
+            self::MUTATION_SIGN_OUT => $this->resolveAuthenticatedTargets($request, 'signout'),
+            self::MUTATION_SIGN_OUT_ALL => $this->resolveAuthenticatedTargets($request, 'signout_all'),
             default => [],
         };
     }

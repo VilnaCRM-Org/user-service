@@ -244,6 +244,39 @@ Feature: Rate Limiting
     When I send a GraphQL query for user collection
     Then the response status code should be 429
 
+  Scenario: GraphQL signInUser follows the sign-in IP rate limit
+    Given 10 sign-in requests from the same IP have been sent within 1 minute
+    When I send a GraphQL mutation "signIn" with email "gql-rate-ip@test.com" and password "passWORD1"
+    Then the response status code should be 429
+    And the response should have header "Retry-After"
+
+  Scenario: GraphQL refreshTokenUser follows the refresh token rate limit
+    Given 10 refresh token exchange requests from the same IP have been sent within 1 minute
+    When I send a GraphQL mutation "refreshToken" with refresh_token "some-token"
+    Then the response status code should be 429
+
+  Scenario: GraphQL completeTwoFactorUser follows the 2FA verification IP rate limit
+    Given 5 two-factor verification requests from the same IP have been sent within 1 minute
+    When I send a GraphQL mutation "completeTwoFactor" with pending_session_id "some-session" and code "123456"
+    Then the response status code should be 429
+
+  Scenario: GraphQL confirmPasswordResetUser follows the password reset confirm rate limit
+    Given 10 password reset confirm requests from the same IP have been sent within 1 minute
+    When I send a GraphQL mutation "confirmPasswordReset" with token "some-token" and password "passWORD1"
+    Then the response status code should be 429
+
+  Scenario: GraphQL signOutUser follows the signout rate limit
+    Given I am authenticated as user "gql-signout-rate@test.com"
+    And 10 signout requests have been sent within 1 minute
+    When I send a GraphQL mutation "signOut"
+    Then the response status code should be 429
+
+  Scenario: GraphQL signOutAllUser follows the signout all rate limit
+    Given I am authenticated as user "gql-signout-all-rate@test.com"
+    And 5 signout-all requests have been sent within 1 minute
+    When I send a GraphQL mutation "signOutAll"
+    Then the response status code should be 429
+
   # Rate limit does not block different resources
 
   Scenario: Rate limit on one user's update does not affect another user

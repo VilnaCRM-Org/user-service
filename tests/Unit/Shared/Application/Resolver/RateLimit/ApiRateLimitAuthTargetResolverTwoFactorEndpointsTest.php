@@ -10,8 +10,8 @@ final class ApiRateLimitAuthTargetResolverTwoFactorEndpointsTest extends
     ApiRateLimitAuthTargetResolverTestCase
 {
     private const COMPLETE_TWO_FACTOR_MUTATION = <<<'GRAPHQL'
-        mutation completeTwoFactor($input: completeTwoFactorInput!) {
-            completeTwoFactor(input: $input) { authPayload { accessToken } }
+        mutation CompleteTwoFactor($input: completeTwoFactorUserInput!) {
+            completeTwoFactorUser(input: $input) { authPayload { accessToken } }
         }
         GRAPHQL;
 

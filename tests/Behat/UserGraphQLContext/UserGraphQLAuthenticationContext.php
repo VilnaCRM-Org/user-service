@@ -122,6 +122,19 @@ final class UserGraphQLAuthenticationContext implements Context
         );
     }
 
+    /**
+     * @When /^I send a GraphQL mutation "confirmPasswordReset" with token "([^"]*)" and password "([^"]*)"$/
+     */
+    public function iSendConfirmPasswordResetMutation(
+        string $token,
+        string $password
+    ): void {
+        $this->sendAuthMutationWithArgs(
+            'confirmPasswordReset',
+            sprintf('token: "%s", newPassword: "%s"', $token, $password)
+        );
+    }
+
     private function sendAuthMutationWithArgs(
         string $name,
         string $args
@@ -162,6 +175,7 @@ final class UserGraphQLAuthenticationContext implements Context
             'signOutAll' => 'signOutAllUser',
             'regenerateRecoveryCodes' => 'regenerateRecoveryCodesUser',
             'resetPassword' => 'requestPasswordResetUser',
+            'confirmPasswordReset' => 'confirmPasswordResetUser',
             default => $name,
         };
     }
@@ -186,6 +200,7 @@ final class UserGraphQLAuthenticationContext implements Context
             'confirmTwoFactor' => 'success recoveryCodes',
             'disableTwoFactor', 'signOut', 'signOutAll', 'resetPassword' => 'success',
             'regenerateRecoveryCodes' => 'success recoveryCodes',
+            'confirmPasswordReset' => 'id',
             default => 'success',
         };
     }

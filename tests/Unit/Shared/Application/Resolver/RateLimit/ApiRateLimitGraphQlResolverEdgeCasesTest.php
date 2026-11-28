@@ -68,7 +68,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
             [],
             [],
             ['CONTENT_TYPE' => 'application/json'],
-            '"signIn"'
+            '"signInUser"'
         );
 
         self::assertSame([], $this->createGraphQlResolver()->resolve($request));
@@ -99,7 +99,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
             [],
             ['CONTENT_TYPE' => 'application/json'],
             json_encode(
-                ['query' => 'mutation { signIn(input: {}) { id } }', 'variables' => 'not-an-array'],
+                ['query' => 'mutation { signInUser(input: {}) { id } }', 'variables' => 'not-an-array'],
                 JSON_THROW_ON_ERROR
             )
         );
@@ -112,7 +112,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
     public function testEmailFromVariablesIsLowercasedAndTrimmed(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation($input: signInInput!) { signIn(input: $input) { user { id } } }',
+            'mutation($input: signInUserInput!) { signInUser(input: $input) { user { id } } }',
             ['input' => ['email' => "  USER@Example.COM\t"]],
             '198.51.100.6'
         );
@@ -125,7 +125,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
     public function testTopLevelVariablesAreUsedWhenInputKeyMissing(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation($email: String!) { signIn(email: $email) { user { id } } }',
+            'mutation($email: String!) { signInUser(email: $email) { user { id } } }',
             ['email' => 'top.level@example.com'],
             '198.51.100.7'
         );
@@ -138,7 +138,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
     public function testEmptyEmailStringIsTreatedAsAbsent(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation($input: signInInput!) { signIn(input: $input) { user { id } } }',
+            'mutation($input: signInUserInput!) { signInUser(input: $input) { user { id } } }',
             ['input' => ['email' => '']],
             '198.51.100.44'
         );
@@ -152,7 +152,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
     public function testEmailIsResolvedRegardlessOfItsPositionInInput(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation($input: signInInput!) { signIn(input: $input) { user { id } } }',
+            'mutation($input: signInUserInput!) { signInUser(input: $input) { user { id } } }',
             ['input' => ['password' => 'secret', 'email' => 'positioned@example.com']],
             '198.51.100.47'
         );
@@ -173,7 +173,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
             ['REMOTE_ADDR' => '198.51.100.46', 'CONTENT_TYPE' => 'application/json'],
             json_encode(
                 [
-                    'query' => 'mutation { signIn(input: {}) { id } }',
+                    'query' => 'mutation { signInUser(input: {}) { id } }',
                     'variables' => ['input' => 'not-an-array'],
                 ],
                 JSON_THROW_ON_ERROR
@@ -211,7 +211,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
             ['CONTENT_TYPE' => 'application/json'],
             json_encode(
                 [
-                    'query' => 'mutation { signIn(input: {}) { id } }',
+                    'query' => 'mutation { signInUser(input: {}) { id } }',
                     'variables' => ['input' => ['email' => 'nested@example.com']],
                 ],
                 JSON_THROW_ON_ERROR
