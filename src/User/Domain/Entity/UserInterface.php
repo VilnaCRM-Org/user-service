@@ -26,6 +26,16 @@ interface UserInterface
 
     public function disableTwoFactor(): void;
 
+    public function getAvatarKey(): ?string;
+
+    public function getAvatarUrl(): ?string;
+
+    public function changeAvatar(string $key, string $url): ?string;
+
+    public function removeAvatar(): ?string;
+
+    public function exposeAvatarUrl(?string $url): void;
+
     public function confirm(
         ConfirmationToken $token,
         string $eventID,

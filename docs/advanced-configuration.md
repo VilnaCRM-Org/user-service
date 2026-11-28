@@ -126,6 +126,8 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `USER_UPDATE_RATE_LIMIT_INTERVAL`: Time window for user update rate limiting (default: "1 minute").
 - `USER_DELETE_RATE_LIMIT_MAX_REQUESTS`: Maximum user delete requests per user per interval (default: 3).
 - `USER_DELETE_RATE_LIMIT_INTERVAL`: Time window for user delete rate limiting (default: "1 minute").
+- `USER_AVATAR_RATE_LIMIT_MAX_REQUESTS`: Maximum profile photo uploads/removals per user per interval, REST and GraphQL (default: 5).
+- `USER_AVATAR_RATE_LIMIT_INTERVAL`: Time window for profile photo rate limiting (default: "1 minute").
 - `RESEND_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS`: Maximum resend confirmation requests per interval (default: 3).
 - `RESEND_CONFIRMATION_RATE_LIMIT_INTERVAL`: Time window for resend confirmation rate limiting (default: "1 minute").
 - `RESEND_CONFIRMATION_TARGET_RATE_LIMIT_MAX_REQUESTS`: Maximum resend confirmation requests per target user per interval (default: 3).
@@ -136,6 +138,15 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `SIGNOUT_RATE_LIMIT_INTERVAL`: Time window for sign-out rate limiting (default: "1 minute").
 - `SIGNOUT_ALL_RATE_LIMIT_MAX_REQUESTS`: Maximum sign-out-all requests per user per interval (default: 5).
 - `SIGNOUT_ALL_RATE_LIMIT_INTERVAL`: Time window for sign-out-all rate limiting (default: "1 minute").
+
+#### Profile photos (avatars)
+
+See [User profile photo](user-avatars.md) for the storage, Kubernetes volume and CSP details.
+
+- `AVATAR_STORAGE_PATH`: Directory of the local avatar storage adapter; mount a PersistentVolumeClaim here in Kubernetes (default: `/srv/app/var/avatars`).
+- `AVATAR_PUBLIC_BASE_URL`: Public origin used to build `User.avatarUrl` (CDN or ingress path, default: `https://localhost/api/avatars`). Clients with a strict CSP must allow it in `img-src`.
+- `AVATAR_MAX_BYTES`: Largest accepted upload in bytes (default: 2097152).
+- `AVATAR_MAX_DIMENSION`: Largest accepted width or height in pixels (default: 4096).
 
 #### CORS
 

@@ -1127,7 +1127,7 @@ paths:
                 type: array
                 items:
                   type: object
-                  properties: { confirmed: { type: boolean }, email: { type: string }, initials: { type: string }, id: { type: string } }
+                  properties: { confirmed: { type: boolean }, email: { type: string }, initials: { type: string }, id: { type: string }, avatarUrl: { type: [string, 'null'] } }
                   required: [confirmed, email, initials, id]
               example:
                 -
@@ -1135,6 +1135,7 @@ paths:
                   email: user@example.com
                   initials: 'Name Surname'
                   id: 018dd6ba-e901-7a8c-b27d-65d122caca6b
+                  avatarUrl: 'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp'
           headers: {  }
         '400':
           description: 'Bad request'
@@ -1259,6 +1260,7 @@ paths:
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
+                  avatarUrl: { type: [string, 'null'] }
                 required:
                   - confirmed
                   - email
@@ -1269,6 +1271,7 @@ paths:
                 email: create-user@example.com
                 initials: 'Create User'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca70
+                avatarUrl: 'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp'
           headers: {  }
         '400':
           description: 'Bad request'
@@ -1637,6 +1640,7 @@ paths:
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
+                  avatarUrl: { type: [string, 'null'] }
                 required:
                   - confirmed
                   - email
@@ -1647,6 +1651,7 @@ paths:
                 email: user@example.com
                 initials: 'Name Surname'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca6b
+                avatarUrl: 'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp'
           headers: {  }
         '401':
           description: Unauthorized
@@ -1747,6 +1752,7 @@ paths:
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
+                  avatarUrl: { type: [string, 'null'] }
                 required:
                   - confirmed
                   - email
@@ -1757,6 +1763,7 @@ paths:
                 email: update-user@example.com
                 initials: 'Update User'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca6c
+                avatarUrl: 'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp'
           headers: {  }
         '400':
           description: 'Bad request'
@@ -2052,6 +2059,7 @@ paths:
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
+                  avatarUrl: { type: [string, 'null'] }
                 required:
                   - confirmed
                   - email
@@ -2062,6 +2070,7 @@ paths:
                 email: update-user@example.com
                 initials: 'Update User'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca6c
+                avatarUrl: 'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp'
           headers: {  }
         '400':
           description: 'Bad request'
@@ -2415,6 +2424,134 @@ paths:
               type: object
               properties: {  }
         required: false
+  '/api/users/{id}/avatar':
+    post:
+      operationId: upload_avatar_http
+      tags:
+        - User
+      responses:
+        '200':
+          description: 'Photo stored; the user with its new avatarUrl'
+        '401':
+          description: 'Authentication required'
+        '403':
+          description: 'The caller is not the owner'
+        '404':
+          description: 'User not found'
+        '413':
+          description: 'Request body too large'
+        '415':
+          description: 'Unsupported media type'
+        '422':
+          description: 'Missing file, oversized file, non-image or unaccepted image type'
+        '429':
+          description: 'Too many photo changes'
+        '500':
+          description: 'Internal server error'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/500
+                title: 'An error occurred'
+                detail: 'Something went wrong'
+                status: 500
+          headers: {  }
+      summary: 'Uploads or replaces the profile photo'
+      description: 'Owner-only. Send a multipart/form-data request with one file part named "avatar". The type is detected from the file bytes (JPEG, PNG or WebP only), the size and the pixel dimensions are limited, and the image is re-encoded to a 512x512 WebP without any metadata (EXIF/GPS included). A previous photo is deleted.'
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'User identifier'
+          required: true
+          deprecated: false
+          schema:
+            type: string
+            format: uuid
+            enum:
+              - 018dd6ba-e901-7a8c-b27d-65d122caca6e
+          style: simple
+          explode: false
+          example: 018dd6ba-e901-7a8c-b27d-65d122caca6e
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - avatar
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+                  description: 'JPEG, PNG or WebP image, at most 2 MB, at most 4096x4096 pixels.'
+        required: true
+    delete:
+      operationId: remove_avatar_http
+      tags:
+        - User
+      responses:
+        '204':
+          description: 'Photo removed (also when there was none)'
+        '401':
+          description: 'Authentication required'
+        '403':
+          description: 'The caller is not the owner'
+        '404':
+          description: 'User not found'
+        '429':
+          description: 'Too many photo changes'
+        '500':
+          description: 'Internal server error'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/500
+                title: 'An error occurred'
+                detail: 'Something went wrong'
+                status: 500
+          headers: {  }
+      summary: 'Removes the profile photo'
+      description: 'Owner-only. Sets avatarUrl to null and deletes the stored object.'
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'User identifier'
+          required: true
+          deprecated: false
+          schema:
+            type: string
+            format: uuid
+            enum:
+              - 018dd6ba-e901-7a8c-b27d-65d122caca6f
+          style: simple
+          explode: false
+          example: 018dd6ba-e901-7a8c-b27d-65d122caca6f
   /api/reset-password:
     post:
       operationId: request_password_reset
@@ -2838,6 +2975,10 @@ components:
       properties:
         confirmed:
           type: boolean
+        avatarUrl:
+          type:
+            - string
+            - 'null'
         email:
           type: string
         initials:
@@ -2956,6 +3097,10 @@ components:
       properties:
         confirmed:
           type: boolean
+        avatarUrl:
+          type:
+            - string
+            - 'null'
         email:
           type: string
         initials:
@@ -2971,6 +3116,10 @@ components:
           properties:
             confirmed:
               type: boolean
+            avatarUrl:
+              type:
+                - string
+                - 'null'
             email:
               type: string
             initials:

@@ -36,6 +36,7 @@ UserService is built on several key design principles:
 - **Authentication**: Provides robust mechanisms for user authentication, ensuring secure access control.
 - **Flexibility**: User Service functionality implemented with REST API and GraphQL to provide a versatile platform for interacting with it.
 - **Localization**: User Service supports both English and Ukrainian languages.
+- **Profile photo**: Users can upload, replace and remove a profile photo (`avatarUrl`); see [User profile photo](user-avatars.md).
 
 ## Code Quality
 

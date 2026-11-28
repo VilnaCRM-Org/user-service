@@ -74,6 +74,7 @@ RUN set -eux; \
     install-php-extensions \
         @composer \
         "$apcu_src/apcu-${APCU_VERSION#v}" \
+        gd \
         intl \
         opcache \
         zip \
@@ -118,7 +119,7 @@ RUN set -eux; \
     fi
 
 RUN set -eux; \
-    mkdir -p var/cache var/log; \
+    mkdir -p var/cache var/log var/avatars; \
     if [ -f composer.json ]; then \
         composer dump-autoload --classmap-authoritative --no-dev; \
         composer dump-env prod; \

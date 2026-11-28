@@ -18,6 +18,8 @@ class User implements UserInterface
     private ?string $twoFactorSecret;
     private string $normalizedEmail = '';
     private ?int $lastAcceptedTotpTimestep;
+    private ?string $avatarKey = null;
+    private ?string $avatarUrl = null;
 
     public function __construct(
         private string $email,
@@ -170,6 +172,55 @@ class User implements UserInterface
         $this->password = $hashedNewPassword;
 
         return $events;
+    }
+
+    #[\Override]
+    public function getAvatarKey(): ?string
+    {
+        return $this->avatarKey;
+    }
+
+    #[\Override]
+    public function getAvatarUrl(): ?string
+    {
+        return $this->avatarUrl;
+    }
+
+    /**
+     * Replaces the profile photo and returns the key of the replaced one.
+     */
+    #[\Override]
+    public function changeAvatar(string $key, string $url): ?string
+    {
+        $previousKey = $this->avatarKey;
+        $this->avatarKey = $key;
+        $this->avatarUrl = $url;
+
+        return $previousKey;
+    }
+
+    /**
+     * Removes the profile photo and returns the key of the removed one.
+     */
+    #[\Override]
+    public function removeAvatar(): ?string
+    {
+        $previousKey = $this->avatarKey;
+        $this->avatarKey = null;
+        $this->avatarUrl = null;
+
+        return $previousKey;
+    }
+
+    /**
+     * @psalm-api
+     *
+     * @internal For Doctrine ODM hydration only. The URL is derived, never persisted.
+     */
+    #[\Override]
+    public function exposeAvatarUrl(?string $url): void
+    {
+        $this->avatarUrl = $url;
     }
 
     public function isConfirmed(): bool

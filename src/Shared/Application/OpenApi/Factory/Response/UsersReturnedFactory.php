@@ -6,6 +6,7 @@ namespace App\Shared\Application\OpenApi\Factory\Response;
 
 use ApiPlatform\OpenApi\Model\Response;
 use App\Shared\Application\OpenApi\Builder\ArrayResponseBuilder;
+use App\Shared\Application\OpenApi\Enum\Requirement;
 use App\Shared\Application\OpenApi\ValueObject\Parameter;
 
 final class UsersReturnedFactory implements AbstractResponseFactory
@@ -24,6 +25,7 @@ final class UsersReturnedFactory implements AbstractResponseFactory
                 $this->getEmailParam(),
                 $this->getInitialsParam(),
                 $this->getIdParam(),
+                $this->getAvatarUrlParam(),
             ],
             []
         );
@@ -62,6 +64,16 @@ final class UsersReturnedFactory implements AbstractResponseFactory
             'id',
             'string',
             '018dd6ba-e901-7a8c-b27d-65d122caca6b'
+        );
+    }
+
+    public function getAvatarUrlParam(): Parameter
+    {
+        return new Parameter(
+            'avatarUrl',
+            ['string', 'null'],
+            'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp',
+            requirement: Requirement::OPTIONAL
         );
     }
 }

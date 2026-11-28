@@ -139,6 +139,7 @@ final readonly class ApiRateLimitGraphQlResolver
             ],
             'signOut' => $this->resolveAuthenticatedTargets($request, 'signout'),
             'signOutAll' => $this->resolveAuthenticatedTargets($request, 'signout_all'),
+            'removeAvatarUser' => $this->resolveAuthenticatedTargets($request, 'user_avatar'),
             default => [],
         };
     }

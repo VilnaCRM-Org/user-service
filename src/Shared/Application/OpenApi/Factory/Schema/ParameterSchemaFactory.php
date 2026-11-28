@@ -22,7 +22,7 @@ final readonly class ParameterSchemaFactory
             return $this->arraySchemaFactory->create($param);
         }
 
-        /** @var array<string, string|int|array<string>|list<string>> $filtered */
+        /** @var array<string, string|int|list<string>> $filtered */
         $filtered = array_filter(
             [
                 'type' => $param->type,

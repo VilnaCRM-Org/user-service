@@ -135,6 +135,15 @@ framework:
           amount: '%env(int:USER_UPDATE_RATE_LIMIT_MAX_REQUESTS)%',
         }
       cache_pool: 'cache.app'
+    user_avatar:
+      policy: 'token_bucket'
+      limit: '%env(int:USER_AVATAR_RATE_LIMIT_MAX_REQUESTS)%'
+      rate:
+        {
+          interval: '%env(string:USER_AVATAR_RATE_LIMIT_INTERVAL)%',
+          amount: '%env(int:USER_AVATAR_RATE_LIMIT_MAX_REQUESTS)%',
+        }
+      cache_pool: 'cache.app'
     user_delete:
       policy: 'token_bucket'
       limit: '%env(int:USER_DELETE_RATE_LIMIT_MAX_REQUESTS)%'

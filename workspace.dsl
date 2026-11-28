@@ -60,6 +60,24 @@ workspace {
                     passwordChangedEventSubscriber = component "PasswordChangedEventSubscriber" "Handles PasswordChangedEvent" "EventSubscriber" {
                         tags "Item"
                     }
+                    userAvatarUploadProcessor = component "UserAvatarUploadProcessor" "Processes HTTP multipart requests that upload or replace the profile photo" "RequestProcessor" {
+                        tags "Item"
+                    }
+                    userAvatarRemoveProcessor = component "UserAvatarRemoveProcessor" "Processes HTTP requests that remove the profile photo" "RequestProcessor" {
+                        tags "Item"
+                    }
+                    removeAvatarResolver = component "RemoveAvatarMutationResolver" "Processes GraphQL requests that remove the profile photo" "MutationResolver" {
+                        tags "Item"
+                    }
+                    uploadUserAvatarCommandHandler = component "UploadUserAvatarCommandHandler" "Handles UploadUserAvatarCommand" "CommandHandler" {
+                        tags "Item"
+                    }
+                    removeUserAvatarCommandHandler = component "RemoveUserAvatarCommandHandler" "Handles RemoveUserAvatarCommand" "CommandHandler" {
+                        tags "Item"
+                    }
+                    avatarController = component "AvatarController" "Serves stored profile photos publicly with safe headers" "Controller" {
+                        tags "Item"
+                    }
                 }
 
                 group "Domain" {
@@ -78,6 +96,12 @@ workspace {
                     tokenRepository = component "RedisTokenRepository" "Manages access to confirmation tokens" "Repository" {
                         tags "Item"
                     }
+                    avatarImageNormalizer = component "GdAvatarImageNormalizer" "Validates uploads by content and re-encodes them to a metadata-free 512x512 WebP" "Adapter" {
+                        tags "Item"
+                    }
+                    avatarStorage = component "LocalFilesystemAvatarStorage" "Implements AvatarStorageInterface on a mounted volume (Kubernetes PersistentVolumeClaim)" "Adapter" {
+                        tags "Item"
+                    }
                     mailer = component "Symfony Mailer" "Manages sending of emails" {
                         tags "Item"
                     }
@@ -86,6 +110,9 @@ workspace {
                     }
                 }
 
+                avatarVolume = component "Avatar Volume" "Stores re-encoded profile photos" "PersistentVolumeClaim" {
+                    tags "Database"
+                }
                 database = component "Database" "Stores user, information, hashed authentication credentials, access rights, oauth credentials, etc." "MariaDB" {
                     tags "Database"
                 }
@@ -125,6 +152,16 @@ workspace {
                 userRepository -> database "accesses data"
                 tokenRepository -> cache "accesses data"
                 messenger -> sqs "publishes and consumes queued messages"
+                userAvatarUploadProcessor -> uploadUserAvatarCommandHandler "dispatches UploadUserAvatarCommand"
+                userAvatarRemoveProcessor -> removeUserAvatarCommandHandler "dispatches RemoveUserAvatarCommand"
+                removeAvatarResolver -> removeUserAvatarCommandHandler "dispatches RemoveUserAvatarCommand"
+                uploadUserAvatarCommandHandler -> avatarImageNormalizer "validates and re-encodes the image"
+                uploadUserAvatarCommandHandler -> avatarStorage "stores the object through AvatarStorageInterface"
+                uploadUserAvatarCommandHandler -> user "changes the avatar"
+                removeUserAvatarCommandHandler -> avatarStorage "deletes the object through AvatarStorageInterface"
+                removeUserAvatarCommandHandler -> user "removes the avatar"
+                avatarController -> avatarStorage "reads the object"
+                avatarStorage -> avatarVolume "reads and writes files"
                 mailer -> ses "sends email when SES API transport is configured" "HTTPS API"
             }
         }

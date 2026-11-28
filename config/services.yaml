@@ -108,6 +108,7 @@ services:
   App\Shared\Application\EventListener\RequestBodySizeLimitListener:
     arguments:
       $maxBodySizeBytes: '%env(int:REQUEST_BODY_MAX_SIZE_BYTES)%'
+      $maxUploadFileBytes: '%env(int:AVATAR_MAX_BYTES)%'
     tags:
       - { name: kernel.event_listener, event: kernel.request, priority: 200 }
 
@@ -183,6 +184,7 @@ services:
         user_collection: '@limiter.user_collection'
         user_update: '@limiter.user_update'
         user_delete: '@limiter.user_delete'
+        user_avatar: '@limiter.user_avatar'
         resend_confirmation: '@limiter.resend_confirmation'
         resend_confirmation_target: '@limiter.resend_confirmation_target'
         password_reset_ip: '@limiter.password_reset_ip'
@@ -372,6 +374,40 @@ services:
         - { pattern: '#^/api/health#' }
         - { pattern: '#^/api/\\.well-known#' }
         - { pattern: '#^/healthz#' }
+
+  App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage:
+    arguments:
+      $directory: '%env(string:AVATAR_STORAGE_PATH)%'
+
+  App\User\Infrastructure\Adapter\FailSafeAvatarStorage:
+    arguments:
+      $inner: '@App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage'
+
+  App\User\Domain\Contract\AvatarStorageInterface: '@App\User\Infrastructure\Adapter\FailSafeAvatarStorage'
+
+  App\User\Infrastructure\Adapter\GdAvatarImageNormalizer:
+    arguments:
+      $maxBytes: '%env(int:AVATAR_MAX_BYTES)%'
+      $maxDimension: '%env(int:AVATAR_MAX_DIMENSION)%'
+
+  App\User\Domain\Contract\AvatarImageNormalizerInterface: '@App\User\Infrastructure\Adapter\GdAvatarImageNormalizer'
+
+  App\User\Infrastructure\Adapter\ConfiguredAvatarUrlResolver:
+    arguments:
+      $publicBaseUrl: '%env(string:AVATAR_PUBLIC_BASE_URL)%'
+
+  App\User\Domain\Contract\AvatarUrlResolverInterface: '@App\User\Infrastructure\Adapter\ConfiguredAvatarUrlResolver'
+
+  App\User\Application\Provider\AvatarUploadContentProvider:
+    arguments:
+      $maxBytes: '%env(int:AVATAR_MAX_BYTES)%'
+
+  App\User\Infrastructure\EventListener\AvatarUrlHydrationListener:
+    tags:
+      - { name: doctrine_mongodb.odm.event_listener, event: postLoad }
+
+  App\User\Application\Controller\AvatarController:
+    tags: ['controller.service_arguments']
 
   App\User\Application\CommandHandler\SignInCommandHandler:
     arguments:

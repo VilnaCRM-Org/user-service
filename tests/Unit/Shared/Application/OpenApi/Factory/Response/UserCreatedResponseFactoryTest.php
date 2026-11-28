@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Shared\Application\OpenApi\Factory\Response;
 
 use ApiPlatform\OpenApi\Model\Response;
 use App\Shared\Application\OpenApi\Builder\ResponseBuilder;
+use App\Shared\Application\OpenApi\Enum\Requirement;
 use App\Shared\Application\OpenApi\Factory\Response\UserCreatedResponseFactory;
 use App\Shared\Application\OpenApi\ValueObject\Parameter;
 use App\Shared\Infrastructure\Fixture\SchemathesisFixtures;
@@ -28,6 +29,7 @@ final class UserCreatedResponseFactoryTest extends UnitTestCase
                     $this->getEmailParam(),
                     $this->getInitialsParam(),
                     $this->getIdParam(),
+                    $this->getAvatarUrlParam(),
                 ],
                 []
             )
@@ -69,6 +71,16 @@ final class UserCreatedResponseFactoryTest extends UnitTestCase
             'id',
             'string',
             SchemathesisFixtures::CREATE_USER_ID
+        );
+    }
+
+    private function getAvatarUrlParam(): Parameter
+    {
+        return new Parameter(
+            'avatarUrl',
+            ['string', 'null'],
+            'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp',
+            requirement: Requirement::OPTIONAL
         );
     }
 }

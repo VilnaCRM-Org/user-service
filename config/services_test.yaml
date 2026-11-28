@@ -46,6 +46,10 @@ services:
     resource: '../tests/Behat/*'
     exclude: '../tests/Behat/Support/*'
 
+  App\Tests\Behat\AvatarContext\AvatarStorageDirectory:
+    arguments:
+      $directory: '%env(string:AVATAR_STORAGE_PATH)%'
+
   App\Tests\Behat\UserContext\UserContext:
     arguments:
       $cachePool: '@cache.user'
