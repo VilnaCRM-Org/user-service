@@ -364,8 +364,8 @@ final class ApiRateLimitListenerTest extends UnitTestCase
             new ApiRateLimitPayloadValueResolver(
                 $this->createJsonSerializer(),
                 new ApiRateLimitGraphQlQueryValueResolver(
-                new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver())
-            )
+                    new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver())
+                )
             ),
             $jwtConverter,
         );

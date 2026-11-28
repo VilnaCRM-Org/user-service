@@ -36,7 +36,10 @@ final class ApiRateLimitGraphQlQueryValueResolverTest extends UnitTestCase
 
         self::assertSame(
             $email,
-            $this->resolver()->resolve(['query' => $query, 'variables' => ['e' => $email]], ['email'])
+            $this->resolver()->resolve(
+                ['query' => $query, 'variables' => ['e' => $email]],
+                ['email']
+            )
         );
     }
 
@@ -64,7 +67,10 @@ final class ApiRateLimitGraphQlQueryValueResolverTest extends UnitTestCase
 
         self::assertSame(
             $email,
-            $this->resolver()->resolve(['query' => $query, 'variables' => ['e' => $email]], ['email'])
+            $this->resolver()->resolve(
+                ['query' => $query, 'variables' => ['e' => $email]],
+                ['email']
+            )
         );
     }
 

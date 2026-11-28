@@ -11,7 +11,7 @@ use Webauthn\AuthenticatorAssertionResponseValidator;
 use Webauthn\AuthenticatorAttestationResponse;
 use Webauthn\AuthenticatorAttestationResponseValidator;
 
-final class PasskeyCredentialValidatorErrorPropagationTest extends PasskeyCredentialValidatorTestCase
+final class PasskeyCredentialValidatorErrorsTest extends PasskeyCredentialValidatorTestCase
 {
     public function testExtractCredentialIdLetsPhpErrorsEscape(): void
     {

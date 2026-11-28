@@ -9,7 +9,8 @@ use Symfony\Component\Yaml\Yaml;
 
 final class GraphqlPasskeyDescriptionNormalizerScriptTest extends UnitTestCase
 {
-    private const SIGN_IN_COMPLETE = 'Verifies WebAuthn assertion and returns authentication data.';
+    private const AUTH_PAYLOAD_RESOURCE = 'App\User\Application\DTO\AuthPayload';
+    private const SIGN_IN_COMPLETE = 'passkeySignInComplete';
 
     private string $specPath;
 
@@ -31,9 +32,20 @@ final class GraphqlPasskeyDescriptionNormalizerScriptTest extends UnitTestCase
         parent::tearDown();
     }
 
+    public function testScriptEnforcesTheDescriptionsConfiguredInAuthPayloadYaml(): void
+    {
+        $descriptions = $this->configuredPasskeyDescriptions();
+        file_put_contents($this->specPath, $this->buildSpec($descriptions));
+
+        [$exitCode, $output] = $this->runScript();
+
+        self::assertCount(6, $descriptions);
+        self::assertSame(0, $exitCode, $output);
+    }
+
     public function testAlreadyNormalizedSpecPassesUnchanged(): void
     {
-        $spec = $this->specWithSignInCompleteDescription(self::SIGN_IN_COMPLETE);
+        $spec = $this->buildSpec($this->configuredPasskeyDescriptions());
         file_put_contents($this->specPath, $spec);
 
         [$exitCode] = $this->runScript();
@@ -42,56 +54,25 @@ final class GraphqlPasskeyDescriptionNormalizerScriptTest extends UnitTestCase
         self::assertSame($spec, file_get_contents($this->specPath));
     }
 
-    public function testScriptEnforcesTheDescriptionsConfiguredInAuthPayloadYaml(): void
-    {
-        $config = Yaml::parseFile(
-            dirname(__DIR__, 3) . '/config/api_platform/resources/AuthPayload.yaml'
-        );
-        $spec = "type Mutation {\n";
-        $passkeyOperations = 0;
-        foreach ($config['resources']['App\User\Application\DTO\AuthPayload']['graphQlOperations'] as $operation) {
-            if (!str_starts_with($operation['name'] ?? '', 'passkey')) {
-                continue;
-            }
-
-            ++$passkeyOperations;
-            $field = $operation['name'] . 'User';
-            $spec .= sprintf(
-                "  \"%s\"\n  %s(input: %sInput!): %sPayload\n\n",
-                $operation['description'],
-                $field,
-                $field,
-                $field
-            );
-        }
-        file_put_contents($this->specPath, $spec . "}\n");
-
-        [$exitCode, $output] = $this->runScript();
-
-        self::assertSame(6, $passkeyOperations);
-        self::assertSame(0, $exitCode, $output);
-    }
-
     public function testGeneratedDefaultIsReplaced(): void
     {
-        file_put_contents(
-            $this->specPath,
-            $this->specWithSignInCompleteDescription('PasskeySignInCompletes a AuthPayload.')
-        );
+        $descriptions = $this->configuredPasskeyDescriptions();
+        $normalizedSpec = $this->buildSpec($descriptions);
+        $descriptions[self::SIGN_IN_COMPLETE] = 'PasskeySignInCompletes a AuthPayload.';
+        file_put_contents($this->specPath, $this->buildSpec($descriptions));
 
         [$exitCode, $output] = $this->runScript();
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString('1 generated defaults replaced', $output);
-        self::assertSame(
-            $this->specWithSignInCompleteDescription(self::SIGN_IN_COMPLETE),
-            file_get_contents($this->specPath)
-        );
+        self::assertSame($normalizedSpec, file_get_contents($this->specPath));
     }
 
     public function testMissingDescriptionFails(): void
     {
-        file_put_contents($this->specPath, $this->specWithSignInCompleteDescription('Other.'));
+        $descriptions = $this->configuredPasskeyDescriptions();
+        $descriptions[self::SIGN_IN_COMPLETE] = 'Other.';
+        file_put_contents($this->specPath, $this->buildSpec($descriptions));
 
         [$exitCode, $output] = $this->runScript();
 
@@ -123,23 +104,41 @@ final class GraphqlPasskeyDescriptionNormalizerScriptTest extends UnitTestCase
         return [$exitCode, implode("\n", $output)];
     }
 
-    private function specWithSignInCompleteDescription(string $signInComplete): string
+    /**
+     * @return array<string, string>
+     */
+    private function configuredPasskeyDescriptions(): array
     {
-        $descriptions = [
-            'passkeySignUpOptionsUser' => 'Creates WebAuthn public key creation options '
-                . 'for a new passkey-backed account.',
-            'passkeySignUpCompleteUser' => 'Verifies WebAuthn attestation, creates the account, stores the passkey, '
-                . 'and returns authentication data.',
-            'passkeySignInOptionsUser' => 'Creates WebAuthn public key request options for passkey sign-in.',
-            'passkeySignInCompleteUser' => $signInComplete,
-            'passkeyRegistrationOptionsUser' => 'Creates WebAuthn public key creation options '
-                . 'for the authenticated user.',
-            'passkeyRegistrationCompleteUser' => 'Verifies WebAuthn attestation and stores a passkey '
-                . 'for the authenticated user.',
-        ];
+        $config = Yaml::parseFile(
+            dirname(__DIR__, 3) . '/config/api_platform/resources/AuthPayload.yaml'
+        );
+        $operations = $config['resources'][self::AUTH_PAYLOAD_RESOURCE]['graphQlOperations'];
+        $descriptions = [];
+
+        foreach ($operations as $operation) {
+            if (str_starts_with($operation['name'] ?? '', 'passkey')) {
+                $descriptions[$operation['name']] = $operation['description'];
+            }
+        }
+
+        return $descriptions;
+    }
+
+    /**
+     * @param array<string, string> $descriptions
+     */
+    private function buildSpec(array $descriptions): string
+    {
         $spec = "type Mutation {\n";
-        foreach ($descriptions as $field => $description) {
-            $spec .= sprintf("  \"%s\"\n  %s(input: %sInput!): %sPayload\n\n", $description, $field, $field, $field);
+        foreach ($descriptions as $operation => $description) {
+            $field = $operation . 'User';
+            $spec .= sprintf(
+                "  \"%s\"\n  %s(input: %sInput!): %sPayload\n\n",
+                $description,
+                $field,
+                $field,
+                $field
+            );
         }
 
         return $spec . "}\n";
