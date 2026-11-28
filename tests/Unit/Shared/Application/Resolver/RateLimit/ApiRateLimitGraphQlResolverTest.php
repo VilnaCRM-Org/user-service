@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\User\Domain\Entity\PendingTwoFactor;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
@@ -69,18 +70,21 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
     /**
      * @dataProvider userUpdateMutationProvider
      */
-    public function testUserUpdateMutationsAreThrottledPerUser(string $mutation): void
+    public function testUserUpdateMutationsAreThrottledPerAuthenticatedCaller(string $mutation): void
     {
-        $userId = $this->faker->uuid();
+        $callerId = $this->faker->uuid();
+        $victimId = $this->faker->uuid();
         $request = $this->createGraphQlRequest(
             sprintf('mutation($input: %sInput!) { %s(input: $input) { user { id } } }', $mutation, $mutation),
-            ['input' => ['id' => '/api/users/' . $userId, 'initials' => 'NE']],
+            ['input' => ['id' => '/api/users/' . $victimId, 'initials' => 'NE']],
             '198.51.100.60'
         );
+        $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
 
         self::assertSame(
-            [['name' => 'user_update', 'key' => 'user:' . $userId]],
-            $this->createGraphQlResolver()->resolve($request)
+            [['name' => 'user_update', 'key' => 'user:' . $callerId]],
+            $this->createGraphQlResolver($this->createCallerIdentityResolver($callerId))
+                ->resolve($request)
         );
     }
 
@@ -93,7 +97,24 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         yield 'setPasswordUser' => ['setPasswordUser'];
     }
 
-    public function testUserUpdateMutationWithoutAnIdAddsNoLimiter(): void
+    public function testUserUpdateLimiterIgnoresInlineArgumentIds(): void
+    {
+        $callerId = $this->faker->uuid();
+        $request = $this->createGraphQlRequest(
+            sprintf('mutation { updateUser(input: {id: "/api/users/%s"}) { user { id } } }', $this->faker->uuid()),
+            [],
+            '198.51.100.61'
+        );
+        $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
+
+        self::assertSame(
+            [['name' => 'user_update', 'key' => 'user:' . $callerId]],
+            $this->createGraphQlResolver($this->createCallerIdentityResolver($callerId))
+                ->resolve($request)
+        );
+    }
+
+    public function testUserUpdateMutationWithoutAuthenticationAddsNoLimiter(): void
     {
         $request = $this->createGraphQlRequest(
             'mutation { updateUser(input: {initials: "NE"}) { user { id } } }',
@@ -102,6 +123,16 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         );
 
         self::assertSame([], $this->createGraphQlResolver()->resolve($request));
+    }
+
+    private function createCallerIdentityResolver(string $userId): ApiRateLimitClientIdentityResolver
+    {
+        $jwtConverter = $this->createMock(
+            \App\Shared\Application\Converter\JwtTokenConverterInterface::class
+        );
+        $jwtConverter->method('decode')->willReturn($this->buildValidPayload(['sub' => $userId]));
+
+        return $this->createClientIdentityResolver($jwtConverter);
     }
 
     /**
