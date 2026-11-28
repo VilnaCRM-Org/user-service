@@ -14,6 +14,7 @@ use App\User\Application\Validator\UpdateUserAuthorizationValidator;
 use App\User\Domain\Contract\PasswordHasherInterface;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
+use App\User\Domain\ValueObject\UserUpdate;
 
 final readonly class UpdateUserCommandHandler implements CommandHandlerInterface
 {
@@ -46,7 +47,7 @@ final readonly class UpdateUserCommandHandler implements CommandHandlerInterface
 
         $events = $user->update(
             $update,
-            $update->changesPassword() ? $this->passwordHasher->hash((string) $update->newPassword) : null,
+            $this->hashNewPassword($update),
             $eventId,
             $this->userUpdateEventFactory
         );
@@ -75,5 +76,14 @@ final readonly class UpdateUserCommandHandler implements CommandHandlerInterface
             'password_change',
             $eventId
         ));
+    }
+
+    private function hashNewPassword(UserUpdate $update): ?string
+    {
+        if (!$update->changesPassword()) {
+            return null;
+        }
+
+        return $this->passwordHasher->hash((string) $update->newPassword);
     }
 }

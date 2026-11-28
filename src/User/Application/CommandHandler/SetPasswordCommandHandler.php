@@ -6,6 +6,7 @@ namespace App\User\Application\CommandHandler;
 
 use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 use App\Shared\Domain\Bus\Event\EventBusInterface;
+use App\Shared\Domain\Collection\DomainEventCollection;
 use App\User\Application\Command\SetPasswordCommand;
 use App\User\Application\Factory\EventIdFactoryInterface;
 use App\User\Application\Service\OtherSessionsRevoker;
@@ -49,15 +50,23 @@ final readonly class SetPasswordCommandHandler implements CommandHandlerInterfac
         );
         $this->userRepository->save($user);
 
-        $this->eventBus->publish(
-            ...$events
-                ->add($this->userUpdateEventFactory->createUserUpdated($user, null, $eventId))
-                ->add($this->otherSessionsRevoker->revoke(
-                    $user->getId(),
-                    $command->currentSessionId,
-                    'password_change',
-                    $eventId
-                ))
-        );
+        $this->eventBus->publish(...$this->withFollowUpEvents($events, $command, $eventId));
+    }
+
+    private function withFollowUpEvents(
+        DomainEventCollection $events,
+        SetPasswordCommand $command,
+        string $eventId
+    ): DomainEventCollection {
+        $user = $command->user;
+
+        return $events
+            ->add($this->userUpdateEventFactory->createUserUpdated($user, null, $eventId))
+            ->add($this->otherSessionsRevoker->revoke(
+                $user->getId(),
+                $command->currentSessionId,
+                'password_change',
+                $eventId
+            ));
     }
 }

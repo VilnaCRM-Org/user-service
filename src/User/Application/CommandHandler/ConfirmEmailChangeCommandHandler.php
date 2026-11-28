@@ -31,14 +31,7 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
         $user = $command->user;
         $request = $command->request;
 
-        if ($request->isExpired(new DateTimeImmutable())) {
-            $user->cancelEmailChange();
-            $this->userRepository->save($user);
-            $this->requestRepository->deleteByUserId($user->getId());
-
-            throw new EmailChangeTokenExpiredException();
-        }
-
+        $this->rejectExpired($command);
         $this->assertAddressIsFree($user->getId(), $request->getNewEmail());
 
         $eventId = $this->eventIdFactory->generate();
@@ -55,6 +48,19 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
             $changed,
             $this->userUpdateEventFactory->createUserUpdated($user, $previousEmail, $eventId)
         );
+    }
+
+    private function rejectExpired(ConfirmEmailChangeCommand $command): void
+    {
+        if (!$command->request->isExpired(new DateTimeImmutable())) {
+            return;
+        }
+
+        $command->user->cancelEmailChange();
+        $this->userRepository->save($command->user);
+        $this->requestRepository->deleteByUserId($command->user->getId());
+
+        throw new EmailChangeTokenExpiredException();
     }
 
     private function assertAddressIsFree(string $userId, string $newEmail): void

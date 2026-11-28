@@ -50,12 +50,15 @@ final readonly class UpdateUserAuthorizationValidator
             return;
         }
 
-        if (
-            $update->oldPassword === null
-            || !$user->hasPassword()
-            || !$this->passwordHasher->verify($user->getPassword(), $update->oldPassword)
-        ) {
+        if (!$this->isCurrentPasswordValid($user, $update->oldPassword)) {
             throw new InvalidPasswordException();
         }
+    }
+
+    private function isCurrentPasswordValid(UserInterface $user, ?string $oldPassword): bool
+    {
+        return $oldPassword !== null
+            && $user->hasPassword()
+            && $this->passwordHasher->verify($user->getPassword(), $oldPassword);
     }
 }

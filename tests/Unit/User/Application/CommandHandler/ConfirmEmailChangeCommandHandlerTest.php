@@ -6,13 +6,13 @@ namespace App\Tests\Unit\User\Application\CommandHandler;
 
 use App\Shared\Domain\Bus\Event\DomainEvent;
 use App\Shared\Domain\Bus\Event\EventBusInterface;
-use App\User\Domain\Collection\UserCollection;
 use App\Shared\Infrastructure\Factory\UuidFactory as SharedUuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Command\ConfirmEmailChangeCommand;
 use App\User\Application\CommandHandler\ConfirmEmailChangeCommandHandler;
 use App\User\Application\Factory\EventIdFactoryInterface;
+use App\User\Domain\Collection\UserCollection;
 use App\User\Domain\Entity\EmailChangeRequest;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Event\EmailChangedEvent;

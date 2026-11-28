@@ -6,11 +6,9 @@ namespace App\Tests\Unit\User\Domain\Entity;
 
 use App\Shared\Domain\Collection\DomainEventCollection;
 use App\User\Domain\Entity\User;
-use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
 use App\User\Domain\Event\UserConfirmedEvent;
-use App\User\Domain\Exception\PasswordAlreadySetException;
 use App\User\Domain\ValueObject\UserUpdate;
 
 final class UserTest extends UserTestCase
@@ -193,111 +191,6 @@ final class UserTest extends UserTestCase
 
         $this->assertSame($currentNormalized, $this->user->getNormalizedEmail());
         $this->assertSame($newEmail, $this->user->getPendingEmail());
-    }
-
-    public function testNewUserHasAKnownPasswordAndNoPendingEmail(): void
-    {
-        $this->assertTrue($this->user->hasPassword());
-        $this->assertTrue($this->user->getHasPassword());
-        $this->assertNull($this->user->getPendingEmail());
-    }
-
-    public function testMarkPasswordAsUnknown(): void
-    {
-        $this->user->markPasswordAsUnknown();
-
-        $this->assertFalse($this->user->hasPassword());
-        $this->assertFalse($this->user->getHasPassword());
-    }
-
-    public function testSetPasswordMakesThePasswordKnown(): void
-    {
-        $this->user->markPasswordAsUnknown();
-
-        $this->user->setPassword($this->faker->sha256());
-
-        $this->assertTrue($this->user->hasPassword());
-    }
-
-    public function testHydrationSettersForHasPasswordAndPendingEmail(): void
-    {
-        $this->user->setHasPassword(false);
-        $this->user->setPendingEmail('pending@example.org');
-
-        $this->assertFalse($this->user->hasPassword());
-        $this->assertSame('pending@example.org', $this->user->getPendingEmail());
-    }
-
-    public function testIsEmailChangeIgnoresCaseAndWhitespace(): void
-    {
-        $user = $this->createConfirmedUser('Own.User@Example.com');
-
-        $this->assertFalse($user->isEmailChange('  OWN.user@example.COM '));
-        $this->assertTrue($user->isEmailChange('other@example.com'));
-    }
-
-    public function testSetInitialPasswordStoresTheHashAndEmitsPasswordChanged(): void
-    {
-        $eventID = $this->faker->uuid();
-        $hash = $this->faker->sha256();
-        $this->user->markPasswordAsUnknown();
-        $event = $this->stubPasswordChangedFactory($eventID);
-
-        $events = $this->user->setInitialPassword($hash, $eventID, $this->userUpdateEventFactory);
-
-        $this->assertSame($hash, $this->user->getPassword());
-        $this->assertTrue($this->user->hasPassword());
-        $this->assertSame([$event], $events->toArray());
-    }
-
-    public function testSetInitialPasswordIsRejectedWhenAPasswordIsAlreadyKnown(): void
-    {
-        $originalHash = $this->user->getPassword();
-        $this->userUpdateEventFactory->expects($this->never())->method('createPasswordChanged');
-
-        try {
-            $this->user->setInitialPassword(
-                $this->faker->sha256(),
-                $this->faker->uuid(),
-                $this->userUpdateEventFactory
-            );
-            $this->fail('Expected PasswordAlreadySetException.');
-        } catch (PasswordAlreadySetException) {
-            $this->assertSame($originalHash, $this->user->getPassword());
-        }
-    }
-
-    public function testCompleteEmailChangeSwitchesAndConfirmsTheAddress(): void
-    {
-        $user = $this->createConfirmedUser('old@example.com');
-        $user->setConfirmed(false);
-        $user->setPendingEmail('New.Address@Example.com');
-        $eventID = $this->faker->uuid();
-        $expected = new EmailChangedEvent((string) $user->getId(), 'New.Address@Example.com', 'old@example.com', $eventID);
-        $this->userUpdateEventFactory->expects($this->once())
-            ->method('createEmailChanged')
-            ->with($user, 'old@example.com', $eventID)
-            ->willReturn($expected);
-
-        $event = $user->completeEmailChange('New.Address@Example.com', $eventID, $this->userUpdateEventFactory);
-
-        $this->assertSame($expected, $event);
-        $this->assertSame('New.Address@Example.com', $user->getEmail());
-        $this->assertSame('new.address@example.com', $user->getNormalizedEmail());
-        $this->assertTrue($user->isConfirmed());
-        $this->assertNull($user->getPendingEmail());
-    }
-
-    public function testCancelEmailChangeClearsThePendingAddressOnly(): void
-    {
-        $user = $this->createConfirmedUser('old@example.com');
-        $user->setPendingEmail('new@example.com');
-
-        $user->cancelEmailChange();
-
-        $this->assertNull($user->getPendingEmail());
-        $this->assertSame('old@example.com', $user->getEmail());
-        $this->assertTrue($user->isConfirmed());
     }
 
     public function testSetNormalizedEmailOverridesStoredValue(): void

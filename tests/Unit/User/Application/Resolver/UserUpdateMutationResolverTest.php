@@ -99,7 +99,7 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
     public function testInvokeWithoutNewPasswordLeavesThePasswordUntouched(): void
     {
         [$user, $email, $initials, $password] = $this->createTestUserData();
-        $this->prepareExpectations($user, $email, $initials, $password, true);
+        $this->prepareExpectationsWithoutNewPassword($user, $email, $initials, $password);
 
         $input = [
             'email' => $email,
@@ -220,19 +220,24 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
         UserInterface $user,
         string $email,
         string $initials,
-        string $password,
-        bool $omitNewPassword = false,
-        ?string $twoFactorCode = null
+        string $password
     ): void {
+        $this->expectUpdate($user, new UserUpdate($email, $initials, $password, $password));
+    }
+
+    private function prepareExpectationsWithoutNewPassword(
+        UserInterface $user,
+        string $email,
+        string $initials,
+        string $password
+    ): void {
+        $this->expectUpdate($user, new UserUpdate($email, $initials, null, $password));
+    }
+
+    private function expectUpdate(UserInterface $user, UserUpdate $updateData): void
+    {
         $currentSessionId = $this->faker->uuid();
         $this->prepareSecurityTokenExpectation($currentSessionId);
-        $updateData = new UserUpdate(
-            $email,
-            $initials,
-            $omitNewPassword ? null : $password,
-            $password,
-            $twoFactorCode
-        );
         $this->transformer->expects($this->once())
             ->method('transform')
             ->with($this->anything(), $user->getId());

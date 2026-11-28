@@ -119,6 +119,46 @@ mutation {
 - Returns error for invalid or expired tokens
 - Does not reveal user information
 
+### Profile changes (`updateUser`, `setPasswordUser`, e-mail change)
+
+`password` (GraphQL) and `oldPassword` (REST PATCH) are optional. What a call needs depends on what it changes:
+
+| Change | Proof |
+| --- | --- |
+| `initials` | The authenticated owner session |
+| `email` | A sign-in no older than 5 minutes ("Re-authentication required." otherwise), plus `twoFactorCode` when 2FA is enabled. No password. The change is only requested, see below. |
+| `newPassword` | The current password (`password` / `oldPassword`). An account without a known password cannot use this path. |
+
+```graphql
+mutation {
+  updateUser(input: { id: "/api/users/018dd6ba-e901-7a8c-b27d-65d122caca6c", initials: "Jonathan" }) {
+    user { id initials hasPassword pendingEmail }
+  }
+}
+```
+
+`User.hasPassword` is `false` for an account created by social sign-in until a password is set or reset;
+`User.pendingEmail` is the address waiting for confirmation (or `null`).
+
+An e-mail change keeps the old address active. A confirmation link and token go to the **new** address, a notice
+with a cancel link and token goes to the **old** address; both expire after 24 hours.
+
+```graphql
+mutation { confirmEmailChangeUser(input: { token: "token-from-the-new-address" }) { user { id } } }
+mutation { cancelEmailChangeUser(input: { token: "token-from-the-old-address" }) { user { id } } }
+```
+
+A social-only account sets its first password once (a sign-in no older than 5 minutes, plus `twoFactorCode` when 2FA
+is enabled). Other sessions are revoked and the "password changed" e-mail is sent. A second call is rejected.
+
+```graphql
+mutation {
+  setPasswordUser(input: { id: "/api/users/018dd6ba-e901-7a8c-b27d-65d122caca6c", newPassword: "Chosen1pass" }) {
+    user { id hasPassword }
+  }
+}
+```
+
 ### Testing
 
 Both mutations are comprehensively tested with Behat E2E tests covering:

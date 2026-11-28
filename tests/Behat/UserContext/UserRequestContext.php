@@ -94,44 +94,6 @@ final class UserRequestContext implements Context
     }
 
     /**
-     * @Given updating user with initials :initials only
-     */
-    public function updatingUserInitialsOnly(string $initials): void
-    {
-        $this->state->requestBody = new UpdateUserInput('', $initials);
-    }
-
-    /**
-     * @Given updating user with email :email only
-     */
-    public function updatingUserEmailOnly(string $email): void
-    {
-        $this->state->requestBody = new UpdateUserInput($email);
-    }
-
-    /**
-     * @Given updating user with email :email and a valid two-factor code
-     */
-    public function updatingUserEmailWithTwoFactorCode(string $email): void
-    {
-        $this->state->requestBody = new UpdateUserInput(
-            $email,
-            null,
-            null,
-            null,
-            \OTPHP\TOTP::create('JBSWY3DPEHPK3PXP')->now()
-        );
-    }
-
-    /**
-     * @Given updating user with newPassword :newPassword only
-     */
-    public function updatingUserNewPasswordOnly(string $newPassword): void
-    {
-        $this->state->requestBody = new UpdateUserInput('', '', '', $newPassword);
-    }
-
-    /**
      * @Given creating user with email :email, initials :initials, password :password
      */
     public function creatingUser(

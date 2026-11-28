@@ -214,10 +214,9 @@ final readonly class ApiRateLimitGraphQlResolver
             return [];
         }
 
-        return [[
-            'name' => 'user_update',
-            'key' => $this->buildUserKey(basename($id)),
-        ]];
+        return [
+            ['name' => 'user_update', 'key' => $this->buildUserKey(basename($id))],
+        ];
     }
 
     /**

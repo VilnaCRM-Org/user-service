@@ -100,3 +100,22 @@ health-check queue and never create infrastructure. Static LocalStack credential
 are restricted to development and test configurations. See
 [SQS deployment configuration](advanced-configuration.md#sqs-credentials-in-aws)
 for the coordinated migration and local setup requirements.
+
+## Profile Changes and Re-authentication
+
+Which proof a profile change needs (`updateUser`, `PATCH`/`PUT /api/users/{id}`, `setPasswordUser`):
+
+- `initials`: the authenticated owner session only.
+- `email`: a sign-in no older than 300 seconds (the sudo-mode window of recovery-code regeneration) and a valid
+  second factor when 2FA is enabled; no password. The change is only *requested*. The account keeps the old address
+  (sign-in and password reset keep using it) until a single-use token mailed to the **new** address is presented.
+  The **old** address gets a notice with a cancel token and a second notice when the switch completes. Tokens are
+  stored as SHA-256 hashes and expire after 24 hours.
+- `newPassword`: the current password, as before. An account whose password its owner does not know
+  (`hasPassword: false`, created by social sign-in) is rejected here.
+- first password (`setPasswordUser`): allowed only while `hasPassword` is `false`, with a recent sign-in and the second
+  factor when enabled. It sends the "password changed" e-mail and revokes the other sessions.
+- A current password that is sent is always verified.
+
+GraphQL `updateUser` and `setPasswordUser` are covered by the `user_update` rate limiter (per user), and the token
+operations by `email_confirmation` (per IP).

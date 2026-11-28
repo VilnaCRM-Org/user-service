@@ -11,7 +11,6 @@ use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Command\SetPasswordCommand;
 use App\User\Application\Factory\SetPasswordCommandFactory;
-use App\User\Application\Factory\SetPasswordCommandFactoryInterface;
 use App\User\Application\MutationInput\SetPasswordMutationInput;
 use App\User\Application\Resolver\SetPasswordMutationResolver;
 use App\User\Application\Validator\MutationInputValidator;
