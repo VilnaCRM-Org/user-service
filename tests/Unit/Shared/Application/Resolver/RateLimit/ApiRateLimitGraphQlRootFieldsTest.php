@@ -53,8 +53,10 @@ final class ApiRateLimitGraphQlRootFieldsTest extends UnitTestCase
     public function testFieldsKeepDocumentOrderAcrossInlineAndNamedFragments(): void
     {
         $rootFields = $this->rootFields(
-            'mutation { first ... on Mutation { second } ...F last } '
-            . 'fragment F on Mutation { third }'
+            implode(' ', [
+                'mutation { first ... on Mutation { second } ...F last }',
+                'fragment F on Mutation { third }',
+            ])
         );
 
         self::assertSame(

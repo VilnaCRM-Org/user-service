@@ -42,14 +42,14 @@ final readonly class PasskeyAuthenticationIssuer
     }
 
     public function publishFailure(
-        User $user,
+        string $email,
         string $ipAddress,
         string $userAgent,
         string $reason
     ): void {
         try {
             $this->signInPublisher->publishFailed(
-                $user->getEmail(),
+                $email,
                 $ipAddress,
                 $userAgent,
                 $reason

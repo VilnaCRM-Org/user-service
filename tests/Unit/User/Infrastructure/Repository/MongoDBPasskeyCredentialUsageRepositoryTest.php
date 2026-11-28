@@ -83,39 +83,50 @@ final class MongoDBPasskeyCredentialUsageRepositoryTest extends MongoDBRepositor
         $equals = [];
         $sets = [];
         $queryBuilder->expects($this->once())->method('updateOne')->willReturnSelf();
-        $queryBuilder->method('field')->willReturnCallback(
-            static function (string $name) use (&$fields, $queryBuilder): Builder {
-                $fields[] = $name;
-
-                return $queryBuilder;
-            }
-        );
-        $queryBuilder->method('equals')->willReturnCallback(
-            static function (mixed $value) use (&$equals, $queryBuilder): Builder {
-                $equals[] = $value;
-
-                return $queryBuilder;
-            }
-        );
-        $queryBuilder->method('set')->willReturnCallback(
-            static function (mixed $value) use (&$sets, $queryBuilder): Builder {
-                $sets[] = $value;
-
-                return $queryBuilder;
-            }
-        );
+        $this->recordCalls($queryBuilder, 'field', $fields);
+        $this->recordCalls($queryBuilder, 'equals', $equals);
+        $this->recordCalls($queryBuilder, 'set', $sets);
         $queryBuilder->method('getQuery')->willReturn($query);
         $query->expects($this->once())->method('execute')->willReturnCallback(
             function () use (&$fields, &$equals, &$sets, $modifiedCount): int {
-                self::assertSame(
-                    ['id', 'credentialRecord', 'credentialRecord', 'lastUsedAt'],
-                    $fields
-                );
-                self::assertSame([$this->credential->getId(), $this->previousRecord], $equals);
-                self::assertSame([$this->newRecord, $this->usedAt], $sets);
+                $this->assertRecordedUpdate($fields, $equals, $sets);
 
                 return $modifiedCount;
             }
         );
+    }
+
+    /**
+     * @param list<DateTimeImmutable|string> $calls
+     */
+    private function recordCalls(Builder $queryBuilder, string $method, array &$calls): void
+    {
+        $queryBuilder->method($method)->willReturnCallback(
+            static function (
+                DateTimeImmutable|string $argument
+            ) use (
+                &$calls,
+                $queryBuilder
+            ): Builder {
+                $calls[] = $argument;
+
+                return $queryBuilder;
+            }
+        );
+    }
+
+    /**
+     * @param list<DateTimeImmutable|string> $fields
+     * @param list<DateTimeImmutable|string> $equals
+     * @param list<DateTimeImmutable|string> $sets
+     */
+    private function assertRecordedUpdate(array $fields, array $equals, array $sets): void
+    {
+        self::assertSame(
+            ['id', 'credentialRecord', 'credentialRecord', 'lastUsedAt'],
+            $fields
+        );
+        self::assertSame([$this->credential->getId(), $this->previousRecord], $equals);
+        self::assertSame([$this->newRecord, $this->usedAt], $sets);
     }
 }

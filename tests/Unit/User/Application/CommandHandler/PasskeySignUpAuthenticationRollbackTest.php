@@ -103,16 +103,7 @@ final class PasskeySignUpAuthenticationRollbackTest extends UnitTestCase
             $authenticationFailure,
             $rollbackFailure
         );
-        $this->logger->expects($this->once())
-            ->method('error')
-            ->with(
-                'Passkey signup rollback failed after authentication failure.',
-                self::callback(
-                    static fn (array $context): bool =>
-                        $context['exception'] === $authenticationFailure
-                        && $context['rollback_exception'] === $rollbackFailure
-                )
-            );
+        $this->expectRollbackFailureLogged($authenticationFailure, $rollbackFailure);
         $this->assertCompleteSignupThrows(
             $authenticationFailure,
             'Expected the original authentication failure was not thrown.'
@@ -166,6 +157,24 @@ final class PasskeySignUpAuthenticationRollbackTest extends UnitTestCase
         $this->expectCredentialVerification($challenge, $this->credentialPayload);
         $this->expectCredentialSavedThenDeleted();
         $this->expectNoPostAuthenticationEffects($failure);
+    }
+
+    private function expectRollbackFailureLogged(
+        RuntimeException $authenticationFailure,
+        RuntimeException $rollbackFailure
+    ): void {
+        $this->logger->expects($this->once())
+            ->method('error')
+            ->with(
+                'Passkey signup rollback failed after authentication failure.',
+                self::callback(static function (array $context) use (
+                    $authenticationFailure,
+                    $rollbackFailure
+                ): bool {
+                    return $context['exception'] === $authenticationFailure
+                        && $context['rollback_exception'] === $rollbackFailure;
+                })
+            );
     }
 
     private function expectAuthenticationFailureSurfacesUserDeleteFailure(

@@ -43,28 +43,8 @@ final class PasskeySignInFailureEventsTest extends UnitTestCase
     {
         parent::setUp();
 
-        $this->userRepository = $this->createMock(UserRepositoryInterface::class);
-        $this->userRepository->method('findByEmailCaseInsensitive')
-            ->willReturn(new UserCollection());
-        $this->credentialRepository = $this->createMock(
-            PasskeyCredentialRepositoryInterface::class
-        );
-        $this->challengeRepository = $this->createMock(PasskeyChallengeRepositoryInterface::class);
-        $this->credentialValidator = $this->createMock(PasskeyCredentialValidatorInterface::class);
-        $this->sessionFactory = $this->createMock(IssuedSessionFactoryInterface::class);
-        $this->signInPublisher = $this->createMock(SignInPublisherInterface::class);
-        $this->objects = new PasskeyCommandHandlerTestObjects($this->faker);
-        $this->support = new PasskeySignInCommandHandlerTestSupport(
-            $this->userRepository,
-            $this->credentialRepository,
-            $this->challengeRepository,
-            $this->createMock(IdFactoryInterface::class),
-            $this->credentialValidator,
-            $this->sessionFactory,
-            $this->createMock(PendingTwoFactorRepositoryInterface::class),
-            $this->signInPublisher,
-            $this->objects
-        );
+        $this->createMocks();
+        $this->support = $this->createSupport();
         $this->user = $this->objects->createUser(
             $this->objects->user('authenticationUserId'),
             $this->objects->user('authenticationEmail')
@@ -109,6 +89,36 @@ final class PasskeySignInFailureEventsTest extends UnitTestCase
             ->willThrowException(new RuntimeException('Event bus unavailable.'));
 
         $this->assertCompletionRejected();
+    }
+
+    private function createMocks(): void
+    {
+        $this->userRepository = $this->createMock(UserRepositoryInterface::class);
+        $this->userRepository->method('findByEmailCaseInsensitive')
+            ->willReturn(new UserCollection());
+        $this->credentialRepository = $this->createMock(
+            PasskeyCredentialRepositoryInterface::class
+        );
+        $this->challengeRepository = $this->createMock(PasskeyChallengeRepositoryInterface::class);
+        $this->credentialValidator = $this->createMock(PasskeyCredentialValidatorInterface::class);
+        $this->sessionFactory = $this->createMock(IssuedSessionFactoryInterface::class);
+        $this->signInPublisher = $this->createMock(SignInPublisherInterface::class);
+        $this->objects = new PasskeyCommandHandlerTestObjects($this->faker);
+    }
+
+    private function createSupport(): PasskeySignInCommandHandlerTestSupport
+    {
+        return new PasskeySignInCommandHandlerTestSupport(
+            $this->userRepository,
+            $this->credentialRepository,
+            $this->challengeRepository,
+            $this->createMock(IdFactoryInterface::class),
+            $this->credentialValidator,
+            $this->sessionFactory,
+            $this->createMock(PendingTwoFactorRepositoryInterface::class),
+            $this->signInPublisher,
+            $this->objects
+        );
     }
 
     private function invalidCredentialException(): UnauthorizedHttpException

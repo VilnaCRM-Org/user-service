@@ -14,7 +14,6 @@ use App\User\Application\Service\PasskeyTwoFactorHandler;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
-use App\User\Domain\Entity\User;
 use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use DateTimeImmutable;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
@@ -41,7 +40,7 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
         $userId = $challenge->getUserId();
         $storedCredential = $this->resolveStoredCredential($command->credential, $userId);
         $user = $this->userResolver->resolveCredentialOwner($storedCredential->getUserId());
-        $now = $this->verifyAndMarkUsed($command, $challenge, $user, $storedCredential);
+        $now = $this->verifyAndMarkUsed($command, $challenge, $user->getEmail(), $storedCredential);
         $rememberMe = $challenge->isRememberMe();
         $this->challengeResolver->deleteBestEffort($challenge, self::CLEANUP_FAILURE_MESSAGE);
 
@@ -73,14 +72,14 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
     private function verifyAndMarkUsed(
         CompletePasskeySignInCommand $command,
         PasskeyChallenge $challenge,
-        User $user,
+        string $email,
         PasskeyCredential $storedCredential
     ): DateTimeImmutable {
         try {
             return $this->verifyAndRecordUsage($challenge, $command->credential, $storedCredential);
         } catch (UnauthorizedHttpException $exception) {
             $this->authenticationIssuer->publishFailure(
-                $user,
+                $email,
                 $command->ipAddress,
                 $command->userAgent,
                 self::FAILURE_REASON
