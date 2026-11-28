@@ -40,7 +40,9 @@ jobs:
 
       - name: Install Symfony CLI
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        run: wget https://get.symfony.com/cli/installer -O - | bash
+        run: |
+          wget https://get.symfony.com/cli/installer -O - | bash
+          echo "$HOME/.config/symfony-cli/bin" >> "$GITHUB_PATH"
 
       - name: Composer validate
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
@@ -48,8 +50,8 @@ jobs:
 
       - name: Check symfony requirements
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        run: /home/runner/.symfony5/bin/symfony check:requirements
+        run: symfony check:requirements
 
       - name: Symfony security check
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        run: /home/runner/.symfony5/bin/symfony security:check
+        run: symfony security:check
