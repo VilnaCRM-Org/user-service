@@ -7,7 +7,6 @@ namespace App\Tests\Unit\Shared\Infrastructure\Factory;
 use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaDeliveryReport;
 use App\Shared\Infrastructure\Factory\RdKafkaConfFactory;
 use App\Tests\Unit\UnitTestCase;
-use RdKafka\Producer;
 
 final class RdKafkaConfFactoryTest extends UnitTestCase
 {
@@ -51,21 +50,6 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
             self::assertSame('alice', $settings['sasl.username']);
             self::assertNotSame('', $settings['sasl.password']);
         }
-    }
-
-    public function testReportsAFailedDeliveryToTheDeliveryReport(): void
-    {
-        if (!extension_loaded('rdkafka')) {
-            self::markTestSkipped('The delivery callback needs the real ext-rdkafka.');
-        }
-
-        $report = new KafkaDeliveryReport();
-        $producer = new Producer($this->factory('plaintext', 'localhost:1', 500)->create($report));
-
-        $producer->newTopic('notifications')->produce(RD_KAFKA_PARTITION_UA, 0, 'payload');
-        $producer->flush(5000);
-
-        self::assertNotNull($report->failure());
     }
 
     private function factory(

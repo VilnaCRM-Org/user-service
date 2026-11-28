@@ -8,11 +8,13 @@ use App\Shared\Application\DTO\BusEnvelope;
 use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaDeliveryReport;
 use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaNotDeliveredException;
 use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaNotFlushedException;
+use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaProducerFatalException;
 use App\Shared\Infrastructure\Bus\Event\Kafka\RdKafkaBusEnvelopePublisher;
 use App\Tests\Unit\UnitTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use RdKafka\Producer;
 use RdKafka\ProducerTopic;
+use Symfony\Component\Messenger\Exception\StopWorkerExceptionInterface;
 
 final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
 {
@@ -89,6 +91,38 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
         );
 
         $this->publisher->publish($this->envelope());
+    }
+
+    public function testAFatalProducerErrorStopsTheWorker(): void
+    {
+        $this->producer->method('newTopic')->willReturn($this->topic);
+        $this->producer->method('flush')->willReturnCallback(
+            function (): int {
+                $this->report->recordError(RD_KAFKA_RESP_ERR__FATAL, 'Fatal: sequence gap');
+
+                return RD_KAFKA_RESP_ERR__TIMED_OUT;
+            }
+        );
+
+        $this->expectException(KafkaProducerFatalException::class);
+        $this->expectExceptionMessage(
+            'The Kafka producer failed fatally and the worker must restart: Fatal: sequence gap.'
+        );
+
+        $this->publisher->publish($this->envelope());
+    }
+
+    public function testAProducerThatFailedFatallyEarlierProducesNothing(): void
+    {
+        $this->report->recordError(RD_KAFKA_RESP_ERR__FATAL, 'Fatal: sequence gap');
+        $this->producer->expects($this->never())->method('newTopic');
+
+        try {
+            $this->publisher->publish($this->envelope());
+            self::fail('The publisher must refuse to produce.');
+        } catch (StopWorkerExceptionInterface) {
+            $this->addToAssertionCount(1);
+        }
     }
 
     public function testForgetsTheFailureOfThePreviousRecord(): void

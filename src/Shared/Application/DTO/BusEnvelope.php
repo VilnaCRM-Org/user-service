@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\DTO;
 
+use App\Shared\Application\Bus\Event\BusEnvelopeTooLargeException;
 use InvalidArgumentException;
 
 /**
@@ -12,7 +13,8 @@ use InvalidArgumentException;
  * Members: `id` (lowercase UUID, the deduplication key), `type`, `occurredAt`
  * (RFC 3339, UTC), `data`, and the optional `userId` scope member. The rules
  * mirror the producer contract of notification-service, so that a record the
- * consumer would skip silently is refused here instead.
+ * consumer would skip silently is refused here instead, including a record
+ * value (the whole JSON, see toJson) larger than 64 KiB.
  */
 final readonly class BusEnvelope
 {
@@ -20,6 +22,7 @@ final readonly class BusEnvelope
         '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/D';
     private const TYPE_PATTERN = '/^[a-z][a-z0-9]*([._-][a-z0-9]+)*$/D';
     private const TYPE_MAX_LENGTH = 128;
+    private const RECORD_MAX_BYTES = 65536;
     private const OCCURRED_AT_PATTERN =
         '/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/D';
 
@@ -43,6 +46,11 @@ final readonly class BusEnvelope
 
         if ($userId !== null) {
             $this->assertMatches(self::UUID_PATTERN, $userId, 'userId');
+        }
+
+        $size = strlen($this->toJson());
+        if ($size > self::RECORD_MAX_BYTES) {
+            throw new BusEnvelopeTooLargeException($size, self::RECORD_MAX_BYTES);
         }
     }
 

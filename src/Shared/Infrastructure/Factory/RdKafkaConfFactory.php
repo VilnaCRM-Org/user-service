@@ -44,12 +44,25 @@ final readonly class RdKafkaConfFactory
             $conf->set('sasl.password', $this->saslPassword);
         }
 
+        $this->reportTo($conf, $deliveryReport);
+
+        return $conf;
+    }
+
+    private function reportTo(Conf $conf, KafkaDeliveryReport $deliveryReport): void
+    {
         $conf->setDrMsgCb(
             static function (mixed $producer, Message $message) use ($deliveryReport): void {
                 $deliveryReport->record($message->err, $message->errstr());
             }
         );
 
-        return $conf;
+        $conf->setErrorCb(
+            static function (mixed $producer, int $error, string $reason) use (
+                $deliveryReport
+            ): void {
+                $deliveryReport->recordError($error, $reason);
+            }
+        );
     }
 }

@@ -50,4 +50,33 @@ final class KafkaDeliveryReportTest extends UnitTestCase
 
         self::assertNull($report->failure());
     }
+
+    public function testKeepsAFatalErrorForTheLifeOfTheProcess(): void
+    {
+        $report = new KafkaDeliveryReport();
+
+        $report->recordError(RD_KAFKA_RESP_ERR__FATAL, 'Fatal: sequence gap');
+        $report->reset();
+
+        self::assertSame('Fatal: sequence gap', $report->fatalError());
+    }
+
+    public function testAFatalDeliveryFailureIsAFatalError(): void
+    {
+        $report = new KafkaDeliveryReport();
+
+        $report->record(RD_KAFKA_RESP_ERR__FATAL, 'Fatal: sequence gap');
+
+        self::assertSame('Fatal: sequence gap', $report->fatalError());
+    }
+
+    public function testOtherErrorsAreNotFatal(): void
+    {
+        $report = new KafkaDeliveryReport();
+
+        $report->recordError(RD_KAFKA_RESP_ERR__TRANSPORT, 'broker down');
+        $report->record(RD_KAFKA_RESP_ERR__TIMED_OUT, 'Local: Timed out');
+
+        self::assertNull($report->fatalError());
+    }
 }

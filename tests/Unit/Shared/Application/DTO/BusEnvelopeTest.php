@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Application\DTO;
 
+use App\Shared\Application\Bus\Event\BusEnvelopeTooLargeException;
 use App\Shared\Application\DTO\BusEnvelope;
 use App\Tests\Unit\UnitTestCase;
 use InvalidArgumentException;
@@ -176,6 +177,30 @@ final class BusEnvelopeTest extends UnitTestCase
 
         self::assertSame('2026-01-01T00:00:00Z', $first->occurredAt());
         self::assertSame('2026-12-31T23:59:59Z', $last->occurredAt());
+    }
+
+    public function testAcceptsARecordOfExactlyTheMaximumSize(): void
+    {
+        $envelope = $this->envelopeOfSize(65536);
+
+        self::assertSame(65536, strlen($envelope->toJson()));
+    }
+
+    public function testRejectsARecordLargerThanTheMaximum(): void
+    {
+        $this->expectException(BusEnvelopeTooLargeException::class);
+        $this->expectExceptionMessage(
+            'Bus envelope record is 65537 bytes; the limit is 65536 bytes.'
+        );
+
+        $this->envelopeOfSize(65537);
+    }
+
+    private function envelopeOfSize(int $bytes): BusEnvelope
+    {
+        $empty = strlen($this->envelope(['code' => ''])->toJson());
+
+        return $this->envelope(['code' => str_repeat('a', $bytes - $empty)]);
     }
 
     /**

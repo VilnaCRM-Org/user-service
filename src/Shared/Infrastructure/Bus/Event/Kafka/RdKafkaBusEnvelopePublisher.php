@@ -14,7 +14,9 @@ use RdKafka\Producer;
  * The producer is idempotent and waits for all in-sync replicas (see
  * RdKafkaConfFactory). The call blocks until the broker acknowledged the
  * record or the timeout passed, and throws then, so the Messenger worker that
- * calls it retries the message.
+ * calls it retries the message. After a fatal producer error it throws
+ * KafkaProducerFatalException, which stops the worker so that Supervisor
+ * restarts it.
  */
 final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisherInterface
 {
@@ -36,6 +38,7 @@ final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisher
     #[\Override]
     public function publish(BusEnvelope $envelope): void
     {
+        $this->assertProducerIsAlive();
         $this->deliveryReport->reset();
 
         $this->producer->newTopic($this->topic)->produce(
@@ -49,6 +52,7 @@ final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisher
         $result = $this->producer->flush(
             $this->deliveryTimeoutMs + self::FLUSH_GRACE_MS
         );
+        $this->assertProducerIsAlive();
         if ($result !== RD_KAFKA_RESP_ERR_NO_ERROR) {
             throw new KafkaNotFlushedException($envelope->id(), $result);
         }
@@ -56,6 +60,14 @@ final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisher
         $failure = $this->deliveryReport->failure();
         if ($failure !== null) {
             throw new KafkaNotDeliveredException($envelope->id(), $failure);
+        }
+    }
+
+    private function assertProducerIsAlive(): void
+    {
+        $fatalError = $this->deliveryReport->fatalError();
+        if ($fatalError !== null) {
+            throw new KafkaProducerFatalException($fatalError);
         }
     }
 }
