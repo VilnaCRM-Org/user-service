@@ -2,15 +2,16 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Integration\Shared\Application\Validator;
+namespace App\Tests\Integration\User\Application\Processor;
 
-use App\Tests\Integration\Shared\SharedIntegrationTestCase;
+use App\Tests\Integration\User\UserIntegrationTestCase;
 use App\User\Application\DTO\UserPatchDto;
 use App\User\Application\DTO\UserPutDto;
 use App\User\Application\MutationInput\UpdateUserMutationInput;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
-final class CurrentPasswordValidationIntegrationTest extends SharedIntegrationTestCase
+final class CurrentPasswordValidationIntegrationTest extends UserIntegrationTestCase
 {
     private ValidatorInterface $validator;
 
@@ -21,9 +22,7 @@ final class CurrentPasswordValidationIntegrationTest extends SharedIntegrationTe
         $this->validator = $this->container->get(ValidatorInterface::class);
     }
 
-    /**
-     * @dataProvider nonCompliantCurrentPasswordProvider
-     */
+    #[DataProvider('nonCompliantCurrentPasswordProvider')]
     public function testCurrentPasswordIsNotCheckedAgainstNewPasswordPolicy(
         string $currentPassword
     ): void {
