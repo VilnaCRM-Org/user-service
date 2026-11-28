@@ -49,4 +49,34 @@ final readonly class OAuthPublisher implements OAuthPublisherInterface
             $this->eventIdFactory->generate()
         ));
     }
+
+    #[\Override]
+    public function publishSocialIdentityLinked(
+        string $userId,
+        string $provider
+    ): void {
+        $this->eventBus->publish(
+            $this->oAuthEventFactory->createSocialIdentityLinked(
+                $userId,
+                $provider,
+                $this->eventIdFactory->generate()
+            )
+        );
+    }
+
+    #[\Override]
+    public function publishSocialIdentityUnlinked(
+        string $userId,
+        string $provider,
+        string $sessionId
+    ): void {
+        $this->eventBus->publish(
+            $this->oAuthEventFactory->createSocialIdentityUnlinked(
+                $userId,
+                $provider,
+                $sessionId,
+                $this->eventIdFactory->generate()
+            )
+        );
+    }
 }

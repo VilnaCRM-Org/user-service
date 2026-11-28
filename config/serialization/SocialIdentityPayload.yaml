@@ -1,0 +1,10 @@
+App\OAuth\Application\DTO\SocialIdentityPayload:
+  attributes:
+    id:
+      groups: ['social_identity:output']
+    provider:
+      groups: ['social_identity:output']
+    createdAt:
+      groups: ['social_identity:output']
+    lastUsedAt:
+      groups: ['social_identity:output']

@@ -17,6 +17,8 @@ final class OAuthSocialCallbackEndpointFactory implements EndpointFactoryInterfa
     private const AUTH_COOKIE_EXAMPLE = <<<'COOKIE'
 __Host-auth_token=<ACCESS_TOKEN_PLACEHOLDER>; Path=/; Secure; HttpOnly; SameSite=Lax
 COOKIE;
+    private const LINK_REDIRECT_EXAMPLE
+        = 'https://app.example.com/settings/social-networks?social_link=linked&provider=github';
     private const UNPROCESSABLE_ENTITY_ERROR_CODES = [
         'invalid_state',
         'provider_email_unavailable',
@@ -64,7 +66,14 @@ COOKIE;
     #[\Override]
     public function createEndpoint(OpenApi $openApi): void
     {
-        $openApi->getPaths()->addPath($this->endpointUri, $this->createPathItem());
+        $openApi->getPaths()->addPath(
+            $this->endpointUri,
+            new Model\PathItem(
+                summary: 'Handle social OAuth callback',
+                description: 'Completes the social OAuth sign-in flow.',
+                get: $this->createOperation(),
+            ),
+        );
     }
 
     private function createProviderParameter(): Model\Parameter
@@ -123,6 +132,7 @@ COOKIE;
      *
      * @psalm-return array{
      *     200: Model\Response,
+     *     302: Model\Response,
      *     400: Model\Response,
      *     409: Model\Response,
      *     422: Model\Response,
@@ -133,6 +143,7 @@ COOKIE;
     {
         $responses = [
             HttpResponse::HTTP_OK => $this->createSuccessResponse(),
+            HttpResponse::HTTP_FOUND => $this->createLinkRedirectResponse(),
         ];
 
         foreach (self::PROBLEM_RESPONSE_SPECS as $status => $responseSpec) {
@@ -153,6 +164,24 @@ COOKIE;
             description: 'Direct sign-in or pending 2FA response.',
             content: $this->createSuccessContent(),
             headers: $this->createSuccessHeaders(),
+        );
+    }
+
+    private function createLinkRedirectResponse(): Model\Response
+    {
+        return new Model\Response(
+            description: 'Link flow result: redirect to the frontend, no tokens are issued.',
+            headers: new ArrayObject([
+                'Location' => [
+                    'description' => 'Frontend URL carrying the social_link result code.',
+                    'schema' => [
+                        'type' => 'string',
+                        'format' => 'uri',
+                    ],
+                    'example' => self::LINK_REDIRECT_EXAMPLE,
+                ],
+                'Cache-Control' => $this->createCacheControlHeader(),
+            ]),
         );
     }
 
@@ -178,15 +207,6 @@ COOKIE;
         );
     }
 
-    private function createPathItem(): Model\PathItem
-    {
-        return new Model\PathItem(
-            summary: 'Handle social OAuth callback',
-            description: 'Completes the social OAuth sign-in flow.',
-            get: $this->createOperation(),
-        );
-    }
-
     private function createOperation(): Model\Operation
     {
         return new Model\Operation(
@@ -208,6 +228,8 @@ COOKIE;
                 'Consumes the OAuth state, exchanges the provider code,',
                 'requires the flow-binding cookie from the initiate redirect,',
                 'and returns either tokens or a pending 2FA session.',
+                'A link flow started by a signed-in user redirects to the frontend',
+                'with a result code instead and issues no tokens.',
             ],
         );
     }

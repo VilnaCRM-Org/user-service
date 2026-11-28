@@ -14,6 +14,12 @@ final class RecordingOAuthPublisher implements OAuthPublisherInterface
     /** @var list<array{userId: string, email: string, provider: string, sessionId: string}> */
     private array $signedInEvents = [];
 
+    /** @var list<array{userId: string, provider: string}> */
+    private array $linkedEvents = [];
+
+    /** @var list<array{userId: string, provider: string, sessionId: string}> */
+    private array $unlinkedEvents = [];
+
     public function __construct(private readonly OAuthPublisherInterface $inner)
     {
     }
@@ -55,6 +61,50 @@ final class RecordingOAuthPublisher implements OAuthPublisherInterface
         );
     }
 
+    #[\Override]
+    public function publishSocialIdentityLinked(
+        string $userId,
+        string $provider,
+    ): void {
+        $this->linkedEvents[] = [
+            'userId' => $userId,
+            'provider' => $provider,
+        ];
+
+        $this->inner->publishSocialIdentityLinked($userId, $provider);
+    }
+
+    #[\Override]
+    public function publishSocialIdentityUnlinked(
+        string $userId,
+        string $provider,
+        string $sessionId,
+    ): void {
+        $this->unlinkedEvents[] = [
+            'userId' => $userId,
+            'provider' => $provider,
+            'sessionId' => $sessionId,
+        ];
+
+        $this->inner->publishSocialIdentityUnlinked($userId, $provider, $sessionId);
+    }
+
+    /**
+     * @return list<array{userId: string, provider: string}>
+     */
+    public function linkedEvents(): array
+    {
+        return $this->linkedEvents;
+    }
+
+    /**
+     * @return list<array{userId: string, provider: string, sessionId: string}>
+     */
+    public function unlinkedEvents(): array
+    {
+        return $this->unlinkedEvents;
+    }
+
     /**
      * @return list<array{userId: string, email: string, provider: string}>
      */
@@ -75,5 +125,7 @@ final class RecordingOAuthPublisher implements OAuthPublisherInterface
     {
         $this->createdEvents = [];
         $this->signedInEvents = [];
+        $this->linkedEvents = [];
+        $this->unlinkedEvents = [];
     }
 }

@@ -18,4 +18,15 @@ interface OAuthPublisherInterface
         string $provider,
         string $sessionId
     ): void;
+
+    public function publishSocialIdentityLinked(
+        string $userId,
+        string $provider
+    ): void;
+
+    public function publishSocialIdentityUnlinked(
+        string $userId,
+        string $provider,
+        string $sessionId
+    ): void;
 }

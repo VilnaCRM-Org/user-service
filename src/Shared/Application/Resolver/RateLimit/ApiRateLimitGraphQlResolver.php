@@ -139,6 +139,10 @@ final readonly class ApiRateLimitGraphQlResolver
             ],
             'signOut' => $this->resolveAuthenticatedTargets($request, 'signout'),
             'signOutAll' => $this->resolveAuthenticatedTargets($request, 'signout_all'),
+            'unlinkSocialIdentityUser' => $this->resolveAuthenticatedTargets(
+                $request,
+                'social_unlink'
+            ),
             default => [],
         };
     }

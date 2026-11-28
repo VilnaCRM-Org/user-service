@@ -1,0 +1,17 @@
+resources:
+  App\OAuth\Application\DTO\SocialIdentityPayload:
+    shortName: 'SocialIdentity'
+    normalizationContext:
+      groups: ['social_identity:output']
+
+    properties:
+      id:
+        identifier: true
+
+    operations: []
+
+    graphQlOperations:
+      - class: 'ApiPlatform\Metadata\GraphQl\QueryCollection'
+        provider: 'App\OAuth\Application\Provider\SocialIdentityCollectionProvider'
+        security: "is_granted('ROLE_USER')"
+        paginationMaximumItemsPerPage: 100

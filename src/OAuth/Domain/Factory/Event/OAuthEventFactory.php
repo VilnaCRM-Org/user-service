@@ -6,6 +6,8 @@ namespace App\OAuth\Domain\Factory\Event;
 
 use App\OAuth\Domain\Event\OAuthUserCreatedEvent;
 use App\OAuth\Domain\Event\OAuthUserSignedInEvent;
+use App\OAuth\Domain\Event\SocialIdentityLinkedEvent;
+use App\OAuth\Domain\Event\SocialIdentityUnlinkedEvent;
 
 /**
  * @psalm-api
@@ -38,6 +40,34 @@ final class OAuthEventFactory implements OAuthEventFactoryInterface
         return new OAuthUserSignedInEvent(
             $userId,
             $email,
+            $provider,
+            $sessionId,
+            $eventId
+        );
+    }
+
+    #[\Override]
+    public function createSocialIdentityLinked(
+        string $userId,
+        string $provider,
+        string $eventId
+    ): SocialIdentityLinkedEvent {
+        return new SocialIdentityLinkedEvent(
+            $userId,
+            $provider,
+            $eventId
+        );
+    }
+
+    #[\Override]
+    public function createSocialIdentityUnlinked(
+        string $userId,
+        string $provider,
+        string $sessionId,
+        string $eventId
+    ): SocialIdentityUnlinkedEvent {
+        return new SocialIdentityUnlinkedEvent(
+            $userId,
             $provider,
             $sessionId,
             $eventId

@@ -35,6 +35,11 @@ error:
   password-reset-token-already-used: 'Password reset token has already been used'
   password-reset-token-mismatch: 'Password reset token does not belong to the specified user'
   password-reset-rate-limit-exceeded: 'Password reset rate limit exceeded. Please try again later.'
+  provider-account-already-linked: 'This provider account is already linked to another user'
+  provider-already-linked: 'This provider is already linked to your account'
+  last-sign-in-method: 'The last way to sign in cannot be removed. Set a password or link another provider first.'
+  social-identity-not-found: 'This provider is not linked to your account'
+  social-identity-unlinked: 'This provider account was unlinked from the matching account. Sign in another way and link it again from settings.'
 password_reset:
   title: 'Password Reset Request'
   message: 'You have requested a password reset. Click the button below to reset your password.'

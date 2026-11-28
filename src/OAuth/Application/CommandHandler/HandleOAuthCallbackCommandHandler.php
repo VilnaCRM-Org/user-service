@@ -28,12 +28,36 @@ final class HandleOAuthCallbackCommandHandler implements CommandHandlerInterface
         private readonly IssuedSessionFactoryInterface $issuedSessionFactory,
         private readonly OAuthPublisherInterface $oAuthPublisher,
         private readonly OAuthCallbackTwoFactorHandler $twoFactorHandler,
+        private readonly OAuthLinkCallbackHandler $linkHandler,
     ) {
     }
 
     public function __invoke(HandleOAuthCallbackCommand $command): void
     {
-        $resolved = $this->resolveUser($command);
+        $statePayload = $this->stateRepository->validateAndConsume(
+            $command->state,
+            $command->provider,
+            $command->flowBindingToken,
+        );
+
+        if ($statePayload->linkUserId !== null) {
+            $this->linkHandler->handle(
+                $statePayload->linkUserId,
+                $statePayload,
+                $command,
+            );
+
+            return;
+        }
+
+        $this->signIn($command, $statePayload->codeVerifier);
+    }
+
+    private function signIn(
+        HandleOAuthCallbackCommand $command,
+        string $stateCodeVerifier,
+    ): void {
+        $resolved = $this->resolveUser($command, $stateCodeVerifier);
 
         if ($resolved->newlyCreated) {
             $this->oAuthPublisher->publishUserCreated(
@@ -54,17 +78,12 @@ final class HandleOAuthCallbackCommandHandler implements CommandHandlerInterface
 
     private function resolveUser(
         HandleOAuthCallbackCommand $command,
+        string $stateCodeVerifier,
     ): OAuthResolvedUser {
-        $statePayload = $this->stateRepository->validateAndConsume(
-            $command->state,
-            $command->provider,
-            $command->flowBindingToken,
-        );
-
         $oAuthProvider = $this->providerRegistry->get($command->provider);
 
         $codeVerifier = $oAuthProvider->supportsPkce()
-            ? $statePayload->codeVerifier
+            ? $stateCodeVerifier
             : null;
 
         $accessToken = $oAuthProvider->exchangeCode(

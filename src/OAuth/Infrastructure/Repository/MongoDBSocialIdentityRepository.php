@@ -54,4 +54,23 @@ final class MongoDBSocialIdentityRepository extends ServiceDocumentRepository im
             'provider' => (string) $provider,
         ]);
     }
+
+    /**
+     * @return list<SocialIdentity>
+     */
+    #[\Override]
+    public function findByUserId(string $userId): array
+    {
+        return array_values($this->findBy(
+            ['userId' => $userId],
+            ['createdAt' => 'asc'],
+        ));
+    }
+
+    #[\Override]
+    public function delete(SocialIdentity $socialIdentity): void
+    {
+        $this->documentManager->remove($socialIdentity);
+        $this->documentManager->flush();
+    }
 }

@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Unit\OAuth\Application\Controller;
+
+use App\OAuth\Application\Command\StartSocialLinkCommand;
+use App\OAuth\Application\Controller\SocialLinkStartController;
+use App\OAuth\Application\DTO\InitiateOAuthResponse;
+use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
+use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
+use App\Shared\Domain\Bus\Command\CommandBusInterface;
+use App\Shared\Domain\ValueObject\Uuid;
+use App\Tests\Unit\UnitTestCase;
+use App\User\Application\DTO\AuthorizationUserDto;
+use App\User\Application\Resolver\CurrentUserIdentityResolver;
+use PHPUnit\Framework\MockObject\MockObject;
+use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+
+final class SocialLinkStartControllerTest extends UnitTestCase
+{
+    private const CALLBACK_URI = 'https://api.example.test/api/auth/social/github/callback';
+    private CommandBusInterface&MockObject $commandBus;
+    private string $userId;
+
+    #[\Override]
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->commandBus = $this->createMock(CommandBusInterface::class);
+        $this->userId = $this->faker->uuid();
+    }
+
+    public function testReturnsAuthorizationUrlAndFlowCookieWithoutRedirecting(): void
+    {
+        $authorizationUrl = $this->faker->url();
+        $flowBindingToken = $this->faker->sha256();
+        $this->commandBus->expects($this->once())
+            ->method('dispatch')
+            ->with($this->callback($this->answeringWith($authorizationUrl, $flowBindingToken)));
+
+        $response = $this->invoke($this->createController('session-id'));
+
+        $this->assertInstanceOf(JsonResponse::class, $response);
+        $this->assertSame(Response::HTTP_OK, $response->getStatusCode());
+        $this->assertSame(
+            ['authorization_url' => $authorizationUrl],
+            json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR)
+        );
+        $this->assertSame('no-cache', $response->headers->get('Pragma'));
+        $cookies = $response->headers->getCookies();
+        $this->assertCount(1, $cookies);
+        $this->assertSame(OAuthFlowCookieFactory::COOKIE_NAME, $cookies[0]->getName());
+        $this->assertSame($flowBindingToken, $cookies[0]->getValue());
+        $cacheControl = (string) $response->headers->get('Cache-Control');
+        $this->assertStringContainsString('no-store', $cacheControl);
+    }
+
+    public function testPropagatesRefusalsWithoutSettingACookie(): void
+    {
+        $this->commandBus->method('dispatch')
+            ->willThrowException(new ProviderAlreadyLinkedException());
+
+        $this->expectException(ProviderAlreadyLinkedException::class);
+
+        $this->invoke($this->createController('session-id'));
+    }
+
+    private function answeringWith(string $authorizationUrl, string $flowBindingToken): \Closure
+    {
+        return function (StartSocialLinkCommand $command) use (
+            $authorizationUrl,
+            $flowBindingToken
+        ): bool {
+            $command->setResponse(new InitiateOAuthResponse(
+                $authorizationUrl,
+                $this->faker->sha256(),
+                $flowBindingToken,
+            ));
+
+            return $command->provider === 'github'
+                && $command->userId === $this->userId
+                && $command->sessionId === 'session-id'
+                && $command->redirectUri === self::CALLBACK_URI;
+        };
+    }
+
+    private function invoke(SocialLinkStartController $controller): Response
+    {
+        $url = 'https://api.example.test/api/social-identities/github/link';
+
+        return $controller('github', Request::create($url, 'POST'));
+    }
+
+    private function createController(string $sessionId): SocialLinkStartController
+    {
+        $user = new AuthorizationUserDto(
+            $this->faker->safeEmail(),
+            $this->faker->name(),
+            $this->faker->password(),
+            new Uuid($this->userId),
+            true
+        );
+        $token = $this->createMock(TokenInterface::class);
+        $token->method('getAttribute')->with('sid')->willReturn($sessionId);
+        $security = $this->createMock(Security::class);
+        $security->method('getUser')->willReturn($user);
+        $security->method('getToken')->willReturn($token);
+
+        return new SocialLinkStartController(
+            $this->commandBus,
+            new OAuthFlowCookieFactory(),
+            new CurrentUserIdentityResolver($security),
+        );
+    }
+}

@@ -8,7 +8,9 @@ use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
 use App\OAuth\Application\Controller\OAuthCallbackController;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
+use App\OAuth\Application\Factory\SocialLinkRedirectUrlFactory;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
+use App\Shared\Application\Factory\FrontendUrlFactory;
 use App\Shared\Domain\Bus\Command\CommandBusInterface;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\AuthCookieFactoryInterface;
@@ -37,6 +39,10 @@ final class OAuthCallbackControllerTest extends UnitTestCase
         $this->controller = new OAuthCallbackController(
             $this->commandBus,
             $this->authCookieFactory,
+            new SocialLinkRedirectUrlFactory(
+                new FrontendUrlFactory('http://localhost:3000'),
+                '/settings/social-networks',
+            ),
         );
     }
 

@@ -15,6 +15,7 @@ class User implements UserInterface
 {
     private bool $confirmed;
     private bool $twoFactorEnabled;
+    private bool $hasPassword = true;
     private ?string $twoFactorSecret;
     private string $normalizedEmail = '';
     private ?int $lastAcceptedTotpTimestep;
@@ -112,6 +113,23 @@ class User implements UserInterface
     public function setPassword(string $password): void
     {
         $this->password = $password;
+    }
+
+    /**
+     * Whether the owner knows the account password. It is false for accounts
+     * created by social sign-in, which store a random password nobody sees.
+     */
+    public function hasPassword(): bool
+    {
+        return $this->hasPassword;
+    }
+
+    /**
+     * @internal For Doctrine ODM hydration and account creation only.
+     */
+    public function setHasPassword(bool $hasPassword): void
+    {
+        $this->hasPassword = $hasPassword;
     }
 
     #[\Override]

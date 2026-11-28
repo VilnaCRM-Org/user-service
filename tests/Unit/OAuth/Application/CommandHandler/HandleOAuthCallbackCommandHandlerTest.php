@@ -8,11 +8,15 @@ use App\OAuth\Application\Collection\OAuthProviderCollection;
 use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
 use App\OAuth\Application\CommandHandler\HandleOAuthCallbackCommandHandler;
 use App\OAuth\Application\CommandHandler\OAuthCallbackTwoFactorHandler;
+use App\OAuth\Application\CommandHandler\OAuthLinkCallbackHandler;
 use App\OAuth\Application\DTO\OAuthResolvedUser;
 use App\OAuth\Application\Provider\OAuthProviderInterface;
 use App\OAuth\Application\Provider\OAuthProviderRegistry;
 use App\OAuth\Application\Resolver\OAuthUserResolverInterface;
+use App\OAuth\Application\Service\SocialIdentityLinker;
 use App\OAuth\Domain\Repository\OAuthStateRepositoryInterface;
+use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
+use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthStatePayload;
 use App\OAuth\Domain\ValueObject\OAuthUserProfile;
@@ -27,6 +31,7 @@ use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\PendingTwoFactorFactory;
 use App\User\Domain\Factory\UserFactory;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
+use App\User\Domain\Repository\UserRepositoryInterface;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Uid\Ulid;
@@ -309,6 +314,22 @@ final class HandleOAuthCallbackCommandHandlerTest extends UnitTestCase
             $this->sessionFactory,
             $this->oAuthPublisher,
             $twoFactorHandler,
+            $this->createLinkHandler($registry),
+        );
+    }
+
+    private function createLinkHandler(
+        OAuthProviderRegistry $registry,
+    ): OAuthLinkCallbackHandler {
+        return new OAuthLinkCallbackHandler(
+            $registry,
+            new SocialIdentityLinker(
+                $this->createMock(SocialIdentityRepositoryInterface::class),
+                $this->idFactory,
+                $this->createMock(UnlinkedSocialIdentityRepositoryInterface::class),
+                $this->createMock(UserRepositoryInterface::class),
+            ),
+            $this->oAuthPublisher,
         );
     }
 }

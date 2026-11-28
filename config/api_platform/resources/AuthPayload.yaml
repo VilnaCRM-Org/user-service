@@ -131,3 +131,17 @@ resources:
           groups: ['auth:output']
         denormalizationContext:
           groups: []
+      - class: 'ApiPlatform\Metadata\GraphQl\Mutation'
+        shortName: 'User'
+        resolver: 'App\OAuth\Application\Resolver\UnlinkSocialIdentityMutationResolver'
+        name: 'unlinkSocialIdentity'
+        security: "is_granted('ROLE_USER')"
+        deserialize: false
+        output: 'App\User\Application\DTO\AuthPayload'
+        normalizationContext:
+          groups: ['auth:output']
+        denormalizationContext:
+          groups: []
+        extraArgs:
+          provider:
+            type: 'String!'

@@ -17,6 +17,7 @@ final class InitiateOAuthCommand implements CommandInterface
     public function __construct(
         public readonly string $provider,
         public readonly string $redirectUri,
+        public readonly ?string $linkUserId = null,
     ) {
     }
 

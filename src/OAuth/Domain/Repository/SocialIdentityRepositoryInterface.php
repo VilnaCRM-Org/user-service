@@ -20,4 +20,11 @@ interface SocialIdentityRepositoryInterface
         string $userId,
         OAuthProvider $provider,
     ): ?SocialIdentity;
+
+    /**
+     * @return list<SocialIdentity>
+     */
+    public function findByUserId(string $userId): array;
+
+    public function delete(SocialIdentity $socialIdentity): void;
 }

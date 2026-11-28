@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\OAuth\Application\CommandHandler;
+
+use App\OAuth\Application\Command\UnlinkSocialIdentityCommand;
+use App\OAuth\Application\Service\SocialIdentityUnlinker;
+use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
+use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
+use App\User\Application\Validator\SudoModeValidator;
+use App\User\Domain\Entity\User;
+use App\User\Domain\Exception\UserNotFoundException;
+use App\User\Domain\Repository\UserRepositoryInterface;
+
+/**
+ * Removes a linked provider from the signed-in user, unless it is the last
+ * way the user can sign in.
+ *
+ * @psalm-api
+ */
+final readonly class UnlinkSocialIdentityCommandHandler implements CommandHandlerInterface
+{
+    public function __construct(
+        private SocialIdentityUnlinker $socialIdentityUnlinker,
+        private UserRepositoryInterface $userRepository,
+        private SudoModeValidator $sudoModeValidator,
+        private OAuthPublisherInterface $oAuthPublisher,
+    ) {
+    }
+
+    public function __invoke(UnlinkSocialIdentityCommand $command): void
+    {
+        $this->sudoModeValidator->assertRecentAuthentication($command->sessionId);
+
+        $user = $this->userRepository->findById($command->userId);
+        if (!$user instanceof User) {
+            throw new UserNotFoundException();
+        }
+
+        $provider = $this->socialIdentityUnlinker->unlink(
+            $command->userId,
+            $command->provider,
+            $user->hasPassword(),
+        );
+
+        $this->oAuthPublisher->publishSocialIdentityUnlinked(
+            $command->userId,
+            $provider,
+            $command->sessionId,
+        );
+    }
+}

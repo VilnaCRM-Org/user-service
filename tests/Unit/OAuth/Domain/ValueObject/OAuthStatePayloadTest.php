@@ -126,6 +126,51 @@ final class OAuthStatePayloadTest extends UnitTestCase
         $this->assertFalse($base->equals($other));
     }
 
+    public function testLinkUserIdDefaultsToNull(): void
+    {
+        $this->assertNull($this->createPayload()->linkUserId);
+    }
+
+    public function testEqualsReturnsFalseForDifferentLinkUserId(): void
+    {
+        $base = $this->createPayload();
+        $linked = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            $this->faker->uuid(),
+        );
+
+        $this->assertFalse($base->equals($linked));
+        $this->assertFalse($linked->equals($base));
+    }
+
+    public function testEqualsReturnsTrueForSameLinkUserId(): void
+    {
+        $userId = $this->faker->uuid();
+        $base = $this->createPayload();
+        $first = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            $userId,
+        );
+        $second = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            $userId,
+        );
+
+        $this->assertTrue($first->equals($second));
+    }
+
     private function createPayload(): OAuthStatePayload
     {
         return new OAuthStatePayload(

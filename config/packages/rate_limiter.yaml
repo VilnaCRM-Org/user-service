@@ -234,3 +234,21 @@ framework:
           amount: '%env(int:OAUTH_SOCIAL_CALLBACK_RATE_LIMIT_MAX_REQUESTS)%',
         }
       cache_pool: 'cache.app'
+    social_link_start:
+      policy: 'token_bucket'
+      limit: '%env(int:SOCIAL_LINK_START_RATE_LIMIT_MAX_REQUESTS)%'
+      rate:
+        {
+          interval: '%env(string:SOCIAL_LINK_START_RATE_LIMIT_INTERVAL)%',
+          amount: '%env(int:SOCIAL_LINK_START_RATE_LIMIT_MAX_REQUESTS)%',
+        }
+      cache_pool: 'cache.app'
+    social_unlink:
+      policy: 'token_bucket'
+      limit: '%env(int:SOCIAL_UNLINK_RATE_LIMIT_MAX_REQUESTS)%'
+      rate:
+        {
+          interval: '%env(string:SOCIAL_UNLINK_RATE_LIMIT_INTERVAL)%',
+          amount: '%env(int:SOCIAL_UNLINK_RATE_LIMIT_MAX_REQUESTS)%',
+        }
+      cache_pool: 'cache.app'
