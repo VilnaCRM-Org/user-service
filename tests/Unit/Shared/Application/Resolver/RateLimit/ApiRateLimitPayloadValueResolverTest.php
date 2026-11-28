@@ -411,6 +411,34 @@ GRAPHQL,
         );
     }
 
+    public function testResolveNestedIgnoresKeyOutsideTheRequestedPath(): void
+    {
+        $resolver = $this->createResolver();
+        $request = $this->createGraphQlBodyRequest([
+            'pendingSessionId' => $this->faker->uuid(),
+            'variables' => ['input' => ['other' => $this->faker->uuid()]],
+        ]);
+
+        self::assertNull(
+            $resolver->resolveNested($request, ['variables', 'input'], ['pendingSessionId'])
+        );
+    }
+
+    public function testResolveNestedPrefersValueUnderPathOverTopLevelKey(): void
+    {
+        $nestedValue = $this->faker->uuid();
+        $resolver = $this->createResolver();
+        $request = $this->createGraphQlBodyRequest([
+            'pendingSessionId' => $this->faker->uuid(),
+            'variables' => ['input' => ['pendingSessionId' => $nestedValue]],
+        ]);
+
+        self::assertSame(
+            $nestedValue,
+            $resolver->resolveNested($request, ['variables', 'input'], ['pendingSessionId'])
+        );
+    }
+
     public function testResolveNestedReturnsNullWhenPathSegmentMissing(): void
     {
         $resolver = $this->createResolver();

@@ -153,4 +153,24 @@ final class ApiRateLimitClientIdentityResolverEmailSessionTest extends RateLimit
 
         self::assertSame($sessionId, $resolver->resolvePendingSessionId($request));
     }
+
+    public function testResolvePendingSessionIdFromGraphQlVariablesInput(): void
+    {
+        $sessionId = $this->faker->uuid();
+        $resolver = $this->createClientIdentityResolver();
+        $request = Request::create(
+            '/api/graphql',
+            'POST',
+            [],
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json'],
+            json_encode(
+                ['variables' => ['input' => ['pendingSessionId' => $sessionId]]],
+                JSON_THROW_ON_ERROR
+            )
+        );
+
+        self::assertSame($sessionId, $resolver->resolvePendingSessionId($request));
+    }
 }
