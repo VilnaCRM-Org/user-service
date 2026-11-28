@@ -12,6 +12,7 @@ resources:
       'App\User\Domain\Exception\PasswordResetTokenMismatchException': 400
       'App\User\Domain\Exception\PasswordResetRateLimitExceededException': 429
       'App\User\Domain\Exception\InvalidAvatarException': 422
+      'App\User\Domain\Exception\AvatarStorageException': 503
     normalizationContext:
       groups: ['output']
 
@@ -107,6 +108,10 @@ resources:
           responses:
             200:
               description: 'Photo stored; the user with its new avatarUrl'
+              content:
+                application/json:
+                  schema:
+                    $ref: '#/components/schemas/User-output'
             401:
               description: 'Authentication required'
             403:
@@ -121,6 +126,8 @@ resources:
               description: 'Missing file, oversized file, non-image or unaccepted image type'
             429:
               description: 'Too many photo changes'
+            503:
+              description: 'The photo could not be stored; retry later'
       remove_avatar_http:
         class: 'ApiPlatform\Metadata\Delete'
         uriTemplate: '/users/{id}/avatar'

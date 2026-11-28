@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\User\Infrastructure\Adapter;
 
-use App\User\Application\Factory\AvatarKeyFactory;
 use App\User\Domain\Contract\AvatarStorageInterface;
 use App\User\Domain\Exception\AvatarStorageException;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -66,7 +65,7 @@ final readonly class LocalFilesystemAvatarStorage implements AvatarStorageInterf
 
     private function pathFor(string $key): ?string
     {
-        if (preg_match('/^' . AvatarKeyFactory::PATTERN . '$/D', $key) !== 1) {
+        if (preg_match('/^' . AvatarStorageInterface::KEY_PATTERN . '$/D', $key) !== 1) {
             return null;
         }
 

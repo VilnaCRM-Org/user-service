@@ -147,6 +147,7 @@ See [User profile photo](user-avatars.md) for the storage, Kubernetes volume and
 - `AVATAR_PUBLIC_BASE_URL`: Public origin used to build `User.avatarUrl` (CDN or ingress path, default: `https://localhost/api/avatars`). Clients with a strict CSP must allow it in `img-src`.
 - `AVATAR_MAX_BYTES`: Largest accepted upload in bytes (default: 2097152).
 - `AVATAR_MAX_DIMENSION`: Largest accepted width or height in pixels (default: 4096).
+- `AVATAR_MAX_PIXELS`: Largest accepted total pixel count, width times height (default: 16000000); checked before the image is decoded.
 
 #### CORS
 

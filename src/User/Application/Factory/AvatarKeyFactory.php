@@ -9,8 +9,6 @@ namespace App\User\Application\Factory;
  */
 final class AvatarKeyFactory implements AvatarKeyFactoryInterface
 {
-    public const PATTERN = '[a-f0-9]{32}\.webp';
-
     #[\Override]
     public function create(): string
     {

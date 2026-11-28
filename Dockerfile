@@ -58,6 +58,7 @@ RUN set -eux; \
     install-php-extensions \
         @composer \
         "$apcu_src/apcu-${APCU_VERSION#v}" \
+        exif \
         gd \
         intl \
         opcache \

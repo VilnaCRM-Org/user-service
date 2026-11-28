@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e8aa6bcb6f87bc36cf05c8f01315f3a6",
+    "content-hash": "33de928358c05fdd57de0299a4702237",
     "packages": [
         {
             "name": "api-platform/core",
@@ -19487,6 +19487,7 @@
         "php": ">=8.4",
         "ext-ctype": "*",
         "ext-dom": "*",
+        "ext-exif": "*",
         "ext-gd": "*",
         "ext-iconv": "*",
         "ext-mbstring": "*",

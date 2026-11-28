@@ -6,6 +6,7 @@ namespace App\Tests\Unit\User\Application\Factory;
 
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\AvatarKeyFactory;
+use App\User\Domain\Contract\AvatarStorageInterface;
 
 final class AvatarKeyFactoryTest extends UnitTestCase
 {
@@ -13,7 +14,7 @@ final class AvatarKeyFactoryTest extends UnitTestCase
     {
         $key = (new AvatarKeyFactory())->create();
 
-        $this->assertMatchesRegularExpression('/^' . AvatarKeyFactory::PATTERN . '$/D', $key);
+        $this->assertMatchesRegularExpression('/^' . AvatarStorageInterface::KEY_PATTERN . '$/D', $key);
     }
 
     public function testKeysAreUnique(): void

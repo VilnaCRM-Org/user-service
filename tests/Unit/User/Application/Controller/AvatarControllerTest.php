@@ -29,8 +29,8 @@ final class AvatarControllerTest extends UnitTestCase
         );
         $cacheControl = (string) $response->headers->get('Cache-Control');
         $this->assertStringContainsString('public', $cacheControl);
-        $this->assertStringContainsString('max-age=31536000', $cacheControl);
-        $this->assertStringContainsString('immutable', $cacheControl);
+        $this->assertStringContainsString('max-age=86400', $cacheControl);
+        $this->assertStringNotContainsString('immutable', $cacheControl);
     }
 
     public function testUnknownKeyIsNotFound(): void

@@ -2432,6 +2432,10 @@ paths:
       responses:
         '200':
           description: 'Photo stored; the user with its new avatarUrl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User-output'
         '401':
           description: 'Authentication required'
         '403':
@@ -2446,6 +2450,8 @@ paths:
           description: 'Missing file, oversized file, non-image or unaccepted image type'
         '429':
           description: 'Too many photo changes'
+        '503':
+          description: 'The photo could not be stored; retry later'
         '500':
           description: 'Internal server error'
           content:
@@ -2552,6 +2558,86 @@ paths:
           style: simple
           explode: false
           example: 018dd6ba-e901-7a8c-b27d-65d122caca6f
+  '/api/avatars/{key}':
+    summary: 'Serves a profile photo'
+    description: 'Public. Returns the stored 512x512 WebP image.'
+    get:
+      operationId: avatar_serve_get
+      tags:
+        - User
+      responses:
+        '200':
+          description: 'The avatar image.'
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Cache-Control:
+              description: 'Cache control policy.'
+              schema:
+                type: string
+              example: 'public, max-age=86400'
+        '404':
+          description: 'No avatar is stored under this key.'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/404
+                title: 'An error occurred'
+                detail: 'Avatar not found.'
+                status: 404
+        '500':
+          description: 'Internal server error'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/500
+                title: 'An error occurred'
+                detail: 'Something went wrong'
+                status: 500
+          headers: {  }
+      summary: 'Serves a profile photo'
+      description: 'Serves the re-encoded image stored under a server-generated key.'
+      parameters:
+        -
+          name: key
+          in: path
+          description: 'Server-generated avatar object key.'
+          required: true
+          deprecated: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{32}\.webp$'
+          style: simple
+          explode: false
+          example: 0123456789abcdef0123456789abcdef.webp
+      security: []
   /api/reset-password:
     post:
       operationId: request_password_reset

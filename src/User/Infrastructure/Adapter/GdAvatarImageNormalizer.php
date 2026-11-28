@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\User\Infrastructure\Adapter;
 
 use App\User\Domain\Contract\AvatarImageNormalizerInterface;
+use App\User\Domain\Exception\AvatarStorageException;
 use App\User\Domain\Exception\InvalidAvatarException;
 
 /**
@@ -18,10 +19,24 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
     private const MIN_DIMENSION = 32;
     private const QUALITY = 85;
     private const ACCEPTED_TYPES = [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP];
+    /**
+     * EXIF orientation => [counter-clockwise rotation in degrees, flip mode or null].
+     * Orientation 1 (and anything unknown) needs no transformation.
+     */
+    private const ORIENTATIONS = [
+        2 => [0, IMG_FLIP_HORIZONTAL],
+        3 => [180, null],
+        4 => [0, IMG_FLIP_VERTICAL],
+        5 => [90, IMG_FLIP_VERTICAL],
+        6 => [270, null],
+        7 => [270, IMG_FLIP_VERTICAL],
+        8 => [90, null],
+    ];
 
     public function __construct(
         private int $maxBytes,
-        private int $maxDimension
+        private int $maxDimension,
+        private int $maxPixels
     ) {
     }
 
@@ -52,12 +67,54 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
             throw new InvalidAvatarException('The image could not be decoded.');
         }
 
-        $output = $this->resizeToSquare($source);
+        $output = $this->resizeToSquare($this->orient($source, $contents));
 
         ob_start();
-        imagewebp($output, null, self::QUALITY);
+        $written = imagewebp($output, null, self::QUALITY);
 
-        return (string) ob_get_clean();
+        return $this->assertEncoded($written, ob_get_clean());
+    }
+
+    private function assertEncoded(bool $written, string|false $output): string
+    {
+        if (!$written || $output === false || $output === '') {
+            throw new AvatarStorageException('The image could not be encoded.');
+        }
+
+        return $output;
+    }
+
+    /**
+     * Phone cameras store the pixels unrotated and record the rotation in the EXIF
+     * Orientation tag; re-encoding drops the tag, so the rotation is applied first.
+     */
+    private function orient(\GdImage $image, string $contents): \GdImage
+    {
+        [$angle, $flip] = self::ORIENTATIONS[$this->readOrientation($contents)] ?? [0, null];
+
+        $rotated = $angle === 0 ? $image : imagerotate($image, $angle, 0);
+        $image = $rotated instanceof \GdImage ? $rotated : $image;
+
+        if ($flip !== null) {
+            imageflip($image, $flip);
+        }
+
+        return $image;
+    }
+
+    private function readOrientation(string $contents): int
+    {
+        $stream = fopen('php://memory', 'r+b');
+        if ($stream === false) {
+            return 1;
+        }
+
+        fwrite($stream, $contents);
+        rewind($stream);
+        $exif = exif_read_data($stream, 'IFD0');
+        fclose($stream);
+
+        return is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
     }
 
     private function assertAcceptable(string $contents): void
@@ -69,6 +126,16 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
         }
 
         $this->assertDimensions($info[0], $info[1]);
+        $this->assertPixelBudget($info[0], $info[1]);
+    }
+
+    private function assertPixelBudget(int $width, int $height): void
+    {
+        if ($width * $height > $this->maxPixels) {
+            throw new InvalidAvatarException(
+                sprintf('The image must not exceed %d pixels in total.', $this->maxPixels)
+            );
+        }
     }
 
     private function assertDimensions(int $width, int $height): void

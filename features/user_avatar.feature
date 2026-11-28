@@ -15,6 +15,14 @@ Feature: User profile photo (avatar)
     And the served avatar should not contain EXIF or GPS metadata
     And the served avatar should have safe delivery headers
 
+  Scenario: A JPEG tagged with an EXIF orientation is accepted and re-encoded
+    Given I am authenticated as user "avatar-orientation@test.com"
+    When I upload the avatar fixture "photo-orientation-6.jpg" for the current user
+    Then the response status code should be 200
+    When I request the avatar URL from the last response
+    Then the served avatar should be a 512 x 512 webp image
+    And the served avatar should not contain EXIF or GPS metadata
+
   Scenario Outline: PNG and WebP images are accepted
     Given I am authenticated as user "<email>"
     When I upload the avatar fixture "<fixture>" for the current user

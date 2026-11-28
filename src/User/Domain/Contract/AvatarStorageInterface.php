@@ -12,6 +12,11 @@ namespace App\User\Domain\Contract;
 interface AvatarStorageInterface
 {
     /**
+     * Regular expression (without delimiters or anchors) every storage key must match.
+     */
+    public const KEY_PATTERN = '[a-f0-9]{32}\.webp';
+
+    /**
      * @throws \App\User\Domain\Exception\AvatarStorageException when the object cannot be written
      */
     public function put(string $key, string $contents, string $contentType): void;

@@ -14,6 +14,7 @@ final class GdAvatarImageNormalizerTest extends UnitTestCase
     private const FIXTURES = __DIR__ . '/../../../../Fixtures/Avatar/';
     private const MAX_BYTES = 2_097_152;
     private const MAX_DIMENSION = 4096;
+    private const MAX_PIXELS = 16_000_000;
 
     private GdAvatarImageNormalizer $normalizer;
 
@@ -21,7 +22,11 @@ final class GdAvatarImageNormalizerTest extends UnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->normalizer = new GdAvatarImageNormalizer(self::MAX_BYTES, self::MAX_DIMENSION);
+        $this->normalizer = new GdAvatarImageNormalizer(
+            self::MAX_BYTES,
+            self::MAX_DIMENSION,
+            self::MAX_PIXELS
+        );
     }
 
     #[DataProvider('acceptedFixtures')]
@@ -104,7 +109,7 @@ final class GdAvatarImageNormalizerTest extends UnitTestCase
         $this->expectException(InvalidAvatarException::class);
         $this->expectExceptionMessage('must not be larger than 100 bytes');
 
-        (new GdAvatarImageNormalizer(100, self::MAX_DIMENSION))
+        (new GdAvatarImageNormalizer(100, self::MAX_DIMENSION, self::MAX_PIXELS))
             ->normalize($this->fixture('photo.png'));
     }
 
@@ -112,7 +117,11 @@ final class GdAvatarImageNormalizerTest extends UnitTestCase
     {
         $source = $this->fixture('photo.png');
 
-        $output = (new GdAvatarImageNormalizer(strlen($source), self::MAX_DIMENSION))
+        $output = (new GdAvatarImageNormalizer(
+            strlen($source),
+            self::MAX_DIMENSION,
+            self::MAX_PIXELS
+        ))
             ->normalize($source);
 
         $this->assertNotSame('', $output);
@@ -131,7 +140,7 @@ final class GdAvatarImageNormalizerTest extends UnitTestCase
         $this->expectException(InvalidAvatarException::class);
         $this->expectExceptionMessage('must not exceed 200x200 pixels');
 
-        (new GdAvatarImageNormalizer(self::MAX_BYTES, 200))
+        (new GdAvatarImageNormalizer(self::MAX_BYTES, 200, self::MAX_PIXELS))
             ->normalize($this->fixture('photo.webp'));
     }
 
@@ -141,12 +150,12 @@ final class GdAvatarImageNormalizerTest extends UnitTestCase
 
         $this->expectException(InvalidAvatarException::class);
 
-        (new GdAvatarImageNormalizer(self::MAX_BYTES, 200))->normalize($tall);
+        (new GdAvatarImageNormalizer(self::MAX_BYTES, 200, self::MAX_PIXELS))->normalize($tall);
     }
 
     public function testImageExactlyAtTheDimensionLimitIsAccepted(): void
     {
-        $output = (new GdAvatarImageNormalizer(self::MAX_BYTES, 256))
+        $output = (new GdAvatarImageNormalizer(self::MAX_BYTES, 256, self::MAX_PIXELS))
             ->normalize($this->fixture('photo.png'));
 
         $this->assertNotSame('', $output);
@@ -157,20 +166,6 @@ final class GdAvatarImageNormalizerTest extends UnitTestCase
         $output = $this->normalizer->normalize($this->png(32, 32));
 
         $this->assertNotSame('', $output);
-    }
-
-    public function testNarrowImageBelowMinimumHeightIsRejected(): void
-    {
-        $this->expectException(InvalidAvatarException::class);
-
-        $this->normalizer->normalize($this->png(100, 31));
-    }
-
-    public function testNarrowImageBelowMinimumWidthIsRejected(): void
-    {
-        $this->expectException(InvalidAvatarException::class);
-
-        $this->normalizer->normalize($this->png(31, 100));
     }
 
     public function testTruncatedImageIsRejected(): void

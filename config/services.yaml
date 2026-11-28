@@ -389,6 +389,7 @@ services:
     arguments:
       $maxBytes: '%env(int:AVATAR_MAX_BYTES)%'
       $maxDimension: '%env(int:AVATAR_MAX_DIMENSION)%'
+      $maxPixels: '%env(int:AVATAR_MAX_PIXELS)%'
 
   App\User\Domain\Contract\AvatarImageNormalizerInterface: '@App\User\Infrastructure\Adapter\GdAvatarImageNormalizer'
 
