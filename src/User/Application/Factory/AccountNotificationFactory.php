@@ -9,6 +9,7 @@ use App\Shared\Domain\Bus\Event\DomainEvent;
 use App\User\Domain\Event\AllSessionsRevokedEvent;
 use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
+use App\User\Domain\Event\PasswordResetConfirmedEvent;
 use App\User\Domain\Event\TwoFactorDisabledEvent;
 use App\User\Domain\Event\TwoFactorEnabledEvent;
 use App\User\Domain\Event\UserUpdatedEvent;
@@ -27,6 +28,7 @@ use Symfony\Component\Uid\Factory\NameBasedUuidFactory;
 final readonly class AccountNotificationFactory
 {
     private const TYPE_PREFIX = 'user.';
+    private const PASSWORD_CHANGE_REASON = 'password_change';
 
     /**
      * @param NameBasedUuidFactory $envelopeIdFactory builds the envelope id from a
@@ -66,18 +68,45 @@ final readonly class AccountNotificationFactory
     private function describe(DomainEvent $event): ?array
     {
         return match (true) {
-            $event instanceof PasswordChangedEvent => [$event->userId, 'password_changed'],
+            $event instanceof PasswordChangedEvent => $this->passwordChange($event),
+            $event instanceof PasswordResetConfirmedEvent => [$event->userId, 'password_reset'],
             $event instanceof EmailChangedEvent => [$event->userId, 'email_changed'],
             $event instanceof UserUpdatedEvent => $this->nameChange($event),
             $event instanceof TwoFactorEnabledEvent => [$event->userId, 'two_factor_enabled'],
             $event instanceof TwoFactorDisabledEvent => [$event->userId, 'two_factor_disabled'],
-            $event instanceof AllSessionsRevokedEvent => [
-                $event->userId,
-                'all_sessions_revoked',
-                ['reason' => $event->reason, 'revokedCount' => $event->revokedCount],
-            ],
+            $event instanceof AllSessionsRevokedEvent => $this->sessionsRevoked($event),
             default => null,
         };
+    }
+
+    /**
+     * An event serialized before userId existed has no owner to address.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    private function passwordChange(PasswordChangedEvent $event): ?array
+    {
+        return $event->userId === null ? null : [$event->userId, 'password_changed'];
+    }
+
+    /**
+     * Nothing to tell when no session was revoked, or when the revocation
+     * is the side effect of a password change: user.password_changed
+     * already covers it.
+     *
+     * @return array{0: string, 1: string, 2: array<string, int|string>}|null
+     */
+    private function sessionsRevoked(AllSessionsRevokedEvent $event): ?array
+    {
+        if ($event->revokedCount === 0 || $event->reason === self::PASSWORD_CHANGE_REASON) {
+            return null;
+        }
+
+        return [
+            $event->userId,
+            'all_sessions_revoked',
+            ['reason' => $event->reason, 'revokedCount' => $event->revokedCount],
+        ];
     }
 
     /**

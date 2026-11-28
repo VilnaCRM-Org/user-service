@@ -113,6 +113,10 @@ services:
     arguments:
       $envelopeIdFactory: '@app.account_notification.envelope_id_factory'
 
+  App\User\Application\EventSubscriber\AccountNotificationEventSubscriber:
+    arguments:
+      $enabled: '%env(bool:ACCOUNT_NOTIFICATIONS_ENABLED)%'
+
   Ramsey\Uuid\Validator\GenericValidator: ~
 
   App\Shared\Application\OpenApi\Factory\OpenApiFactory:

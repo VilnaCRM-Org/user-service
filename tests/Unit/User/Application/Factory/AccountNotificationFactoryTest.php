@@ -12,6 +12,7 @@ use App\User\Application\Factory\AccountNotificationFactory;
 use App\User\Domain\Event\AllSessionsRevokedEvent;
 use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
+use App\User\Domain\Event\PasswordResetConfirmedEvent;
 use App\User\Domain\Event\SessionRevokedEvent;
 use App\User\Domain\Event\TwoFactorDisabledEvent;
 use App\User\Domain\Event\TwoFactorEnabledEvent;
@@ -46,6 +47,30 @@ final class AccountNotificationFactoryTest extends UnitTestCase
 
         self::assertSame('user.password_changed', $envelope->type());
         self::assertSame(['code' => 'password_changed'], $envelope->data());
+        self::assertSame(self::USER_ID, $envelope->userId());
+    }
+
+    public function testAPasswordChangeWithoutAnOwnerProducesNothing(): void
+    {
+        $event = PasswordChangedEvent::fromPrimitives(
+            ['email' => self::EMAIL],
+            self::EVENT_ID,
+            self::OCCURRED_ON
+        );
+
+        self::assertNull($this->factory->create($event));
+    }
+
+    public function testPasswordReset(): void
+    {
+        $envelope = $this->created(new PasswordResetConfirmedEvent(
+            self::USER_ID,
+            self::EVENT_ID,
+            self::OCCURRED_ON
+        ));
+
+        self::assertSame('user.password_reset', $envelope->type());
+        self::assertSame(['code' => 'password_reset'], $envelope->data());
         self::assertSame(self::USER_ID, $envelope->userId());
     }
 
@@ -110,7 +135,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
     {
         $envelope = $this->created(new AllSessionsRevokedEvent(
             self::USER_ID,
-            'password_change',
+            'user_initiated',
             3,
             self::EVENT_ID,
             self::OCCURRED_ON
@@ -120,11 +145,50 @@ final class AccountNotificationFactoryTest extends UnitTestCase
         self::assertSame(
             [
                 'code' => 'all_sessions_revoked',
-                'params' => ['reason' => 'password_change', 'revokedCount' => 3],
+                'params' => ['reason' => 'user_initiated', 'revokedCount' => 3],
             ],
             $envelope->data()
         );
         self::assertSame(self::USER_ID, $envelope->userId());
+    }
+
+    public function testNoSessionsRevokedProducesNothing(): void
+    {
+        $event = new AllSessionsRevokedEvent(
+            self::USER_ID,
+            'user_initiated',
+            0,
+            self::EVENT_ID,
+            self::OCCURRED_ON
+        );
+
+        self::assertNull($this->factory->create($event));
+    }
+
+    public function testARevocationCausedByAPasswordChangeProducesNothing(): void
+    {
+        $event = new AllSessionsRevokedEvent(
+            self::USER_ID,
+            'password_change',
+            3,
+            self::EVENT_ID,
+            self::OCCURRED_ON
+        );
+
+        self::assertNull($this->factory->create($event));
+    }
+
+    public function testARevocationCausedByAPasswordResetIsStillReported(): void
+    {
+        $envelope = $this->created(new AllSessionsRevokedEvent(
+            self::USER_ID,
+            'password_reset',
+            1,
+            self::EVENT_ID,
+            self::OCCURRED_ON
+        ));
+
+        self::assertSame('user.all_sessions_revoked', $envelope->type());
     }
 
     public function testEventsOutsideTheTableProduceNothing(): void
@@ -196,7 +260,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
         ));
         $sessions = $this->created(new AllSessionsRevokedEvent(
             self::USER_ID,
-            'password_change',
+            'user_initiated',
             1,
             self::EVENT_ID,
             self::OCCURRED_ON

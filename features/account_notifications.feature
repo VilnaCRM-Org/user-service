@@ -9,11 +9,21 @@ Feature: Account notification events for notification-service
     And updating user with email "notify-rest-new@test.com", initials "Brand New", oldPassword "passWORD1", newPassword "newPASSWORD2"
     When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb301"
     Then the response status code should be 200
-    And the queued account notifications should be "user.all_sessions_revoked, user.email_changed, user.name_changed, user.password_changed"
+    And the queued account notifications should be "user.email_changed, user.name_changed, user.password_changed"
     And every queued account notification should be addressed to user "8be90127-9840-4235-a6da-39b8debfb301"
     And no queued account notification should contain "notify-rest-new@test.com"
     And no queued account notification should contain "newPASSWORD2"
     And no queued account notification should contain "Brand New"
+
+  Scenario: Confirming a password reset queues one password reset notification without secrets
+    Given user with email "notify-reset@test.com" exists
+    And password reset token exists for user "notify-reset@test.com"
+    And confirming password reset with valid token and password "resetPASSWORD3"
+    When POST request is send to "/api/reset-password/confirm"
+    Then the response status code should be 204
+    And exactly one "user.password_reset" account notification should be queued
+    And no queued account notification should contain "notify-reset@test.com"
+    And no queued account notification should contain "resetPASSWORD3"
 
   Scenario: Updating a user without any change queues no notification
     Given I am authenticated as user "notify-rest2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb302"

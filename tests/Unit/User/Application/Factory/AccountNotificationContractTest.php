@@ -10,6 +10,7 @@ use App\Tests\Unit\User\Application\Factory\Stub\AccountNotificationFactoryFixtu
 use App\User\Domain\Event\AllSessionsRevokedEvent;
 use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
+use App\User\Domain\Event\PasswordResetConfirmedEvent;
 use App\User\Domain\Event\TwoFactorDisabledEvent;
 use App\User\Domain\Event\TwoFactorEnabledEvent;
 use App\User\Domain\Event\UserUpdatedEvent;
@@ -135,7 +136,7 @@ final class AccountNotificationContractTest extends UnitTestCase
             ),
             'user.all_sessions_revoked' => new AllSessionsRevokedEvent(
                 self::USER_ID,
-                'password_change',
+                'user_initiated',
                 2,
                 self::EVENT_ID
             ),
@@ -152,6 +153,10 @@ final class AccountNotificationContractTest extends UnitTestCase
 
         return [
             'user.password_changed' => new PasswordChangedEvent(...$owner, ...[self::EVENT_ID]),
+            'user.password_reset' => new PasswordResetConfirmedEvent(
+                self::USER_ID,
+                self::EVENT_ID
+            ),
             'user.email_changed' => new EmailChangedEvent(
                 ...$owner,
                 ...[$previous, self::EVENT_ID]

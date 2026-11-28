@@ -15,6 +15,7 @@ use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\UserFactoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Domain\ValueObject\UserUpdate;
+use App\User\Infrastructure\Publisher\PasswordResetConfirmationPublisherInterface;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\TransportInterface;
@@ -48,7 +49,7 @@ final class AccountNotificationEventSubscriberIntegrationTest extends UserIntegr
 
         $queued = $this->drainTransport();
         self::assertSame(
-            ['user.all_sessions_revoked', 'user.name_changed', 'user.password_changed'],
+            ['user.name_changed', 'user.password_changed'],
             $this->sortedTypes($queued)
         );
         $json = implode('', array_map($this->json(...), $queued));
@@ -56,6 +57,20 @@ final class AccountNotificationEventSubscriberIntegrationTest extends UserIntegr
         self::assertStringNotContainsString($initials, $json);
         self::assertSame([$user->getId()], array_values(array_unique($this->owners($queued))));
         self::assertMatchesRegularExpression(self::V5_UUID, $queued[0]->envelope->id());
+    }
+
+    public function testAConfirmedPasswordResetQueuesOneNotificationWithoutPii(): void
+    {
+        $user = $this->createUserWithPassword('oldPASSWORD1');
+
+        $this->container->get(PasswordResetConfirmationPublisherInterface::class)
+            ->publish($user);
+
+        $queued = $this->drainTransport();
+        self::assertSame(['user.password_reset'], $this->sortedTypes($queued));
+        self::assertSame(['code' => 'password_reset'], $queued[0]->envelope->data());
+        self::assertSame([$user->getId()], $this->owners($queued));
+        self::assertStringNotContainsString($user->getEmail(), $this->json($queued[0]));
     }
 
     public function testAnUpdateThatChangesNothingQueuesNoNotification(): void

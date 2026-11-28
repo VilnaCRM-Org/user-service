@@ -40,6 +40,23 @@ final class PasswordChangedEventTest extends UnitTestCase
         $this->assertEquals($event, $deserializedEvent);
     }
 
+    public function testFromPrimitivesToleratesAnEventSerializedWithoutUserId(): void
+    {
+        $email = $this->faker->email();
+        $eventId = $this->faker->uuid();
+        $occurredOn = $this->faker->date();
+
+        $event = PasswordChangedEvent::fromPrimitives(
+            ['email' => $email],
+            $eventId,
+            $occurredOn
+        );
+
+        $this->assertNull($event->userId);
+        $this->assertSame($email, $event->email);
+        $this->assertSame(['userId' => null, 'email' => $email], $event->toPrimitives());
+    }
+
     public function testEventName(): void
     {
         $this->assertEquals(

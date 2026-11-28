@@ -14,6 +14,7 @@ use App\User\Application\Message\PublishAccountNotificationMessage;
 use App\User\Domain\Event\AllSessionsRevokedEvent;
 use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
+use App\User\Domain\Event\PasswordResetConfirmedEvent;
 use App\User\Domain\Event\TwoFactorDisabledEvent;
 use App\User\Domain\Event\TwoFactorEnabledEvent;
 use App\User\Domain\Event\UserUpdatedEvent;
@@ -38,7 +39,8 @@ final class AccountNotificationEventSubscriberTest extends UnitTestCase
         $this->messageBus = $this->createMock(MessageBusInterface::class);
         $this->subscriber = new AccountNotificationEventSubscriber(
             AccountNotificationFactoryFixture::create(),
-            $this->messageBus
+            $this->messageBus,
+            true
         );
     }
 
@@ -68,6 +70,40 @@ final class AccountNotificationEventSubscriberTest extends UnitTestCase
         self::assertSame(self::USER_ID, $dispatched[0]->envelope->userId());
     }
 
+    public function testQueuesNothingWhileTheKillSwitchIsOff(): void
+    {
+        $this->messageBus->expects($this->never())->method('dispatch');
+        $subscriber = new AccountNotificationEventSubscriber(
+            AccountNotificationFactoryFixture::create(),
+            $this->messageBus,
+            false
+        );
+
+        $subscriber(new PasswordChangedEvent(
+            self::USER_ID,
+            $this->faker->email(),
+            $this->faker->uuid()
+        ));
+        $subscriber(new PasswordResetConfirmedEvent(self::USER_ID, $this->faker->uuid()));
+    }
+
+    public function testQueuesAPasswordResetNotificationWhileTheKillSwitchIsOn(): void
+    {
+        $this->messageBus->expects($this->once())
+            ->method('dispatch')
+            ->with($this->callback(
+                static fn (PublishAccountNotificationMessage $message): bool => $message
+                    ->envelope->type() === 'user.password_reset'
+            ))
+            ->willReturnCallback(
+                static fn (object $message): Envelope => new Envelope($message)
+            );
+
+        ($this->subscriber)(
+            new PasswordResetConfirmedEvent(self::USER_ID, $this->faker->uuid())
+        );
+    }
+
     public function testQueuesNothingForAnUpdateThatKeepsTheName(): void
     {
         $this->messageBus->expects($this->never())->method('dispatch');
@@ -86,6 +122,7 @@ final class AccountNotificationEventSubscriberTest extends UnitTestCase
         self::assertSame(
             [
                 PasswordChangedEvent::class,
+                PasswordResetConfirmedEvent::class,
                 EmailChangedEvent::class,
                 UserUpdatedEvent::class,
                 TwoFactorEnabledEvent::class,
