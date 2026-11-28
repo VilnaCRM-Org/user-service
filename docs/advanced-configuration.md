@@ -11,6 +11,7 @@ The User Service utilizes environment variables for configuration to ensure that
 - `APP_ENV`: Specifies the environment in which the application is running (e.g., `dev`, `test`, `prod`).
 - `APP_SECRET`: A secret key used for cryptographic purposes, such as generating CSRF tokens or signing cookies.
 - `API_BASE_URL`: The base URL of the API (e.g., `https://localhost`).
+- `FRONTEND_BASE_URL`: The origin of the CRM frontend (e.g., `http://localhost:3000`; `https://app.vilnacrmtest.com` on test, `https://app.vilnacrm.com` on prod). E-mail links such as `<FRONTEND_BASE_URL>/password-reset?token=...` are built from it. Required: an unset variable or a value that is not an absolute `http(s)` origin without a path makes the service fail instead of sending an API-host or relative link. Do not reuse `API_BASE_URL`, which also builds the OAuth callback URIs.
 - `API_URL`: The public API URL (e.g., `https://api.vilnacrm.com`).
 - `API_PREFIX`: The API route prefix (e.g., `/api`).
 
