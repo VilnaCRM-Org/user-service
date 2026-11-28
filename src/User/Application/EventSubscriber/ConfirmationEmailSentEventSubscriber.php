@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Application\EventSubscriber;
 
+use App\Shared\Application\Factory\FrontendUrlFactory;
 use App\Shared\Domain\Bus\Event\DomainEventSubscriberInterface;
 use App\User\Application\Factory\EmailFactoryInterface;
 use App\User\Domain\Event\ConfirmationEmailSentEvent;
@@ -20,7 +21,8 @@ final readonly class ConfirmationEmailSentEventSubscriber implements
         private TokenRepositoryInterface $tokenRepository,
         private LoggerInterface $logger,
         private TranslatorInterface $translator,
-        private EmailFactoryInterface $emailFactory
+        private EmailFactoryInterface $emailFactory,
+        private FrontendUrlFactory $frontendUrlFactory
     ) {
     }
 
@@ -35,14 +37,23 @@ final readonly class ConfirmationEmailSentEventSubscriber implements
             $this->tokenRepository->save($token);
         }
 
+        $confirmationUrl = $this->frontendUrlFactory->create(
+            '/confirm-email',
+            ['token' => $tokenValue]
+        );
+
         $email = $this->emailFactory->create(
             $emailAddress,
             $this->translator->trans('email.confirm.subject'),
             $this->translator->trans(
                 'email.confirm.text',
-                ['tokenValue' => $tokenValue]
+                ['confirmationUrl' => $confirmationUrl]
             ),
-            'email/confirm.html.twig'
+            'email/email_confirmation.html.twig',
+            [
+                'token' => $tokenValue,
+                'confirmationUrl' => $confirmationUrl,
+            ]
         );
 
         $this->mailer->send($email);

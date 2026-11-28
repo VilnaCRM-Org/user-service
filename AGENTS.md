@@ -551,7 +551,6 @@ runs with `BMAD_REVIEW_POST_PR_COMMENT=false` or
 - **MANDATORY**: Use correct singular/plural forms for time units and user-facing text; ensure localization is grammatically correct.
 
 <!-- php-backend-sdlc:begin -->
-
 ## php-backend-sdlc governance (managed block — do not edit between markers)
 
 ### Skill-triage gate
@@ -574,5 +573,4 @@ at 0. Never lower them — `validate-profile.sh` rejects lowered values.
 Run all build, test, and quality commands inside the project containers
 through the make targets mapped in `.claude/php-sdlc.yml` (`make.*`).
 Never invoke composer, php, or test runners directly on the host.
-
 <!-- php-backend-sdlc:end -->
