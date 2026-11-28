@@ -148,3 +148,24 @@ Feature: GraphQL error codes
     When I send a GraphQL mutation "disableTwoFactor" with code "123456"
     Then the graphql error code should be "TWO_FACTOR_NOT_ENABLED"
     And the graphql error status should be 403
+
+  Scenario: Confirming two-factor setup that was never started returns the same code in Ukrainian
+    Given I am authenticated as user "gql-code-2fa3@test.com"
+    And with graphql language "uk"
+    When I send a GraphQL mutation "confirmTwoFactor" with code "123456"
+    Then the graphql error code should be "TWO_FACTOR_SETUP_NOT_INITIATED"
+    And the graphql error status should be 401
+
+  Scenario: Setting up two-factor when it is already enabled returns TWO_FACTOR_ALREADY_ENABLED
+    Given I am authenticated as user "gql-code-2fa4@test.com"
+    And user "gql-code-2fa4@test.com" has 2FA enabled
+    When I send a GraphQL mutation "setupTwoFactor"
+    Then the graphql error code should be "TWO_FACTOR_ALREADY_ENABLED"
+    And the graphql error status should be 409
+
+  Scenario: Confirming two-factor setup with a wrong code returns TWO_FACTOR_CODE_INVALID
+    Given I am authenticated as user "gql-code-2fa5@test.com"
+    And I have completed 2FA setup
+    When I send a GraphQL mutation "confirmTwoFactor" with code "000000"
+    Then the graphql error code should be "TWO_FACTOR_CODE_INVALID"
+    And the graphql error status should be 401

@@ -76,20 +76,37 @@ final readonly class ValidationExceptionCodeNormalizer implements
     }
 
     /**
+     * Violations are matched on property path and message, which are exactly
+     * the fields the inner normalizer exposes, so ordering never matters.
+     *
      * @param array<array-key, array<array-key, array<array-key, string>|int|string>|string> $error
      */
     private function addViolationCodes(
         array &$error,
         ConstraintViolationListAwareExceptionInterface $exception
     ): void {
-        $index = 0;
+        $codes = [];
         foreach ($exception->getConstraintViolationList() as $violation) {
             $code = $this->violationCode($violation);
+            $key = $this->key($violation->getPropertyPath(), $violation->getMessage());
+            if ($code !== null) {
+                $codes[$key] = $code;
+            }
+        }
+
+        /** @var array<int, array{path: string, message: string}> $payloads */
+        $payloads = $error['extensions']['violations'];
+        foreach ($payloads as $index => $payload) {
+            $code = $codes[$this->key($payload['path'], $payload['message'])] ?? null;
             if ($code !== null) {
                 $error['extensions']['violations'][$index]['code'] = $code;
             }
-            ++$index;
         }
+    }
+
+    private function key(string $path, string $message): string
+    {
+        return $path . "\0" . $message;
     }
 
     private function violationCode(object $violation): ?string

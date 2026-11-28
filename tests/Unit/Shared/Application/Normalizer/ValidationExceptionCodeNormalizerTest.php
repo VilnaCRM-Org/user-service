@@ -10,6 +10,7 @@ use App\Shared\Application\Normalizer\ValidationExceptionCodeNormalizer;
 use App\Shared\Application\Validator\Constraint\UniqueEmail;
 use App\Tests\Unit\UnitTestCase;
 use GraphQL\Error\Error;
+use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
@@ -69,9 +70,58 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
         );
     }
 
-    private function createError(): Error
+    public function testCodesFollowTheViolationNotItsPosition(): void
     {
-        $violations = new ConstraintViolationList([
+        $list = new ConstraintViolationList([
+            $this->violation('initials', 'blank', new NotBlank()),
+            $this->violation('email', 'taken', new UniqueEmail()),
+        ]);
+        $inner = $this->createMock(NormalizerInterface::class);
+        $inner->method('normalize')->willReturn([
+            'extensions' => [
+                'violations' => [
+                    ['path' => 'email', 'message' => 'taken'],
+                    ['path' => 'initials', 'message' => 'blank'],
+                ],
+            ],
+        ]);
+
+        $normalized = (new ValidationExceptionCodeNormalizer($inner))
+            ->normalize($this->createError($list));
+
+        $this->assertSame(
+            [
+                ['path' => 'email', 'message' => 'taken', 'code' => 'EMAIL_ALREADY_REGISTERED'],
+                ['path' => 'initials', 'message' => 'blank'],
+            ],
+            $normalized['extensions']['violations']
+        );
+    }
+
+    public function testSamePathWithDifferentMessageGetsNoCode(): void
+    {
+        $list = new ConstraintViolationList([
+            $this->violation('email', 'taken', new UniqueEmail()),
+        ]);
+        $inner = $this->createMock(NormalizerInterface::class);
+        $inner->method('normalize')->willReturn([
+            'extensions' => [
+                'violations' => [['path' => 'email', 'message' => 'invalid format']],
+            ],
+        ]);
+
+        $normalized = (new ValidationExceptionCodeNormalizer($inner))
+            ->normalize($this->createError($list));
+
+        $this->assertSame(
+            [['path' => 'email', 'message' => 'invalid format']],
+            $normalized['extensions']['violations']
+        );
+    }
+
+    private function createError(?ConstraintViolationList $list = null): Error
+    {
+        $violations = $list ?? new ConstraintViolationList([
             $this->violation('email', 'taken', new UniqueEmail()),
             $this->violation('initials', 'blank', new NotBlank()),
             $this->violation('password', 'no constraint', null),

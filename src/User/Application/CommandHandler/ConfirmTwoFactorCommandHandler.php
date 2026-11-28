@@ -56,7 +56,10 @@ final readonly class ConfirmTwoFactorCommandHandler implements CommandHandlerInt
         $user = $this->authenticatedUserResolver->resolve($email);
 
         if ($user->getTwoFactorSecret() === null) {
-            throw new UnauthorizedHttpException('Bearer', 'Two-factor setup not initiated.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_SETUP_NOT_INITIATED_MESSAGE
+            );
         }
 
         return $user;

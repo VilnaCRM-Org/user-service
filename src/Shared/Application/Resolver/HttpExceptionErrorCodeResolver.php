@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Resolver;
 
+use App\User\Domain\Entity\User;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
@@ -15,13 +16,17 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
  */
 final class HttpExceptionErrorCodeResolver
 {
+    /**
+     * The matching keys are the `User::TWO_FACTOR_*_MESSAGE` constants: throw sites
+     * reference them, so a reworded message cannot silently drop its code.
+     */
     private const MESSAGE_CODES = [
-        'Invalid two-factor code.' => 'TWO_FACTOR_CODE_INVALID',
-        'Invalid or expired two-factor session.' => 'TWO_FACTOR_SESSION_EXPIRED',
-        'Two-factor setup not initiated.' => 'TWO_FACTOR_SETUP_NOT_INITIATED',
-        'Two-factor authentication is not enabled.' => 'TWO_FACTOR_NOT_ENABLED',
-        'Two-factor authentication is already enabled.' => 'TWO_FACTOR_ALREADY_ENABLED',
-        'Re-authentication required.' => 'REAUTHENTICATION_REQUIRED',
+        User::TWO_FACTOR_CODE_INVALID_MESSAGE => 'TWO_FACTOR_CODE_INVALID',
+        User::TWO_FACTOR_SESSION_EXPIRED_MESSAGE => 'TWO_FACTOR_SESSION_EXPIRED',
+        User::TWO_FACTOR_SETUP_NOT_INITIATED_MESSAGE => 'TWO_FACTOR_SETUP_NOT_INITIATED',
+        User::TWO_FACTOR_NOT_ENABLED_MESSAGE => 'TWO_FACTOR_NOT_ENABLED',
+        User::TWO_FACTOR_ALREADY_ENABLED_MESSAGE => 'TWO_FACTOR_ALREADY_ENABLED',
+        User::TWO_FACTOR_REAUTH_REQUIRED_MESSAGE => 'REAUTHENTICATION_REQUIRED',
     ];
 
     private const STATUS_CODES = [

@@ -106,8 +106,11 @@ Fallback codes, by status of the HTTP exception:
 | other 4xx     | `CLIENT_ERROR`         |
 | 5xx           | `SERVER_ERROR`         |
 
-The message-to-code table lives in `HttpExceptionErrorCodeResolver`; the message is matched only
-to choose the code, so reword a message freely but keep the code.
+The message-to-code table lives in `HttpExceptionErrorCodeResolver`. The message is the matching
+key, so each one lives in a single public constant on that class and every throw site references
+the constant instead of repeating the text. A unit test fails if a mapped constant is no longer
+used at a throw site in `src`, so a reword cannot silently drop its code. To change a message,
+edit the constant.
 
 ## Adding a code
 
@@ -118,7 +121,7 @@ to choose the code, so reword a message freely but keep the code.
 
 ## Implementation
 
-- `DomainExceptionNormalizer` and `NotFoundExceptionNormalizer` start from
-  `FormattedError::createFromException()`, so `path` and `locations` survive.
+- `DomainExceptionNormalizer` and `NotFoundExceptionNormalizer` build the
+  error with `Error::jsonSerialize()`, so `path` and `locations` survive.
 - `HttpExceptionCodeNormalizer` and `ValidationExceptionCodeNormalizer` decorate API Platform's
   GraphQL normalizers and only add the code.
