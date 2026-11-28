@@ -227,7 +227,7 @@ Follow-up commits, in order:
   and calls `symfony` directly.
 - `2c9f0c1` `composer.lock` update for published advisories (ODM 2.17.4,
   otphp 11.5.1, Twig 3.31.1, Symfony 7.4.24/25, 8.1.12/13; `symfony/*` is pinned
-  to 7.4.* by `extra.symfony.require`, which moved six 8.1.0 packages to 7.4).
+  to 7.4.\* by `extra.symfony.require`, which moved six 8.1.0 packages to 7.4).
 - `495333d` `normalize-graphql-passkey-descriptions.php` is idempotent: it passes
   when API Platform 4.3.12 already emits the custom descriptions, and fails only
   when a description is missing or a generated default remains.
