@@ -11,13 +11,17 @@ final class UpdateUserMutationInputTransformer
     /**
      * @param array<string, string> $args
      */
-    public function transform(array $args): UpdateUserMutationInput
-    {
+    public function transform(
+        array $args,
+        ?string $userId = null
+    ): UpdateUserMutationInput {
         return new UpdateUserMutationInput(
             $this->value($args, 'password'),
             $this->value($args, 'initials'),
             $this->value($args, 'email'),
-            $this->value($args, 'newPassword')
+            $this->value($args, 'newPassword'),
+            $userId,
+            $this->value($args, 'twoFactorCode')
         );
     }
 

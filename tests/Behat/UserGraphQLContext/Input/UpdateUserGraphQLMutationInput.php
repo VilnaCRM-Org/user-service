@@ -11,20 +11,27 @@ final readonly class UpdateUserGraphQLMutationInput extends GraphQLMutationInput
     public function __construct(
         private string $id,
         private string $email,
-        private string $password
+        private string $password,
+        private ?string $initials = null
     ) {
     }
 
     /**
-     * @return array{id: string, email: string, password: string}
+     * @return array<string, string>
      */
     #[\Override]
     public function toArray(): array
     {
-        return [
+        $fields = [
             'id' => $this->id,
             'email' => $this->email,
             'password' => $this->password,
         ];
+
+        if ($this->initials !== null) {
+            $fields['initials'] = $this->initials;
+        }
+
+        return $fields;
     }
 }

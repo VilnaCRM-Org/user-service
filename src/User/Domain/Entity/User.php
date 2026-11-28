@@ -6,7 +6,9 @@ namespace App\User\Domain\Entity;
 
 use App\Shared\Domain\Collection\DomainEventCollection;
 use App\Shared\Domain\ValueObject\UuidInterface;
+use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Event\UserConfirmedEvent;
+use App\User\Domain\Exception\PasswordAlreadySetException;
 use App\User\Domain\Factory\Event\UserConfirmedEventFactoryInterface;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
 use App\User\Domain\ValueObject\UserUpdate;
@@ -15,10 +17,11 @@ class User implements UserInterface
 {
     private bool $confirmed;
     private bool $twoFactorEnabled;
-    private bool $hasPassword = true;
     private ?string $twoFactorSecret;
     private string $normalizedEmail = '';
     private ?int $lastAcceptedTotpTimestep;
+    private bool $hasPassword = true;
+    private ?string $pendingEmail = null;
 
     public function __construct(
         private string $email,
@@ -113,23 +116,63 @@ class User implements UserInterface
     public function setPassword(string $password): void
     {
         $this->password = $password;
+        $this->hasPassword = true;
     }
 
-    /**
-     * Whether the owner knows the account password. It is false for accounts
-     * created by social sign-in, which store a random password nobody sees.
-     */
+    #[\Override]
     public function hasPassword(): bool
     {
         return $this->hasPassword;
     }
 
     /**
-     * @internal For Doctrine ODM hydration and account creation only.
+     * Accessor the serializer resolves for the `hasPassword` output field.
+     */
+    public function getHasPassword(): bool
+    {
+        return $this->hasPassword;
+    }
+
+    /**
+     * Marks the stored password as one its owner does not know (social
+     * sign-in accounts start with a random, never-disclosed password).
+     */
+    public function markPasswordAsUnknown(): void
+    {
+        $this->hasPassword = false;
+    }
+
+    /**
+     * @psalm-api
+     *
+     * @internal For Doctrine ODM hydration and test fixtures only.
      */
     public function setHasPassword(bool $hasPassword): void
     {
         $this->hasPassword = $hasPassword;
+    }
+
+    public function getPendingEmail(): ?string
+    {
+        return $this->pendingEmail;
+    }
+
+    /**
+     * @psalm-api
+     *
+     * @internal For Doctrine ODM hydration and test fixtures only.
+     */
+    public function setPendingEmail(?string $pendingEmail): void
+    {
+        $this->pendingEmail = $pendingEmail;
+    }
+
+    #[\Override]
+    public function isEmailChange(string $newEmail): bool
+    {
+        // Compare with the live address, not the stored normalizedEmail: rows that
+        // are not backfilled yet hold '' there and would read as a change.
+        return self::normalizeEmail($newEmail) !== self::normalizeEmail($this->email);
     }
 
     #[\Override]
@@ -166,28 +209,75 @@ class User implements UserInterface
     #[\Override]
     public function update(
         UserUpdate $updateData,
-        string $hashedNewPassword,
+        ?string $hashedNewPassword,
         string $eventID,
         UserUpdateEventFactoryInterface $userUpdateEventFactory,
     ): DomainEventCollection {
-        $events = new DomainEventCollection();
-
-        $events = $events->merge($this->processNewEmail(
+        $events = $this->requestEmailChange(
             $updateData->newEmail,
             $eventID,
             $userUpdateEventFactory
-        ));
-        $events = $events->merge($this->processNewPassword(
-            $updateData->newPassword,
-            $updateData->oldPassword,
-            $eventID,
-            $userUpdateEventFactory
-        ));
+        );
 
         $this->initials = $updateData->newInitials;
-        $this->password = $hashedNewPassword;
 
-        return $events;
+        if ($hashedNewPassword === null) {
+            return $events;
+        }
+
+        $this->password = $hashedNewPassword;
+        $this->hasPassword = true;
+
+        return $events->add(
+            $userUpdateEventFactory->createPasswordChanged($this->email, $eventID)
+        );
+    }
+
+    #[\Override]
+    public function setInitialPassword(
+        string $hashedPassword,
+        string $eventID,
+        UserUpdateEventFactoryInterface $userUpdateEventFactory,
+    ): DomainEventCollection {
+        if ($this->hasPassword) {
+            throw new PasswordAlreadySetException();
+        }
+
+        $this->password = $hashedPassword;
+        $this->hasPassword = true;
+
+        return new DomainEventCollection(
+            $userUpdateEventFactory->createPasswordChanged($this->email, $eventID)
+        );
+    }
+
+    /**
+     * Switches the account to the pending address. The caller proved control
+     * of the new mailbox by presenting the confirmation token.
+     */
+    #[\Override]
+    public function completeEmailChange(
+        string $newEmail,
+        string $eventID,
+        UserUpdateEventFactoryInterface $userUpdateEventFactory,
+    ): EmailChangedEvent {
+        $oldEmail = $this->email;
+        $this->email = $newEmail;
+        $this->normalizedEmail = self::normalizeEmail($newEmail);
+        $this->confirmed = true;
+        $this->pendingEmail = null;
+
+        return $userUpdateEventFactory->createEmailChanged(
+            $this,
+            $oldEmail,
+            $eventID
+        );
+    }
+
+    #[\Override]
+    public function cancelEmailChange(): void
+    {
+        $this->pendingEmail = null;
     }
 
     public function isConfirmed(): bool
@@ -207,6 +297,7 @@ class User implements UserInterface
         $this->confirmed = $confirmed;
     }
 
+    #[\Override]
     public function isTwoFactorEnabled(): bool
     {
         return $this->twoFactorEnabled;
@@ -275,42 +366,21 @@ class User implements UserInterface
         $this->twoFactorSecret = $twoFactorSecret;
     }
 
-    private function processNewEmail(
+    private function requestEmailChange(
         string $newEmail,
         string $eventID,
         UserUpdateEventFactoryInterface $userUpdateEventFactory,
     ): DomainEventCollection {
-        if ($newEmail === $this->email) {
+        if (!$this->isEmailChange($newEmail)) {
             return new DomainEventCollection();
         }
 
-        $oldEmail = $this->email;
-        $this->email = $newEmail;
-        $this->normalizedEmail = self::normalizeEmail($newEmail);
-        $this->confirmed = false;
+        $this->pendingEmail = $newEmail;
 
         return new DomainEventCollection(
-            $userUpdateEventFactory->createEmailChanged(
+            $userUpdateEventFactory->createEmailChangeRequested(
                 $this,
-                $oldEmail,
-                $eventID
-            )
-        );
-    }
-
-    private function processNewPassword(
-        string $newPassword,
-        string $oldPassword,
-        string $eventID,
-        UserUpdateEventFactoryInterface $userUpdateEventFactory
-    ): DomainEventCollection {
-        if ($newPassword === $oldPassword) {
-            return new DomainEventCollection();
-        }
-
-        return new DomainEventCollection(
-            $userUpdateEventFactory->createPasswordChanged(
-                $this->email,
+                $newEmail,
                 $eventID
             )
         );

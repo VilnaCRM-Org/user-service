@@ -34,7 +34,7 @@ final class ReplaceUserRequestFactoryTest extends UnitTestCase
     /**
      * @return array<Parameter>
      *
-     * @psalm-return list{Parameter, Parameter, Parameter, Parameter}
+     * @psalm-return list{Parameter, Parameter, Parameter, Parameter, Parameter}
      */
     private function getParams(): array
     {
@@ -43,6 +43,7 @@ final class ReplaceUserRequestFactoryTest extends UnitTestCase
             $this->getInitialsParam(),
             $this->getOldPasswordParam(),
             $this->getNewPasswordParam(),
+            $this->getTwoFactorCodeParam(),
         ];
     }
 
@@ -76,10 +77,9 @@ final class ReplaceUserRequestFactoryTest extends UnitTestCase
             'oldPassword',
             'string',
             'Password1!',
-            64,
+            255,
             null,
-            Requirement::REQUIRED,
-            '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+            Requirement::REQUIRED
         );
     }
 
@@ -93,6 +93,18 @@ final class ReplaceUserRequestFactoryTest extends UnitTestCase
             null,
             Requirement::REQUIRED,
             '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+        );
+    }
+
+    private function getTwoFactorCodeParam(): Parameter
+    {
+        return new Parameter(
+            'twoFactorCode',
+            'string',
+            '123456',
+            32,
+            null,
+            Requirement::OPTIONAL
         );
     }
 }

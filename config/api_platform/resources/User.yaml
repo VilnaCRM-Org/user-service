@@ -6,6 +6,9 @@ resources:
       'App\User\Domain\Exception\InvalidPasswordException': 400
       'App\User\Domain\Exception\TokenNotFoundException': 404
       'App\User\Domain\Exception\DuplicateEmailException': 409
+      'App\User\Domain\Exception\PasswordAlreadySetException': 409
+      'App\User\Domain\Exception\EmailChangeTokenNotFoundException': 404
+      'App\User\Domain\Exception\EmailChangeTokenExpiredException': 400
       'App\User\Domain\Exception\PasswordResetTokenNotFoundException': 404
       'App\User\Domain\Exception\PasswordResetTokenExpiredException': 400
       'App\User\Domain\Exception\PasswordResetTokenAlreadyUsedException': 400
@@ -119,11 +122,52 @@ resources:
           newPassword:
             type: 'String'
           password:
-            type: 'String!'
+            type: 'String'
           email:
             type: 'String'
           initials:
             type: 'String'
+          twoFactorCode:
+            type: 'String'
+      - class: 'ApiPlatform\Metadata\GraphQl\Mutation'
+        resolver: 'App\User\Application\Resolver\SetPasswordMutationResolver'
+        deserialize: false
+        write: false
+        name: 'setPassword'
+        security: "is_granted('ROLE_USER') and object.getId() == user.getId().__toString()"
+        denormalizationContext:
+          groups: []
+        extraArgs:
+          id:
+            type: 'ID!'
+          newPassword:
+            type: 'String!'
+          twoFactorCode:
+            type: 'String'
+      - class: 'ApiPlatform\Metadata\GraphQl\Mutation'
+        resolver: 'App\User\Application\Resolver\ConfirmEmailChangeMutationResolver'
+        deserialize: false
+        write: false
+        name: 'confirmEmailChange'
+        normalizationContext:
+          groups: ['deleteMutationOutput']
+        denormalizationContext:
+          groups: []
+        extraArgs:
+          token:
+            type: 'String!'
+      - class: 'ApiPlatform\Metadata\GraphQl\Mutation'
+        resolver: 'App\User\Application\Resolver\CancelEmailChangeMutationResolver'
+        deserialize: false
+        write: false
+        name: 'cancelEmailChange'
+        normalizationContext:
+          groups: ['deleteMutationOutput']
+        denormalizationContext:
+          groups: []
+        extraArgs:
+          token:
+            type: 'String!'
       - class: 'ApiPlatform\Metadata\GraphQl\Mutation'
         resolver: 'App\User\Application\Resolver\ResendEmailMutationResolver'
         name: 'resendEmailTo'

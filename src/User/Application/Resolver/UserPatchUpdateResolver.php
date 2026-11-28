@@ -50,10 +50,10 @@ final readonly class UserPatchUpdateResolver
             ),
             $this->passwordResolver->resolve(
                 $data->newPassword,
-                $data->oldPassword,
                 $payload->provided('newPassword')
             ),
-            $data->oldPassword
+            $data->oldPassword,
+            $data->twoFactorCode
         );
     }
 }

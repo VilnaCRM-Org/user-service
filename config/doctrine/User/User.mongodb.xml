@@ -15,9 +15,10 @@
         <field field-name="password" type="string" />
         <field field-name="confirmed" type="boolean" />
         <field field-name="twoFactorEnabled" type="boolean" />
-        <field field-name="hasPassword" type="boolean" />
         <field field-name="twoFactorSecret" type="string" nullable="true" />
         <field field-name="lastAcceptedTotpTimestep" type="int" nullable="true" />
+        <field field-name="hasPassword" type="boolean" />
+        <field field-name="pendingEmail" type="string" nullable="true" />
 
         <indexes>
             <index unique="true">

@@ -32,13 +32,12 @@ final readonly class UserUpdateMutationResolver implements
     {
         $args = $context['args']['input'];
 
-        $this->validator->validate($this->transformer->transform($args));
-
         $user = $item;
+
+        $this->validator->validate($this->transformer->transform($args, $user->getId()));
 
         $newEmail = $args['email'] ?? $user->getEmail();
         $newInitials = $args['initials'] ?? $user->getInitials();
-        $newPassword = $args['newPassword'] ?? $args['password'];
 
         $this->commandBus->dispatch(
             $this->updateUserCommandFactory->create(
@@ -46,8 +45,9 @@ final readonly class UserUpdateMutationResolver implements
                 new UserUpdate(
                     $newEmail,
                     $newInitials,
-                    $newPassword,
-                    $args['password']
+                    $args['newPassword'] ?? null,
+                    $args['password'] ?? null,
+                    $args['twoFactorCode'] ?? null
                 ),
                 $this->resolveCurrentSessionId()
             )

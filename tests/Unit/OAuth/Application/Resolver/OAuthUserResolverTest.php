@@ -211,6 +211,7 @@ final class OAuthUserResolverTest extends UnitTestCase
         $this->assertTrue($result->newlyCreated);
         $this->assertSame($email, $result->user->getEmail());
         $this->assertTrue($result->user->isConfirmed());
+        $this->assertFalse($result->user->hasPassword());
     }
 
     public function testResolveHashesGeneratedPasswordUsingExpectedEntropyLength(): void

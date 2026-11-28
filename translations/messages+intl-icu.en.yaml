@@ -30,6 +30,9 @@ error:
   token-not-found: 'Token not found'
   user-not-found: 'User not found'
   user-timed-out: 'Cannot send new email till { datetime }'
+  password-already-set: 'A password is already set for this account'
+  email-change-token-not-found: 'Email change token not found'
+  email-change-token-expired: 'Email change token has expired'
   password-reset-token-not-found: 'Password reset token not found'
   password-reset-token-expired: 'Password reset token has expired'
   password-reset-token-already-used: 'Password reset token has already been used'
@@ -40,6 +43,16 @@ error:
   last-sign-in-method: 'The last way to sign in cannot be removed. Set a password or link another provider first.'
   social-identity-not-found: 'This provider is not linked to your account'
   social-identity-unlinked: 'This provider account was unlinked from the matching account. Sign in another way and link it again from settings.'
+email_change:
+  confirm:
+    subject: 'Confirm your new VilnaCRM email address'
+    text: 'Confirm that this address should replace {oldEmail} on your account: {confirmUrl} . The link expires in 24 hours. Token - {tokenValue}'
+  requested:
+    subject: 'Email change requested'
+    text: 'A change of your account email to {newEmail} was requested. Nothing changes until the new address is confirmed. If this was not you, cancel it now: {cancelUrl} . Token - {tokenValue}'
+  completed:
+    subject: 'Email address changed'
+    text: 'Your account email was changed to {newEmail}. This address no longer signs in to the account. If this was not you, contact our support team immediately.'
 password_reset:
   title: 'Password Reset Request'
   message: 'You have requested a password reset. Click the button below to reset your password.'

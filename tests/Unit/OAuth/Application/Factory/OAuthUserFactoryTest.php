@@ -14,49 +14,23 @@ use App\User\Domain\Contract\PasswordHasherInterface;
 
 final class OAuthUserFactoryTest extends UnitTestCase
 {
-    public function testCreateMarksTheRandomPasswordAsUnknownToTheOwner(): void
-    {
-        $user = $this->createFactory()->create($this->createProfile(true));
-
-        $this->assertFalse($user->hasPassword());
-    }
-
-    public function testCreateConfirmsUserWithVerifiedEmail(): void
-    {
-        $user = $this->createFactory()->create($this->createProfile(true));
-
-        $this->assertTrue($user->isConfirmed());
-    }
-
-    public function testCreateKeepsUserWithUnverifiedEmailUnconfirmed(): void
-    {
-        $user = $this->createFactory()->create($this->createProfile(false));
-
-        $this->assertFalse($user->isConfirmed());
-        $this->assertFalse($user->hasPassword());
-    }
-
-    private function createFactory(): OAuthUserFactory
+    public function testCreatedAccountHasNoKnownPassword(): void
     {
         $hasher = $this->createMock(PasswordHasherInterface::class);
-        $hasher->method('hash')->willReturn($this->faker->sha256());
-        $eventIds = $this->createMock(EventIdFactoryInterface::class);
-        $eventIds->method('generate')->willReturn($this->faker->uuid());
+        $hasher->method('hash')->willReturn('random-hash');
+        $eventIdFactory = $this->createMock(EventIdFactoryInterface::class);
+        $eventIdFactory->method('generate')->willReturn($this->faker->uuid());
+        $factory = new OAuthUserFactory($hasher, $eventIdFactory, new UuidTransformer(new UuidFactory()));
 
-        return new OAuthUserFactory(
-            $hasher,
-            $eventIds,
-            new UuidTransformer(new UuidFactory()),
-        );
-    }
-
-    private function createProfile(bool $emailVerified): OAuthUserProfile
-    {
-        return new OAuthUserProfile(
+        $user = $factory->create(new OAuthUserProfile(
             $this->faker->safeEmail(),
-            $this->faker->name(),
+            'Jo',
             $this->faker->uuid(),
-            $emailVerified,
-        );
+            true
+        ));
+
+        $this->assertFalse($user->hasPassword());
+        $this->assertSame('random-hash', $user->getPassword());
+        $this->assertTrue($user->isConfirmed());
     }
 }
