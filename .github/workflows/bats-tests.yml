@@ -17,9 +17,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Docker
-        uses: docker/setup-docker-action@e43656e248c0bd0647d3f5c195d116aacf6fcaf4
-
       - uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc
         with:
           php-version: ${{ vars.PHP_VERSION }}

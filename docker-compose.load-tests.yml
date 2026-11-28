@@ -24,6 +24,7 @@ services:
       - /srv/app/vendor
       - caddy_data:/data
       - caddy_config:/config
+      - ./infrastructure/docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./infrastructure/docker/php/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint:ro
       - ./infrastructure/docker/php/worker.Caddyfile:/etc/caddy/worker.Caddyfile:ro
     environment:
@@ -43,7 +44,7 @@ services:
       start_period: 60s
 
   database:
-    image: mongo:${MONGODB_VERSION:-8.0}
+    image: ${MONGODB_IMAGE:-mongo:${MONGODB_VERSION:-8.0}}
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:-root}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:-secret}

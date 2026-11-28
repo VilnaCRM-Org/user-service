@@ -83,8 +83,8 @@ jobs:
 
       - name: GraphQL Inspector
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        uses: kamilkisiela/graphql-inspector@91cefc9d934ccac1b4be9f26f44b6f533c300247
+        uses: graphql-hive/graphql-inspector@7180fcae8260a734d526d66157c1a361c00f04d6 # release-1787234790800
         with:
-          schema: 'master:.github/graphql-spec/spec'
+          schema: '${{ github.event.pull_request.base.ref }}:.github/graphql-spec/spec'
         env:
           GITHUB_TOKEN: ${{ github.token }}

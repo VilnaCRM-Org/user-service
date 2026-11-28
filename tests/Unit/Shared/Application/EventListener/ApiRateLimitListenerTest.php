@@ -12,6 +12,7 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlAuthTargetResol
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlDocumentResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlPayloadResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitOAuthSocialTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
@@ -315,6 +316,17 @@ final class ApiRateLimitListenerTest extends UnitTestCase
             new ApiRateLimitAuthTargetResolver(null, $clientIdentityResolver),
             $this->createGraphQlAuthTargetResolver($clientIdentityResolver),
             new ApiRateLimitOAuthSocialTargetResolver(),
+            $this->createGraphQlResolver($clientIdentityResolver),
+        );
+    }
+
+    private function createGraphQlResolver(
+        ApiRateLimitClientIdentityResolver $clientIdentityResolver
+    ): ApiRateLimitGraphQlResolver {
+        return new ApiRateLimitGraphQlResolver(
+            $this->createJsonSerializer(),
+            $clientIdentityResolver,
+            null,
         );
     }
 
@@ -337,7 +349,8 @@ final class ApiRateLimitListenerTest extends UnitTestCase
             $clientIdentityResolver,
             $authTargetResolver,
             $this->createGraphQlAuthTargetResolver($clientIdentityResolver),
-            new ApiRateLimitOAuthSocialTargetResolver()
+            new ApiRateLimitOAuthSocialTargetResolver(),
+            $this->createGraphQlResolver($clientIdentityResolver),
         );
 
         return $this->createListener($limiterFactories, $requestMatcher);
