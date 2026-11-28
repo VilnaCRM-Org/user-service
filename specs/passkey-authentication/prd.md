@@ -23,6 +23,7 @@ Out of scope:
 - Frontend UI implementation.
 - Username-less discoverable credential login.
 - Enterprise attestation metadata policy.
+- Passkey list/revoke management (listing and revoking a user's registered passkeys), tracked as a follow-up.
 
 ## Functional Requirements
 

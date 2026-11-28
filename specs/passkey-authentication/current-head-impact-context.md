@@ -2,8 +2,8 @@
 
 Generated: 2026-11-28T00:00:00Z
 
-Reviewed pushed PR head: `3b15d74e` (follow-up commits through `a2fd07b` are
-listed in the November 28 section below)
+Reviewed pushed PR head: `3b15d74e` (follow-up commits through the head that
+carries this file are listed in the November 28 section below)
 
 Base ref: `refs/remotes/origin/main` at `a95c1e8`. Main was merged into the PR
 branch in `9624d65`; `git diff --name-only origin/main...HEAD` reports 307 PR
@@ -276,6 +276,49 @@ Relationship edges added by these commits:
 - `ApiRateLimitPayloadValueResolver`
   -> `ApiRateLimitGraphQlQueryValueResolver`
   -> `ApiRateLimitGraphQlQueryInspector`
+
+Follow-up commits after `a2fd07b`, in order (all `src/` and `config/` changes
+up to this file's head):
+
+- `7ae9174` `PasskeyAuthenticationIssuer::publishFailure()` takes the user's
+  email instead of a `User`; `CompletePasskeySignInCommandHandler` passes
+  `$user->getEmail()` (no behavior change, simpler signature).
+- `eac8421` `config/packages/security.yaml` formats the anchored public passkey
+  access rule over several lines (same path, method and role).
+- `124af1b` `ApiRateLimitGraphQlRootFields` one-line change pinned by
+  `ApiRateLimitGraphQlRootFieldsTest` (fragment de-duplication).
+- `139b998` `PasskeyConfiguration`, `PasskeyAllowedOriginNormalizer` and
+  `PasskeyRpIdValidator` simplified to close mutation gaps (same validation
+  rules, covered by `PasskeyConfigurationBoundaryTest`,
+  `PasskeyAllowedOriginNormalizerEdgeCaseTest` and
+  `PasskeyRpIdValidatorRulesTest`).
+- `75b0628` `PasskeyCredentialResolver::saveUniqueAndRun()` rethrows the original
+  after-save exception and logs a failed credential rollback through an injected
+  `LoggerInterface` (message `Passkey credential rollback failed after post-save
+  failure.`, context `credential_id`, `exception`, `rollback_exception`),
+  matching `PasskeySignUpCompletionHandler`. The production-unused `$rollback`
+  parameter was removed.
+- `f91ead0` Test-only: `SoftwarePasskeyAuthenticator` (ES256, `none`
+  attestation) drives REST and GraphQL integration tests through the real
+  WebAuthn verification; `RecordingSignInPublisher` decorates
+  `SignInPublisher` in `config/services_test.yaml` (test environment only).
+  Cases: sign-up, registration and sign-in success (tokens, credential stored,
+  record and `lastUsedAt` updated, sign-in event, 2FA pending session) and
+  rejection of wrong origin, wrong RP ID hash, missing UV flag, bad signature
+  and counter regression.
+- `39fa8390` (CI only) `.github/workflows/load-tests.yml` runs smoke load tests
+  on pull requests and the full suite nightly.
+
+Relationship edges added by these commits:
+
+- `CompletePasskeySignUpCommandHandler`
+  -> `PasskeyCredentialResolver::saveUniqueAndRun()`
+  -> `PasskeySignUpCompletionHandler::persistUserAndIssueAuthentication()`
+  -> on failure: credential delete, then original exception rethrown and
+  rollback failure logged
+- `SoftwarePasskeyAuthenticator` -> `/api/passkeys/*` and `/api/graphql` passkey
+  mutations -> `PasskeyCredentialValidator` -> `webauthn-lib` ceremony steps
+- `RecordingSignInPublisher` -> `SignInPublisher` -> `EventBusInterface`
 
 ## Relationship Edges
 
