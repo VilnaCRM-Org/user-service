@@ -209,6 +209,38 @@ EOF
   assert_success
 }
 
+@test "BMALPH transition mirror refuses transition directories that contain the project or source" {
+  run bash -lc '
+    set -euo pipefail
+    tmpdir="$(mktemp -d)"
+    cleanup() {
+      rm -rf "$tmpdir"
+    }
+    trap cleanup EXIT
+
+    mkdir -p "$tmpdir/project/specs/passkey-authentication"
+    touch \
+      "$tmpdir/project/specs/passkey-authentication/prd.md" \
+      "$tmpdir/project/specs/passkey-authentication/architecture.md" \
+      "$tmpdir/project/specs/passkey-authentication/epics.md" \
+      "$tmpdir/project/specs/passkey-authentication/implementation-readiness.md"
+
+    . scripts/local-coder/lib/bmalph.sh
+
+    for unsafe in . specs / "$tmpdir"; do
+      if cs_bmalph_prepare_transition_artifacts \
+        "$tmpdir/project" specs "$unsafe" passkey-authentication 2>"$tmpdir/error"; then
+        echo "accepted unsafe transition directory: $unsafe"
+        exit 1
+      fi
+      grep -F "Refusing unsafe BMALPH transition directory" "$tmpdir/error"
+    done
+
+    [ -f "$tmpdir/project/specs/passkey-authentication/prd.md" ]
+  '
+  assert_success
+}
+
 @test "passkey BMAD transition mirror is discoverable by current bmalph release" {
   run bash -lc '
     set -euo pipefail

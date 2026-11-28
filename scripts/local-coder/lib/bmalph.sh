@@ -180,6 +180,15 @@ cs_bmalph_normalize_path() {
     fi
 }
 
+cs_bmalph_path_is_same_or_ancestor() {
+    local candidate_ancestor="${1:?Missing candidate ancestor}"
+    local path="${2:?Missing path}"
+
+    [ "${candidate_ancestor}" = "/" ] \
+        || [ "${path}" = "${candidate_ancestor}" ] \
+        || [ "${path#"${candidate_ancestor}"/}" != "${path}" ]
+}
+
 cs_bmalph_source_has_required_transition_artifacts() {
     local source_dir="${1:?Missing source directory}"
     local prd_matches
@@ -214,6 +223,7 @@ cs_bmalph_prepare_transition_artifacts() {
     local source_path
     local source_dir
     local transition_dir
+    local project_root
 
     cs_bmalph_load_defaults
 
@@ -234,6 +244,13 @@ cs_bmalph_prepare_transition_artifacts() {
 
     if ! cs_bmalph_source_has_required_transition_artifacts "${source_dir}"; then
         return 0
+    fi
+
+    project_root="$(cs_bmalph_normalize_path "${target_dir}")"
+    if cs_bmalph_path_is_same_or_ancestor "${transition_dir}" "${project_root}" \
+        || cs_bmalph_path_is_same_or_ancestor "${transition_dir}" "${source_dir}"; then
+        printf 'Refusing unsafe BMALPH transition directory: %s\n' "${transition_dir}" >&2
+        return 1
     fi
 
     rm -rf "${transition_dir}"
