@@ -11,9 +11,12 @@ if ($contents === false) {
     exit(1);
 }
 
-// API Platform rewrites custom mutation descriptions for these AuthPayload
-// GraphQL operations during export. Normalize only the passkey operations
-// that are part of the passkey-authentication contract.
+// Depending on the API Platform version, the export either keeps the custom
+// mutation descriptions from config/api_platform/resources/AuthPayload.yaml or
+// falls back to the generated "<Op>s a AuthPayload." default. Normalize only
+// the passkey operations that are part of the passkey-authentication contract,
+// and verify that every one of them ends up with its custom description. The
+// script is idempotent: an already described spec passes unchanged.
 $signUpOptions = 'Creates WebAuthn public key creation options for a new passkey-backed account.';
 $signUpComplete = sprintf(
     '%s%s',
@@ -43,7 +46,6 @@ $errors = [];
 $replacementCount = 0;
 
 foreach ($descriptionsByOperation as $operationName => $description) {
-    $fieldName = sprintf('%sUser', $operationName);
     $generatedDefault = sprintf('%ss a AuthPayload.', ucfirst($operationName));
     $normalized = str_replace(
         $generatedDefault,
@@ -52,10 +54,6 @@ foreach ($descriptionsByOperation as $operationName => $description) {
         $replacements
     );
     $replacementCount += $replacements;
-
-    if ($replacements === 0) {
-        $errors[] = sprintf('Missing generated default description for %s.', $fieldName);
-    }
 }
 
 foreach ($descriptionsByOperation as $operationName => $description) {
@@ -88,7 +86,7 @@ if (file_put_contents($specPath, $normalized) === false) {
 }
 
 echo sprintf(
-    "Normalized %d passkey GraphQL descriptions in %s\n",
-    $replacementCount,
-    $specPath
+    "Verified passkey GraphQL descriptions in %s (%d generated defaults replaced)\n",
+    $specPath,
+    $replacementCount
 );
