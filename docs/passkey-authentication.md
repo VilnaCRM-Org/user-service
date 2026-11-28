@@ -329,8 +329,10 @@ The load-test make targets start the isolated load-test stack and run
 `make setup-load-test-db` before executing k6. The setup creates collections and
 standard MongoDB indexes, skips search-index processing because this service has
 no mapped search indexes, seeds the OAuth client, and ensures JWT keys exist.
-Pull-request CI runs `make load-tests`, which includes smoke, average, stress,
-and spike profiles for the passkey option scenarios.
+Pull-request CI runs `make smoke-load-tests`. The full suite (`make load-tests`:
+smoke, average, stress, and spike profiles, including the passkey option
+scenarios) runs nightly and on manual `workflow_dispatch` of the Load testing
+workflow.
 The load-test compose file defaults to `MONGODB_VERSION=8.0`; local hosts that
 cannot run MongoDB 8 can pass the Make override, for example
 `make MONGODB_VERSION=7.0 load-tests`, without changing the target.

@@ -193,8 +193,8 @@ The final strict skill/coverage remediation adds:
   no human-approval dependency for BMAD status.
 - `scripts/ai-review-prompts/review.md` and `fix.md` updates so the AI review
   loop runs the same strict gate and executes validation commands itself.
-- `.github/workflows/load-tests.yml` and `Makefile` changes so pull-request K6
-  runs `make load-tests`, and load-test targets rebuild load-test database state
+- `.github/workflows/load-tests.yml` and `Makefile` changes so load-test targets
+  rebuild load-test database state
   before smoke/average/stress/spike execution.
 - Passkey rate-limit resolver updates so REST and GraphQL authenticated
   registration paths use the registration limiter.
@@ -369,7 +369,8 @@ Load-test CI path:
   -> checkout action pinned to
   `actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5`
   -> checkout credentials are not persisted
-  -> `make load-tests`
+  -> `make smoke-load-tests` on pull requests; `make load-tests` (full suite) only
+  on the nightly `schedule` and `workflow_dispatch` (since 2026-11-28)
   -> `docker-compose.load-tests.yml` isolated stack
   -> `make setup-load-test-db`
   -> collections and standard MongoDB indexes, with search-index processing

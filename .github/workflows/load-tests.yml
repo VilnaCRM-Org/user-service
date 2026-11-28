@@ -3,6 +3,9 @@ name: Load testing
 on:
   pull_request:
     branches: ['main']
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,12 +14,12 @@ jobs:
   load-tests:
     name: K6
     runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 180 }}
 
     env:
       COMPOSE_PROJECT_NAME: user-service-load-tests
       COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml:docker-compose.load-tests.yml
       LOAD_TEST_COMPOSE_PROJECT: user-service-load-tests
-      FRANKENPHP_LOOP_MAX: '-1'
 
     steps:
       - name: Dependabot skip
@@ -33,6 +36,10 @@ jobs:
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         uses: docker/setup-docker-action@e43656e248c0bd0647d3f5c195d116aacf6fcaf4
 
-      - name: Run load tests
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
+      - name: Run smoke load tests
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' }}
+        run: make smoke-load-tests
+
+      - name: Run full load tests
+        if: ${{ github.event_name != 'pull_request' }}
         run: make load-tests
