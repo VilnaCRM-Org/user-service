@@ -23,6 +23,25 @@ Feature: CORS Configuration
     Then the response should have header "Access-Control-Allow-Headers"
     And the "Access-Control-Allow-Headers" header should contain "Authorization"
 
+  # Interim fix for issue #514: the CRM frontend sends X-Request-Id and X-Correlation-Id
+
+  Scenario Outline: CORS preflight allows the CRM correlation headers
+    When an OPTIONS request is send to "<path>" with Origin header requesting headers "authorization, content-type, x-correlation-id, x-request-id"
+    Then the response status code should be 200
+    And the "Access-Control-Allow-Headers" header should contain "Authorization"
+    And the "Access-Control-Allow-Headers" header should contain "Content-Type"
+    And the "Access-Control-Allow-Headers" header should contain "X-Correlation-Id"
+    And the "Access-Control-Allow-Headers" header should contain "X-Request-Id"
+
+    Examples:
+      | path         |
+      | /api/graphql |
+      | /api/users   |
+
+  Scenario: CORS preflight still rejects an unlisted request header
+    When an OPTIONS request is send to "/api/users" with Origin header requesting headers "x-not-allowed"
+    Then the response status code should be 400
+
   Scenario: CORS credentials header present on sign-in response
     Given user with email "cors-signin@test.com" and password "passWORD1" exists
     And signing in with email "cors-signin@test.com" and password "passWORD1" with Origin header
