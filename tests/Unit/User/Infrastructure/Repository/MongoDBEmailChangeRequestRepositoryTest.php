@@ -37,29 +37,44 @@ final class MongoDBEmailChangeRequestRepositoryTest extends UnitTestCase
         $this->createRepository()->save($request);
     }
 
-    public function testFindByConfirmationTokenQueriesByHashNotPlaintext(): void
+    public function testConsumeByConfirmationTokenAtomicallyRemovesByHashNotPlaintext(): void
     {
         $token = $this->faker->sha256();
         $request = $this->createRequest();
-        $repository = $this->createRepository(['findOneBy']);
-        $repository->expects($this->once())
-            ->method('findOneBy')
-            ->with(['confirmationTokenHash' => hash('sha256', $token)])
-            ->willReturn($request);
+        $repository = $this->createConsumingRepository(
+            'confirmationTokenHash',
+            hash('sha256', $token),
+            $request
+        );
 
-        $this->assertSame($request, $repository->findByConfirmationToken($token));
+        $this->assertSame($request, $repository->consumeByConfirmationToken($token));
     }
 
-    public function testFindByCancellationTokenQueriesByHashNotPlaintext(): void
+    public function testConsumeByCancellationTokenAtomicallyRemovesByHashNotPlaintext(): void
     {
         $token = $this->faker->sha256();
-        $repository = $this->createRepository(['findOneBy']);
-        $repository->expects($this->once())
-            ->method('findOneBy')
-            ->with(['cancellationTokenHash' => hash('sha256', $token)])
-            ->willReturn(null);
+        $repository = $this->createConsumingRepository(
+            'cancellationTokenHash',
+            hash('sha256', $token),
+            $this->createRequest()
+        );
 
-        $this->assertNull($repository->findByCancellationToken($token));
+        $this->assertInstanceOf(
+            EmailChangeRequest::class,
+            $repository->consumeByCancellationToken($token)
+        );
+    }
+
+    public function testConsumeReturnsNullWhenNoRequestMatches(): void
+    {
+        $token = $this->faker->sha256();
+        $repository = $this->createConsumingRepository(
+            'confirmationTokenHash',
+            hash('sha256', $token),
+            null
+        );
+
+        $this->assertNull($repository->consumeByConfirmationToken($token));
     }
 
     public function testFindByUserIdReturnsTheNewestRequest(): void
@@ -89,6 +104,24 @@ final class MongoDBEmailChangeRequestRepositoryTest extends UnitTestCase
         $repository->expects($this->once())->method('createQueryBuilder')->willReturn($builder);
 
         $repository->deleteByUserId($userId);
+    }
+
+    private function createConsumingRepository(
+        string $field,
+        string $hash,
+        ?EmailChangeRequest $found
+    ): MongoDBEmailChangeRequestRepository&MockObject {
+        $query = $this->createMock(Query::class);
+        $query->expects($this->once())->method('execute')->willReturn($found);
+        $builder = $this->createMock(Builder::class);
+        $builder->expects($this->once())->method('findAndRemove')->willReturnSelf();
+        $builder->expects($this->once())->method('field')->with($field)->willReturnSelf();
+        $builder->expects($this->once())->method('equals')->with($hash)->willReturnSelf();
+        $builder->expects($this->once())->method('getQuery')->willReturn($query);
+        $repository = $this->createRepository(['createQueryBuilder']);
+        $repository->expects($this->once())->method('createQueryBuilder')->willReturn($builder);
+
+        return $repository;
     }
 
     /**

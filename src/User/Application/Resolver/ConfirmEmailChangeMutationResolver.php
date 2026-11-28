@@ -4,45 +4,46 @@ declare(strict_types=1);
 
 namespace App\User\Application\Resolver;
 
-use ApiPlatform\GraphQl\Resolver\MutationResolverInterface;
 use App\Shared\Domain\Bus\Command\CommandBusInterface;
+use App\Shared\Domain\Bus\Command\CommandInterface;
 use App\User\Application\Factory\ConfirmEmailChangeCommandFactoryInterface;
 use App\User\Application\MutationInput\ConfirmEmailChangeMutationInput;
 use App\User\Application\Query\GetUserQueryHandlerInterface;
 use App\User\Application\Validator\MutationInputValidator;
-use App\User\Domain\Exception\EmailChangeTokenNotFoundException;
+use App\User\Domain\Entity\EmailChangeRequest;
+use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
 
-final readonly class ConfirmEmailChangeMutationResolver implements
-    MutationResolverInterface
+final readonly class ConfirmEmailChangeMutationResolver extends
+    AbstractEmailChangeTokenMutationResolver
 {
     public function __construct(
         private EmailChangeRequestRepositoryInterface $requestRepository,
-        private CommandBusInterface $commandBus,
-        private GetUserQueryHandlerInterface $getUserQueryHandler,
-        private MutationInputValidator $validator,
+        CommandBusInterface $commandBus,
+        GetUserQueryHandlerInterface $getUserQueryHandler,
+        MutationInputValidator $validator,
         private ConfirmEmailChangeCommandFactoryInterface $commandFactory
     ) {
+        parent::__construct($commandBus, $getUserQueryHandler, $validator);
     }
 
-    /**
-     * @param array<string,string> $context
-     */
     #[\Override]
-    public function __invoke(?object $item, array $context): ?object
+    protected function createInput(?string $token): object
     {
-        $args = $context['args']['input'];
+        return new ConfirmEmailChangeMutationInput($token);
+    }
 
-        $this->validator->validate(new ConfirmEmailChangeMutationInput($args['token'] ?? null));
+    #[\Override]
+    protected function consumeRequest(string $token): ?EmailChangeRequest
+    {
+        return $this->requestRepository->consumeByConfirmationToken($token);
+    }
 
-        $request = $this->requestRepository->findByConfirmationToken($args['token'])
-            ?? throw new EmailChangeTokenNotFoundException();
-        $user = $this->getUserQueryHandler->handle($request->getUserID());
-
-        $this->commandBus->dispatch(
-            $this->commandFactory->create($user, $request)
-        );
-
-        return $user;
+    #[\Override]
+    protected function createCommand(
+        UserInterface $user,
+        EmailChangeRequest $request
+    ): CommandInterface {
+        return $this->commandFactory->create($user, $request);
     }
 }

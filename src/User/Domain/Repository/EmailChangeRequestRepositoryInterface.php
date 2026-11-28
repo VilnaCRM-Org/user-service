@@ -10,9 +10,16 @@ interface EmailChangeRequestRepositoryInterface
 {
     public function save(EmailChangeRequest $request): void;
 
-    public function findByConfirmationToken(string $plainToken): ?EmailChangeRequest;
+    /**
+     * Atomically removes and returns the request of a confirmation token, so a
+     * token can be used once even under concurrent calls.
+     */
+    public function consumeByConfirmationToken(string $plainToken): ?EmailChangeRequest;
 
-    public function findByCancellationToken(string $plainToken): ?EmailChangeRequest;
+    /**
+     * Atomically removes and returns the request of a cancellation token.
+     */
+    public function consumeByCancellationToken(string $plainToken): ?EmailChangeRequest;
 
     public function findByUserId(string $userId): ?EmailChangeRequest;
 

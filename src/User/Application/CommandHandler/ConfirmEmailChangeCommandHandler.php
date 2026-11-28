@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Application\CommandHandler;
 
+use App\Shared\Application\Provider\CurrentTimestampProviderInterface;
 use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 use App\Shared\Domain\Bus\Event\EventBusInterface;
 use App\User\Application\Command\ConfirmEmailChangeCommand;
@@ -23,6 +24,7 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
         private UserRepositoryInterface $userRepository,
         private EmailChangeRequestRepositoryInterface $requestRepository,
         private UserUpdateEventFactoryInterface $userUpdateEventFactory,
+        private CurrentTimestampProviderInterface $currentTimestampProvider,
     ) {
     }
 
@@ -52,7 +54,7 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
 
     private function rejectExpired(ConfirmEmailChangeCommand $command): void
     {
-        if (!$command->request->isExpired(new DateTimeImmutable())) {
+        if (!$command->request->isExpired($this->now())) {
             return;
         }
 
@@ -70,5 +72,10 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
                 throw new DuplicateEmailException($newEmail);
             }
         }
+    }
+
+    private function now(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('@' . $this->currentTimestampProvider->currentTimestamp());
     }
 }

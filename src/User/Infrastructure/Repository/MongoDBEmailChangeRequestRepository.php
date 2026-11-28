@@ -31,19 +31,15 @@ final class MongoDBEmailChangeRequestRepository extends ServiceDocumentRepositor
     }
 
     #[\Override]
-    public function findByConfirmationToken(string $plainToken): ?EmailChangeRequest
+    public function consumeByConfirmationToken(string $plainToken): ?EmailChangeRequest
     {
-        return $this->findOneBy([
-            'confirmationTokenHash' => hash('sha256', $plainToken),
-        ]);
+        return $this->consumeByTokenHash('confirmationTokenHash', $plainToken);
     }
 
     #[\Override]
-    public function findByCancellationToken(string $plainToken): ?EmailChangeRequest
+    public function consumeByCancellationToken(string $plainToken): ?EmailChangeRequest
     {
-        return $this->findOneBy([
-            'cancellationTokenHash' => hash('sha256', $plainToken),
-        ]);
+        return $this->consumeByTokenHash('cancellationTokenHash', $plainToken);
     }
 
     #[\Override]
@@ -60,5 +56,16 @@ final class MongoDBEmailChangeRequestRepository extends ServiceDocumentRepositor
             ->field('userID')->equals($userId)
             ->getQuery()
             ->execute();
+    }
+
+    private function consumeByTokenHash(string $field, string $plainToken): ?EmailChangeRequest
+    {
+        $request = $this->createQueryBuilder()
+            ->findAndRemove()
+            ->field($field)->equals(hash('sha256', $plainToken))
+            ->getQuery()
+            ->execute();
+
+        return $request instanceof EmailChangeRequest ? $request : null;
     }
 }

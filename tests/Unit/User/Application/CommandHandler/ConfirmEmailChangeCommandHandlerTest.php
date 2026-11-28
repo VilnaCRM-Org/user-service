@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\CommandHandler;
 
+use App\Shared\Application\Provider\CurrentTimestampProviderInterface;
 use App\Shared\Domain\Bus\Event\DomainEvent;
 use App\Shared\Domain\Bus\Event\EventBusInterface;
 use App\Shared\Infrastructure\Factory\UuidFactory as SharedUuidFactory;
@@ -31,6 +32,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
     private EventBusInterface&MockObject $eventBus;
     private UserRepositoryInterface&MockObject $userRepository;
     private EmailChangeRequestRepositoryInterface&MockObject $requestRepository;
+    private CurrentTimestampProviderInterface&MockObject $clock;
     private UserUpdateEventFactoryInterface&MockObject $eventFactory;
     private ConfirmEmailChangeCommandHandler $handler;
 
@@ -45,12 +47,15 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
         $this->userRepository = $this->createMock(UserRepositoryInterface::class);
         $this->requestRepository = $this->createMock(EmailChangeRequestRepositoryInterface::class);
         $this->eventFactory = $this->createMock(UserUpdateEventFactoryInterface::class);
+        $this->clock = $this->createMock(CurrentTimestampProviderInterface::class);
+        $this->clock->method('currentTimestamp')->willReturnCallback(static fn (): int => time());
         $this->handler = new ConfirmEmailChangeCommandHandler(
             $this->eventBus,
             $eventIdFactory,
             $this->userRepository,
             $this->requestRepository,
             $this->eventFactory,
+            $this->clock,
         );
     }
 
@@ -101,6 +106,26 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
             $this->assertSame('old@example.com', $user->getEmail());
             $this->assertNull($user->getPendingEmail());
         }
+    }
+
+    public function testExpiryIsJudgedByTheInjectedClock(): void
+    {
+        $clock = $this->createMock(CurrentTimestampProviderInterface::class);
+        $clock->method('currentTimestamp')->willReturn(time() + 7200);
+        $handler = new ConfirmEmailChangeCommandHandler(
+            $this->eventBus,
+            $this->createMock(EventIdFactoryInterface::class),
+            $this->userRepository,
+            $this->requestRepository,
+            $this->eventFactory,
+            $clock,
+        );
+        $user = $this->user('old@example.com');
+        $this->eventBus->expects($this->never())->method('publish');
+
+        $this->expectException(EmailChangeTokenExpiredException::class);
+
+        $handler->__invoke(new ConfirmEmailChangeCommand($user, $this->request($user, '+1 hour')));
     }
 
     public function testAnAddressTakenByAnotherAccountBlocksTheSwitch(): void

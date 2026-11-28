@@ -20,7 +20,8 @@
             <index unique="true">
                 <key name="cancellationTokenHash" order="asc" />
             </index>
-            <index>
+            <!-- One pending request per user: a newer request replaces the older one -->
+            <index unique="true">
                 <key name="userID" order="asc" />
             </index>
             <index>
