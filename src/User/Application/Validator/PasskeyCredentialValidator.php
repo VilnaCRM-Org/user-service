@@ -10,10 +10,10 @@ use App\User\Application\Transformer\PasskeyEncodingTransformer;
 use App\User\Application\Transformer\PasskeyJsonTransformerInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
+use Exception;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
-use Throwable;
 
 /**
  * @psalm-api
@@ -39,7 +39,7 @@ final class PasskeyCredentialValidator implements PasskeyCredentialValidatorInte
             return $this->encoding->encode(
                 $this->jsonTransformer->decodeCredential($credential)->rawId
             );
-        } catch (Throwable $exception) {
+        } catch (Exception $exception) {
             throw new BadRequestHttpException('Invalid passkey credential payload.', $exception);
         }
     }
@@ -86,7 +86,7 @@ final class PasskeyCredentialValidator implements PasskeyCredentialValidatorInte
             throw $exception;
         } catch (LogicException $exception) {
             throw $exception;
-        } catch (Throwable $exception) {
+        } catch (Exception $exception) {
             throw new UnauthorizedHttpException(
                 'Bearer',
                 'Invalid passkey credential.',
