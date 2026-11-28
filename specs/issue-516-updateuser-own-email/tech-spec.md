@@ -29,13 +29,13 @@ emitted. This applies to REST PATCH/PUT and GraphQL alike. A real change
 still unconfirms the account and emits the event.
 
 The updated user's id travels through `CurrentUserIdAwareInterface`
-(`Shared/Domain/Contract`), implemented by `UpdateUserMutationInput`.
+(`User/Domain/Contract`), implemented by `UpdateUserMutationInput`.
 
 ## AC to test mapping
 | AC | Test |
 | --- | --- |
 | Own exact e-mail accepted over GraphQL | Behat "Updating user keeping own unchanged email" |
-| Own case-variant e-mail accepted, original e-mail and confirmed state kept | Behat GraphQL "resubmitting own email with different letter case", Behat REST "Replacing user resubmitting own email with different letter case", `UserTest::testCaseOnlyEmailResubmissionIsTreatedAsUnchanged`, `testRealEmailChangeUnconfirmsTheUser` |
+| Own case-variant e-mail accepted, original e-mail and confirmed state kept | Behat GraphQL "resubmitting own email with different letter case", Behat REST "Replacing user resubmitting own email with different letter case", `UserEmailUpdateTest::testCaseOnlyEmailResubmissionIsTreatedAsUnchanged`, `testRealEmailChangeUnconfirmsTheUser` |
 | Rest of the update applied (initials) | both GraphQL own-email scenarios assert `initials` |
 | Other user's e-mail still rejected | existing Behat "Updating user to duplicate email"; unit `testRejectsAnotherUsersEmailFromMutationInput` |
 | Id carried without route | `EmailUniquenessValidatorTest::testExplicitCurrentUserId*`, `UniqueEmailConstraintValidatorTest::testAllowsOwnEmailFromMutationInputWithoutRoute`, transformer/input/resolver tests |

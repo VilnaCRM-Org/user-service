@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Application\MutationInput;
 
-use App\Shared\Domain\Contract\CurrentUserIdAwareInterface;
+use App\User\Domain\Contract\CurrentUserIdAwareInterface;
 
 final readonly class UpdateUserMutationInput implements
     MutationInput,

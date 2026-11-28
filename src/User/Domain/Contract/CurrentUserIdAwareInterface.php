@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Shared\Domain\Contract;
+namespace App\User\Domain\Contract;
 
 interface CurrentUserIdAwareInterface
 {

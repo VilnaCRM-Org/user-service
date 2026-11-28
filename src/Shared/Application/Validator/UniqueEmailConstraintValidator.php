@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Validator;
 
-use App\Shared\Domain\Contract\CurrentUserIdAwareInterface;
+use App\User\Domain\Contract\CurrentUserIdAwareInterface;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\ConstraintValidator;
 use Symfony\Contracts\Translation\TranslatorInterface;

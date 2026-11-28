@@ -188,58 +188,6 @@ final class UserTest extends UserTestCase
         );
     }
 
-    public function testCaseOnlyEmailResubmissionIsTreatedAsUnchanged(): void
-    {
-        $storedEmail = 'Own.User@Example.com';
-        $user = $this->userFactory->create(
-            $storedEmail,
-            $this->faker->name(),
-            $this->faker->password(),
-            $this->uuidTransformer->transformFromString($this->faker->uuid())
-        );
-        $user->setConfirmed(true);
-        $password = $this->faker->password();
-        $this->userUpdateEventFactory->expects($this->never())
-            ->method('createEmailChanged');
-
-        $events = $user->update(
-            new UserUpdate(
-                '  own.user@EXAMPLE.com ',
-                $this->faker->name(),
-                $password,
-                $password,
-            ),
-            $this->faker->sha256(),
-            $this->faker->uuid(),
-            $this->userUpdateEventFactory
-        );
-
-        $this->assertCount(0, $events);
-        $this->assertSame($storedEmail, $user->getEmail());
-        $this->assertSame('own.user@example.com', $user->getNormalizedEmail());
-        $this->assertTrue($user->isConfirmed());
-    }
-
-    public function testRealEmailChangeUnconfirmsTheUser(): void
-    {
-        $this->user->setConfirmed(true);
-        $newEmail = 'completely.different@example.org';
-        $eventID = $this->faker->uuid();
-        $this->stubEmailChangedEvent($newEmail, $eventID);
-        $password = $this->faker->password();
-
-        $events = $this->user->update(
-            new UserUpdate($newEmail, $this->faker->name(), $password, $password),
-            $this->faker->sha256(),
-            $eventID,
-            $this->userUpdateEventFactory
-        );
-
-        $this->assertCount(1, $events);
-        $this->assertSame($newEmail, $this->user->getEmail());
-        $this->assertFalse($this->user->isConfirmed());
-    }
-
     public function testSetNormalizedEmailOverridesStoredValue(): void
     {
         $this->user->setNormalizedEmail('hydrated@example.com');
@@ -282,6 +230,31 @@ final class UserTest extends UserTestCase
         $this->user->setPassword($newPassword);
 
         $this->assertSame($newPassword, $this->user->getPassword());
+    }
+
+    private function createConfirmedUser(string $email): User
+    {
+        $user = $this->userFactory->create(
+            $email,
+            $this->faker->name(),
+            $this->faker->password(),
+            $this->uuidTransformer->transformFromString($this->faker->uuid())
+        );
+        $user->setConfirmed(true);
+
+        return $user;
+    }
+
+    private function updateEmail(User $user, string $email): DomainEventCollection
+    {
+        $password = $this->faker->password();
+
+        return $user->update(
+            new UserUpdate($email, $this->faker->name(), $password, $password),
+            $this->faker->sha256(),
+            $this->faker->uuid(),
+            $this->userUpdateEventFactory
+        );
     }
 
     private function stubEmailChangedEvent(string $newEmail, string $eventID): void
