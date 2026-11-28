@@ -158,7 +158,11 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
             'meUser',
         );
 
-        $this->assertReturnedUser($payload, $fixture['user']->getId(), $fixture['user']->getEmail());
+        $this->assertReturnedUser(
+            $payload,
+            $fixture['user']->getId(),
+            $fixture['user']->getEmail(),
+        );
     }
 
     private function exerciseGetUser(KernelBrowser $client, int $iteration): void
