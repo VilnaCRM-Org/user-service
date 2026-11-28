@@ -106,7 +106,7 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
         $this->findUserByEmailQueryHandler->method('find')->willReturn($user);
         $this->twoFactorCodeVerifier->expects($this->never())->method('verifyTotpForSetupOrFail');
         $this->expectException(UnauthorizedHttpException::class);
-        $this->invokeExpectingUnauthorized($user->getEmail());
+        $this->invokeWithDefaultCode($user->getEmail());
     }
 
     public function testAlreadyEnabledThrowsConflictWithoutSideEffects(): void
@@ -118,7 +118,7 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
 
         $this->expectException(ConflictHttpException::class);
         $this->expectExceptionMessage('Two-factor authentication is already enabled.');
-        $this->invokeExpectingUnauthorized($user->getEmail());
+        $this->invokeWithDefaultCode($user->getEmail());
     }
 
     public function testUserNotFoundThrowsUnauthorized(): void
@@ -127,7 +127,7 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
 
         $this->expectException(UnauthorizedHttpException::class);
 
-        $this->invokeExpectingUnauthorized($this->faker->email());
+        $this->invokeWithDefaultCode($this->faker->email());
     }
 
     public function testDuplicateEmailThrowsUnauthorizedWithoutSideEffects(): void
@@ -139,7 +139,7 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
 
         $this->expectException(UnauthorizedHttpException::class);
         $this->expectExceptionMessage('Authentication required.');
-        $this->invokeExpectingUnauthorized($email);
+        $this->invokeWithDefaultCode($email);
     }
 
     public function testRevokesOtherSessionsOnSuccess(): void
@@ -304,7 +304,7 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
         return $handler->__invoke($command);
     }
 
-    private function invokeExpectingUnauthorized(string $email): void
+    private function invokeWithDefaultCode(string $email): void
     {
         $this->createHandler()->__invoke(
             new ConfirmTwoFactorCommand($email, '123456', $this->faker->uuid())
