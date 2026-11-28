@@ -21,6 +21,8 @@ default:
         - App\Tests\Behat\OAuthContext\OAuthAuthenticationContext
         - App\Tests\Behat\OAuthContext\SocialOAuthContext
         - App\Tests\Behat\OAuthContext\SocialIdentityContext
+        - App\Tests\Behat\OAuthContext\SocialIdentityGraphQLContext
+        - App\Tests\Behat\OAuthContext\SocialIdentityRateLimitContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLStateContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLQueryContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLMutationContext

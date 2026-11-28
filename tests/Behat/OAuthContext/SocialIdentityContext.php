@@ -8,10 +8,7 @@ use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Infrastructure\Provider\DeterministicOAuthProvider;
-use App\Tests\Behat\UserContext\RateLimiterTestHelper;
 use App\Tests\Behat\UserContext\UserOperationsState;
-use App\Tests\Behat\UserGraphQLContext\UserGraphQLRequestExecutor;
-use App\Tests\Behat\UserGraphQLContext\UserGraphQLState;
 use App\Tests\Shared\OAuth\Support\RecordingOAuthPublisher;
 use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Domain\Entity\User;
@@ -20,27 +17,18 @@ use Behat\Behat\Context\Context;
 use DateTimeImmutable;
 use PHPUnit\Framework\Assert;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\RateLimiter\RateLimiterFactory;
 
 /**
  * Steps for linking, listing and unlinking social sign-in providers.
  */
 final readonly class SocialIdentityContext implements Context
 {
-    private const LIST_QUERY
-        = '{ socialIdentities { edges { node { provider createdAt lastUsedAt } } } }';
-
     public function __construct(
         private UserOperationsState $state,
-        private UserGraphQLState $graphQlState,
-        private UserGraphQLRequestExecutor $graphQlExecutor,
         private SocialIdentityRepositoryInterface $identities,
         private UserRepositoryInterface $users,
         private IdFactoryInterface $idFactory,
         private RecordingOAuthPublisher $publisher,
-        private RateLimiterTestHelper $rateLimiterTestHelper,
-        private RateLimiterFactory $socialLinkStartLimiter,
-        private RateLimiterFactory $socialUnlinkLimiter,
     ) {
     }
 
@@ -88,30 +76,6 @@ final readonly class SocialIdentityContext implements Context
     }
 
     /**
-     * @Given :count social link start requests have been sent within 1 minute
-     */
-    public function socialLinkStartRequestsHaveBeenSent(int $count): void
-    {
-        $this->rateLimiterTestHelper->consume(
-            $this->socialLinkStartLimiter,
-            $this->rateLimiterTestHelper->buildUserKey($this->currentUserId()),
-            $count
-        );
-    }
-
-    /**
-     * @Given :count social unlink requests have been sent within 1 minute
-     */
-    public function socialUnlinkRequestsHaveBeenSent(int $count): void
-    {
-        $this->rateLimiterTestHelper->consume(
-            $this->socialUnlinkLimiter,
-            $this->rateLimiterTestHelper->buildUserKey($this->currentUserId()),
-            $count
-        );
-    }
-
-    /**
      * @Then I store the OAuth state from the authorization URL as :key
      */
     public function iStoreTheOAuthStateFromTheAuthorizationUrlAs(string $key): void
@@ -133,7 +97,10 @@ final readonly class SocialIdentityContext implements Context
         Assert::assertSame(Response::HTTP_FOUND, $response->getStatusCode());
         $location = $response->headers->get('Location');
         Assert::assertIsString($location);
-        Assert::assertStringStartsWith('http://localhost:3000/settings/social-networks?', $location);
+        Assert::assertStringStartsWith(
+            'http://localhost:3000/settings/social-networks?',
+            $location
+        );
         parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
         Assert::assertSame($result, $query['social_link'] ?? null);
         Assert::assertSame('github', $query['provider'] ?? null);
@@ -158,7 +125,8 @@ final readonly class SocialIdentityContext implements Context
     public function userShouldHaveALinkedIdentity(string $email, string $provider): void
     {
         $identity = $this->findIdentity($email, $provider);
-        Assert::assertNotNull($identity, sprintf('%s should have a %s identity.', $email, $provider));
+        $message = sprintf('%s should have a %s identity.', $email, $provider);
+        Assert::assertNotNull($identity, $message);
     }
 
     /**
@@ -174,7 +142,8 @@ final readonly class SocialIdentityContext implements Context
      */
     public function userShouldHaveLinkedSocialIdentities(string $email, int $count): void
     {
-        Assert::assertCount($count, $this->identities->findByUserId($this->requireUser($email)->getId()));
+        $userId = $this->requireUser($email)->getId();
+        Assert::assertCount($count, $this->identities->findByUserId($userId));
     }
 
     /**
@@ -241,75 +210,7 @@ final readonly class SocialIdentityContext implements Context
     }
 
     /**
-     * @When I query my linked social identities through GraphQL
-     */
-    public function iQueryMyLinkedSocialIdentities(): void
-    {
-        $this->graphQlState->setQuery(self::LIST_QUERY);
-        $this->graphQlExecutor->sendCurrentQuery();
-    }
-
-    /**
-     * @When I unlink the :provider social identity through GraphQL
-     */
-    public function iUnlinkTheSocialIdentity(string $provider): void
-    {
-        $this->graphQlState->setQuery(sprintf(
-            'mutation { unlinkSocialIdentityUser(input: {provider: "%s"}) { user { success } } }',
-            $provider
-        ));
-        $this->graphQlExecutor->sendCurrentQuery();
-    }
-
-    /**
-     * @Then the GraphQL social identities should be exactly :providers
-     */
-    public function theGraphQlSocialIdentitiesShouldBeExactly(string $providers): void
-    {
-        $nodes = $this->extractNodes();
-        $listed = array_map(static fn (array $node): string => (string) $node['provider'], $nodes);
-        $expected = $providers === '' ? [] : explode(',', $providers);
-        sort($listed);
-        sort($expected);
-
-        Assert::assertSame($expected, $listed);
-    }
-
-    /**
-     * @Then every listed social identity should expose when it was linked and last used
-     */
-    public function everyListedSocialIdentityShouldExposeTimestamps(): void
-    {
-        foreach ($this->extractNodes() as $node) {
-            Assert::assertSame(['provider', 'createdAt', 'lastUsedAt'], array_keys($node));
-            Assert::assertNotFalse(date_create((string) $node['createdAt']));
-            Assert::assertNotFalse(date_create((string) $node['lastUsedAt']));
-        }
-    }
-
-    /**
-     * @Then the GraphQL response body should not contain :text
-     */
-    public function theGraphQlResponseBodyShouldNotContain(string $text): void
-    {
-        Assert::assertStringNotContainsString($text, (string) $this->requireResponse()->getContent());
-    }
-
-    /**
-     * @return list<array<string, string>>
-     */
-    private function extractNodes(): array
-    {
-        $body = $this->decodeRestResponse();
-        Assert::assertArrayNotHasKey('errors', $body, (string) $this->requireResponse()->getContent());
-        $edges = $body['data']['socialIdentities']['edges'] ?? null;
-        Assert::assertIsArray($edges);
-
-        return array_map(static fn (array $edge): array => $edge['node'], $edges);
-    }
-
-    /**
-     * @return array<string, mixed>
+     * @return array<string, string>
      */
     private function decodeRestResponse(): array
     {
@@ -333,14 +234,6 @@ final readonly class SocialIdentityContext implements Context
             $this->requireUser($email)->getId(),
             OAuthProvider::fromString($provider),
         );
-    }
-
-    private function currentUserId(): string
-    {
-        $email = $this->state->currentUserEmail;
-        Assert::assertIsString($email);
-
-        return $this->requireUser($email)->getId();
     }
 
     private function requireUser(string $email): User
