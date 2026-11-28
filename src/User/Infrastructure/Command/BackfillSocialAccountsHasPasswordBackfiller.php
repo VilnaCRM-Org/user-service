@@ -1,0 +1,146 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\User\Infrastructure\Command;
+
+use App\OAuth\Domain\Entity\SocialIdentity;
+use App\User\Domain\Entity\User;
+use ArrayAccess;
+use Doctrine\ODM\MongoDB\DocumentManager;
+use MongoDB\BSON\UTCDateTime;
+use MongoDB\Collection;
+
+/**
+ * Marks accounts that were created by a social sign-in as having no known
+ * password. Such accounts pre-date the `hasPassword` field and read as `true`.
+ *
+ * An account is treated as social-created when it has no `hasPassword` value
+ * yet and its earliest social identity was linked within MAX_CREATION_GAP_MS
+ * of the moment encoded in its UUID v7 id (the social sign-in creates both in
+ * one request). Accounts that were auto-linked to a social identity later, and
+ * accounts with a non-v7 id, are never touched.
+ *
+ * @psalm-type BackfillResult = array{matched: int, modified: int, dryRun: bool}
+ * @psalm-type DocumentValue = object|string|int|float|bool|null
+ */
+final class BackfillSocialAccountsHasPasswordBackfiller
+{
+    private const BATCH_SIZE = 100;
+    private const MAX_CREATION_GAP_MS = 300_000;
+    private const UUID_V7_PATTERN = '/^[0-9a-f]{12}7[0-9a-f]{3}[89ab][0-9a-f]{15}$/';
+
+    public function __construct(private readonly DocumentManager $documentManager)
+    {
+    }
+
+    /** @return BackfillResult */
+    public function backfill(bool $dryRun): array
+    {
+        $matched = 0;
+        $modified = 0;
+
+        foreach (array_chunk($this->earliestIdentityByUser(), self::BATCH_SIZE, true) as $batch) {
+            $ids = $this->socialCreatedUserIds($batch);
+            $matched += count($ids);
+
+            if (!$dryRun && $ids !== []) {
+                $modified += $this->markPasswordUnknown($ids);
+            }
+        }
+
+        return ['matched' => $matched, 'modified' => $modified, 'dryRun' => $dryRun];
+    }
+
+    /** @return array<string, int> user id => earliest identity creation, in ms */
+    private function earliestIdentityByUser(): array
+    {
+        $earliest = [];
+        $cursor = $this->identitiesCollection()->find([], [
+            'projection' => ['_id' => 0, 'user_id' => 1, 'created_at' => 1],
+            'batchSize' => self::BATCH_SIZE,
+        ]);
+
+        foreach ($cursor as $document) {
+            $userId = $this->value($document, 'user_id');
+            $createdAt = $this->value($document, 'created_at');
+
+            if (!is_string($userId) || !$createdAt instanceof UTCDateTime) {
+                continue;
+            }
+
+            $millis = (int) (string) $createdAt;
+            $earliest[$userId] = min($earliest[$userId] ?? $millis, $millis);
+        }
+
+        return $earliest;
+    }
+
+    /**
+     * @param array<string, int> $identities
+     *
+     * @return list<string>
+     */
+    private function socialCreatedUserIds(array $identities): array
+    {
+        $ids = [];
+        $cursor = $this->usersCollection()->find(
+            ['_id' => ['$in' => array_keys($identities)], 'hasPassword' => ['$exists' => false]],
+            ['projection' => ['_id' => 1]]
+        );
+
+        foreach ($cursor as $document) {
+            $id = $this->value($document, '_id');
+
+            if (is_string($id) && $this->isCreatedWithIdentity($id, $identities[$id] ?? null)) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
+    }
+
+    private function isCreatedWithIdentity(string $userId, ?int $identityMillis): bool
+    {
+        $hex = strtolower(str_replace('-', '', $userId));
+
+        if ($identityMillis === null || preg_match(self::UUID_V7_PATTERN, $hex) !== 1) {
+            return false;
+        }
+
+        return abs($identityMillis - (int) hexdec(substr($hex, 0, 12))) <= self::MAX_CREATION_GAP_MS;
+    }
+
+    /** @param list<string> $ids */
+    private function markPasswordUnknown(array $ids): int
+    {
+        return $this->usersCollection()->updateMany(
+            ['_id' => ['$in' => $ids], 'hasPassword' => ['$exists' => false]],
+            ['$set' => ['hasPassword' => false]]
+        )->getModifiedCount() ?? 0;
+    }
+
+    /** @param array<string, DocumentValue>|ArrayAccess<string, DocumentValue>|object|null $document */
+    private function value(mixed $document, string $field): mixed
+    {
+        if (is_array($document)) {
+            return $document[$field] ?? null;
+        }
+
+        if ($document instanceof ArrayAccess) {
+            return $document->offsetExists($field) ? $document->offsetGet($field) : null;
+        }
+
+        return null;
+    }
+
+    private function usersCollection(): Collection
+    {
+        return $this->documentManager->getDocumentCollection(User::class);
+    }
+
+    private function identitiesCollection(): Collection
+    {
+        return $this->documentManager->getDocumentCollection(SocialIdentity::class);
+    }
+}

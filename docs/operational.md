@@ -54,6 +54,26 @@ To keep quality controls predictable for autonomous AI agents and humans, use th
 
 This process allows controlled exceptions without normalizing "merge with red CI" as standard practice.
 
+## Social Account `hasPassword` Backfill
+
+Accounts created by a social sign-in before the `hasPassword` field existed
+read as `hasPassword: true`, so their owners are asked for a password they never
+had. Run once after deploying the profile-change release:
+
+```bash
+docker compose exec php php bin/console app:backfill-social-accounts-has-password --dry-run
+docker compose exec php php bin/console app:backfill-social-accounts-has-password
+```
+
+Social-created accounts cannot be told apart by a stored flag, so the command
+uses a conservative heuristic: the account has no `hasPassword` value, its id is
+a UUID v7 and its earliest social identity was linked within five minutes of the
+moment encoded in that id (a social sign-up creates both in one request).
+Accounts linked to a social identity later, or with older id formats, are left
+as they are and keep `hasPassword: true`; a data owner can fix those by hand.
+A social-created user who already reset their password before the release is
+marked as having none; they can use `setPassword` to set one again.
+
 ## Normalized Email Backfill Runbook
 
 The user service stores `normalizedEmail` for case-insensitive email uniqueness.
