@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Config;
 
 use App\Tests\Unit\UnitTestCase;
+use Symfony\Component\Yaml\Yaml;
 
 final class GraphqlPasskeyDescriptionNormalizerScriptTest extends UnitTestCase
 {
@@ -39,6 +40,36 @@ final class GraphqlPasskeyDescriptionNormalizerScriptTest extends UnitTestCase
 
         self::assertSame(0, $exitCode);
         self::assertSame($spec, file_get_contents($this->specPath));
+    }
+
+    public function testScriptEnforcesTheDescriptionsConfiguredInAuthPayloadYaml(): void
+    {
+        $config = Yaml::parseFile(
+            dirname(__DIR__, 3) . '/config/api_platform/resources/AuthPayload.yaml'
+        );
+        $spec = "type Mutation {\n";
+        $passkeyOperations = 0;
+        foreach ($config['resources']['App\User\Application\DTO\AuthPayload']['graphQlOperations'] as $operation) {
+            if (!str_starts_with($operation['name'] ?? '', 'passkey')) {
+                continue;
+            }
+
+            ++$passkeyOperations;
+            $field = $operation['name'] . 'User';
+            $spec .= sprintf(
+                "  \"%s\"\n  %s(input: %sInput!): %sPayload\n\n",
+                $operation['description'],
+                $field,
+                $field,
+                $field
+            );
+        }
+        file_put_contents($this->specPath, $spec . "}\n");
+
+        [$exitCode, $output] = $this->runScript();
+
+        self::assertSame(6, $passkeyOperations);
+        self::assertSame(0, $exitCode, $output);
     }
 
     public function testGeneratedDefaultIsReplaced(): void

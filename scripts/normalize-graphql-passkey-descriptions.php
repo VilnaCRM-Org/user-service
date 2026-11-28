@@ -11,12 +11,6 @@ if ($contents === false) {
     exit(1);
 }
 
-// Depending on the API Platform version, the export either keeps the custom
-// mutation descriptions from config/api_platform/resources/AuthPayload.yaml or
-// falls back to the generated "<Op>s a AuthPayload." default. Normalize only
-// the passkey operations that are part of the passkey-authentication contract,
-// and verify that every one of them ends up with its custom description. The
-// script is idempotent: an already described spec passes unchanged.
 $signUpOptions = 'Creates WebAuthn public key creation options for a new passkey-backed account.';
 $signUpComplete = sprintf(
     '%s%s',
