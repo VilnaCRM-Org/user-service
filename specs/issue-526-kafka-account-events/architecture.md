@@ -26,11 +26,14 @@ broker unavailable -> handler throws -> Messenger retries (1 s, 4 s, 16 s, 64 s,
 | `type`                      | Source domain event                       | `data`                                                | Scope |
 | --------------------------- | ----------------------------------------- | ----------------------------------------------------- | ----- |
 | `user.password_changed`     | `PasswordChangedEvent`                    | `{code}`                                              | user  |
+| `user.password_reset`       | `PasswordResetConfirmedEvent`             | `{code}`                                              | user  |
 | `user.email_changed`        | `EmailChangedEvent`                       | `{code}`                                              | user  |
 | `user.name_changed`         | `UserUpdatedEvent` with `fullNameChanged` | `{code}`                                              | user  |
 | `user.two_factor_enabled`   | `TwoFactorEnabledEvent`                   | `{code}`                                              | user  |
 | `user.two_factor_disabled`  | `TwoFactorDisabledEvent`                  | `{code}`                                              | user  |
 | `user.all_sessions_revoked` | `AllSessionsRevokedEvent`                 | `{code, params: {reason: string, revokedCount: int}}` | user  |
+
+Suppressed: `user.all_sessions_revoked` with `revokedCount` 0 or reason `password_change`.
 
 `code` equals the type without the `user.` prefix and is the stable key the frontend localises. Additive-only evolution: new
 parameters are added to `params`; a breaking change gets a new type name (`.v2`).
@@ -71,5 +74,5 @@ See `docs/notification-events.md`. New: `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_NOTIFI
 | Crash between the domain write and the queueing loses a notification.                                | Same window as all subscribers today; accepted until the outbox decision of #536.                                                        |
 | Notification-service ignores `userId` until #16 ships, so events reach every subscriber of the type. | `data` is already free of PII; deploy with the types unregistered or the topic unread until #16 is live.                                 |
 | Broker down longer than about 20 minutes.                                                            | Messages wait in `failed-notification-events`; documented redrive; the id keeps redriven messages idempotent.                            |
-| `UserUpdatedEvent` fires for every update, `AllSessionsRevokedEvent` fires with `revokedCount` 0.    | Name flag suppresses unchanged updates; the zero count is carried as a parameter (see open questions).                                   |
+| `UserUpdatedEvent` fires for every update, `AllSessionsRevokedEvent` fires with `revokedCount` 0.    | Name flag suppresses unchanged updates; a zero count and a password-change revocation are suppressed.                                   |
 | `rdkafka` build in the image or in setup-php fails.                                                  | Isolated to the Dockerfile line and one workflow line; CI is the first real build (Docker is unavailable where this change was written). |

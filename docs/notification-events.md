@@ -5,6 +5,12 @@ user-service **produces** account notification events for
 reads them from one Kafka topic and delivers them to the owner of the account. History, unread
 counts and real-time delivery belong to notification-service; this service only publishes.
 
+> **Kill switch: keep it off for now.** `ACCOUNT_NOTIFICATIONS_ENABLED` defaults to `false` and the
+> subscriber then queues nothing. notification-service ignores `userId` until its issue
+> [#16](https://github.com/VilnaCRM-Org/notification-service/issues/16) ships, so with the switch on
+> every `user.*` subscriber would receive every user's notifications. Turn it on only after #16 is
+> deployed.
+
 ## What is published
 
 One notification event per change, addressed to the owner of the account:
@@ -12,15 +18,25 @@ One notification event per change, addressed to the owner of the account:
 | Domain event                              | `type`                      | `data`                                                                                   |
 | ----------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
 | `PasswordChangedEvent`                    | `user.password_changed`     | `{"code":"password_changed"}`                                                            |
+| `PasswordResetConfirmedEvent`             | `user.password_reset`       | `{"code":"password_reset"}`                                                              |
 | `EmailChangedEvent`                       | `user.email_changed`        | `{"code":"email_changed"}`                                                               |
 | `UserUpdatedEvent` with `fullNameChanged` | `user.name_changed`         | `{"code":"name_changed"}`                                                                |
 | `TwoFactorEnabledEvent`                   | `user.two_factor_enabled`   | `{"code":"two_factor_enabled"}`                                                          |
 | `TwoFactorDisabledEvent`                  | `user.two_factor_disabled`  | `{"code":"two_factor_disabled"}`                                                         |
-| `AllSessionsRevokedEvent`                 | `user.all_sessions_revoked` | `{"code":"all_sessions_revoked","params":{"reason":"password_change","revokedCount":2}}` |
+| `AllSessionsRevokedEvent`                 | `user.all_sessions_revoked` | `{"code":"all_sessions_revoked","params":{"reason":"user_initiated","revokedCount":2}}`  |
 
 `UserUpdatedEvent` is published on every update, and now says whether the full name (the `initials`
 field) changed through `fullNameChanged`. Only a change produces `user.name_changed`; an update that
-keeps the name produces nothing. `PasswordChangedEvent` now carries the `userId` of the owner.
+keeps the name produces nothing. `PasswordChangedEvent` now carries the `userId` of the owner; an
+event serialized before this change has none, is read with a null owner and produces nothing.
+
+`user.password_reset` tells the owner that the password was reset through the recovery link, the
+signal that matters most if the reset was not theirs.
+
+`user.all_sessions_revoked` is suppressed when `revokedCount` is 0 (nothing was revoked) and when the
+reason is `password_change`: the revocation is a side effect of the password change, which
+`user.password_changed` already reports. Other reasons (for example `user_initiated`,
+`two_factor_enabled`, `password_reset`) are published with their `reason` and `revokedCount`.
 
 ## Envelope
 
@@ -36,22 +52,25 @@ The record value is the notification-service envelope, one JSON object:
 }
 ```
 
-- `id`: a lowercase hyphenated UUID, and the deduplication key of notification-service. Several domain
-  events of one command share one event id, so the envelope id is a UUID v5 of the domain event id
-  and the notification type. The same domain event always produces the same envelope id, so a retry
-  or a replay is a duplicate that the consumer drops.
+- `id`: a lowercase hyphenated UUID. Several domain events of one command share one event id, so the
+  envelope id is a UUID v5 of the domain event id and the notification type. The same domain event
+  always produces the same envelope id, so a retry or a redrive is recognisable as a duplicate.
+  notification-service does **not** deduplicate: clients must dedupe by envelope `id` (see
+  [Delivery guarantees](#delivery-guarantees)).
 - `type`: matches `^[a-z][a-z0-9]*([._-][a-z0-9]+)*$`, namespaced `user.`.
 - `occurredAt`: the domain event time in UTC, `YYYY-MM-DDTHH:MM:SSZ`.
 - `userId`: the optional scope member of notification-service#16 and #22. It carries the owner, so
-  that a subscription for that user id receives the event.
+  that a subscription for that user id receives the event. notification-service ignores it until its
+  issue #16 ships, which is why the kill switch exists.
 - `data`: a stable type `code` and, when the type has any, its `params`. It never contains a
   password, token, recovery code, one-time code, **e-mail address** or name. `UserUpdatedEvent`
   carries `email` and `previousEmail`; they are never read.
-- Record key: the owner's user id, so one user's events stay ordered per partition.
+- Record key: the owner's user id. It does not give any ordering guarantee (see below).
 - Kafka settings: an idempotent producer with `acks=all`, as the producer contract asks.
 
 The envelope rules are enforced in `App\Shared\Application\DTO\BusEnvelope`; a record that
-notification-service would skip silently is refused before it is queued.
+notification-service would skip silently is refused before it is queued. That includes a record value
+(the whole JSON) larger than 64 KiB (65536 bytes), which raises `BusEnvelopeTooLargeException`.
 
 ## How it is delivered
 
@@ -68,8 +87,22 @@ unavailable queue is caught by `DefensiveEventSubscriberDecorator`, which logs i
 (1 s, 4 s, 16 s, 64 s, then 5 min up to 8 retries, about 20 minutes) and then moves it to the
 `failed-notification-events` transport.
 
-Delivery is at least once. A retry after a late acknowledgement can write the record twice; both
-records carry the same envelope `id`, and notification-service deduplicates by it (its ADR 0017).
+### Delivery guarantees
+
+- **At-most-once at enqueue.** The domain event is handled after the change is saved, and only then
+  is the message queued. If the process dies, or the Redis queue is unavailable, between the save and
+  the enqueue, the notification is lost (logged and counted as `EventSubscriberFailures`). Closing
+  that gap needs an outbox, tracked in
+  [#536](https://github.com/VilnaCRM-Org/user-service/issues/536).
+- **At-least-once from the queue to Kafka.** A retry after a late acknowledgement, or a manual
+  redrive, can write the record twice; both records carry the same envelope `id`.
+- **No deduplication in notification-service.** Clients must dedupe by envelope `id`, for at least
+  the retry window (about 21 minutes: 8 retries from 1 s to 5 min) plus any manual redrive of the
+  failure transport.
+- **No ordering guarantee.** The topic has one partition, but notification-service consumes it with
+  10 workers and retries reorder records, so clients must sort by `occurredAt`.
+- A fatal error of the idempotent producer stops the worker (`KafkaProducerFatalException`, a
+  Messenger `StopWorkerException`); Supervisor restarts it with a fresh producer.
 
 ### Redrive of failed notifications
 
@@ -81,8 +114,8 @@ php bin/console messenger:failed:show --transport=failed-notification-events
 php bin/console messenger:failed:retry --transport=failed-notification-events --force
 ```
 
-A redriven message keeps its envelope id, so a notification that was in fact delivered is not shown
-twice.
+A redriven message keeps its envelope id, so a client that dedupes by it does not show a delivered
+notification twice. notification-service itself does not deduplicate.
 
 ## Configuration (Kubernetes and local)
 
@@ -91,6 +124,7 @@ the cluster supplies the production values (the SASL password from a Secret, nev
 
 | Variable                                      | Meaning                                                                         | Default                                         |
 | --------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `ACCOUNT_NOTIFICATIONS_ENABLED`               | Kill switch: `false` queues nothing. Keep `false` until notification-service#16 | `false` (`true` in `.env.test`)                 |
 | `KAFKA_BOOTSTRAP_SERVERS`                     | Comma-separated `host:port` brokers                                             | `kafka:9092`                                    |
 | `KAFKA_NOTIFICATION_TOPIC`                    | The single topic notification-service reads (its `KAFKA_TOPIC`)                 | `notifications`                                 |
 | `KAFKA_CLIENT_ID`                             | Client id of the producer                                                       | `user-service`                                  |
@@ -127,8 +161,14 @@ have neither a comparable maintenance record nor idempotence.
 
 ## Open points with notification-service
 
-- Its registry of event types (notification-service#22) must list the six `user.*` types and their
-  `userId` scope; scoped delivery by `userId` is notification-service#16.
+- Prerequisite: filtering by `userId` (notification-service#16) must be deployed before the kill
+  switch is turned on.
+- Its registry of event types (notification-service#22) must list the seven `user.*` types
+  (`password_changed`, `password_reset`, `email_changed`, `name_changed`, `two_factor_enabled`,
+  `two_factor_disabled`, `all_sessions_revoked`; the names may still change with it) and their
+  `userId` scope.
+- Operations: the topic with one partition and the producer's ACL (write on the topic, idempotent
+  write) must exist before the switch is turned on.
 - `user.two_factor_enabled` and `user.all_sessions_revoked` are also the names of two internal domain
   events (with an e-mail address in the first). When #536 puts the domain events on the company bus
   they must not use these type names with the unscrubbed body.

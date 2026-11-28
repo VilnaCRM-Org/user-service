@@ -67,7 +67,7 @@ workspace {
                     passwordChangedEventSubscriber = component "PasswordChangedEventSubscriber" "Handles PasswordChangedEvent" "EventSubscriber" {
                         tags "Item"
                     }
-                    accountNotificationEventSubscriber = component "AccountNotificationEventSubscriber" "Queues one notification event per password, e-mail, name, 2FA and session-revocation change, without secrets or e-mail addresses" "EventSubscriber" {
+                    accountNotificationEventSubscriber = component "AccountNotificationEventSubscriber" "Queues one notification event per password, password-reset, e-mail, name, 2FA and session-revocation change, without secrets or e-mail addresses" "EventSubscriber" {
                         tags "Item"
                     }
                     publishAccountNotificationMessageHandler = component "PublishAccountNotificationMessageHandler" "Writes a queued account notification to the Kafka bus; a failure makes Messenger retry it" "MessageHandler" {

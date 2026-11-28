@@ -18,7 +18,7 @@ Done when: AC5 and FR2 tests pass, existing tests adjusted.
 ### Story 1.3 (depends on 1.1, 1.2): map domain events to notifications
 
 `AccountNotificationFactory` with the UUID v5 envelope id; `AccountNotificationContractTest`.
-Done when: AC1 to AC3, AC6 hold for the six types.
+Done when: AC1 to AC3, AC6 hold for the seven types.
 
 ### Story 1.4 (depends on 1.3): queue with retries
 

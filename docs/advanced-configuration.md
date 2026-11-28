@@ -47,6 +47,7 @@ load balancer. The development override publishes HTTPS and HTTP/3 on port 443.
 
 #### Kafka event bus (account notification events)
 
+- `ACCOUNT_NOTIFICATIONS_ENABLED`: Kill switch of the account notification events, `false` by default. Keep it `false` until notification-service filters by `userId` (its issue #16); otherwise every subscriber would receive every user's notifications.
 - `KAFKA_BOOTSTRAP_SERVERS`: Comma-separated `host:port` list of Kafka brokers.
 - `KAFKA_NOTIFICATION_TOPIC`: The single topic notification-service reads (its `KAFKA_TOPIC`); it must exist with one partition.
 - `KAFKA_CLIENT_ID`: The client id of the producer.
