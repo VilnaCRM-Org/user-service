@@ -78,13 +78,19 @@ Feature: User GraphQL Operations
     When graphQL request is send
     Then mutation response should return requested fields
 
-  Scenario: Updating user keeping own email with different letter case
+  Scenario: Updating user resubmitting own email with different letter case keeps the stored email
     Given I am authenticated as user "gql-own-email2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb115"
-    And requesting to return user's id, email and initials
+    And requesting to return user's id
+    And requesting to additionally return user's initials field
+    And requesting to additionally return user's email field
+    And requesting to additionally return user's confirmed field
     And user with id "8be90127-9840-4235-a6da-39b8debfb115" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb115" is confirmed
     And updating user with id "8be90127-9840-4235-a6da-39b8debfb115" and password "passWORD1" to email "Gql-Own-Email2@test.com" and initials "Other Name"
     When graphQL request is send
-    Then mutation response should return requested fields
+    Then mutation response user "initials" should be "Other Name"
+    And mutation response user "email" should be "gql-own-email2@test.com"
+    And mutation response user "confirmed" should be "true"
 
   Scenario: Updating user with wrong password
     Given I am authenticated as user "gql-ops-auth10@test.com" with id "8be90127-9840-4235-a6da-39b8debfb111"

@@ -20,16 +20,23 @@ placeholder, so the caller's own record counts as a conflict.
   `EmailUniquenessValidator::isUnique($email, $currentUserId)`.
 - An explicit id wins; otherwise the route id is used, so REST is unchanged.
 
-Letter-case decision: a case-only change (`own@` to `Own@`) is allowed
-through uniqueness and, as with REST PATCH/PUT today, `User::processNewEmail`
-compares exactly, so it is stored as an e-mail change (account unconfirmed,
-confirmation e-mail sent). Domain behaviour is intentionally not changed here.
+Letter-case decision (user decision, option A): a case-only resubmission of
+the stored e-mail (`own@` as `Own@`) is treated as unchanged.
+`User::processNewEmail` compares the normalized (trimmed, lower-cased)
+addresses, so nothing changes: the stored e-mail keeps its original case, the
+account stays confirmed and no `EmailChanged` event (confirmation e-mail) is
+emitted. This applies to REST PATCH/PUT and GraphQL alike. A real change
+still unconfirms the account and emits the event.
+
+The updated user's id travels through `CurrentUserIdAwareInterface`
+(`Shared/Domain/Contract`), implemented by `UpdateUserMutationInput`.
 
 ## AC to test mapping
 | AC | Test |
 | --- | --- |
 | Own exact e-mail accepted over GraphQL | Behat "Updating user keeping own unchanged email" |
-| Own case-variant e-mail accepted | Behat "Updating user keeping own email with different letter case" |
+| Own case-variant e-mail accepted, original e-mail and confirmed state kept | Behat GraphQL "resubmitting own email with different letter case", Behat REST "Replacing user resubmitting own email with different letter case", `UserTest::testCaseOnlyEmailResubmissionIsTreatedAsUnchanged`, `testRealEmailChangeUnconfirmsTheUser` |
+| Rest of the update applied (initials) | both GraphQL own-email scenarios assert `initials` |
 | Other user's e-mail still rejected | existing Behat "Updating user to duplicate email"; unit `testRejectsAnotherUsersEmailFromMutationInput` |
 | Id carried without route | `EmailUniquenessValidatorTest::testExplicitCurrentUserId*`, `UniqueEmailConstraintValidatorTest::testAllowsOwnEmailFromMutationInputWithoutRoute`, transformer/input/resolver tests |
 | REST unchanged | existing route-based unit tests untouched |
