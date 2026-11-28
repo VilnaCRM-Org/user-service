@@ -7,7 +7,7 @@
 - FR-2: the `__Host-auth_token` cookie instead of the header gives the same result.
 - FR-3: without a token the response is HTTP 200 with an authorization error and
   no user data (same as `users`).
-- FR-4: `meUser` is `null` when the token's user no longer exists.
+- FR-4: a token whose user no longer exists is rejected with HTTP 401 (`Authentication required.`) by the authenticator; the resolver's `null` branch is a defensive guard.
 - FR-5: `users`, `user(id:)` and their `security` expressions are unchanged.
 - FR-6: `.github/graphql-spec/spec` declares `meUser`.
 
@@ -25,6 +25,6 @@
 | FR-1 | Behat "Getting the current user with a Bearer token", "... same id as the user query"; unit `testInvokeReturnsTheAuthenticatedUser` |
 | FR-2 | Behat "Getting the current user with the session cookie" |
 | FR-3 | Behat "Unauthenticated GraphQL current user query returns authorization error" |
-| FR-4 | Behat "... token's user no longer exists"; unit `testInvokeReturnsNullWhenTokenUserNoLongerExists` |
+| FR-4 | Behat "... rejected when the token's user no longer exists" (401); unit `testInvokeReturnsNullWhenTokenUserNoLongerExists` |
 | FR-5 | existing scenarios untouched; no edits to `users`/`user` operations |
 | FR-6 | spec snapshot diff (`meUser: User`) |

@@ -30,7 +30,7 @@ final readonly class AuthenticatedUserQueryResolver
     }
 
     /**
-     * @param array<string, mixed> $context
+     * @param array<string, array<array-key, object|scalar|null>|object|scalar|null> $context
      */
     public function __invoke(?object $item, array $context): ?object
     {
