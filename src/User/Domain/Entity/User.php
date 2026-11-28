@@ -170,7 +170,9 @@ class User implements UserInterface
     #[\Override]
     public function isEmailChange(string $newEmail): bool
     {
-        return self::normalizeEmail($newEmail) !== $this->normalizedEmail;
+        // Compare with the live address, not the stored normalizedEmail: rows that
+        // are not backfilled yet hold '' there and would read as a change.
+        return self::normalizeEmail($newEmail) !== self::normalizeEmail($this->email);
     }
 
     #[\Override]

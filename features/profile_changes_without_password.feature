@@ -188,6 +188,19 @@ Feature: Profile changes without the current password
     Then user with id "8be90127-9840-4235-a6da-39b8debfb521" should have email "profile-pending@test.com"
     And user with id "8be90127-9840-4235-a6da-39b8debfb521" should have pending email "profile-pending-new@test.com"
 
+  Scenario: The pending address cannot sign in before it is confirmed
+    Given I am authenticated as user "profile-signin-gate@test.com" with id "8be90127-9840-4235-a6da-39b8debfb524"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb524" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb524" has a pending email change to "profile-signin-gate-new@test.com" with confirmation token "confirm-token-524" and cancellation token "cancel-token-524"
+    And signing in with email "profile-signin-gate-new@test.com" and password "passWORD1"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 401
+    And the error message should be "Invalid credentials."
+    And signing in with email "profile-signin-gate@test.com" and password "passWORD1"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 200
+    And the response should contain "access_token"
+
   Scenario: Cancelling through the link sent to the old address leaves the account unchanged
     Given I am authenticated as user "profile-cancel@test.com" with id "8be90127-9840-4235-a6da-39b8debfb522"
     And user with id "8be90127-9840-4235-a6da-39b8debfb522" and password "passWORD1" exists

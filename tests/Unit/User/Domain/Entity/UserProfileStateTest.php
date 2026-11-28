@@ -62,6 +62,16 @@ final class UserProfileStateTest extends UserTestCase
         $this->assertTrue($user->isEmailChange('other@example.com'));
     }
 
+    public function testIsEmailChangeIgnoresAMissingStoredNormalizedEmail(): void
+    {
+        $user = $this->createUser('Legacy.User@Example.com');
+        $normalizedEmail = new \ReflectionProperty(User::class, 'normalizedEmail');
+        $normalizedEmail->setValue($user, '');
+
+        $this->assertFalse($user->isEmailChange('legacy.user@example.com'));
+        $this->assertTrue($user->isEmailChange('other@example.com'));
+    }
+
     public function testSetInitialPasswordStoresTheHashAndEmitsPasswordChanged(): void
     {
         $eventID = $this->faker->uuid();

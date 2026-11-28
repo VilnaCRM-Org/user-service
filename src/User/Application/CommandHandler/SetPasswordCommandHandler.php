@@ -12,6 +12,7 @@ use App\User\Application\Factory\EventIdFactoryInterface;
 use App\User\Application\Service\OtherSessionsRevoker;
 use App\User\Application\Validator\StepUpAuthenticationValidator;
 use App\User\Domain\Contract\PasswordHasherInterface;
+use App\User\Domain\Exception\PasswordAlreadySetException;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 
@@ -36,6 +37,12 @@ final readonly class SetPasswordCommandHandler implements CommandHandlerInterfac
     public function __invoke(SetPasswordCommand $command): void
     {
         $user = $command->user;
+
+        // Checked first so a rejected request does not burn the user's TOTP code.
+        if ($user->hasPassword()) {
+            throw new PasswordAlreadySetException();
+        }
+
         $this->stepUpValidator->assertStepUp(
             $user,
             $command->currentSessionId,

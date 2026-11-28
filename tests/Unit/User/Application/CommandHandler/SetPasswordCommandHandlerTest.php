@@ -116,6 +116,7 @@ final class SetPasswordCommandHandlerTest extends UnitTestCase
         $user = $this->user(true);
         $original = $user->getPassword();
         $this->hasher->method('hash')->willReturn('new-hash');
+        $this->stepUp->expects($this->never())->method('assertStepUp');
         $this->userRepository->expects($this->never())->method('save');
         $this->revoker->expects($this->never())->method('revoke');
         $this->eventBus->expects($this->never())->method('publish');
