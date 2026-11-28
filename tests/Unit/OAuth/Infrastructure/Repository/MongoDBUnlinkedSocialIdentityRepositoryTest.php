@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use PHPUnit\Framework\MockObject\MockObject;
+use RuntimeException;
 
 final class MongoDBUnlinkedSocialIdentityRepositoryTest extends UnitTestCase
 {
@@ -40,6 +41,36 @@ final class MongoDBUnlinkedSocialIdentityRepositoryTest extends UnitTestCase
             ->method('flush');
 
         $this->createRepository()->save($tombstone);
+    }
+
+    public function testSaveIsAnUpsertWhenTheTombstoneAlreadyExists(): void
+    {
+        $tombstone = $this->createTombstone();
+        $this->documentManager->method('flush')->willThrowException(
+            new RuntimeException('E11000 duplicate key error collection: social_identity_unlinks')
+        );
+        $this->documentManager->expects($this->once())->method('detach')->with($tombstone);
+
+        $this->createRepository()->save($tombstone);
+    }
+
+    public function testSaveTreatsTheMongoDuplicateKeyCodeAsAnUpsertToo(): void
+    {
+        $this->documentManager->method('flush')
+            ->willThrowException(new RuntimeException('write failed', 11000));
+
+        $this->createRepository()->save($this->createTombstone());
+        $this->addToAssertionCount(1);
+    }
+
+    public function testSaveRethrowsOtherFailures(): void
+    {
+        $this->documentManager->method('flush')
+            ->willThrowException(new RuntimeException('connection lost'));
+
+        $this->expectException(RuntimeException::class);
+
+        $this->createRepository()->save($this->createTombstone());
     }
 
     public function testDeleteRemovesAndFlushes(): void

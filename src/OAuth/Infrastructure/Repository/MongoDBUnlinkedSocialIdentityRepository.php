@@ -10,6 +10,7 @@ use App\OAuth\Domain\ValueObject\OAuthProvider;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\Bundle\MongoDBBundle\Repository\ServiceDocumentRepository;
 use Doctrine\ODM\MongoDB\DocumentManager;
+use Throwable;
 
 /**
  * @extends ServiceDocumentRepository<UnlinkedSocialIdentity>
@@ -19,6 +20,8 @@ use Doctrine\ODM\MongoDB\DocumentManager;
 final class MongoDBUnlinkedSocialIdentityRepository extends ServiceDocumentRepository implements
     UnlinkedSocialIdentityRepositoryInterface
 {
+    private const DUPLICATE_KEY_ERROR_CODE = 11000;
+
     public function __construct(
         private readonly DocumentManager $documentManager,
         ManagerRegistry $registry,
@@ -29,8 +32,17 @@ final class MongoDBUnlinkedSocialIdentityRepository extends ServiceDocumentRepos
     #[\Override]
     public function save(UnlinkedSocialIdentity $unlinkedSocialIdentity): void
     {
-        $this->documentManager->persist($unlinkedSocialIdentity);
-        $this->documentManager->flush();
+        try {
+            $this->documentManager->persist($unlinkedSocialIdentity);
+            $this->documentManager->flush();
+        } catch (Throwable $error) {
+            $this->documentManager->detach($unlinkedSocialIdentity);
+
+            // Upsert semantics: the tombstone of this provider account already exists.
+            if (!$this->isDuplicateKeyError($error)) {
+                throw $error;
+            }
+        }
     }
 
     #[\Override]
@@ -51,5 +63,11 @@ final class MongoDBUnlinkedSocialIdentityRepository extends ServiceDocumentRepos
     {
         $this->documentManager->remove($unlinkedSocialIdentity);
         $this->documentManager->flush();
+    }
+
+    private function isDuplicateKeyError(Throwable $error): bool
+    {
+        return $error->getCode() === self::DUPLICATE_KEY_ERROR_CODE
+            || str_contains($error->getMessage(), 'E11000');
     }
 }

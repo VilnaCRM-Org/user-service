@@ -8,6 +8,7 @@ use App\OAuth\Application\Service\SocialIdentityUnlinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
 use App\OAuth\Domain\Exception\LastSignInMethodException;
+use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
@@ -91,6 +92,60 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->expectException(LastSignInMethodException::class);
 
         $this->unlinker->unlink($this->userId, 'github', false);
+    }
+
+    public function testConcurrentUnlinksCannotRemoveTheLastWayToSignIn(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        // Both unlinks counted two identities before deleting; the other one is gone now.
+        $this->identities->expects($this->exactly(2))
+            ->method('findByUserId')
+            ->willReturnOnConsecutiveCalls(
+                [$identity, $this->createIdentity('google', 'g-1')],
+                [],
+            );
+        $this->identities->expects($this->once())->method('delete')->with($identity);
+        $this->identities->expects($this->once())
+            ->method('save')
+            ->with($this->callback(
+                static fn (SocialIdentity $r): bool => $r->getId() === $identity->getId()
+                    && $r->getProviderId() === 'gh-42'
+                    && (string) $r->getProvider() === 'github'
+                    && $r->getCreatedAt() === $identity->getCreatedAt()
+            ));
+        $this->unlinked->expects($this->never())->method('save');
+
+        $this->expectException(LastSignInMethodException::class);
+
+        $this->unlinker->unlink($this->userId, 'github', false);
+    }
+
+    public function testRaceRefusalStillHoldsWhenTheIdentityWasLinkedAgainMeanwhile(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->method('findByUserId')->willReturnOnConsecutiveCalls(
+            [$identity, $this->createIdentity('google', 'g-1')],
+            [],
+        );
+        $this->identities->method('save')
+            ->willThrowException(new ProviderAlreadyLinkedException());
+        $this->unlinked->expects($this->never())->method('save');
+
+        $this->expectException(LastSignInMethodException::class);
+
+        $this->unlinker->unlink($this->userId, 'github', false);
+    }
+
+    public function testUnlinkWithAKnownPasswordNeverRecounts(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->expects($this->never())->method('findByUserId');
+        $this->identities->expects($this->never())->method('save');
+
+        $this->unlinker->unlink($this->userId, 'github', true);
     }
 
     public function testUnlinkOfAProviderThatIsNotLinkedIsRefused(): void
