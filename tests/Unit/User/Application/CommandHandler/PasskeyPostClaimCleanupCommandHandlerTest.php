@@ -134,8 +134,9 @@ final class PasskeyPostClaimCleanupCommandHandlerTest extends UnitTestCase
         $this->expectUserLookup($user);
         $this->expectCredentialAssertion($challenge, $storedCredential);
         $this->credentialRepository->expects($this->once())
-            ->method('save')
-            ->with($storedCredential);
+            ->method('recordUsage')
+            ->with($storedCredential, $this->objects->credential('credentialRecord'))
+            ->willReturn(true);
         $this->expectChallengeCleanupFailure(
             $challenge,
             $cleanupFailure,

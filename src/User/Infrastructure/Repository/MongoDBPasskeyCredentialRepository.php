@@ -22,6 +22,7 @@ final class MongoDBPasskeyCredentialRepository extends ServiceDocumentRepository
     public function __construct(
         private readonly DocumentManager $documentManager,
         ManagerRegistry $registry,
+        private readonly MongoDBWriteResultCounter $writeResultCounter,
     ) {
         parent::__construct($registry, PasskeyCredential::class);
     }
@@ -31,6 +32,24 @@ final class MongoDBPasskeyCredentialRepository extends ServiceDocumentRepository
     {
         $this->documentManager->persist($credential);
         $this->documentManager->flush();
+    }
+
+    #[\Override]
+    public function recordUsage(
+        PasskeyCredential $credential,
+        string $expectedCredentialRecord
+    ): bool {
+        $result = $this->createQueryBuilder()
+            ->updateOne()
+            ->field('id')->equals($credential->getId())
+            ->field('credentialRecord')->equals($expectedCredentialRecord)
+            ->field('credentialRecord')->set($credential->getCredentialRecord())
+            ->field('lastUsedAt')->set($credential->getLastUsedAt())
+            ->getQuery()
+            ->execute();
+        $this->documentManager->detach($credential);
+
+        return $this->writeResultCounter->wasDocumentUpdated($result);
     }
 
     #[\Override]

@@ -142,7 +142,7 @@ final class MongoDBPasskeyRepositoryTest extends MongoDBRepositoryTestCase
         $query = $this->createMock(Query::class);
         $repository = $this->createRepositoryMock(
             MongoDBPasskeyCredentialRepository::class,
-            [$this->documentManager, $this->registry],
+            [$this->documentManager, $this->registry, $this->writeResultCounter],
             ['findOneBy', 'findBy', 'createQueryBuilder']
         );
         $repository->method('createQueryBuilder')->willReturn($queryBuilder);
@@ -161,7 +161,7 @@ final class MongoDBPasskeyRepositoryTest extends MongoDBRepositoryTestCase
         $this->expectRegistryFor(PasskeyCredential::class);
         $repository = $this->createRepositoryMock(
             MongoDBPasskeyCredentialRepository::class,
-            [$this->documentManager, $this->registry],
+            [$this->documentManager, $this->registry, $this->writeResultCounter],
             []
         );
 

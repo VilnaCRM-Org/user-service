@@ -11,6 +11,16 @@ interface PasskeyCredentialRepositoryInterface
 {
     public function save(PasskeyCredential $credential): void;
 
+    /**
+     * Persists the record and last-used time only when the stored record still
+     * equals $expectedCredentialRecord; returns false when another request
+     * already advanced the credential, so the signature counter never rolls back.
+     */
+    public function recordUsage(
+        PasskeyCredential $credential,
+        string $expectedCredentialRecord
+    ): bool;
+
     public function delete(PasskeyCredential $credential): void;
 
     public function findByCredentialId(string $credentialId): ?PasskeyCredential;

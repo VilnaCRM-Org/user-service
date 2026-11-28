@@ -41,6 +41,28 @@ final readonly class PasskeyAuthenticationIssuer
         return $result;
     }
 
+    public function publishFailure(
+        User $user,
+        string $ipAddress,
+        string $userAgent,
+        string $reason
+    ): void {
+        try {
+            $this->signInPublisher->publishFailed(
+                $user->getEmail(),
+                $ipAddress,
+                $userAgent,
+                $reason
+            );
+        } catch (Throwable $exception) {
+            $this->logger->warning('Passkey sign-in failure event dispatch failed.', [
+                'exception' => $exception,
+                'ip_address' => $ipAddress,
+                'user_agent' => $userAgent,
+            ]);
+        }
+    }
+
     private function publishSignedIn(
         User $user,
         PasskeyAuthenticationResult $result,

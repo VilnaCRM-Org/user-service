@@ -394,8 +394,9 @@ final class PasskeySignInCommandHandlerTest extends UnitTestCase
     private function expectCredentialSaved(PasskeyCredential $storedCredential): void
     {
         $this->credentialRepository->expects($this->once())
-            ->method('save')
-            ->with($storedCredential);
+            ->method('recordUsage')
+            ->with($storedCredential, $this->objects->credential('credentialRecord'))
+            ->willReturn(true);
     }
 
     private function expectSessionIssue(User $user): void
