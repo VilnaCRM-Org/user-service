@@ -30,6 +30,7 @@ use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\PendingTwoFactorFactory;
 use App\User\Domain\Factory\UserFactory;
+use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use DateTimeImmutable;
@@ -330,6 +331,7 @@ final class HandleOAuthCallbackCommandHandlerTest extends UnitTestCase
                 $this->createMock(UserRepositoryInterface::class),
             ),
             $this->oAuthPublisher,
+            $this->createMock(AuthSessionRepositoryInterface::class),
         );
     }
 }

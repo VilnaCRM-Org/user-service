@@ -1288,7 +1288,7 @@ paths:
                 status: 500
           headers: {  }
       summary: 'Start linking a social provider'
-      description: 'Requires a signed-in user with a recent sign-in. Records the user in the OAuth state, sets the flow-binding cookie and returns the provider authorization URL. The callback of this flow links the provider account to that user, issues no tokens and redirects to the frontend with a result code.'
+      description: 'Requires a signed-in user with a recent sign-in and, when two-factor is enabled, a valid `twoFactorCode`. Call it with credentials included, so the browser keeps the flow-binding cookie. Records the user in the OAuth state, sets the flow-binding cookie and returns the provider authorization URL. The callback of this flow links the provider account to that user, issues no tokens and redirects to the frontend with a result code.'
       parameters:
         -
           name: provider
@@ -1306,6 +1306,14 @@ paths:
           style: simple
           explode: false
           example: github
+      requestBody:
+        description: 'Second factor, required when two-factor authentication is enabled.'
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { twoFactorCode: { type: string, example: '123456' } }
+        required: false
   /api/users:
     get:
       operationId: api_users_get_collection

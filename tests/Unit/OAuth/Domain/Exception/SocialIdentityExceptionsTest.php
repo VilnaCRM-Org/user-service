@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\OAuth\Domain\Exception;
 
 use App\OAuth\Domain\Exception\LastSignInMethodException;
+use App\OAuth\Domain\Exception\LinkSessionEndedException;
 use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\Exception\SocialIdentityException;
@@ -45,6 +46,12 @@ final class SocialIdentityExceptionsTest extends UnitTestCase
             'social_identity_unlinked',
             'error.social-identity-unlinked',
             'The provider account was unlinked from the matching user',
+        ],
+        'link session ended' => [
+            LinkSessionEndedException::class,
+            'link_session_ended',
+            'error.link-session-ended',
+            'The session that started the link flow has ended',
         ],
     ];
 

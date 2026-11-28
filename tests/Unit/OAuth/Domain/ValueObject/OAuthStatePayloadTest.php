@@ -7,6 +7,10 @@ namespace App\Tests\Unit\OAuth\Domain\ValueObject;
 use App\OAuth\Domain\ValueObject\OAuthStatePayload;
 use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
+use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
+use Symfony\Component\Serializer\Serializer;
 
 final class OAuthStatePayloadTest extends UnitTestCase
 {
@@ -169,6 +173,55 @@ final class OAuthStatePayloadTest extends UnitTestCase
         );
 
         $this->assertTrue($first->equals($second));
+    }
+
+    public function testLinkSessionIdDefaultsToNull(): void
+    {
+        $this->assertNull($this->createPayload()->linkSessionId);
+    }
+
+    public function testEqualsComparesTheLinkSessionId(): void
+    {
+        $base = $this->createPayload();
+        $build = static fn (string $sessionId): OAuthStatePayload => new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            'user-id',
+            $sessionId,
+        );
+
+        $this->assertTrue($build('a')->equals($build('a')));
+        $this->assertFalse($build('a')->equals($build('b')));
+    }
+
+    public function testLinkBindingSurvivesTheJsonRoundTripOfTheStateStore(): void
+    {
+        $serializer = new Serializer(
+            [new DateTimeNormalizer(), new ObjectNormalizer()],
+            [new JsonEncoder()]
+        );
+        $base = $this->createPayload();
+        $payload = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            'user-id',
+            'session-id',
+        );
+
+        $restored = $serializer->deserialize(
+            $serializer->serialize($payload, 'json'),
+            OAuthStatePayload::class,
+            'json'
+        );
+
+        $this->assertSame('user-id', $restored->linkUserId);
+        $this->assertSame('session-id', $restored->linkSessionId);
     }
 
     private function createPayload(): OAuthStatePayload

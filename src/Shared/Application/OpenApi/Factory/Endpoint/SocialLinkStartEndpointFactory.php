@@ -72,14 +72,35 @@ final class SocialLinkStartEndpointFactory implements EndpointFactoryInterface
             operationId: 'social_link_start_post',
             summary: 'Start linking a social provider',
             description: implode(' ', [
-                'Requires a signed-in user with a recent sign-in. Records the user in the',
+                'Requires a signed-in user with a recent sign-in and, when two-factor is enabled,',
+                'a valid `twoFactorCode`. Call it with credentials included, so the',
+                'browser keeps the flow-binding cookie. Records the user in the',
                 'OAuth state, sets the flow-binding cookie and returns the provider',
                 'authorization URL. The callback of this flow links the provider account to',
                 'that user, issues no tokens and redirects to the frontend with a result code.',
             ]),
             tags: ['OAuth'],
             parameters: [$this->createProviderParameter()],
+            requestBody: $this->createRequestBody(),
             responses: $this->createResponses(),
+        );
+    }
+
+    private function createRequestBody(): Model\RequestBody
+    {
+        return new Model\RequestBody(
+            description: 'Second factor, required when two-factor authentication is enabled.',
+            content: new ArrayObject([
+                'application/json' => new Model\MediaType(
+                    schema: new ArrayObject([
+                        'type' => 'object',
+                        'properties' => [
+                            'twoFactorCode' => ['type' => 'string', 'example' => '123456'],
+                        ],
+                    ]),
+                ),
+            ]),
+            required: false,
         );
     }
 

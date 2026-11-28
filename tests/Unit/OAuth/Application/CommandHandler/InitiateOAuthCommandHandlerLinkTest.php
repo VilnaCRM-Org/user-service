@@ -54,6 +54,26 @@ final class InitiateOAuthCommandHandlerLinkTest extends UnitTestCase
         );
     }
 
+    public function testRecordsTheLinkingSessionInTheState(): void
+    {
+        $this->stateRepository->expects($this->once())
+            ->method('save')
+            ->with(
+                $this->isType('string'),
+                $this->callback(
+                    static fn (OAuthStatePayload $p): bool => $p->linkSessionId === 'session-id'
+                ),
+                $this->isType('int'),
+            );
+
+        $this->handler->__invoke(new InitiateOAuthCommand(
+            'github',
+            $this->faker->url(),
+            $this->faker->uuid(),
+            'session-id'
+        ));
+    }
+
     public function testSignInFlowsRecordNoUser(): void
     {
         $this->stateRepository->expects($this->once())
@@ -62,6 +82,7 @@ final class InitiateOAuthCommandHandlerLinkTest extends UnitTestCase
                 $this->isType('string'),
                 $this->callback(
                     static fn (OAuthStatePayload $payload): bool => $payload->linkUserId === null
+                        && $payload->linkSessionId === null
                 ),
                 $this->isType('int'),
             );

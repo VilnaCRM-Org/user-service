@@ -42,6 +42,21 @@ final class SocialLinkStartEndpointFactoryTest extends UnitTestCase
         );
     }
 
+    public function testCreateEndpointDocumentsTheOptionalTwoFactorBody(): void
+    {
+        $operation = $this->createPathItem()->getPost();
+
+        $body = $operation?->getRequestBody();
+        $this->assertNotNull($body);
+        $this->assertFalse($body->getRequired());
+        $schema = $body->getContent()['application/json']->getSchema();
+        $this->assertSame('string', $schema['properties']['twoFactorCode']['type']);
+        $this->assertStringContainsString(
+            'credentials included',
+            (string) $operation->getDescription()
+        );
+    }
+
     public function testCreateEndpointDocumentsSuccessWithCookieAndNoRedirect(): void
     {
         $responses = $this->createPathItem()->getPost()?->getResponses() ?? [];

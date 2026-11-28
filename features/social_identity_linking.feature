@@ -86,6 +86,37 @@ Feature: Social identity linking
     Then the response status code should be 403
     And the response should indicate sudo mode is required
 
+  Scenario: With two-factor authentication on, starting a link needs the second factor
+    Given user with email "link-2fa@test.com" and password "passWORD1" exists
+    And user "link-2fa@test.com" has 2FA enabled with recovery codes
+    And I am authenticated as user "link-2fa@test.com"
+    When POST request is send to "/api/social-identities/github/link"
+    Then the response status code should be 403
+    And the response should contain "Two-factor code required"
+
+  Scenario: A link is refused when the session that started it was signed out before the callback
+    Given user with email "link-signout@test.com" and password "passWORD1" exists
+    And I am authenticated as user "link-signout@test.com"
+    When POST request is send to "/api/social-identities/github/link"
+    Then I store the OAuth state from the authorization URL as "signout_state"
+    And I store the "oauth_flow_binding" cookie from the response as "signout_cookie"
+    When POST request is send to "/api/signout"
+    Then the response status code should be 204
+    When I complete social OAuth for provider "github" with code "link-signout" using stored state "signout_state" and cookie "signout_cookie"
+    Then the response should redirect to the frontend with social link result "link_session_ended"
+    And user "link-signout@test.com" should not have a linked "github" identity
+    And no social identity linked event should have been published
+
+  Scenario: A provider that does not vouch for its e-mail cannot be linked
+    Given user with email "link-unverified@test.com" and password "passWORD1" exists
+    And I am authenticated as user "link-unverified@test.com"
+    When POST request is send to "/api/social-identities/github/link"
+    Then I store the OAuth state from the authorization URL as "unverified_state"
+    And I store the "oauth_flow_binding" cookie from the response as "unverified_cookie"
+    When I complete social OAuth for provider "github" with code "unverified-email" using stored state "unverified_state" and cookie "unverified_cookie"
+    Then the response should redirect to the frontend with social link result "unverified_provider_email"
+    And user "link-unverified@test.com" should not have a linked "github" identity
+
   Scenario: Starting a link for an unsupported provider is rejected
     Given I am authenticated as user "link-unsupported@test.com"
     When POST request is send to "/api/social-identities/myspace/link"
@@ -263,6 +294,15 @@ Feature: Social identity linking
     When I unlink the "github" social identity through GraphQL
     Then the response should contain a GraphQL error
     And user "unlink-stale@test.com" should have a linked "github" identity
+
+  Scenario: With two-factor authentication on, unlinking needs the second factor
+    Given user with email "unlink-2fa@test.com" and password "passWORD1" exists
+    And user "unlink-2fa@test.com" has 2FA enabled with recovery codes
+    And the "github" account "unlink-2fa" is linked to user "unlink-2fa@test.com"
+    And I am authenticated as user "unlink-2fa@test.com"
+    When I unlink the "github" social identity through GraphQL
+    Then the response should contain a GraphQL error
+    And user "unlink-2fa@test.com" should have a linked "github" identity
 
   Scenario: Social unlink rate limit is enforced per user
     Given user with email "unlink-rate@test.com" and password "passWORD1" exists

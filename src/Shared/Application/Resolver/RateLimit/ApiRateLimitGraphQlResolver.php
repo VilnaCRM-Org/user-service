@@ -146,12 +146,20 @@ final readonly class ApiRateLimitGraphQlResolver
             ],
             'signOut' => $this->resolveAuthenticatedTargets($request, 'signout'),
             'signOutAll' => $this->resolveAuthenticatedTargets($request, 'signout_all'),
-            'unlinkSocialIdentityUser' => $this->resolveAuthenticatedTargets(
-                $request,
-                'social_unlink'
-            ),
-            default => [],
+            default => $this->resolveSocialIdentityTargets($request, $mutation),
         };
+    }
+
+    /**
+     * @return list<array{name: string, key: string}>
+     */
+    private function resolveSocialIdentityTargets(
+        Request $request,
+        string $mutation
+    ): array {
+        return $mutation === 'unlinkSocialIdentityUser'
+            ? $this->resolveAuthenticatedTargets($request, 'social_unlink')
+            : [];
     }
 
     /**

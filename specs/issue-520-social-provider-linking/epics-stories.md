@@ -13,7 +13,7 @@ date: '2026-11-28'
 | Story | Scope | Dispatch |
 | --- | --- | --- |
 | 1.1 Persistence | Repository `findByUserId/delete`, `UnlinkedSocialIdentity` + mapping, `User.hasPassword`, state `linkUserId`. | independent |
-| 1.2 Start link | `SudoModeValidator`, `StartSocialLinkCommand(+Handler)`, controller, route, OpenAPI factory, limiter. | dependent on 1.1 |
+| 1.2 Start link | `StepUpAuthenticationValidator` (reused from #547), `StartSocialLinkCommand(+Handler)`, controller, route, OpenAPI factory, limiter. | dependent on 1.1 |
 | 1.3 Finish link | `OAuthLinkCallbackHandler`, `SocialIdentityLinker::linkToUser`, callback redirect, redirect URL factory, events. | dependent on 1.1 |
 | 1.4 List and unlink | `SocialIdentityCollectionProvider`, `SocialIdentityUnlinker`, unlink command/handler/resolver, GraphQL config, limiter. | dependent on 1.1 |
 | 1.5 Sign-in guard | `SocialIdentityLinker::link` refuses a provider account the user unlinked. | dependent on 1.1 |

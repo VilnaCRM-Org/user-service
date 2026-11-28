@@ -41,6 +41,36 @@ final class UnlinkSocialIdentityMutationResolverTest extends AuthMutationResolve
         $this->assertSame('auth-success', $payload->getId());
     }
 
+    public function testPassesTheTwoFactorCodeToTheCommand(): void
+    {
+        $userId = $this->faker->uuid();
+        $this->commandBus->expects($this->once())
+            ->method('dispatch')
+            ->with($this->equalTo(
+                new UnlinkSocialIdentityCommand('github', $userId, 'session-id', '123456')
+            ));
+
+        $this->createResolver($userId)->__invoke(
+            null,
+            ['args' => ['input' => ['provider' => 'github', 'twoFactorCode' => '123456']]]
+        );
+    }
+
+    public function testNonStringTwoFactorCodeIsIgnored(): void
+    {
+        $userId = $this->faker->uuid();
+        $this->commandBus->expects($this->once())
+            ->method('dispatch')
+            ->with($this->equalTo(
+                new UnlinkSocialIdentityCommand('github', $userId, 'session-id')
+            ));
+
+        $this->createResolver($userId)->__invoke(
+            null,
+            ['args' => ['input' => ['provider' => 'github', 'twoFactorCode' => 123456]]]
+        );
+    }
+
     public function testMissingProviderArgumentBecomesAnEmptyProvider(): void
     {
         $userId = $this->faker->uuid();

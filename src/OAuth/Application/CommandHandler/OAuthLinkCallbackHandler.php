@@ -8,16 +8,19 @@ use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
 use App\OAuth\Application\Provider\OAuthProviderRegistry;
 use App\OAuth\Application\Service\SocialIdentityLinker;
+use App\OAuth\Domain\Exception\LinkSessionEndedException;
 use App\OAuth\Domain\Exception\OAuthEmailUnavailableException;
 use App\OAuth\Domain\Exception\OAuthProviderException;
 use App\OAuth\Domain\Exception\SocialIdentityException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\OAuth\Domain\ValueObject\OAuthStatePayload;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
+use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 
 /**
  * Finishes a link flow: binds the provider account to the user recorded in
- * the consumed OAuth state, whatever the provider e-mail. It issues no session.
+ * the consumed OAuth state. The session that started the flow must still be
+ * alive and the provider must vouch for its e-mail. It issues no session.
  *
  * @psalm-api
  */
@@ -29,6 +32,7 @@ final readonly class OAuthLinkCallbackHandler
         private OAuthProviderRegistry $providerRegistry,
         private SocialIdentityLinker $socialIdentityLinker,
         private OAuthPublisherInterface $oAuthPublisher,
+        private AuthSessionRepositoryInterface $authSessionRepository,
     ) {
     }
 
@@ -71,13 +75,19 @@ final readonly class OAuthLinkCallbackHandler
         OAuthStatePayload $statePayload,
         HandleOAuthCallbackCommand $command,
     ): void {
+        $this->assertStartingSessionIsAlive($userId, $statePayload);
+
         $oAuthProvider = $this->providerRegistry->get($command->provider);
         $accessToken = $oAuthProvider->exchangeCode(
             $command->code,
             $oAuthProvider->supportsPkce() ? $statePayload->codeVerifier : null,
         );
-        $providerId = $oAuthProvider->fetchProfile($accessToken)->providerId;
+        $profile = $oAuthProvider->fetchProfile($accessToken);
         $provider = $oAuthProvider->getProvider();
+        if (!$profile->emailVerified) {
+            throw new UnverifiedProviderEmailException((string) $provider);
+        }
+        $providerId = $profile->providerId;
 
         $this->socialIdentityLinker->linkToUser($userId, $provider, $providerId);
 
@@ -85,5 +95,28 @@ final readonly class OAuthLinkCallbackHandler
             $userId,
             (string) $provider,
         );
+    }
+
+    /**
+     * A sign-out or sign-out-all between the start and the callback must cancel
+     * the link: the browser that holds the flow cookie is no longer signed in.
+     */
+    private function assertStartingSessionIsAlive(
+        string $userId,
+        OAuthStatePayload $statePayload,
+    ): void {
+        $sessionId = $statePayload->linkSessionId;
+        $session = $sessionId === null
+            ? null
+            : $this->authSessionRepository->findById($sessionId);
+
+        if (
+            $session === null
+            || $session->isRevoked()
+            || $session->isExpired()
+            || $session->getUserId() !== $userId
+        ) {
+            throw new LinkSessionEndedException();
+        }
     }
 }

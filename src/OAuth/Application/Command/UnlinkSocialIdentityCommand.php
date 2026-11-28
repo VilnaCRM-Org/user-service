@@ -15,6 +15,7 @@ final readonly class UnlinkSocialIdentityCommand implements CommandInterface
         public string $provider,
         public string $userId,
         public string $sessionId,
+        public ?string $twoFactorCode = null,
     ) {
     }
 }

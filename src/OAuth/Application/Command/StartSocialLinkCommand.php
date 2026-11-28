@@ -19,6 +19,7 @@ final class StartSocialLinkCommand implements CommandInterface
         public readonly string $redirectUri,
         public readonly string $userId,
         public readonly string $sessionId,
+        public readonly ?string $twoFactorCode = null,
     ) {
     }
 

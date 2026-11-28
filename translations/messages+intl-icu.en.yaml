@@ -1,6 +1,10 @@
 email:
   not:
     unique: 'This email address is already registered'
+  social_identity:
+    linked:
+      subject: 'New sign-in method linked'
+      text: 'The {provider} account was linked to your account as a new way to sign in. If this was not you, sign in, remove it in your security settings and change your password, or contact our support team immediately.'
   password:
     changed:
       subject: 'Password Change Notification'
@@ -42,6 +46,7 @@ error:
   provider-already-linked: 'This provider is already linked to your account'
   last-sign-in-method: 'The last way to sign in cannot be removed. Set a password or link another provider first.'
   social-identity-not-found: 'This provider is not linked to your account'
+  link-session-ended: 'The session that started linking this provider has ended. Sign in and try again.'
   social-identity-unlinked: 'This provider account was unlinked from the matching account. Sign in another way and link it again from settings.'
 email_change:
   confirm:

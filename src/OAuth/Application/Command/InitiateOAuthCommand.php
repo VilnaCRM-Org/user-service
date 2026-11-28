@@ -18,6 +18,7 @@ final class InitiateOAuthCommand implements CommandInterface
         public readonly string $provider,
         public readonly string $redirectUri,
         public readonly ?string $linkUserId = null,
+        public readonly ?string $linkSessionId = null,
     ) {
     }
 

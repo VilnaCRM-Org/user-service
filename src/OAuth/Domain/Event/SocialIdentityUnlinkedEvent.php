@@ -6,16 +6,16 @@ namespace App\OAuth\Domain\Event;
 
 use App\Shared\Domain\Bus\Event\DomainEvent;
 
-final class SocialIdentityUnlinkedEvent extends OAuthDomainEvent
+final class SocialIdentityUnlinkedEvent extends SocialIdentityDomainEvent
 {
     public function __construct(
-        public readonly string $userId,
-        public readonly string $provider,
+        string $userId,
+        string $provider,
         public readonly string $sessionId,
         string $eventId,
         ?string $occurredOn = null
     ) {
-        parent::__construct($eventId, $occurredOn);
+        parent::__construct($userId, $provider, $eventId, $occurredOn);
     }
 
     /**
@@ -55,10 +55,6 @@ final class SocialIdentityUnlinkedEvent extends OAuthDomainEvent
     #[\Override]
     public function toPrimitives(): array
     {
-        return [
-            'userId' => $this->userId,
-            'provider' => $this->provider,
-            'sessionId' => $this->sessionId,
-        ];
+        return [...parent::toPrimitives(), 'sessionId' => $this->sessionId];
     }
 }

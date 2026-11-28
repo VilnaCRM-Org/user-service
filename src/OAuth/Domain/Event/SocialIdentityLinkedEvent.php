@@ -6,17 +6,8 @@ namespace App\OAuth\Domain\Event;
 
 use App\Shared\Domain\Bus\Event\DomainEvent;
 
-final class SocialIdentityLinkedEvent extends OAuthDomainEvent
+final class SocialIdentityLinkedEvent extends SocialIdentityDomainEvent
 {
-    public function __construct(
-        public readonly string $userId,
-        public readonly string $provider,
-        string $eventId,
-        ?string $occurredOn = null
-    ) {
-        parent::__construct($eventId, $occurredOn);
-    }
-
     /**
      * @param array<string, string> $body
      *
@@ -43,19 +34,5 @@ final class SocialIdentityLinkedEvent extends OAuthDomainEvent
     public static function eventName(): string
     {
         return 'oauth.social_identity_linked';
-    }
-
-    /**
-     * @return array<string>
-     *
-     * @psalm-return array{userId: string, provider: string}
-     */
-    #[\Override]
-    public function toPrimitives(): array
-    {
-        return [
-            'userId' => $this->userId,
-            'provider' => $this->provider,
-        ];
     }
 }

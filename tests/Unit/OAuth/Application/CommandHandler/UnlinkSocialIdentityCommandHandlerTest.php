@@ -19,7 +19,8 @@ use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\IdFactoryInterface;
-use App\User\Application\Validator\SudoModeValidator;
+use App\User\Application\Validator\StepUpAuthenticationValidator;
+use App\User\Application\Validator\TwoFactorCodeValidatorInterface;
 use App\User\Domain\Entity\AuthSession;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Exception\UserNotFoundException;
@@ -34,6 +35,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
     private SocialIdentityRepositoryInterface&MockObject $identities;
     private UserRepositoryInterface&MockObject $users;
     private OAuthPublisherInterface&MockObject $publisher;
+    private TwoFactorCodeValidatorInterface&MockObject $twoFactor;
     private string $userId;
 
     #[\Override]
@@ -44,6 +46,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->identities = $this->createMock(SocialIdentityRepositoryInterface::class);
         $this->users = $this->createMock(UserRepositoryInterface::class);
         $this->publisher = $this->createMock(OAuthPublisherInterface::class);
+        $this->twoFactor = $this->createMock(TwoFactorCodeValidatorInterface::class);
         $this->userId = $this->faker->uuid();
     }
 
@@ -100,12 +103,43 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
     {
         $sessions = $this->createMock(AuthSessionRepositoryInterface::class);
         $sessions->method('findById')->willReturn(null);
-        $this->users->expects($this->never())->method('findById');
+        $this->users->method('findById')->willReturn($this->createUser(true));
         $this->identities->expects($this->never())->method('delete');
 
         $this->expectException(AccessDeniedHttpException::class);
 
         $this->createHandler($sessions)->__invoke($this->createCommand());
+    }
+
+    public function testRequiresTheSecondFactorWhenItIsEnabled(): void
+    {
+        $user = $this->createUser(true);
+        $user->setTwoFactorEnabled(true);
+        $this->users->method('findById')->willReturn($user);
+        $this->identities->expects($this->never())->method('delete');
+        $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
+
+        $this->expectException(AccessDeniedHttpException::class);
+
+        $this->createHandler($this->recentSessions())->__invoke($this->createCommand());
+    }
+
+    public function testVerifiesTheSecondFactorCodeWhenItIsEnabled(): void
+    {
+        $user = $this->createUser(true);
+        $user->setTwoFactorEnabled(true);
+        $this->users->method('findById')->willReturn($user);
+        $this->identities->method('findByUserIdAndProvider')
+            ->willReturn($this->createIdentity());
+        $this->twoFactor->expects($this->once())
+            ->method('verifyAndConsumeOrFail')
+            ->with($user, '123456');
+        $this->publisher->expects($this->once())
+            ->method('publishSocialIdentityUnlinked');
+
+        $this->createHandler($this->recentSessions())->__invoke(
+            new UnlinkSocialIdentityCommand('github', $this->userId, 'session-id', '123456')
+        );
     }
 
     private function createCommand(): UnlinkSocialIdentityCommand
@@ -168,7 +202,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
                 $idFactory,
             ),
             $this->users,
-            new SudoModeValidator($sessions, $clock),
+            new StepUpAuthenticationValidator($sessions, $clock, $this->twoFactor),
             $this->publisher,
         );
     }

@@ -28,11 +28,13 @@ final readonly class UnlinkSocialIdentityMutationResolver implements
     {
         $args = $context['args']['input'] ?? [];
         $provider = $args['provider'] ?? '';
+        $twoFactorCode = $args['twoFactorCode'] ?? null;
 
         $this->commandBus->dispatch(new UnlinkSocialIdentityCommand(
             is_string($provider) ? $provider : '',
             $this->currentUserIdentityResolver->resolveUserId(),
             $this->currentUserIdentityResolver->resolveSessionIdOrFail(),
+            is_string($twoFactorCode) ? $twoFactorCode : null,
         ));
 
         return $this->authPayloadFactory->createSuccessPayload();

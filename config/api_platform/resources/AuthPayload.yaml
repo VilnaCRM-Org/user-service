@@ -149,3 +149,5 @@ resources:
         extraArgs:
           provider:
             type: 'String!'
+          twoFactorCode:
+            type: 'String'

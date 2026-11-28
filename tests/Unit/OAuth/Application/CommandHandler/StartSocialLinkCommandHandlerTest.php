@@ -18,10 +18,16 @@ use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\Shared\Application\Provider\CurrentTimestampProviderInterface;
 use App\Shared\Domain\Bus\Command\CommandBusInterface;
+use App\Shared\Infrastructure\Factory\UuidFactory;
+use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Unit\UnitTestCase;
-use App\User\Application\Validator\SudoModeValidator;
+use App\User\Application\Validator\StepUpAuthenticationValidator;
+use App\User\Application\Validator\TwoFactorCodeValidatorInterface;
 use App\User\Domain\Entity\AuthSession;
+use App\User\Domain\Entity\User;
+use App\User\Domain\Exception\UserNotFoundException;
 use App\User\Domain\Repository\AuthSessionRepositoryInterface;
+use App\User\Domain\Repository\UserRepositoryInterface;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -32,6 +38,9 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
     private SocialIdentityRepositoryInterface&MockObject $identities;
     private AuthSessionRepositoryInterface&MockObject $sessions;
     private CommandBusInterface&MockObject $commandBus;
+    private UserRepositoryInterface&MockObject $users;
+    private TwoFactorCodeValidatorInterface&MockObject $twoFactor;
+    private User $user;
 
     #[\Override]
     protected function setUp(): void
@@ -44,6 +53,16 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
         $this->identities = $this->createMock(SocialIdentityRepositoryInterface::class);
         $this->sessions = $this->createMock(AuthSessionRepositoryInterface::class);
         $this->commandBus = $this->createMock(CommandBusInterface::class);
+        $this->users = $this->createMock(UserRepositoryInterface::class);
+        $this->twoFactor = $this->createMock(TwoFactorCodeValidatorInterface::class);
+        $this->user = new User(
+            $this->faker->safeEmail(),
+            $this->faker->lexify('??'),
+            $this->faker->sha256(),
+            (new UuidTransformer(new UuidFactory()))
+                ->transformFromString($this->faker->uuid()),
+        );
+        $this->users->method('findById')->willReturn($this->user);
     }
 
     public function testStartsTheFlowBoundToTheAuthenticatedUser(): void
@@ -99,6 +118,50 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
         $this->createHandler()->__invoke($this->createCommand());
     }
 
+    public function testRequiresTheSecondFactorWhenItIsEnabled(): void
+    {
+        $this->arrangeRecentSession();
+        $this->user->setTwoFactorEnabled(true);
+        $this->commandBus->expects($this->never())->method('dispatch');
+
+        $this->expectException(AccessDeniedHttpException::class);
+
+        $this->createHandler()->__invoke($this->createCommand());
+    }
+
+    public function testVerifiesTheSecondFactorCodeWhenItIsEnabled(): void
+    {
+        $this->arrangeRecentSession();
+        $this->user->setTwoFactorEnabled(true);
+        $this->twoFactor->expects($this->once())
+            ->method('verifyAndConsumeOrFail')
+            ->with($this->user, '123456');
+        $command = new StartSocialLinkCommand(
+            'github',
+            'https://api.example.test/callback',
+            $this->faker->uuid(),
+            'session-id',
+            '123456',
+        );
+        $response = $this->createResponse();
+        $this->commandBus->expects($this->once())
+            ->method('dispatch')
+            ->with($this->callback($this->isLinkInitiation($command, $response)));
+
+        $this->createHandler()->__invoke($command);
+    }
+
+    public function testFailsWhenTheUserDoesNotExist(): void
+    {
+        $users = $this->createMock(UserRepositoryInterface::class);
+        $users->method('findById')->willReturn(null);
+        $this->commandBus->expects($this->never())->method('dispatch');
+
+        $this->expectException(UserNotFoundException::class);
+
+        $this->createHandler($users)->__invoke($this->createCommand());
+    }
+
     public function testRejectsUnsupportedProvider(): void
     {
         $this->arrangeRecentSession();
@@ -123,7 +186,8 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
 
             return $initiate->provider === $command->provider
                 && $initiate->redirectUri === $command->redirectUri
-                && $initiate->linkUserId === $command->userId;
+                && $initiate->linkUserId === $command->userId
+                && $initiate->linkSessionId === $command->sessionId;
         };
     }
 
@@ -161,15 +225,17 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
         );
     }
 
-    private function createHandler(): StartSocialLinkCommandHandler
-    {
+    private function createHandler(
+        ?UserRepositoryInterface $users = null,
+    ): StartSocialLinkCommandHandler {
         $clock = $this->createMock(CurrentTimestampProviderInterface::class);
         $clock->method('currentTimestamp')->willReturn(time());
 
         return new StartSocialLinkCommandHandler(
             new OAuthProviderRegistry(new OAuthProviderCollection($this->oAuthProvider)),
             $this->identities,
-            new SudoModeValidator($this->sessions, $clock),
+            new StepUpAuthenticationValidator($this->sessions, $clock, $this->twoFactor),
+            $users ?? $this->users,
             $this->commandBus,
         );
     }

@@ -12,7 +12,7 @@ date: '2026-11-28'
 
 ```text
 signed-in client --POST /api/social-identities/{p}/link (Bearer)--> SocialLinkStartController
-  -> StartSocialLinkCommandHandler: sudo mode, provider supported, user lacks provider
+  -> StartSocialLinkCommandHandler: step-up (recent sign-in + 2FA), provider supported, user lacks provider
   -> InitiateOAuthCommand(linkUserId)  -> OAuthStatePayload(linkUserId) in Redis
   <- 200 {authorization_url} + Set-Cookie oauth_flow_binding
 browser --provider--> GET /api/auth/social/{p}/callback (flow cookie, no Bearer)
@@ -32,7 +32,7 @@ browser --provider--> GET /api/auth/social/{p}/callback (flow cookie, no Bearer)
   `OAuthLinkCallbackHandler`, `SocialIdentityLinker` (sign-in link with tombstone guard,
   `linkToUser`), `SocialIdentityUnlinker`, `SocialLinkRedirectUrlFactory`,
   `SocialIdentityCollectionProvider`, `UnlinkSocialIdentityMutationResolver`,
-  `SocialLinkStartController`, `SudoModeValidator` (User context).
+  `SocialLinkStartController`, `StepUpAuthenticationValidator` (User context, from #547).
 - Infrastructure: Mongo repositories, `OAuthPublisher` methods, log subscriber entries.
 - Shared: `SocialLinkStartEndpointFactory` (OpenAPI), rate-limit resolvers, limiter config.
 
@@ -52,3 +52,14 @@ browser --provider--> GET /api/auth/social/{p}/callback (flow cookie, no Bearer)
   `hasPassword=false`, which only makes the last-method rule stricter (safe side).
 - #512 provides `FrontendUrlFactory` and `FRONTEND_BASE_URL`; this branch merges that branch.
 - #468 (sign-in auto-link hardening) is untouched except the explicit-unlink guard.
+
+## Review follow-up (PR #551)
+
+- Depends on #547: `User::hasPassword`, `markPasswordAsUnknown()`, the backfill command and
+  `StepUpAuthenticationValidator` come from there; `SudoModeValidator` was removed.
+- Start and unlink require a recent sign-in and the second factor when 2FA is on.
+- The link state records the starting session id; the callback refuses a revoked, expired or
+  missing session (`link_session_ended`) and an unverified provider e-mail.
+- Concurrency: duplicate-key errors of `social_identities` map to the already-linked refusals,
+  the tombstone save is idempotent, and the last-sign-in guard is re-checked after the delete.
+- A successful link e-mails the owner (`SocialIdentityLinkedNotificationSubscriber`).

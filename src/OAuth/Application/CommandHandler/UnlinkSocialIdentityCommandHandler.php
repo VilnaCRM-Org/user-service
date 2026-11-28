@@ -8,7 +8,7 @@ use App\OAuth\Application\Command\UnlinkSocialIdentityCommand;
 use App\OAuth\Application\Service\SocialIdentityUnlinker;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
-use App\User\Application\Validator\SudoModeValidator;
+use App\User\Application\Validator\StepUpAuthenticationValidator;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Exception\UserNotFoundException;
 use App\User\Domain\Repository\UserRepositoryInterface;
@@ -24,19 +24,23 @@ final readonly class UnlinkSocialIdentityCommandHandler implements CommandHandle
     public function __construct(
         private SocialIdentityUnlinker $socialIdentityUnlinker,
         private UserRepositoryInterface $userRepository,
-        private SudoModeValidator $sudoModeValidator,
+        private StepUpAuthenticationValidator $stepUpValidator,
         private OAuthPublisherInterface $oAuthPublisher,
     ) {
     }
 
     public function __invoke(UnlinkSocialIdentityCommand $command): void
     {
-        $this->sudoModeValidator->assertRecentAuthentication($command->sessionId);
-
         $user = $this->userRepository->findById($command->userId);
         if (!$user instanceof User) {
             throw new UserNotFoundException();
         }
+
+        $this->stepUpValidator->assertStepUp(
+            $user,
+            $command->sessionId,
+            $command->twoFactorCode,
+        );
 
         $provider = $this->socialIdentityUnlinker->unlink(
             $command->userId,

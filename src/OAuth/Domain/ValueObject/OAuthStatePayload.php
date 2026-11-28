@@ -15,6 +15,7 @@ final readonly class OAuthStatePayload
         public string $redirectUri,
         public DateTimeImmutable $createdAt,
         public ?string $linkUserId = null,
+        public ?string $linkSessionId = null,
     ) {
     }
 
@@ -25,6 +26,7 @@ final readonly class OAuthStatePayload
             && $this->flowBindingHash === $other->flowBindingHash
             && $this->redirectUri === $other->redirectUri
             && $this->createdAt === $other->createdAt
-            && $this->linkUserId === $other->linkUserId;
+            && $this->linkUserId === $other->linkUserId
+            && $this->linkSessionId === $other->linkSessionId;
     }
 }

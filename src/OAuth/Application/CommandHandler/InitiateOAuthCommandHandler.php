@@ -63,6 +63,7 @@ final class InitiateOAuthCommandHandler implements CommandHandlerInterface
             $command->redirectUri,
             new DateTimeImmutable(),
             $command->linkUserId,
+            $command->linkSessionId,
         );
     }
 

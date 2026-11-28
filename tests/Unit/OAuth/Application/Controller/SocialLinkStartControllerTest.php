@@ -61,6 +61,51 @@ final class SocialLinkStartControllerTest extends UnitTestCase
         $this->assertStringContainsString('no-store', $cacheControl);
     }
 
+    public function testPassesTheTwoFactorCodeOfTheJsonBody(): void
+    {
+        $this->commandBus->expects($this->once())
+            ->method('dispatch')
+            ->with($this->callback(
+                static function (StartSocialLinkCommand $command): bool {
+                    $command->setResponse(new InitiateOAuthResponse('https://x.test', 's', 'b'));
+
+                    return $command->twoFactorCode === '123456';
+                }
+            ));
+
+        $this->invoke($this->createController('session-id'), '{"twoFactorCode":"123456"}');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function bodiesWithoutACodeProvider(): array
+    {
+        return [
+            'empty' => [''],
+            'not json' => ['nope'],
+            'json scalar' => ['"123456"'],
+            'non string code' => ['{"twoFactorCode":123456}'],
+            'no code' => ['{}'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('bodiesWithoutACodeProvider')]
+    public function testBodiesWithoutAStringCodeLeaveTheCodeEmpty(string $body): void
+    {
+        $this->commandBus->expects($this->once())
+            ->method('dispatch')
+            ->with($this->callback(
+                static function (StartSocialLinkCommand $command): bool {
+                    $command->setResponse(new InitiateOAuthResponse('https://x.test', 's', 'b'));
+
+                    return $command->twoFactorCode === null;
+                }
+            ));
+
+        $this->invoke($this->createController('session-id'), $body);
+    }
+
     public function testPropagatesRefusalsWithoutSettingACookie(): void
     {
         $this->commandBus->method('dispatch')
@@ -90,11 +135,11 @@ final class SocialLinkStartControllerTest extends UnitTestCase
         };
     }
 
-    private function invoke(SocialLinkStartController $controller): Response
+    private function invoke(SocialLinkStartController $controller, string $body = ''): Response
     {
         $url = 'https://api.example.test/api/social-identities/github/link';
 
-        return $controller('github', Request::create($url, 'POST'));
+        return $controller('github', Request::create($url, 'POST', [], [], [], [], $body));
     }
 
     private function createController(string $sessionId): SocialLinkStartController

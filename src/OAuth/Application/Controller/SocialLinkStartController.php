@@ -19,7 +19,8 @@ use Symfony\Component\HttpKernel\Attribute\AsController;
  * A browser redirect cannot carry a Bearer header, so the flow starts with
  * this authenticated call, which returns the provider authorization URL
  * instead of redirecting. The user id is stored in the OAuth state, and the
- * flow-binding cookie ties that state to this browser.
+ * flow-binding cookie ties that state to this browser. The optional JSON body
+ * carries the `twoFactorCode` the step-up check requires for 2FA accounts.
  *
  * @psalm-api
  */
@@ -40,6 +41,7 @@ final readonly class SocialLinkStartController
             $request->getSchemeAndHttpHost() . '/api/auth/social/' . $provider . '/callback',
             $this->currentUserIdentityResolver->resolveUserId(),
             $this->currentUserIdentityResolver->resolveSessionIdOrFail(),
+            $this->resolveTwoFactorCode($request),
         );
 
         $this->commandBus->dispatch($command);
@@ -56,5 +58,13 @@ final readonly class SocialLinkStartController
         $response->headers->set('Pragma', 'no-cache');
 
         return $response;
+    }
+
+    private function resolveTwoFactorCode(Request $request): ?string
+    {
+        $body = json_decode($request->getContent(), true);
+        $code = is_array($body) ? ($body['twoFactorCode'] ?? null) : null;
+
+        return is_string($code) ? $code : null;
     }
 }

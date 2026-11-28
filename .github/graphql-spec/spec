@@ -549,6 +549,7 @@ type signOutAllUserPayloadData implements Node {
 input unlinkSocialIdentityUserInput {
   clientMutationId: String
   provider: String!
+  twoFactorCode: String
 }
 
 "UnlinkSocialIdentitys a AuthPayload."
