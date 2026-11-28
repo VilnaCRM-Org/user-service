@@ -14,20 +14,19 @@ use Symfony\Component\Yaml\Yaml;
  */
 final class FrontendBaseUrlWiringTest extends UnitTestCase
 {
+    public function testCommittedEnvShipsEmptyFailClosedDefault(): void
+    {
+        self::assertSame('', $this->frontendBaseUrlFrom('/.env'));
+    }
+
     /**
      * @dataProvider envFileProvider
      */
     public function testEnvFileDefinesAValidFrontendOrigin(string $envFile): void
     {
-        $path = $this->projectDir() . $envFile;
-        self::assertFileExists($path);
-
-        $parsed = (new Dotenv())->parse((string) file_get_contents($path), $path);
-
-        self::assertArrayHasKey('FRONTEND_BASE_URL', $parsed);
         self::assertSame(
             'http://localhost:3000',
-            (new FrontendUrlFactory($parsed['FRONTEND_BASE_URL']))->create('')
+            (new FrontendUrlFactory($this->frontendBaseUrlFrom($envFile)))->create('')
         );
     }
 
@@ -36,8 +35,10 @@ final class FrontendBaseUrlWiringTest extends UnitTestCase
      */
     public static function envFileProvider(): iterable
     {
-        yield '.env' => ['/.env'];
+        yield '.env.dev' => ['/.env.dev'];
         yield '.env.test' => ['/.env.test'];
+        yield '.env.load_test' => ['/.env.load_test'];
+        yield '.env.schemathesis' => ['/.env.schemathesis'];
     }
 
     public function testFactoryIsBoundToFrontendBaseUrlOnly(): void
@@ -51,6 +52,17 @@ final class FrontendBaseUrlWiringTest extends UnitTestCase
             ['$frontendBaseUrl' => '%env(FRONTEND_BASE_URL)%'],
             $config['services'][FrontendUrlFactory::class]['arguments'] ?? null
         );
+    }
+
+    private function frontendBaseUrlFrom(string $envFile): string
+    {
+        $path = $this->projectDir() . $envFile;
+        self::assertFileExists($path);
+
+        $parsed = (new Dotenv())->parse((string) file_get_contents($path), $path);
+        self::assertArrayHasKey('FRONTEND_BASE_URL', $parsed);
+
+        return $parsed['FRONTEND_BASE_URL'];
     }
 
     private function projectDir(): string

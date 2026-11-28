@@ -11,7 +11,8 @@ The User Service utilizes environment variables for configuration to ensure that
 - `APP_ENV`: Specifies the environment in which the application is running (e.g., `dev`, `test`, `prod`).
 - `APP_SECRET`: A secret key used for cryptographic purposes, such as generating CSRF tokens or signing cookies.
 - `API_BASE_URL`: The base URL of the API (e.g., `https://localhost`).
-- `FRONTEND_BASE_URL`: The origin of the CRM frontend (e.g., `http://localhost:3000`; `https://app.vilnacrmtest.com` on test, `https://app.vilnacrm.com` on prod). E-mail links such as `<FRONTEND_BASE_URL>/password-reset?token=...` are built from it. Required: an unset variable or a value that is not an absolute `http(s)` origin without a path makes the service fail instead of sending an API-host or relative link. Do not reuse `API_BASE_URL`, which also builds the OAuth callback URIs.
+- `FRONTEND_BASE_URL`: The origin of the CRM frontend (e.g., `http://localhost:3000` locally, `https://app.vilnacrm.com` in production). E-mail links such as `<FRONTEND_BASE_URL>/password-reset?token=...` are built from it. The committed `.env` leaves it empty on purpose (fail-closed: `composer dump-env prod` bakes `.env` into the image). It must be an absolute `http(s)` origin without path, query, fragment or credentials. Do not reuse `API_BASE_URL`, which also builds the OAuth callback URIs.
+  - **Kubernetes:** set it in the Deployment/ConfigMap of BOTH the web and the messenger-worker pods. A missing or invalid value breaks ALL domain-event handling, not only password reset, because the event bus builds every subscriber.
 - `API_URL`: The public API URL (e.g., `https://api.vilnacrm.com`).
 - `API_PREFIX`: The API route prefix (e.g., `/api`).
 

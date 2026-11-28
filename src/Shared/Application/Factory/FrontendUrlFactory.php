@@ -20,7 +20,7 @@ final readonly class FrontendUrlFactory
     {
         $baseUrl = rtrim(trim($frontendBaseUrl), '/');
 
-        if (preg_match('#^https?://[^/\s]+$#i', $baseUrl) !== 1) {
+        if (!$this->isOrigin($baseUrl)) {
             throw new InvalidArgumentException(
                 'FRONTEND_BASE_URL must be an http(s) origin, e.g. https://app.example.com'
             );
@@ -41,5 +41,20 @@ final readonly class FrontendUrlFactory
         }
 
         return $url . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC1738);
+    }
+
+    private function isOrigin(string $url): bool
+    {
+        if (preg_match('/[\\\\\s]/', $url) === 1) {
+            return false;
+        }
+
+        $parts = parse_url($url);
+
+        return is_array($parts)
+            && in_array($parts['scheme'] ?? '', ['http', 'https'], true)
+            && ($parts['host'] ?? '') !== ''
+            && array_diff_key($parts, array_flip(['scheme', 'host', 'port'])) === []
+            && !preg_match('/[?#@]/', $url);
     }
 }

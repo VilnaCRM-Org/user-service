@@ -29,6 +29,13 @@ final class FrontendUrlFactoryTest extends UnitTestCase
         );
     }
 
+    public function testPortIsAllowed(): void
+    {
+        $factory = new FrontendUrlFactory('https://app.example.com:8443');
+
+        self::assertSame('https://app.example.com:8443/x', $factory->create('/x'));
+    }
+
     public function testTrailingSlashAndWhitespaceAreIgnored(): void
     {
         $factory = new FrontendUrlFactory(" https://app.example.com/ \n");
@@ -65,6 +72,11 @@ final class FrontendUrlFactoryTest extends UnitTestCase
             'scheme only' => ['https://'],
             'with path' => ['https://app.example.com/app'],
             'inner whitespace' => ['https://app example.com'],
+            'empty fragment' => ['https://a.com#'],
+            'query' => ['https://a.com?x=1'],
+            'userinfo' => ['https://u:p@evil.com'],
+            'backslash' => ['https://a.com\\evil'],
+            'no host with port' => ['https://:80'],
         ];
     }
 }

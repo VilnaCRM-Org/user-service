@@ -13,8 +13,9 @@ it also builds the OAuth callback URIs.
 ## Fix
 - New env var `FRONTEND_BASE_URL` (`.env`, `.env.test`, docs). Values per environment are in the
   issue comments (local `http://localhost:3000`, dev `https://app.dev.internal`, test
-  `https://app.vilnacrmtest.com`, prod `https://app.vilnacrm.com`). Deployment values live in
-  user-service-infrastructure#82.
+  `https://app.vilnacrmtest.com`, prod `https://app.vilnacrm.com`). `.env` ships it empty
+  (fail-closed, the prod image bakes `.env`). Deployment: set it in the Kubernetes Deployment/ConfigMap
+  of both web and messenger-worker pods; a bad value breaks all domain-event handling.
 - New `App\Shared\Application\Factory\FrontendUrlFactory` (existing `Factory/` directory):
   validates the origin in its constructor (absolute http(s), no path, non-empty), builds
   `<origin><path>?<urlencoded query>`. Reusable by #528 (`/confirm-email?token=...`).
@@ -38,7 +39,7 @@ Behat and e-mail fixtures: no step reads the host of the reset link (only the to
 ## Impact list
 `.env`, `.env.test`, `config/services.yaml`, `docs/advanced-configuration.md`,
 `docs/getting-started.md`, subscriber, factory, 3 tests. No OpenAPI/GraphQL/workspace.dsl change.
-Out of scope: infrastructure wiring and `CORS_ALLOW_ORIGIN` (user-service-infrastructure#82).
+Out of scope: Kubernetes manifests and `CORS_ALLOW_ORIGIN`.
 
 ## Readiness self-check
 - Issue open, AC testable: PASS. Layering: Application factory, no Domain change: PASS.
