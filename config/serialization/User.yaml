@@ -8,3 +8,7 @@ App\User\Domain\Entity\User:
       groups: ['output']
     confirmed:
       groups: ['output']
+    hasPassword:
+      groups: ['output']
+    pendingEmail:
+      groups: ['output']

@@ -137,6 +137,10 @@ final readonly class ApiRateLimitGraphQlResolver
             'confirmPasswordReset' => [
                 ['name' => 'password_reset_confirm', 'key' => $this->buildIpKey($request)],
             ],
+            'updateUser', 'setPasswordUser' => $this->resolveUserUpdateTargets($input),
+            'confirmEmailChangeUser', 'cancelEmailChangeUser' => [
+                ['name' => 'email_confirmation', 'key' => $this->buildIpKey($request)],
+            ],
             'signOut' => $this->resolveAuthenticatedTargets($request, 'signout'),
             'signOutAll' => $this->resolveAuthenticatedTargets($request, 'signout_all'),
             default => [],
@@ -196,6 +200,24 @@ final readonly class ApiRateLimitGraphQlResolver
         $userId = $this->pendingTwoFactorRepository->findById($pendingSessionId)?->getUserId();
 
         return is_string($userId) && $userId !== '' ? $userId : null;
+    }
+
+    /**
+     * @param array<string, array<int, string>|bool|float|int|string|null> $input
+     *
+     * @return list<array{name: string, key: string}>
+     */
+    private function resolveUserUpdateTargets(array $input): array
+    {
+        $id = $this->resolveInputString($input, 'id');
+        if ($id === null) {
+            return [];
+        }
+
+        return [[
+            'name' => 'user_update',
+            'key' => $this->buildUserKey(basename($id)),
+        ]];
     }
 
     /**

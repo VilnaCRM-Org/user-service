@@ -1,0 +1,63 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\User\Application\CommandHandler;
+
+use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
+use App\Shared\Domain\Bus\Event\EventBusInterface;
+use App\User\Application\Command\SetPasswordCommand;
+use App\User\Application\Factory\EventIdFactoryInterface;
+use App\User\Application\Service\OtherSessionsRevoker;
+use App\User\Application\Validator\StepUpAuthenticationValidator;
+use App\User\Domain\Contract\PasswordHasherInterface;
+use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
+use App\User\Domain\Repository\UserRepositoryInterface;
+
+/**
+ * Lets an account whose password its owner never knew (social sign-in) set a
+ * first password. Proof of identity is a recent sign-in plus the second factor
+ * when enabled; the account must not already have a known password.
+ */
+final readonly class SetPasswordCommandHandler implements CommandHandlerInterface
+{
+    public function __construct(
+        private EventBusInterface $eventBus,
+        private PasswordHasherInterface $passwordHasher,
+        private EventIdFactoryInterface $eventIdFactory,
+        private UserRepositoryInterface $userRepository,
+        private UserUpdateEventFactoryInterface $userUpdateEventFactory,
+        private StepUpAuthenticationValidator $stepUpValidator,
+        private OtherSessionsRevoker $otherSessionsRevoker,
+    ) {
+    }
+
+    public function __invoke(SetPasswordCommand $command): void
+    {
+        $user = $command->user;
+        $this->stepUpValidator->assertStepUp(
+            $user,
+            $command->currentSessionId,
+            $command->twoFactorCode
+        );
+
+        $eventId = $this->eventIdFactory->generate();
+        $events = $user->setInitialPassword(
+            $this->passwordHasher->hash($command->newPassword),
+            $eventId,
+            $this->userUpdateEventFactory
+        );
+        $this->userRepository->save($user);
+
+        $this->eventBus->publish(
+            ...$events
+                ->add($this->userUpdateEventFactory->createUserUpdated($user, null, $eventId))
+                ->add($this->otherSessionsRevoker->revoke(
+                    $user->getId(),
+                    $command->currentSessionId,
+                    'password_change',
+                    $eventId
+                ))
+        );
+    }
+}

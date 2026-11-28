@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\User\Domain\Entity;
 
 use App\Shared\Domain\Collection\DomainEventCollection;
+use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Event\UserConfirmedEvent;
 use App\User\Domain\Factory\Event\UserConfirmedEventFactoryInterface;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
@@ -32,10 +33,30 @@ interface UserInterface
         UserConfirmedEventFactoryInterface $userConfirmedEventFactory
     ): UserConfirmedEvent;
 
+    public function hasPassword(): bool;
+
+    public function isTwoFactorEnabled(): bool;
+
+    public function isEmailChange(string $newEmail): bool;
+
     public function update(
         UserUpdate $updateData,
-        string $hashedNewPassword,
+        ?string $hashedNewPassword,
         string $eventID,
         UserUpdateEventFactoryInterface $userUpdateEventFactory,
     ): DomainEventCollection;
+
+    public function setInitialPassword(
+        string $hashedPassword,
+        string $eventID,
+        UserUpdateEventFactoryInterface $userUpdateEventFactory,
+    ): DomainEventCollection;
+
+    public function completeEmailChange(
+        string $newEmail,
+        string $eventID,
+        UserUpdateEventFactoryInterface $userUpdateEventFactory,
+    ): EmailChangedEvent;
+
+    public function cancelEmailChange(): void;
 }

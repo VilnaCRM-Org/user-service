@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\User\Application\CommandHandler;
+
+use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
+use App\Shared\Domain\Bus\Event\EventBusInterface;
+use App\User\Application\Command\ConfirmEmailChangeCommand;
+use App\User\Application\Factory\EventIdFactoryInterface;
+use App\User\Domain\Exception\DuplicateEmailException;
+use App\User\Domain\Exception\EmailChangeTokenExpiredException;
+use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
+use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
+use App\User\Domain\Repository\UserRepositoryInterface;
+use DateTimeImmutable;
+
+final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerInterface
+{
+    public function __construct(
+        private EventBusInterface $eventBus,
+        private EventIdFactoryInterface $eventIdFactory,
+        private UserRepositoryInterface $userRepository,
+        private EmailChangeRequestRepositoryInterface $requestRepository,
+        private UserUpdateEventFactoryInterface $userUpdateEventFactory,
+    ) {
+    }
+
+    public function __invoke(ConfirmEmailChangeCommand $command): void
+    {
+        $user = $command->user;
+        $request = $command->request;
+
+        if ($request->isExpired(new DateTimeImmutable())) {
+            $user->cancelEmailChange();
+            $this->userRepository->save($user);
+            $this->requestRepository->deleteByUserId($user->getId());
+
+            throw new EmailChangeTokenExpiredException();
+        }
+
+        $this->assertAddressIsFree($user->getId(), $request->getNewEmail());
+
+        $eventId = $this->eventIdFactory->generate();
+        $previousEmail = $user->getEmail();
+        $changed = $user->completeEmailChange(
+            $request->getNewEmail(),
+            $eventId,
+            $this->userUpdateEventFactory
+        );
+        $this->userRepository->save($user);
+        $this->requestRepository->deleteByUserId($user->getId());
+
+        $this->eventBus->publish(
+            $changed,
+            $this->userUpdateEventFactory->createUserUpdated($user, $previousEmail, $eventId)
+        );
+    }
+
+    private function assertAddressIsFree(string $userId, string $newEmail): void
+    {
+        foreach ($this->userRepository->findByEmailCaseInsensitive($newEmail) as $other) {
+            if ($other->getId() !== $userId) {
+                throw new DuplicateEmailException($newEmail);
+            }
+        }
+    }
+}

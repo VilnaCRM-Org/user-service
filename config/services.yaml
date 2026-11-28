@@ -289,6 +289,9 @@ services:
   App\User\Domain\Repository\PasswordResetTokenRepositoryInterface:
     alias: App\User\Infrastructure\Repository\MongoDBPasswordResetTokenRepository
 
+  App\User\Domain\Repository\EmailChangeRequestRepositoryInterface:
+    alias: App\User\Infrastructure\Repository\MongoDBEmailChangeRequestRepository
+
   App\User\Domain\Repository\AuthSessionRepositoryInterface:
     alias: App\User\Infrastructure\Repository\MongoDBAuthSessionRepository
 
@@ -302,6 +305,10 @@ services:
     alias: App\User\Infrastructure\Repository\MongoDBRecoveryCodeRepository
 
   App\User\Application\EventSubscriber\PasswordResetEmailSentEventSubscriber:
+    arguments:
+      $apiBaseUrl: '%env(API_BASE_URL)%'
+
+  App\User\Application\EventSubscriber\EmailChangeRequestedEventSubscriber:
     arguments:
       $apiBaseUrl: '%env(API_BASE_URL)%'
 
