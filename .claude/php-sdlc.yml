@@ -1,20 +1,20 @@
 schema_version: 1
 project:
-  name: "user-service"
-  repo: "VilnaCRM-Org/user-service"
+  name: 'user-service'
+  repo: 'VilnaCRM-Org/user-service'
 php:
-  version: "8.4"
+  version: '8.4'
 framework:
   name: symfony
-  version: "7.4"
-  api_platform: "4.1"
+  version: '7.4'
+  api_platform: '4.1'
   graphql: true
 persistence:
   mapper: doctrine-odm
   engine: mongodb
 architecture:
   source_root: src
-  bounded_contexts: ["Internal", "OAuth", "User"]
+  bounded_contexts: ['Internal', 'OAuth', 'User']
   shared_context: Shared
 make:
   ci: ci
@@ -41,7 +41,31 @@ quality:
   infection_msi: 100
 ci:
   provider: github-actions
-  workflows: ["E2E testing", "Generate Changelog and Create Release", "CLI testing", "Cache Performance Tests", "Static analysis and fixers", "Codecov Report", "Copilot Setup", "Architecture static analysis tool", "GraphQL spec backward comparability", "Mutation testing", "Load testing", "Memory leak testing", "openapi-diff", "Validate OpenAPI Spec", "code quality", "code quality", "Publish PoC Application Images", "Schemathesis API Validation", "checks", "Template Sync", "Unit and Integration testing", "Static analysis for load tests"]
+  workflows:
+    [
+      'E2E testing',
+      'Generate Changelog and Create Release',
+      'CLI testing',
+      'Cache Performance Tests',
+      'Static analysis and fixers',
+      'Codecov Report',
+      'Copilot Setup',
+      'Architecture static analysis tool',
+      'GraphQL spec backward comparability',
+      'Mutation testing',
+      'Load testing',
+      'Memory leak testing',
+      'openapi-diff',
+      'Validate OpenAPI Spec',
+      'code quality',
+      'code quality',
+      'Publish PoC Application Images',
+      'Schemathesis API Validation',
+      'checks',
+      'Template Sync',
+      'Unit and Integration testing',
+      'Static analysis for load tests',
+    ]
   required_checks: []
 review:
   coderabbit: true
