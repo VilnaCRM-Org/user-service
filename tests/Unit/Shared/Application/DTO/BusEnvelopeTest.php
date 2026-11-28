@@ -127,27 +127,6 @@ final class BusEnvelopeTest extends UnitTestCase
         );
     }
 
-    /**
-     * @return list<string>
-     */
-    private function malformedTimes(): array
-    {
-        return [
-            '2026-11-28T10:15:30+02:00',
-            '2026-11-28T10:15:30',
-            '2026-11-28',
-            '2026-13-28T10:15:30Z',
-            '2026-00-28T10:15:30Z',
-            '2026-11-32T10:15:30Z',
-            '2026-11-00T10:15:30Z',
-            '2026-11-28T24:15:30Z',
-            '2026-11-28T10:60:30Z',
-            '2026-11-28T10:15:60Z',
-            "2026-11-28T10:15:30Z\n",
-            'x2026-11-28T10:15:30Z',
-        ];
-    }
-
     public function testRejectsAUserIdThatIsNotALowercaseUuid(): void
     {
         $this->assertAllRejected(
@@ -200,6 +179,27 @@ final class BusEnvelopeTest extends UnitTestCase
         );
 
         $this->envelopeOfSize(65537);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function malformedTimes(): array
+    {
+        return [
+            '2026-11-28T10:15:30+02:00',
+            '2026-11-28T10:15:30',
+            '2026-11-28',
+            '2026-13-28T10:15:30Z',
+            '2026-00-28T10:15:30Z',
+            '2026-11-32T10:15:30Z',
+            '2026-11-00T10:15:30Z',
+            '2026-11-28T24:15:30Z',
+            '2026-11-28T10:60:30Z',
+            '2026-11-28T10:15:60Z',
+            "2026-11-28T10:15:30Z\n",
+            'x2026-11-28T10:15:30Z',
+        ];
     }
 
     private function envelopeOfSize(int $bytes): BusEnvelope
