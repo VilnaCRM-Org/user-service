@@ -1927,8 +1927,7 @@ paths:
                   pattern: '^(?!\d).*\S.*$'
                 oldPassword:
                   type: string
-                  maxLength: 64
-                  pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+                  maxLength: 255
                 newPassword:
                   type: string
                   maxLength: 64
@@ -2232,8 +2231,7 @@ paths:
                   pattern: '^(?!\d).*\S.*$'
                 oldPassword:
                   type: string
-                  maxLength: 64
-                  pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+                  maxLength: 255
                 newPassword:
                   type: string
                   maxLength: 64
@@ -2869,9 +2867,7 @@ components:
             - string
             - 'null'
         oldPassword:
-          maxLength: 64
-          minLength: 8
-          pattern: '^(.*[A-Z].*)$'
+          maxLength: 255
           type:
             - string
             - 'null'
@@ -2905,9 +2901,7 @@ components:
             - string
             - 'null'
         oldPassword:
-          maxLength: 64
-          minLength: 8
-          pattern: '^(.*[A-Z].*)$'
+          maxLength: 255
           type:
             - string
             - 'null'

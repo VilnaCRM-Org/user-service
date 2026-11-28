@@ -55,7 +55,6 @@ App\User\Application\DTO\UserPatchDto:
       - NotBlank: { message: 'not.blank' }
       - Length:
           max: 255
-      - App\Shared\Application\Validator\Constraint\Password: ~
     newPassword:
       - App\Shared\Application\Validator\Constraint\Password: ~
 
@@ -76,7 +75,6 @@ App\User\Application\DTO\UserPutDto:
       - Length:
           max: 255
       - NotBlank: { message: 'not.blank' }
-      - App\Shared\Application\Validator\Constraint\Password: ~
     newPassword:
       - Length:
           max: 64
@@ -148,18 +146,9 @@ App\User\Application\MutationInput\UpdateUserMutationInput:
           max: 255
       - App\Shared\Application\Validator\Constraint\Initials: ~
     password:
+      - NotBlank: { message: 'not.blank' }
       - Length:
-          max: 64
-          maxMessage: 'password.invalid.length'
-      - Regex:
-          pattern: '/^$|^.{8,}$/'
-          message: 'password.invalid.length'
-      - Regex:
-          pattern: '/^$|.*[0-9].*/'
-          message: 'password.missing.number'
-      - Regex:
-          pattern: '/^$|.*[A-Z].*/'
-          message: 'password.missing.uppercase'
+          max: 255
     newPassword:
       - Length:
           max: 64

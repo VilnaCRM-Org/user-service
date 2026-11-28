@@ -12,6 +12,7 @@ use App\Tests\Behat\UserGraphQLContext\Input\GraphQLMutationInput;
 use App\Tests\Behat\UserGraphQLContext\Input\RequestPasswordResetGraphQLMutationInput;
 use App\Tests\Behat\UserGraphQLContext\Input\ResendEmailGraphQLMutationInput;
 use App\Tests\Behat\UserGraphQLContext\Input\UpdateUserGraphQLMutationInput;
+use App\Tests\Behat\UserGraphQLContext\Input\UpdateUserProfileGraphQLMutationInput;
 use Behat\Behat\Context\Context;
 use GraphQL\RequestBuilder\Argument;
 use GraphQL\RequestBuilder\RootType;
@@ -94,6 +95,41 @@ final class UserGraphQLMutationContext implements Context
             $this->state->getGraphQLInput(),
             $this->state->getResponseContent()
         ));
+    }
+
+    /**
+     * @Given updating user with id :id and password :password to new initials :initials
+     */
+    public function updatingUserInitials(
+        string $id,
+        string $password,
+        string $initials
+    ): void {
+        $this->prepareProfileUpdate(
+            new UpdateUserProfileGraphQLMutationInput(
+                self::GRAPHQL_ID_PREFIX . $id,
+                $password,
+                $initials
+            )
+        );
+    }
+
+    /**
+     * @Given updating user with id :id and password :password to new password :newPassword
+     */
+    public function updatingUserPassword(
+        string $id,
+        string $password,
+        string $newPassword
+    ): void {
+        $this->prepareProfileUpdate(
+            new UpdateUserProfileGraphQLMutationInput(
+                self::GRAPHQL_ID_PREFIX . $id,
+                $password,
+                null,
+                $newPassword
+            )
+        );
     }
 
     /**
@@ -330,6 +366,18 @@ final class UserGraphQLMutationContext implements Context
     public function sendGraphQlRequest(): void
     {
         $this->requestExecutor->sendCurrentQuery();
+    }
+
+    private function prepareProfileUpdate(
+        UpdateUserProfileGraphQLMutationInput $input
+    ): void {
+        $this->state->setQueryName('updateUser');
+        $this->state->setGraphQLInput($input);
+        $this->state->setQuery($this->createMutation(
+            $this->state->getQueryName(),
+            $input,
+            $this->state->getResponseContent()
+        ));
     }
 
     /**
