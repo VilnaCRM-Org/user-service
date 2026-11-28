@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\CommandHandler;
 
+use App\Shared\Application\Normalizer\EmailNormalizer;
 use App\User\Application\Command\CompletePasskeySignInCommand;
 use App\User\Application\Command\StartPasskeySignInCommand;
 use App\User\Application\CommandHandler\CompletePasskeySignInCommandHandler;
@@ -19,6 +20,7 @@ use App\User\Application\Factory\PasskeyPublicKeyOptionsFactory;
 use App\User\Application\Factory\PasskeyWebauthnFactory;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
+use App\User\Application\Query\FindUserByEmailQueryHandler;
 use App\User\Application\Resolver\PasskeyUserResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
 use App\User\Application\Service\PasskeyTwoFactorHandler;
@@ -75,7 +77,10 @@ final readonly class PasskeySignInCommandHandlerTestSupport
     private function createStartHandler(): StartPasskeySignInCommandHandler
     {
         return new StartPasskeySignInCommandHandler(
-            new PasskeyUserResolver($this->userRepository),
+            new PasskeyUserResolver(
+                $this->userRepository,
+                new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
+            ),
             $this->createOptionsFactory()
         );
     }
@@ -85,7 +90,10 @@ final readonly class PasskeySignInCommandHandlerTestSupport
         return new CompletePasskeySignInCommandHandler(
             new PasskeyChallengeResolver($this->challengeRepository),
             new PasskeyCredentialResolver($this->credentialRepository),
-            new PasskeyUserResolver($this->userRepository),
+            new PasskeyUserResolver(
+                $this->userRepository,
+                new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
+            ),
             $this->credentialValidator,
             $this->credentialRepository,
             new PasskeyTwoFactorHandler(

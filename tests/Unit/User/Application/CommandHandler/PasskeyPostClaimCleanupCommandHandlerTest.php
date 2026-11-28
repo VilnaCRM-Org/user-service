@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\CommandHandler;
 
+use App\Shared\Application\Normalizer\EmailNormalizer;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Command\CompletePasskeyRegistrationCommand;
 use App\User\Application\Command\CompletePasskeySignInCommand;
@@ -17,6 +18,7 @@ use App\User\Application\Factory\PasskeyAuthenticationResultFactory;
 use App\User\Application\Factory\PasskeyCredentialFactory;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
+use App\User\Application\Query\FindUserByEmailQueryHandler;
 use App\User\Application\Resolver\PasskeyUserResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
 use App\User\Application\Service\PasskeyTwoFactorHandler;
@@ -307,7 +309,10 @@ final class PasskeyPostClaimCleanupCommandHandlerTest extends UnitTestCase
         return new CompletePasskeySignInCommandHandler(
             new PasskeyChallengeResolver($this->challengeRepository, $this->logger),
             new PasskeyCredentialResolver($this->credentialRepository),
-            new PasskeyUserResolver($this->userRepository),
+            new PasskeyUserResolver(
+                $this->userRepository,
+                new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
+            ),
             $this->credentialValidator,
             $this->credentialRepository,
             $this->createTwoFactorHandler(),

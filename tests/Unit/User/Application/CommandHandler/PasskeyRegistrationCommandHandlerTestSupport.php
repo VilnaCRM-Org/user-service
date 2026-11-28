@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\CommandHandler;
 
+use App\Shared\Application\Normalizer\EmailNormalizer;
 use App\Shared\Domain\Bus\Event\EventBusInterface;
 use App\User\Application\Command\CompletePasskeyRegistrationCommand;
 use App\User\Application\Command\CompletePasskeySignUpCommand;
@@ -23,6 +24,7 @@ use App\User\Application\Factory\PasskeyPublicKeyOptionsFactory;
 use App\User\Application\Factory\PasskeyWebauthnFactory;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
+use App\User\Application\Query\FindUserByEmailQueryHandler;
 use App\User\Application\Resolver\PasskeyUserResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
 use App\User\Application\Service\PasskeySignUpCompletionHandler;
@@ -140,7 +142,10 @@ final readonly class PasskeyRegistrationCommandHandlerTestSupport
     private function createStartSignUpHandler(): StartPasskeySignUpCommandHandler
     {
         return new StartPasskeySignUpCommandHandler(
-            new PasskeyUserResolver($this->userRepository),
+            new PasskeyUserResolver(
+                $this->userRepository,
+                new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
+            ),
             $this->createOptionsFactory(),
             new SymfonyUuidFactory()
         );
@@ -149,7 +154,10 @@ final readonly class PasskeyRegistrationCommandHandlerTestSupport
     private function createStartRegistrationHandler(): StartPasskeyRegistrationCommandHandler
     {
         return new StartPasskeyRegistrationCommandHandler(
-            new PasskeyUserResolver($this->userRepository),
+            new PasskeyUserResolver(
+                $this->userRepository,
+                new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
+            ),
             new PasskeyCredentialResolver($this->credentialRepository),
             $this->createOptionsFactory()
         );
@@ -177,7 +185,10 @@ final readonly class PasskeyRegistrationCommandHandlerTestSupport
         $logger = $this->factories->logger ?? new NullLogger();
 
         return new PasskeySignUpCompletionHandler(
-            new PasskeyUserResolver($this->userRepository),
+            new PasskeyUserResolver(
+                $this->userRepository,
+                new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
+            ),
             $this->factories->userFactory,
             $this->eventBus,
             $challengeResolver,

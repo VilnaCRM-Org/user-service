@@ -24,6 +24,7 @@ use App\User\Domain\Factory\Event\UserRegisteredEventFactory;
 use App\User\Domain\Factory\UserFactory;
 use App\User\Domain\Repository\PasskeyChallengeRepositoryInterface;
 use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
+use App\User\Domain\Collection\UserCollection;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Infrastructure\Publisher\SignInPublisherInterface;
 use DateTimeImmutable;
@@ -57,6 +58,8 @@ final class PasskeySignUpAuthenticationRollbackTest extends UnitTestCase
         parent::setUp();
 
         $this->userRepository = $this->createMock(UserRepositoryInterface::class);
+        $this->userRepository->method('findByEmailCaseInsensitive')
+            ->willReturn(new UserCollection());
         $this->credentialRepository = $this->createMock(
             PasskeyCredentialRepositoryInterface::class
         );

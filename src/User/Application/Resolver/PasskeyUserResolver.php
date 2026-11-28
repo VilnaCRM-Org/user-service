@@ -4,33 +4,50 @@ declare(strict_types=1);
 
 namespace App\User\Application\Resolver;
 
+use App\User\Application\Query\FindUserByEmailQueryHandlerInterface;
 use App\User\Domain\Entity\User;
+use App\User\Domain\Exception\DuplicateEmailException;
 use App\User\Domain\Repository\UserRepositoryInterface;
-
-use function strtolower;
 
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 
-use function trim;
-
 final readonly class PasskeyUserResolver
 {
     public function __construct(
-        private UserRepositoryInterface $userRepository
+        private UserRepositoryInterface $userRepository,
+        private FindUserByEmailQueryHandlerInterface $findUserByEmailQueryHandler
     ) {
     }
 
+    /**
+     * An ambiguous (case-insensitive duplicate) email is treated as "no user",
+     * like the password sign-in flow, so the options response keeps the same
+     * shape for known and unknown accounts.
+     */
     public function findUserIdByEmail(string $email): ?string
     {
-        $user = $this->userRepository->findByEmail($this->normalizeEmail($email));
+        try {
+            $user = $this->findUserByEmailQueryHandler->find($email);
+        } catch (DuplicateEmailException) {
+            return null;
+        }
 
         return $user instanceof User ? $user->getId() : null;
     }
 
+    /**
+     * An ambiguous email is already taken, so it is reported as a conflict.
+     */
     public function assertEmailIsAvailable(string $email): void
     {
-        if ($this->userRepository->findByEmail($this->normalizeEmail($email)) !== null) {
+        try {
+            $user = $this->findUserByEmailQueryHandler->find($email);
+        } catch (DuplicateEmailException) {
+            throw new ConflictHttpException('Email is already registered.');
+        }
+
+        if ($user !== null) {
             throw new ConflictHttpException('Email is already registered.');
         }
     }
@@ -65,10 +82,5 @@ final readonly class PasskeyUserResolver
         }
 
         return $user;
-    }
-
-    private function normalizeEmail(string $email): string
-    {
-        return strtolower(trim($email));
     }
 }
