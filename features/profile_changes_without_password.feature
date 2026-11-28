@@ -1,0 +1,327 @@
+Feature: Profile changes without the current password
+  In order to keep my profile up to date without retyping a password I may not have
+  As an authenticated user
+  I want to rename myself, request an e-mail change and set a first password with the right proof
+
+  # Rename without password
+
+  Scenario: Renaming through GraphQL needs no password and leaves the password hash untouched
+    Given I am authenticated as user "profile-gql-rename@test.com" with id "8be90127-9840-4235-a6da-39b8debfb501"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb501" and password "passWORD1" exists
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb501" is remembered
+    And requesting to return user's id
+    And requesting to additionally return user's initials field
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb501" to new initials "Jonathan" without password
+    When graphQL request is send
+    Then mutation response user "initials" should be "Jonathan"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb501" should have initials "Jonathan"
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb501" should be unchanged
+
+  Scenario: Renaming through REST needs no password and leaves the password hash untouched
+    Given I am authenticated as user "profile-rest-rename@test.com" with id "8be90127-9840-4235-a6da-39b8debfb502"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb502" and password "passWORD1" exists
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb502" is remembered
+    And updating user with initials "Jonathan" only
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb502"
+    Then the response status code should be 200
+    And user with id "8be90127-9840-4235-a6da-39b8debfb502" should have initials "Jonathan"
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb502" should be unchanged
+
+  Scenario: A user without a known password can rename through GraphQL
+    Given I am authenticated as user "profile-social-rename@test.com" with id "8be90127-9840-4235-a6da-39b8debfb503"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb503" exists without a known password
+    And requesting to return user's id
+    And requesting to additionally return user's initials field
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb503" to new initials "Jonathan" without password
+    When graphQL request is send
+    Then mutation response user "initials" should be "Jonathan"
+
+  # Password-protected fields still need the current password
+
+  Scenario: Changing the password through GraphQL without the current password is rejected
+    Given I am authenticated as user "profile-gql-nopass@test.com" with id "8be90127-9840-4235-a6da-39b8debfb504"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb504" and password "passWORD1" exists
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb504" is remembered
+    And requesting to return user's id
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb504" to new password "passWORD2" without password
+    When graphQL request is send
+    Then graphql error message should be "Old password is invalid"
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb504" should be unchanged
+
+  Scenario: Changing the password through REST without the current password is rejected
+    Given I am authenticated as user "profile-rest-nopass@test.com" with id "8be90127-9840-4235-a6da-39b8debfb505"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb505" and password "passWORD1" exists
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb505" is remembered
+    And updating user with newPassword "passWORD2" only
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb505"
+    Then the response status code should be 400
+    And the error message should be "Old password is invalid"
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb505" should be unchanged
+
+  Scenario: Changing the password with the correct current password still works through GraphQL
+    Given I am authenticated as user "profile-gql-change@test.com" with id "8be90127-9840-4235-a6da-39b8debfb506"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb506" and password "passWORD1" exists
+    And requesting to return user's id
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb506" and password "passWORD1" to new password "passWORD2" with initials "Jonathan"
+    When graphQL request is send
+    Then mutation response user "id" should be "/api/users/8be90127-9840-4235-a6da-39b8debfb506"
+    And the stored password of user with id "8be90127-9840-4235-a6da-39b8debfb506" should be "passWORD2"
+
+  Scenario: An account without a known password cannot change its password through updateUser
+    Given I am authenticated as user "profile-social-change@test.com" with id "8be90127-9840-4235-a6da-39b8debfb507"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb507" exists without a known password
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb507" is remembered
+    And requesting to return user's id
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb507" and password "anything1A" to new password "passWORD2" with initials "Jonathan"
+    When graphQL request is send
+    Then graphql error message should be "Old password is invalid"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb507" should have no known password
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb507" should be unchanged
+
+  # E-mail change needs a recent sign-in and a confirmation
+
+  Scenario: An e-mail change without a password with a recent sign-in only becomes pending
+    Given I am authenticated as user "profile-gql-email@test.com" with id "8be90127-9840-4235-a6da-39b8debfb510"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb510" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb510" is confirmed
+    And user "profile-gql-email@test.com" has completed high-trust re-auth within 5 minutes
+    And requesting to return user's id
+    And requesting to additionally return user's email field
+    And requesting to additionally return user's pendingEmail field
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb510" to new email "profile-gql-email-new@test.com" without password
+    When graphQL request is send
+    Then mutation response user "email" should be "profile-gql-email@test.com"
+    And mutation response user "pendingEmail" should be "profile-gql-email-new@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb510" should have email "profile-gql-email@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb510" should have pending email "profile-gql-email-new@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb510" should be confirmed
+    And an email change request of user with id "8be90127-9840-4235-a6da-39b8debfb510" to "profile-gql-email-new@test.com" should exist
+
+  Scenario: An e-mail change through REST with a recent sign-in only becomes pending
+    Given I am authenticated as user "profile-rest-email@test.com" with id "8be90127-9840-4235-a6da-39b8debfb511"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb511" and password "passWORD1" exists
+    And user "profile-rest-email@test.com" has completed high-trust re-auth within 5 minutes
+    And updating user with email "profile-rest-email-new@test.com" only
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb511"
+    Then the response status code should be 200
+    And user with id "8be90127-9840-4235-a6da-39b8debfb511" should have email "profile-rest-email@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb511" should have pending email "profile-rest-email-new@test.com"
+
+  Scenario: An e-mail change through GraphQL with a stale sign-in is rejected and nothing changes
+    Given I am authenticated as user "profile-gql-stale@test.com" with id "8be90127-9840-4235-a6da-39b8debfb512"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb512" and password "passWORD1" exists
+    And user "profile-gql-stale@test.com" has not completed high-trust re-auth recently
+    And requesting to return user's id
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb512" to new email "profile-gql-stale-new@test.com" without password
+    When graphQL request is send
+    Then the GraphQL response should mention "Re-authentication required."
+    And user with id "8be90127-9840-4235-a6da-39b8debfb512" should have email "profile-gql-stale@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb512" should have no pending email
+    And no email change request of user with id "8be90127-9840-4235-a6da-39b8debfb512" should exist
+
+  Scenario: An e-mail change through REST with a stale sign-in is rejected and nothing changes
+    Given I am authenticated as user "profile-rest-stale@test.com" with id "8be90127-9840-4235-a6da-39b8debfb513"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb513" and password "passWORD1" exists
+    And user "profile-rest-stale@test.com" has not completed high-trust re-auth recently
+    And updating user with email "profile-rest-stale-new@test.com" only
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb513"
+    Then the response status code should be 403
+    And the response should indicate sudo mode is required
+    And user with id "8be90127-9840-4235-a6da-39b8debfb513" should have no pending email
+
+  Scenario: With two-factor authentication on, an e-mail change needs the second factor
+    Given I am authenticated as user "profile-gql-2fa@test.com" with id "8be90127-9840-4235-a6da-39b8debfb514"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb514" and password "passWORD1" exists
+    And user "profile-gql-2fa@test.com" has 2FA enabled with recovery codes
+    And requesting to return user's id
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb514" to new email "profile-gql-2fa-new@test.com" without password
+    When graphQL request is send
+    Then the GraphQL response should mention "Two-factor code required."
+    And user with id "8be90127-9840-4235-a6da-39b8debfb514" should have no pending email
+
+  Scenario: With two-factor authentication on, an e-mail change with a valid code becomes pending
+    Given I am authenticated as user "profile-gql-2fa-ok@test.com" with id "8be90127-9840-4235-a6da-39b8debfb515"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb515" and password "passWORD1" exists
+    And user "profile-gql-2fa-ok@test.com" has 2FA enabled with recovery codes
+    And requesting to return user's id
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb515" to new email "profile-gql-2fa-ok-new@test.com" with a valid two-factor code
+    When graphQL request is send
+    Then user with id "8be90127-9840-4235-a6da-39b8debfb515" should have pending email "profile-gql-2fa-ok-new@test.com"
+
+  Scenario: With two-factor authentication on, an e-mail change through REST needs the second factor
+    Given I am authenticated as user "profile-rest-2fa@test.com" with id "8be90127-9840-4235-a6da-39b8debfb516"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb516" and password "passWORD1" exists
+    And user "profile-rest-2fa@test.com" has 2FA enabled with recovery codes
+    And updating user with email "profile-rest-2fa-new@test.com" only
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb516"
+    Then the response status code should be 403
+    And the response should contain "Two-factor code required."
+
+  Scenario: With two-factor authentication on, an e-mail change through REST with a valid code becomes pending
+    Given I am authenticated as user "profile-rest-2fa-ok@test.com" with id "8be90127-9840-4235-a6da-39b8debfb517"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb517" and password "passWORD1" exists
+    And user "profile-rest-2fa-ok@test.com" has 2FA enabled with recovery codes
+    And updating user with email "profile-rest-2fa-ok-new@test.com" and a valid two-factor code
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb517"
+    Then the response status code should be 200
+    And user with id "8be90127-9840-4235-a6da-39b8debfb517" should have pending email "profile-rest-2fa-ok-new@test.com"
+
+  # The switch happens only after the new address is confirmed
+
+  Scenario: Confirming the new address switches the account and confirms it
+    Given I am authenticated as user "profile-confirm@test.com" with id "8be90127-9840-4235-a6da-39b8debfb520"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb520" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb520" has a pending email change to "profile-confirm-new@test.com" with confirmation token "confirm-token-520" and cancellation token "cancel-token-520"
+    And confirming email change with token "confirm-token-520" via graphQL
+    When graphQL request is send
+    Then user with id "8be90127-9840-4235-a6da-39b8debfb520" should have email "profile-confirm-new@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb520" should be confirmed
+    And user with id "8be90127-9840-4235-a6da-39b8debfb520" should have no pending email
+    And no email change request of user with id "8be90127-9840-4235-a6da-39b8debfb520" should exist
+
+  Scenario: Until the new address is confirmed the account keeps its old address
+    Given I am authenticated as user "profile-pending@test.com" with id "8be90127-9840-4235-a6da-39b8debfb521"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb521" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb521" has a pending email change to "profile-pending-new@test.com" with confirmation token "confirm-token-521" and cancellation token "cancel-token-521"
+    And requesting password reset for "profile-pending-new@test.com" via graphQL
+    When graphQL request is send
+    Then user with id "8be90127-9840-4235-a6da-39b8debfb521" should have email "profile-pending@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb521" should have pending email "profile-pending-new@test.com"
+
+  Scenario: Cancelling through the link sent to the old address leaves the account unchanged
+    Given I am authenticated as user "profile-cancel@test.com" with id "8be90127-9840-4235-a6da-39b8debfb522"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb522" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb522" is confirmed
+    And user with id "8be90127-9840-4235-a6da-39b8debfb522" has a pending email change to "profile-cancel-new@test.com" with confirmation token "confirm-token-522" and cancellation token "cancel-token-522"
+    And cancelling email change with token "cancel-token-522" via graphQL
+    When graphQL request is send
+    Then user with id "8be90127-9840-4235-a6da-39b8debfb522" should have email "profile-cancel@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb522" should have no pending email
+    And user with id "8be90127-9840-4235-a6da-39b8debfb522" should be confirmed
+    And no email change request of user with id "8be90127-9840-4235-a6da-39b8debfb522" should exist
+
+  Scenario: The confirmation token cannot be used to cancel and the cancellation token cannot confirm
+    Given I am authenticated as user "profile-swap@test.com" with id "8be90127-9840-4235-a6da-39b8debfb523"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb523" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb523" has a pending email change to "profile-swap-new@test.com" with confirmation token "confirm-token-523" and cancellation token "cancel-token-523"
+    And confirming email change with token "cancel-token-523" via graphQL
+    When graphQL request is send
+    Then the response should contain a GraphQL error
+    And user with id "8be90127-9840-4235-a6da-39b8debfb523" should have email "profile-swap@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb523" should have pending email "profile-swap-new@test.com"
+
+  Scenario: Confirming with an unknown token fails
+    Given I am authenticated as user "profile-unknown-token@test.com"
+    And confirming email change with token "no-such-token" via graphQL
+    When graphQL request is send
+    Then graphql error message should be "Email change token not found"
+
+  # hasPassword and the first password of a social-only account
+
+  Scenario: An account created with createUser reports a known password
+    Given I am authenticated as user "profile-has-password-admin@test.com"
+    And requesting to return user's id
+    And requesting to additionally return user's hasPassword field
+    And creating user with email "profile-has-password@test.com" initials "name surname" password "passWORD1"
+    When graphQL request is send
+    Then mutation response user "hasPassword" should be "true"
+
+  Scenario: An account without a known password reports it to its owner
+    Given I am authenticated as user "profile-has-password-social@test.com" with id "8be90127-9840-4235-a6da-39b8debfb530"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb530" exists without a known password
+    And requesting to return user's id
+    And requesting to additionally return user's hasPassword field
+    And getting user with id "8be90127-9840-4235-a6da-39b8debfb530"
+    When graphQL request is send
+    Then query response user "hasPassword" should be "false"
+
+  Scenario: A social-only account sets a password once and can then sign in with it
+    Given I am authenticated as user "profile-set-password@test.com" with id "8be90127-9840-4235-a6da-39b8debfb531"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb531" exists without a known password
+    And user "profile-set-password@test.com" has completed high-trust re-auth within 5 minutes
+    And requesting to return user's id
+    And requesting to additionally return user's hasPassword field
+    And setting password "Chosen1pass" for user with id "8be90127-9840-4235-a6da-39b8debfb531"
+    When graphQL request is send
+    Then mutation response user "hasPassword" should be "true"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb531" should have a known password
+    And the stored password of user with id "8be90127-9840-4235-a6da-39b8debfb531" should be "Chosen1pass"
+    Given signing in with email "profile-set-password@test.com" and password "Chosen1pass"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 200
+
+  Scenario: Setting a password a second time is rejected
+    Given I am authenticated as user "profile-set-twice@test.com" with id "8be90127-9840-4235-a6da-39b8debfb532"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb532" exists without a known password
+    And user "profile-set-twice@test.com" has completed high-trust re-auth within 5 minutes
+    And requesting to return user's id
+    And setting password "Chosen1pass" for user with id "8be90127-9840-4235-a6da-39b8debfb532"
+    And graphQL request is send
+    And setting password "Another1pass" for user with id "8be90127-9840-4235-a6da-39b8debfb532"
+    When graphQL request is send
+    Then graphql error message should be "A password is already set for this account"
+    And the stored password of user with id "8be90127-9840-4235-a6da-39b8debfb532" should be "Chosen1pass"
+
+  Scenario: An account with a known password cannot use setPasswordUser
+    Given I am authenticated as user "profile-set-known@test.com" with id "8be90127-9840-4235-a6da-39b8debfb533"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb533" and password "passWORD1" exists
+    And user "profile-set-known@test.com" has completed high-trust re-auth within 5 minutes
+    And requesting to return user's id
+    And setting password "Chosen1pass" for user with id "8be90127-9840-4235-a6da-39b8debfb533"
+    When graphQL request is send
+    Then graphql error message should be "A password is already set for this account"
+    And the stored password of user with id "8be90127-9840-4235-a6da-39b8debfb533" should be "passWORD1"
+
+  Scenario: Setting a first password with a stale sign-in is rejected
+    Given I am authenticated as user "profile-set-stale@test.com" with id "8be90127-9840-4235-a6da-39b8debfb534"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb534" exists without a known password
+    And user "profile-set-stale@test.com" has not completed high-trust re-auth recently
+    And requesting to return user's id
+    And setting password "Chosen1pass" for user with id "8be90127-9840-4235-a6da-39b8debfb534"
+    When graphQL request is send
+    Then the GraphQL response should mention "Re-authentication required."
+    And user with id "8be90127-9840-4235-a6da-39b8debfb534" should have no known password
+
+  Scenario: Setting a first password with two-factor authentication on needs the second factor
+    Given I am authenticated as user "profile-set-2fa@test.com" with id "8be90127-9840-4235-a6da-39b8debfb535"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb535" exists without a known password
+    And user "profile-set-2fa@test.com" has 2FA enabled with recovery codes
+    And requesting to return user's id
+    And setting password "Chosen1pass" for user with id "8be90127-9840-4235-a6da-39b8debfb535"
+    When graphQL request is send
+    Then the GraphQL response should mention "Two-factor code required."
+    And user with id "8be90127-9840-4235-a6da-39b8debfb535" should have no known password
+
+  Scenario: Setting a first password with two-factor authentication on and a valid code works
+    Given I am authenticated as user "profile-set-2fa-ok@test.com" with id "8be90127-9840-4235-a6da-39b8debfb536"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb536" exists without a known password
+    And user "profile-set-2fa-ok@test.com" has 2FA enabled with recovery codes
+    And requesting to return user's id
+    And setting password "Chosen1pass" for user with id "8be90127-9840-4235-a6da-39b8debfb536" with a valid two-factor code
+    When graphQL request is send
+    Then user with id "8be90127-9840-4235-a6da-39b8debfb536" should have a known password
+
+  Scenario: A password that breaks the rules cannot be set
+    Given I am authenticated as user "profile-set-weak@test.com" with id "8be90127-9840-4235-a6da-39b8debfb537"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb537" exists without a known password
+    And user "profile-set-weak@test.com" has completed high-trust re-auth within 5 minutes
+    And requesting to return user's id
+    And setting password "password1" for user with id "8be90127-9840-4235-a6da-39b8debfb537"
+    When graphQL request is send
+    Then graphql error message should be "newPassword: Password must contain at least one uppercase letter"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb537" should have no known password
+
+  # Owner only
+
+  Scenario: Another user cannot set the password of an account
+    Given I am authenticated as user "profile-set-attacker@test.com" with id "8be90127-9840-4235-a6da-39b8debfb538"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb539" exists without a known password
+    When I execute GraphQL mutation setPasswordUser for user "8be90127-9840-4235-a6da-39b8debfb539"
+    Then the GraphQL response should contain an authorization error
+    And user with id "8be90127-9840-4235-a6da-39b8debfb539" should have no known password
+
+  Scenario: A caller without a token cannot set the password of an account
+    Given user with id "8be90127-9840-4235-a6da-39b8debfb540" exists without a known password
+    When I execute GraphQL mutation setPasswordUser for user "8be90127-9840-4235-a6da-39b8debfb540"
+    Then the GraphQL response should contain an authorization error
+    And user with id "8be90127-9840-4235-a6da-39b8debfb540" should have no known password

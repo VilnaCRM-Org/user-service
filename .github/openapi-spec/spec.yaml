@@ -1932,6 +1932,9 @@ paths:
                   type: string
                   maxLength: 64
                   pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+                twoFactorCode:
+                  type: string
+                  maxLength: 32
               required:
                 - email
                 - initials
@@ -1942,6 +1945,7 @@ paths:
               initials: 'Update User'
               oldPassword: Password1!
               newPassword: Password1!
+              twoFactorCode: '123456'
         required: true
     delete:
       operationId: api_users_id_delete
@@ -2236,13 +2240,15 @@ paths:
                   type: string
                   maxLength: 64
                   pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
-              required:
-                - oldPassword
+                twoFactorCode:
+                  type: string
+                  maxLength: 32
             example:
               email: update-user@example.com
               initials: 'Update User'
               oldPassword: Password1!
               newPassword: Password1!
+              twoFactorCode: '123456'
         required: true
   '/api/users/{id}/resend-confirmation-email':
     post:
@@ -2838,8 +2844,14 @@ components:
           type: boolean
         email:
           type: string
+        hasPassword:
+          type: boolean
         initials:
           type: string
+        pendingEmail:
+          type:
+            - string
+            - 'null'
         id:
           $ref: '#/components/schemas/UuidInterface-output'
     User.ConfirmUserDto.jsonMergePatch:
@@ -2878,6 +2890,11 @@ components:
           type:
             - string
             - 'null'
+        twoFactorCode:
+          maxLength: 32
+          type:
+            - string
+            - 'null'
     User.UserPutDto:
       type: object
       required:
@@ -2909,6 +2926,11 @@ components:
           maxLength: 64
           minLength: 8
           pattern: '^(.*[A-Z].*)$'
+          type:
+            - string
+            - 'null'
+        twoFactorCode:
+          maxLength: 32
           type:
             - string
             - 'null'

@@ -23,6 +23,7 @@ default:
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLStateContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLQueryContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLMutationContext
+        - App\Tests\Behat\UserGraphQLContext\UserProfileChangeContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLAuthenticationContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLSecurityContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLResponseContext
