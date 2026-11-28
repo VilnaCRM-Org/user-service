@@ -351,3 +351,28 @@ Place files in directories that match their class type. Each directory should co
 - Git hooks: `captainhook.json`
 
 **Never lower quality thresholds. Respect architectural boundaries. Use the skills proactively.**
+
+<!-- php-backend-sdlc:begin -->
+## php-backend-sdlc governance (managed block — do not edit between markers)
+
+### Skill-triage gate
+
+Before review or implementation work, every skill shipped by the
+php-backend-sdlc plugin receives a recorded verdict: EXECUTE (with
+evidence) or NOT-APPLICABLE (with a reason). Verdicts are formed from
+skill frontmatter and the decision guide only; full skill bodies are
+loaded solely on EXECUTE.
+
+### Protected quality thresholds
+
+Quality gates live in `.claude/php-sdlc.yml` under `quality.*` and are
+raise-only: score thresholds (phpinsights, infection MSI) may be raised
+above the shipped defaults, and the deptrac/psalm violation ceilings stay
+at 0. Never lower them — `validate-profile.sh` rejects lowered values.
+
+### Container-only execution
+
+Run all build, test, and quality commands inside the project containers
+through the make targets mapped in `.claude/php-sdlc.yml` (`make.*`).
+Never invoke composer, php, or test runners directly on the host.
+<!-- php-backend-sdlc:end -->

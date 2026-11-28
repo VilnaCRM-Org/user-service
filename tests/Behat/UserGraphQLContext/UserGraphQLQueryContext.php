@@ -27,8 +27,16 @@ final class UserGraphQLQueryContext implements Context
     }
 
     /**
-     * @Given requesting to return user's id
+     * @Given requesting to return user's id and twoFactorEnabled
      */
+    public function expectingToGetIdAndTwoFactorEnabled(): void
+    {
+        $this->state->addResponseField('id');
+        $this->state->addResponseField('twoFactorEnabled');
+    }
+
+    /**
+     * @Given requesting to return user's id
     public function expectingToGetId(): void
     {
         $this->state->addResponseField('id');

@@ -21,6 +21,7 @@ final class UsersReturnedFactory implements AbstractResponseFactory
             'Users returned',
             [
                 $this->getConfirmedParam(),
+                $this->getTwoFactorEnabledParam(),
                 $this->getEmailParam(),
                 $this->getInitialsParam(),
                 $this->getIdParam(),
@@ -33,6 +34,15 @@ final class UsersReturnedFactory implements AbstractResponseFactory
     {
         return new Parameter(
             'confirmed',
+            'boolean',
+            false
+        );
+    }
+
+    public function getTwoFactorEnabledParam(): Parameter
+    {
+        return new Parameter(
+            'twoFactorEnabled',
             'boolean',
             false
         );

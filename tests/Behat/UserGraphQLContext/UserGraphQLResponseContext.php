@@ -42,6 +42,36 @@ final class UserGraphQLResponseContext implements Context
     }
 
     /**
+     * @Then the queried user's twoFactorEnabled should be :expected
+     */
+    public function queriedUserTwoFactorEnabledShouldBe(string $expected): void
+    {
+        $data = $this->parseAndValidateResponse();
+        $this->assertQueryNameExists($data);
+        $user = $data['data'][$this->state->getQueryName()];
+        Assert::assertIsArray($user);
+
+        $this->assertTwoFactorEnabledValue($user, $expected);
+    }
+
+    /**
+     * @Then the listed user's twoFactorEnabled should be :expected
+     */
+    public function listedUserTwoFactorEnabledShouldBe(string $expected): void
+    {
+        $data = $this->parseAndValidateResponse();
+        $this->assertQueryNameExists($data);
+        $collection = $data['data'][$this->state->getQueryName()];
+        Assert::assertIsArray($collection);
+        Assert::assertNotEmpty($collection['edges']);
+
+        $this->assertTwoFactorEnabledValue(
+            $collection['edges'][0]['node'],
+            $expected
+        );
+    }
+
+    /**
      * @Then graphql response should be null
      */
     public function queryResponseShouldBeNull(): void
@@ -162,6 +192,18 @@ final class UserGraphQLResponseContext implements Context
     public function theResponseShouldContainAGraphQLErrorAboutComplexity(): void
     {
         $this->assertGraphQlErrorContains('complexity');
+    }
+
+    /**
+     * @param array<string, bool|int|string|null> $user
+     */
+    private function assertTwoFactorEnabledValue(array $user, string $expected): void
+    {
+        Assert::assertArrayHasKey('twoFactorEnabled', $user);
+        Assert::assertSame(
+            filter_var($expected, FILTER_VALIDATE_BOOLEAN),
+            $user['twoFactorEnabled']
+        );
     }
 
     /**
