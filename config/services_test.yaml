@@ -33,6 +33,14 @@ services:
   App\Shared\Domain\Bus\Command\CommandBusInterface:
     alias: App\Tests\Shared\Auth\Support\ControllableCommandBus
 
+  App\Tests\Shared\Auth\Support\RecordingSignInPublisher:
+    decorates: App\User\Infrastructure\Publisher\SignInPublisher
+    arguments:
+      $inner: '@App\Tests\Shared\Auth\Support\RecordingSignInPublisher.inner'
+    public: true
+
+  App\User\Infrastructure\Publisher\SignInPublisherInterface: '@App\Tests\Shared\Auth\Support\RecordingSignInPublisher'
+
   App\Tests\Shared\OAuth\Support\RecordingOAuthPublisher:
     decorates: App\OAuth\Infrastructure\Publisher\OAuthPublisher
     arguments:
