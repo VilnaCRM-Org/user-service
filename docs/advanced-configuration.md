@@ -18,7 +18,7 @@ The User Service utilizes environment variables for configuration to ensure that
 #### Database
 
 - `DATABASE_URL`: The URL for connecting to the MariaDB/MySQL database, including credentials, host, port, and database name (e.g., `mysql://root:root@database:3306/db?serverVersion=11.4`).
-- `MONGODB_URL`: The MongoDB or DocumentDB connection URI. DocumentDB deployments must include `tls=true`, `tlsCAFile=/usr/local/share/ca-certificates/aws-documentdb-global-bundle.pem`, and `retryWrites=false` in the URI. The application image supplies the verified CA bundle. Local MongoDB uses its own URI without TLS.
+- `MONGODB_URL`: The MongoDB connection URI. For TLS-enabled MongoDB, pass `tls` and `tlsCAFile` in `MONGODB_URL`. Local MongoDB uses its own URI without TLS.
 - `USER_INSERT_BATCH_SIZE`: The size of a batch for bulk user inserts to the database.
 
 The base Compose production image listens on HTTP port 80 for a TLS-terminating
