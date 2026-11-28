@@ -120,7 +120,7 @@ abstract class RateLimitClientTestCase extends UnitTestCase
     /**
      * @param array<string, array<string, scalar|null>|scalar|null> $variables
      */
-    protected function createGraphQlRequest(
+    protected function createGraphQlMutationRequest(
         string $query,
         array $variables = [],
         string $clientIp = '203.0.113.7'

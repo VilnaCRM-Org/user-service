@@ -14,7 +14,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
     public function testSignInMutationProducesIpAndEmailLimiters(): void
     {
         $email = $this->faker->email();
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation($input: signInInput!) { signIn(input: $input) { user { id } } }',
             ['input' => ['email' => $email, 'password' => 'secret']],
             '198.51.100.5'
@@ -28,7 +28,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
 
     public function testSignInMutationWithoutEmailStillThrottlesByIp(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { signIn(input: {password: "x"}) { user { id } } }',
             [],
             '198.51.100.9'
@@ -42,7 +42,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
 
     public function testRefreshTokenMutationProducesRefreshLimiter(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation($input: refreshTokenInput!) { refreshToken(input: $input) { user { id } } }',
             ['input' => ['refreshToken' => $this->faker->sha256()]],
             '198.51.100.20'
@@ -55,7 +55,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
 
     public function testConfirmPasswordResetMutationProducesConfirmLimiter(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { confirmPasswordReset(input: {token: "t", newPassword: "p"}) { id } }',
             [],
             '198.51.100.30'
@@ -76,7 +76,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
             new PendingTwoFactor($sessionId, $userId, new DateTimeImmutable())
         );
 
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { completeTwoFactor(input: $input) { id } }',
             ['input' => ['pendingSessionId' => $sessionId, 'twoFactorCode' => '123456']],
             '198.51.100.40'
@@ -95,7 +95,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
 
     public function testCompleteTwoFactorWithoutPendingSessionOnlyThrottlesByIp(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { completeTwoFactor(input: {twoFactorCode: "123456"}) { user { id } } }'
         );
 
@@ -113,7 +113,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         );
         $jwtConverter->method('decode')->willReturn($this->buildValidPayload(['sub' => $userId]));
 
-        $request = $this->createGraphQlRequest('mutation { signOut(input: {}) { id } }');
+        $request = $this->createGraphQlMutationRequest('mutation { signOut(input: {}) { id } }');
         $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
 
         $resolver = $this->createGraphQlResolver(
@@ -126,7 +126,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
 
     public function testSignOutAllMutationSkippedWhenUnauthenticated(): void
     {
-        $request = $this->createGraphQlRequest('mutation { signOutAll(input: {}) { id } }');
+        $request = $this->createGraphQlMutationRequest('mutation { signOutAll(input: {}) { id } }');
 
         $names = array_column($this->createGraphQlResolver()->resolve($request), 'name');
 
@@ -141,7 +141,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         );
         $jwtConverter->method('decode')->willReturn($this->buildValidPayload(['sub' => $userId]));
 
-        $request = $this->createGraphQlRequest('mutation { signOutAll(input: {}) { id } }');
+        $request = $this->createGraphQlMutationRequest('mutation { signOutAll(input: {}) { id } }');
         $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
 
         $resolver = $this->createGraphQlResolver(
@@ -155,7 +155,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
 
     public function testMultipleSensitiveMutationsAreAllThrottled(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { refreshToken(input: {}) { id } confirmPasswordReset(input: {}) { id } }'
         );
 
@@ -167,7 +167,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
 
     public function testDuplicateMutationOccurrencesEachConsumeALimiterHit(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { a: refreshToken(input: {}) { id } b: refreshToken(input: {}) { id } }',
             [],
             '198.51.100.8'
@@ -189,7 +189,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
 
     public function testCompleteTwoFactorWithoutRepositoryOnlyThrottlesByIp(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { completeTwoFactor(input: {pendingSessionId: "s-1"}) { id } }',
             [],
             '198.51.100.41'
@@ -211,7 +211,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);
         $repository->method('findById')->with($sessionId)->willReturn(null);
 
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { completeTwoFactor(input: $input) { id } }',
             ['input' => ['pendingSessionId' => $sessionId]],
             '198.51.100.42'
@@ -236,7 +236,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
             new PendingTwoFactor($sessionId, '', new DateTimeImmutable())
         );
 
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { completeTwoFactor(input: $input) { id } }',
             ['input' => ['pendingSessionId' => $sessionId]],
             '198.51.100.43'
@@ -258,7 +258,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);
         $repository->expects(self::never())->method('findById');
 
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { completeTwoFactor(input: {twoFactorCode: "123456"}) { user { id } } }',
             [],
             '198.51.100.45'

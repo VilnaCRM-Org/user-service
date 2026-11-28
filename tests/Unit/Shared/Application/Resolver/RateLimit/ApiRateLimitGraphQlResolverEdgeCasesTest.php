@@ -24,7 +24,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
 
     public function testNonSensitiveMutationReturnsNoTargets(): void
     {
-        $request = $this->createGraphQlRequest('mutation { createUser(input: {}) { id } }');
+        $request = $this->createGraphQlMutationRequest('mutation { createUser(input: {}) { id } }');
 
         self::assertSame([], $this->createGraphQlResolver()->resolve($request));
     }
@@ -111,7 +111,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
 
     public function testEmailFromVariablesIsLowercasedAndTrimmed(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation($input: signInInput!) { signIn(input: $input) { user { id } } }',
             ['input' => ['email' => "  USER@Example.COM\t"]],
             '198.51.100.6'
@@ -124,7 +124,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
 
     public function testTopLevelVariablesAreUsedWhenInputKeyMissing(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation($email: String!) { signIn(email: $email) { user { id } } }',
             ['email' => 'top.level@example.com'],
             '198.51.100.7'
@@ -137,7 +137,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
 
     public function testEmptyEmailStringIsTreatedAsAbsent(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation($input: signInInput!) { signIn(input: $input) { user { id } } }',
             ['input' => ['email' => '']],
             '198.51.100.44'
@@ -151,7 +151,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
 
     public function testEmailIsResolvedRegardlessOfItsPositionInInput(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation($input: signInInput!) { signIn(input: $input) { user { id } } }',
             ['input' => ['password' => 'secret', 'email' => 'positioned@example.com']],
             '198.51.100.47'
