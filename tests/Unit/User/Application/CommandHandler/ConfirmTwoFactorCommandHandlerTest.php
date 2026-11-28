@@ -24,6 +24,7 @@ use App\User\Infrastructure\Publisher\SessionPublisherInterface;
 use App\User\Infrastructure\Publisher\TwoFactorPublisherInterface;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 use Symfony\Component\Uid\Ulid;
 
@@ -69,7 +70,8 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
         $this->expectUserSavedWithTwoFactorEnabled();
         $this->expectGeneratedRecoveryCodes($user, $expectedCodes);
         $this->expectBulkSessionRevocation($user, $sessionId, 0);
-        $this->expectSuccessEvents();
+        $this->events->expects($this->once())->method('publishEnabled');
+        $this->sessionEvents->expects($this->once())->method('publishAllSessionsRevoked');
 
         $response = $this->invokeHandler($user->getEmail(), $code, $sessionId);
         $codes = $response->getRecoveryCodes();
@@ -104,6 +106,18 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
         $this->findUserByEmailQueryHandler->method('find')->willReturn($user);
         $this->twoFactorCodeVerifier->expects($this->never())->method('verifyTotpForSetupOrFail');
         $this->expectException(UnauthorizedHttpException::class);
+        $this->invokeExpectingUnauthorized($user->getEmail());
+    }
+
+    public function testAlreadyEnabledThrowsConflictWithoutSideEffects(): void
+    {
+        $user = $this->createUserWithSecret();
+        $user->enableTwoFactor();
+        $this->configureUserLookupStub($user);
+        $this->expectNoConfirmSideEffects();
+
+        $this->expectException(ConflictHttpException::class);
+        $this->expectExceptionMessage('Two-factor authentication is already enabled.');
         $this->invokeExpectingUnauthorized($user->getEmail());
     }
 
@@ -253,12 +267,6 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
             static fn (): string => (string) new Ulid(),
             array_fill(0, RecoveryCode::COUNT, null)
         );
-    }
-
-    private function expectSuccessEvents(): void
-    {
-        $this->events->expects($this->once())->method('publishEnabled');
-        $this->sessionEvents->expects($this->once())->method('publishAllSessionsRevoked');
     }
 
     private function configureRecoveryAndSessions(): void
