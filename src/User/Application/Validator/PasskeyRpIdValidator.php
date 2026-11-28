@@ -19,7 +19,6 @@ use SplFileObject;
 
 use function str_contains;
 use function str_starts_with;
-use function strtolower;
 use function substr;
 use function trim;
 
@@ -89,19 +88,12 @@ final class PasskeyRpIdValidator
             return $rules;
         }
 
-        if (str_starts_with($rule, '!')) {
-            $rules['exception'][$this->normalizeHostName(substr($rule, 1))] = true;
-
-            return $rules;
-        }
-
-        if (str_starts_with($rule, '*.')) {
-            $rules['wildcard'][$this->normalizeHostName(substr($rule, 2))] = true;
-
-            return $rules;
-        }
-
-        $rules['exact'][$this->normalizeHostName($rule)] = true;
+        [$type, $hostName] = match (true) {
+            str_starts_with($rule, '!') => ['exception', substr($rule, 1)],
+            str_starts_with($rule, '*.') => ['wildcard', substr($rule, 2)],
+            default => ['exact', $rule],
+        };
+        $rules[$type][$this->normalizeHostName($hostName)] = true;
 
         return $rules;
     }
@@ -113,7 +105,7 @@ final class PasskeyRpIdValidator
             $this->throwInvalidProductionRpId();
         }
 
-        return strtolower($asciiHostName);
+        return $asciiHostName;
     }
 
     /**
@@ -121,11 +113,11 @@ final class PasskeyRpIdValidator
      */
     private function isPublicSuffixOnly(string $rpId, array $rules): bool
     {
-        if (isset($rules['exception'][$rpId])) {
+        if (($rules['exception'][$rpId] ?? false) === true) {
             return false;
         }
 
-        return isset($rules['exact'][$rpId])
+        return ($rules['exact'][$rpId] ?? false) === true
             || $this->matchesWildcardPublicSuffix($rpId, $rules['wildcard']);
     }
 
@@ -136,7 +128,7 @@ final class PasskeyRpIdValidator
     {
         $rpIdParts = explode('.', $rpId, 2);
 
-        return isset($wildcardRules[$rpIdParts[1] ?? '']);
+        return ($wildcardRules[$rpIdParts[1] ?? ''] ?? false) === true;
     }
 
     private function throwInvalidProductionRpId(): never

@@ -40,11 +40,10 @@ final readonly class PasskeyConfiguration
         private int $timeoutSeconds,
         private int $challengeTtlSeconds,
         private string $appEnv = 'dev',
-        private string $publicSuffixListPath = self::PUBLIC_SUFFIX_LIST_PATH,
-        ?PasskeyRpIdValidator $rpIdValidator = null
+        private string $publicSuffixListPath = self::PUBLIC_SUFFIX_LIST_PATH
     ) {
         $this->allowedOriginNormalizer = new PasskeyAllowedOriginNormalizer();
-        $this->rpIdValidator = $rpIdValidator ?? new PasskeyRpIdValidator();
+        $this->rpIdValidator = new PasskeyRpIdValidator();
         $this->assertRelyingParty($rpId, $rpName);
         $this->assertSecondsWithinLimit(
             $timeoutSeconds,
@@ -143,19 +142,18 @@ final readonly class PasskeyConfiguration
 
     private function assertRpId(string $rpId): void
     {
-        $normalizedRpId = strtolower($rpId);
-        if (str_starts_with($normalizedRpId, '.') || str_ends_with($normalizedRpId, '.')) {
+        if (str_starts_with($rpId, '.') || str_ends_with($rpId, '.')) {
             throw new InvalidArgumentException('Passkey relying party ID must be a host name.');
         }
 
         if (
-            filter_var($normalizedRpId, FILTER_VALIDATE_IP) !== false
-            || filter_var($normalizedRpId, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false
+            filter_var($rpId, FILTER_VALIDATE_IP) !== false
+            || filter_var($rpId, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false
         ) {
             throw new InvalidArgumentException('Passkey relying party ID must be a host name.');
         }
 
-        $this->assertProductionRpId($normalizedRpId);
+        $this->assertProductionRpId($rpId);
     }
 
     private function normalizeAllowedOrigin(string $origin): string

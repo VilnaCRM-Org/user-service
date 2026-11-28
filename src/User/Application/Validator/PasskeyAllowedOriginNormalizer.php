@@ -59,13 +59,11 @@ final class PasskeyAllowedOriginNormalizer
         $host = parse_url($origin, PHP_URL_HOST);
         $port = parse_url($origin, PHP_URL_PORT);
 
-        if (
-            !is_string($scheme)
-            || !is_string($host)
-            || ($port !== null && !is_int($port))
-        ) {
+        if (!is_string($scheme) || !is_string($host)) {
             $this->throwInvalidBrowserOrigin();
         }
+
+        $port = is_int($port) ? $port : null;
 
         $normalizedScheme = strtolower($scheme);
         $this->assertBrowserOriginScheme($normalizedScheme);
