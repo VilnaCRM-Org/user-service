@@ -27,7 +27,12 @@ final readonly class ApiRateLimitGraphQlRootFields
      */
     public function all(): array
     {
-        return $this->collectFromSelectionSet($this->operation->selectionSet, []);
+        $expandedFragmentNames = [];
+
+        return $this->collectFromSelectionSet(
+            $this->operation->selectionSet,
+            $expandedFragmentNames
+        );
     }
 
     /**
@@ -52,19 +57,19 @@ final readonly class ApiRateLimitGraphQlRootFields
     }
 
     /**
-     * @param array<string, string> $visitedFragmentNames
+     * @param array<string, true> $expandedFragmentNames
      *
      * @return list<FieldNode>
      */
     private function collectFromSelectionSet(
         SelectionSetNode $selectionSet,
-        array $visitedFragmentNames
+        array &$expandedFragmentNames
     ): array {
         $fields = [];
         foreach ($selectionSet->selections as $selection) {
             array_push(
                 $fields,
-                ...$this->resolveSelectionFields($selection, $visitedFragmentNames)
+                ...$this->resolveSelectionFields($selection, $expandedFragmentNames)
             );
         }
 
@@ -72,38 +77,41 @@ final readonly class ApiRateLimitGraphQlRootFields
     }
 
     /**
-     * @param array<string, string> $visitedFragmentNames
+     * @param array<string, true> $expandedFragmentNames
      *
      * @return list<FieldNode>
      */
     private function resolveSelectionFields(
         mixed $selection,
-        array $visitedFragmentNames
+        array &$expandedFragmentNames
     ): array {
         if ($selection instanceof FieldNode) {
             return [$selection];
         }
 
         if ($selection instanceof InlineFragmentNode) {
-            return $this->collectFromSelectionSet($selection->selectionSet, $visitedFragmentNames);
+            return $this->collectFromSelectionSet(
+                $selection->selectionSet,
+                $expandedFragmentNames
+            );
         }
 
         return $selection instanceof FragmentSpreadNode
-            ? $this->resolveFragmentFields($selection, $visitedFragmentNames)
+            ? $this->resolveFragmentFields($selection, $expandedFragmentNames)
             : [];
     }
 
     /**
-     * @param array<string, string> $visitedFragmentNames
+     * @param array<string, true> $expandedFragmentNames
      *
      * @return list<FieldNode>
      */
     private function resolveFragmentFields(
         FragmentSpreadNode $selection,
-        array $visitedFragmentNames
+        array &$expandedFragmentNames
     ): array {
         $fragmentName = $selection->name->value;
-        if (isset($visitedFragmentNames[$fragmentName])) {
+        if (isset($expandedFragmentNames[$fragmentName])) {
             return [];
         }
 
@@ -112,9 +120,8 @@ final readonly class ApiRateLimitGraphQlRootFields
             return [];
         }
 
-        return $this->collectFromSelectionSet(
-            $fragment->selectionSet,
-            $visitedFragmentNames + [$fragmentName => $fragmentName]
-        );
+        $expandedFragmentNames[$fragmentName] = true;
+
+        return $this->collectFromSelectionSet($fragment->selectionSet, $expandedFragmentNames);
     }
 }
