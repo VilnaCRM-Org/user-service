@@ -132,6 +132,14 @@ Feature: User GraphQL Operations
     When graphQL request is send
     Then graphql error message should be "Old password is invalid"
 
+  Scenario: Updating user with a blank current password
+    Given I am authenticated as user "gql-legacy-pwd5@test.com" with id "8be90127-9840-4235-a6da-39b8debfb124"
+    And requesting to return user's id and email
+    And user with id "8be90127-9840-4235-a6da-39b8debfb124" and password "password1" exists
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb124" and password "" to new email "gql-blank-pwd@mail.com"
+    When graphQL request is send
+    Then graphql error message should be "password: This value should not be blank."
+
   Scenario: Updating a non-existing user
     Given I am authenticated as user "gql-ops-auth11@test.com"
     And requesting to return user's id and email
