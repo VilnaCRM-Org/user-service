@@ -1000,7 +1000,7 @@
         "duration": 10
       },
       "average": {
-        "threshold": 2500,
+        "threshold": 300,
         "rps": 50,
         "vus": 50,
         "duration": {
@@ -1020,7 +1020,7 @@
         }
       },
       "spike": {
-        "threshold": 12000,
+        "threshold": 8000,
         "rps": 400,
         "vus": 400,
         "duration": {
