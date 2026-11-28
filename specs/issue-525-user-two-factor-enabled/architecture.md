@@ -9,9 +9,7 @@ Field-level change only; no new class, directory, layer or dependency (workspace
   with the same expression as the item operations:
   `is_granted('ROLE_USER') and object.getId() == user.getId().__toString()`.
   It applies to REST and GraphQL alike and adds no code outside configuration.
-- GraphQL type is `Boolean!` (PropertyInfo types the accessor as `bool`). A non-owner who still
-  reaches a User object and selects the field gets a GraphQL error instead of a value, which is
-  the intended "cannot read" outcome. Selecting only other fields is unaffected.
+- GraphQL type is `Boolean` (nullable): API Platform forces fields with property-level security nullable. A non-owner who reaches a User object and selects the field gets null, no error.
 - OpenAPI: the generated `User-output`, `User.graphql-output` and `User.jsonld-output` components
   and the hand-written response factories for `User returned`, `User updated` and `Users returned`
   (owner-only responses) list the field. `User created` / batch responses do not (not owner-readable).

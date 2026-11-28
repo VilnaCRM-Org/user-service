@@ -42,9 +42,9 @@ registration, password sign-in, and token flows remain available.
 ### Two-factor status on the User resource
 
 The `User` resource (REST `GET /api/users/{id}`, `GET /api/users`, and the GraphQL `user` and `users`
-queries) exposes `twoFactorEnabled` (`Boolean!`). The field is readable by the owner only: it is
-resolved when the signed-in user reads their own record and is withheld for every other principal,
-including on the `create` mutation response. A settings page can read it to choose between "set up 2FA"
+queries) exposes `twoFactorEnabled` (`Boolean`, nullable in GraphQL). The field is readable by the owner only: it is
+resolved when the signed-in user reads their own record and is withheld for every other principal
+(omitted in REST, `null` in GraphQL, for example on the `create` mutation response). A settings page can read it to choose between "set up 2FA"
 and "2FA is on" without calling `setupTwoFactorUser`.
 
 ## GraphQL specification

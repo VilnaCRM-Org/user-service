@@ -7,7 +7,7 @@ payloads. A settings page opened in a new tab or after token renewal cannot choo
 "set up 2FA" and "2FA is on".
 
 ## Functional requirements
-- FR-1: `User` exposes `twoFactorEnabled: Boolean!` on REST (`GET /api/users/{id}`,
+- FR-1: `User` exposes `twoFactorEnabled: Boolean` (nullable in GraphQL, null for non-owners) on REST (`GET /api/users/{id}`,
   `GET /api/users`, PATCH/PUT responses) and GraphQL (`user`, `users`, `update`).
 - FR-2: The value equals the stored state, before and after enabling and disabling 2FA.
 - FR-3: The field is readable by the owner only; no other principal can read it.

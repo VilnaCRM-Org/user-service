@@ -101,6 +101,19 @@ final class UserResponseContext implements Context
     }
 
     /**
+     * @Then the first listed user's twoFactorEnabled should be :expected
+     */
+    public function theFirstListedUserTwoFactorEnabledShouldBe(string $expected): void
+    {
+        $data = $this->parseJsonResponse();
+        Assert::assertNotEmpty($data);
+        Assert::assertSame(
+            filter_var($expected, FILTER_VALIDATE_BOOLEAN),
+            $data[0]['twoFactorEnabled'] ?? null
+        );
+    }
+
+    /**
      * @Then violation should be :violation
      */
     public function theViolationShouldBe(string $violation): void

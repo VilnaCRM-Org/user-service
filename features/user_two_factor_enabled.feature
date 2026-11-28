@@ -32,7 +32,13 @@ Feature: Two-factor status on the User resource
     And user "tfe-rest-list@test.com" has 2FA enabled
     When GET request is send to "/api/users"
     Then the response status code should be 200
-    And the response should contain "twoFactorEnabled"
+    And the first listed user's twoFactorEnabled should be true
+
+  Scenario: Anonymous registration response does not expose twoFactorEnabled via REST
+    Given creating user with email "tfe-rest-register@test.com", initials "name surname", password "passWORD1"
+    When POST request is send to "/api/users"
+    Then the response status code should be 201
+    And the response should not contain "twoFactorEnabled"
 
   Scenario: Another user cannot read twoFactorEnabled via REST
     Given I am authenticated as user "tfe-rest-intruder@test.com" with id "8be90127-9840-4235-a6da-39b8debfb605"
@@ -84,9 +90,9 @@ Feature: Two-factor status on the User resource
     When graphQL request is send
     Then the GraphQL response should contain an authorization error
 
-  Scenario: A caller cannot read twoFactorEnabled of a freshly created user via GraphQL
+  Scenario: A caller gets null twoFactorEnabled for a freshly created user via GraphQL
     Given I am authenticated as user "tfe-gql-creator@test.com"
     And requesting to return user's id and twoFactorEnabled
     And creating user with email "tfe-gql-created@test.com" initials "name surname" password "passWORD1"
     When graphQL request is send
-    Then the response should contain a GraphQL error
+    Then the created user's twoFactorEnabled should be null without errors

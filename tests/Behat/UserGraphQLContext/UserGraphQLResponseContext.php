@@ -46,12 +46,10 @@ final class UserGraphQLResponseContext implements Context
      */
     public function queriedUserTwoFactorEnabledShouldBe(string $expected): void
     {
-        $data = $this->parseAndValidateResponse();
-        $this->assertQueryNameExists($data);
-        $user = $data['data'][$this->state->getQueryName()];
-        Assert::assertIsArray($user);
-
-        $this->assertTwoFactorEnabledValue($user, $expected);
+        $this->assertTwoFactorEnabledValue(
+            $this->extractQueryNode(),
+            filter_var($expected, FILTER_VALIDATE_BOOLEAN)
+        );
     }
 
     /**
@@ -59,15 +57,26 @@ final class UserGraphQLResponseContext implements Context
      */
     public function listedUserTwoFactorEnabledShouldBe(string $expected): void
     {
-        $data = $this->parseAndValidateResponse();
-        $this->assertQueryNameExists($data);
-        $collection = $data['data'][$this->state->getQueryName()];
-        Assert::assertIsArray($collection);
+        $collection = $this->extractQueryNode();
         Assert::assertNotEmpty($collection['edges']);
 
         $this->assertTwoFactorEnabledValue(
             $collection['edges'][0]['node'],
-            $expected
+            filter_var($expected, FILTER_VALIDATE_BOOLEAN)
+        );
+    }
+
+    /**
+     * @Then the created user's twoFactorEnabled should be null without errors
+     */
+    public function createdUserTwoFactorEnabledShouldBeNull(): void
+    {
+        $data = $this->parseAndValidateResponse();
+        Assert::assertArrayNotHasKey('errors', $data);
+
+        $this->assertTwoFactorEnabledValue(
+            $this->extractMutationUserData(),
+            null
         );
     }
 
@@ -195,15 +204,25 @@ final class UserGraphQLResponseContext implements Context
     }
 
     /**
-     * @param array<string, bool|int|string|null> $user
+     * @return array<string, array|bool|int|string|null>
      */
-    private function assertTwoFactorEnabledValue(array $user, string $expected): void
+    private function extractQueryNode(): array
+    {
+        $data = $this->parseAndValidateResponse();
+        $this->assertQueryNameExists($data);
+        $node = $data['data'][$this->state->getQueryName()];
+        Assert::assertIsArray($node);
+
+        return $node;
+    }
+
+    /**
+     * @param array<string, array|bool|int|string|null> $user
+     */
+    private function assertTwoFactorEnabledValue(array $user, ?bool $expected): void
     {
         Assert::assertArrayHasKey('twoFactorEnabled', $user);
-        Assert::assertSame(
-            filter_var($expected, FILTER_VALIDATE_BOOLEAN),
-            $user['twoFactorEnabled']
-        );
+        Assert::assertSame($expected, $user['twoFactorEnabled']);
     }
 
     /**

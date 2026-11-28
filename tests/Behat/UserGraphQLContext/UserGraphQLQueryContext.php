@@ -37,6 +37,7 @@ final class UserGraphQLQueryContext implements Context
 
     /**
      * @Given requesting to return user's id
+     */
     public function expectingToGetId(): void
     {
         $this->state->addResponseField('id');
