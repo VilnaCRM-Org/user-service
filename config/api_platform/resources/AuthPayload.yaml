@@ -1,5 +1,9 @@
 resources:
   App\User\Application\DTO\AuthPayload:
+    exceptionToStatus:
+      'App\OAuth\Domain\Exception\LastSignInMethodException': 409
+      'App\OAuth\Domain\Exception\SocialIdentityNotFoundException': 404
+      'App\User\Domain\Exception\UserNotFoundException': 404
     normalizationContext:
       groups: ['auth:query']
 

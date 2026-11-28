@@ -643,6 +643,20 @@ paths:
               schema:
                 type: string
               example: no-cache
+        '302':
+          description: 'Link flow result: redirect to the frontend, no tokens are issued.'
+          headers:
+            Location:
+              description: 'Frontend URL carrying the social_link result code.'
+              schema:
+                type: string
+                format: uri
+              example: 'https://app.example.com/settings/social-networks?social_link=linked&provider=github'
+            Cache-Control:
+              description: 'Cache control policy.'
+              schema:
+                type: string
+              example: no-store
         '400':
           description: 'RFC 7807 problem response.'
           content:
@@ -762,7 +776,7 @@ paths:
                 status: 500
           headers: {  }
       summary: 'Handle social OAuth callback'
-      description: 'Consumes the OAuth state, exchanges the provider code, requires the flow-binding cookie from the initiate redirect, and returns either tokens or a pending 2FA session.'
+      description: 'Consumes the OAuth state, exchanges the provider code, requires the flow-binding cookie from the initiate redirect, and returns either tokens or a pending 2FA session. A link flow started by a signed-in user redirects to the frontend with a result code instead and issues no tokens.'
       parameters:
         -
           name: provider
@@ -1113,6 +1127,185 @@ paths:
               scope: 'profile email'
         required: true
       security: []
+  '/api/social-identities/{provider}/link':
+    summary: 'Start linking a social provider'
+    description: 'Returns the provider authorization URL for a signed-in user.'
+    post:
+      operationId: social_link_start_post
+      tags:
+        - OAuth
+      responses:
+        '200':
+          description: 'Authorization URL of the provider.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  authorization_url: { type: string, format: uri }
+                required:
+                  - authorization_url
+              example:
+                authorization_url: 'https://oauth.mock.example/github/authorize?state=abc123'
+          headers:
+            Set-Cookie:
+              description: 'Short-lived flow-binding cookie.'
+              schema:
+                type: string
+              example: 'oauth_flow_binding=abc123; Path=/api/auth/social; Secure; HttpOnly; SameSite=Lax'
+            Cache-Control:
+              description: 'Cache control policy.'
+              schema:
+                type: string
+              example: no-store
+        '400':
+          description: 'RFC 7807 problem response.'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/400
+                title: 'An error occurred'
+                detail: 'The requested authentication provider is not supported.'
+                status: 400
+                error_code: unsupported_provider
+        '401':
+          description: 'RFC 7807 problem response.'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/401
+                title: 'An error occurred'
+                detail: 'Authentication required.'
+                status: 401
+        '403':
+          description: 'RFC 7807 problem response.'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/403
+                title: 'An error occurred'
+                detail: 'Re-authentication required.'
+                status: 403
+        '409':
+          description: 'RFC 7807 problem response.'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/409
+                title: 'An error occurred'
+                detail: 'This provider is already linked to your account.'
+                status: 409
+                error_code: provider_already_linked
+        '429':
+          description: 'RFC 7807 problem response.'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/429
+                title: 'An error occurred'
+                detail: 'Rate limit exceeded. Please try again later.'
+                status: 429
+        '500':
+          description: 'Internal server error'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/500
+                title: 'An error occurred'
+                detail: 'Something went wrong'
+                status: 500
+          headers: {  }
+      summary: 'Start linking a social provider'
+      description: 'Requires a signed-in user with a recent sign-in. Records the user in the OAuth state, sets the flow-binding cookie and returns the provider authorization URL. The callback of this flow links the provider account to that user, issues no tokens and redirects to the frontend with a result code.'
+      parameters:
+        -
+          name: provider
+          in: path
+          description: 'Supported social OAuth provider.'
+          required: true
+          deprecated: false
+          schema:
+            type: string
+            enum:
+              - github
+              - google
+              - facebook
+              - twitter
+          style: simple
+          explode: false
+          example: github
   /api/users:
     get:
       operationId: api_users_get_collection

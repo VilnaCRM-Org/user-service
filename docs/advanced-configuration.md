@@ -77,6 +77,11 @@ social sign-in endpoints return `unsupported_provider`. Set the flag back to `tr
 with valid provider credentials to re-enable social sign-in without a source change.
 Local registration, password sign-in, and token flows remain unchanged.
 
+`OAUTH_SOCIAL_LINK_REDIRECT_PATH` (default `/settings/social-networks`) is the frontend
+path the browser lands on after a social link flow. It is appended to
+`FRONTEND_BASE_URL` and must be an absolute path without query or fragment; the
+callback adds `social_link` and `provider` query parameters.
+
 #### JWT
 
 - `JWT_TOKEN_TTL`: The TTL for JWT tokens in seconds.
@@ -134,6 +139,10 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `RESEND_CONFIRMATION_TARGET_RATE_LIMIT_INTERVAL`: Time window for resend confirmation target-user rate limiting (default: "1 minute").
 - `RECOVERY_CODES_RATE_LIMIT_MAX_REQUESTS`: Maximum recovery code regeneration requests per user per interval (default: 3).
 - `RECOVERY_CODES_RATE_LIMIT_INTERVAL`: Time window for recovery code regeneration rate limiting (default: "1 minute").
+- `SOCIAL_LINK_START_RATE_LIMIT_MAX_REQUESTS`: Maximum social link start requests per user per interval (default: 5).
+- `SOCIAL_LINK_START_RATE_LIMIT_INTERVAL`: Time window for social link start rate limiting (default: "1 minute").
+- `SOCIAL_UNLINK_RATE_LIMIT_MAX_REQUESTS`: Maximum social unlink mutations per user per interval (default: 5).
+- `SOCIAL_UNLINK_RATE_LIMIT_INTERVAL`: Time window for social unlink rate limiting (default: "1 minute").
 - `SIGNOUT_RATE_LIMIT_MAX_REQUESTS`: Maximum sign-out requests per user per interval (default: 10).
 - `SIGNOUT_RATE_LIMIT_INTERVAL`: Time window for sign-out rate limiting (default: "1 minute").
 - `SIGNOUT_ALL_RATE_LIMIT_MAX_REQUESTS`: Maximum sign-out-all requests per user per interval (default: 5).

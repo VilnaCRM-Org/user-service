@@ -100,3 +100,16 @@ health-check queue and never create infrastructure. Static LocalStack credential
 are restricted to development and test configurations. See
 [SQS deployment configuration](advanced-configuration.md#sqs-credentials-in-aws)
 for the coordinated migration and local setup requirements.
+
+## Social provider linking
+
+Linking a provider to a signed-in account is an account-takeover surface, so the flow is built around these rules:
+
+- **Bound to the signed-in user.** `POST /api/social-identities/{provider}/link` requires a Bearer token and a recent sign-in (the same five-minute window as recovery-code regeneration). The user id is stored in the single-use OAuth state, and the state is bound by hash to the `oauth_flow_binding` cookie of the browser that started the flow. A state started by one user cannot be completed in another browser, and the callback never trusts a user id taken from the request.
+- **No session from a link.** The callback of a link flow issues no access or refresh token and no cookie. It only redirects to the frontend with a result code.
+- **No double binding.** A provider account already linked to another user, or a provider the user already has, is refused and changes nothing (backed by the unique indexes on `(provider, provider_id)` and `(user_id, provider)`).
+- **Last sign-in method is protected.** Unlinking is refused for an account that has no other linked provider and no password its owner knows (`User::hasPassword()`).
+- **Unlink sticks.** An explicit unlink is remembered in `social_identity_unlinks`. A later sign-in with the same provider account does not re-attach it by e-mail (`409 social_identity_unlinked`); only the signed-in user can link it again. The e-mail auto-link of sign-in itself is unchanged and tracked in #468.
+- **Rate limited per user.** `social_link_start` (REST) and `social_unlink` (GraphQL `unlinkSocialIdentityUser`) are keyed by the authenticated user id.
+- **Audited.** Link and unlink publish `oauth.social_identity_linked` and `oauth.social_identity_unlinked` domain events; the log subscriber records them without any provider account id.
+- **Private.** The listing exposes only `provider`, `createdAt` and `lastUsedAt` of the caller's own identities.

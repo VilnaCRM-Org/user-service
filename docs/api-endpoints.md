@@ -39,6 +39,52 @@ state validation; invalid or mismatched state returns its validation error. Neit
 endpoint resolves provider credentials. Local
 registration, password sign-in, and token flows remain available.
 
+### Linking social providers to a signed-in account
+
+A signed-in user can attach a social provider to the account, even when the provider
+e-mail differs from the account e-mail, list the linked providers and detach one.
+
+1. `POST /api/social-identities/{provider}/link` (Bearer token required, recent sign-in
+   required) returns `{"authorization_url": "..."}` and sets the `oauth_flow_binding`
+   cookie. The call is authenticated because a browser redirect cannot carry a Bearer
+   header. The user id is stored in the OAuth state, and the cookie binds that state to
+   the browser that started the flow. The client then sends the browser to
+   `authorization_url`.
+2. `GET /api/auth/social/{provider}/callback` finishes a link flow. It attaches the
+   provider account to the user recorded in the state, issues **no** tokens and no
+   cookie, and answers `302` to
+   `FRONTEND_BASE_URL` + `OAUTH_SOCIAL_LINK_REDIRECT_PATH` with
+   `?social_link=<result>&provider=<provider>`. `<result>` is `linked` or one of
+   `provider_account_already_linked` (the provider account belongs to another user),
+   `provider_already_linked` (the user already has that provider),
+   `provider_unavailable`, `provider_email_unavailable`, `unverified_provider_email`.
+   A callback whose state cannot be verified (replayed, expired or missing the flow
+   cookie) still answers with the `invalid_state` problem response.
+3. GraphQL, owner only:
+
+```graphql
+query {
+  socialIdentities {
+    edges { node { provider createdAt lastUsedAt } }
+  }
+}
+
+mutation {
+  unlinkSocialIdentityUser(input: { provider: "github" }) {
+    user { success }
+  }
+}
+```
+
+The list never exposes the provider account id or a token. Unlinking needs a recent
+sign-in and is refused with the stable message "The last way to sign in cannot be
+removed. Set a password or link another provider first." when the account has no other
+linked provider and no password its owner knows (`User::hasPassword()`; accounts created
+by social sign-in start without one). An explicit unlink is remembered: the next
+sign-in with that provider account answers `409 social_identity_unlinked` instead of
+silently re-attaching it by e-mail. Linking it again from settings clears that memory.
+Sign-in auto-linking by verified e-mail is unchanged otherwise (see #468).
+
 ## GraphQL specification
 
 You can go [here](https://github.com/VilnaCRM-Org/user-service/blob/main/.github/graphql-spec/spec), to get our GraphQL specification and then use [GraphQL Playground](https://graphql-kit.com/graphql-voyager/) to browse it.
