@@ -353,6 +353,7 @@ Place files in directories that match their class type. Each directory should co
 **Never lower quality thresholds. Respect architectural boundaries. Use the skills proactively.**
 
 <!-- php-backend-sdlc:begin -->
+
 ## php-backend-sdlc governance (managed block — do not edit between markers)
 
 ### Skill-triage gate
@@ -375,4 +376,5 @@ at 0. Never lower them — `validate-profile.sh` rejects lowered values.
 Run all build, test, and quality commands inside the project containers
 through the make targets mapped in `.claude/php-sdlc.yml` (`make.*`).
 Never invoke composer, php, or test runners directly on the host.
+
 <!-- php-backend-sdlc:end -->
