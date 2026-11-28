@@ -50,6 +50,19 @@ final class UserGraphQLQueryContext implements Context
     }
 
     /**
+     * @Given getting the current user
+     */
+    public function gettingCurrentUser(): void
+    {
+        $this->state->setQueryName('meUser');
+
+        $query = (string) (new RootType($this->state->getQueryName()))
+            ->addSubTypes($this->state->getResponseContent());
+
+        $this->state->setQuery('query' . $query);
+    }
+
+    /**
      * @Given getting collection of users
      */
     public function gettingCollectionOfUsers(): void

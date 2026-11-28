@@ -168,6 +168,39 @@ Feature: User GraphQL Operations
     When graphQL request is send
     Then graphql response should be null
 
+  Scenario: Getting the current user with a Bearer token
+    Given I am authenticated as user "gql-ops-me1@test.com" with id "8be90127-9840-4235-a6da-39b8debfb114"
+    And requesting to return user's id and email
+    And getting the current user
+    When graphQL request is send
+    Then query response should return requested fields
+    And query response should be the user with id "8be90127-9840-4235-a6da-39b8debfb114"
+
+  Scenario: Getting the current user returns the same id as the user query
+    Given I am authenticated as user "gql-ops-me2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb115"
+    And requesting to return user's id and email
+    And getting user with id "8be90127-9840-4235-a6da-39b8debfb115"
+    When graphQL request is send
+    Then query response should be the user with id "8be90127-9840-4235-a6da-39b8debfb115"
+    Given getting the current user
+    When graphQL request is send
+    Then query response should be the user with id "8be90127-9840-4235-a6da-39b8debfb115"
+
+  Scenario: Getting the current user with the session cookie
+    Given I am authenticated via session cookie as user "gql-ops-me3@test.com"
+    And requesting to return user's id and email
+    And getting the current user
+    When graphQL request is send
+    Then query response should return requested fields
+
+  Scenario: Getting the current user when the token's user no longer exists
+    Given I am authenticated as user "gql-ops-me4@test.com" with id "8be90127-9840-4235-a6da-39b8debfb116"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb116" no longer exists
+    And requesting to return user's id and email
+    And getting the current user
+    When graphQL request is send
+    Then graphql response should be null
+
   Scenario: Getting collection of users
     Given I am authenticated as user "gql-ops-auth23@test.com"
     And requesting to return user's id and email

@@ -67,6 +67,23 @@ Here is an example:
 
 Learn more about [Developer Guide](developer-guide.md).
 
+### Reading the signed-in user
+
+The `meUser` query returns the user the access token belongs to, so a client does not need to decode the token or call `users(first: 1)`. It takes no arguments and requires a Bearer token or the `__Host-auth_token` cookie.
+
+```graphql
+query {
+  meUser {
+    id
+    email
+    initials
+    confirmed
+  }
+}
+```
+
+`id` is the same IRI (`/api/users/<uuid>`) that `user(id:)` returns. Without a valid token the response is HTTP 200 with an authorization error and no user data. If the token's user no longer exists, `meUser` is `null`.
+
 ## GraphQL Password Reset Feature
 
 The User Service now provides comprehensive password reset functionality through GraphQL mutations. This feature consists of two mutations that enable secure password recovery workflows.

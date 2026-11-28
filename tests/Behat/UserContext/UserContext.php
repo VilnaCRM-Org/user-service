@@ -133,6 +133,17 @@ final class UserContext implements Context
     }
 
     /**
+     * @Given user with id :id no longer exists
+     */
+    public function userWithIdNoLongerExists(string $id): void
+    {
+        $user = $this->userManagement->userRepository->find($id);
+        if ($user !== null) {
+            $this->userManagement->userRepository->delete($user);
+        }
+    }
+
+    /**
      * @Given user with id :id and password :password exists
      */
     public function userWithIdAndPasswordExists(
