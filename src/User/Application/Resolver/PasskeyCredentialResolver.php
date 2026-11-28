@@ -7,14 +7,19 @@ namespace App\User\Application\Resolver;
 use App\User\Domain\Collection\PasskeyCredentialCollection;
 use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 use Throwable;
 
 final readonly class PasskeyCredentialResolver
 {
+    private const ROLLBACK_FAILURE_MESSAGE =
+        'Passkey credential rollback failed after post-save failure.';
+
     public function __construct(
-        private PasskeyCredentialRepositoryInterface $credentialRepository
+        private PasskeyCredentialRepositoryInterface $credentialRepository,
+        private LoggerInterface $logger
     ) {
     }
 
@@ -62,23 +67,15 @@ final readonly class PasskeyCredentialResolver
 
     /**
      * @param callable(): void $afterSave
-     * @param (callable(): void)|null $rollback
      */
-    public function saveUniqueAndRun(
-        PasskeyCredential $credential,
-        callable $afterSave,
-        ?callable $rollback = null
-    ): void {
+    public function saveUniqueAndRun(PasskeyCredential $credential, callable $afterSave): void
+    {
         $this->saveUnique($credential);
 
         try {
             $afterSave();
         } catch (Throwable $exception) {
-            $rollbackFailure = $this->runCredentialRollback($credential, $rollback);
-
-            if ($rollbackFailure instanceof Throwable) {
-                throw $rollbackFailure;
-            }
+            $this->rollbackCredential($credential, $exception);
 
             throw $exception;
         }
@@ -89,31 +86,18 @@ final readonly class PasskeyCredentialResolver
         $this->credentialRepository->delete($credential);
     }
 
-    /**
-     * @param (callable(): void)|null $rollback
-     */
-    private function runCredentialRollback(
+    private function rollbackCredential(
         PasskeyCredential $credential,
-        ?callable $rollback
-    ): ?Throwable {
-        $rollbackFailure = null;
-
+        Throwable $originalFailure
+    ): void {
         try {
             $this->delete($credential);
-        } catch (Throwable $exception) {
-            $rollbackFailure = $exception;
+        } catch (Throwable $rollbackFailure) {
+            $this->logger->error(self::ROLLBACK_FAILURE_MESSAGE, [
+                'credential_id' => $credential->getCredentialId(),
+                'exception' => $originalFailure,
+                'rollback_exception' => $rollbackFailure,
+            ]);
         }
-
-        if ($rollback === null) {
-            return $rollbackFailure;
-        }
-
-        try {
-            $rollback();
-        } catch (Throwable $exception) {
-            $rollbackFailure ??= $exception;
-        }
-
-        return $rollbackFailure;
     }
 }

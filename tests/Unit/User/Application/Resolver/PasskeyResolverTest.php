@@ -15,6 +15,7 @@ use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use App\User\Domain\ValueObject\PasskeyChallengeContext;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 
@@ -24,6 +25,7 @@ final class PasskeyResolverTest extends UnitTestCase
 
     private PasskeyCredentialRepositoryInterface&MockObject $credentialRepository;
     private PasskeyChallengeRepositoryInterface&MockObject $challengeRepository;
+    private LoggerInterface&MockObject $logger;
     private string $challenge;
     private string $challengeId;
     private string $credentialId;
@@ -47,6 +49,7 @@ final class PasskeyResolverTest extends UnitTestCase
         $this->challengeRepository = $this->createMock(
             PasskeyChallengeRepositoryInterface::class
         );
+        $this->logger = $this->createMock(LoggerInterface::class);
         $this->challenge = $this->faker->sha256();
         $this->challengeId = $this->faker->uuid();
         $this->credentialId = $this->faker->uuid();
@@ -169,38 +172,66 @@ final class PasskeyResolverTest extends UnitTestCase
         $this->createCredentialResolver()->resolveForOptionalUser($this->credentialId, '');
     }
 
-    public function testSaveUniqueAndRunSurfacesDeleteFailureAfterSaveFails(): void
+    public function testSaveUniqueAndRunRethrowsOriginalFailureAndLogsRollbackFailure(): void
     {
         $credential = $this->createCredential($this->userId);
         $afterSaveFailure = new RuntimeException('After save failed.');
         $deleteFailure = new RuntimeException('Delete failed.');
-        $rollbackCalls = 0;
 
         $this->credentialRepository->expects($this->once())->method('save')->with($credential);
         $this->credentialRepository->expects($this->once())
             ->method('delete')
             ->with($credential)
             ->willThrowException($deleteFailure);
+        $this->logger->expects($this->once())
+            ->method('error')
+            ->with(
+                'Passkey credential rollback failed after post-save failure.',
+                $this->identicalTo([
+                    'credential_id' => $credential->getCredentialId(),
+                    'exception' => $afterSaveFailure,
+                    'rollback_exception' => $deleteFailure,
+                ])
+            );
 
-        $this->assertRollbackFailureSurfaced(
-            $credential,
-            $afterSaveFailure,
-            $deleteFailure,
-            static function () use (&$rollbackCalls): void {
-                ++$rollbackCalls;
-            }
-        );
-        self::assertSame(1, $rollbackCalls);
+        $this->assertAfterSaveFailureRethrown($credential, $afterSaveFailure);
     }
 
-    public function testSaveUniqueAndRunWithoutRollbackRethrowsAfterSaveFailure(): void
+    public function testSaveUniqueAndRunRethrowsWithoutLoggingWhenRollbackSucceeds(): void
     {
         $credential = $this->createCredential($this->userId);
         $afterSaveFailure = new RuntimeException('After save failed.');
 
         $this->credentialRepository->expects($this->once())->method('save')->with($credential);
         $this->credentialRepository->expects($this->once())->method('delete')->with($credential);
+        $this->logger->expects($this->never())->method('error');
 
+        $this->assertAfterSaveFailureRethrown($credential, $afterSaveFailure);
+    }
+
+    public function testSaveUniqueAndRunDoesNotDeleteWhenAfterSaveSucceeds(): void
+    {
+        $credential = $this->createCredential($this->userId);
+        $calls = 0;
+
+        $this->credentialRepository->expects($this->once())->method('save')->with($credential);
+        $this->credentialRepository->expects($this->never())->method('delete');
+        $this->logger->expects($this->never())->method('error');
+
+        $this->createCredentialResolver()->saveUniqueAndRun(
+            $credential,
+            static function () use (&$calls): void {
+                ++$calls;
+            }
+        );
+
+        self::assertSame(1, $calls);
+    }
+
+    private function assertAfterSaveFailureRethrown(
+        PasskeyCredential $credential,
+        RuntimeException $afterSaveFailure
+    ): void {
         try {
             $this->createCredentialResolver()->saveUniqueAndRun(
                 $credential,
@@ -214,74 +245,9 @@ final class PasskeyResolverTest extends UnitTestCase
         }
     }
 
-    public function testSaveUniqueAndRunKeepsDeleteFailureWhenRollbackAlsoFails(): void
-    {
-        $credential = $this->createCredential($this->userId);
-        $afterSaveFailure = new RuntimeException('After save failed.');
-        $deleteFailure = new RuntimeException('Delete failed.');
-        $rollbackFailure = new RuntimeException('Rollback failed.');
-
-        $this->credentialRepository->expects($this->once())->method('save')->with($credential);
-        $this->credentialRepository->expects($this->once())
-            ->method('delete')
-            ->with($credential)
-            ->willThrowException($deleteFailure);
-
-        $this->assertRollbackFailureSurfaced(
-            $credential,
-            $afterSaveFailure,
-            $deleteFailure,
-            static function () use ($rollbackFailure): void {
-                throw $rollbackFailure;
-            }
-        );
-    }
-
-    public function testSaveUniqueAndRunSurfacesRollbackFailureAfterSaveFails(): void
-    {
-        $credential = $this->createCredential($this->userId);
-        $afterSaveFailure = new RuntimeException('After save failed.');
-        $rollbackFailure = new RuntimeException('Rollback failed.');
-
-        $this->credentialRepository->expects($this->once())->method('save')->with($credential);
-        $this->credentialRepository->expects($this->once())->method('delete')->with($credential);
-
-        $this->assertRollbackFailureSurfaced(
-            $credential,
-            $afterSaveFailure,
-            $rollbackFailure,
-            static function () use ($rollbackFailure): void {
-                throw $rollbackFailure;
-            }
-        );
-    }
-
-    /**
-     * @param callable(): void $rollback
-     */
-    private function assertRollbackFailureSurfaced(
-        PasskeyCredential $credential,
-        RuntimeException $afterSaveFailure,
-        RuntimeException $rollbackFailure,
-        callable $rollback
-    ): void {
-        try {
-            $this->createCredentialResolver()->saveUniqueAndRun(
-                $credential,
-                static function () use ($afterSaveFailure): void {
-                    throw $afterSaveFailure;
-                },
-                $rollback
-            );
-            self::fail('Expected after-save failure was not thrown.');
-        } catch (RuntimeException $exception) {
-            self::assertSame($rollbackFailure, $exception);
-        }
-    }
-
     private function createCredentialResolver(): PasskeyCredentialResolver
     {
-        return new PasskeyCredentialResolver($this->credentialRepository);
+        return new PasskeyCredentialResolver($this->credentialRepository, $this->logger);
     }
 
     private function createChallengeResolver(): PasskeyChallengeResolver

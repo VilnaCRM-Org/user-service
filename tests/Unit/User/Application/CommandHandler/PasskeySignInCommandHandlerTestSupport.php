@@ -89,7 +89,7 @@ final readonly class PasskeySignInCommandHandlerTestSupport
     {
         return new CompletePasskeySignInCommandHandler(
             new PasskeyChallengeResolver($this->challengeRepository),
-            new PasskeyCredentialResolver($this->credentialRepository),
+            new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
             new PasskeyUserResolver(
                 $this->userRepository,
                 new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())

@@ -158,7 +158,7 @@ final readonly class PasskeyRegistrationCommandHandlerTestSupport
                 $this->userRepository,
                 new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
             ),
-            new PasskeyCredentialResolver($this->credentialRepository),
+            new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
             $this->createOptionsFactory()
         );
     }
@@ -174,7 +174,7 @@ final readonly class PasskeyRegistrationCommandHandlerTestSupport
             $challengeResolver,
             $this->credentialValidator,
             new PasskeyCredentialFactory($this->idFactory),
-            new PasskeyCredentialResolver($this->credentialRepository),
+            new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
             $this->createSignUpCompletionHandler($challengeResolver)
         );
     }
@@ -213,7 +213,7 @@ final readonly class PasskeyRegistrationCommandHandlerTestSupport
             new PasskeyChallengeResolver($this->challengeRepository, $this->factories->logger),
             $this->credentialValidator,
             new PasskeyCredentialFactory($this->idFactory),
-            new PasskeyCredentialResolver($this->credentialRepository)
+            new PasskeyCredentialResolver($this->credentialRepository, new NullLogger())
         );
     }
 

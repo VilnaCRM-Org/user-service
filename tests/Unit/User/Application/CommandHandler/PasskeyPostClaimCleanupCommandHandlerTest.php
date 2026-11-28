@@ -301,7 +301,7 @@ final class PasskeyPostClaimCleanupCommandHandlerTest extends UnitTestCase
             new PasskeyChallengeResolver($this->challengeRepository, $this->logger),
             $this->credentialValidator,
             new PasskeyCredentialFactory($this->idFactory),
-            new PasskeyCredentialResolver($this->credentialRepository)
+            new PasskeyCredentialResolver($this->credentialRepository, new NullLogger())
         );
     }
 
@@ -309,7 +309,7 @@ final class PasskeyPostClaimCleanupCommandHandlerTest extends UnitTestCase
     {
         return new CompletePasskeySignInCommandHandler(
             new PasskeyChallengeResolver($this->challengeRepository, $this->logger),
-            new PasskeyCredentialResolver($this->credentialRepository),
+            new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
             new PasskeyUserResolver(
                 $this->userRepository,
                 new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
