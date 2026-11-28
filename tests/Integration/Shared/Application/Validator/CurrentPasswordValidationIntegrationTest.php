@@ -45,6 +45,36 @@ final class CurrentPasswordValidationIntegrationTest extends SharedIntegrationTe
         yield 'upper length limit' => [str_repeat('a', 255)];
     }
 
+    public function testCurrentPasswordMayBeOmittedWhereProfileChangesNeedNoProof(): void
+    {
+        foreach ([
+            [new UserPatchDto(null, 'NE'), 'oldPassword'],
+            [new UpdateUserMutationInput(null, 'NE'), 'password'],
+        ] as [$input, $property]) {
+            $this->assertCount(0, $this->validator->validateProperty($input, $property));
+        }
+    }
+
+    public function testFullReplacementStillRequiresTheCurrentPassword(): void
+    {
+        $violations = $this->validator->validateProperty(
+            new UserPutDto('a@b.com', 'name', null, 'passWORD1'),
+            'oldPassword'
+        );
+
+        $this->assertCount(1, $violations);
+    }
+
+    public function testBlankNewPasswordIsRejectedInTheGraphQlInput(): void
+    {
+        $violations = $this->validator->validateProperty(
+            new UpdateUserMutationInput('passWORD1', null, null, ''),
+            'newPassword'
+        );
+
+        $this->assertSame('This value should not be blank.', $violations[0]->getMessage());
+    }
+
     public function testBlankCurrentPasswordIsRejected(): void
     {
         foreach ($this->inputsWithCurrentPassword('') as [$input, $property]) {

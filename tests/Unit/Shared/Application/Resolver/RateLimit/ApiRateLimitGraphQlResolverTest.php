@@ -66,6 +66,70 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         self::assertSame('ip:198.51.100.30', $byName['password_reset_confirm']);
     }
 
+    /**
+     * @dataProvider userUpdateMutationProvider
+     */
+    public function testUserUpdateMutationsAreThrottledPerUser(string $mutation): void
+    {
+        $userId = $this->faker->uuid();
+        $request = $this->createGraphQlRequest(
+            sprintf('mutation($input: %sInput!) { %s(input: $input) { user { id } } }', $mutation, $mutation),
+            ['input' => ['id' => '/api/users/' . $userId, 'initials' => 'NE']],
+            '198.51.100.60'
+        );
+
+        self::assertSame(
+            [['name' => 'user_update', 'key' => 'user:' . $userId]],
+            $this->createGraphQlResolver()->resolve($request)
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function userUpdateMutationProvider(): iterable
+    {
+        yield 'updateUser' => ['updateUser'];
+        yield 'setPasswordUser' => ['setPasswordUser'];
+    }
+
+    public function testUserUpdateMutationWithoutAnIdAddsNoLimiter(): void
+    {
+        $request = $this->createGraphQlRequest(
+            'mutation { updateUser(input: {initials: "NE"}) { user { id } } }',
+            [],
+            '198.51.100.61'
+        );
+
+        self::assertSame([], $this->createGraphQlResolver()->resolve($request));
+    }
+
+    /**
+     * @dataProvider emailChangeTokenMutationProvider
+     */
+    public function testEmailChangeTokenMutationsAreThrottledPerIp(string $mutation): void
+    {
+        $request = $this->createGraphQlRequest(
+            sprintf('mutation { %s(input: {token: "t"}) { user { id } } }', $mutation),
+            [],
+            '198.51.100.62'
+        );
+
+        self::assertSame(
+            [['name' => 'email_confirmation', 'key' => 'ip:198.51.100.62']],
+            $this->createGraphQlResolver()->resolve($request)
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function emailChangeTokenMutationProvider(): iterable
+    {
+        yield 'confirm' => ['confirmEmailChangeUser'];
+        yield 'cancel' => ['cancelEmailChangeUser'];
+    }
+
     public function testCompleteTwoFactorMutationProducesIpAndUserLimiters(): void
     {
         $sessionId = $this->faker->uuid();
