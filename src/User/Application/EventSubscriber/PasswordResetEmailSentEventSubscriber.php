@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Application\EventSubscriber;
 
+use App\Shared\Application\Factory\FrontendUrlFactory;
 use App\Shared\Domain\Bus\Event\DomainEventSubscriberInterface;
 use App\User\Application\Factory\EmailFactoryInterface;
 use App\User\Domain\Event\PasswordResetEmailSentEvent;
@@ -19,7 +20,7 @@ final readonly class PasswordResetEmailSentEventSubscriber implements
         private LoggerInterface $logger,
         private TranslatorInterface $translator,
         private EmailFactoryInterface $emailFactory,
-        private string $apiBaseUrl
+        private FrontendUrlFactory $frontendUrlFactory
     ) {
     }
 
@@ -52,8 +53,10 @@ final readonly class PasswordResetEmailSentEventSubscriber implements
 
     private function createResetUrl(string $tokenValue): string
     {
-        return $this->apiBaseUrl . '/password-reset?token=' .
-            urlencode($tokenValue);
+        return $this->frontendUrlFactory->create(
+            '/password-reset',
+            ['token' => $tokenValue]
+        );
     }
 
     private function createPasswordResetEmail(
