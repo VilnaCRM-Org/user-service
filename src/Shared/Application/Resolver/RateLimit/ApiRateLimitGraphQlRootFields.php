@@ -111,7 +111,7 @@ final readonly class ApiRateLimitGraphQlRootFields
         array &$expandedFragmentNames
     ): array {
         $fragmentName = $selection->name->value;
-        if (isset($expandedFragmentNames[$fragmentName])) {
+        if (($expandedFragmentNames[$fragmentName] ?? false) === true) {
             return [];
         }
 

@@ -171,7 +171,10 @@ final class PasskeySignUpAuthenticationRollbackTest extends UnitTestCase
                     $authenticationFailure,
                     $rollbackFailure
                 ): bool {
-                    return $context['exception'] === $authenticationFailure
+                    return array_keys($context) === ['user_id', 'exception', 'rollback_exception']
+                        && is_string($context['user_id'])
+                        && $context['user_id'] !== ''
+                        && $context['exception'] === $authenticationFailure
                         && $context['rollback_exception'] === $rollbackFailure;
                 })
             );
