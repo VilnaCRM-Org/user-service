@@ -8,6 +8,7 @@ use Symfony\Component\HttpFoundation\Request;
 
 final readonly class ApiRateLimitOAuthSocialTargetResolver
 {
+    private const LIMITED_METHODS = ['GET', 'HEAD'];
     private const INITIATE_PATTERN = '#^/api/auth/social/[^/]+$#';
     private const CALLBACK_PATTERN = '#^/api/auth/social/[^/]+/callback$#';
 
@@ -16,7 +17,7 @@ final readonly class ApiRateLimitOAuthSocialTargetResolver
      */
     public function resolve(Request $request): ?array
     {
-        if (strtoupper($request->getMethod()) !== 'GET') {
+        if (!in_array(strtoupper($request->getMethod()), self::LIMITED_METHODS, true)) {
             return null;
         }
 
