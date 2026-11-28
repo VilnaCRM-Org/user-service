@@ -34,8 +34,9 @@ final class UpdateUserMutationInputTest extends UnitTestCase
     {
         $userId = $this->faker->uuid();
 
-        $input = new UpdateUserMutationInput(null, null, null, null, $userId);
+        $input = new UpdateUserMutationInput(userId: $userId);
 
         $this->assertSame($userId, $input->userId);
+        $this->assertSame($userId, $input->currentUserId());
     }
 }

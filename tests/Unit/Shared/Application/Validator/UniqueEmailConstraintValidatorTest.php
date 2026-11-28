@@ -130,7 +130,7 @@ final class UniqueEmailConstraintValidatorTest extends UnitTestCase
         $this->setupUserFoundExpectation($email, $user);
         $this->setupCaseInsensitiveUsersExpectation($email, [$user]);
         $this->context->method('getObject')->willReturn(
-            new UpdateUserMutationInput(null, null, $email, null, $userId)
+            new UpdateUserMutationInput(email: $email, userId: $userId)
         );
 
         $this->context->expects($this->never())->method('buildViolation');
@@ -147,11 +147,8 @@ final class UniqueEmailConstraintValidatorTest extends UnitTestCase
         $this->setupUserFoundExpectation($email, $user);
         $this->context->method('getObject')->willReturn(
             new UpdateUserMutationInput(
-                null,
-                null,
-                $email,
-                null,
-                $this->faker->uuid()
+                email: $email,
+                userId: $this->faker->uuid()
             )
         );
         $this->setupViolationExpectations();

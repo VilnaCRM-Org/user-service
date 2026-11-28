@@ -7,7 +7,7 @@ php:
 framework:
   name: symfony
   version: "7.4"
-  api_platform: "4.1"
+  api_platform: "4.3"
   graphql: true
 persistence:
   mapper: doctrine-odm
@@ -30,6 +30,7 @@ make:
   fr_nfr_gate: bmad-fr-nfr-review-gate
   load_tests: load-tests
   post_review_findings: null
+  security: null
 quality:
   phpinsights:
     quality: 100
@@ -49,6 +50,6 @@ review:
   request_changes_blocking: true
 capabilities:
   structurizr: true
-  observability_emf: false
+  observability_emf: true
   load_testing: true
   publish_pr_comments: false

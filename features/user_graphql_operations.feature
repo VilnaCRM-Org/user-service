@@ -72,17 +72,17 @@ Feature: User GraphQL Operations
 
   Scenario: Updating user keeping own unchanged email
     Given I am authenticated as user "gql-own-email1@test.com" with id "8be90127-9840-4235-a6da-39b8debfb114"
-    And requesting to return user's id and email
+    And requesting to return user's id, email and initials
     And user with id "8be90127-9840-4235-a6da-39b8debfb114" and password "passWORD1" exists
-    And updating user with id "8be90127-9840-4235-a6da-39b8debfb114" and password "passWORD1" to new email "gql-own-email1@test.com"
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb114" and password "passWORD1" to email "gql-own-email1@test.com" and initials "New Name"
     When graphQL request is send
     Then mutation response should return requested fields
 
   Scenario: Updating user keeping own email with different letter case
     Given I am authenticated as user "gql-own-email2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb115"
-    And requesting to return user's id and email
+    And requesting to return user's id, email and initials
     And user with id "8be90127-9840-4235-a6da-39b8debfb115" and password "passWORD1" exists
-    And updating user with id "8be90127-9840-4235-a6da-39b8debfb115" and password "passWORD1" to new email "Gql-Own-Email2@test.com"
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb115" and password "passWORD1" to email "Gql-Own-Email2@test.com" and initials "Other Name"
     When graphQL request is send
     Then mutation response should return requested fields
 
