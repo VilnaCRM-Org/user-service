@@ -42,6 +42,19 @@ load balancer. The development override publishes HTTPS and HTTP/3 on port 443.
 - `FAILED_EMAIL_TRANSPORT_DSN`: The DSN for the messenger transport used for handling failed email deliveries.
 - `INSERT_USER_BATCH_TRANSPORT_DSN`: The DSN for the messenger transport used for batch user inserts.
 - `MESSENGER_CONSUMER_NAME`: The name identifier for the messenger consumer (overwritten by Supervisor).
+- `NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the Redis stream that relays account notification events to the worker that writes them to Kafka.
+- `FAILED_NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the failure transport for account notification events that exhausted their retries.
+
+#### Kafka event bus (account notification events)
+
+- `KAFKA_BOOTSTRAP_SERVERS`: Comma-separated `host:port` list of Kafka brokers.
+- `KAFKA_NOTIFICATION_TOPIC`: The single topic notification-service reads (its `KAFKA_TOPIC`); it must exist with one partition.
+- `KAFKA_CLIENT_ID`: The client id of the producer.
+- `KAFKA_SECURITY_PROTOCOL`: `plaintext`, `ssl`, `sasl_plaintext` or `sasl_ssl`.
+- `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD`: SASL settings, read only with a `sasl_*` protocol. Supply the password from a secret.
+- `KAFKA_DELIVERY_TIMEOUT_MS`: How long the broker may take to acknowledge a record before the attempt fails and Messenger retries it.
+
+See [Account Notification Events](notification-events.md) for the contract, retries and the redrive procedure.
 
 #### Mailer
 

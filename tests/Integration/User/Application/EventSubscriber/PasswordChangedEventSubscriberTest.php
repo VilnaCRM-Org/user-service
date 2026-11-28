@@ -29,6 +29,7 @@ final class PasswordChangedEventSubscriberTest extends UserIntegrationTestCase
     {
         $emailAddress = $this->faker->email();
         $event = new PasswordChangedEvent(
+            $this->faker->uuid(),
             $emailAddress,
             $this->faker->uuid()
         );

@@ -9,6 +9,7 @@ use App\User\Domain\Event\PasswordChangedEvent;
 interface PasswordChangedEventFactoryInterface
 {
     public function create(
+        string $userId,
         string $email,
         string $eventId
     ): PasswordChangedEvent;

@@ -29,18 +29,29 @@ final readonly class UserUpdateEventFactory implements UserUpdateEventFactoryInt
 
     #[\Override]
     public function createPasswordChanged(
+        string $userId,
         string $email,
         string $eventId
     ): PasswordChangedEvent {
-        return $this->passwordChangedEventFactory->create($email, $eventId);
+        return $this->passwordChangedEventFactory->create(
+            $userId,
+            $email,
+            $eventId
+        );
     }
 
     #[\Override]
     public function createUserUpdated(
         UserInterface $user,
         ?string $previousEmail,
+        bool $fullNameChanged,
         string $eventId
     ): UserUpdatedEvent {
-        return $this->userUpdatedEventFactory->create($user, $previousEmail, $eventId);
+        return $this->userUpdatedEventFactory->create(
+            $user,
+            $previousEmail,
+            $fullNameChanged,
+            $eventId
+        );
     }
 }

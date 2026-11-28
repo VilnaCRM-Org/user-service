@@ -7,6 +7,13 @@ workspace {
             "structurizr.groupSeparator" "/"
         }
 
+        kafka = softwareSystem "Company Kafka Event Bus" "Shared event bus that replaces SQS; notification-service reads its single topic" "Apache Kafka" {
+            tags "External" "MessageBroker"
+        }
+        notificationService = softwareSystem "Notification Service" "Reads account notification events from the Kafka bus and delivers them to the owner's notification bell" "Rust" {
+            tags "External"
+        }
+
         softwareSystem = softwareSystem "VilnaCRM" {
             userService = container "User Service" {
 
@@ -60,6 +67,12 @@ workspace {
                     passwordChangedEventSubscriber = component "PasswordChangedEventSubscriber" "Handles PasswordChangedEvent" "EventSubscriber" {
                         tags "Item"
                     }
+                    accountNotificationEventSubscriber = component "AccountNotificationEventSubscriber" "Queues one notification event per password, e-mail, name, 2FA and session-revocation change, without secrets or e-mail addresses" "EventSubscriber" {
+                        tags "Item"
+                    }
+                    publishAccountNotificationMessageHandler = component "PublishAccountNotificationMessageHandler" "Writes a queued account notification to the Kafka bus; a failure makes Messenger retry it" "MessageHandler" {
+                        tags "Item"
+                    }
                 }
 
                 group "Domain" {
@@ -84,6 +97,9 @@ workspace {
                     messenger = component "Symfony Messenger" "Manages background tasks" {
                         tags "Item"
                     }
+                    rdKafkaBusEnvelopePublisher = component "RdKafkaBusEnvelopePublisher" "Publishes bus envelopes to Kafka with an idempotent, acks=all producer" "Publisher" {
+                        tags "Item"
+                    }
                 }
 
                 database = component "Database" "Stores user, information, hashed authentication credentials, access rights, oauth credentials, etc." "MariaDB" {
@@ -93,6 +109,10 @@ workspace {
                     tags "Cache"
                 }
                 sqs = component "AWS SQS" "Message broker for sending emails" "AWS SQS" {
+                    tags "MessageBroker"
+                }
+
+                notificationEventsStream = component "Notification events stream" "Redis stream that relays account notifications from the request to the Kafka write, with retries and a failure transport" "Redis Streams" {
                     tags "MessageBroker"
                 }
 
@@ -125,9 +145,17 @@ workspace {
                 userRepository -> database "accesses data"
                 tokenRepository -> cache "accesses data"
                 messenger -> sqs "publishes and consumes queued messages"
+                updateUserCommandHandler -> accountNotificationEventSubscriber "publishes PasswordChangedEvent, EmailChangedEvent, UserUpdatedEvent and AllSessionsRevokedEvent"
+                accountNotificationEventSubscriber -> messenger "queues PublishAccountNotificationMessage"
+                messenger -> notificationEventsStream "stores and redelivers account notifications"
+                messenger -> publishAccountNotificationMessageHandler "delivers queued account notifications to"
+                publishAccountNotificationMessageHandler -> rdKafkaBusEnvelopePublisher "publishes the envelope with"
+                rdKafkaBusEnvelopePublisher -> kafka "writes id, type, occurredAt, userId and data records" "Kafka protocol"
                 mailer -> ses "sends email when SES API transport is configured" "HTTPS API"
             }
         }
+
+        kafka -> notificationService "delivers account notification events to" "Kafka protocol"
     }
 
     views {
@@ -154,6 +182,10 @@ workspace {
                 color white
                 shape pipe
                 background #34abeb
+            }
+            element "External" {
+                color white
+                background #8a8a8a
             }
         }
     }

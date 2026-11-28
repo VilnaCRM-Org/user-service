@@ -23,12 +23,14 @@ final class PasswordChangedEventFactoryTest extends UnitTestCase
 
     public function testCreateEvent(): void
     {
+        $userId = $this->faker->uuid();
         $email = $this->faker->email();
         $eventId = $this->faker->uuid();
 
-        $event = $this->factory->create($email, $eventId);
+        $event = $this->factory->create($userId, $email, $eventId);
 
         $this->assertInstanceOf(PasswordChangedEvent::class, $event);
+        $this->assertEquals($userId, $event->userId);
         $this->assertEquals($email, $event->email);
     }
 }

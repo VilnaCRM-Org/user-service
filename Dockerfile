@@ -81,6 +81,7 @@ RUN set -eux; \
         openssl \
         xsl \
         "$redis_src/redis-${REDIS_VERSION}" \
+        rdkafka \
     && rm -rf "$apcu_src" "$mongodb_src" "$redis_src" \
     && apk add --no-cache \
         icu-libs=~74.2 \

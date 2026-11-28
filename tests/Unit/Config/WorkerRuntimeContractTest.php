@@ -18,9 +18,14 @@ SUPERVISOR;
 
     private const SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
-    private const WORKER_COMMAND = <<<'COMMAND'
-messenger:consume send-email insert-user-batch domain-events --time-limit=3600 --env=prod --no-debug
-COMMAND;
+    private const WORKER_TRANSPORTS = <<<'TRANSPORTS'
+send-email insert-user-batch domain-events notification-events
+TRANSPORTS;
+
+    private const WORKER_OPTIONS = '--time-limit=3600 --env=prod --no-debug';
+
+    private const WORKER_COMMAND = 'messenger:consume ' . self::WORKER_TRANSPORTS
+        . ' ' . self::WORKER_OPTIONS;
 
     private const WORKER_HEALTHCHECK_PATH = 'infrastructure/supervisor/worker-healthcheck';
 

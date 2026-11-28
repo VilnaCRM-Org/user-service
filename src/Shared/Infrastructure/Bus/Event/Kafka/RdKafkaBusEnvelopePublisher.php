@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Shared\Infrastructure\Bus\Event\Kafka;
+
+use App\Shared\Application\Bus\Event\BusEnvelopePublisherInterface;
+use App\Shared\Application\DTO\BusEnvelope;
+use RdKafka\Producer;
+
+/**
+ * Publishes bus envelopes to Kafka with ext-rdkafka.
+ *
+ * The producer is idempotent and waits for all in-sync replicas (see
+ * RdKafkaConfFactory). The call blocks until the broker acknowledged the
+ * record or the timeout passed, and throws then, so the Messenger worker that
+ * calls it retries the message.
+ */
+final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisherInterface
+{
+    /**
+     * The flush outlives the delivery timeout of the producer, so a record is
+     * either acknowledged or already failed when the flush returns, and the
+     * retry of a failed record never races a late acknowledgement.
+     */
+    private const FLUSH_GRACE_MS = 2000;
+
+    public function __construct(
+        private Producer $producer,
+        private KafkaDeliveryReport $deliveryReport,
+        private string $topic,
+        private int $deliveryTimeoutMs
+    ) {
+    }
+
+    #[\Override]
+    public function publish(BusEnvelope $envelope): void
+    {
+        $this->deliveryReport->reset();
+
+        $this->producer->newTopic($this->topic)->produce(
+            RD_KAFKA_PARTITION_UA,
+            0,
+            $envelope->toJson(),
+            $envelope->key()
+        );
+        $this->producer->poll(0);
+
+        $result = $this->producer->flush(
+            $this->deliveryTimeoutMs + self::FLUSH_GRACE_MS
+        );
+        if ($result !== RD_KAFKA_RESP_ERR_NO_ERROR) {
+            throw new KafkaNotFlushedException($envelope->id(), $result);
+        }
+
+        $failure = $this->deliveryReport->failure();
+        if ($failure !== null) {
+            throw new KafkaNotDeliveredException($envelope->id(), $failure);
+        }
+    }
+}

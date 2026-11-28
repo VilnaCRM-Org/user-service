@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Shared\Infrastructure\Factory;
+
+use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaDeliveryReport;
+use RdKafka\Conf;
+use RdKafka\Message;
+
+/**
+ * Builds the producer configuration of the company Kafka bus.
+ *
+ * Idempotence and acks=all are what notification-service's producer contract
+ * demands: a retried send never writes a duplicate record and an acknowledged
+ * record survives the loss of a broker.
+ */
+final readonly class RdKafkaConfFactory
+{
+    public function __construct(
+        private string $bootstrapServers,
+        private string $clientId,
+        private string $securityProtocol,
+        private string $saslMechanism,
+        private string $saslUsername,
+        private string $saslPassword,
+        private int $deliveryTimeoutMs
+    ) {
+    }
+
+    public function create(KafkaDeliveryReport $deliveryReport): Conf
+    {
+        $conf = new Conf();
+        $conf->set('bootstrap.servers', $this->bootstrapServers);
+        $conf->set('client.id', $this->clientId);
+        $conf->set('security.protocol', $this->securityProtocol);
+        $conf->set('enable.idempotence', 'true');
+        $conf->set('acks', 'all');
+        $conf->set('message.timeout.ms', (string) $this->deliveryTimeoutMs);
+
+        if (str_starts_with($this->securityProtocol, 'sasl_')) {
+            $conf->set('sasl.mechanism', $this->saslMechanism);
+            $conf->set('sasl.username', $this->saslUsername);
+            $conf->set('sasl.password', $this->saslPassword);
+        }
+
+        $conf->setDrMsgCb(
+            static function (mixed $producer, Message $message) use ($deliveryReport): void {
+                $deliveryReport->record($message->err, $message->errstr());
+            }
+        );
+
+        return $conf;
+    }
+}

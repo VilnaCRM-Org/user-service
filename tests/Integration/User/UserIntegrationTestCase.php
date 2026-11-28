@@ -120,7 +120,7 @@ abstract class UserIntegrationTestCase extends IntegrationTestCase
         return $this->container->get(UserRepositoryInterface::class);
     }
 
-    private function trackUserEmailForCleanup(string $email): void
+    protected function trackUserEmailForCleanup(string $email): void
     {
         $this->trackedUserEmailsForCleanup[] = $email;
     }

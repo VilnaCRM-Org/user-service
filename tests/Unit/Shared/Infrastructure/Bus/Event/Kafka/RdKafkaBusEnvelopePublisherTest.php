@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Unit\Shared\Infrastructure\Bus\Event\Kafka;
+
+use App\Shared\Application\DTO\BusEnvelope;
+use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaDeliveryReport;
+use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaNotDeliveredException;
+use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaNotFlushedException;
+use App\Shared\Infrastructure\Bus\Event\Kafka\RdKafkaBusEnvelopePublisher;
+use App\Tests\Unit\UnitTestCase;
+use PHPUnit\Framework\MockObject\MockObject;
+use RdKafka\Producer;
+use RdKafka\ProducerTopic;
+
+final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
+{
+    private const ID = '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e44';
+    private const USER_ID = '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55';
+
+    private Producer&MockObject $producer;
+    private ProducerTopic&MockObject $topic;
+    private KafkaDeliveryReport $report;
+    private RdKafkaBusEnvelopePublisher $publisher;
+
+    #[\Override]
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->producer = $this->createMock(Producer::class);
+        $this->topic = $this->createMock(ProducerTopic::class);
+        $this->report = new KafkaDeliveryReport();
+        $this->publisher = new RdKafkaBusEnvelopePublisher(
+            $this->producer,
+            $this->report,
+            'notifications',
+            5000
+        );
+    }
+
+    public function testProducesTheEnvelopeKeyedByTheOwnerAndWaitsForTheBroker(): void
+    {
+        $envelope = $this->envelope();
+        $this->producer->expects($this->once())
+            ->method('newTopic')
+            ->with('notifications')
+            ->willReturn($this->topic);
+        $this->topic->expects($this->once())
+            ->method('produce')
+            ->with(RD_KAFKA_PARTITION_UA, 0, $envelope->toJson(), self::USER_ID);
+        $this->producer->expects($this->once())->method('poll')->with(0);
+        $this->producer->expects($this->once())
+            ->method('flush')
+            ->with(7000)
+            ->willReturn(RD_KAFKA_RESP_ERR_NO_ERROR);
+
+        $this->publisher->publish($envelope);
+    }
+
+    public function testThrowsWhenTheBrokerDoesNotAcknowledgeInTime(): void
+    {
+        $this->producer->method('newTopic')->willReturn($this->topic);
+        $this->producer->method('flush')->willReturn(RD_KAFKA_RESP_ERR__TIMED_OUT);
+
+        $this->expectException(KafkaNotFlushedException::class);
+        $this->expectExceptionMessage(
+            'Kafka did not acknowledge envelope ' . self::ID . ' in time (rdkafka error -185).'
+        );
+
+        $this->publisher->publish($this->envelope());
+    }
+
+    public function testThrowsWhenTheBrokerRefusesTheRecord(): void
+    {
+        $this->producer->method('newTopic')->willReturn($this->topic);
+        $this->producer->method('flush')->willReturnCallback(
+            function (): int {
+                $this->report->record(RD_KAFKA_RESP_ERR__TIMED_OUT, 'Local: Message timed out');
+
+                return RD_KAFKA_RESP_ERR_NO_ERROR;
+            }
+        );
+
+        $this->expectException(KafkaNotDeliveredException::class);
+        $this->expectExceptionMessage(
+            'Kafka refused envelope ' . self::ID . ': Local: Message timed out.'
+        );
+
+        $this->publisher->publish($this->envelope());
+    }
+
+    public function testForgetsTheFailureOfThePreviousRecord(): void
+    {
+        $this->report->record(RD_KAFKA_RESP_ERR__TIMED_OUT, 'Local: Message timed out');
+        $this->producer->method('newTopic')->willReturn($this->topic);
+        $this->producer->method('flush')->willReturn(RD_KAFKA_RESP_ERR_NO_ERROR);
+
+        $this->publisher->publish($this->envelope());
+
+        self::assertNull($this->report->failure());
+    }
+
+    private function envelope(): BusEnvelope
+    {
+        return new BusEnvelope(
+            self::ID,
+            'user.password_changed',
+            '2026-11-28T10:15:30Z',
+            ['code' => 'password_changed'],
+            self::USER_ID
+        );
+    }
+}
