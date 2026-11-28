@@ -18,6 +18,9 @@ use Throwable;
 
 final readonly class PasskeySignUpCompletionHandler
 {
+    private const ROLLBACK_FAILURE_MESSAGE =
+        'Passkey signup rollback failed after authentication failure.';
+
     public function __construct(
         private PasskeyUserResolver $userResolver,
         private PasskeyUserFactory $userFactory,
@@ -52,7 +55,11 @@ final readonly class PasskeySignUpCompletionHandler
             $rollbackFailure = $this->deleteUserAfterAuthenticationFailure($user);
 
             if ($rollbackFailure instanceof Throwable) {
-                throw $rollbackFailure;
+                $this->logger->error(self::ROLLBACK_FAILURE_MESSAGE, [
+                    'user_id' => $user->getId(),
+                    'exception' => $exception,
+                    'rollback_exception' => $rollbackFailure,
+                ]);
             }
 
             throw $exception;

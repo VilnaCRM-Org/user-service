@@ -91,7 +91,7 @@ final class PasskeySignUpAuthenticationRollbackTest extends UnitTestCase
         self::assertTrue($challenge->isConsumed());
     }
 
-    public function testCompleteSignupThrowsUserDeleteFailureWhenAuthenticationRollbackFails(): void
+    public function testCompleteSignupKeepsAuthenticationFailureAndLogsRollbackFailure(): void
     {
         $authenticationFailure = new RuntimeException('Authentication unavailable.');
         $rollbackFailure = new RuntimeException('User rollback unavailable.');
@@ -103,9 +103,19 @@ final class PasskeySignUpAuthenticationRollbackTest extends UnitTestCase
             $authenticationFailure,
             $rollbackFailure
         );
+        $this->logger->expects($this->once())
+            ->method('error')
+            ->with(
+                'Passkey signup rollback failed after authentication failure.',
+                self::callback(
+                    static fn (array $context): bool =>
+                        $context['exception'] === $authenticationFailure
+                        && $context['rollback_exception'] === $rollbackFailure
+                )
+            );
         $this->assertCompleteSignupThrows(
-            $rollbackFailure,
-            'Expected rollback failure was not thrown.'
+            $authenticationFailure,
+            'Expected the original authentication failure was not thrown.'
         );
 
         self::assertTrue($challenge->isConsumed());
