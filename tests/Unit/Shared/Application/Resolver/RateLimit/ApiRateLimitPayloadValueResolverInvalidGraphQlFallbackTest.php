@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlDocumentResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Tests\Unit\UnitTestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -187,7 +188,9 @@ GRAPHQL;
     {
         return new ApiRateLimitPayloadValueResolver(
             $this->createJsonSerializer(),
-            new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver())
+            new ApiRateLimitGraphQlQueryValueResolver(
+                new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver())
+            )
         );
     }
 
