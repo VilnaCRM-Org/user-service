@@ -38,17 +38,17 @@ date: '2026-11-28'
 
 ## Security analysis
 
-| Threat | Control |
-| --- | --- |
+| Threat                                                                                                                | Control                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Login-CSRF / linking the attacker's provider account to the victim (or the victim's provider account to the attacker) | State is single use, tied to the user id and to the flow cookie hash. The cookie is HttpOnly and `Path=/api/auth/social`; another browser cannot present it. |
-| Account takeover by linking an identity already bound elsewhere | Callback refuses it before writing; unique indexes are the last line. |
-| Stolen access token used to add a persistent attacker-controlled login method | Start requires a recent sign-in (sudo mode). |
-| Unlinking leaves the account without any way to sign in | Refused when the user has no other identity and no known password. |
-| Sign-in silently undoes an unlink through the e-mail auto-link | An explicit unlink is remembered (`social_identity_unlinks`); auto-link refuses with `social_identity_unlinked`. |
-| Link used to mint tokens | The link callback returns a redirect only; no tokens, no cookies. |
-| Provider account id leaked through the list | The read model carries only `provider`, `createdAt`, `lastUsedAt`. |
-| Enumeration / abuse | Per-user limiters for start and unlink. |
-| Open redirect after the callback | The redirect target is `FRONTEND_BASE_URL` (validated origin) plus a validated absolute path; the result is query-encoded. |
+| Account takeover by linking an identity already bound elsewhere                                                       | Callback refuses it before writing; unique indexes are the last line.                                                                                        |
+| Stolen access token used to add a persistent attacker-controlled login method                                         | Start requires a recent sign-in (sudo mode).                                                                                                                 |
+| Unlinking leaves the account without any way to sign in                                                               | Refused when the user has no other identity and no known password.                                                                                           |
+| Sign-in silently undoes an unlink through the e-mail auto-link                                                        | An explicit unlink is remembered (`social_identity_unlinks`); auto-link refuses with `social_identity_unlinked`.                                             |
+| Link used to mint tokens                                                                                              | The link callback returns a redirect only; no tokens, no cookies.                                                                                            |
+| Provider account id leaked through the list                                                                           | The read model carries only `provider`, `createdAt`, `lastUsedAt`.                                                                                           |
+| Enumeration / abuse                                                                                                   | Per-user limiters for start and unlink.                                                                                                                      |
+| Open redirect after the callback                                                                                      | The redirect target is `FRONTEND_BASE_URL` (validated origin) plus a validated absolute path; the result is query-encoded.                                   |
 
 ## Decisions
 

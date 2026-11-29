@@ -61,6 +61,7 @@ e-mail differs from the account e-mail, list the linked providers and detach one
    example `crm.example.com` and `api.example.com`): the cookie then travels on the
    top-level redirect from the provider back to the API callback. A CRM on a different
    registrable domain cannot complete the flow.
+
 2. `GET /api/auth/social/{provider}/callback` finishes a link flow. It attaches the
    provider account to the user recorded in the state, issues **no** tokens and no
    cookie, and answers `302` to
@@ -79,13 +80,21 @@ e-mail differs from the account e-mail, list the linked providers and detach one
 ```graphql
 query {
   socialIdentities {
-    edges { node { provider createdAt lastUsedAt } }
+    edges {
+      node {
+        provider
+        createdAt
+        lastUsedAt
+      }
+    }
   }
 }
 
 mutation {
   unlinkSocialIdentityUser(input: { provider: "github", twoFactorCode: "123456" }) {
-    user { success }
+    user {
+      success
+    }
   }
 }
 ```
