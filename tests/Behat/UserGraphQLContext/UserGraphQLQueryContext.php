@@ -40,6 +40,7 @@ final class UserGraphQLQueryContext implements Context
     public function expectingToGetIdEmailAndInitials(): void
     {
         $this->expectingToGetIdAndEmail();
+        $this->state->addResponseField('initials');
     }
 
     /**
