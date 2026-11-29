@@ -28,6 +28,24 @@ final class UserGraphQLAuthenticationContext implements Context
     }
 
     /**
+     * @When /^I send an application\/graphql "signIn" mutation with email "([^"]*)" and password "([^"]*)"$/
+     */
+    public function iSendRawGraphqlBodySignInMutation(
+        string $email,
+        string $password
+    ): void {
+        $this->requestExecutor->sendRawPayload(
+            sprintf(
+                'mutation { signInUser(input: { email: "%s", password: "%s" }) { %s } }',
+                $email,
+                $password,
+                'user { success }'
+            ),
+            'application/graphql'
+        );
+    }
+
+    /**
      * @When /^I send a GraphQL mutation "completeTwoFactor" with pending_session_id "([^"]*)" and code "([^"]*)"$/
      */
     public function iSendCompleteTwoFactorMutation(

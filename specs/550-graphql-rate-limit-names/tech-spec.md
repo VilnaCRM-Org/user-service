@@ -1,6 +1,6 @@
 # Tech spec: GraphQL auth mutations bypass rate limiting (#550)
 
-Delivery scale: QUICK (security bug fix, 1 source file, no API contract change).
+Delivery scale: QUICK (security bug fix inside the rate-limit resolver directory, no API contract change).
 
 ## Problem
 
@@ -17,10 +17,23 @@ same wrong names, so they passed.
 
 ## Fix
 
-- Six public constants plus `THROTTLED_MUTATIONS` on the resolver; the `match` uses the constants.
-- Input shape verified per mutation: all read `variables.input` or `variables` (unchanged):
-  `email` (signInUser), `pendingSessionId` (completeTwoFactorUser); refreshTokenUser,
-  confirmPasswordResetUser, signOutUser and signOutAllUser need no input (IP / JWT subject keys).
+- Six public constants plus `THROTTLED_MUTATIONS` on the resolver; the `match` uses only the
+  constants. When #547 and #551 merge, their arms (`updateUser`, `setPasswordUser`,
+  `confirmEmailChangeUser`, `cancelEmailChangeUser`, `unlinkSocialIdentityUser`) must become
+  constants listed in `THROTTLED_MUTATIONS` too.
+- Alternative transports and inline arguments are in scope (found in review): a regex over the
+  raw query and `variables.input` let aliases, comments, fragments, inline arguments,
+  `application/graphql` bodies, URL query parameters and GET requests slip through.
+  `GraphQlMutationInvocationExtractor` now rebuilds what API Platform executes
+  (`GraphQlRequestParameterResolver` mirrors `EntrypointAction::parseRequest`), parses the
+  query with webonyx `Parser::parse` (syntax error: no targets), selects the mutation
+  operations (`operationName` or all), walks root fields through inline fragments and named
+  fragment spreads (each fragment once), ignores aliases and emits one `(field, input)` pair
+  per occurrence. `input` comes from the AST (inline literals, variables, variable defaults,
+  nesting), so each `signInUser` call consumes its own per-email limiter.
+- The old `completeTwoFactor` substring match in `ApiRateLimitAuthTargetResolver` was removed;
+  the GraphQL resolver is the single source (it also matched `completeTwoFactorUser`, which
+  consumed the 2FA limiters twice per request).
 - No change to limits or quality configs.
 
 ## AC to test mapping
@@ -28,19 +41,17 @@ same wrong names, so they passed.
 | AC | Test |
 | --- | --- |
 | Six mutations rate limited like REST | Unit: `ApiRateLimitGraphQlResolverTest`, `...EdgeCasesTest`, `ApiRateLimitRequestResolverLimitersTest` (real names). Behat: `features/rate_limiting.feature` GraphQL scenarios for all six. |
-| Every match name exists in schema, enforced | Unit: `ApiRateLimitGraphQlResolverSchemaTest` parses `.github/graphql-spec/spec`. |
+| Every match name exists in schema, enforced | Unit: `ApiRateLimitGraphQlResolverSchemaTest` parses `.github/graphql-spec/spec` and resolves a request per throttled constant to non-empty targets. |
+| Inline arguments, aliases, fragments, comments, `application/graphql`, URL query, GET, `operationName`, syntax errors | Unit: `GraphQlMutationInvocationExtractor*Test`, `ApiRateLimitGraphQlResolverTransportTest`. Behat: per-email limit with inline arguments and with an `application/graphql` body. |
+| 2FA limiters consumed once per request | Unit: `ApiRateLimitRequestResolverLimitersTest::testCompleteTwoFactorUserMutationConsumesEachLimiterExactlyOnce`. |
 
 ## Impact
 
-`src/Shared/Application/Resolver/RateLimit/ApiRateLimitGraphQlResolver.php`, unit tests, Behat
-feature and GraphQL auth context (new `confirmPasswordReset` step). PRs #547 and #551 add arms
-to the same `match`; expect a small textual conflict, keep all arms.
-
-## Known limitation (follow-up)
-
-The resolver reads input only from `variables`; inline literal arguments
-(`signInUser(input: {email: "x"})`) are not parsed, so the per-email and per-2FA-user limiters
-are skipped for inline literals (IP limiters still apply). Out of scope for #550.
+`src/Shared/Application/Resolver/RateLimit/` (`ApiRateLimitGraphQlResolver`,
+`ApiRateLimitAuthTargetResolver`, four new `GraphQl*` resolver classes), unit tests, Behat
+feature and GraphQL contexts. `GraphQL\` is already an allowed Application dependency (Deptrac
+0 violations). PRs #547 and #551 add arms to the same `match`; expect a small textual
+conflict, keep all arms.
 
 ## Readiness self-check
 

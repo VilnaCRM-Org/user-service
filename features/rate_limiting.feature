@@ -250,6 +250,16 @@ Feature: Rate Limiting
     Then the response status code should be 429
     And the response should have header "Retry-After"
 
+  Scenario: GraphQL signInUser with inline arguments follows the per-email sign-in limit
+    Given 5 sign-in requests for email "gql-inline-email@test.com" have been sent within 1 minute
+    When I send a GraphQL mutation "signIn" with email "gql-inline-email@test.com" and password "passWORD1"
+    Then the response status code should be 429
+
+  Scenario: GraphQL signInUser sent as an application/graphql body follows the per-email sign-in limit
+    Given 5 sign-in requests for email "gql-raw-email@test.com" have been sent within 1 minute
+    When I send an application/graphql "signIn" mutation with email "gql-raw-email@test.com" and password "passWORD1"
+    Then the response status code should be 429
+
   Scenario: GraphQL refreshTokenUser follows the refresh token rate limit
     Given 10 refresh token exchange requests from the same IP have been sent within 1 minute
     When I send a GraphQL mutation "refreshToken" with refresh_token "some-token"
