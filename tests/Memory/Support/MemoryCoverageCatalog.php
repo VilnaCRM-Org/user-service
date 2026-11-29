@@ -59,7 +59,11 @@ final class MemoryCoverageCatalog
         [
             'id' => 'user_query_and_cache',
             'loadScripts' => ['cachePerformance', 'getUser', 'getUsers'],
-            'features' => ['user_localization', 'user_operations'],
+            'features' => [
+                'user_localization',
+                'user_operations',
+                'user_two_factor_enabled',
+            ],
         ],
         [
             'id' => 'user_mutation_and_resend',
@@ -142,6 +146,7 @@ final class MemoryCoverageCatalog
                 'graphQLConfirmUser',
                 'graphQLCreateUser',
                 'graphQLDeleteUser',
+                'graphQLGetCurrentUser',
                 'graphQLGetUser',
                 'graphQLGetUsers',
                 'graphQLResendEmailToUser',
@@ -152,6 +157,7 @@ final class MemoryCoverageCatalog
                 'graphql_authentication',
                 'user_graphql_localization',
                 'user_graphql_operations',
+                'user_two_factor_enabled',
             ],
         ],
         [

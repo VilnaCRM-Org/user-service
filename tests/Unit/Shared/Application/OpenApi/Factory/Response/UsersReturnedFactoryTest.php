@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Shared\Application\OpenApi\Factory\Response;
 use ApiPlatform\OpenApi\Model\Response;
 use App\Shared\Application\OpenApi\Builder\ArrayResponseBuilder;
 use App\Shared\Application\OpenApi\Factory\Response\UsersReturnedFactory;
+use App\Shared\Application\OpenApi\Enum\Requirement;
 use App\Shared\Application\OpenApi\ValueObject\Parameter;
 use App\Tests\Unit\UnitTestCase;
 
@@ -24,6 +25,7 @@ final class UsersReturnedFactoryTest extends UnitTestCase
                 'Users returned',
                 [
                     $this->getConfirmedParam(),
+                    $this->getTwoFactorEnabledParam(),
                     $this->getEmailParam(),
                     $this->getInitialsParam(),
                     $this->getIdParam(),
@@ -41,6 +43,16 @@ final class UsersReturnedFactoryTest extends UnitTestCase
             'confirmed',
             'boolean',
             false
+        );
+    }
+
+    private function getTwoFactorEnabledParam(): Parameter
+    {
+        return new Parameter(
+            'twoFactorEnabled',
+            'boolean',
+            false,
+            requirement: Requirement::OPTIONAL
         );
     }
 

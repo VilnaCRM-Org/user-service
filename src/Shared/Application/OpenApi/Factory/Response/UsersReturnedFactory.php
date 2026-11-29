@@ -6,6 +6,7 @@ namespace App\Shared\Application\OpenApi\Factory\Response;
 
 use ApiPlatform\OpenApi\Model\Response;
 use App\Shared\Application\OpenApi\Builder\ArrayResponseBuilder;
+use App\Shared\Application\OpenApi\Enum\Requirement;
 use App\Shared\Application\OpenApi\ValueObject\Parameter;
 
 final class UsersReturnedFactory implements AbstractResponseFactory
@@ -21,6 +22,7 @@ final class UsersReturnedFactory implements AbstractResponseFactory
             'Users returned',
             [
                 $this->getConfirmedParam(),
+                $this->getTwoFactorEnabledParam(),
                 $this->getEmailParam(),
                 $this->getInitialsParam(),
                 $this->getIdParam(),
@@ -35,6 +37,16 @@ final class UsersReturnedFactory implements AbstractResponseFactory
             'confirmed',
             'boolean',
             false
+        );
+    }
+
+    public function getTwoFactorEnabledParam(): Parameter
+    {
+        return new Parameter(
+            'twoFactorEnabled',
+            'boolean',
+            false,
+            requirement: Requirement::OPTIONAL
         );
     }
 

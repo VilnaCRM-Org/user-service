@@ -100,6 +100,46 @@ Feature: User GraphQL Operations
     When graphQL request is send
     Then graphql error message should be "Old password is invalid"
 
+  Scenario: Updating initials of a user whose stored password breaks the password rules
+    Given I am authenticated as user "gql-legacy-pwd1@test.com" with id "8be90127-9840-4235-a6da-39b8debfb120"
+    And requesting to return user's id and initials
+    And user with id "8be90127-9840-4235-a6da-39b8debfb120" and password "password1" exists
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb120" and password "password1" to new initials "New Name"
+    When graphQL request is send
+    Then mutation response should return requested fields
+
+  Scenario: Setting a compliant new password for a user whose stored password breaks the password rules
+    Given I am authenticated as user "gql-legacy-pwd2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb121"
+    And requesting to return user's id
+    And user with id "8be90127-9840-4235-a6da-39b8debfb121" and password "password1" exists
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb121" and password "password1" to new password "passWORD2"
+    When graphQL request is send
+    Then mutation response should return requested fields
+
+  Scenario: Updating user with a non-compliant new password
+    Given I am authenticated as user "gql-legacy-pwd3@test.com" with id "8be90127-9840-4235-a6da-39b8debfb122"
+    And requesting to return user's id
+    And user with id "8be90127-9840-4235-a6da-39b8debfb122" and password "password1" exists
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb122" and password "password1" to new password "password2"
+    When graphQL request is send
+    Then graphql error message should be "newPassword: Password must contain at least one uppercase letter"
+
+  Scenario: Updating user with a wrong current password that breaks the password rules
+    Given I am authenticated as user "gql-legacy-pwd4@test.com" with id "8be90127-9840-4235-a6da-39b8debfb123"
+    And requesting to return user's id
+    And user with id "8be90127-9840-4235-a6da-39b8debfb123" and password "password1" exists
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb123" and password "short" to new initials "New Name"
+    When graphQL request is send
+    Then graphql error message should be "Old password is invalid"
+
+  Scenario: Updating user with a blank current password
+    Given I am authenticated as user "gql-legacy-pwd5@test.com" with id "8be90127-9840-4235-a6da-39b8debfb124"
+    And requesting to return user's id and email
+    And user with id "8be90127-9840-4235-a6da-39b8debfb124" and password "password1" exists
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb124" and password "" to new email "gql-blank-pwd@mail.com"
+    When graphQL request is send
+    Then graphql error message should be "password: This value should not be blank."
+
   Scenario: Updating a non-existing user
     Given I am authenticated as user "gql-ops-auth11@test.com"
     And requesting to return user's id and email
@@ -189,6 +229,41 @@ Feature: User GraphQL Operations
     And getting user with id "aaaaaa"
     When graphQL request is send
     Then graphql response should be null
+
+  Scenario: Getting the current user with a Bearer token
+    Given I am authenticated as user "gql-ops-me1@test.com" with id "8be90127-9840-4235-a6da-39b8debfb114"
+    And requesting to return user's id, email, initials and confirmed status
+    And getting the current user
+    When graphQL request is send
+    Then query response should return requested fields
+    And query response should be the user with id "8be90127-9840-4235-a6da-39b8debfb114"
+    And query response should contain the user's initials and confirmed status
+
+  Scenario: Getting the current user returns the same id as the user query
+    Given I am authenticated as user "gql-ops-me2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb115"
+    And requesting to return user's id and email
+    And getting user with id "8be90127-9840-4235-a6da-39b8debfb115"
+    When graphQL request is send
+    Then query response should be the user with id "8be90127-9840-4235-a6da-39b8debfb115"
+    Given getting the current user
+    When graphQL request is send
+    Then query response should be the user with id "8be90127-9840-4235-a6da-39b8debfb115"
+
+  Scenario: Getting the current user with the session cookie
+    Given I am authenticated via session cookie as user "gql-ops-me3@test.com" with id "8be90127-9840-4235-a6da-39b8debfb117"
+    And requesting to return user's id and email
+    And getting the current user
+    When graphQL request is send
+    Then query response should be the user with id "8be90127-9840-4235-a6da-39b8debfb117"
+
+  Scenario: Getting the current user is rejected when the token's user no longer exists
+    Given I am authenticated as user "gql-ops-me4@test.com" with id "8be90127-9840-4235-a6da-39b8debfb116"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb116" no longer exists
+    And requesting to return user's id and email
+    And getting the current user
+    When graphQL request is send
+    Then the response status code should be 401
+    And the error message should be "Authentication required."
 
   Scenario: Getting collection of users
     Given I am authenticated as user "gql-ops-auth23@test.com"

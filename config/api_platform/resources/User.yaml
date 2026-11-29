@@ -77,6 +77,12 @@ resources:
       - class: 'ApiPlatform\Metadata\GraphQl\QueryCollection'
         security: "is_granted('ROLE_USER')"
         provider: 'App\User\Application\Provider\UserCollectionProvider'
+      - class: 'ApiPlatform\Metadata\GraphQl\Query'
+        name: 'me'
+        resolver: 'App\User\Application\Resolver\AuthenticatedUserQueryResolver'
+        args: {}
+        read: false
+        security: "is_granted('ROLE_USER')"
       - class: 'ApiPlatform\Metadata\GraphQl\DeleteMutation'
         normalizationContext:
           groups: ['deleteMutationOutput']
@@ -153,3 +159,14 @@ resources:
             type: 'String!'
           newPassword:
             type: 'String!'
+
+# API Platform reads property metadata from a top-level "properties" key, keyed
+# by resource class. Nested under a resource it is silently ignored.
+properties:
+  App\User\Domain\Entity\User:
+    twoFactorEnabled:
+      # Owner-only field: hidden for every principal except the signed-in
+      # owner of the record, on every REST and GraphQL operation. The serializer
+      # also evaluates it with a null object while listing the attributes of a
+      # class that is denormalized (GraphQL delete), hence the null check.
+      security: "is_granted('ROLE_USER') and object != null and object.getId() == user.getId().__toString()"

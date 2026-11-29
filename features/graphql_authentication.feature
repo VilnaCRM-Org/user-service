@@ -138,6 +138,12 @@ Feature: GraphQL Authentication and Hardening
     Then the response status code should be 200
     And the GraphQL response should contain an authorization error
 
+  Scenario: Unauthenticated GraphQL current user query returns authorization error
+    When I send a GraphQL query for the current user
+    Then the response status code should be 200
+    And the GraphQL response should contain an authorization error
+    And the GraphQL response should not contain user data
+
   # NFR-24: GraphQL introspection control
 
   Scenario: GraphQL introspection disabled in production environment

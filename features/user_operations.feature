@@ -208,6 +208,30 @@ Feature: User Operations
     Then the response status code should be 400
     And the error message should be "Old password is invalid"
 
+  Scenario: Replacing a user whose stored password breaks the password rules
+    Given I am authenticated as user "put-legacy1@test.com" with id "8be90127-9840-4235-a6da-39b8debfb234"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb234" and password "password1" exists
+    And updating user with email "put-legacy1-new@mail.com", initials "name surname", oldPassword "password1", newPassword "passWORD2"
+    When PUT request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb234"
+    Then the response status code should be 200
+    And user with id "8be90127-9840-4235-a6da-39b8debfb234" should be returned
+
+  Scenario: Replacing a user with a non-compliant new password
+    Given I am authenticated as user "put-legacy2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb235"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb235" and password "password1" exists
+    And updating user with email "put-legacy2-new@mail.com", initials "name surname", oldPassword "password1", newPassword "password2"
+    When PUT request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb235"
+    Then the response status code should be 422
+    And violation should be "Password must contain at least one uppercase letter"
+
+  Scenario: Replacing a user with a wrong current password that breaks the password rules
+    Given I am authenticated as user "put-legacy3@test.com" with id "8be90127-9840-4235-a6da-39b8debfb236"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb236" and password "password1" exists
+    And updating user with email "put-legacy3-new@mail.com", initials "name surname", oldPassword "short", newPassword "passWORD2"
+    When PUT request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb236"
+    Then the response status code should be 400
+    And the error message should be "Old password is invalid"
+
   Scenario: Replacing a non-existing user
     Given I am authenticated as user "put-auth3@test.com"
     When PUT request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb221"
@@ -263,6 +287,38 @@ Feature: User Operations
     And user with id "8be90127-9840-4235-a6da-39b8debfb222" and password "passWORD1" exists
     And updating user with email "testpatch@mail.com", initials "name surname", oldPassword "wrongpassWORD1", newPassword "passWORD1"
     When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb222"
+    Then the response status code should be 400
+    And the error message should be "Old password is invalid"
+
+  Scenario: Updating initials of a user whose stored password breaks the password rules
+    Given I am authenticated as user "patch-legacy1@test.com" with id "8be90127-9840-4235-a6da-39b8debfb230"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb230" and password "password1" exists
+    And updating user with email "patch-legacy1-new@mail.com", initials "New Name", oldPassword "password1"
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb230"
+    Then the response status code should be 200
+    And user with id "8be90127-9840-4235-a6da-39b8debfb230" should be returned
+
+  Scenario: Setting a compliant new password for a user whose stored password breaks the password rules
+    Given I am authenticated as user "patch-legacy2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb231"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb231" and password "password1" exists
+    And updating user with email "patch-legacy2-new@mail.com", initials "name surname", oldPassword "password1", newPassword "passWORD2"
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb231"
+    Then the response status code should be 200
+    And user with id "8be90127-9840-4235-a6da-39b8debfb231" should be returned
+
+  Scenario: Updating user with a non-compliant new password
+    Given I am authenticated as user "patch-legacy3@test.com" with id "8be90127-9840-4235-a6da-39b8debfb232"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb232" and password "password1" exists
+    And updating user with email "patch-legacy3-new@mail.com", initials "name surname", oldPassword "password1", newPassword "password2"
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb232"
+    Then the response status code should be 422
+    And violation should be "Password must contain at least one uppercase letter"
+
+  Scenario: Updating user with a wrong current password that breaks the password rules
+    Given I am authenticated as user "patch-legacy4@test.com" with id "8be90127-9840-4235-a6da-39b8debfb233"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb233" and password "password1" exists
+    And updating user with email "patch-legacy4-new@mail.com", initials "name surname", oldPassword "short"
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb233"
     Then the response status code should be 400
     And the error message should be "Old password is invalid"
 
