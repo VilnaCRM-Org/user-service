@@ -48,7 +48,7 @@ final class PasskeyAuthenticationIssuerFailureTest extends UnitTestCase
         $this->issuer->publishFailure($email, $ipAddress, $userAgent, 'invalid_passkey');
     }
 
-    public function testPublishFailureLogsDispatchErrorsWithFullContext(): void
+    public function testPublishFailureLogsOnlyTheExceptionWithoutPersonalData(): void
     {
         $ipAddress = $this->faker->ipv4();
         $userAgent = $this->faker->userAgent();
@@ -56,7 +56,7 @@ final class PasskeyAuthenticationIssuerFailureTest extends UnitTestCase
         $this->signInPublisher->expects($this->once())
             ->method('publishFailed')
             ->willThrowException($thrown);
-        $this->expectDispatchWarning($thrown, $ipAddress, $userAgent);
+        $this->expectDispatchWarning($thrown);
 
         $this->issuer->publishFailure(
             $this->faker->safeEmail(),
@@ -66,11 +66,8 @@ final class PasskeyAuthenticationIssuerFailureTest extends UnitTestCase
         );
     }
 
-    private function expectDispatchWarning(
-        RuntimeException $thrown,
-        string $ipAddress,
-        string $userAgent
-    ): void {
+    private function expectDispatchWarning(RuntimeException $thrown): void
+    {
         $this->logger->expects($this->once())
             ->method('warning')
             ->with(
@@ -78,8 +75,6 @@ final class PasskeyAuthenticationIssuerFailureTest extends UnitTestCase
                 self::callback(
                     static fn (array $context): bool => $context === [
                         'exception' => $thrown,
-                        'ip_address' => $ipAddress,
-                        'user_agent' => $userAgent,
                     ]
                 )
             );

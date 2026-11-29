@@ -405,10 +405,11 @@ final class PasskeySignUpAuthenticationRollbackTest extends UnitTestCase
     private function hasSignInWarningContext(array $context, RuntimeException $failure): bool
     {
         self::assertSame($failure, $context['exception']);
-        self::assertSame($this->objects->user('ipAddress'), $context['ip_address']);
-        self::assertSame($this->objects->user('userAgent'), $context['user_agent']);
+        self::assertIsString($context['user_id'] ?? null);
+        self::assertNotSame('', $context['user_id']);
+        self::assertArrayNotHasKey('ip_address', $context);
+        self::assertArrayNotHasKey('user_agent', $context);
         self::assertArrayNotHasKey('session_id', $context);
-        self::assertArrayNotHasKey('user_id', $context);
 
         return true;
     }

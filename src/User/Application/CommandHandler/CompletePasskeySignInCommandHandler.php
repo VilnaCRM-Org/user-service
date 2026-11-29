@@ -6,6 +6,7 @@ namespace App\User\Application\CommandHandler;
 
 use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 use App\User\Application\Command\CompletePasskeySignInCommand;
+use App\User\Application\DTO\PasskeyAuthenticationResult;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
 use App\User\Application\Resolver\PasskeyUserResolver;
@@ -14,6 +15,7 @@ use App\User\Application\Service\PasskeyTwoFactorHandler;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
+use App\User\Domain\Entity\User;
 use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use DateTimeImmutable;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
@@ -38,25 +40,62 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
     {
         $challenge = $this->challengeResolver->resolveAuthentication($command->challengeId);
         $userId = $challenge->getUserId();
-        $storedCredential = $this->resolveStoredCredential($command->credential, $userId);
-        $user = $this->userResolver->resolveCredentialOwner($storedCredential->getUserId());
+        [$storedCredential, $user] = $this->resolveCredentialAndOwner(
+            $command,
+            $userId,
+            $challenge->getEmail()
+        );
         $now = $this->verifyAndMarkUsed($command, $challenge, $user->getEmail(), $storedCredential);
-        $rememberMe = $challenge->isRememberMe();
         $this->challengeResolver->deleteBestEffort($challenge, self::CLEANUP_FAILURE_MESSAGE);
+        $command->setResponse($this->issueAuthentication($command, $user, $challenge, $now));
+    }
+
+    private function issueAuthentication(
+        CompletePasskeySignInCommand $command,
+        User $user,
+        PasskeyChallenge $challenge,
+        DateTimeImmutable $now
+    ): PasskeyAuthenticationResult {
+        $rememberMe = $challenge->isRememberMe();
 
         if ($user->isTwoFactorEnabled()) {
-            $command->setResponse($this->twoFactorHandler->handle($user, $rememberMe, $now));
-
-            return;
+            return $this->twoFactorHandler->handle($user, $rememberMe, $now);
         }
 
-        $command->setResponse($this->authenticationIssuer->issue(
+        return $this->authenticationIssuer->issue(
             $user,
             $rememberMe,
             $command->ipAddress,
             $command->userAgent,
             $now
-        ));
+        );
+    }
+
+    /**
+     * @return array{PasskeyCredential, User}
+     */
+    private function resolveCredentialAndOwner(
+        CompletePasskeySignInCommand $command,
+        ?string $userId,
+        ?string $challengeEmail
+    ): array {
+        try {
+            $storedCredential = $this->resolveStoredCredential($command->credential, $userId);
+
+            return [
+                $storedCredential,
+                $this->userResolver->resolveCredentialOwner($storedCredential->getUserId()),
+            ];
+        } catch (UnauthorizedHttpException $exception) {
+            $this->authenticationIssuer->publishFailure(
+                $challengeEmail ?? '',
+                $command->ipAddress,
+                $command->userAgent,
+                self::FAILURE_REASON
+            );
+
+            throw $exception;
+        }
     }
 
     /**
