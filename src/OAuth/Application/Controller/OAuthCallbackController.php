@@ -77,9 +77,23 @@ final readonly class OAuthCallbackController
             OAuthFlowCookieFactory::COOKIE_NAME
         );
 
-        if ($code === '' || $state === '' || $flowBindingToken === '') {
+        if (
+            ($code === '' && !$this->isProviderDenial($request))
+            || $state === ''
+            || $flowBindingToken === ''
+        ) {
             throw new MissingOAuthParametersException();
         }
+    }
+
+    /**
+     * The provider sends `?error=access_denied` and no code when the user
+     * refuses the consent screen.
+     */
+    private function isProviderDenial(Request $request): bool
+    {
+        return $request->query->getString('code') === ''
+            && $request->query->getString('error') !== '';
     }
 
     private function dispatchCommand(
@@ -93,6 +107,7 @@ final readonly class OAuthCallbackController
             $request->cookies->getString(OAuthFlowCookieFactory::COOKIE_NAME),
             $request->getClientIp() ?? '0.0.0.0',
             $request->headers->get('User-Agent', ''),
+            $this->isProviderDenial($request),
         );
 
         $this->commandBus->dispatch($command);
