@@ -146,7 +146,7 @@ have neither a comparable maintenance record nor idempotence.
 
 ## Local development and tests
 
-- `make start` starts a single-node Kafka (`kafka` service of `docker-compose.override.yml`). Read
+- `make start` starts a single-node Kafka (`kafka` service of `docker-compose.yml`, also defined in `docker-compose.load-tests.yml`, so the memory, schemathesis and load stacks get it too). Read
   what was published with
   `docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic notifications --from-beginning`.
 - The unit tests cover the mapping, the envelope rules and the contract of notification-service
