@@ -4,58 +4,19 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\CommandHandler;
 
-use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\PasskeyAuthenticationResult;
 use App\User\Application\DTO\VerifiedPasskeyCredential;
 use App\User\Application\Factory\ExpiringPendingTwoFactorFactory;
-use App\User\Application\Factory\IdFactoryInterface;
-use App\User\Application\Factory\IssuedSessionFactoryInterface;
-use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Domain\Entity\PendingTwoFactor;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\PendingTwoFactorFactory;
-use App\User\Domain\Repository\PasskeyChallengeRepositoryInterface;
-use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
-use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
-use App\User\Domain\Repository\UserRepositoryInterface;
-use App\User\Infrastructure\Publisher\SignInPublisherInterface;
 use DateTimeImmutable;
 use InvalidArgumentException;
-use PHPUnit\Framework\MockObject\MockObject;
 
-final class PasskeySignInTwoFactorCommandHandlerTest extends UnitTestCase
+final class PasskeySignInTwoFactorCommandHandlerTest extends PasskeySignInCommandHandlerTestCase
 {
-    private UserRepositoryInterface&MockObject $userRepository;
-    private PasskeyCredentialRepositoryInterface&MockObject $credentialRepository;
-    private PasskeyChallengeRepositoryInterface&MockObject $challengeRepository;
-    private IdFactoryInterface&MockObject $idFactory;
-    private PasskeyCredentialValidatorInterface&MockObject $credentialValidator;
-    private IssuedSessionFactoryInterface&MockObject $sessionFactory;
-    private PendingTwoFactorRepositoryInterface&MockObject $pendingTwoFactorRepository;
-    private SignInPublisherInterface&MockObject $signInPublisher;
-    private PasskeyCommandHandlerTestObjects $objects;
-
-    #[\Override]
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->userRepository = $this->createMock(UserRepositoryInterface::class);
-        $this->credentialRepository = $this->createMock(
-            PasskeyCredentialRepositoryInterface::class
-        );
-        $this->challengeRepository = $this->createMock(PasskeyChallengeRepositoryInterface::class);
-        $this->idFactory = $this->createMock(IdFactoryInterface::class);
-        $this->credentialValidator = $this->createMock(PasskeyCredentialValidatorInterface::class);
-        $this->sessionFactory = $this->createMock(IssuedSessionFactoryInterface::class);
-        $this->pendingTwoFactorRepository = $this->createMock(
-            PendingTwoFactorRepositoryInterface::class
-        );
-        $this->signInPublisher = $this->createMock(SignInPublisherInterface::class);
-        $this->objects = new PasskeyCommandHandlerTestObjects($this->faker);
-    }
 
     public function testCompleteCreatesPendingTwoFactorForUserWithTwoFactorEnabled(): void
     {
@@ -104,21 +65,6 @@ final class PasskeySignInTwoFactorCommandHandlerTest extends UnitTestCase
         return $user;
     }
 
-    private function createSupport(): PasskeySignInCommandHandlerTestSupport
-    {
-        return new PasskeySignInCommandHandlerTestSupport(
-            $this->userRepository,
-            $this->credentialRepository,
-            $this->challengeRepository,
-            $this->idFactory,
-            $this->credentialValidator,
-            $this->sessionFactory,
-            $this->pendingTwoFactorRepository,
-            $this->signInPublisher,
-            $this->objects
-        );
-    }
-
     private function expectAuthenticationChallenge(PasskeyChallenge $challenge): void
     {
         $this->challengeRepository->expects($this->once())
@@ -143,32 +89,6 @@ final class PasskeySignInTwoFactorCommandHandlerTest extends UnitTestCase
     /**
      * @param array<string, scalar|array|null> $credentialPayload
      */
-    private function expectCredentialLookup(
-        array $credentialPayload,
-        string $credentialId,
-        PasskeyCredential $storedCredential
-    ): void {
-        $this->credentialValidator->expects($this->once())
-            ->method('extractCredentialId')
-            ->with($credentialPayload)
-            ->willReturn($credentialId);
-        $this->credentialRepository->expects($this->once())
-            ->method('findByCredentialId')
-            ->with($credentialId)
-            ->willReturn($storedCredential);
-    }
-
-    private function expectUserLookup(User $user): void
-    {
-        $this->userRepository->expects($this->once())
-            ->method('findById')
-            ->with($user->getId())
-            ->willReturn($user);
-    }
-
-    /**
-     * @param array<string, scalar|array|null> $credentialPayload
-     */
     private function expectAssertionVerification(
         PasskeyChallenge $challenge,
         array $credentialPayload,
@@ -181,14 +101,6 @@ final class PasskeySignInTwoFactorCommandHandlerTest extends UnitTestCase
                 $storedCredential->getCredentialId(),
                 $this->objects->credential('credentialRecord')
             ));
-    }
-
-    private function expectCredentialSaved(PasskeyCredential $storedCredential): void
-    {
-        $this->credentialRepository->expects($this->once())
-            ->method('recordUsage')
-            ->with($storedCredential, $this->objects->credential('credentialRecord'))
-            ->willReturn(true);
     }
 
     private function expectAuthenticationNotIssued(): void

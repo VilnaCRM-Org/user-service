@@ -4,76 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\CommandHandler;
 
-use App\Shared\Domain\Bus\Event\EventBusInterface;
-use App\Shared\Infrastructure\Factory\UuidFactory as SharedUuidFactory;
-use App\Shared\Infrastructure\Transformer\UuidTransformer;
-use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\IssuedSession;
-use App\User\Application\DTO\VerifiedPasskeyCredential;
-use App\User\Application\Factory\EventIdFactoryInterface;
-use App\User\Application\Factory\IdFactoryInterface;
-use App\User\Application\Factory\IssuedSessionFactoryInterface;
-use App\User\Application\Factory\PasskeyAuthenticationResultFactory;
-use App\User\Application\Factory\PasskeyUserFactory;
-use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
-use App\User\Domain\Collection\UserCollection;
-use App\User\Domain\Contract\PasswordHasherInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
-use App\User\Domain\Factory\Event\UserRegisteredEventFactory;
-use App\User\Domain\Factory\UserFactory;
-use App\User\Domain\Repository\PasskeyChallengeRepositoryInterface;
-use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
-use App\User\Domain\Repository\UserRepositoryInterface;
-use App\User\Infrastructure\Publisher\SignInPublisherInterface;
-use DateTimeImmutable;
-use PHPUnit\Framework\MockObject\MockObject;
-use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
-final class PasskeyCredentialSaveFailureCommandHandlerTest extends UnitTestCase
+final class PasskeyCredentialSaveFailureCommandHandlerTest extends PasskeySignUpCommandHandlerTestCase
 {
-    private UserRepositoryInterface&MockObject $userRepository;
-    private PasskeyCredentialRepositoryInterface&MockObject $credentialRepository;
-    private PasskeyChallengeRepositoryInterface&MockObject $challengeRepository;
-    private PasskeyCredentialValidatorInterface&MockObject $credentialValidator;
-    private IssuedSessionFactoryInterface&MockObject $sessionFactory;
-    private PasswordHasherInterface&MockObject $passwordHasher;
-    private IdFactoryInterface&MockObject $idFactory;
-    private EventBusInterface&MockObject $eventBus;
-    private EventIdFactoryInterface&MockObject $eventIdFactory;
-    private SignInPublisherInterface&MockObject $signInPublisher;
-    private LoggerInterface&MockObject $logger;
-    private PasskeyCommandHandlerTestObjects $objects;
-    /**
-     * @var array{id: string}
-     */
-    private array $credentialPayload;
-
-    #[\Override]
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->userRepository = $this->createMock(UserRepositoryInterface::class);
-        $this->userRepository->method('findByEmailCaseInsensitive')
-            ->willReturn(new UserCollection());
-        $this->credentialRepository = $this->createMock(
-            PasskeyCredentialRepositoryInterface::class
-        );
-        $this->challengeRepository = $this->createMock(PasskeyChallengeRepositoryInterface::class);
-        $this->credentialValidator = $this->createMock(PasskeyCredentialValidatorInterface::class);
-        $this->sessionFactory = $this->createMock(IssuedSessionFactoryInterface::class);
-        $this->passwordHasher = $this->createMock(PasswordHasherInterface::class);
-        $this->idFactory = $this->createMock(IdFactoryInterface::class);
-        $this->eventBus = $this->createMock(EventBusInterface::class);
-        $this->eventIdFactory = $this->createMock(EventIdFactoryInterface::class);
-        $this->signInPublisher = $this->createMock(SignInPublisherInterface::class);
-        $this->logger = $this->createMock(LoggerInterface::class);
-        $this->objects = new PasskeyCommandHandlerTestObjects($this->faker);
-        $this->credentialPayload = ['id' => $this->objects->credential('rawCredentialId')];
-    }
 
     public function testCompleteSignupRejectsDuplicateCredentialId(): void
     {
@@ -167,36 +105,6 @@ final class PasskeyCredentialSaveFailureCommandHandlerTest extends UnitTestCase
             $this->credentialPayload,
             $this->objects->credential('credentialLabel'),
             $userId
-        );
-    }
-
-    private function support(): PasskeyRegistrationCommandHandlerTestSupport
-    {
-        return new PasskeyRegistrationCommandHandlerTestSupport(
-            $this->userRepository,
-            $this->credentialRepository,
-            $this->challengeRepository,
-            $this->credentialValidator,
-            new PasskeyRegistrationCommandHandlerFactories(
-                new PasskeyAuthenticationResultFactory($this->sessionFactory),
-                $this->createUserFactory(),
-                $this->logger
-            ),
-            $this->idFactory,
-            $this->eventBus,
-            $this->signInPublisher,
-            $this->objects
-        );
-    }
-
-    private function createUserFactory(): PasskeyUserFactory
-    {
-        return new PasskeyUserFactory(
-            $this->passwordHasher,
-            new UserFactory(),
-            new UuidTransformer(new SharedUuidFactory()),
-            $this->eventIdFactory,
-            new UserRegisteredEventFactory()
         );
     }
 
@@ -304,76 +212,12 @@ final class PasskeyCredentialSaveFailureCommandHandlerTest extends UnitTestCase
             );
     }
 
-    private function expectClaimedChallenge(PasskeyChallenge $challenge): void
-    {
-        if ($challenge->getPurpose() === PasskeyChallenge::PURPOSE_REGISTRATION) {
-            $this->expectClaimedRegistrationChallenge($challenge);
-
-            return;
-        }
-
-        $this->challengeRepository->expects($this->once())
-            ->method('claimActive')
-            ->with(
-                $this->objects->token('challengeId'),
-                $challenge->getPurpose(),
-                self::isInstanceOf(DateTimeImmutable::class)
-            )
-            ->willReturnCallback(static function (
-                string $id,
-                string $purpose,
-                DateTimeImmutable $consumedAt
-            ) use ($challenge): PasskeyChallenge {
-                $challenge->consume($consumedAt);
-
-                return $challenge;
-            });
-    }
-
-    private function expectClaimedRegistrationChallenge(PasskeyChallenge $challenge): void
-    {
-        $this->challengeRepository->expects($this->once())
-            ->method('claimActiveForUser')
-            ->with(
-                $this->objects->token('challengeId'),
-                PasskeyChallenge::PURPOSE_REGISTRATION,
-                $challenge->getUserId(),
-                self::isInstanceOf(DateTimeImmutable::class)
-            )
-            ->willReturnCallback(static function (
-                string $id,
-                string $purpose,
-                string $userId,
-                DateTimeImmutable $consumedAt
-            ) use ($challenge): PasskeyChallenge {
-                $challenge->consume($consumedAt);
-
-                return $challenge;
-            });
-    }
-
     private function expectEmailIsAvailable(): void
     {
         $this->userRepository->expects($this->once())
             ->method('findByEmail')
             ->with($this->objects->user('signupEmail'))
             ->willReturn(null);
-    }
-
-    /**
-     * @param array<string, scalar|array|null> $credentialPayload
-     */
-    private function expectCredentialVerification(
-        PasskeyChallenge $challenge,
-        array $credentialPayload
-    ): void {
-        $this->credentialValidator->expects($this->once())
-            ->method('verifyAttestation')
-            ->with($challenge, $credentialPayload)
-            ->willReturn(new VerifiedPasskeyCredential(
-                $this->objects->credential('credentialId'),
-                $this->objects->credential('credentialRecord')
-            ));
     }
 
     private function expectUserCreationBeforeSave(?RuntimeException $exception): void
@@ -407,13 +251,6 @@ final class PasskeyCredentialSaveFailureCommandHandlerTest extends UnitTestCase
         }
 
         $this->userRepository->expects($this->never())->method('delete');
-    }
-
-    private function expectPasskeyId(): void
-    {
-        $this->idFactory->expects($this->once())
-            ->method('create')
-            ->willReturn($this->objects->credential('passkeyId'));
     }
 
     private function expectCredentialSaveFailure(
