@@ -26,7 +26,8 @@ same wrong names, so they passed.
   `application/graphql` bodies, URL query parameters and GET requests slip through.
   `GraphQlMutationInvocationExtractor` now rebuilds what API Platform executes
   (`GraphQlRequestParameterResolver` mirrors `EntrypointAction::parseRequest`), parses the
-  query with webonyx `Parser::parse` (syntax error: no targets), selects the mutation
+  query with the webonyx parser injected as a closure (see Design: no static access, syntax
+  error: no targets), selects the mutation
   operations (`operationName` or all), walks root fields through inline fragments and named
   fragment spreads (each fragment once), ignores aliases and emits one `(field, input)` pair
   per occurrence. `input` comes from the AST (inline literals, variables, variable defaults,
@@ -35,6 +36,25 @@ same wrong names, so they passed.
   the GraphQL resolver is the single source (it also matched `completeTwoFactorUser`, which
   consumed the 2FA limiters twice per request).
 - No change to limits or quality configs.
+
+## Design: where the parse happens
+
+Evaluated: decorating `ApiPlatform\GraphQl\ExecutorInterface` and passing a graphql-php
+validation rule, so graphql-php parses and API Platform has already decoded the transport.
+Rejected because `EntrypointAction` catches every `\Exception` from the executor and always
+returns `new JsonResponse(...)` (HTTP 200 with a GraphQL `errors` array); a validation error
+is rendered the same way. The executor path therefore cannot produce the 429 with
+`application/problem+json` and `Retry-After` that `ApiRateLimitListener` returns for REST, and
+it would also move the global limiter after the endpoint limiters. Contract constraint wins.
+
+Chosen: keep the `kernel.request` listener (identical 429 body, headers, limiter names, keys,
+single consumption, before any resolver runs) and remove only the static call. The webonyx
+parser is public solely as `Parser::parse()` (the instance `parseDocument()` is private), and
+phpmd-strict forbids static access in `src`. The extractor now receives the parser as a
+`Closure $documentParser`, wired in `config/services.yaml` as the `app.graphql.document_parser`
+service (`from_callable`). No suppression, no config of the quality tools touched; the
+transport rebuilding stays because the request is needed before the executor runs.
+Other library static calls in the rate-limit directory: none.
 
 ## AC to test mapping
 

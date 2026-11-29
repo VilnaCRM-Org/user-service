@@ -16,6 +16,7 @@ use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
+use GraphQL\Language\Parser;
 use Symfony\Component\HttpFoundation\Request;
 
 abstract class RateLimitClientTestCase extends UnitTestCase
@@ -85,6 +86,7 @@ abstract class RateLimitClientTestCase extends UnitTestCase
                 new GraphQlRequestParameterResolver(),
                 new GraphQlRootFieldCollector(),
                 new GraphQlFieldInputResolver(),
+                Parser::parse(...),
             ),
             $resolver,
             $pendingTwoFactorRepository,

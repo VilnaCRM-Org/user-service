@@ -9,6 +9,8 @@ use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor
 use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
 use App\Tests\Unit\UnitTestCase;
+use GraphQL\Language\AST\DocumentNode;
+use GraphQL\Language\Parser;
 use Symfony\Component\HttpFoundation\Request;
 
 final class GraphQlMutationInvocationExtractorTransportTest extends UnitTestCase
@@ -26,6 +28,7 @@ final class GraphQlMutationInvocationExtractorTransportTest extends UnitTestCase
             new GraphQlRequestParameterResolver(),
             new GraphQlRootFieldCollector(),
             new GraphQlFieldInputResolver(),
+            Parser::parse(...),
         );
     }
 
@@ -175,5 +178,33 @@ final class GraphQlMutationInvocationExtractorTransportTest extends UnitTestCase
             ['CONTENT_TYPE' => 'application/json'],
             json_encode($body, JSON_THROW_ON_ERROR)
         );
+    }
+
+    public function testInjectedParserReceivesTheQueryWithoutLocations(): void
+    {
+        $calls = [];
+        $extractor = new GraphQlMutationInvocationExtractor(
+            new GraphQlRequestParameterResolver(),
+            new GraphQlRootFieldCollector(),
+            new GraphQlFieldInputResolver(),
+            static function (string $query, array $options) use (&$calls): DocumentNode {
+                $calls[] = [$query, $options];
+
+                return Parser::parse($query, $options);
+            },
+        );
+        $query = 'mutation { signInUser(input: {email: "s@b.c"}) { id } }';
+        $request = Request::create(
+            self::ENDPOINT,
+            'POST',
+            [],
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/graphql'],
+            $query
+        );
+
+        self::assertSame('s@b.c', $extractor->extract($request)[0]['input']['email']);
+        self::assertSame([[$query, ['noLocation' => true]]], $calls);
     }
 }

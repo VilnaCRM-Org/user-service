@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Resolver\RateLimit;
 
+use Closure;
 use GraphQL\Error\SyntaxError;
 use GraphQL\Language\AST\DocumentNode;
 use GraphQL\Language\AST\OperationDefinitionNode;
-use GraphQL\Language\Parser;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -20,14 +20,23 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * Security: CWE-799 - GraphQL endpoint bypasses per-endpoint rate limiters (#550).
  *
- * @psalm-type GraphQlInvocation = array{field: string, input: array<array-key, array|bool|float|int|string|null>}
+ * @psalm-type GraphQlInvocation = array{
+ *     field: string,
+ *     input: array<array-key, array|bool|float|int|string|null>
+ * }
  */
 final readonly class GraphQlMutationInvocationExtractor
 {
+    /**
+     * @param Closure(string, array<string, bool>): DocumentNode $documentParser the executor's
+     *        parser (webonyx offers it only as a static entry point, so the container
+     *        injects it as a closure, see the `app.graphql.document_parser` service)
+     */
     public function __construct(
         private GraphQlRequestParameterResolver $parameterResolver,
         private GraphQlRootFieldCollector $fieldCollector,
         private GraphQlFieldInputResolver $inputResolver,
+        private Closure $documentParser,
     ) {
     }
 
@@ -60,11 +69,6 @@ final readonly class GraphQlMutationInvocationExtractor
         return $invocations;
     }
 
-    /**
-     * The webonyx parser only offers a static entry point.
-     *
-     * @SuppressWarnings(PHPMD.StaticAccess)
-     */
     private function parseDocument(array|bool|float|int|string|null $query): ?DocumentNode
     {
         if (!is_string($query)) {
@@ -72,7 +76,7 @@ final readonly class GraphQlMutationInvocationExtractor
         }
 
         try {
-            return Parser::parse($query, ['noLocation' => true]);
+            return ($this->documentParser)($query, ['noLocation' => true]);
         } catch (SyntaxError) {
             return null;
         }

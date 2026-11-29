@@ -20,6 +20,7 @@ use DateTimeImmutable;
 use LogicException;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
+use GraphQL\Language\Parser;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -324,6 +325,7 @@ final class ApiRateLimitListenerTest extends UnitTestCase
                 new GraphQlRequestParameterResolver(),
                 new GraphQlRootFieldCollector(),
                 new GraphQlFieldInputResolver(),
+                Parser::parse(...),
             ),
             $clientIdentityResolver,
             null,

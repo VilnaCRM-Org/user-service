@@ -9,6 +9,7 @@ use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor
 use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
 use App\Tests\Unit\UnitTestCase;
+use GraphQL\Language\Parser;
 use Symfony\Component\HttpFoundation\Request;
 
 final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
@@ -26,6 +27,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             new GraphQlRequestParameterResolver(),
             new GraphQlRootFieldCollector(),
             new GraphQlFieldInputResolver(),
+            Parser::parse(...),
         );
     }
 
