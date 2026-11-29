@@ -19,6 +19,7 @@ Feature: User profile photo (avatar)
     Given I am authenticated as user "avatar-orientation@test.com"
     When I upload the avatar fixture "photo-orientation-6.jpg" for the current user
     Then the response status code should be 200
+    And the avatarUrl in the response should be a webp URL
     When I request the avatar URL from the last response
     Then the served avatar should be a 512 x 512 webp image
     And the served avatar should not contain EXIF or GPS metadata
