@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\EventSubscriber;
 
+use App\Shared\Application\Factory\FrontendUrlFactory;
 use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Unit\UnitTestCase;
@@ -26,6 +27,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
 {
+    private const FRONTEND_BASE_URL = 'https://app.example.com';
+
     private UserFactoryInterface $userFactory;
     private ConfirmationTokenFactoryInterface $confirmationTokenFactory;
     private UuidTransformer $uuidTransformer;
@@ -76,7 +79,7 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
             $emailAddress,
             $this->faker->title(),
             $token->getTokenValue(),
-            'email/confirm.html.twig'
+            'email/email_confirmation.html.twig'
         );
 
         $this->tokenRepository->expects($this->once())
@@ -104,7 +107,8 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
             $this->tokenRepository,
             $this->logger,
             $this->translator,
-            $this->mockEmailFactory
+            $this->mockEmailFactory,
+            new FrontendUrlFactory(self::FRONTEND_BASE_URL)
         );
     }
 
@@ -115,18 +119,23 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
     ): void {
         $tokenValue = $token->getTokenValue();
         $subject = $email->getSubject();
+        $confirmationUrl = self::FRONTEND_BASE_URL
+            . '/confirm-email?token=' . urlencode($tokenValue);
 
         $this->tokenRepository->expects($this->once())
             ->method('save')->with($this->equalTo($token));
 
-        $this->setTranslatorExpectation($email, $tokenValue);
+        $this->setTranslatorExpectation($email, $confirmationUrl);
 
         $this->mockEmailFactory->expects($this->once())
             ->method('create')->with(
                 $emailAddress,
                 $subject,
-                $tokenValue,
-                'email/confirm.html.twig'
+                $confirmationUrl,
+                'email/email_confirmation.html.twig',
+                [
+                    'confirmationUrl' => $confirmationUrl,
+                ]
             )->willReturn($email);
 
         $this->mailer->expects($this->once())
@@ -140,7 +149,7 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
 
     private function setTranslatorExpectation(
         Email $email,
-        string $tokenValue
+        string $confirmationUrl
     ): void {
         $this->translator->expects($this->exactly(2))
             ->method('trans')
@@ -148,9 +157,12 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
                 $this->expectSequential(
                     [
                         ['email.confirm.subject'],
-                        ['email.confirm.text', ['tokenValue' => $tokenValue]],
+                        [
+                            'email.confirm.text',
+                            ['confirmationUrl' => $confirmationUrl],
+                        ],
                     ],
-                    [$email->getSubject(), $tokenValue]
+                    [$email->getSubject(), $confirmationUrl]
                 )
             );
     }

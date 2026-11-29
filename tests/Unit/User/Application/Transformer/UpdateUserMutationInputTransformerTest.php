@@ -62,6 +62,23 @@ final class UpdateUserMutationInputTransformerTest extends UnitTestCase
         $this->assertEquals($newPassword, $input->newPassword);
     }
 
+    public function testTransformCarriesTheUpdatedUserId(): void
+    {
+        $userId = $this->faker->uuid();
+
+        $transformer = new UpdateUserMutationInputTransformer();
+        $input = $transformer->transform([], $userId);
+
+        $this->assertSame($userId, $input->userId);
+    }
+
+    public function testTransformWithoutUserIdLeavesItNull(): void
+    {
+        $transformer = new UpdateUserMutationInputTransformer();
+
+        $this->assertNull($transformer->transform([])->userId);
+    }
+
     public function testTransformWithEmptyStrings(): void
     {
         $transformer = new UpdateUserMutationInputTransformer();
