@@ -1932,7 +1932,7 @@ paths:
                 oldPassword:
                   type: string
                   maxLength: 255
-                  pattern: '\S'
+                  pattern: \S
                 newPassword:
                   type: string
                   maxLength: 64
@@ -2237,7 +2237,7 @@ paths:
                 oldPassword:
                   type: string
                   maxLength: 255
-                  pattern: '\S'
+                  pattern: \S
                 newPassword:
                   type: string
                   maxLength: 64
