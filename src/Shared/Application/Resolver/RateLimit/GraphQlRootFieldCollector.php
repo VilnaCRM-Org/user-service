@@ -17,6 +17,9 @@ use GraphQL\Language\AST\SelectionSetNode;
  * Lists the root fields of an operation, following inline fragments and named
  * fragment spreads, and keeping every occurrence of a field (aliases are ignored
  * because only the real field name decides which rate limiter applies).
+ *
+ * Fields under `@skip` or `@include(if: false)` and identical unaliased duplicates
+ * are counted too: the collector can only over-count, never under-count.
  */
 final readonly class GraphQlRootFieldCollector
 {

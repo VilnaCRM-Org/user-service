@@ -12,7 +12,7 @@ use Symfony\Component\HttpFoundation\Request;
  * their REST counterparts so that POST /api/graphql cannot be used to bypass the
  * per-endpoint sign-in, refresh, 2FA and password-reset throttles.
  *
- * Security: CWE-799 - GraphQL endpoint bypasses per-endpoint rate limiters (#315).
+ * Security: CWE-799 - GraphQL endpoint bypasses per-endpoint rate limiters (#315, #550).
  */
 final readonly class ApiRateLimitGraphQlResolver
 {
@@ -57,12 +57,16 @@ final readonly class ApiRateLimitGraphQlResolver
         // One entry per field occurrence: every aliased or repeated mutation
         // executes server-side, so each consumes its own limiter token with its
         // own input (e.g. two signInUser calls for different emails).
+        // Pending 2FA sessions are looked up once per request, however many aliases
+        // reference them, so a single large request cannot fan out into many reads.
         $targets = [];
+        $userIdsBySession = [];
         foreach ($this->mutationExtractor->extract($request) as $invocation) {
             $fieldTargets = $this->resolveMutationTargets(
                 $request,
                 $invocation->field,
-                $invocation->input
+                $invocation->input,
+                $userIdsBySession
             );
             foreach ($fieldTargets as $target) {
                 $targets[] = $target;
@@ -74,20 +78,26 @@ final readonly class ApiRateLimitGraphQlResolver
 
     /**
      * @param array<array-key, array|bool|float|int|string|null> $input
+     * @param array<string, string|null> $userIdsBySession
      *
      * @return list<array{name: string, key: string}>
      */
     private function resolveMutationTargets(
         Request $request,
         string $mutation,
-        array $input
+        array $input,
+        array &$userIdsBySession
     ): array {
         return match ($mutation) {
             self::MUTATION_SIGN_IN => $this->resolveSignInTargets($request, $input),
             self::MUTATION_REFRESH_TOKEN => [
                 ['name' => 'refresh_token', 'key' => $this->buildIpKey($request)],
             ],
-            self::MUTATION_COMPLETE_TWO_FACTOR => $this->resolveTwoFactorTargets($request, $input),
+            self::MUTATION_COMPLETE_TWO_FACTOR => $this->resolveTwoFactorTargets(
+                $request,
+                $input,
+                $userIdsBySession
+            ),
             self::MUTATION_CONFIRM_PASSWORD_RESET => [
                 ['name' => 'password_reset_confirm', 'key' => $this->buildIpKey($request)],
             ],
@@ -122,14 +132,18 @@ final readonly class ApiRateLimitGraphQlResolver
 
     /**
      * @param array<array-key, array|bool|float|int|string|null> $input
+     * @param array<string, string|null> $userIdsBySession
      *
      * @return list<array{name: string, key: string}>
      */
-    private function resolveTwoFactorTargets(Request $request, array $input): array
-    {
+    private function resolveTwoFactorTargets(
+        Request $request,
+        array $input,
+        array &$userIdsBySession
+    ): array {
         $targets = [['name' => 'twofa_verification_ip', 'key' => $this->buildIpKey($request)]];
 
-        $userId = $this->resolveTwoFactorUserId($input);
+        $userId = $this->resolveTwoFactorUserId($input, $userIdsBySession);
         if ($userId !== null) {
             $targets[] = [
                 'name' => 'twofa_verification_user',
@@ -142,17 +156,23 @@ final readonly class ApiRateLimitGraphQlResolver
 
     /**
      * @param array<array-key, array|bool|float|int|string|null> $input
+     * @param array<string, string|null> $userIdsBySession
      */
-    private function resolveTwoFactorUserId(array $input): ?string
+    private function resolveTwoFactorUserId(array $input, array &$userIdsBySession): ?string
     {
         $pendingSessionId = $this->resolveInputString($input, 'pendingSessionId');
         if ($pendingSessionId === null || $this->pendingTwoFactorRepository === null) {
             return null;
         }
 
-        $userId = $this->pendingTwoFactorRepository->findById($pendingSessionId)?->getUserId();
+        if (!array_key_exists($pendingSessionId, $userIdsBySession)) {
+            $userId = $this->pendingTwoFactorRepository->findById($pendingSessionId)?->getUserId();
+            $userIdsBySession[$pendingSessionId] = is_string($userId) && $userId !== ''
+                ? $userId
+                : null;
+        }
 
-        return is_string($userId) && $userId !== '' ? $userId : null;
+        return $userIdsBySession[$pendingSessionId];
     }
 
     /**
