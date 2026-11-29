@@ -49,6 +49,36 @@ final class UserGraphQLAuthenticationContext implements Context
     }
 
     /**
+     * @When /^I send one GraphQL request with (\d+) aliased "signIn" mutations for email "([^"]*)" and password "([^"]*)"$/
+     */
+    public function iSendAliasedSignInMutations(
+        int $count,
+        string $email,
+        string $password
+    ): void {
+        $this->sendAliasedMutations(
+            $count,
+            'signInUser',
+            sprintf('email: "%s", password: "%s"', $email, $password)
+        );
+    }
+
+    /**
+     * @When /^I send one GraphQL request with (\d+) aliased "completeTwoFactor" mutations for pending_session_id "([^"]*)" and code "([^"]*)"$/
+     */
+    public function iSendAliasedCompleteTwoFactorMutations(
+        int $count,
+        string $sessionId,
+        string $code
+    ): void {
+        $this->sendAliasedMutations(
+            $count,
+            'completeTwoFactorUser',
+            sprintf('pendingSessionId: "%s", twoFactorCode: "%s"', $sessionId, $code)
+        );
+    }
+
+    /**
      * @When /^I send a GraphQL mutation "completeTwoFactor" with pending_session_id "([^"]*)" and code "([^"]*)"$/
      */
     public function iSendCompleteTwoFactorMutation(
@@ -169,6 +199,24 @@ final class UserGraphQLAuthenticationContext implements Context
             $this->resolveSelectionSet($name)
         ));
         $this->requestExecutor->sendCurrentQuery();
+    }
+
+    private function sendAliasedMutations(int $count, string $field, string $args): void
+    {
+        $fields = [];
+        for ($index = 0; $index < $count; ++$index) {
+            $fields[] = sprintf(
+                'alias%d: %s(input: { %s }) { user { id } }',
+                $index,
+                $field,
+                $args
+            );
+        }
+
+        $this->requestExecutor->sendRawPayload(
+            'mutation { ' . implode(' ', $fields) . ' }',
+            'application/graphql'
+        );
     }
 
     private function sendAuthMutationNoArgs(string $name): void

@@ -260,6 +260,18 @@ Feature: Rate Limiting
     When I send an application/graphql "signIn" mutation with email "gql-raw-email@test.com" and password "passWORD1"
     Then the response status code should be 429
 
+  Scenario: GraphQL alone exhausts the sign-in limiters through aliased signInUser calls
+    When I send one GraphQL request with 11 aliased "signIn" mutations for email "gql-alias-signin@test.com" and password "passWORD1"
+    Then the response status code should be 429
+    And the response should have header "Retry-After"
+
+  Scenario: GraphQL alone exhausts the 2FA per-user limiter through aliased completeTwoFactorUser calls
+    Given user with email "gql-alias-2fa@test.com" and password "passWORD1" exists
+    And user with email "gql-alias-2fa@test.com" has 2FA enabled
+    And 0 two-factor verification requests for user "gql-alias-2fa@test.com" have been sent within 1 minute
+    When I send one GraphQL request with 6 aliased "completeTwoFactor" mutations for pending_session_id "some-session" and code "123456"
+    Then the response status code should be 429
+
   Scenario: GraphQL refreshTokenUser follows the refresh token rate limit
     Given 10 refresh token exchange requests from the same IP have been sent within 1 minute
     When I send a GraphQL mutation "refreshToken" with refresh_token "some-token"
