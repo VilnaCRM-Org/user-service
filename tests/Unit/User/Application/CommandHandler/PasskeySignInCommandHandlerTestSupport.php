@@ -91,15 +91,7 @@ final readonly class PasskeySignInCommandHandlerTestSupport
     {
         return new CompletePasskeySignInCommandHandler(
             new PasskeyChallengeResolver($this->challengeRepository),
-            new PasskeySignInCredentialVerifier(
-                new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
-                new PasskeyUserResolver(
-                    $this->userRepository,
-                    new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
-                ),
-                $this->credentialValidator,
-                $this->credentialRepository
-            ),
+            $this->createCredentialVerifier(),
             new PasskeyTwoFactorHandler(
                 $this->pendingTwoFactorRepository,
                 new ExpiringPendingTwoFactorFactory(
@@ -112,6 +104,19 @@ final readonly class PasskeySignInCommandHandlerTestSupport
                 $this->signInPublisher,
                 new NullLogger()
             )
+        );
+    }
+
+    private function createCredentialVerifier(): PasskeySignInCredentialVerifier
+    {
+        return new PasskeySignInCredentialVerifier(
+            new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
+            new PasskeyUserResolver(
+                $this->userRepository,
+                new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
+            ),
+            $this->credentialValidator,
+            $this->credentialRepository
         );
     }
 

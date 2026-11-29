@@ -83,6 +83,22 @@ final class PasskeySignInUnknownCredentialFailureTest extends UnitTestCase
 
     private function givenChallengeFor(string $userId): void
     {
+        $this->support = new PasskeySignInCommandHandlerTestSupport(
+            $this->userRepository,
+            $this->credentialRepository,
+            $this->createChallengeRepositoryFor($userId),
+            $this->createMock(IdFactoryInterface::class),
+            $this->createCredentialValidator(),
+            $this->createMock(IssuedSessionFactoryInterface::class),
+            $this->createMock(PendingTwoFactorRepositoryInterface::class),
+            $this->signInPublisher,
+            $this->objects
+        );
+    }
+
+    private function createChallengeRepositoryFor(
+        string $userId
+    ): PasskeyChallengeRepositoryInterface&MockObject {
         $challenge = $this->objects->createAuthenticationChallenge($userId);
         $repository = $this->createMock(PasskeyChallengeRepositoryInterface::class);
         $repository->method('claimActive')->willReturnCallback(
@@ -96,17 +112,8 @@ final class PasskeySignInUnknownCredentialFailureTest extends UnitTestCase
                 return $challenge;
             }
         );
-        $this->support = new PasskeySignInCommandHandlerTestSupport(
-            $this->userRepository,
-            $this->credentialRepository,
-            $repository,
-            $this->createMock(IdFactoryInterface::class),
-            $this->createCredentialValidator(),
-            $this->createMock(IssuedSessionFactoryInterface::class),
-            $this->createMock(PendingTwoFactorRepositoryInterface::class),
-            $this->signInPublisher,
-            $this->objects
-        );
+
+        return $repository;
     }
 
     private function expectFailedEvent(): void
