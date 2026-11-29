@@ -47,6 +47,14 @@ Feature: Two-factor status on the User resource
     Then the response status code should be 403
     And the response should not contain "twoFactorEnabled"
 
+  Scenario: Owner PATCH response contains twoFactorEnabled via REST
+    Given I am authenticated as user "tfe-rest-patch@test.com" with id "8be90127-9840-4235-a6da-39b8debfb607"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb607" and password "passWORD1" exists
+    And updating user with email "tfe-rest-patched@test.com", initials "name", oldPassword "passWORD1", newPassword "passWORD2"
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb607"
+    Then the response status code should be 200
+    And the response field "twoFactorEnabled" should be false
+
   # GraphQL
 
   Scenario: Owner reads twoFactorEnabled as false before enabling 2FA via GraphQL
