@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
-final class ApiRateLimitGraphQlResolverAvatarTest extends RateLimitClientTestCase
+final class ApiRateLimitGraphQlResolverAvatarTest extends ApiRateLimitGraphQlResolverTestCase
 {
     private const MUTATION = 'mutation { removeAvatarUser(input: {id: "x"}) { user { id } } }';
 

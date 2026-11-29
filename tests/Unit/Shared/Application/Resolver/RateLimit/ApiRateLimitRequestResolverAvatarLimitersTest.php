@@ -7,7 +7,8 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitRequestResolverAvatarLimitersTest extends RateLimitClientTestCase
+final class ApiRateLimitRequestResolverAvatarLimitersTest extends
+    ApiRateLimitRequestResolverTestCase
 {
     #[DataProvider('avatarMethods')]
     public function testAvatarWritesAreThrottledPerAuthenticatedUser(string $method): void
