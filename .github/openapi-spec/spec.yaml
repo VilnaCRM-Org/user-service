@@ -1119,7 +1119,7 @@ paths:
       security: []
   '/api/avatars/{key}':
     summary: 'Serves a profile photo'
-    description: 'Public. Returns the stored 512x512 WebP image.'
+    description: 'Public. Returns the stored 512x512 WebP image. Only the local storage driver serves it (404 with s3, where avatarUrl points at the CDN).'
     get:
       operationId: avatar_serve_get
       tags:
@@ -1159,6 +1159,33 @@ paths:
                 title: 'An error occurred'
                 detail: 'Avatar not found.'
                 status: 404
+        '503':
+          description: 'The avatar storage is temporarily unavailable.'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/503
+                title: 'An error occurred'
+                detail: 'Avatar storage is temporarily unavailable.'
+                status: 503
+          headers:
+            Cache-Control:
+              description: 'Cache control policy.'
+              schema:
+                type: string
+              example: no-store
         '500':
           description: 'Internal server error'
           content:
@@ -1212,7 +1239,7 @@ paths:
                 items:
                   type: object
                   properties: { confirmed: { type: boolean }, email: { type: string }, initials: { type: string }, id: { type: string }, avatarUrl: { type: [string, 'null'] } }
-                  required: [confirmed, email, initials, id]
+                  required: [confirmed, email, initials, id, avatarUrl]
               example:
                 -
                   confirmed: false
@@ -1350,6 +1377,7 @@ paths:
                   - email
                   - initials
                   - id
+                  - avatarUrl
               example:
                 confirmed: false
                 email: create-user@example.com
@@ -1730,6 +1758,7 @@ paths:
                   - email
                   - initials
                   - id
+                  - avatarUrl
               example:
                 confirmed: false
                 email: user@example.com
@@ -1842,6 +1871,7 @@ paths:
                   - email
                   - initials
                   - id
+                  - avatarUrl
               example:
                 confirmed: false
                 email: update-user@example.com
@@ -2149,6 +2179,7 @@ paths:
                   - email
                   - initials
                   - id
+                  - avatarUrl
               example:
                 confirmed: false
                 email: update-user@example.com

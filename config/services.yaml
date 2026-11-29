@@ -438,6 +438,8 @@ services:
       - { name: doctrine_mongodb.odm.event_listener, event: postLoad }
 
   App\User\Application\Controller\AvatarController:
+    arguments:
+      $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
     tags: ['controller.service_arguments']
 
   App\User\Application\CommandHandler\SignInCommandHandler:

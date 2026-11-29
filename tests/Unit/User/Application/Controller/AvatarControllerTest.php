@@ -7,6 +7,7 @@ namespace App\Tests\Unit\User\Application\Controller;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Controller\AvatarController;
 use App\User\Domain\Contract\AvatarStorageInterface;
+use App\User\Domain\Exception\AvatarStorageException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 final class AvatarControllerTest extends UnitTestCase
@@ -16,7 +17,7 @@ final class AvatarControllerTest extends UnitTestCase
         $storage = $this->createMock(AvatarStorageInterface::class);
         $storage->method('get')->with('k.webp')->willReturn('IMG');
 
-        $response = (new AvatarController($storage))('k.webp');
+        $response = (new AvatarController($storage, 'local'))('k.webp');
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame('IMG', $response->getContent());
@@ -40,6 +41,38 @@ final class AvatarControllerTest extends UnitTestCase
 
         $this->expectException(NotFoundHttpException::class);
 
-        (new AvatarController($storage))('k.webp');
+        (new AvatarController($storage, 'local'))('k.webp');
+    }
+
+    public function testAStorageOutageIsAnUncachedServiceUnavailableProblem(): void
+    {
+        $storage = $this->createMock(AvatarStorageInterface::class);
+        $storage->method('get')->willThrowException(new AvatarStorageException('S3 down'));
+
+        $response = (new AvatarController($storage, 'local'))('k.webp');
+
+        $this->assertSame(503, $response->getStatusCode());
+        $this->assertSame('application/problem+json', $response->headers->get('Content-Type'));
+        $this->assertStringContainsString(
+            'no-store',
+            (string) $response->headers->get('Cache-Control')
+        );
+        $this->assertSame([
+            'type' => '/errors/503',
+            'title' => 'An error occurred',
+            'detail' => 'Avatar storage is temporarily unavailable.',
+            'status' => 503,
+        ], json_decode((string) $response->getContent(), true));
+    }
+
+    public function testTheS3DriverNeverProxiesTheBucketAndAnswersNotFound(): void
+    {
+        $storage = $this->createMock(AvatarStorageInterface::class);
+        $storage->expects($this->never())->method('get');
+
+        $this->expectException(NotFoundHttpException::class);
+        $this->expectExceptionMessage('Avatar not found.');
+
+        (new AvatarController($storage, 's3'))('k.webp');
     }
 }

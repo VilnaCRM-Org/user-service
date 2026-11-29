@@ -14,6 +14,8 @@ final class AvatarServeEndpointFactory implements EndpointFactoryInterface
 {
     private const KEY_EXAMPLE = '0123456789abcdef0123456789abcdef.webp';
     private const SUMMARY = 'Serves a profile photo';
+    private const DESCRIPTION = 'Public. Returns the stored 512x512 WebP image. Only the local '
+        . 'storage driver serves it (404 with s3, where avatarUrl points at the CDN).';
 
     private string $endpointUri = '/avatars/{key}';
 
@@ -32,7 +34,7 @@ final class AvatarServeEndpointFactory implements EndpointFactoryInterface
     {
         return new Model\PathItem(
             summary: self::SUMMARY,
-            description: 'Public. Returns the stored 512x512 WebP image.',
+            description: self::DESCRIPTION,
             get: $this->createOperation(),
         );
     }
@@ -48,6 +50,7 @@ final class AvatarServeEndpointFactory implements EndpointFactoryInterface
             responses: [
                 HttpResponse::HTTP_OK => $this->createImageResponse(),
                 HttpResponse::HTTP_NOT_FOUND => $this->createNotFoundResponse(),
+                HttpResponse::HTTP_SERVICE_UNAVAILABLE => $this->createUnavailableResponse(),
             ],
             security: [],
         );
@@ -91,18 +94,47 @@ final class AvatarServeEndpointFactory implements EndpointFactoryInterface
     {
         return new Model\Response(
             description: 'No avatar is stored under this key.',
-            content: new ArrayObject([
-                'application/problem+json' => new Model\MediaType(
-                    schema: new ArrayObject($this->createProblemSchema()),
-                    example: [
-                        'type' => '/errors/404',
-                        'title' => 'An error occurred',
-                        'detail' => 'Avatar not found.',
-                        'status' => HttpResponse::HTTP_NOT_FOUND,
-                    ],
-                ),
+            content: $this->createProblemContent(
+                HttpResponse::HTTP_NOT_FOUND,
+                'Avatar not found.'
+            ),
+        );
+    }
+
+    private function createUnavailableResponse(): Model\Response
+    {
+        return new Model\Response(
+            description: 'The avatar storage is temporarily unavailable.',
+            content: $this->createProblemContent(
+                HttpResponse::HTTP_SERVICE_UNAVAILABLE,
+                'Avatar storage is temporarily unavailable.'
+            ),
+            headers: new ArrayObject([
+                'Cache-Control' => [
+                    'description' => 'Cache control policy.',
+                    'schema' => ['type' => 'string'],
+                    'example' => 'no-store',
+                ],
             ]),
         );
+    }
+
+    /**
+     * @return ArrayObject<string, Model\MediaType>
+     */
+    private function createProblemContent(int $status, string $detail): ArrayObject
+    {
+        return new ArrayObject([
+            'application/problem+json' => new Model\MediaType(
+                schema: new ArrayObject($this->createProblemSchema()),
+                example: [
+                    'type' => '/errors/' . $status,
+                    'title' => 'An error occurred',
+                    'detail' => $detail,
+                    'status' => $status,
+                ],
+            ),
+        ]);
     }
 
     /**

@@ -42,6 +42,11 @@ final readonly class UploadUserAvatarCommandHandler implements CommandHandlerInt
             throw $error;
         }
 
+        // Known limitation: two concurrent uploads by the same user read the same previous key, so
+        // the object written by the one that is saved first is replaced without ever being deleted.
+        // Detecting it needs an atomic compare-and-set (an optimistic-lock version on the user),
+        // which a schema change would add; until then such an orphan is only an unreferenced,
+        // unreachable object (its key is never reused) and the per-user rate limit keeps it rare.
         if ($previousKey !== null) {
             $this->storage->delete($previousKey);
         }
