@@ -23,7 +23,7 @@ final class LocalFilesystemAvatarStorageTest extends UnitTestCase
     {
         parent::setUp();
         $this->directory = sys_get_temp_dir() . '/avatar-storage-' . bin2hex(random_bytes(6));
-        $this->storage = new LocalFilesystemAvatarStorage($this->directory . '/');
+        $this->storage = new LocalFilesystemAvatarStorage($this->directory . '/', new Filesystem());
     }
 
     #[\Override]

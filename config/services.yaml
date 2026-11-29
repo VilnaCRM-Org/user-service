@@ -378,6 +378,7 @@ services:
   App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage:
     arguments:
       $directory: '%env(string:AVATAR_STORAGE_PATH)%'
+      $filesystem: '@filesystem'
 
   App\User\Infrastructure\Factory\S3ClientFactory:
     arguments:

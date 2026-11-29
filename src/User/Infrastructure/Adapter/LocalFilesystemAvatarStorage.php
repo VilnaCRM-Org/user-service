@@ -18,7 +18,7 @@ final readonly class LocalFilesystemAvatarStorage implements AvatarStorageInterf
 {
     public function __construct(
         private string $directory,
-        private Filesystem $filesystem = new Filesystem()
+        private Filesystem $filesystem
     ) {
     }
 
