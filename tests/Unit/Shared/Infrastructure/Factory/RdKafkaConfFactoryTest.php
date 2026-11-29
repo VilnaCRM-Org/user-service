@@ -122,9 +122,9 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
         }
     }
 
-    public function testAnUpperCaseSaslProtocolConfiguresTheCredentials(): void
+    public function testAnUpperCaseOrPaddedSaslProtocolConfiguresTheCredentials(): void
     {
-        foreach (['SASL_SSL', 'SASL_PLAINTEXT'] as $protocol) {
+        foreach (['SASL_SSL', 'SASL_PLAINTEXT', ' SASL_SSL'] as $protocol) {
             $settings = $this->factory($protocol)
                 ->create(new KafkaDeliveryReport())
                 ->dump();
