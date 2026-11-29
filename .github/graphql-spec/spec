@@ -42,6 +42,19 @@ type Query {
     "Returns the elements in the list that come after the specified cursor."
     after: String
   ): HealthCheckCursorConnection
+
+  """
+  Read model of a linked social provider, as shown to its owner.
+  
+  It deliberately carries neither the provider account id nor any token.
+  """
+  socialIdentity(id: ID!): SocialIdentity
+
+  """
+  Read model of a linked social provider, as shown to its owner.
+  
+  It deliberately carries neither the provider account id nor any token.
+  """
   socialIdentities(
     "Returns the first n elements from the list."
     first: Int
@@ -55,6 +68,7 @@ type Query {
     "Returns the elements in the list that come after the specified cursor."
     after: String
   ): SocialIdentityCursorConnection
+
   user(id: ID!): User
   users(
     "Returns the first n elements from the list."
@@ -152,12 +166,17 @@ type HealthCheckPageInfo {
   hasPreviousPage: Boolean!
 }
 
+"""
+Read model of a linked social provider, as shown to its owner.
+
+It deliberately carries neither the provider account id nor any token.
+"""
 type SocialIdentity implements Node {
   id: ID!
-  _id: String!
   provider: String!
   createdAt: String!
   lastUsedAt: String!
+  _id: String!
 }
 
 "Cursor connection for SocialIdentity."

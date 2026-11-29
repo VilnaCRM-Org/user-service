@@ -72,7 +72,7 @@ final readonly class SocialIdentityUnlinker
     {
         $name = strtolower(trim($providerName));
         $identity = $name === '' ? null : $this->socialIdentityRepository
-            ->findByUserIdAndProvider($userId, new OAuthProvider($name));
+            ->findByUserIdAndProvider($userId, OAuthProvider::fromString($name));
 
         return $identity ?? throw new SocialIdentityNotFoundException();
     }

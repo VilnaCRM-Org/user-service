@@ -9,17 +9,21 @@ use App\OAuth\Application\Controller\SocialLinkStartController;
 use App\OAuth\Application\DTO\InitiateOAuthResponse;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
 use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
+use App\Shared\Application\Converter\JsonBodyConverter;
 use App\Shared\Domain\Bus\Command\CommandBusInterface;
 use App\Shared\Domain\ValueObject\Uuid;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\AuthorizationUserDto;
 use App\User\Application\Resolver\CurrentUserIdentityResolver;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\Serializer;
 
 final class SocialLinkStartControllerTest extends UnitTestCase
 {
@@ -90,7 +94,7 @@ final class SocialLinkStartControllerTest extends UnitTestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('bodiesWithoutACodeProvider')]
+    #[DataProvider('bodiesWithoutACodeProvider')]
     public function testBodiesWithoutAStringCodeLeaveTheCodeEmpty(string $body): void
     {
         $this->commandBus->expects($this->once())
@@ -161,6 +165,7 @@ final class SocialLinkStartControllerTest extends UnitTestCase
             $this->commandBus,
             new OAuthFlowCookieFactory(),
             new CurrentUserIdentityResolver($security),
+            new JsonBodyConverter(new Serializer([], [new JsonEncoder()])),
         );
     }
 }

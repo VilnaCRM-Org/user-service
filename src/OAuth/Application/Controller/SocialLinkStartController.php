@@ -6,12 +6,14 @@ namespace App\OAuth\Application\Controller;
 
 use App\OAuth\Application\Command\StartSocialLinkCommand;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
+use App\Shared\Application\Converter\JsonBodyConverter;
 use App\Shared\Domain\Bus\Command\CommandBusInterface;
 use App\User\Application\Resolver\CurrentUserIdentityResolver;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
 /**
  * Starts the explicit link flow of a signed-in user.
@@ -31,6 +33,7 @@ final readonly class SocialLinkStartController
         private CommandBusInterface $commandBus,
         private OAuthFlowCookieFactory $flowCookieFactory,
         private CurrentUserIdentityResolver $currentUserIdentityResolver,
+        private JsonBodyConverter $jsonBodyConverter,
     ) {
     }
 
@@ -62,8 +65,16 @@ final readonly class SocialLinkStartController
 
     private function resolveTwoFactorCode(Request $request): ?string
     {
-        $body = json_decode($request->getContent(), true);
-        $code = is_array($body) ? ($body['twoFactorCode'] ?? null) : null;
+        try {
+            $body = $this->jsonBodyConverter->decodeToArray(
+                $request->getContent(),
+                'Invalid JSON body.'
+            );
+        } catch (BadRequestHttpException) {
+            return null;
+        }
+
+        $code = $body['twoFactorCode'] ?? null;
 
         return is_string($code) ? $code : null;
     }
