@@ -59,11 +59,13 @@ final readonly class HttpExceptionCodeNormalizer implements NormalizerInterface
     }
 
     /**
-     * @return array<class-string|'*'|'object'|null, bool|null>
+     * @return array<false>
+     *
+     * @psalm-return array{'GraphQL\\Error\\Error'::class: false}
      */
     #[\Override]
     public function getSupportedTypes(?string $format): array
     {
-        return $this->inner->getSupportedTypes($format);
+        return [Error::class => false];
     }
 }
