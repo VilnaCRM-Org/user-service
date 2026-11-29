@@ -89,7 +89,7 @@ parameters:
     - name: RdKafka
       collectors:
         - type: className
-          regex: '.*RdKafka\\.*'
+          regex: '^RdKafka(\\.*)?$'
   ruleset:
     Application:
       - Domain
