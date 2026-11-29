@@ -40,20 +40,27 @@ use App\User\Infrastructure\Factory\PasskeyWebauthnFactory;
 use App\User\Infrastructure\Publisher\SignInPublisherInterface;
 use Psr\Log\NullLogger;
 
-final readonly class PasskeySignInCommandHandlerTestSupport
+final class PasskeySignInCommandHandlerTestSupport
 {
+    private AccountLockoutProviderInterface $lockoutProvider;
+
     public function __construct(
-        private UserRepositoryInterface $userRepository,
-        private PasskeyCredentialRepositoryInterface $credentialRepository,
-        private PasskeyChallengeRepositoryInterface $challengeRepository,
-        private IdFactoryInterface $idFactory,
-        private PasskeyCredentialValidatorInterface $credentialValidator,
-        private IssuedSessionFactoryInterface $sessionFactory,
-        private PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository,
-        private SignInPublisherInterface $signInPublisher,
-        private PasskeyCommandHandlerTestObjects $objects,
-        private ?AccountLockoutProviderInterface $lockoutProvider = null
+        private readonly UserRepositoryInterface $userRepository,
+        private readonly PasskeyCredentialRepositoryInterface $credentialRepository,
+        private readonly PasskeyChallengeRepositoryInterface $challengeRepository,
+        private readonly IdFactoryInterface $idFactory,
+        private readonly PasskeyCredentialValidatorInterface $credentialValidator,
+        private readonly IssuedSessionFactoryInterface $sessionFactory,
+        private readonly PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository,
+        private readonly SignInPublisherInterface $signInPublisher,
+        private readonly PasskeyCommandHandlerTestObjects $objects
     ) {
+        $this->lockoutProvider = new PasskeyAccountLockoutProviderStub(false);
+    }
+
+    public function useLockoutProvider(AccountLockoutProviderInterface $lockoutProvider): void
+    {
+        $this->lockoutProvider = $lockoutProvider;
     }
 
     public function start(string $email, bool $rememberMe): PasskeyOptionsResult
@@ -122,7 +129,7 @@ final readonly class PasskeySignInCommandHandlerTestSupport
             $this->credentialValidator,
             $this->credentialRepository,
             new PasskeyAccountLockoutValidator(
-                $this->lockoutProvider ?? new PasskeyAccountLockoutProviderStub(false),
+                $this->lockoutProvider,
                 $this->signInPublisher,
                 new EmailNormalizer()
             )

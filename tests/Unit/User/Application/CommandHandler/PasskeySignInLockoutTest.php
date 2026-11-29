@@ -123,7 +123,7 @@ final class PasskeySignInLockoutTest extends UnitTestCase
     private function createSupport(
         AccountLockoutProviderInterface $lockout
     ): PasskeySignInCommandHandlerTestSupport {
-        return new PasskeySignInCommandHandlerTestSupport(
+        $support = new PasskeySignInCommandHandlerTestSupport(
             $this->userRepository,
             $this->credentialRepository,
             $this->challengeRepository,
@@ -132,8 +132,10 @@ final class PasskeySignInLockoutTest extends UnitTestCase
             $this->createMock(IssuedSessionFactoryInterface::class),
             $this->createMock(PendingTwoFactorRepositoryInterface::class),
             $this->signInPublisher,
-            $this->objects,
-            $lockout
+            $this->objects
         );
+        $support->useLockoutProvider($lockout);
+
+        return $support;
     }
 }
