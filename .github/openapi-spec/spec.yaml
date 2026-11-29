@@ -1133,7 +1133,7 @@ paths:
               description: 'Cache control policy.'
               schema:
                 type: string
-              example: 'public, max-age=86400'
+              example: 'public, max-age=86400, immutable'
         '404':
           description: 'No avatar is stored under this key.'
           content:

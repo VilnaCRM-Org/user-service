@@ -48,7 +48,7 @@ final class S3AvatarStorageTest extends UnitTestCase
         $this->assertSame(self::KEY, $command['Key']);
         $this->assertSame('bytes', $command['Body']);
         $this->assertSame('image/webp', $command['ContentType']);
-        $this->assertSame('public, max-age=86400', $command['CacheControl']);
+        $this->assertSame('public, max-age=86400, immutable', $command['CacheControl']);
         $this->assertSame('inline; filename="avatar.webp"', $command['ContentDisposition']);
     }
 

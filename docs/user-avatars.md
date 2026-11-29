@@ -43,7 +43,7 @@ A rejected upload stores nothing.
 - Replace, remove and user deletion delete the stored object after the database change succeeded.
   A failing clean-up is logged (`avatar.cleanup`) and never fails the request.
 - Serving sets `Content-Type: image/webp`, `X-Content-Type-Options: nosniff`,
-  `Content-Disposition: inline` and `Cache-Control: public, max-age=86400`
+  `Content-Disposition: inline` and `Cache-Control: public, max-age=86400, immutable`
   (every upload gets a new key, so objects never change; the lifetime is kept to one day so a
   removed or deleted photo disappears quickly). If a CDN in front of the service caches for longer
   than that, purge the old image URL (the CDN path, or `/api/avatars/<key>` for the local driver) from the CDN when a photo is removed, replaced
@@ -60,7 +60,7 @@ adapters ship, chosen by `AVATAR_STORAGE_DRIVER`:
   the AWS SDK that is already installed (`Aws\S3\S3Client`). It works with AWS S3 and with any
   S3-compatible store (set `AVATAR_S3_ENDPOINT`, and `AVATAR_S3_USE_PATH_STYLE=true` when the
   store needs path-style addressing). Objects are written with `Content-Type: image/webp` and
-  `Cache-Control: public, max-age=86400` and `Content-Disposition: inline; filename="avatar.webp"`.
+  `Cache-Control: public, max-age=86400, immutable` and `Content-Disposition: inline; filename="avatar.webp"`.
   Add a CDN response-headers policy that sets `X-Content-Type-Options: nosniff`, because S3 does
   not send it.
 - `local`: `LocalFilesystemAvatarStorage` writes flat files below `AVATAR_STORAGE_PATH`. It is for

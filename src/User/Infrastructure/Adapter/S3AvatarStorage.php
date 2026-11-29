@@ -19,7 +19,7 @@ use InvalidArgumentException;
 final readonly class S3AvatarStorage implements AvatarStorageInterface
 {
     private const NOT_FOUND_CODE = 'NoSuchKey';
-    private const CACHE_CONTROL = 'public, max-age=86400';
+    private const CACHE_CONTROL = 'public, max-age=86400, immutable';
     private const CONTENT_DISPOSITION = 'inline; filename="avatar.webp"';
 
     private string $prefix;

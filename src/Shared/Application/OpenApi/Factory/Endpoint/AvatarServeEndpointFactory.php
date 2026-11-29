@@ -81,7 +81,7 @@ final class AvatarServeEndpointFactory implements EndpointFactoryInterface
                 'Cache-Control' => [
                     'description' => 'Cache control policy.',
                     'schema' => ['type' => 'string'],
-                    'example' => 'public, max-age=86400',
+                    'example' => 'public, max-age=86400, immutable',
                 ],
             ]),
         );

@@ -27,10 +27,10 @@ final class AvatarControllerTest extends UnitTestCase
             'inline; filename="avatar.webp"',
             $response->headers->get('Content-Disposition')
         );
-        $cacheControl = (string) $response->headers->get('Cache-Control');
-        $this->assertStringContainsString('public', $cacheControl);
-        $this->assertStringContainsString('max-age=86400', $cacheControl);
-        $this->assertStringNotContainsString('immutable', $cacheControl);
+        $this->assertSame(
+            'immutable, max-age=86400, public',
+            $response->headers->get('Cache-Control')
+        );
     }
 
     public function testUnknownKeyIsNotFound(): void

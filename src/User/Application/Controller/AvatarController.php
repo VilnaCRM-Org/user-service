@@ -9,8 +9,9 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Serves a stored (already re-encoded) avatar. Every upload gets a new unguessable key, but a
- * removed or deleted avatar must stop being served soon, so the cache lifetime is one day.
+ * Serves a stored (already re-encoded) avatar. Every upload gets a new unguessable key that is never
+ * reused, so the content behind a URL never changes and the response is immutable. A removed or
+ * deleted avatar must stop being served soon, so the cache lifetime is one day.
  */
 final readonly class AvatarController
 {
@@ -30,7 +31,7 @@ final readonly class AvatarController
             'Content-Length' => (string) strlen($contents),
             'Content-Disposition' => 'inline; filename="avatar.webp"',
             'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'public, max-age=86400',
+            'Cache-Control' => 'public, max-age=86400, immutable',
         ]);
     }
 }
