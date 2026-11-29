@@ -24,6 +24,9 @@ final class SocialIdentityLinkedNotificationSubscriberTest extends UnitTestCase
     private UserRepositoryInterface&MockObject $users;
     private SocialIdentityLinkedNotificationSubscriber $subscriber;
 
+    /** @var array<int, array{string, array<string, string>}> */
+    private array $translations = [];
+
     #[\Override]
     protected function setUp(): void
     {
@@ -44,31 +47,9 @@ final class SocialIdentityLinkedNotificationSubscriberTest extends UnitTestCase
     {
         $userId = $this->faker->uuid();
         $address = $this->faker->safeEmail();
-        $this->users->method('findById')->with($userId)->willReturn(new User(
-            $address,
-            $this->faker->lexify('??'),
-            $this->faker->sha256(),
-            (new UuidTransformer(new UuidFactory()))->transformFromString($userId),
-        ));
-        $translations = [];
-        $this->translator->expects($this->exactly(2))
-            ->method('trans')
-            ->willReturnCallback(
-                static function (string $key, array $params = []) use (&$translations): string {
-                    $translations[] = [$key, $params];
-
-                    return $key . json_encode($params);
-                }
-            );
-        $this->mailer->expects($this->once())
-            ->method('send')
-            ->with($this->callback(
-                static fn (Email $email): bool => $email->getTo()[0]->getAddress() === $address
-                    && str_starts_with(
-                        (string) $email->getSubject(),
-                        'email.social_identity.linked.subject'
-                    )
-            ));
+        $this->stubOwner($userId, $address);
+        $this->recordTranslations();
+        $this->expectMailTo($address);
 
         ($this->subscriber)(new SocialIdentityLinkedEvent(
             $userId,
@@ -81,7 +62,7 @@ final class SocialIdentityLinkedNotificationSubscriberTest extends UnitTestCase
                 ['email.social_identity.linked.subject', []],
                 ['email.social_identity.linked.text', ['provider' => 'github']],
             ],
-            $translations
+            $this->translations
         );
     }
 
@@ -103,5 +84,39 @@ final class SocialIdentityLinkedNotificationSubscriberTest extends UnitTestCase
             [SocialIdentityLinkedEvent::class],
             $this->subscriber->subscribedTo()
         );
+    }
+
+    private function stubOwner(string $userId, string $address): void
+    {
+        $this->users->method('findById')->with($userId)->willReturn(new User(
+            $address,
+            $this->faker->lexify('??'),
+            $this->faker->sha256(),
+            (new UuidTransformer(new UuidFactory()))->transformFromString($userId),
+        ));
+    }
+
+    private function recordTranslations(): void
+    {
+        $this->translator->expects($this->exactly(2))
+            ->method('trans')
+            ->willReturnCallback(function (string $key, array $params = []): string {
+                $this->translations[] = [$key, $params];
+
+                return $key . json_encode($params);
+            });
+    }
+
+    private function expectMailTo(string $address): void
+    {
+        $this->mailer->expects($this->once())
+            ->method('send')
+            ->with($this->callback(
+                static fn (Email $email): bool => $email->getTo()[0]->getAddress() === $address
+                    && str_starts_with(
+                        (string) $email->getSubject(),
+                        'email.social_identity.linked.subject'
+                    )
+            ));
     }
 }

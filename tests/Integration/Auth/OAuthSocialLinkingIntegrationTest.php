@@ -54,19 +54,7 @@ final class OAuthSocialLinkingIntegrationTest extends IntegrationTestCase
         );
         $this->assertSame([], $callback->headers->getCookies());
         $this->assertStringNotContainsString('access_token', (string) $callback->getContent());
-        $identity = $this->identities->findByUserIdAndProvider(
-            $user->getId(),
-            OAuthProvider::fromString('github'),
-        );
-        $this->assertNotNull($identity);
-        $this->assertSame(
-            DeterministicOAuthProvider::providerIdFor('github', 'integration-link'),
-            $identity->getProviderId()
-        );
-        $this->assertSame(
-            [['userId' => $user->getId(), 'provider' => 'github']],
-            $this->publisher->linkedEvents()
-        );
+        $this->assertGithubIdentityLinked($user, 'integration-link');
     }
 
     public function testLinkingAProviderAccountOfAnotherUserChangesNothing(): void
@@ -119,6 +107,23 @@ final class OAuthSocialLinkingIntegrationTest extends IntegrationTestCase
         ));
 
         $this->assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
+    }
+
+    private function assertGithubIdentityLinked(User $user, string $providerAccount): void
+    {
+        $identity = $this->identities->findByUserIdAndProvider(
+            $user->getId(),
+            OAuthProvider::fromString('github'),
+        );
+        $this->assertNotNull($identity);
+        $this->assertSame(
+            DeterministicOAuthProvider::providerIdFor('github', $providerAccount),
+            $identity->getProviderId()
+        );
+        $this->assertSame(
+            [['userId' => $user->getId(), 'provider' => 'github']],
+            $this->publisher->linkedEvents()
+        );
     }
 
     /**

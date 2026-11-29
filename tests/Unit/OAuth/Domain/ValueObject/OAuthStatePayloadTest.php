@@ -199,10 +199,7 @@ final class OAuthStatePayloadTest extends UnitTestCase
 
     public function testLinkBindingSurvivesTheJsonRoundTripOfTheStateStore(): void
     {
-        $serializer = new Serializer(
-            [new DateTimeNormalizer(), new ObjectNormalizer()],
-            [new JsonEncoder()]
-        );
+        $serializer = $this->createStateSerializer();
         $base = $this->createPayload();
         $payload = new OAuthStatePayload(
             $base->provider,
@@ -222,6 +219,14 @@ final class OAuthStatePayloadTest extends UnitTestCase
 
         $this->assertSame('user-id', $restored->linkUserId);
         $this->assertSame('session-id', $restored->linkSessionId);
+    }
+
+    private function createStateSerializer(): Serializer
+    {
+        return new Serializer(
+            [new DateTimeNormalizer(), new ObjectNormalizer()],
+            [new JsonEncoder()]
+        );
     }
 
     private function createPayload(): OAuthStatePayload
