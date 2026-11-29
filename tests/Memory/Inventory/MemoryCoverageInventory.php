@@ -105,6 +105,7 @@ final class MemoryCoverageInventory
         'user_graphql_operations',
         'user_localization',
         'user_operations',
+        'user_two_factor_enabled',
     ];
 
     private const GRAPHQL_AUTH_LOAD_SCENARIOS = [
@@ -364,7 +365,10 @@ final class MemoryCoverageInventory
     private static function userFeatureMemoryTests(): array
     {
         return self::featureCoverage(
-            ['user_localization'],
+            [
+                'user_localization',
+                'user_two_factor_enabled',
+            ],
             UserLifecycleMemoryTest::class,
             'testGetUsersScenarioReusesSameKernelAcrossRepeatedRequests',
         ) + self::featureCoverage(
