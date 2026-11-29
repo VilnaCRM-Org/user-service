@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\User\Application\Factory;
 
 use App\Shared\Domain\Bus\Event\DomainEvent;
+use App\Tests\Shared\Bus\Support\BusEnvelopeEncoderFixture;
 use App\Tests\Unit\UnitTestCase;
 use App\Tests\Unit\User\Application\Factory\Stub\AccountNotificationFactoryFixture;
 use App\User\Domain\Event\AllSessionsRevokedEvent;
@@ -72,7 +73,8 @@ final class AccountNotificationContractTest extends UnitTestCase
             $envelope = AccountNotificationFactoryFixture::create()->create($event);
             self::assertNotNull($envelope);
 
-            self::assertStringNotContainsString(self::EMAIL, $envelope->toJson());
+            $json = BusEnvelopeEncoderFixture::encode($envelope);
+            self::assertStringNotContainsString(self::EMAIL, $json);
         }
     }
 
@@ -90,7 +92,9 @@ final class AccountNotificationContractTest extends UnitTestCase
         $envelope = AccountNotificationFactoryFixture::create()->create($event);
         self::assertNotNull($envelope);
 
-        return json_decode($envelope->toJson(), true, 512, JSON_THROW_ON_ERROR);
+        $json = BusEnvelopeEncoderFixture::encode($envelope);
+
+        return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaPublishException;
 use App\Shared\Infrastructure\Bus\Event\Kafka\RdKafkaBusEnvelopePublisher;
 use App\Shared\Infrastructure\Factory\RdKafkaConfFactory;
 use App\Tests\Integration\IntegrationTestCase;
+use App\Tests\Shared\Bus\Support\BusEnvelopeEncoderFixture;
 use RdKafka\Conf;
 use RdKafka\KafkaConsumer;
 use RdKafka\Producer;
@@ -41,7 +42,7 @@ final class RdKafkaBusEnvelopePublisherIntegrationTest extends IntegrationTestCa
 
         $records = $this->readRecords(1);
         self::assertCount(1, $records);
-        self::assertSame($envelope->toJson(), $records[0]['payload']);
+        self::assertSame(BusEnvelopeEncoderFixture::encode($envelope), $records[0]['payload']);
         self::assertSame(self::OWNER_ID, $records[0]['key']);
         self::assertSame($envelope->id(), json_decode($records[0]['payload'], true)['id']);
     }
@@ -88,6 +89,7 @@ final class RdKafkaBusEnvelopePublisherIntegrationTest extends IntegrationTestCa
         return new RdKafkaBusEnvelopePublisher(
             new Producer($conf),
             $report,
+            BusEnvelopeEncoderFixture::create(),
             $factory->createTopicConf(),
             $this->topic,
             $deliveryTimeoutMs

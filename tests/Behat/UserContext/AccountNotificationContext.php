@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Behat\UserContext;
 
+use App\Tests\Shared\Bus\Support\BusEnvelopeEncoderFixture;
 use App\User\Application\Message\PublishAccountNotificationMessage;
 use Behat\Behat\Context\Context;
 use PHPUnit\Framework\Assert;
@@ -89,7 +90,8 @@ final class AccountNotificationContext implements Context
     public function noQueuedAccountNotificationShouldContain(string $text): void
     {
         foreach ($this->queuedMessages() as $message) {
-            Assert::assertStringNotContainsString($text, $message->envelope->toJson());
+            $json = BusEnvelopeEncoderFixture::encode($message->envelope);
+            Assert::assertStringNotContainsString($text, $json);
         }
     }
 

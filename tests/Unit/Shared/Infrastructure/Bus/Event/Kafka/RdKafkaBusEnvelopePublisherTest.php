@@ -10,6 +10,7 @@ use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaNotDeliveredException;
 use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaNotFlushedException;
 use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaProducerFatalException;
 use App\Shared\Infrastructure\Bus\Event\Kafka\RdKafkaBusEnvelopePublisher;
+use App\Tests\Shared\Bus\Support\BusEnvelopeEncoderFixture;
 use App\Tests\Unit\UnitTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use RdKafka\Producer;
@@ -40,6 +41,7 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
         $this->publisher = new RdKafkaBusEnvelopePublisher(
             $this->producer,
             $this->report,
+            BusEnvelopeEncoderFixture::create(),
             $this->topicConf,
             'notifications',
             5000
@@ -55,7 +57,12 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
             ->willReturn($this->topic);
         $this->topic->expects($this->once())
             ->method('produce')
-            ->with(RD_KAFKA_PARTITION_UA, 0, $envelope->toJson(), self::USER_ID);
+            ->with(
+                RD_KAFKA_PARTITION_UA,
+                0,
+                BusEnvelopeEncoderFixture::encode($envelope),
+                self::USER_ID
+            );
         $this->producer->expects($this->once())->method('poll')->with(0);
         $this->producer->expects($this->once())
             ->method('flush')

@@ -31,6 +31,7 @@ final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisher
     public function __construct(
         private Producer $producer,
         private KafkaDeliveryReport $deliveryReport,
+        private BusEnvelopeEncoder $encoder,
         private TopicConf $topicConf,
         private string $topic,
         private int $deliveryTimeoutMs
@@ -46,7 +47,7 @@ final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisher
         $this->producer->newTopic($this->topic, $this->topicConf)->produce(
             RD_KAFKA_PARTITION_UA,
             0,
-            $envelope->toJson(),
+            $this->encoder->encode($envelope),
             $envelope->key()
         );
         $this->producer->poll(0);

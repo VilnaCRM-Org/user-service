@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Application\DTO;
 
-use App\Shared\Application\Bus\Event\BusEnvelopeTooLargeException;
 use App\Shared\Application\DTO\BusEnvelope;
 use App\Tests\Unit\UnitTestCase;
 use InvalidArgumentException;
@@ -27,7 +26,7 @@ final class BusEnvelopeTest extends UnitTestCase
         self::assertSame(self::USER_ID, $envelope->userId());
     }
 
-    public function testSerializesTheMembersInContractOrder(): void
+    public function testExposesTheMembersInContractOrder(): void
     {
         $envelope = new BusEnvelope(
             self::ID,
@@ -38,12 +37,17 @@ final class BusEnvelopeTest extends UnitTestCase
         );
 
         self::assertSame(
-            implode('', [
-                '{"id":"', self::ID, '","type":"user.all_sessions_revoked",',
-                '"occurredAt":"2026-11-28T10:15:30Z","userId":"', self::USER_ID, '",',
-                '"data":{"code":"all_sessions_revoked","params":{"revokedCount":2}}}',
-            ]),
-            $envelope->toJson()
+            [
+                'id' => self::ID,
+                'type' => 'user.all_sessions_revoked',
+                'occurredAt' => self::OCCURRED_AT,
+                'userId' => self::USER_ID,
+                'data' => [
+                    'code' => 'all_sessions_revoked',
+                    'params' => ['revokedCount' => 2],
+                ],
+            ],
+            $envelope->toArray()
         );
     }
 
@@ -53,19 +57,14 @@ final class BusEnvelopeTest extends UnitTestCase
 
         self::assertNull($envelope->userId());
         self::assertSame(
-            implode('', [
-                '{"id":"', self::ID, '","type":"user.password_changed",',
-                '"occurredAt":"2026-11-28T10:15:30Z","data":{"code":"password_changed"}}',
-            ]),
-            $envelope->toJson()
+            [
+                'id' => self::ID,
+                'type' => 'user.password_changed',
+                'occurredAt' => self::OCCURRED_AT,
+                'data' => ['code' => 'password_changed'],
+            ],
+            $envelope->toArray()
         );
-    }
-
-    public function testDoesNotEscapeSlashesOrUnicode(): void
-    {
-        $json = $this->envelope(['note' => 'a/b ї'])->toJson();
-
-        self::assertStringContainsString('"note":"a/b ї"', $json);
     }
 
     public function testTheRecordKeyIsTheOwnerWhenThereIsOne(): void
@@ -164,23 +163,6 @@ final class BusEnvelopeTest extends UnitTestCase
         self::assertSame('2026-12-31T23:59:59Z', $last->occurredAt());
     }
 
-    public function testAcceptsARecordOfExactlyTheMaximumSize(): void
-    {
-        $envelope = $this->envelopeOfSize(65536);
-
-        self::assertSame(65536, strlen($envelope->toJson()));
-    }
-
-    public function testRejectsARecordLargerThanTheMaximum(): void
-    {
-        $this->expectException(BusEnvelopeTooLargeException::class);
-        $this->expectExceptionMessage(
-            'Bus envelope record is 65537 bytes; the limit is 65536 bytes.'
-        );
-
-        $this->envelopeOfSize(65537);
-    }
-
     /**
      * @return list<string>
      */
@@ -200,13 +182,6 @@ final class BusEnvelopeTest extends UnitTestCase
             "2026-11-28T10:15:30Z\n",
             'x2026-11-28T10:15:30Z',
         ];
-    }
-
-    private function envelopeOfSize(int $bytes): BusEnvelope
-    {
-        $empty = strlen($this->envelope(['code' => ''])->toJson());
-
-        return $this->envelope(['code' => str_repeat('a', $bytes - $empty)]);
     }
 
     /**

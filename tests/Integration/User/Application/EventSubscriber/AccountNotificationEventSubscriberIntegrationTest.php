@@ -6,6 +6,7 @@ namespace App\Tests\Integration\User\Application\EventSubscriber;
 
 use App\Shared\Domain\Factory\UuidFactoryInterface;
 use App\Tests\Integration\User\UserIntegrationTestCase;
+use App\Tests\Shared\Bus\Support\BusEnvelopeEncoderFixture;
 use App\Tests\Shared\Bus\Support\RecordingBusEnvelopePublisher;
 use App\User\Application\Command\UpdateUserCommand;
 use App\User\Application\CommandHandler\UpdateUserCommandHandler;
@@ -226,7 +227,7 @@ final class AccountNotificationEventSubscriberIntegrationTest extends UserIntegr
 
     private function json(PublishAccountNotificationMessage $message): string
     {
-        return $message->envelope->toJson();
+        return BusEnvelopeEncoderFixture::encode($message->envelope);
     }
 
     private function createUserWithPassword(string $plainPassword): User

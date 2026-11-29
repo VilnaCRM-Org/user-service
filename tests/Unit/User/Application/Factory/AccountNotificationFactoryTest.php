@@ -6,6 +6,7 @@ namespace App\Tests\Unit\User\Application\Factory;
 
 use App\Shared\Application\DTO\BusEnvelope;
 use App\Shared\Domain\Bus\Event\DomainEvent;
+use App\Tests\Shared\Bus\Support\BusEnvelopeEncoderFixture;
 use App\Tests\Unit\UnitTestCase;
 use App\Tests\Unit\User\Application\Factory\Stub\AccountNotificationFactoryFixture;
 use App\User\Application\Factory\AccountNotificationFactory;
@@ -218,7 +219,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
     public function testNoEnvelopeEverCarriesAnEmailAddressOrAName(): void
     {
         foreach ($this->eventsCarryingAnEmailAddress() as $event) {
-            $json = $this->created($event)->toJson();
+            $json = BusEnvelopeEncoderFixture::encode($this->created($event));
 
             self::assertStringNotContainsString('secret', $json);
             self::assertStringNotContainsString('@', $json);
