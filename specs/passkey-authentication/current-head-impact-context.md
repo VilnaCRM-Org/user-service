@@ -295,7 +295,7 @@ up to this file's head):
 - `75b0628` `PasskeyCredentialResolver::saveUniqueAndRun()` rethrows the original
   after-save exception and logs a failed credential rollback through an injected
   `LoggerInterface` (message `Passkey credential rollback failed after post-save
-  failure.`, context `credential_id`, `exception`, `rollback_exception`),
+failure.`, context `credential_id`, `exception`, `rollback_exception`),
   matching `PasskeySignUpCompletionHandler`. The production-unused `$rollback`
   parameter was removed.
 - `f91ead0` Test-only: `SoftwarePasskeyAuthenticator` (ES256, `none`
