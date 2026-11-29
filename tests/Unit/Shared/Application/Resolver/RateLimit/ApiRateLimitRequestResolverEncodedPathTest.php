@@ -7,10 +7,8 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitRequestResolverEncodedPathTest extends RateLimitClientTestCase
+final class ApiRateLimitRequestResolverEncodedPathTest extends ApiRateLimitEncodedPathTestCase
 {
-    private const CLIENT_IP = '203.0.113.9';
-
     private ApiRateLimitRequestResolver $resolver;
 
     #[\Override]
@@ -84,7 +82,7 @@ final class ApiRateLimitRequestResolverEncodedPathTest extends RateLimitClientTe
 
         self::assertSame(
             [['name' => 'user_update', 'key' => 'user:' . $id]],
-            $this->resolver->resolveEndpointLimiters($this->createRequest(
+            $this->resolver->resolveEndpointLimiters($this->createEncodedPathRequest(
                 '/api/%75sers/' . $id,
                 'PATCH'
             ))
@@ -120,7 +118,7 @@ final class ApiRateLimitRequestResolverEncodedPathTest extends RateLimitClientTe
 
     public function testEncodedGraphQlPathResolvesViaGraphQlResolver(): void
     {
-        $request = $this->createRequest('/api/graphq%6C', 'POST', json_encode([
+        $request = $this->createEncodedPathRequest('/api/graphq%6C', 'POST', json_encode([
             'query' => 'mutation { refreshToken(input: {}) { clientMutationId } }',
         ], JSON_THROW_ON_ERROR));
 
@@ -136,22 +134,9 @@ final class ApiRateLimitRequestResolverEncodedPathTest extends RateLimitClientTe
     private function limiterNames(string $path, string $method): array
     {
         $targets = $this->resolver->resolveEndpointLimiters(
-            $this->createRequest($path, $method)
+            $this->createEncodedPathRequest($path, $method)
         );
 
         return array_column($targets, 'name');
-    }
-
-    private function createRequest(string $path, string $method, ?string $body = null): Request
-    {
-        return Request::create(
-            $path,
-            $method,
-            [],
-            [],
-            [],
-            ['REMOTE_ADDR' => self::CLIENT_IP, 'CONTENT_TYPE' => 'application/json'],
-            $body
-        );
     }
 }

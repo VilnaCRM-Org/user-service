@@ -6,7 +6,7 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitGraphQlResolverEncodedPathTest extends RateLimitClientTestCase
+final class ApiRateLimitGraphQlResolverEncodedPathTest extends ApiRateLimitEncodedPathTestCase
 {
     public function testEncodedGraphQlPathResolvesLikeDecodedPath(): void
     {
@@ -47,14 +47,11 @@ final class ApiRateLimitGraphQlResolverEncodedPathTest extends RateLimitClientTe
 
     private function createEncodedGraphQlRequest(string $path, string $query): Request
     {
-        return Request::create(
+        return $this->createEncodedPathRequest(
             $path,
             'POST',
-            [],
-            [],
-            [],
-            ['REMOTE_ADDR' => '203.0.113.7', 'CONTENT_TYPE' => 'application/json'],
-            json_encode(['query' => $query], JSON_THROW_ON_ERROR)
+            json_encode(['query' => $query], JSON_THROW_ON_ERROR),
+            '203.0.113.7'
         );
     }
 }
