@@ -110,7 +110,9 @@ unavailable queue is caught by `DefensiveEventSubscriberDecorator`, which logs i
 ### Redrive of failed notifications
 
 Messages that exhausted their retries wait in `failed-notification-events`. After the broker is
-healthy again:
+healthy again, and only once notification-service#16's user filtering is deployed and verified
+(`messenger:failed:retry` runs its own worker, so it publishes to Kafka even with the Supervisor
+program stopped and `ACCOUNT_NOTIFICATIONS_ENABLED=false`):
 
 ```bash
 php bin/console messenger:failed:show --transport=failed-notification-events
