@@ -52,9 +52,17 @@ final readonly class PasskeyUserResolver
         }
     }
 
+    /**
+     * A concurrent sign-up of the same email can pass the availability check
+     * and then hit the unique index, which is reported like the check itself.
+     */
     public function save(User $user): void
     {
-        $this->userRepository->save($user);
+        try {
+            $this->userRepository->save($user);
+        } catch (DuplicateEmailException $exception) {
+            throw new ConflictHttpException('Email is already registered.', $exception);
+        }
     }
 
     public function delete(User $user): void

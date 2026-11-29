@@ -16,6 +16,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 final class PasskeyUserResolverTest extends UnitTestCase
 {
     private FindUserByEmailQueryHandlerInterface&MockObject $findUserByEmail;
+    private UserRepositoryInterface&MockObject $userRepository;
     private PasskeyUserResolver $resolver;
 
     #[\Override]
@@ -24,10 +25,8 @@ final class PasskeyUserResolverTest extends UnitTestCase
         parent::setUp();
 
         $this->findUserByEmail = $this->createMock(FindUserByEmailQueryHandlerInterface::class);
-        $this->resolver = new PasskeyUserResolver(
-            $this->createMock(UserRepositoryInterface::class),
-            $this->findUserByEmail
-        );
+        $this->userRepository = $this->createMock(UserRepositoryInterface::class);
+        $this->resolver = new PasskeyUserResolver($this->userRepository, $this->findUserByEmail);
     }
 
     public function testFindUserIdByEmailReturnsIdOfExactMatch(): void
@@ -114,6 +113,31 @@ final class PasskeyUserResolverTest extends UnitTestCase
             ->willThrowException(new DuplicateEmailException($email));
 
         $this->assertEmailTaken($email);
+    }
+
+    public function testSaveStoresUser(): void
+    {
+        $user = $this->createMock(User::class);
+        $this->userRepository->expects($this->once())->method('save')->with($user);
+
+        $this->resolver->save($user);
+    }
+
+    public function testSaveReportsConcurrentDuplicateEmailAsConflict(): void
+    {
+        $email = $this->faker->safeEmail();
+        $duplicate = new DuplicateEmailException($email);
+        $this->userRepository->expects($this->once())
+            ->method('save')
+            ->willThrowException($duplicate);
+
+        try {
+            $this->resolver->save($this->createMock(User::class));
+            self::fail('Expected a conflict for a concurrently registered email.');
+        } catch (ConflictHttpException $exception) {
+            $this->assertSame('Email is already registered.', $exception->getMessage());
+            $this->assertSame($duplicate, $exception->getPrevious());
+        }
     }
 
     private function assertEmailTaken(?string $email = null): void

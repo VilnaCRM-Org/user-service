@@ -57,7 +57,9 @@ indexes; readiness fails matching key patterns that use `sparse`, `hidden`,
    cookie.
 
 The options endpoint returns a conflict when the submitted email is already
-registered, matching the existing registration behavior. The completion
+registered, matching the existing registration behavior. If two sign-ups for the same email race past that check, the unique email index
+rejects the second user and the completion endpoint answers the same `409`
+conflict; the credential saved for it is rolled back. The completion
 endpoint re-checks the email and returns a conflict if it was registered after
 options were issued.
 
