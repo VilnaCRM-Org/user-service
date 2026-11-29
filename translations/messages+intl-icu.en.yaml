@@ -13,7 +13,7 @@ email:
         text: 'Your password has been successfully reset. If you did not make this change, please contact our support team immediately.'
   confirm:
     subject: 'VilnaCRM email confirmation'
-    text: 'Your email confirmation token - { tokenValue }'
+    text: 'Confirm your email address using this link - { confirmationUrl }'
   password_reset:
     subject: 'VilnaCRM Password Reset'
     text: 'Your password reset token - { tokenValue }'
@@ -41,3 +41,9 @@ password_reset:
   button: 'Reset Password'
   token_info: 'Token'
   expires_info: 'This link will expire in 1 hour.'
+email_confirmation:
+  title: 'Confirm Your Email'
+  message: 'Click the button below to confirm your email address.'
+  button: 'Confirm Email'
+  link_info: 'If the button does not work, open this link'
+  expires_info: 'This link will expire in 24 hours.'
