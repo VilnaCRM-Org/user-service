@@ -34,6 +34,7 @@ final readonly class ApiRateLimitGraphQlResolver
     public function __construct(
         private SerializerInterface $serializer,
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
+        private ApiRateLimitPathResolver $pathResolver,
         private ?PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository = null,
     ) {
     }
@@ -78,7 +79,7 @@ final readonly class ApiRateLimitGraphQlResolver
 
     private function isGraphQlMutationRequest(Request $request): bool
     {
-        return $request->getPathInfo() === self::GRAPHQL_PATH
+        return $this->pathResolver->resolve($request) === self::GRAPHQL_PATH
             && strtoupper($request->getMethod()) === 'POST';
     }
 

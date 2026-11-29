@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Application\EventSubscriber;
 
+use App\Shared\Application\Factory\FrontendUrlFactory;
 use App\Shared\Domain\Bus\Event\DomainEventSubscriberInterface;
 use App\User\Application\Factory\EmailFactoryInterface;
 use App\User\Domain\Event\ConfirmationEmailSentEvent;
@@ -20,7 +21,8 @@ final readonly class ConfirmationEmailSentEventSubscriber implements
         private TokenRepositoryInterface $tokenRepository,
         private LoggerInterface $logger,
         private TranslatorInterface $translator,
-        private EmailFactoryInterface $emailFactory
+        private EmailFactoryInterface $emailFactory,
+        private FrontendUrlFactory $frontendUrlFactory
     ) {
     }
 
@@ -35,14 +37,9 @@ final readonly class ConfirmationEmailSentEventSubscriber implements
             $this->tokenRepository->save($token);
         }
 
-        $email = $this->emailFactory->create(
+        $email = $this->createConfirmationEmail(
             $emailAddress,
-            $this->translator->trans('email.confirm.subject'),
-            $this->translator->trans(
-                'email.confirm.text',
-                ['tokenValue' => $tokenValue]
-            ),
-            'email/confirm.html.twig'
+            $this->createConfirmationUrl($tokenValue)
         );
 
         $this->mailer->send($email);
@@ -59,5 +56,31 @@ final readonly class ConfirmationEmailSentEventSubscriber implements
     public function subscribedTo(): array
     {
         return [ConfirmationEmailSentEvent::class];
+    }
+
+    private function createConfirmationUrl(string $tokenValue): string
+    {
+        return $this->frontendUrlFactory->create(
+            '/confirm-email',
+            ['token' => $tokenValue]
+        );
+    }
+
+    private function createConfirmationEmail(
+        string $emailAddress,
+        string $confirmationUrl
+    ): \Symfony\Component\Mime\Email {
+        return $this->emailFactory->create(
+            $emailAddress,
+            $this->translator->trans('email.confirm.subject'),
+            $this->translator->trans(
+                'email.confirm.text',
+                ['confirmationUrl' => $confirmationUrl]
+            ),
+            'email/email_confirmation.html.twig',
+            [
+                'confirmationUrl' => $confirmationUrl,
+            ]
+        );
     }
 }

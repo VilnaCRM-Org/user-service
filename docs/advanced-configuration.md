@@ -11,7 +11,7 @@ The User Service utilizes environment variables for configuration to ensure that
 - `APP_ENV`: Specifies the environment in which the application is running (e.g., `dev`, `test`, `prod`).
 - `APP_SECRET`: A secret key used for cryptographic purposes, such as generating CSRF tokens or signing cookies.
 - `API_BASE_URL`: The base URL of the API (e.g., `https://localhost`).
-- `FRONTEND_BASE_URL`: The origin of the CRM frontend (e.g., `http://localhost:3000` locally, `https://app.vilnacrm.com` in production). E-mail links such as `<FRONTEND_BASE_URL>/password-reset?token=...` are built from it. The committed `.env` leaves it empty on purpose (fail-closed: `composer dump-env prod` bakes `.env` into the image). It must be an absolute `http(s)` origin without path, query, fragment or credentials. Do not reuse `API_BASE_URL`, which also builds the OAuth callback URIs.
+- `FRONTEND_BASE_URL`: The origin of the CRM frontend (e.g., `http://localhost:3000` locally, `https://app.vilnacrm.com` in production). E-mail links such as `<FRONTEND_BASE_URL>/password-reset?token=...` and `<FRONTEND_BASE_URL>/confirm-email?token=...` (e-mail confirmation, valid 24 hours; the CRM must serve that page, and opening it must call `confirmUser`/`PATCH /api/users/confirm` explicitly) are built from it. The committed `.env` leaves it empty on purpose (fail-closed: `composer dump-env prod` bakes `.env` into the image). It must be an absolute `http(s)` origin without path, query, fragment or credentials. Do not reuse `API_BASE_URL`, which also builds the OAuth callback URIs.
   - **Kubernetes:** set it in the Deployment/ConfigMap of BOTH the web and the messenger-worker pods. A missing or invalid value breaks ALL domain-event handling, not only password reset, because the event bus builds every subscriber.
 - `API_URL`: The public API URL (e.g., `https://api.vilnacrm.com`).
 - `API_PREFIX`: The API route prefix (e.g., `/api`).
@@ -77,11 +77,6 @@ social sign-in endpoints return `unsupported_provider`. Set the flag back to `tr
 with valid provider credentials to re-enable social sign-in without a source change.
 Local registration, password sign-in, and token flows remain unchanged.
 
-`OAUTH_SOCIAL_LINK_REDIRECT_PATH` (default `/settings/social-networks`) is the frontend
-path the browser lands on after a social link flow. It is appended to
-`FRONTEND_BASE_URL` and must be an absolute path without query or fragment; the
-callback adds `social_link` and `provider` query parameters.
-
 #### JWT
 
 - `JWT_TOKEN_TTL`: The TTL for JWT tokens in seconds.
@@ -139,10 +134,6 @@ callback adds `social_link` and `provider` query parameters.
 - `RESEND_CONFIRMATION_TARGET_RATE_LIMIT_INTERVAL`: Time window for resend confirmation target-user rate limiting (default: "1 minute").
 - `RECOVERY_CODES_RATE_LIMIT_MAX_REQUESTS`: Maximum recovery code regeneration requests per user per interval (default: 3).
 - `RECOVERY_CODES_RATE_LIMIT_INTERVAL`: Time window for recovery code regeneration rate limiting (default: "1 minute").
-- `SOCIAL_LINK_START_RATE_LIMIT_MAX_REQUESTS`: Maximum social link start requests per user per interval (default: 5).
-- `SOCIAL_LINK_START_RATE_LIMIT_INTERVAL`: Time window for social link start rate limiting (default: "1 minute").
-- `SOCIAL_UNLINK_RATE_LIMIT_MAX_REQUESTS`: Maximum social unlink mutations per user per interval (default: 5).
-- `SOCIAL_UNLINK_RATE_LIMIT_INTERVAL`: Time window for social unlink rate limiting (default: "1 minute").
 - `SIGNOUT_RATE_LIMIT_MAX_REQUESTS`: Maximum sign-out requests per user per interval (default: 10).
 - `SIGNOUT_RATE_LIMIT_INTERVAL`: Time window for sign-out rate limiting (default: "1 minute").
 - `SIGNOUT_ALL_RATE_LIMIT_MAX_REQUESTS`: Maximum sign-out-all requests per user per interval (default: 5).

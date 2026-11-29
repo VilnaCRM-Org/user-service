@@ -21,12 +21,13 @@ final readonly class ApiRateLimitRequestResolver
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
         private ApiRateLimitAuthTargetResolver $authTargetResolver,
         private ApiRateLimitGraphQlResolver $graphQlResolver,
+        private ApiRateLimitPathResolver $pathResolver,
     ) {
     }
 
     public function supports(Request $request): bool
     {
-        return str_starts_with($request->getPathInfo(), '/api/');
+        return str_starts_with($this->pathResolver->resolve($request), '/api/');
     }
 
     /**
@@ -49,7 +50,7 @@ final readonly class ApiRateLimitRequestResolver
      */
     public function resolveEndpointLimiters(Request $request): array
     {
-        $path = $request->getPathInfo();
+        $path = $this->pathResolver->resolve($request);
         $method = strtoupper($request->getMethod());
         $targets = $this->resolveSingleEndpointLimiters($request, $path, $method);
         $this->appendTargets($targets, $this->resolveUserMutationLimiters($path, $method));
