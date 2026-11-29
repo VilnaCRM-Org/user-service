@@ -1,0 +1,139 @@
+{
+  "registryVersion": 1,
+  "description": "Registry of the event types that VilnaCRM services write to the notification topic. The rules are in docs/producer-contract.md. Scope matching: userId and projectId are both match keys (AND); a global event reaches every subscriber of its type, a user event the subscriptions holding its userId, a project event the subscriptions holding its projectId, and a project event that also carries a userId only the subscriptions holding both, so producers omit userId on project-wide events. dataSchema uses the JSON Schema subset type, properties, required, additionalProperties (a boolean), const, enum, minLength, maxLength and minimum.",
+  "types": [
+    {
+      "name": "user.account.password_changed",
+      "owner": "user-service",
+      "scope": "user",
+      "description": "The owner changed the password of the account.",
+      "dataSchema": {
+        "type": "object",
+        "properties": { "code": { "const": "password_changed" } },
+        "required": ["code"],
+        "additionalProperties": false
+      },
+      "samples": [{ "code": "password_changed" }],
+      "invalidSamples": [
+        {},
+        { "code": "email_changed" },
+        { "code": "password_changed", "email": "a@b.c" }
+      ]
+    },
+    {
+      "name": "user.account.password_reset",
+      "owner": "user-service",
+      "scope": "user",
+      "description": "The password was reset through the recovery link.",
+      "dataSchema": {
+        "type": "object",
+        "properties": { "code": { "const": "password_reset" } },
+        "required": ["code"],
+        "additionalProperties": false
+      },
+      "samples": [{ "code": "password_reset" }],
+      "invalidSamples": [{}, { "code": "password_changed" }]
+    },
+    {
+      "name": "user.account.email_changed",
+      "owner": "user-service",
+      "scope": "user",
+      "description": "The e-mail address of the account changed. The address itself is never in data.",
+      "dataSchema": {
+        "type": "object",
+        "properties": { "code": { "const": "email_changed" } },
+        "required": ["code"],
+        "additionalProperties": false
+      },
+      "samples": [{ "code": "email_changed" }],
+      "invalidSamples": [{}, { "code": "email_changed", "email": "a@b.c" }]
+    },
+    {
+      "name": "user.account.name_changed",
+      "owner": "user-service",
+      "scope": "user",
+      "description": "The full name of the account changed. The name itself is never in data.",
+      "dataSchema": {
+        "type": "object",
+        "properties": { "code": { "const": "name_changed" } },
+        "required": ["code"],
+        "additionalProperties": false
+      },
+      "samples": [{ "code": "name_changed" }],
+      "invalidSamples": [{}, { "code": 1 }]
+    },
+    {
+      "name": "user.account.two_factor_enabled",
+      "owner": "user-service",
+      "scope": "user",
+      "description": "Two-factor authentication was enabled on the account.",
+      "dataSchema": {
+        "type": "object",
+        "properties": { "code": { "const": "two_factor_enabled" } },
+        "required": ["code"],
+        "additionalProperties": false
+      },
+      "samples": [{ "code": "two_factor_enabled" }],
+      "invalidSamples": [{}, { "code": "two_factor_disabled" }]
+    },
+    {
+      "name": "user.account.two_factor_disabled",
+      "owner": "user-service",
+      "scope": "user",
+      "description": "Two-factor authentication was disabled on the account.",
+      "dataSchema": {
+        "type": "object",
+        "properties": { "code": { "const": "two_factor_disabled" } },
+        "required": ["code"],
+        "additionalProperties": false
+      },
+      "samples": [{ "code": "two_factor_disabled" }],
+      "invalidSamples": [{}, { "code": "two_factor_enabled" }]
+    },
+    {
+      "name": "user.account.all_sessions_revoked",
+      "owner": "user-service",
+      "scope": "user",
+      "description": "Every session of the account was revoked. Not published when revokedCount is 0, nor when the reason is password_change (user.account.password_changed reports it).",
+      "dataSchema": {
+        "type": "object",
+        "properties": {
+          "code": { "const": "all_sessions_revoked" },
+          "params": {
+            "type": "object",
+            "properties": {
+              "reason": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "revokedCount": { "type": "integer", "minimum": 1 }
+            },
+            "required": ["reason", "revokedCount"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["code", "params"],
+        "additionalProperties": false
+      },
+      "samples": [
+        {
+          "code": "all_sessions_revoked",
+          "params": { "reason": "user_initiated", "revokedCount": 2 }
+        },
+        {
+          "code": "all_sessions_revoked",
+          "params": { "reason": "two_factor_enabled", "revokedCount": 1 }
+        }
+      ],
+      "invalidSamples": [
+        { "code": "all_sessions_revoked" },
+        {
+          "code": "all_sessions_revoked",
+          "params": { "reason": "user_initiated", "revokedCount": 0 }
+        },
+        {
+          "code": "all_sessions_revoked",
+          "params": { "reason": "user_initiated", "revokedCount": "2" }
+        },
+        { "code": "all_sessions_revoked", "params": { "revokedCount": 2 } }
+      ]
+    }
+  ]
+}

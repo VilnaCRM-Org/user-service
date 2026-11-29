@@ -8,15 +8,14 @@
 
 ## Open questions for notification-service (not edited here)
 
-1. Register the seven `user.*` types with scope `user` in the registry of #22 and add conformance samples; run them in
+1. Register the seven `user.account.*` types with scope `user` in the registry of #22 and add conformance samples; run them in
    this repository's CI once the kit exists (replaces `AccountNotificationContractTest`'s hand-written rules).
 2. Confirm `userId` as an envelope member and the matching rules of #16 for events with a `userId` and a subscription
    without one (this producer always sets it).
 3. Confirm the `data` shape `{code, params?}` and the type names, or send the names it prefers.
-4. The type names `user.two_factor_enabled` and `user.all_sessions_revoked` equal the names of two internal domain events;
-   when #536 publishes domain events on the bus, those events need other type names or a scrubbed body.
-5. Decided: `user.all_sessions_revoked` is suppressed when `revokedCount` is 0 and when the reason is `password_change`.
-6. Decided: a confirmed password reset produces `user.password_reset`.
+4. Resolved by the producer contract (notification-service PR #35): all seven types live in the reserved `user.account.*` family, so they cannot collide with internal domain events such as `user.two_factor_enabled`.
+5. Decided: `user.account.all_sessions_revoked` is suppressed when `revokedCount` is 0 and when the reason is `password_change`.
+6. Decided: a confirmed password reset produces `user.account.password_reset`.
 7. Whether the bus topic is `notifications` in every environment, and the SASL mechanism of the company bus (#536).
 
 ## Next steps

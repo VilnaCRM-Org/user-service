@@ -37,9 +37,9 @@ registering the types in notification-service (#22); editing notification-servic
 
 ## Assumptions
 
-> Assumption: the type names `user.password_changed`, `user.email_changed`, `user.name_changed`, `user.two_factor_enabled`,
-> `user.two_factor_disabled`, `user.all_sessions_revoked` are accepted by notification-service; they follow the
-> `user.*` namespacing of #22 and the example in the issue comment (`user.password_changed`).
+> Assumption: the type names `user.account.password_changed`, `user.account.email_changed`, `user.account.name_changed`, `user.account.two_factor_enabled`,
+> `user.account.two_factor_disabled`, `user.account.all_sessions_revoked` are accepted by notification-service; they follow the
+> `user.account.*` family of the producer contract (notification-service PR #35) and the example in the issue comment (`user.account.password_changed`).
 >
 > Assumption: `userId` is an envelope member (as #16 and #22 specify), not a member of `data`.
 >

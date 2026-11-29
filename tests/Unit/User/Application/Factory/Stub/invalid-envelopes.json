@@ -1,0 +1,55 @@
+{
+  "description": "Record values that notification-service skips. record is the exact text of the record value; reason is the text the service logs for it (RejectReason). A producer repository runs its serializer against these to see that it never produces one of them. The valid envelopes are built from docs/event-types.json.",
+  "cases": [
+    {
+      "name": "not json",
+      "reason": "not a JSON object with the envelope members",
+      "record": "not json"
+    },
+    {
+      "name": "array instead of object",
+      "reason": "not a JSON object with the envelope members",
+      "record": "[]"
+    },
+    {
+      "name": "missing data",
+      "reason": "not a JSON object with the envelope members",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\"}"
+    },
+    {
+      "name": "duplicate member",
+      "reason": "not a JSON object with the envelope members",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e56\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{}}"
+    },
+    {
+      "name": "id without hyphens",
+      "reason": "invalid id",
+      "record": "{\"id\":\"0195a5c27d527a119c3e5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{}}"
+    },
+    {
+      "name": "id with a prefix (prefix plus hex)",
+      "reason": "invalid id",
+      "record": "{\"id\":\"evt_0195a5c27d527a119c3e5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{}}"
+    },
+    {
+      "name": "type with a capital letter",
+      "reason": "invalid type",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"User.Name\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{}}"
+    },
+    {
+      "name": "type with a double dot",
+      "reason": "invalid type",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user..name\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{}}"
+    },
+    {
+      "name": "occurredAt with an offset",
+      "reason": "invalid occurredAt",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T12:15:30+02:00\",\"data\":{}}"
+    },
+    {
+      "name": "occurredAt without a time zone",
+      "reason": "invalid occurredAt",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30\",\"data\":{}}"
+    }
+  ]
+}

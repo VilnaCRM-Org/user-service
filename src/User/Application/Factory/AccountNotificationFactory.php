@@ -27,7 +27,7 @@ use Symfony\Component\Uid\Factory\NameBasedUuidFactory;
  */
 final readonly class AccountNotificationFactory
 {
-    private const TYPE_PREFIX = 'user.';
+    private const TYPE_PREFIX = 'user.account.';
     private const PASSWORD_CHANGE_REASON = 'password_change';
 
     /**
@@ -91,7 +91,7 @@ final readonly class AccountNotificationFactory
 
     /**
      * Nothing to tell when no session was revoked, or when the revocation
-     * is the side effect of a password change: user.password_changed
+     * is the side effect of a password change: user.account.password_changed
      * already covers it.
      *
      * @return array{0: string, 1: string, 2: array<string, int|string>}|null
@@ -120,7 +120,7 @@ final readonly class AccountNotificationFactory
     /**
      * Several domain events of one command share one event id, so the type
      * is part of the name: the same domain event always gets the same
-     * envelope id, which notification-service deduplicates by.
+     * envelope id. notification-service does not deduplicate: clients do, by that id.
      */
     private function envelopeId(DomainEvent $event, string $type): string
     {

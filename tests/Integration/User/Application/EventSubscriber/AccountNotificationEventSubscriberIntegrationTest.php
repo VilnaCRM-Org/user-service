@@ -50,7 +50,7 @@ final class AccountNotificationEventSubscriberIntegrationTest extends UserIntegr
 
         $queued = $this->drainTransport();
         self::assertSame(
-            ['user.name_changed', 'user.password_changed'],
+            ['user.account.name_changed', 'user.account.password_changed'],
             $this->sortedTypes($queued)
         );
         $json = implode('', array_map($this->json(...), $queued));
@@ -68,7 +68,7 @@ final class AccountNotificationEventSubscriberIntegrationTest extends UserIntegr
             ->publish($user);
 
         $queued = $this->drainTransport();
-        self::assertSame(['user.password_reset'], $this->sortedTypes($queued));
+        self::assertSame(['user.account.password_reset'], $this->sortedTypes($queued));
         self::assertSame(['code' => 'password_reset'], $queued[0]->envelope->data());
         self::assertSame([$user->getId()], $this->owners($queued));
         self::assertStringNotContainsString($user->getEmail(), $this->json($queued[0]));
@@ -93,7 +93,7 @@ final class AccountNotificationEventSubscriberIntegrationTest extends UserIntegr
         $this->update($user, 'oldPASSWORD1', 'oldPASSWORD1', $user->getInitials(), $newEmail);
 
         $queued = $this->drainTransport();
-        self::assertSame(['user.email_changed'], $this->sortedTypes($queued));
+        self::assertSame(['user.account.email_changed'], $this->sortedTypes($queued));
         self::assertStringNotContainsString($newEmail, $this->json($queued[0]));
         self::assertStringNotContainsString($previousEmail, $this->json($queued[0]));
     }
@@ -108,7 +108,7 @@ final class AccountNotificationEventSubscriberIntegrationTest extends UserIntegr
         $published = $this->publisher->published();
         self::assertCount(2, $published);
         self::assertSame($published[0]->id(), $published[1]->id());
-        self::assertSame('user.password_changed', $published[0]->type());
+        self::assertSame('user.account.password_changed', $published[0]->type());
     }
 
     public function testABrokerOutageDoesNotFailThePasswordChangeAndTheRetrySucceeds(): void
@@ -138,7 +138,7 @@ final class AccountNotificationEventSubscriberIntegrationTest extends UserIntegr
         $passwordChanges = array_filter(
             $this->drainTransport(),
             static fn (PublishAccountNotificationMessage $message): bool => $message->envelope
-                ->type() === 'user.password_changed'
+                ->type() === 'user.account.password_changed'
         );
         self::assertCount(1, $passwordChanges);
 

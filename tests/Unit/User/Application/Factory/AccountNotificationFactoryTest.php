@@ -46,7 +46,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
             self::OCCURRED_ON
         ));
 
-        self::assertSame('user.password_changed', $envelope->type());
+        self::assertSame('user.account.password_changed', $envelope->type());
         self::assertSame(['code' => 'password_changed'], $envelope->data());
         self::assertSame(self::USER_ID, $envelope->userId());
     }
@@ -70,7 +70,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
             self::OCCURRED_ON
         ));
 
-        self::assertSame('user.password_reset', $envelope->type());
+        self::assertSame('user.account.password_reset', $envelope->type());
         self::assertSame(['code' => 'password_reset'], $envelope->data());
         self::assertSame(self::USER_ID, $envelope->userId());
     }
@@ -85,7 +85,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
             self::OCCURRED_ON
         ));
 
-        self::assertSame('user.email_changed', $envelope->type());
+        self::assertSame('user.account.email_changed', $envelope->type());
         self::assertSame(['code' => 'email_changed'], $envelope->data());
         self::assertSame(self::USER_ID, $envelope->userId());
     }
@@ -94,7 +94,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
     {
         $envelope = $this->created($this->userUpdated(true));
 
-        self::assertSame('user.name_changed', $envelope->type());
+        self::assertSame('user.account.name_changed', $envelope->type());
         self::assertSame(['code' => 'name_changed'], $envelope->data());
         self::assertSame(self::USER_ID, $envelope->userId());
     }
@@ -113,7 +113,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
             self::OCCURRED_ON
         ));
 
-        self::assertSame('user.two_factor_enabled', $envelope->type());
+        self::assertSame('user.account.two_factor_enabled', $envelope->type());
         self::assertSame(['code' => 'two_factor_enabled'], $envelope->data());
         self::assertSame(self::USER_ID, $envelope->userId());
     }
@@ -127,7 +127,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
             self::OCCURRED_ON
         ));
 
-        self::assertSame('user.two_factor_disabled', $envelope->type());
+        self::assertSame('user.account.two_factor_disabled', $envelope->type());
         self::assertSame(['code' => 'two_factor_disabled'], $envelope->data());
         self::assertSame(self::USER_ID, $envelope->userId());
     }
@@ -142,7 +142,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
             self::OCCURRED_ON
         ));
 
-        self::assertSame('user.all_sessions_revoked', $envelope->type());
+        self::assertSame('user.account.all_sessions_revoked', $envelope->type());
         self::assertSame(
             [
                 'code' => 'all_sessions_revoked',
@@ -189,7 +189,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
             self::OCCURRED_ON
         ));
 
-        self::assertSame('user.all_sessions_revoked', $envelope->type());
+        self::assertSame('user.account.all_sessions_revoked', $envelope->type());
     }
 
     public function testEventsOutsideTheTableProduceNothing(): void
@@ -248,7 +248,7 @@ final class AccountNotificationFactoryTest extends UnitTestCase
     {
         $envelope = $this->created($this->userUpdated(true));
 
-        self::assertSame('ac8b66f4-5dbf-55b2-8737-023d990e827a', $envelope->id());
+        self::assertSame('dfb73444-a392-5f66-8d27-28fd5572e975', $envelope->id());
     }
 
     public function testDomainEventsOfOneCommandGetDistinctEnvelopeIds(): void

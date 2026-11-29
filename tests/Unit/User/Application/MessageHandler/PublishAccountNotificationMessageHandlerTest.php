@@ -50,7 +50,7 @@ final class PublishAccountNotificationMessageHandlerTest extends UnitTestCase
     {
         return new BusEnvelope(
             '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e44',
-            'user.password_changed',
+            'user.account.password_changed',
             '2026-11-28T10:15:30Z',
             ['code' => 'password_changed'],
             '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55'

@@ -59,7 +59,10 @@ final class AccountNotificationContractTest extends UnitTestCase
 
             $this->assertEnvelopeMembers($record);
             self::assertSame($expectedType, $record['type']);
-            self::assertSame(substr($expectedType, strlen('user.')), $record['data']['code']);
+            self::assertSame(
+                substr($expectedType, strlen('user.account.')),
+                $record['data']['code']
+            );
             $this->assertNoForbiddenMember($record);
             $types[] = $record['type'];
         }
@@ -128,17 +131,17 @@ final class AccountNotificationContractTest extends UnitTestCase
     {
         return [
             ...$this->accountEvents(),
-            'user.two_factor_enabled' => new TwoFactorEnabledEvent(
+            'user.account.two_factor_enabled' => new TwoFactorEnabledEvent(
                 self::USER_ID,
                 self::EMAIL,
                 self::EVENT_ID
             ),
-            'user.two_factor_disabled' => new TwoFactorDisabledEvent(
+            'user.account.two_factor_disabled' => new TwoFactorDisabledEvent(
                 self::USER_ID,
                 self::EMAIL,
                 self::EVENT_ID
             ),
-            'user.all_sessions_revoked' => new AllSessionsRevokedEvent(
+            'user.account.all_sessions_revoked' => new AllSessionsRevokedEvent(
                 self::USER_ID,
                 'user_initiated',
                 2,
@@ -156,16 +159,19 @@ final class AccountNotificationContractTest extends UnitTestCase
         $owner = [self::USER_ID, self::EMAIL];
 
         return [
-            'user.password_changed' => new PasswordChangedEvent(...$owner, ...[self::EVENT_ID]),
-            'user.password_reset' => new PasswordResetConfirmedEvent(
+            'user.account.password_changed' => new PasswordChangedEvent(
+                ...$owner,
+                ...[self::EVENT_ID]
+            ),
+            'user.account.password_reset' => new PasswordResetConfirmedEvent(
                 self::USER_ID,
                 self::EVENT_ID
             ),
-            'user.email_changed' => new EmailChangedEvent(
+            'user.account.email_changed' => new EmailChangedEvent(
                 ...$owner,
                 ...[$previous, self::EVENT_ID]
             ),
-            'user.name_changed' => new UserUpdatedEvent(
+            'user.account.name_changed' => new UserUpdatedEvent(
                 ...$owner,
                 ...[$previous, true, self::EVENT_ID]
             ),

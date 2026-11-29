@@ -8,7 +8,7 @@ counts and real-time delivery belong to notification-service; this service only 
 > **Kill switch: keep it off for now.** `ACCOUNT_NOTIFICATIONS_ENABLED` defaults to `false` and the
 > subscriber then queues nothing. notification-service ignores `userId` until its issue
 > [#16](https://github.com/VilnaCRM-Org/notification-service/issues/16) ships, so with the switch on
-> every `user.*` subscriber would receive every user's notifications. Turn it on only after #16 is
+> every `user.account.*` subscriber would receive every user's notifications. Turn it on only after #16 is
 > deployed.
 
 ## What is published
@@ -17,25 +17,25 @@ One notification event per change, addressed to the owner of the account:
 
 | Domain event                              | `type`                      | `data`                                                                                   |
 | ----------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
-| `PasswordChangedEvent`                    | `user.password_changed`     | `{"code":"password_changed"}`                                                            |
-| `PasswordResetConfirmedEvent`             | `user.password_reset`       | `{"code":"password_reset"}`                                                              |
-| `EmailChangedEvent`                       | `user.email_changed`        | `{"code":"email_changed"}`                                                               |
-| `UserUpdatedEvent` with `fullNameChanged` | `user.name_changed`         | `{"code":"name_changed"}`                                                                |
-| `TwoFactorEnabledEvent`                   | `user.two_factor_enabled`   | `{"code":"two_factor_enabled"}`                                                          |
-| `TwoFactorDisabledEvent`                  | `user.two_factor_disabled`  | `{"code":"two_factor_disabled"}`                                                         |
-| `AllSessionsRevokedEvent`                 | `user.all_sessions_revoked` | `{"code":"all_sessions_revoked","params":{"reason":"user_initiated","revokedCount":2}}`  |
+| `PasswordChangedEvent`                    | `user.account.password_changed`     | `{"code":"password_changed"}`                                                            |
+| `PasswordResetConfirmedEvent`             | `user.account.password_reset`       | `{"code":"password_reset"}`                                                              |
+| `EmailChangedEvent`                       | `user.account.email_changed`        | `{"code":"email_changed"}`                                                               |
+| `UserUpdatedEvent` with `fullNameChanged` | `user.account.name_changed`         | `{"code":"name_changed"}`                                                                |
+| `TwoFactorEnabledEvent`                   | `user.account.two_factor_enabled`   | `{"code":"two_factor_enabled"}`                                                          |
+| `TwoFactorDisabledEvent`                  | `user.account.two_factor_disabled`  | `{"code":"two_factor_disabled"}`                                                         |
+| `AllSessionsRevokedEvent`                 | `user.account.all_sessions_revoked` | `{"code":"all_sessions_revoked","params":{"reason":"user_initiated","revokedCount":2}}`  |
 
 `UserUpdatedEvent` is published on every update, and now says whether the full name (the `initials`
-field) changed through `fullNameChanged`. Only a change produces `user.name_changed`; an update that
+field) changed through `fullNameChanged`. Only a change produces `user.account.name_changed`; an update that
 keeps the name produces nothing. `PasswordChangedEvent` now carries the `userId` of the owner; an
 event serialized before this change has none, is read with a null owner and produces nothing.
 
-`user.password_reset` tells the owner that the password was reset through the recovery link, the
+`user.account.password_reset` tells the owner that the password was reset through the recovery link, the
 signal that matters most if the reset was not theirs.
 
-`user.all_sessions_revoked` is suppressed when `revokedCount` is 0 (nothing was revoked) and when the
+`user.account.all_sessions_revoked` is suppressed when `revokedCount` is 0 (nothing was revoked) and when the
 reason is `password_change`: the revocation is a side effect of the password change, which
-`user.password_changed` already reports. Other reasons (for example `user_initiated`,
+`user.account.password_changed` already reports. Other reasons (for example `user_initiated`,
 `two_factor_enabled`, `password_reset`) are published with their `reason` and `revokedCount`.
 
 ## Envelope
@@ -45,7 +45,7 @@ The record value is the notification-service envelope, one JSON object:
 ```json
 {
   "id": "ac8b66f4-5dbf-55b2-8737-023d990e827a",
-  "type": "user.name_changed",
+  "type": "user.account.name_changed",
   "occurredAt": "2026-11-28T10:15:30Z",
   "userId": "0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55",
   "data": { "code": "name_changed" }
@@ -57,7 +57,7 @@ The record value is the notification-service envelope, one JSON object:
   always produces the same envelope id, so a retry or a redrive is recognisable as a duplicate.
   notification-service does **not** deduplicate: clients must dedupe by envelope `id` (see
   [Delivery guarantees](#delivery-guarantees)).
-- `type`: matches `^[a-z][a-z0-9]*([._-][a-z0-9]+)*$`, namespaced `user.`.
+- `type`: matches `^[a-z][a-z0-9]*([._-][a-z0-9]+)*$`, namespaced `user.account.`.
 - `occurredAt`: the domain event time in UTC, `YYYY-MM-DDTHH:MM:SSZ`.
 - `userId`: the optional scope member of notification-service#16 and #22. It carries the owner, so
   that a subscription for that user id receives the event. notification-service ignores it until its
@@ -163,12 +163,14 @@ have neither a comparable maintenance record nor idempotence.
 
 - Prerequisite: filtering by `userId` (notification-service#16) must be deployed before the kill
   switch is turned on.
-- Its registry of event types (notification-service#22) must list the seven `user.*` types
-  (`password_changed`, `password_reset`, `email_changed`, `name_changed`, `two_factor_enabled`,
-  `two_factor_disabled`, `all_sessions_revoked`; the names may still change with it) and their
-  `userId` scope.
+- The seven `user.account.*` types are registered in notification-service
+  `docs/event-types.json` (owner `user-service`, scope `user`), under the producer contract
+  `docs/producer-contract.md` (notification-service#22, PR #35, with the conformance kit in
+  `docs/conformance/`; the same directory holds a copy of `invalid-envelopes.json`). `tests/Unit/User/Application/Factory/Stub/event-types.json` is a copy of
+  that registry; keep it in step with it.
 - Operations: the topic with one partition and the producer's ACL (write on the topic, idempotent
   write) must exist before the switch is turned on.
-- `user.two_factor_enabled` and `user.all_sessions_revoked` are also the names of two internal domain
-  events (with an e-mail address in the first). When #536 puts the domain events on the company bus
-  they must not use these type names with the unscrubbed body.
+- The `user.account.*` family is reserved for these notifications. Two internal domain events are
+  named `user.two_factor_enabled` and `user.all_sessions_revoked`; when #536 puts domain events on
+  the company bus they keep names outside `user.account.*` (for example `user.domain.<event>`) and
+  their own registry entry.

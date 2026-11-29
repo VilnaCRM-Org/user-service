@@ -19,7 +19,7 @@ final class BusEnvelopeEncoderTest extends UnitTestCase
     {
         $envelope = new BusEnvelope(
             self::ID,
-            'user.all_sessions_revoked',
+            'user.account.all_sessions_revoked',
             self::OCCURRED_AT,
             ['code' => 'all_sessions_revoked', 'params' => ['revokedCount' => 2]],
             self::USER_ID
@@ -27,7 +27,7 @@ final class BusEnvelopeEncoderTest extends UnitTestCase
 
         self::assertSame(
             implode('', [
-                '{"id":"', self::ID, '","type":"user.all_sessions_revoked",',
+                '{"id":"', self::ID, '","type":"user.account.all_sessions_revoked",',
                 '"occurredAt":"2026-11-28T10:15:30Z","userId":"', self::USER_ID, '",',
                 '"data":{"code":"all_sessions_revoked","params":{"revokedCount":2}}}',
             ]),
@@ -39,7 +39,7 @@ final class BusEnvelopeEncoderTest extends UnitTestCase
     {
         self::assertSame(
             implode('', [
-                '{"id":"', self::ID, '","type":"user.password_changed",',
+                '{"id":"', self::ID, '","type":"user.account.password_changed",',
                 '"occurredAt":"2026-11-28T10:15:30Z","data":{"code":"password_changed"}}',
             ]),
             BusEnvelopeEncoderFixture::encode($this->envelope(['code' => 'password_changed']))
@@ -82,6 +82,6 @@ final class BusEnvelopeEncoderTest extends UnitTestCase
      */
     private function envelope(array $data): BusEnvelope
     {
-        return new BusEnvelope(self::ID, 'user.password_changed', self::OCCURRED_AT, $data);
+        return new BusEnvelope(self::ID, 'user.account.password_changed', self::OCCURRED_AT, $data);
     }
 }

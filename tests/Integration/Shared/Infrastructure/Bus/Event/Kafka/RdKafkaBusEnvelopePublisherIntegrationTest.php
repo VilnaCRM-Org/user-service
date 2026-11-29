@@ -145,7 +145,7 @@ final class RdKafkaBusEnvelopePublisherIntegrationTest extends IntegrationTestCa
     {
         return new BusEnvelope(
             $id,
-            'user.password_changed',
+            'user.account.password_changed',
             '2026-11-28T10:15:30Z',
             ['code' => 'password_changed'],
             self::OWNER_ID

@@ -12,7 +12,7 @@ final class BusEnvelopeTest extends UnitTestCase
 {
     private const ID = '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e44';
     private const USER_ID = '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55';
-    private const TYPE = 'user.password_changed';
+    private const TYPE = 'user.account.password_changed';
     private const OCCURRED_AT = '2026-11-28T10:15:30Z';
 
     public function testExposesItsMembers(): void
@@ -30,7 +30,7 @@ final class BusEnvelopeTest extends UnitTestCase
     {
         $envelope = new BusEnvelope(
             self::ID,
-            'user.all_sessions_revoked',
+            'user.account.all_sessions_revoked',
             self::OCCURRED_AT,
             ['code' => 'all_sessions_revoked', 'params' => ['revokedCount' => 2]],
             self::USER_ID
@@ -39,7 +39,7 @@ final class BusEnvelopeTest extends UnitTestCase
         self::assertSame(
             [
                 'id' => self::ID,
-                'type' => 'user.all_sessions_revoked',
+                'type' => 'user.account.all_sessions_revoked',
                 'occurredAt' => self::OCCURRED_AT,
                 'userId' => self::USER_ID,
                 'data' => [
@@ -59,7 +59,7 @@ final class BusEnvelopeTest extends UnitTestCase
         self::assertSame(
             [
                 'id' => self::ID,
-                'type' => 'user.password_changed',
+                'type' => 'user.account.password_changed',
                 'occurredAt' => self::OCCURRED_AT,
                 'data' => ['code' => 'password_changed'],
             ],

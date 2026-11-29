@@ -66,7 +66,7 @@ final class AccountNotificationEventSubscriberTest extends UnitTestCase
 
         self::assertCount(1, $dispatched);
         self::assertInstanceOf(PublishAccountNotificationMessage::class, $dispatched[0]);
-        self::assertSame('user.password_changed', $dispatched[0]->envelope->type());
+        self::assertSame('user.account.password_changed', $dispatched[0]->envelope->type());
         self::assertSame(self::USER_ID, $dispatched[0]->envelope->userId());
     }
 
@@ -93,7 +93,7 @@ final class AccountNotificationEventSubscriberTest extends UnitTestCase
             ->method('dispatch')
             ->with($this->callback(
                 static fn (PublishAccountNotificationMessage $message): bool => $message
-                    ->envelope->type() === 'user.password_reset'
+                    ->envelope->type() === 'user.account.password_reset'
             ))
             ->willReturnCallback(
                 static fn (object $message): Envelope => new Envelope($message)

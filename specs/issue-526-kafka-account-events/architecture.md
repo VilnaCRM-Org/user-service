@@ -25,17 +25,17 @@ broker unavailable -> handler throws -> Messenger retries (1 s, 4 s, 16 s, 64 s,
 
 | `type`                      | Source domain event                       | `data`                                                | Scope |
 | --------------------------- | ----------------------------------------- | ----------------------------------------------------- | ----- |
-| `user.password_changed`     | `PasswordChangedEvent`                    | `{code}`                                              | user  |
-| `user.password_reset`       | `PasswordResetConfirmedEvent`             | `{code}`                                              | user  |
-| `user.email_changed`        | `EmailChangedEvent`                       | `{code}`                                              | user  |
-| `user.name_changed`         | `UserUpdatedEvent` with `fullNameChanged` | `{code}`                                              | user  |
-| `user.two_factor_enabled`   | `TwoFactorEnabledEvent`                   | `{code}`                                              | user  |
-| `user.two_factor_disabled`  | `TwoFactorDisabledEvent`                  | `{code}`                                              | user  |
-| `user.all_sessions_revoked` | `AllSessionsRevokedEvent`                 | `{code, params: {reason: string, revokedCount: int}}` | user  |
+| `user.account.password_changed`     | `PasswordChangedEvent`                    | `{code}`                                              | user  |
+| `user.account.password_reset`       | `PasswordResetConfirmedEvent`             | `{code}`                                              | user  |
+| `user.account.email_changed`        | `EmailChangedEvent`                       | `{code}`                                              | user  |
+| `user.account.name_changed`         | `UserUpdatedEvent` with `fullNameChanged` | `{code}`                                              | user  |
+| `user.account.two_factor_enabled`   | `TwoFactorEnabledEvent`                   | `{code}`                                              | user  |
+| `user.account.two_factor_disabled`  | `TwoFactorDisabledEvent`                  | `{code}`                                              | user  |
+| `user.account.all_sessions_revoked` | `AllSessionsRevokedEvent`                 | `{code, params: {reason: string, revokedCount: int}}` | user  |
 
-Suppressed: `user.all_sessions_revoked` with `revokedCount` 0 or reason `password_change`.
+Suppressed: `user.account.all_sessions_revoked` with `revokedCount` 0 or reason `password_change`.
 
-`code` equals the type without the `user.` prefix and is the stable key the frontend localises. Additive-only evolution: new
+`code` equals the type without the `user.account.` prefix and is the stable key the frontend localises. Additive-only evolution: new
 parameters are added to `params`; a breaking change gets a new type name (`.v2`).
 
 ## Decisions

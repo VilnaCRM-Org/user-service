@@ -9,7 +9,7 @@ Feature: Account notification events for notification-service
     And updating user with email "notify-rest-new@test.com", initials "Brand New", oldPassword "passWORD1", newPassword "newPASSWORD2"
     When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb301"
     Then the response status code should be 200
-    And the queued account notifications should be "user.email_changed, user.name_changed, user.password_changed"
+    And the queued account notifications should be "user.account.email_changed, user.account.name_changed, user.account.password_changed"
     And every queued account notification should be addressed to user "8be90127-9840-4235-a6da-39b8debfb301"
     And no queued account notification should contain "notify-rest-new@test.com"
     And no queued account notification should contain "newPASSWORD2"
@@ -21,7 +21,7 @@ Feature: Account notification events for notification-service
     And confirming password reset with valid token and password "resetPASSWORD3"
     When POST request is send to "/api/reset-password/confirm"
     Then the response status code should be 204
-    And exactly one "user.password_reset" account notification should be queued
+    And exactly one "user.account.password_reset" account notification should be queued
     And no queued account notification should contain "notify-reset@test.com"
     And no queued account notification should contain "resetPASSWORD3"
 
@@ -40,6 +40,6 @@ Feature: Account notification events for notification-service
     And updating user with id "8be90127-9840-4235-a6da-39b8debfb303" and password "passWORD1" to new email "notify-gql-new@test.com"
     When graphQL request is send
     Then mutation response should return requested fields
-    And exactly one "user.email_changed" account notification should be queued
+    And exactly one "user.account.email_changed" account notification should be queued
     And every queued account notification should be addressed to user "8be90127-9840-4235-a6da-39b8debfb303"
     And no queued account notification should contain "notify-gql-new@test.com"

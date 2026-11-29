@@ -151,7 +151,7 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
     {
         return new BusEnvelope(
             self::ID,
-            'user.password_changed',
+            'user.account.password_changed',
             '2026-11-28T10:15:30Z',
             ['code' => 'password_changed'],
             self::USER_ID
