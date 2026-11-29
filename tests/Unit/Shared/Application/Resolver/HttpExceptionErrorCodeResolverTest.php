@@ -26,42 +26,27 @@ final class HttpExceptionErrorCodeResolverTest extends UnitTestCase
      */
     public function testKnownMessageGetsItsOwnCode(
         int $status,
-        string $message,
+        string $messageName,
         string $expectedCode
     ): void {
+        $message = constant(User::class . '::TWO_FACTOR_' . $messageName . '_MESSAGE');
         $exception = new HttpException($status, $message);
 
         $this->assertSame($expectedCode, $this->resolver->resolve($exception));
     }
 
     /**
-     * @return array<int, array{int, string, string}>
+     * @return array<int, array{int, string, string}> status, constant name, code
      */
     public static function knownMessageProvider(): array
     {
         return [
-            [401, User::TWO_FACTOR_CODE_INVALID_MESSAGE, 'TWO_FACTOR_CODE_INVALID'],
-            [
-                401,
-                User::TWO_FACTOR_SESSION_EXPIRED_MESSAGE,
-                'TWO_FACTOR_SESSION_EXPIRED',
-            ],
-            [
-                401,
-                User::TWO_FACTOR_SETUP_NOT_INITIATED_MESSAGE,
-                'TWO_FACTOR_SETUP_NOT_INITIATED',
-            ],
-            [403, User::TWO_FACTOR_NOT_ENABLED_MESSAGE, 'TWO_FACTOR_NOT_ENABLED'],
-            [
-                409,
-                User::TWO_FACTOR_ALREADY_ENABLED_MESSAGE,
-                'TWO_FACTOR_ALREADY_ENABLED',
-            ],
-            [
-                403,
-                User::TWO_FACTOR_REAUTH_REQUIRED_MESSAGE,
-                'REAUTHENTICATION_REQUIRED',
-            ],
+            [401, 'CODE_INVALID', 'TWO_FACTOR_CODE_INVALID'],
+            [401, 'SESSION_EXPIRED', 'TWO_FACTOR_SESSION_EXPIRED'],
+            [401, 'SETUP_NOT_INITIATED', 'TWO_FACTOR_SETUP_NOT_INITIATED'],
+            [403, 'NOT_ENABLED', 'TWO_FACTOR_NOT_ENABLED'],
+            [409, 'ALREADY_ENABLED', 'TWO_FACTOR_ALREADY_ENABLED'],
+            [403, 'REAUTH_REQUIRED', 'REAUTHENTICATION_REQUIRED'],
         ];
     }
 

@@ -72,22 +72,16 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
 
     public function testCodesFollowTheViolationNotItsPosition(): void
     {
-        $list = new ConstraintViolationList([
-            $this->violation('initials', 'blank', new NotBlank()),
-            $this->violation('email', 'taken', new UniqueEmail()),
-        ]);
-        $inner = $this->createMock(NormalizerInterface::class);
-        $inner->method('normalize')->willReturn([
-            'extensions' => [
-                'violations' => [
-                    ['path' => 'email', 'message' => 'taken'],
-                    ['path' => 'initials', 'message' => 'blank'],
-                ],
+        $normalized = $this->normalizeWith(
+            [
+                ['path' => 'email', 'message' => 'taken'],
+                ['path' => 'initials', 'message' => 'blank'],
             ],
-        ]);
-
-        $normalized = (new ValidationExceptionCodeNormalizer($inner))
-            ->normalize($this->createError($list));
+            [
+                $this->violation('initials', 'blank', new NotBlank()),
+                $this->violation('email', 'taken', new UniqueEmail()),
+            ]
+        );
 
         $this->assertSame(
             [
@@ -100,23 +94,30 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
 
     public function testSamePathWithDifferentMessageGetsNoCode(): void
     {
-        $list = new ConstraintViolationList([
-            $this->violation('email', 'taken', new UniqueEmail()),
-        ]);
-        $inner = $this->createMock(NormalizerInterface::class);
-        $inner->method('normalize')->willReturn([
-            'extensions' => [
-                'violations' => [['path' => 'email', 'message' => 'invalid format']],
-            ],
-        ]);
+        $payload = [['path' => 'email', 'message' => 'invalid format']];
 
-        $normalized = (new ValidationExceptionCodeNormalizer($inner))
-            ->normalize($this->createError($list));
-
-        $this->assertSame(
-            [['path' => 'email', 'message' => 'invalid format']],
-            $normalized['extensions']['violations']
+        $normalized = $this->normalizeWith(
+            $payload,
+            [$this->violation('email', 'taken', new UniqueEmail())]
         );
+
+        $this->assertSame($payload, $normalized['extensions']['violations']);
+    }
+
+    /**
+     * @param array<int, array{path: string, message: string}> $payload
+     * @param array<int, ConstraintViolation> $violations
+     *
+     * @return array<array-key, mixed>
+     */
+    private function normalizeWith(array $payload, array $violations): array
+    {
+        $inner = $this->createMock(NormalizerInterface::class);
+        $inner->method('normalize')
+            ->willReturn(['extensions' => ['violations' => $payload]]);
+
+        return (new ValidationExceptionCodeNormalizer($inner))
+            ->normalize($this->createError(new ConstraintViolationList($violations)));
     }
 
     private function createError(?ConstraintViolationList $list = null): Error

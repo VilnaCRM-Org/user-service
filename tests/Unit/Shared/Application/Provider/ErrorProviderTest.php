@@ -378,10 +378,7 @@ final class ErrorProviderTest extends UnitTestCase
             /**
              * @param array<string> $args
              */
-            public function __construct(
-                private string $template,
-                private array $args
-            ) {
+            public function __construct(private string $template, private array $args) {
                 parent::__construct();
             }
 
