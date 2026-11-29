@@ -11,6 +11,8 @@ The User Service utilizes environment variables for configuration to ensure that
 - `APP_ENV`: Specifies the environment in which the application is running (e.g., `dev`, `test`, `prod`).
 - `APP_SECRET`: A secret key used for cryptographic purposes, such as generating CSRF tokens or signing cookies.
 - `API_BASE_URL`: The base URL of the API (e.g., `https://localhost`).
+- `FRONTEND_BASE_URL`: The origin of the CRM frontend (e.g., `http://localhost:3000` locally, `https://app.vilnacrm.com` in production). E-mail links such as `<FRONTEND_BASE_URL>/password-reset?token=...` and `<FRONTEND_BASE_URL>/confirm-email?token=...` (e-mail confirmation, valid 24 hours; the CRM must serve that page, and opening it must call `confirmUser`/`PATCH /api/users/confirm` explicitly) are built from it. The committed `.env` leaves it empty on purpose (fail-closed: `composer dump-env prod` bakes `.env` into the image). It must be an absolute `http(s)` origin without path, query, fragment or credentials. Do not reuse `API_BASE_URL`, which also builds the OAuth callback URIs.
+  - **Kubernetes:** set it in the Deployment/ConfigMap of BOTH the web and the messenger-worker pods. A missing or invalid value breaks ALL domain-event handling, not only password reset, because the event bus builds every subscriber.
 - `API_URL`: The public API URL (e.g., `https://api.vilnacrm.com`).
 - `API_PREFIX`: The API route prefix (e.g., `/api`).
 
@@ -154,6 +156,8 @@ Local registration, password sign-in, and token flows remain unchanged.
 #### CORS
 
 - `CORS_ALLOW_ORIGIN`: The regular expression defining the allowed origins for Cross-Origin Resource Sharing (CORS).
+
+Allowed request headers are set in `config/packages/nelmio_cors.yaml`: `Content-Type`, `Authorization`, `X-Request-Id` and `X-Correlation-Id`. The two correlation headers are sent by the CRM frontend on every request; they are an interim allowance until the API gateway answers CORS preflights (VilnaCRM-Org/api-gateway-service#11).
 
 #### Development
 
