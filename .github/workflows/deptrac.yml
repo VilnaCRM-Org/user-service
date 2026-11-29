@@ -21,9 +21,6 @@ jobs:
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         with:
           php-version: ${{ vars.PHP_VERSION }}
-          # Deptrac ignores the classes of a loaded extension; without it every
-          # RdKafka class would be reported as uncovered.
-          extensions: rdkafka-6.0.5
 
       - name: Install Dependencies
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
