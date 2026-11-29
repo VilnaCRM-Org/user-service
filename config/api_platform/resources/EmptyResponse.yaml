@@ -381,6 +381,8 @@ resources:
               description: '2FA confirmed, recovery codes returned'
             401:
               description: 'Invalid code or authentication required'
+            409:
+              description: 'Two-factor authentication is already enabled'
             422:
               description: 'Validation error'
       disable_2fa_http:
@@ -449,6 +451,8 @@ resources:
               description: 'Invalid request payload'
             401:
               description: 'Authentication required'
+            409:
+              description: 'Two-factor authentication is already enabled'
       request_password_reset:
         class: ApiPlatform\Metadata\Post
         method: POST

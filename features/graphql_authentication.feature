@@ -39,6 +39,14 @@ Feature: GraphQL Authentication and Hardening
     Then the response status code should be 200
     And the GraphQL auth response should contain setup details
 
+  Scenario: Confirm 2FA mutation is refused when 2FA is already enabled
+    Given I am authenticated as user "gql-confirm-enabled@test.com"
+    And user "gql-confirm-enabled@test.com" has 2FA enabled
+    When I send a GraphQL mutation "confirmTwoFactor" with code "123456"
+    Then the response status code should be 200
+    And graphql error message should be "Two-factor authentication is already enabled."
+    And the response should not contain "recoveryCodes"
+
   Scenario: Sign-out mutation succeeds
     Given I am authenticated as user "gql-signout@test.com"
     When I send a GraphQL mutation "signOut"
