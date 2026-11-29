@@ -2842,16 +2842,18 @@ components:
       properties:
         confirmed:
           type: boolean
-        email:
-          type: string
         hasPassword:
+          description: 'Accessor the serializer resolves for the `hasPassword` output field.'
+          default: true
           type: boolean
-        initials:
-          type: string
         pendingEmail:
           type:
             - string
             - 'null'
+        email:
+          type: string
+        initials:
+          type: string
         id:
           $ref: '#/components/schemas/UuidInterface-output'
     User.ConfirmUserDto.jsonMergePatch:
@@ -2972,6 +2974,14 @@ components:
       properties:
         confirmed:
           type: boolean
+        hasPassword:
+          description: 'Accessor the serializer resolves for the `hasPassword` output field.'
+          default: true
+          type: boolean
+        pendingEmail:
+          type:
+            - string
+            - 'null'
         email:
           type: string
         initials:
@@ -2987,6 +2997,14 @@ components:
           properties:
             confirmed:
               type: boolean
+            hasPassword:
+              description: 'Accessor the serializer resolves for the `hasPassword` output field.'
+              default: true
+              type: boolean
+            pendingEmail:
+              type:
+                - string
+                - 'null'
             email:
               type: string
             initials:
