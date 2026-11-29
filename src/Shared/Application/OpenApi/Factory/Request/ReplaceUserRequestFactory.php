@@ -60,7 +60,8 @@ final class ReplaceUserRequestFactory implements AbstractRequestFactory
             'Password1!',
             255,
             null,
-            Requirement::REQUIRED
+            Requirement::REQUIRED,
+            minLength: 1
         );
     }
 

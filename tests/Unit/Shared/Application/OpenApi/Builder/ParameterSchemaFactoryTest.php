@@ -75,6 +75,25 @@ final class ParameterSchemaFactoryTest extends UnitTestCase
         );
     }
 
+    public function testScalarParameterIncludesMinLengthBeforeMaxLength(): void
+    {
+        $factory = $this->createFactory();
+        $parameter = new Parameter(
+            'oldPassword',
+            'string',
+            'Password1!',
+            255,
+            minLength: 1
+        );
+
+        $schema = $factory->create($parameter);
+
+        $this->assertSame(
+            ['type' => 'string', 'minLength' => 1, 'maxLength' => 255],
+            $schema
+        );
+    }
+
     private function createFactory(): ParameterSchemaFactory
     {
         return new ParameterSchemaFactory(
