@@ -22,6 +22,7 @@ final readonly class ApiRateLimitAuthTargetResolver
     public function __construct(
         private ?PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository,
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
+        private ApiRateLimitPathResolver $pathResolver,
     ) {
     }
 
@@ -32,7 +33,7 @@ final readonly class ApiRateLimitAuthTargetResolver
      */
     public function resolve(Request $request): array
     {
-        $path = $request->getPathInfo();
+        $path = $this->pathResolver->resolve($request);
         $method = strtoupper($request->getMethod());
 
         return array_merge(
