@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Infrastructure\Repository;
 
-use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Entity\EmailChangeRequest;
 use App\User\Infrastructure\Repository\MongoDBEmailChangeRequestRepository;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
@@ -13,10 +12,10 @@ use Doctrine\ODM\MongoDB\Query\Builder;
 use Doctrine\ODM\MongoDB\Query\Query;
 use PHPUnit\Framework\MockObject\MockObject;
 
-final class MongoDBEmailChangeRequestRepositoryTest extends UnitTestCase
+final class MongoDBEmailChangeRequestRepositoryTest extends MongoDBRepositoryTestCase
 {
-    private DocumentManager&MockObject $documentManager;
-    private ManagerRegistry&MockObject $registry;
+    private DocumentManager|MockObject $documentManager;
+    private ManagerRegistry|MockObject $registry;
 
     #[\Override]
     protected function setUp(): void
@@ -81,7 +80,11 @@ final class MongoDBEmailChangeRequestRepositoryTest extends UnitTestCase
     {
         $userId = $this->faker->uuid();
         $request = $this->createRequest();
-        $repository = $this->createRepository(['findOneBy']);
+        $repository = $this->createRepositoryMock(
+            MongoDBEmailChangeRequestRepository::class,
+            [$this->documentManager, $this->registry],
+            ['findOneBy']
+        );
         $repository->expects($this->once())
             ->method('findOneBy')
             ->with(['userID' => $userId], ['createdAt' => 'DESC'])
@@ -100,8 +103,11 @@ final class MongoDBEmailChangeRequestRepositoryTest extends UnitTestCase
         $builder->expects($this->once())->method('field')->with('userID')->willReturnSelf();
         $builder->expects($this->once())->method('equals')->with($userId)->willReturnSelf();
         $builder->expects($this->once())->method('getQuery')->willReturn($query);
-        $repository = $this->createRepository(['createQueryBuilder']);
-        $repository->expects($this->once())->method('createQueryBuilder')->willReturn($builder);
+        $repository = $this->createRepositoryMockWithQueryBuilder(
+            MongoDBEmailChangeRequestRepository::class,
+            [$this->documentManager, $this->registry],
+            $builder
+        );
 
         $repository->deleteByUserId($userId);
     }
@@ -110,7 +116,7 @@ final class MongoDBEmailChangeRequestRepositoryTest extends UnitTestCase
         string $field,
         string $hash,
         ?EmailChangeRequest $found
-    ): MongoDBEmailChangeRequestRepository&MockObject {
+    ): MongoDBEmailChangeRequestRepository {
         $query = $this->createMock(Query::class);
         $query->expects($this->once())->method('execute')->willReturn($found);
         $builder = $this->createMock(Builder::class);
@@ -118,21 +124,17 @@ final class MongoDBEmailChangeRequestRepositoryTest extends UnitTestCase
         $builder->expects($this->once())->method('field')->with($field)->willReturnSelf();
         $builder->expects($this->once())->method('equals')->with($hash)->willReturnSelf();
         $builder->expects($this->once())->method('getQuery')->willReturn($query);
-        $repository = $this->createRepository(['createQueryBuilder']);
-        $repository->expects($this->once())->method('createQueryBuilder')->willReturn($builder);
 
-        return $repository;
+        return $this->createRepositoryMockWithQueryBuilder(
+            MongoDBEmailChangeRequestRepository::class,
+            [$this->documentManager, $this->registry],
+            $builder
+        );
     }
 
-    /**
-     * @param list<non-empty-string> $methods
-     */
-    private function createRepository(array $methods = []): MongoDBEmailChangeRequestRepository&MockObject
+    private function createRepository(): MongoDBEmailChangeRequestRepository
     {
-        return $this->getMockBuilder(MongoDBEmailChangeRequestRepository::class)
-            ->setConstructorArgs([$this->documentManager, $this->registry])
-            ->onlyMethods($methods)
-            ->getMock();
+        return new MongoDBEmailChangeRequestRepository($this->documentManager, $this->registry);
     }
 
     private function createRequest(): EmailChangeRequest

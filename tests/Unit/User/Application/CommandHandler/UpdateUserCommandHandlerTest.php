@@ -36,8 +36,8 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
     private EventIdFactoryInterface&MockObject $eventIdFactory;
     private UserRepositoryInterface&MockObject $userRepository;
     private UserUpdateEventFactoryInterface&MockObject $eventFactory;
-    private UpdateUserAuthorizationValidator&MockObject $authorizationValidator;
-    private OtherSessionsRevoker&MockObject $revoker;
+    private UpdateUserAuthorizationValidator|MockObject $authorizationValidator;
+    private OtherSessionsRevoker|MockObject $revoker;
 
     #[\Override]
     protected function setUp(): void

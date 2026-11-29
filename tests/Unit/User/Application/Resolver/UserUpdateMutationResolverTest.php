@@ -115,7 +115,7 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
 
     public function testInvokeWithoutPasswordForwardsAnInitialsOnlyUpdate(): void
     {
-        [$user, $email, $initials] = $this->createTestUserData();
+        [$user, $email] = $this->createTestUserData();
         $this->prepareSecurityTokenExpectation('sid');
         $this->transformer->expects($this->once())->method('transform');
         $this->validator->expects($this->once())->method('validate');
@@ -130,7 +130,7 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
 
     public function testInvokeForwardsTheTwoFactorCode(): void
     {
-        [$user, $email, $initials, $password] = $this->createTestUserData();
+        [$user, , $initials] = $this->createTestUserData();
         $this->prepareSecurityTokenExpectation('sid');
         $this->transformer->expects($this->once())->method('transform');
         $this->validator->expects($this->once())->method('validate');

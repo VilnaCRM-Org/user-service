@@ -35,7 +35,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
     private UserRepositoryInterface&MockObject $userRepository;
     private EmailChangeRequestRepositoryInterface&MockObject $requestRepository;
     private CurrentTimestampProviderInterface&MockObject $clock;
-    private OtherSessionsRevoker&MockObject $revoker;
+    private OtherSessionsRevoker|MockObject $revoker;
     private UserUpdateEventFactoryInterface&MockObject $eventFactory;
     private ConfirmEmailChangeCommandHandler $handler;
 

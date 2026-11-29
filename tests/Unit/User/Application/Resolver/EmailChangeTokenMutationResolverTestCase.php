@@ -23,7 +23,7 @@ abstract class EmailChangeTokenMutationResolverTestCase extends UnitTestCase
     protected EmailChangeRequestRepositoryInterface&MockObject $requests;
     protected CommandBusInterface&MockObject $commandBus;
     protected GetUserQueryHandlerInterface&MockObject $users;
-    protected MutationInputValidator&MockObject $validator;
+    protected MutationInputValidator|MockObject $validator;
     private AbstractEmailChangeTokenMutationResolver $resolver;
 
     #[\Override]
