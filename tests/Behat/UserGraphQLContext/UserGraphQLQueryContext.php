@@ -18,6 +18,14 @@ final class UserGraphQLQueryContext implements Context
     }
 
     /**
+     * @Given requesting to additionally return user's :field field
+     */
+    public function expectingToGetAdditionalField(string $field): void
+    {
+        $this->state->addResponseField($field);
+    }
+
+    /**
      * @Given requesting to return user's id and email
      */
     public function expectingToGetIdAndEmail(): void
@@ -33,6 +41,15 @@ final class UserGraphQLQueryContext implements Context
     {
         $this->state->addResponseField('id');
         $this->state->addResponseField('twoFactorEnabled');
+    }
+
+    /**
+     * @Given requesting to return user's id, email and initials
+     */
+    public function expectingToGetIdEmailAndInitials(): void
+    {
+        $this->expectingToGetIdAndEmail();
+        $this->state->addResponseField('initials');
     }
 
     /**

@@ -160,6 +160,38 @@ final class EmailUniquenessValidatorTest extends UnitTestCase
         $this->assertTrue($this->checker->isUnique($email));
     }
 
+    public function testExplicitCurrentUserIdExcusesOwnRecordWithoutRoute(): void
+    {
+        $email = $this->faker->unique()->safeEmail();
+        $existing = $this->createMock(UserInterface::class);
+        $existing->method('getId')->willReturn('0199ddf7b47b72359bc423b847dbde1e');
+
+        $this->expectExactLookups([$email], [$existing]);
+        $this->expectCaseInsensitiveLookup($email, [$existing]);
+
+        $this->requestStack->push(new Request());
+
+        $this->assertTrue(
+            $this->checker->isUnique($email, '0199ddf7-b47b-7235-9bc4-23b847dbde1e')
+        );
+    }
+
+    public function testExplicitCurrentUserIdTakesPrecedenceOverRoute(): void
+    {
+        $email = $this->faker->unique()->safeEmail();
+        $existing = $this->createMock(UserInterface::class);
+        $existing->method('getId')->willReturn('0199ddf7b47b72359bc423b847dbde1e');
+
+        $this->expectExactLookups([$email], [$existing]);
+        $this->expectNoCaseInsensitiveLookup();
+
+        $request = new Request();
+        $request->attributes->set('id', '0199ddf7-b47b-7235-9bc4-23b847dbde1e');
+        $this->requestStack->push($request);
+
+        $this->assertFalse($this->checker->isUnique($email, $this->faker->uuid()));
+    }
+
     private function mixedCaseEmail(): string
     {
         return sprintf(

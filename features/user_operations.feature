@@ -190,6 +190,16 @@ Feature: User Operations
     Then the response status code should be 200
     And user with id "8be90127-9840-4235-a6da-39b8debfb222" should be returned
 
+  Scenario: Replacing user resubmitting own email with different letter case
+    Given I am authenticated as user "put-case@test.com" with id "8be90127-9840-4235-a6da-39b8debfb222"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb222" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb222" is confirmed
+    And updating user with email "Put-Case@test.com", initials "case name", oldPassword "passWORD1", newPassword "passWORD1"
+    When PUT request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb222"
+    Then the response status code should be 200
+    And user with email "put-case@test.com" and initials "case name" should be returned
+    And the user should have "confirmed" set to "true"
+
   Scenario: Replacing user with wrong password
     Given I am authenticated as user "put-auth2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb222"
     And user with id "8be90127-9840-4235-a6da-39b8debfb222" and password "passWORD1" exists

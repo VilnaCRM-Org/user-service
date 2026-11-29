@@ -141,6 +141,8 @@ Local registration, password sign-in, and token flows remain unchanged.
 
 - `CORS_ALLOW_ORIGIN`: The regular expression defining the allowed origins for Cross-Origin Resource Sharing (CORS).
 
+Allowed request headers are set in `config/packages/nelmio_cors.yaml`: `Content-Type`, `Authorization`, `X-Request-Id` and `X-Correlation-Id`. The two correlation headers are sent by the CRM frontend on every request; they are an interim allowance until the API gateway answers CORS preflights (VilnaCRM-Org/api-gateway-service#11).
+
 #### Development
 
 - `STRUCTURIZR_PORT`: The port on which Structurizr architecture diagrams are served.
