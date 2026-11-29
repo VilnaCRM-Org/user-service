@@ -74,7 +74,7 @@ final class RdKafkaBusEnvelopePublisherIntegrationTest extends IntegrationTestCa
     private function publisher(string $brokers, int $deliveryTimeoutMs): RdKafkaBusEnvelopePublisher
     {
         $report = new KafkaDeliveryReport();
-        $conf = (new RdKafkaConfFactory(
+        $factory = new RdKafkaConfFactory(
             $brokers,
             'user-service-it',
             'plaintext',
@@ -82,11 +82,13 @@ final class RdKafkaBusEnvelopePublisherIntegrationTest extends IntegrationTestCa
             '',
             '',
             $deliveryTimeoutMs
-        ))->create($report);
+        );
+        $conf = $factory->create($report);
 
         return new RdKafkaBusEnvelopePublisher(
             new Producer($conf),
             $report,
+            $factory->createTopicConf(),
             $this->topic,
             $deliveryTimeoutMs
         );

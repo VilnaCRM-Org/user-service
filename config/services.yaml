@@ -89,6 +89,9 @@ services:
     arguments:
       - '@App\Shared\Infrastructure\Bus\Event\Kafka\KafkaDeliveryReport'
 
+  RdKafka\TopicConf:
+    factory: ['@App\Shared\Infrastructure\Factory\RdKafkaConfFactory', 'createTopicConf']
+
   RdKafka\Producer:
     arguments:
       - '@RdKafka\Conf'

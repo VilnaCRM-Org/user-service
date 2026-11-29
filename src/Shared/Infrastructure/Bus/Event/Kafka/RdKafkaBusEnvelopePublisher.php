@@ -7,6 +7,7 @@ namespace App\Shared\Infrastructure\Bus\Event\Kafka;
 use App\Shared\Application\Bus\Event\BusEnvelopePublisherInterface;
 use App\Shared\Application\DTO\BusEnvelope;
 use RdKafka\Producer;
+use RdKafka\TopicConf;
 
 /**
  * Publishes bus envelopes to Kafka with ext-rdkafka.
@@ -30,6 +31,7 @@ final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisher
     public function __construct(
         private Producer $producer,
         private KafkaDeliveryReport $deliveryReport,
+        private TopicConf $topicConf,
         private string $topic,
         private int $deliveryTimeoutMs
     ) {
@@ -41,7 +43,7 @@ final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisher
         $this->assertProducerIsAlive();
         $this->deliveryReport->reset();
 
-        $this->producer->newTopic($this->topic)->produce(
+        $this->producer->newTopic($this->topic, $this->topicConf)->produce(
             RD_KAFKA_PARTITION_UA,
             0,
             $envelope->toJson(),

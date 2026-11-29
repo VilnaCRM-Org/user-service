@@ -7,6 +7,7 @@ namespace App\Shared\Infrastructure\Factory;
 use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaDeliveryReport;
 use RdKafka\Conf;
 use RdKafka\Message;
+use RdKafka\TopicConf;
 
 /**
  * Builds the producer configuration of the company Kafka bus.
@@ -35,8 +36,6 @@ final readonly class RdKafkaConfFactory
         $conf->set('client.id', $this->clientId);
         $conf->set('security.protocol', $this->securityProtocol);
         $conf->set('enable.idempotence', 'true');
-        $conf->set('request.required.acks', '-1');
-        $conf->set('message.timeout.ms', (string) $this->deliveryTimeoutMs);
 
         if (str_starts_with($this->securityProtocol, 'sasl_')) {
             $conf->set('sasl.mechanisms', $this->saslMechanism);
@@ -47,6 +46,19 @@ final readonly class RdKafkaConfFactory
         $this->reportTo($conf, $deliveryReport);
 
         return $conf;
+    }
+
+    /**
+     * The topic-level settings: the global Conf::dump() does not list them,
+     * so they live on a TopicConf that the producer passes to newTopic().
+     */
+    public function createTopicConf(): TopicConf
+    {
+        $topicConf = new TopicConf();
+        $topicConf->set('request.required.acks', '-1');
+        $topicConf->set('message.timeout.ms', (string) $this->deliveryTimeoutMs);
+
+        return $topicConf;
     }
 
     private function reportTo(Conf $conf, KafkaDeliveryReport $deliveryReport): void

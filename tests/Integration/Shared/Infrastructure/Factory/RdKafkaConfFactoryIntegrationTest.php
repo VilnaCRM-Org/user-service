@@ -22,9 +22,10 @@ final class RdKafkaConfFactoryIntegrationTest extends IntegrationTestCase
         }
 
         $report = new KafkaDeliveryReport();
-        $producer = new Producer($this->factory()->create($report));
+        $factory = $this->factory();
+        $producer = new Producer($factory->create($report));
 
-        $producer->newTopic('notifications')->produce(RD_KAFKA_PARTITION_UA, 0, 'payload');
+        $producer->newTopic('notifications', $factory->createTopicConf())->produce(RD_KAFKA_PARTITION_UA, 0, 'payload');
         $producer->flush(5000);
 
         self::assertNotNull($report->failure());

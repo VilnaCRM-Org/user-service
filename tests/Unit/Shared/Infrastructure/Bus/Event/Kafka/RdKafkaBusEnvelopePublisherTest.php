@@ -14,6 +14,7 @@ use App\Tests\Unit\UnitTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use RdKafka\Producer;
 use RdKafka\ProducerTopic;
+use RdKafka\TopicConf;
 use Symfony\Component\Messenger\Exception\StopWorkerExceptionInterface;
 
 final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
@@ -23,6 +24,7 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
 
     private Producer&MockObject $producer;
     private ProducerTopic&MockObject $topic;
+    private TopicConf&MockObject $topicConf;
     private KafkaDeliveryReport $report;
     private RdKafkaBusEnvelopePublisher $publisher;
 
@@ -33,10 +35,12 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
 
         $this->producer = $this->createMock(Producer::class);
         $this->topic = $this->createMock(ProducerTopic::class);
+        $this->topicConf = $this->createMock(TopicConf::class);
         $this->report = new KafkaDeliveryReport();
         $this->publisher = new RdKafkaBusEnvelopePublisher(
             $this->producer,
             $this->report,
+            $this->topicConf,
             'notifications',
             5000
         );
@@ -47,7 +51,7 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
         $envelope = $this->envelope();
         $this->producer->expects($this->once())
             ->method('newTopic')
-            ->with('notifications')
+            ->with('notifications', $this->topicConf)
             ->willReturn($this->topic);
         $this->topic->expects($this->once())
             ->method('produce')
