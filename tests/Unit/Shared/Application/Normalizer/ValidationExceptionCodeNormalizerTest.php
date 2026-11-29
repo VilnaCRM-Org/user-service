@@ -13,6 +13,7 @@ use GraphQL\Error\Error;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\ConstraintViolation;
+use Symfony\Component\Validator\ConstraintViolationInterface;
 use Symfony\Component\Validator\ConstraintViolationList;
 
 final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
@@ -104,9 +105,29 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
         $this->assertSame($payload, $normalized['extensions']['violations']);
     }
 
+    public function testSupportedTypesAreExactlyTheGraphQlError(): void
+    {
+        $expected = [Error::class => false];
+
+        $this->assertSame($expected, $this->normalizer->getSupportedTypes(null));
+        $this->assertSame($expected, $this->normalizer->getSupportedTypes('json'));
+    }
+
+    public function testForeignViolationImplementationGetsNoCode(): void
+    {
+        $payload = [['path' => 'email', 'message' => 'taken']];
+        $foreign = $this->createStub(ConstraintViolationInterface::class);
+        $foreign->method('getPropertyPath')->willReturn('email');
+        $foreign->method('getMessage')->willReturn('taken');
+
+        $normalized = $this->normalizeWith($payload, [$foreign]);
+
+        $this->assertSame($payload, $normalized['extensions']['violations']);
+    }
+
     /**
      * @param array<int, array{path: string, message: string}> $payload
-     * @param array<int, ConstraintViolation> $violations
+     * @param array<int, ConstraintViolationInterface> $violations
      *
      * @return array<array-key, array<array-key, array<array-key, string>|int|string>|string>
      */
