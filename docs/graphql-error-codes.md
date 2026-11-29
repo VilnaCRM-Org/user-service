@@ -90,7 +90,11 @@ so a new exception never reaches a client without one.
 | `TWO_FACTOR_SETUP_NOT_INITIATED` | 401    | `confirmTwoFactorUser`                                | Two-factor setup not initiated.               |
 | `TWO_FACTOR_NOT_ENABLED`         | 403    | `disableTwoFactorUser`, `regenerateRecoveryCodesUser` | Two-factor authentication is not enabled.     |
 | `REAUTHENTICATION_REQUIRED`      | 403    | `regenerateRecoveryCodesUser`                         | Re-authentication required.                   |
-| `TWO_FACTOR_ALREADY_ENABLED`     | 409    | `setupTwoFactorUser`                                  | Two-factor authentication is already enabled. |
+| `TWO_FACTOR_ALREADY_ENABLED`     | 409    | `setupTwoFactorUser`, `confirmTwoFactorUser`          | Two-factor authentication is already enabled. |
+
+The authenticated-user resolver also throws `Authentication required.` (401) when the user behind
+the token is missing or ambiguous. It has no dedicated code on purpose and falls back to
+`UNAUTHORIZED`.
 
 Fallback codes, by status of the HTTP exception:
 
@@ -122,6 +126,6 @@ edit the constant.
 ## Implementation
 
 - `DomainExceptionNormalizer` and `NotFoundExceptionNormalizer` build the
-  error with `Error::jsonSerialize()`, so `path` and `locations` survive.
+  error with `FormattedError::createFromException()`, so `path` and `locations` survive.
 - `HttpExceptionCodeNormalizer` and `ValidationExceptionCodeNormalizer` decorate API Platform's
   GraphQL normalizers and only add the code.

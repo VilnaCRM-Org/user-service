@@ -6,6 +6,7 @@ namespace App\Shared\Application\Normalizer;
 
 use App\User\Domain\Exception\DomainException;
 use GraphQL\Error\Error;
+use GraphQL\Error\FormattedError;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -42,7 +43,7 @@ final readonly class DomainExceptionNormalizer implements NormalizerInterface
             $exception->getTranslationArgs()
         );
 
-        $error = $object->jsonSerialize();
+        $error = FormattedError::createFromException($object);
         $error['message'] = $translatedMessage;
         $error['extensions'] = array_merge(
             $error['extensions'] ?? [],

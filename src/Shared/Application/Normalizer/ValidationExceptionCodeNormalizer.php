@@ -111,6 +111,7 @@ final readonly class ValidationExceptionCodeNormalizer implements
         $constraint = $violation->getConstraint();
 
         foreach (self::VIOLATION_CODES as $class => $code) {
+            // instanceof on purpose: a subclass inherits its parent constraint's code.
             if ($constraint instanceof $class) {
                 return $code;
             }
