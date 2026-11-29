@@ -60,6 +60,21 @@ workspace {
                     passwordChangedEventSubscriber = component "PasswordChangedEventSubscriber" "Handles PasswordChangedEvent" "EventSubscriber" {
                         tags "Item"
                     }
+                    passkeyProcessors = component "PasskeyProcessors" "Process HTTP requests for passkey options and for sign-up, sign-in and registration completion" "RequestProcessor" {
+                        tags "Item"
+                    }
+                    passkeyMutationResolvers = component "PasskeyMutationResolvers" "Process GraphQL requests for passkey options and for sign-up, sign-in and registration completion" "MutationResolver" {
+                        tags "Item"
+                    }
+                    startPasskeyCommandHandlers = component "StartPasskeyCommandHandlers" "Handle StartPasskeySignUpCommand, StartPasskeySignInCommand and StartPasskeyRegistrationCommand by storing a ceremony challenge" "CommandHandler" {
+                        tags "Item"
+                    }
+                    completePasskeyCommandHandlers = component "CompletePasskeyCommandHandlers" "Handle CompletePasskeySignUpCommand, CompletePasskeySignInCommand and CompletePasskeyRegistrationCommand after verifying the WebAuthn credential" "CommandHandler" {
+                        tags "Item"
+                    }
+                    passkeyAccountLockoutValidator = component "PasskeyAccountLockoutValidator" "Rejects passkey sign-in of a locked account like password sign-in" "Validator" {
+                        tags "Item"
+                    }
                 }
 
                 group "Domain" {
@@ -69,6 +84,12 @@ workspace {
                     token = component "ConfirmationToken" "Represents confirmation token" "Entity" {
                         tags "Item"
                     }
+                    passkeyChallenge = component "PasskeyChallenge" "Represents a short-lived WebAuthn ceremony challenge" "Entity" {
+                        tags "Item"
+                    }
+                    passkeyCredential = component "PasskeyCredential" "Represents a registered passkey credential record" "Entity" {
+                        tags "Item"
+                    }
                 }
 
                 group "Infrastructure" {
@@ -76,6 +97,15 @@ workspace {
                         tags "Item"
                     }
                     tokenRepository = component "RedisTokenRepository" "Manages access to confirmation tokens" "Repository" {
+                        tags "Item"
+                    }
+                    passkeyChallengeRepository = component "MongoDBPasskeyChallengeRepository" "Manages access to passkey challenges" "Repository" {
+                        tags "Item"
+                    }
+                    passkeyCredentialRepository = component "MongoDBPasskeyCredentialRepository" "Manages access to passkey credentials" "Repository" {
+                        tags "Item"
+                    }
+                    passkeyCredentialValidator = component "PasskeyCredentialValidator" "Verifies WebAuthn attestations and assertions behind the Application port" "Validator" {
                         tags "Item"
                     }
                     mailer = component "Symfony Mailer" "Manages sending of emails" {
@@ -94,6 +124,16 @@ workspace {
                 }
                 sqs = component "AWS SQS" "Message broker for sending emails" "AWS SQS" {
                     tags "MessageBroker"
+                }
+
+                passkeyChallengesCollection = component "Passkey challenges" "Stores single-use passkey ceremony challenges with a TTL index on expires_at" "MongoDB collection passkey_challenges" {
+                    tags "Database"
+                }
+                passkeyCredentialsCollection = component "Passkey credentials" "Stores passkey credential records with unique credential_id and user_id lookup indexes" "MongoDB collection passkey_credentials" {
+                    tags "Database"
+                }
+                webauthnLibrary = component "WebAuthn library" "Verifies WebAuthn attestation and assertion responses and serializes ceremony options" "web-auth/webauthn-lib" {
+                    tags "Item"
                 }
 
                 ses = component "Amazon SES" "Optional configured email delivery via task credentials" "SES API" {
@@ -124,6 +164,21 @@ workspace {
                 tokenRepository -> token "save and load"
                 userRepository -> database "accesses data"
                 tokenRepository -> cache "accesses data"
+                passkeyProcessors -> startPasskeyCommandHandlers "dispatches Start*Passkey* commands"
+                passkeyProcessors -> completePasskeyCommandHandlers "dispatches Complete*Passkey* commands"
+                passkeyMutationResolvers -> startPasskeyCommandHandlers "dispatches Start*Passkey* commands"
+                passkeyMutationResolvers -> completePasskeyCommandHandlers "dispatches Complete*Passkey* commands"
+                startPasskeyCommandHandlers -> passkeyChallenge "creates"
+                completePasskeyCommandHandlers -> passkeyChallenge "claims and deletes"
+                completePasskeyCommandHandlers -> passkeyCredential "creates and updates usage"
+                completePasskeyCommandHandlers -> passkeyAccountLockoutValidator "checks account lockout before sign-in"
+                completePasskeyCommandHandlers -> passkeyCredentialValidator "verifies credentials"
+                passkeyAccountLockoutValidator -> cache "reads account lockout state"
+                passkeyCredentialValidator -> webauthnLibrary "verifies attestations and assertions"
+                passkeyChallengeRepository -> passkeyChallenge "save and load"
+                passkeyCredentialRepository -> passkeyCredential "save and load"
+                passkeyChallengeRepository -> passkeyChallengesCollection "accesses data"
+                passkeyCredentialRepository -> passkeyCredentialsCollection "accesses data"
                 messenger -> sqs "publishes and consumes queued messages"
                 mailer -> ses "sends email when SES API transport is configured" "HTTPS API"
             }
