@@ -10,7 +10,7 @@ use App\User\Domain\Factory\UserFactoryInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\User\UserInterface as SecurityUserInterface;
-use Symfony\Component\Serializer\Exception\ExceptionInterface;
+use Symfony\Component\Serializer\Exception\MissingConstructorArgumentsException;
 use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
@@ -30,19 +30,14 @@ final class UserTwoFactorEnabledVisibilityTest extends UserIntegrationTestCase
             new UsernamePasswordToken($this->createPrincipal(), 'main', ['ROLE_USER'])
         );
 
-        try {
-            $this->container->get(DenormalizerInterface::class)->denormalize(
-                [],
-                User::class,
-                'json',
-                ['resource_class' => User::class, 'api_denormalize' => true]
-            );
-        } catch (ExceptionInterface) {
-            // Missing constructor arguments are expected; the security
-            // expression must not have failed before that point.
-        }
+        $this->expectException(MissingConstructorArgumentsException::class);
 
-        $this->addToAssertionCount(1);
+        $this->container->get(DenormalizerInterface::class)->denormalize(
+            [],
+            User::class,
+            'json',
+            ['resource_class' => User::class, 'api_denormalize' => true]
+        );
     }
 
     private function createPrincipal(): SecurityUserInterface
