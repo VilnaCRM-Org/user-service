@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\OAuth\Application\Service;
 
+use App\OAuth\Application\Factory\OAuthProviderFactory;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
 use App\OAuth\Domain\Exception\LastSignInMethodException;
@@ -11,7 +12,6 @@ use App\OAuth\Domain\Exception\SocialIdentityException;
 use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
-use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\User\Application\Factory\IdFactoryInterface;
 use DateTimeImmutable;
 
@@ -21,6 +21,7 @@ final readonly class SocialIdentityUnlinker
         private SocialIdentityRepositoryInterface $socialIdentityRepository,
         private UnlinkedSocialIdentityRepositoryInterface $unlinkedRepository,
         private IdFactoryInterface $idFactory,
+        private OAuthProviderFactory $providerFactory,
     ) {
     }
 
@@ -70,9 +71,9 @@ final readonly class SocialIdentityUnlinker
 
     private function findIdentity(string $userId, string $providerName): SocialIdentity
     {
-        $name = strtolower(trim($providerName));
+        $name = trim($providerName);
         $identity = $name === '' ? null : $this->socialIdentityRepository
-            ->findByUserIdAndProvider($userId, new OAuthProvider($name));
+            ->findByUserIdAndProvider($userId, $this->providerFactory->create($name));
 
         return $identity ?? throw new SocialIdentityNotFoundException();
     }

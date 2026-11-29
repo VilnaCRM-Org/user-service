@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\OAuth\Application\Service;
 
+use App\OAuth\Application\Factory\OAuthProviderFactory;
 use App\OAuth\Application\Service\SocialIdentityUnlinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
@@ -40,6 +41,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
             $this->identities,
             $this->unlinked,
             $idFactory,
+            new OAuthProviderFactory(),
         );
         $this->userId = $this->faker->uuid();
     }

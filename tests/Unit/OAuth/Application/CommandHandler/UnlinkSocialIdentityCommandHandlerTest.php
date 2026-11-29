@@ -6,6 +6,7 @@ namespace App\Tests\Unit\OAuth\Application\CommandHandler;
 
 use App\OAuth\Application\Command\UnlinkSocialIdentityCommand;
 use App\OAuth\Application\CommandHandler\UnlinkSocialIdentityCommandHandler;
+use App\OAuth\Application\Factory\OAuthProviderFactory;
 use App\OAuth\Application\Service\SocialIdentityUnlinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Exception\LastSignInMethodException;
@@ -200,6 +201,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
                 $this->identities,
                 $this->createMock(UnlinkedSocialIdentityRepositoryInterface::class),
                 $idFactory,
+                new OAuthProviderFactory(),
             ),
             $this->users,
             new StepUpAuthenticationValidator($sessions, $clock, $this->twoFactor),
