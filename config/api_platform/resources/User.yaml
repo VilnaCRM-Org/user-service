@@ -15,6 +15,9 @@ resources:
       'App\User\Domain\Exception\AvatarStorageException': 503
     normalizationContext:
       groups: ['output']
+      # API Platform omits null properties by default; avatarUrl is documented as
+      # nullable and always present, so a user without a photo must expose "avatarUrl": null.
+      skip_null_values: false
 
     operations:
       ApiPlatform\Metadata\GetCollection:

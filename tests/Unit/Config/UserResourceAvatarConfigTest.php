@@ -31,6 +31,14 @@ final class UserResourceAvatarConfigTest extends UnitTestCase
         $this->assertArrayHasKey(503, $responses);
     }
 
+    public function testNullValuesAreKeptSoAvatarUrlIsAlwaysPresent(): void
+    {
+        $context = $this->resource()['normalizationContext'];
+
+        $this->assertFalse($context['skip_null_values']);
+        $this->assertSame(['output'], $context['groups']);
+    }
+
     /**
      * @return array<array-key, array<array-key, array<array-key, array<array-key, scalar|array<array-key, scalar|array<array-key, scalar>>>>>>
      */
