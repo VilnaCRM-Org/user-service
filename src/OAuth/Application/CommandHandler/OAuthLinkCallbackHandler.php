@@ -20,13 +20,19 @@ use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 /**
  * Finishes a link flow: binds the provider account to the user recorded in
  * the consumed OAuth state. The session that started the flow must still be
- * alive and the provider must vouch for its e-mail. It issues no session.
+ * alive. Ownership is proven by the single-use state, its session binding and
+ * the step-up, and the link is keyed by provider account id, so the e-mail
+ * verification flag of the profile is irrelevant here (Facebook and X never
+ * report it). A refusal on the provider consent screen ends the flow as
+ * "cancelled" without touching the session or the provider. It issues no
+ * session.
  *
  * @psalm-api
  */
 final readonly class OAuthLinkCallbackHandler
 {
     public const RESULT_LINKED = 'linked';
+    public const RESULT_CANCELLED = 'cancelled';
 
     public function __construct(
         private OAuthProviderRegistry $providerRegistry,
@@ -46,7 +52,9 @@ final readonly class OAuthLinkCallbackHandler
             null,
             null,
             null,
-            $this->resolveResult($userId, $statePayload, $command),
+            $command->providerDenied
+                ? self::RESULT_CANCELLED
+                : $this->resolveResult($userId, $statePayload, $command),
         ));
     }
 
@@ -84,12 +92,12 @@ final readonly class OAuthLinkCallbackHandler
         );
         $profile = $oAuthProvider->fetchProfile($accessToken);
         $provider = $oAuthProvider->getProvider();
-        if (!$profile->emailVerified) {
-            throw new UnverifiedProviderEmailException((string) $provider);
-        }
-        $providerId = $profile->providerId;
 
-        $this->socialIdentityLinker->linkToUser($userId, $provider, $providerId);
+        $this->socialIdentityLinker->linkToUser(
+            $userId,
+            $provider,
+            $profile->providerId,
+        );
 
         $this->oAuthPublisher->publishSocialIdentityLinked(
             $userId,

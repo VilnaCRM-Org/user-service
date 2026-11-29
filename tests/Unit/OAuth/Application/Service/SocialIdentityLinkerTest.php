@@ -94,17 +94,42 @@ final class SocialIdentityLinkerTest extends UnitTestCase
         $this->linker->link($this->provider, 'gh-42', $this->userId);
     }
 
-    public function testLinkToUserLinksAndForgetsTheTombstone(): void
+    public function testLinkToUserSavesBeforeForgettingTheTombstone(): void
     {
         $tombstone = $this->createTombstone();
+        $calls = [];
         $this->users->method('findById')->willReturn($this->createUser());
         $this->identities->method('findByProviderAndProviderId')->willReturn(null);
         $this->identities->method('findByUserIdAndProvider')->willReturn(null);
-        $this->unlinked->expects($this->exactly(2))
+        $this->unlinked->expects($this->once())
             ->method('findByUserAndProviderAccount')
-            ->willReturnOnConsecutiveCalls($tombstone, null);
-        $this->unlinked->expects($this->once())->method('delete')->with($tombstone);
-        $this->identities->expects($this->once())->method('save');
+            ->willReturn($tombstone);
+        $this->identities->expects($this->once())->method('save')
+            ->willReturnCallback(static function () use (&$calls): void {
+                $calls[] = 'save';
+            });
+        $this->unlinked->expects($this->once())->method('delete')->with($tombstone)
+            ->willReturnCallback(static function () use (&$calls): void {
+                $calls[] = 'delete';
+            });
+
+        $this->linker->linkToUser($this->userId, $this->provider, 'gh-42');
+
+        $this->assertSame(['save', 'delete'], $calls);
+    }
+
+    public function testLinkToUserKeepsTheTombstoneWhenTheSaveFails(): void
+    {
+        $this->users->method('findById')->willReturn($this->createUser());
+        $this->identities->method('findByProviderAndProviderId')->willReturn(null);
+        $this->identities->method('findByUserIdAndProvider')->willReturn(null);
+        $this->unlinked->method('findByUserAndProviderAccount')
+            ->willReturn($this->createTombstone());
+        $this->identities->method('save')
+            ->willThrowException(new ProviderAlreadyLinkedException());
+        $this->unlinked->expects($this->never())->method('delete');
+
+        $this->expectException(ProviderAlreadyLinkedException::class);
 
         $this->linker->linkToUser($this->userId, $this->provider, 'gh-42');
     }

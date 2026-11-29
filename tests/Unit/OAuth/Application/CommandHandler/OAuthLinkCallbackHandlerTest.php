@@ -100,10 +100,10 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
         $this->arrangeProfile('gh-42');
         $this->identities->method('findByProviderAndProviderId')->willReturn(null);
         $this->identities->method('findByUserIdAndProvider')->willReturn(null);
-        $this->unlinked->expects($this->exactly(2))
+        $this->unlinked->expects($this->once())
             ->method('findByUserAndProviderAccount')
             ->with($this->userId, $this->provider, 'gh-42')
-            ->willReturnOnConsecutiveCalls($tombstone, null);
+            ->willReturn($tombstone);
         $this->unlinked->expects($this->once())->method('delete')->with($tombstone);
 
         $command = $this->createCommand();

@@ -50,17 +50,14 @@ final readonly class SocialIdentityLinker
             throw new SocialIdentityUnlinkedException();
         }
 
-        $this->socialIdentityRepository->save(new SocialIdentity(
-            $this->idFactory->create(),
-            $provider,
-            $providerId,
-            $userId,
-            new DateTimeImmutable(),
-        ));
+        $this->store($provider, $providerId, $userId);
     }
 
     /**
      * Links a provider account the signed-in user explicitly asked for.
+     *
+     * The record of an earlier unlink is deleted only after the identity was
+     * saved, so a link that loses a duplicate race keeps it.
      *
      * @throws InvalidStateException
      * @throws ProviderAccountAlreadyLinkedException
@@ -78,11 +75,25 @@ final readonly class SocialIdentityLinker
         $this->assertLinkable($userId, $provider, $providerId);
 
         $unlinked = $this->findUnlinked($userId, $provider, $providerId);
+        $this->store($provider, $providerId, $userId);
+
         if ($unlinked !== null) {
             $this->unlinkedRepository->delete($unlinked);
         }
+    }
 
-        $this->link($provider, $providerId, $userId);
+    private function store(
+        OAuthProvider $provider,
+        string $providerId,
+        string $userId,
+    ): void {
+        $this->socialIdentityRepository->save(new SocialIdentity(
+            $this->idFactory->create(),
+            $provider,
+            $providerId,
+            $userId,
+            new DateTimeImmutable(),
+        ));
     }
 
     private function assertLinkable(

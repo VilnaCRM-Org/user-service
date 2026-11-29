@@ -26,7 +26,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 /**
  * The refusals of the link callback that do not depend on the provider account:
- * the starting session must be alive and the provider must vouch for the e-mail.
+ * the starting session must be alive.
  */
 final class OAuthLinkCallbackHandlerGuardsTest extends UnitTestCase
 {
@@ -52,16 +52,6 @@ final class OAuthLinkCallbackHandlerGuardsTest extends UnitTestCase
         $this->publisher = $this->createMock(OAuthPublisherInterface::class);
         $this->publisher->expects($this->never())->method('publishSocialIdentityLinked');
         $this->sessions = $this->createMock(AuthSessionRepositoryInterface::class);
-    }
-
-    public function testRefusesAnUnverifiedProviderProfile(): void
-    {
-        $this->sessions->method('findById')->willReturn($this->createSession($this->userId));
-        $this->oAuthProvider->method('fetchProfile')->willReturn(
-            new OAuthUserProfile($this->faker->safeEmail(), 'Name', 'gh-42', false)
-        );
-
-        $this->assertSame('unverified_provider_email', $this->handle('session-id'));
     }
 
     public function testRefusesWhenTheStartingSessionWasSignedOut(): void
