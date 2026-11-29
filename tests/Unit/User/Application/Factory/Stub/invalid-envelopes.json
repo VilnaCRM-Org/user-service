@@ -50,6 +50,41 @@
       "name": "occurredAt without a time zone",
       "reason": "invalid occurredAt",
       "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30\",\"data\":{}}"
+    },
+    {
+      "name": "userId null",
+      "reason": "invalid userId",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{\"code\":\"name_changed\"},\"userId\":null}"
+    },
+    {
+      "name": "userId in upper case",
+      "reason": "invalid userId",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{\"code\":\"name_changed\"},\"userId\":\"0195A5C2-7D52-7A11-9C3E-5B6D1F0A2E00\"}"
+    },
+    {
+      "name": "userId without hyphens",
+      "reason": "invalid userId",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{\"code\":\"name_changed\"},\"userId\":\"0195a5c27d527a119c3e5b6d1f0a2e00\"}"
+    },
+    {
+      "name": "userId a number",
+      "reason": "invalid userId",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{\"code\":\"name_changed\"},\"userId\":7}"
+    },
+    {
+      "name": "projectId null",
+      "reason": "invalid projectId",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{\"code\":\"name_changed\"},\"projectId\":null}"
+    },
+    {
+      "name": "projectId in upper case",
+      "reason": "invalid projectId",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{\"code\":\"name_changed\"},\"projectId\":\"0195A5C2-7D52-7A11-9C3E-5B6D1F0A2E01\"}"
+    },
+    {
+      "name": "projectId in braces",
+      "reason": "invalid projectId",
+      "record": "{\"id\":\"0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55\",\"type\":\"user.account.name_changed\",\"occurredAt\":\"2026-11-28T10:15:30Z\",\"data\":{\"code\":\"name_changed\"},\"projectId\":\"{0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e01}\"}"
     }
   ]
 }

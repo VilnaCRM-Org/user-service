@@ -38,7 +38,8 @@ final readonly class BusEnvelope
         $this->assertMatches(self::TYPE_PATTERN, $type, 'type');
         $this->assertMatches(self::OCCURRED_AT_PATTERN, $occurredAt, 'occurredAt');
 
-        if (mb_strlen($type) > self::TYPE_MAX_LENGTH) {
+        // TYPE_PATTERN admits ASCII only, so bytes and characters coincide.
+        if (strlen($type) > self::TYPE_MAX_LENGTH) {
             throw new InvalidArgumentException('Bus envelope type is too long.');
         }
 

@@ -154,6 +154,13 @@ final class BusEnvelopeTest extends UnitTestCase
         new BusEnvelope(self::ID, str_repeat('a', 129), self::OCCURRED_AT, []);
     }
 
+    public function testRejectsAMultibyteTypeBeforeItsLengthMatters(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new BusEnvelope(self::ID, str_repeat('é', 2), self::OCCURRED_AT, []);
+    }
+
     public function testAcceptsTheBoundariesOfTheCalendarTime(): void
     {
         $first = new BusEnvelope(self::ID, self::TYPE, '2026-01-01T00:00:00Z', []);

@@ -31,7 +31,15 @@ final readonly class RdKafkaConfFactory
 
     public function create(KafkaDeliveryReport $deliveryReport): Conf
     {
-        $conf = new Conf();
+        return $this->configure(new Conf(), $deliveryReport);
+    }
+
+    /**
+     * Applies the producer settings to the given Conf, so that the settings
+     * and the callbacks can be observed on a recording Conf.
+     */
+    public function configure(Conf $conf, KafkaDeliveryReport $deliveryReport): Conf
+    {
         $conf->set('metadata.broker.list', $this->bootstrapServers);
         $conf->set('client.id', $this->clientId);
         $conf->set('security.protocol', $this->securityProtocol);
@@ -54,7 +62,15 @@ final readonly class RdKafkaConfFactory
      */
     public function createTopicConf(): TopicConf
     {
-        $topicConf = new TopicConf();
+        return $this->configureTopic(new TopicConf());
+    }
+
+    /**
+     * request.required.acks defaults to -1 in librdkafka, so only a recording
+     * TopicConf can prove that the setting is written explicitly.
+     */
+    public function configureTopic(TopicConf $topicConf): TopicConf
+    {
         $topicConf->set('request.required.acks', '-1');
         $topicConf->set('message.timeout.ms', (string) $this->deliveryTimeoutMs);
 
