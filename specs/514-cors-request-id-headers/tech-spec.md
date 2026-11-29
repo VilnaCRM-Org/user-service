@@ -25,12 +25,12 @@ Add both headers to `allow_headers`. `expose_headers` is unchanged: user-service
 
 ## Acceptance criteria to tests
 
-| AC | Test |
-| --- | --- |
-| `allow_headers` lists both headers | `CorsAllowOriginDefaultTest::testNelmioCorsAllowsCrmCorrelationRequestHeaders` (unit) |
-| Preflight to `/api/graphql` requesting the four headers answers 200 and allows all four | `features/cors.feature` outline, `/api/graphql` row |
-| Same for `/api/users` | `features/cors.feature` outline, `/api/users` row |
-| Unlisted headers are still rejected (no widening) | `features/cors.feature` "still rejects an unlisted request header" (400) |
+| AC                                                                                      | Test                                                                                  |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `allow_headers` lists both headers                                                      | `CorsAllowOriginDefaultTest::testNelmioCorsAllowsCrmCorrelationRequestHeaders` (unit) |
+| Preflight to `/api/graphql` requesting the four headers answers 200 and allows all four | `features/cors.feature` outline, `/api/graphql` row                                   |
+| Same for `/api/users`                                                                   | `features/cors.feature` outline, `/api/users` row                                     |
+| Unlisted headers are still rejected (no widening)                                       | `features/cors.feature` "still rejects an unlisted request header" (400)              |
 
 ## Impact list
 
