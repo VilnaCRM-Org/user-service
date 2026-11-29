@@ -44,14 +44,24 @@ final class CurrentPasswordValidationIntegrationTest extends UserIntegrationTest
         yield 'upper length limit' => [str_repeat('a', 255)];
     }
 
-    public function testBlankCurrentPasswordIsRejected(): void
+    #[DataProvider('blankCurrentPasswordProvider')]
+    public function testBlankCurrentPasswordIsRejected(string $currentPassword): void
     {
-        foreach ($this->inputsWithCurrentPassword('') as [$input, $property]) {
+        foreach ($this->inputsWithCurrentPassword($currentPassword) as [$input, $property]) {
             $violations = $this->validator->validateProperty($input, $property);
 
             $this->assertCount(1, $violations);
             $this->assertSame('This value should not be blank.', $violations[0]->getMessage());
         }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function blankCurrentPasswordProvider(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'whitespace only' => ["  \t "];
     }
 
     public function testTooLongCurrentPasswordIsRejected(): void

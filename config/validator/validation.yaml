@@ -52,7 +52,7 @@ App\User\Application\DTO\UserPatchDto:
           max: 255
       - App\Shared\Application\Validator\Constraint\Initials: ~
     oldPassword:
-      - NotBlank: { message: 'not.blank' }
+      - NotBlank: { message: 'not.blank', normalizer: 'trim' }
       - Length:
           max: 255
     newPassword:
@@ -74,7 +74,7 @@ App\User\Application\DTO\UserPutDto:
     oldPassword:
       - Length:
           max: 255
-      - NotBlank: { message: 'not.blank' }
+      - NotBlank: { message: 'not.blank', normalizer: 'trim' }
     newPassword:
       - Length:
           max: 64
@@ -146,7 +146,7 @@ App\User\Application\MutationInput\UpdateUserMutationInput:
           max: 255
       - App\Shared\Application\Validator\Constraint\Initials: ~
     password:
-      - NotBlank: { message: 'not.blank' }
+      - NotBlank: { message: 'not.blank', normalizer: 'trim' }
       - Length:
           max: 255
     newPassword:
