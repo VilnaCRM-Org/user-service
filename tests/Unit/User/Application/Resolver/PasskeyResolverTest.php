@@ -232,20 +232,14 @@ final class PasskeyResolverTest extends UnitTestCase
         PasskeyCredential $credential,
         RuntimeException $afterSaveFailure
     ): void {
-        $thrown = null;
+        $this->expectExceptionObject($afterSaveFailure);
 
-        try {
-            $this->createCredentialResolver()->saveUniqueAndRun(
-                $credential,
-                static function () use ($afterSaveFailure): stdClass {
-                    throw $afterSaveFailure;
-                }
-            );
-        } catch (RuntimeException $exception) {
-            $thrown = $exception;
-        }
-
-        self::assertSame($afterSaveFailure, $thrown);
+        $this->createCredentialResolver()->saveUniqueAndRun(
+            $credential,
+            static function () use ($afterSaveFailure): stdClass {
+                throw $afterSaveFailure;
+            }
+        );
     }
 
     private function createCredentialResolver(): PasskeyCredentialResolver
