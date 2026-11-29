@@ -13,6 +13,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
 /**
@@ -47,7 +48,11 @@ final readonly class SocialLinkStartController
             $this->resolveTwoFactorCode($request),
         );
 
-        $this->commandBus->dispatch($command);
+        try {
+            $this->commandBus->dispatch($command);
+        } catch (AccessDeniedHttpException $stepUpRefusal) {
+            return $this->createStepUpProblem($stepUpRefusal);
+        }
 
         $commandResponse = $command->getResponse();
 
@@ -61,6 +66,24 @@ final readonly class SocialLinkStartController
         $response->headers->set('Pragma', 'no-cache');
 
         return $response;
+    }
+
+    /**
+     * This route is no API Platform operation, so the framework error page would
+     * replace the step-up message ("Re-authentication required.") with "Forbidden".
+     */
+    private function createStepUpProblem(AccessDeniedHttpException $refusal): JsonResponse
+    {
+        return new JsonResponse(
+            [
+                'type' => 'https://tools.ietf.org/html/rfc2616#section-10',
+                'title' => 'An error occurred',
+                'status' => Response::HTTP_FORBIDDEN,
+                'detail' => $refusal->getMessage(),
+            ],
+            Response::HTTP_FORBIDDEN,
+            ['Content-Type' => 'application/problem+json']
+        );
     }
 
     private function resolveTwoFactorCode(Request $request): ?string

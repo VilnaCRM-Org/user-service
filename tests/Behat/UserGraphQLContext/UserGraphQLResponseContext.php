@@ -190,6 +190,7 @@ final class UserGraphQLResponseContext implements Context
             if (
                 str_contains($message, 'Access Denied')
                 || str_contains($message, 'Forbidden')
+                || str_contains($message, 'Authentication required')
             ) {
                 return true;
             }

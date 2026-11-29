@@ -40,6 +40,7 @@ final readonly class SocialIdentityGraphQLContext implements Context
      */
     public function iUnlinkTheSocialIdentity(string $provider): void
     {
+        $this->graphQlState->setQueryName('unlinkSocialIdentityUser');
         $this->graphQlState->setQuery(sprintf(
             'mutation { unlinkSocialIdentityUser(input: {provider: "%s"}) { user { success } } }',
             $provider

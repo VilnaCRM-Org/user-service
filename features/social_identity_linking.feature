@@ -240,9 +240,9 @@ Feature: Social identity linking
 
   Scenario: The last way to sign in is protected for an account without a known password
     Given user with email "unlink-last@test.com" and password "passWORD1" exists
-    And user "unlink-last@test.com" has no known password
     And the "github" account "unlink-last" is linked to user "unlink-last@test.com"
     And I am authenticated as user "unlink-last@test.com"
+    And user "unlink-last@test.com" has no known password
     When I unlink the "github" social identity through GraphQL
     Then graphql error message should be "The last way to sign in cannot be removed. Set a password or link another provider first."
     And user "unlink-last@test.com" should have a linked "github" identity
@@ -250,10 +250,10 @@ Feature: Social identity linking
 
   Scenario: A provider can be unlinked when another provider remains
     Given user with email "unlink-two@test.com" and password "passWORD1" exists
-    And user "unlink-two@test.com" has no known password
     And the "github" account "unlink-two-github" is linked to user "unlink-two@test.com"
     And the "google" account "unlink-two-google" is linked to user "unlink-two@test.com"
     And I am authenticated as user "unlink-two@test.com"
+    And user "unlink-two@test.com" has no known password
     When I unlink the "github" social identity through GraphQL
     Then the GraphQL auth response should indicate success
     And user "unlink-two@test.com" should have 1 linked social identities

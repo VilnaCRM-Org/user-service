@@ -8,6 +8,7 @@ use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Infrastructure\Provider\DeterministicOAuthProvider;
+use App\Tests\Behat\UserContext\DocumentManagerResetter;
 use App\Tests\Behat\UserContext\UserOperationsState;
 use App\Tests\Shared\OAuth\Support\RecordingOAuthPublisher;
 use App\User\Application\Factory\IdFactoryInterface;
@@ -29,6 +30,7 @@ final readonly class SocialIdentityContext implements Context
         private UserRepositoryInterface $users,
         private IdFactoryInterface $idFactory,
         private RecordingOAuthPublisher $publisher,
+        private DocumentManagerResetter $documentManagerResetter,
     ) {
     }
 
@@ -70,6 +72,8 @@ final readonly class SocialIdentityContext implements Context
      */
     public function userHasNoKnownPassword(string $email): void
     {
+        // A cached user is detached from the document manager, so saving it persists nothing.
+        $this->documentManagerResetter->clear();
         $user = $this->requireUser($email);
         $user->setHasPassword(false);
         $this->users->save($user);

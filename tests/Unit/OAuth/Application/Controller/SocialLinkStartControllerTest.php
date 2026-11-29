@@ -21,6 +21,7 @@ use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Serializer;
@@ -118,6 +119,22 @@ final class SocialLinkStartControllerTest extends UnitTestCase
         $this->expectException(ProviderAlreadyLinkedException::class);
 
         $this->invoke($this->createController('session-id'));
+    }
+
+    public function testAnswersAStepUpRefusalWithAProblemThatKeepsItsMessage(): void
+    {
+        $this->commandBus->method('dispatch')
+            ->willThrowException(new AccessDeniedHttpException('Re-authentication required.'));
+
+        $response = $this->invoke($this->createController('session-id'));
+
+        $this->assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+        $this->assertSame('application/problem+json', $response->headers->get('Content-Type'));
+        $this->assertSame(
+            'Re-authentication required.',
+            json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR)['detail']
+        );
+        $this->assertCount(0, $response->headers->getCookies());
     }
 
     private function answeringWith(string $authorizationUrl, string $flowBindingToken): \Closure
