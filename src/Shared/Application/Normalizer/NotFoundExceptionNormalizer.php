@@ -6,7 +6,6 @@ namespace App\Shared\Application\Normalizer;
 
 use App\User\Domain\Exception\UserNotFoundException;
 use GraphQL\Error\Error;
-use GraphQL\Error\FormattedError;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -48,7 +47,7 @@ final readonly class NotFoundExceptionNormalizer implements NormalizerInterface
             ['id' => $id]
         );
 
-        $error = FormattedError::createFromException($object);
+        $error = $object->jsonSerialize();
         $error['message'] = $translatedMessage;
         $error['extensions'] = array_merge(
             $error['extensions'] ?? [],

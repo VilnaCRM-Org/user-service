@@ -126,6 +126,6 @@ edit the constant.
 ## Implementation
 
 - `DomainExceptionNormalizer` and `NotFoundExceptionNormalizer` build the
-  error with `FormattedError::createFromException()`, so `path` and `locations` survive.
+  error from `Error::jsonSerialize()`, which keeps `path` and `locations`.
 - `HttpExceptionCodeNormalizer` and `ValidationExceptionCodeNormalizer` decorate API Platform's
   GraphQL normalizers and only add the code.
