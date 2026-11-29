@@ -222,7 +222,7 @@ final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
         $this->assertSame([$update], $updates->getArrayCopy());
     }
 
-    /** @return ArrayObject<int, list<array<array-key, mixed>>> */
+    /** @return ArrayObject<int, list<array<array-key, array<array-key, scalar|array>>>> */
     private function captureUpdates(): ArrayObject
     {
         $updates = new ArrayObject();
