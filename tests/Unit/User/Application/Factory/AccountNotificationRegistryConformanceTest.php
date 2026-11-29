@@ -88,7 +88,7 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
         }
 
         foreach (self::MEMBER_PATTERNS as $member => $pattern) {
-            if (array_key_exists($member, $record) && !$this->matches($pattern, $record[$member])) {
+            if (array_key_exists($member, $record) && !$this->isMatch($pattern, $record[$member])) {
                 return 'invalid ' . $member;
             }
         }
@@ -114,7 +114,7 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
     /**
      * @param array<string, int|string>|int|string|null $value
      */
-    private function matches(string $pattern, array|int|string|null $value): bool
+    private function isMatch(string $pattern, array|int|string|null $value): bool
     {
         return is_string($value) && preg_match($pattern, $value) === 1;
     }
