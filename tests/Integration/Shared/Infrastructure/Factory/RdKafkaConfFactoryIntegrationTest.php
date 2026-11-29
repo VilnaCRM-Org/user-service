@@ -25,7 +25,8 @@ final class RdKafkaConfFactoryIntegrationTest extends IntegrationTestCase
         $factory = $this->factory();
         $producer = new Producer($factory->create($report));
 
-        $producer->newTopic('notifications', $factory->createTopicConf())->produce(RD_KAFKA_PARTITION_UA, 0, 'payload');
+        $topic = $producer->newTopic('notifications', $factory->createTopicConf());
+        $topic->produce(RD_KAFKA_PARTITION_UA, 0, 'payload');
         $producer->flush(5000);
 
         self::assertNotNull($report->failure());
