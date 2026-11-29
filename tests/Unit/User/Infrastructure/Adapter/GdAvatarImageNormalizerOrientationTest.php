@@ -237,6 +237,11 @@ final class GdAvatarImageNormalizerOrientationTest extends UnitTestCase
      */
     private function fullSizeReference(string $jpeg, int $orientation): \GdImage
     {
+        return $this->centredSquare($this->oriented($jpeg, $orientation));
+    }
+
+    private function oriented(string $jpeg, int $orientation): \GdImage
+    {
         [$angle, $flip] = self::TRANSFORMS[$orientation];
         $image = $this->decode($jpeg);
         if ($angle !== 0) {
@@ -246,6 +251,11 @@ final class GdAvatarImageNormalizerOrientationTest extends UnitTestCase
             imageflip($image, $flip);
         }
 
+        return $image;
+    }
+
+    private function centredSquare(\GdImage $image): \GdImage
+    {
         $width = imagesx($image);
         $height = imagesy($image);
         $side = min($width, $height);
