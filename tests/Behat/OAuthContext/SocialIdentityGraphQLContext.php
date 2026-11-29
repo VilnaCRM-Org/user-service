@@ -100,7 +100,7 @@ final readonly class SocialIdentityGraphQLContext implements Context
     }
 
     /**
-     * @Then the GraphQL social identity should be :provider
+     * @Then the GraphQL social identity provider should be :provider
      */
     public function theGraphQlSocialIdentityShouldBe(string $provider): void
     {

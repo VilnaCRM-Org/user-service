@@ -209,7 +209,7 @@ Feature: Social identity linking
     And the "github" account "item-owner" is linked to user "item-owner@test.com"
     And I am authenticated as user "item-owner@test.com"
     When I query the social identity with id "github" through GraphQL
-    Then the GraphQL social identity should be "github"
+    Then the GraphQL social identity provider should be "github"
 
   Scenario: The social identity IRI is not a public REST endpoint
     When GET request is send to "/api/social_identities/github"
