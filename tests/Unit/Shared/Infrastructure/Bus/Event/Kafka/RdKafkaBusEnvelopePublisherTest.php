@@ -23,6 +23,9 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
 {
     private const ID = '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e44';
     private const USER_ID = '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e55';
+    private const SEQUENCE_GAP_MESSAGE = <<<'MESSAGE'
+The Kafka producer failed fatally and the worker must restart: Fatal: sequence gap.
+MESSAGE;
 
     private Producer&MockObject $producer;
     private ProducerTopic&MockObject $topic;
@@ -135,11 +138,7 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
             $this->publisher->publish($this->envelope());
             self::fail('The publisher must stop the worker.');
         } catch (KafkaProducerFatalException $exception) {
-            self::assertSame(
-                'The Kafka producer failed fatally and the worker must restart: '
-                . 'Fatal: sequence gap.',
-                $exception->getMessage()
-            );
+            self::assertSame(self::SEQUENCE_GAP_MESSAGE, $exception->getMessage());
             self::assertSame($thrown, $exception->getPrevious());
         }
     }

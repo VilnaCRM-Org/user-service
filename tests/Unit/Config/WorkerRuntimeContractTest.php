@@ -52,14 +52,6 @@ SH;
             self::WORKER_COMMAND,
             $config
         );
-        self::assertStringContainsString(
-            '[program:messenger-consume-notification-events]',
-            $config
-        );
-        self::assertStringContainsString(self::NOTIFICATION_COMMAND, $config);
-        self::assertStringContainsString(self::NOTIFICATION_PROCESS_NAME, $config);
-        self::assertSame(1, substr_count($config, 'notification-events --time-limit'));
-        self::assertSame(2, substr_count($config, 'numprocs=10'));
         self::assertStringNotContainsString('--env=test', $config);
         self::assertStringNotContainsString('messenger-consume-test', $config);
         self::assertStringNotContainsString('failed-send-email', $config);
@@ -68,6 +60,20 @@ SH;
         self::assertStringContainsString(self::PROCESS_NAME, $config);
         self::assertStringContainsString('stdout_logfile=/dev/fd/1', $config);
         self::assertStringContainsString('stderr_logfile=/dev/fd/2', $config);
+    }
+
+    public function testNotificationEventsRunInTheirOwnSupervisorProgram(): void
+    {
+        $config = $this->supervisorConfig();
+
+        self::assertStringContainsString(
+            '[program:messenger-consume-notification-events]',
+            $config
+        );
+        self::assertStringContainsString(self::NOTIFICATION_COMMAND, $config);
+        self::assertStringContainsString(self::NOTIFICATION_PROCESS_NAME, $config);
+        self::assertSame(1, substr_count($config, 'notification-events --time-limit'));
+        self::assertSame(2, substr_count($config, 'numprocs=10'));
     }
 
     public function testWorkerImageUsesSupervisorProcessHealthcheck(): void
