@@ -160,5 +160,7 @@ properties:
   App\User\Domain\Entity\User:
     twoFactorEnabled:
       # Owner-only field: hidden for every principal except the signed-in
-      # owner of the record, on every REST and GraphQL operation.
-      security: "is_granted('ROLE_USER') and object.getId() == user.getId().__toString()"
+      # owner of the record, on every REST and GraphQL operation. The serializer
+      # also evaluates it with a null object while listing the attributes of a
+      # class that is denormalized (GraphQL delete), hence the null check.
+      security: "is_granted('ROLE_USER') and object != null and object.getId() == user.getId().__toString()"
