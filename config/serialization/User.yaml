@@ -8,3 +8,5 @@ App\User\Domain\Entity\User:
       groups: ['output']
     confirmed:
       groups: ['output']
+    twoFactorEnabled:
+      groups: ['output']

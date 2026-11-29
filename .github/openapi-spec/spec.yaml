@@ -1131,11 +1131,12 @@ paths:
                 type: array
                 items:
                   type: object
-                  properties: { confirmed: { type: boolean }, email: { type: string }, initials: { type: string }, id: { type: string } }
+                  properties: { confirmed: { type: boolean }, twoFactorEnabled: { type: boolean }, email: { type: string }, initials: { type: string }, id: { type: string } }
                   required: [confirmed, email, initials, id]
               example:
                 -
                   confirmed: false
+                  twoFactorEnabled: false
                   email: user@example.com
                   initials: 'Name Surname'
                   id: 018dd6ba-e901-7a8c-b27d-65d122caca6b
@@ -1638,16 +1639,19 @@ paths:
                 type: object
                 properties:
                   confirmed: { type: boolean }
+                  twoFactorEnabled: { type: boolean }
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
                 required:
                   - confirmed
+                  - twoFactorEnabled
                   - email
                   - initials
                   - id
               example:
                 confirmed: false
+                twoFactorEnabled: false
                 email: user@example.com
                 initials: 'Name Surname'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca6b
@@ -1748,16 +1752,19 @@ paths:
                 type: object
                 properties:
                   confirmed: { type: boolean }
+                  twoFactorEnabled: { type: boolean }
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
                 required:
                   - confirmed
+                  - twoFactorEnabled
                   - email
                   - initials
                   - id
               example:
                 confirmed: false
+                twoFactorEnabled: false
                 email: update-user@example.com
                 initials: 'Update User'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca6c
@@ -2053,16 +2060,19 @@ paths:
                 type: object
                 properties:
                   confirmed: { type: boolean }
+                  twoFactorEnabled: { type: boolean }
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
                 required:
                   - confirmed
+                  - twoFactorEnabled
                   - email
                   - initials
                   - id
               example:
                 confirmed: false
+                twoFactorEnabled: false
                 email: update-user@example.com
                 initials: 'Update User'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca6c
@@ -2842,6 +2852,8 @@ components:
       properties:
         confirmed:
           type: boolean
+        twoFactorEnabled:
+          type: boolean
         email:
           type: string
         initials:
@@ -2956,6 +2968,8 @@ components:
       properties:
         confirmed:
           type: boolean
+        twoFactorEnabled:
+          type: boolean
         email:
           type: string
         initials:
@@ -2970,6 +2984,8 @@ components:
           type: object
           properties:
             confirmed:
+              type: boolean
+            twoFactorEnabled:
               type: boolean
             email:
               type: string
