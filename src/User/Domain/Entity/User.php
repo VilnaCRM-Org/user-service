@@ -20,7 +20,9 @@ class User implements UserInterface
     private ?string $twoFactorSecret;
     private string $normalizedEmail = '';
     private ?int $lastAcceptedTotpTimestep;
-    private bool $hasPassword = true;
+    // Null means unknown (a document stored before the field existed): never
+    // written back as true, so the backfill can still tell the account apart.
+    private ?bool $hasPassword = null;
     private ?string $pendingEmail = null;
 
     public function __construct(
@@ -30,6 +32,7 @@ class User implements UserInterface
         private UuidInterface $id,
     ) {
         $this->normalizedEmail = self::normalizeEmail($email);
+        $this->hasPassword = true;
         $this->confirmed = false;
         $this->twoFactorEnabled = false;
         $this->twoFactorSecret = null;
@@ -122,15 +125,15 @@ class User implements UserInterface
     #[\Override]
     public function hasPassword(): bool
     {
-        return $this->hasPassword;
+        return $this->hasPassword ?? true;
     }
 
     /**
-     * Accessor the serializer resolves for the `hasPassword` output field.
+     * Whether the account has a password set (false for social sign-in only accounts).
      */
     public function getHasPassword(): bool
     {
-        return $this->hasPassword;
+        return $this->hasPassword();
     }
 
     /**
@@ -239,7 +242,7 @@ class User implements UserInterface
         string $eventID,
         UserUpdateEventFactoryInterface $userUpdateEventFactory,
     ): DomainEventCollection {
-        if ($this->hasPassword) {
+        if ($this->hasPassword()) {
             throw new PasswordAlreadySetException();
         }
 
@@ -372,6 +375,10 @@ class User implements UserInterface
         UserUpdateEventFactoryInterface $userUpdateEventFactory,
     ): DomainEventCollection {
         if (!$this->isEmailChange($newEmail)) {
+            // Submitting the current address withdraws a change still awaiting
+            // confirmation, so the pending request cannot be confirmed any more.
+            $this->pendingEmail = null;
+
             return new DomainEventCollection();
         }
 

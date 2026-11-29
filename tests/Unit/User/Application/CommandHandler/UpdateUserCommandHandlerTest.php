@@ -23,6 +23,7 @@ use App\User\Domain\Event\UserUpdatedEvent;
 use App\User\Domain\Exception\InvalidPasswordException;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
 use App\User\Domain\Factory\UserFactory;
+use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Domain\ValueObject\UserUpdate;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -38,6 +39,7 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
     private UserUpdateEventFactoryInterface&MockObject $eventFactory;
     private UpdateUserAuthorizationValidator|MockObject $authorizationValidator;
     private OtherSessionsRevoker|MockObject $revoker;
+    private EmailChangeRequestRepositoryInterface&MockObject $requestRepository;
 
     #[\Override]
     protected function setUp(): void
@@ -52,6 +54,7 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
         $this->eventFactory = $this->createMock(UserUpdateEventFactoryInterface::class);
         $this->authorizationValidator = $this->createMock(UpdateUserAuthorizationValidator::class);
         $this->revoker = $this->createMock(OtherSessionsRevoker::class);
+        $this->requestRepository = $this->createMock(EmailChangeRequestRepositoryInterface::class);
     }
 
     public function testRejectedAuthorizationStopsBeforeAnyChange(): void
@@ -149,6 +152,36 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
         $this->assertSame($requested, $published()[0]);
     }
 
+    public function testSubmittingTheCurrentAddressWithdrawsThePendingChangeAndItsRequest(): void
+    {
+        $user = $this->createUser();
+        $user->setPendingEmail('new@example.com');
+        $update = new UserUpdate(strtoupper($user->getEmail()), 'NE');
+        $this->stubUserUpdated($user);
+        $this->userRepository->expects($this->once())->method('save')->with($user);
+        $this->requestRepository->expects($this->once())
+            ->method('deleteByUserId')
+            ->with($user->getId());
+        $this->eventFactory->expects($this->never())->method('createEmailChangeRequested');
+
+        $this->captureEvents();
+        $this->createHandler()->__invoke(new UpdateUserCommand($user, $update, 'sid'));
+
+        $this->assertNull($user->getPendingEmail());
+    }
+
+    public function testRequestingANewAddressLeavesTheStoredRequestToTheSubscriber(): void
+    {
+        $user = $this->createUser();
+        $this->expectEmailChangeRequested($user, $user->getEmail());
+        $this->requestRepository->expects($this->never())->method('deleteByUserId');
+
+        $this->captureEvents();
+        $this->createHandler()->__invoke(
+            new UpdateUserCommand($user, new UserUpdate('new@example.com', 'NE'), 'sid')
+        );
+    }
+
     private function stubUserUpdated(User $user): void
     {
         $this->eventFactory->method('createUserUpdated')
@@ -229,6 +262,7 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
             $this->eventFactory,
             $this->authorizationValidator,
             $this->revoker,
+            $this->requestRepository,
         );
     }
 }

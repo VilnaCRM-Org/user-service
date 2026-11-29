@@ -204,7 +204,7 @@ type User implements Node {
   id: ID!
   confirmed: Boolean!
 
-  "Accessor the serializer resolves for the `hasPassword` output field."
+  "Whether the account has a password set (false for social sign-in only accounts)."
   hasPassword: Boolean!
 
   pendingEmail: String

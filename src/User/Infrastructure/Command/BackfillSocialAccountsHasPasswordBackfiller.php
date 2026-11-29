@@ -8,6 +8,7 @@ use App\OAuth\Domain\Entity\SocialIdentity;
 use App\User\Domain\Entity\User;
 use ArrayAccess;
 use Doctrine\ODM\MongoDB\DocumentManager;
+use Generator;
 use MongoDB\BSON\UTCDateTime;
 use MongoDB\Collection;
 
@@ -15,8 +16,12 @@ use MongoDB\Collection;
  * Marks accounts that were created by a social sign-in as having no known
  * password. Such accounts pre-date the `hasPassword` field and read as `true`.
  *
- * An account is treated as social-created when it has no `hasPassword` value
- * yet and its earliest social identity was linked within MAX_CREATION_GAP_MS
+ * `hasPassword` is nullable: a document stored before the field existed hydrates
+ * as null and is never written back as true, so a missing or null value means the
+ * account is still unbackfilled.
+ *
+ * An account is treated as social-created when its `hasPassword` is missing or
+ * null and its earliest social identity was linked within MAX_CREATION_GAP_MS
  * of the moment encoded in its UUID v7 id (the social sign-in creates both in
  * one request). Accounts that were auto-linked to a social identity later, and
  * accounts with a non-v7 id, are never touched.
@@ -40,7 +45,7 @@ final class BackfillSocialAccountsHasPasswordBackfiller
         $matched = 0;
         $modified = 0;
 
-        foreach (array_chunk($this->earliestIdentityByUser(), self::BATCH_SIZE, true) as $batch) {
+        foreach ($this->identityBatches() as $batch) {
             $ids = $this->socialCreatedUserIds($batch);
             $matched += count($ids);
 
@@ -52,12 +57,18 @@ final class BackfillSocialAccountsHasPasswordBackfiller
         return ['matched' => $matched, 'modified' => $modified, 'dryRun' => $dryRun];
     }
 
-    /** @return array<string, int> user id => earliest identity creation, in ms */
-    private function earliestIdentityByUser(): array
+    /**
+     * Streams the identities sorted by user id, so one user's identities are
+     * adjacent and a batch is only closed when the next user starts.
+     *
+     * @return Generator<int, array<string, int>> user id => earliest identity creation, in ms
+     */
+    private function identityBatches(): Generator
     {
-        $earliest = [];
+        $batch = [];
         $cursor = $this->identitiesCollection()->find([], [
             'projection' => ['_id' => 0, 'user_id' => 1, 'created_at' => 1],
+            'sort' => ['user_id' => 1],
             'batchSize' => self::BATCH_SIZE,
         ]);
 
@@ -69,11 +80,18 @@ final class BackfillSocialAccountsHasPasswordBackfiller
                 continue;
             }
 
+            if (!isset($batch[$userId]) && count($batch) === self::BATCH_SIZE) {
+                yield $batch;
+                $batch = [];
+            }
+
             $millis = (int) (string) $createdAt;
-            $earliest[$userId] = min($earliest[$userId] ?? $millis, $millis);
+            $batch[$userId] = min($batch[$userId] ?? $millis, $millis);
         }
 
-        return $earliest;
+        if ($batch !== []) {
+            yield $batch;
+        }
     }
 
     /**
@@ -85,7 +103,7 @@ final class BackfillSocialAccountsHasPasswordBackfiller
     {
         $ids = [];
         $cursor = $this->usersCollection()->find(
-            ['_id' => ['$in' => array_keys($identities)], 'hasPassword' => ['$exists' => false]],
+            ['_id' => ['$in' => array_keys($identities)], 'hasPassword' => null],
             ['projection' => ['_id' => 1]]
         );
 
@@ -117,7 +135,7 @@ final class BackfillSocialAccountsHasPasswordBackfiller
     private function markPasswordUnknown(array $ids): int
     {
         return $this->usersCollection()->updateMany(
-            ['_id' => ['$in' => $ids], 'hasPassword' => ['$exists' => false]],
+            ['_id' => ['$in' => $ids], 'hasPassword' => null],
             ['$set' => ['hasPassword' => false]]
         )->getModifiedCount();
     }

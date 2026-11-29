@@ -10,6 +10,7 @@ use App\Shared\Domain\Bus\Event\EventBusInterface;
 use App\User\Application\Command\ConfirmEmailChangeCommand;
 use App\User\Application\Factory\EventIdFactoryInterface;
 use App\User\Application\Service\OtherSessionsRevoker;
+use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Exception\DuplicateEmailException;
 use App\User\Domain\Exception\EmailChangeTokenExpiredException;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
@@ -36,7 +37,7 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
         $request = $command->request;
 
         $this->rejectExpired($command);
-        $this->assertAddressIsFree($user->getId(), $request->getNewEmail());
+        $this->assertAddressIsFree($user, $request->getNewEmail());
 
         $eventId = $this->eventIdFactory->generate();
         $previousEmail = $user->getEmail();
@@ -71,13 +72,24 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
         throw new EmailChangeTokenExpiredException();
     }
 
-    private function assertAddressIsFree(string $userId, string $newEmail): void
+    private function assertAddressIsFree(UserInterface $user, string $newEmail): void
     {
         foreach ($this->userRepository->findByEmailCaseInsensitive($newEmail) as $other) {
-            if ($other->getId() !== $userId) {
+            if ($other->getId() !== $user->getId()) {
+                $this->discardPendingChange($user);
+
                 throw new DuplicateEmailException($newEmail);
             }
         }
+    }
+
+    // The resolver already consumed the token, so a pending address left behind
+    // would have no request that could ever confirm or cancel it.
+    private function discardPendingChange(UserInterface $user): void
+    {
+        $user->cancelEmailChange();
+        $this->userRepository->save($user);
+        $this->requestRepository->deleteByUserId($user->getId());
     }
 
     private function now(): DateTimeImmutable

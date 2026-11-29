@@ -44,7 +44,10 @@ final readonly class StepUpAuthenticationValidator
             throw new AccessDeniedHttpException('Two-factor code required.');
         }
 
-        assert($user instanceof User);
+        if (!$user instanceof User) {
+            throw new AccessDeniedHttpException('Two-factor code required.');
+        }
+
         $this->twoFactorCodeValidator->verifyAndConsumeOrFail($user, $twoFactorCode);
     }
 

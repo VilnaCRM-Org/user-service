@@ -3051,8 +3051,7 @@ components:
         confirmed:
           type: boolean
         hasPassword:
-          description: 'Accessor the serializer resolves for the `hasPassword` output field.'
-          default: true
+          description: 'Whether the account has a password set (false for social sign-in only accounts).'
           type: boolean
         pendingEmail:
           type:
@@ -3183,8 +3182,7 @@ components:
         confirmed:
           type: boolean
         hasPassword:
-          description: 'Accessor the serializer resolves for the `hasPassword` output field.'
-          default: true
+          description: 'Whether the account has a password set (false for social sign-in only accounts).'
           type: boolean
         pendingEmail:
           type:
@@ -3206,8 +3204,7 @@ components:
             confirmed:
               type: boolean
             hasPassword:
-              description: 'Accessor the serializer resolves for the `hasPassword` output field.'
-              default: true
+              description: 'Whether the account has a password set (false for social sign-in only accounts).'
               type: boolean
             pendingEmail:
               type:

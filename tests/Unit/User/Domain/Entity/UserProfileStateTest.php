@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Unit\User\Domain\Entity;
 
 use App\User\Domain\Entity\User;
+use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
 use App\User\Domain\Exception\PasswordAlreadySetException;
+use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
+use App\User\Domain\ValueObject\UserUpdate;
 
 final class UserProfileStateTest extends UserTestCase
 {
@@ -138,6 +141,50 @@ final class UserProfileStateTest extends UserTestCase
         $this->assertNull($user->getPendingEmail());
         $this->assertSame('old@example.com', $user->getEmail());
         $this->assertTrue($user->isConfirmed());
+    }
+
+    public function testSubmittingTheCurrentAddressClearsAPendingChange(): void
+    {
+        $user = $this->createUser('old@example.com');
+        $user->setPendingEmail('new@example.com');
+
+        $events = $user->update(
+            new UserUpdate(' OLD@example.com ', 'AB'),
+            null,
+            'event-id',
+            $this->createMock(UserUpdateEventFactoryInterface::class)
+        );
+
+        $this->assertNull($user->getPendingEmail());
+        $this->assertCount(0, $events);
+    }
+
+    public function testSubmittingANewAddressKeepsReplacingThePendingChange(): void
+    {
+        $user = $this->createUser('old@example.com');
+        $user->setPendingEmail('first@example.com');
+        $factory = $this->createMock(UserUpdateEventFactoryInterface::class);
+        $requested = new EmailChangeRequestedEvent(
+            $user->getId(),
+            'old@example.com',
+            'second@example.com',
+            'event-id'
+        );
+        $factory->method('createEmailChangeRequested')->willReturn($requested);
+
+        $user->update(new UserUpdate('second@example.com', 'AB'), null, 'event-id', $factory);
+
+        $this->assertSame('second@example.com', $user->getPendingEmail());
+    }
+
+    public function testAnUnknownPasswordStateReadsAsKnownButIsNeverPersistedAsKnown(): void
+    {
+        $user = $this->createUser('legacy@example.com');
+        $property = new \ReflectionProperty(User::class, 'hasPassword');
+        $property->setValue($user, null);
+
+        $this->assertTrue($user->hasPassword());
+        $this->assertNull($property->getValue($user));
     }
 
     private function expectEmailChanged(User $user, string $eventID): EmailChangedEvent

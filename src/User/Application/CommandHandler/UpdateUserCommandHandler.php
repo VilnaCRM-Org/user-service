@@ -12,7 +12,9 @@ use App\User\Application\Factory\EventIdFactoryInterface;
 use App\User\Application\Service\OtherSessionsRevoker;
 use App\User\Application\Validator\UpdateUserAuthorizationValidator;
 use App\User\Domain\Contract\PasswordHasherInterface;
+use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
+use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Domain\ValueObject\UserUpdate;
 
@@ -26,6 +28,7 @@ final readonly class UpdateUserCommandHandler implements CommandHandlerInterface
         private UserUpdateEventFactoryInterface $userUpdateEventFactory,
         private UpdateUserAuthorizationValidator $authorizationValidator,
         private OtherSessionsRevoker $otherSessionsRevoker,
+        private EmailChangeRequestRepositoryInterface $requestRepository,
     ) {
     }
 
@@ -53,12 +56,22 @@ final readonly class UpdateUserCommandHandler implements CommandHandlerInterface
         );
 
         $this->userRepository->save($user);
+        $this->dropWithdrawnEmailChange($user, $update);
 
         return $events->add($this->userUpdateEventFactory->createUserUpdated(
             $user,
             $previousEmail !== $user->getEmail() ? $previousEmail : null,
             $eventId
         ));
+    }
+
+    // Submitting the current address withdraws a pending change in the entity;
+    // its stored request must go too or it could still be confirmed.
+    private function dropWithdrawnEmailChange(UserInterface $user, UserUpdate $update): void
+    {
+        if (!$user->isEmailChange($update->newEmail)) {
+            $this->requestRepository->deleteByUserId($user->getId());
+        }
     }
 
     private function appendRevocationEvent(

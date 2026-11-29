@@ -53,6 +53,7 @@ final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
 
         $options = [
             'projection' => ['_id' => 0, 'user_id' => 1, 'created_at' => 1],
+            'sort' => ['user_id' => 1],
             'batchSize' => 100,
         ];
         $this->assertSame([[], $options], $captured);
@@ -72,6 +73,27 @@ final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
         $result = $this->backfiller->backfill(false);
 
         $this->assertSame(['matched' => 150, 'modified' => 150, 'dryRun' => false], $result);
+    }
+
+    public function testKeepsTheIdentitiesOfOneUserTogetherAtTheBatchBoundary(): void
+    {
+        $documents = [];
+        for ($i = 0; $i < 100; ++$i) {
+            $id = $this->uuidV7At(self::CREATED_MS + $i);
+            $documents[] = $this->identity($id, self::CREATED_MS + $i);
+        }
+        $documents[] = $this->identity($id, self::CREATED_MS + 99);
+        $documents[] = $this->identity($this->uuidV7At(self::CREATED_MS + 100), self::CREATED_MS);
+        $this->identities->method('find')->willReturn(new ArrayCursor($documents));
+        $queries = $this->captureUserQueries();
+
+        $this->backfiller->backfill(true);
+
+        $sizes = array_map(
+            static fn (array $query): int => count($query[0]['_id']['$in']),
+            $queries->getArrayCopy()
+        );
+        $this->assertSame([100, 1], $sizes);
     }
 
     public function testDryRunSumsMatchedAcrossBatchesWithoutModifying(): void
@@ -103,7 +125,7 @@ final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
 
         $this->backfiller->backfill(true);
 
-        $query = ['_id' => ['$in' => [$valid]], 'hasPassword' => ['$exists' => false]];
+        $query = ['_id' => ['$in' => [$valid]], 'hasPassword' => null];
         $this->assertSame([[$query, ['projection' => ['_id' => 1]]]], $filters->getArrayCopy());
     }
 
@@ -216,7 +238,7 @@ final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
 
         $result = $this->backfiller->backfill(false);
 
-        $update = [['_id' => ['$in' => [$id]], 'hasPassword' => ['$exists' => false]]];
+        $update = [['_id' => ['$in' => [$id]], 'hasPassword' => null]];
         $update[] = ['$set' => ['hasPassword' => false]];
         $this->assertSame(['matched' => 1, 'modified' => 1, 'dryRun' => false], $result);
         $this->assertSame([$update], $updates->getArrayCopy());
