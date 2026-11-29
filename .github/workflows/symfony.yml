@@ -46,19 +46,8 @@ jobs:
       - name: Install Symfony CLI
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: |
-          set -o pipefail
-          for attempt in 1 2 3; do
-            if wget https://get.symfony.com/cli/installer -O - | bash; then
-              echo "$HOME/.config/symfony-cli/bin" >> "$GITHUB_PATH"
-              exit 0
-            fi
-
-            if [ "$attempt" -eq 3 ]; then
-              exit 1
-            fi
-
-            sleep $((attempt * 10))
-          done
+          wget https://get.symfony.com/cli/installer -O - | bash
+          echo "$HOME/.config/symfony-cli/bin" >> "$GITHUB_PATH"
 
       - name: Composer validate
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
