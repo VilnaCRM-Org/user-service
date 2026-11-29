@@ -6,7 +6,7 @@ namespace App\User\Infrastructure\Factory;
 
 use App\User\Domain\Contract\AvatarStorageInterface;
 use InvalidArgumentException;
-use Psr\Container\ContainerInterface;
+use Symfony\Contracts\Service\ServiceProviderInterface;
 
 /**
  * Picks the avatar storage adapter named by AVATAR_STORAGE_DRIVER (`s3` or `local`). Adapters are
@@ -17,9 +17,12 @@ final readonly class AvatarStorageFactory
     public const DRIVER_S3 = 's3';
     public const DRIVER_LOCAL = 'local';
 
+    /**
+     * @param ServiceProviderInterface<AvatarStorageInterface> $adapters
+     */
     public function __construct(
         private string $driver,
-        private ContainerInterface $adapters
+        private ServiceProviderInterface $adapters
     ) {
     }
 
