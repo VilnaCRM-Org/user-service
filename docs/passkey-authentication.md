@@ -103,6 +103,51 @@ Passkey sign-in options intentionally return an empty `allowCredentials` array
 for both known and unknown emails. Registered passkeys therefore must be
 discoverable credentials.
 
+## Security Considerations
+
+### Account pre-hijacking
+
+Passkey sign-up creates the account from an e-mail address that is not yet
+verified, so an attacker could complete sign-up with a victim's address and
+enrol the attacker's own passkey on the unconfirmed account. To make sure such
+a passkey cannot outlive the real owner taking the account over, confirming a
+password reset (`POST /api/reset-password/confirm` or the matching GraphQL
+mutation) deletes every passkey credential of that user in the same flow that
+saves the new password, revokes all sessions (`SignOutAllCommand` with the
+`password_reset` reason) and clears the account lockout counters.
+
+After a reset the user signs in with the new password and enrols a fresh
+passkey from the authenticated enrollment flow. The deletion is covered by unit
+tests, an integration test against MongoDB and the Behat scenario "Confirming a
+password reset removes passkeys registered before the reset", which asserts that
+passkey sign-in answers `401` after the reset.
+
+### Logging
+
+Passkey event-dispatch failures log only the exception and, where available,
+the `user_id`. IP addresses and user agents are not written to application logs
+by the passkey flows.
+
+## Migrating Existing Users
+
+Passkeys are an opt-in addition to password sign-in; no existing user is forced
+to change how they authenticate.
+
+- **Opt-in enrolment:** existing users keep signing in with their password (or
+  OAuth) and add a passkey from the authenticated enrollment flow
+  (`POST /api/passkeys/register/options` and `/register/complete`). Users
+  without a passkey are unaffected.
+- **No data backfill:** no migration or backfill job is needed. Existing `users`
+  documents are not modified, and the `passkey_credentials` and
+  `passkey_challenges` collections start empty.
+- **Indexes:** before enabling passkey traffic run
+  `php bin/console doctrine:mongodb:schema:update --skip-search-indexes`
+  (`make passkey-production-readiness` runs it and then asserts the passkey
+  prerequisites). It creates the TTL index on `passkey_challenges.expires_at`
+  and the unique index on `passkey_credentials.credential_id`.
+- **Rollback:** disabling passkey traffic leaves stored credentials in place;
+  password sign-in and password reset keep working throughout.
+
 ## Frontend Notes
 
 The `public_key` response is WebAuthn JSON with base64url-encoded binary
