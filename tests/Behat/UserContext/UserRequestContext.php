@@ -94,16 +94,6 @@ final class UserRequestContext implements Context
     }
 
     /**
-     * The body serializer drops empty strings, so a blank value needs a raw body.
-     *
-     * @Given updating user with a blank oldPassword
-     */
-    public function updatingUserWithBlankOldPassword(): void
-    {
-        $this->state->requestBody = new RawBodyInput('{"oldPassword":""}');
-    }
-
-    /**
      * @Given creating user with email :email, initials :initials, password :password
      */
     public function creatingUser(
