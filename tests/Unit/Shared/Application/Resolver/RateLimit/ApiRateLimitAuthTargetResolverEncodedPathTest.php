@@ -44,7 +44,7 @@ final class ApiRateLimitAuthTargetResolverEncodedPathTest extends
             [],
             ['REMOTE_ADDR' => '198.51.100.4', 'CONTENT_TYPE' => 'application/json'],
             json_encode(
-                ['query' => 'mutation { completeTwoFactor(input: {}) { id } }'],
+                ['query' => 'mutation { completeTwoFactorUser(input: {}) { id } }'],
                 JSON_THROW_ON_ERROR
             )
         );
