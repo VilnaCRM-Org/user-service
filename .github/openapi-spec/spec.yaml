@@ -3277,8 +3277,12 @@ components:
         label:
           maxLength: 100
           type: string
+      additionalProperties: false
+      unevaluatedProperties: false
     EmptyResponse.PasskeyRegistrationOptionsDto:
       type: object
+      additionalProperties: false
+      unevaluatedProperties: false
     EmptyResponse.PasskeySignInCompleteDto:
       type: object
       required:
@@ -3346,6 +3350,8 @@ components:
                 userHandle:
                   type: [string, 'null']
                   pattern: '^[A-Za-z0-9_-]+$'
+      additionalProperties: false
+      unevaluatedProperties: false
     EmptyResponse.PasskeySignInOptionsDto:
       type: object
       properties:
@@ -3361,6 +3367,8 @@ components:
           type: string
       required:
         - email
+      additionalProperties: false
+      unevaluatedProperties: false
     EmptyResponse.PasskeySignUpCompleteDto:
       type: object
       properties:
@@ -3443,6 +3451,8 @@ components:
       required:
         - challengeId
         - credential
+      additionalProperties: false
+      unevaluatedProperties: false
     EmptyResponse.PasskeySignUpOptionsDto:
       type: object
       required:
@@ -3462,6 +3472,8 @@ components:
         displayName:
           maxLength: 255
           type: string
+      additionalProperties: false
+      unevaluatedProperties: false
     EmptyResponse.RefreshTokenDto:
       type: object
       required:

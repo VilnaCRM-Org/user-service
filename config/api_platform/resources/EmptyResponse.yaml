@@ -88,6 +88,8 @@ resources:
         processor: 'App\User\Application\Processor\PasskeySignUpOptionsProcessor'
         read: false
         output: false
+        denormalizationContext:
+          allow_extra_attributes: false
         openapi:
           security: []
           summary: 'Start passkey sign-up'
@@ -163,6 +165,8 @@ resources:
         processor: 'App\User\Application\Processor\PasskeySignUpCompleteProcessor'
         read: false
         output: false
+        denormalizationContext:
+          allow_extra_attributes: false
         openapi:
           security: []
           summary: 'Complete passkey sign-up'
@@ -203,6 +207,8 @@ resources:
         security: "is_granted('ROLE_USER')"
         read: false
         output: false
+        denormalizationContext:
+          allow_extra_attributes: false
         openapi:
           summary: 'Start authenticated passkey registration'
           description: 'Creates WebAuthn public key creation options for the authenticated user.'
@@ -253,6 +259,8 @@ resources:
         security: "is_granted('ROLE_USER')"
         read: false
         output: false
+        denormalizationContext:
+          allow_extra_attributes: false
         openapi:
           summary: 'Complete authenticated passkey registration'
           description: 'Verifies WebAuthn attestation and stores the passkey for the authenticated user.'
@@ -287,6 +295,8 @@ resources:
         processor: 'App\User\Application\Processor\PasskeySignInOptionsProcessor'
         read: false
         output: false
+        denormalizationContext:
+          allow_extra_attributes: false
         openapi:
           security: []
           summary: 'Start passkey sign in'
@@ -327,6 +337,8 @@ resources:
         processor: 'App\User\Application\Processor\PasskeySignInCompleteProcessor'
         read: false
         output: false
+        denormalizationContext:
+          allow_extra_attributes: false
         openapi:
           security: []
           summary: 'Complete passkey sign in'

@@ -26,6 +26,15 @@ final class PasskeyCredentialRequestSchemaTransformer
         'EmptyResponse.PasskeySignInCompleteDto',
     ];
 
+    private const CLOSED_SCHEMA_NAMES = [
+        'EmptyResponse.PasskeyRegistrationCompleteDto',
+        'EmptyResponse.PasskeyRegistrationOptionsDto',
+        'EmptyResponse.PasskeySignInCompleteDto',
+        'EmptyResponse.PasskeySignInOptionsDto',
+        'EmptyResponse.PasskeySignUpCompleteDto',
+        'EmptyResponse.PasskeySignUpOptionsDto',
+    ];
+
     private const BASE_CREDENTIAL_SCHEMA = [
         'type' => 'object',
         'additionalProperties' => false,
@@ -151,6 +160,7 @@ final class PasskeyCredentialRequestSchemaTransformer
         }
 
         $this->transformSignUpOptionsSchema($schemas);
+        $this->rejectUnknownProperties($schemas);
 
         return $openApi->withComponents($components->withSchemas($schemas));
     }
@@ -209,6 +219,24 @@ final class PasskeyCredentialRequestSchemaTransformer
         $properties['initials'] = $initials;
         $schema['properties'] = $properties;
         $schemas[self::SIGN_UP_OPTIONS_SCHEMA_NAME] = $schema;
+    }
+
+    /**
+     * @param ArrayObject<string, OpenApiSchema|ArrayObject<array-key, scalar|array|null>> $schemas
+     */
+    private function rejectUnknownProperties(ArrayObject $schemas): void
+    {
+        foreach (self::CLOSED_SCHEMA_NAMES as $schemaName) {
+            $schema = $this->schemaArray($schemas[$schemaName] ?? null);
+
+            if ($schema === null) {
+                continue;
+            }
+
+            $schema['additionalProperties'] = false;
+            $schema['unevaluatedProperties'] = false;
+            $schemas[$schemaName] = $schema;
+        }
     }
 
     /**

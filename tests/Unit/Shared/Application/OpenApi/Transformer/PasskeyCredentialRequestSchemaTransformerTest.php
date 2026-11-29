@@ -136,6 +136,31 @@ final class PasskeyCredentialRequestSchemaTransformerTest extends UnitTestCase
         self::assertFalse($resultSchemas->offsetExists('EmptyResponse.PasskeySignUpOptionsDto'));
     }
 
+    public function testTransformRejectsUnknownPropertiesOnEveryPasskeyRequestSchema(): void
+    {
+        $names = [
+            'EmptyResponse.PasskeyRegistrationCompleteDto',
+            'EmptyResponse.PasskeyRegistrationOptionsDto',
+            'EmptyResponse.PasskeySignInCompleteDto',
+            'EmptyResponse.PasskeySignInOptionsDto',
+            'EmptyResponse.PasskeySignUpCompleteDto',
+            'EmptyResponse.PasskeySignUpOptionsDto',
+        ];
+        $schemas = new ArrayObject(array_fill_keys($names, ['type' => 'object']));
+        $schemas['EmptyResponse.PasskeyRegistrationCompleteDto'] = 'invalid';
+        $result = (new PasskeyCredentialRequestSchemaTransformer())
+            ->transform($this->createOpenApi($schemas))
+            ->getComponents()?->getSchemas();
+
+        self::assertInstanceOf(ArrayObject::class, $result);
+        self::assertSame('invalid', $result[$names[0]]);
+
+        foreach (array_slice($names, 1) as $name) {
+            self::assertFalse($result[$name]['additionalProperties'], $name);
+            self::assertFalse($result[$name]['unevaluatedProperties'], $name);
+        }
+    }
+
     public function testTransformIgnoresOpenApiWithoutSchemas(): void
     {
         $openApi = new OpenApi($this->createMock(Info::class), [], new Paths());
