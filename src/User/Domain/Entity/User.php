@@ -313,7 +313,9 @@ class User implements UserInterface
         string $eventID,
         UserUpdateEventFactoryInterface $userUpdateEventFactory,
     ): DomainEventCollection {
-        if ($newEmail === $this->email) {
+        if (
+            self::normalizeEmail($newEmail) === self::normalizeEmail($this->email)
+        ) {
             return new DomainEventCollection();
         }
 

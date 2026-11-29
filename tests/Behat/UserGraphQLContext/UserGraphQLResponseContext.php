@@ -30,6 +30,23 @@ final class UserGraphQLResponseContext implements Context
     }
 
     /**
+     * @Then mutation response user :field should be :value
+     */
+    public function mutationResponseUserFieldShouldBe(
+        string $field,
+        string $value
+    ): void {
+        $userData = $this->extractMutationUserData();
+        Assert::assertArrayHasKey($field, $userData);
+        $actual = $userData[$field];
+
+        Assert::assertSame(
+            $value,
+            is_bool($actual) ? ($actual ? 'true' : 'false') : (string) $actual
+        );
+    }
+
+    /**
      * @Then query response should return requested fields
      */
     public function queryResponseShouldContainRequestedFields(): void

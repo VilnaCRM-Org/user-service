@@ -12,6 +12,7 @@ use App\Shared\Application\Validator\UniqueEmailConstraintValidator;
 use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Unit\UnitTestCase;
+use App\User\Application\MutationInput\UpdateUserMutationInput;
 use App\User\Domain\Collection\UserCollection;
 use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Factory\UserFactory;
@@ -111,6 +112,46 @@ final class UniqueEmailConstraintValidatorTest extends UnitTestCase
         $this->translator->expects($this->never())->method('trans');
 
         $this->request->attributes->set('id', $userId);
+
+        $this->validator->validate($email, new UniqueEmail());
+    }
+
+    public function testAllowsOwnEmailFromMutationInputWithoutRoute(): void
+    {
+        $userId = $this->faker->uuid();
+        $email = $this->faker->email();
+        $user = $this->userFactory->create(
+            $email,
+            $this->faker->name(),
+            $this->faker->password(),
+            $this->transformer->transformFromString($userId),
+        );
+
+        $this->setupUserFoundExpectation($email, $user);
+        $this->setupCaseInsensitiveUsersExpectation($email, [$user]);
+        $this->context->method('getObject')->willReturn(
+            new UpdateUserMutationInput(email: $email, userId: $userId)
+        );
+
+        $this->context->expects($this->never())->method('buildViolation');
+        $this->translator->expects($this->never())->method('trans');
+
+        $this->validator->validate($email, new UniqueEmail());
+    }
+
+    public function testRejectsAnotherUsersEmailFromMutationInput(): void
+    {
+        $email = $this->faker->email();
+        $user = $this->createUserWithEmail($email);
+
+        $this->setupUserFoundExpectation($email, $user);
+        $this->context->method('getObject')->willReturn(
+            new UpdateUserMutationInput(
+                email: $email,
+                userId: $this->faker->uuid()
+            )
+        );
+        $this->setupViolationExpectations();
 
         $this->validator->validate($email, new UniqueEmail());
     }
