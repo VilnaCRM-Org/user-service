@@ -9,6 +9,7 @@ use App\Tests\Behat\UserGraphQLContext\UserGraphQLRequestExecutor;
 use App\Tests\Behat\UserGraphQLContext\UserGraphQLState;
 use Behat\Behat\Context\Context;
 use PHPUnit\Framework\Assert;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -23,6 +24,8 @@ final readonly class SocialIdentityGraphQLContext implements Context
         private UserOperationsState $state,
         private UserGraphQLState $graphQlState,
         private UserGraphQLRequestExecutor $graphQlExecutor,
+        #[Autowire('%api_url_prefix%')]
+        private string $apiPrefix,
     ) {
     }
 
@@ -41,7 +44,8 @@ final readonly class SocialIdentityGraphQLContext implements Context
     public function iQueryTheSocialIdentityById(string $id): void
     {
         $this->graphQlState->setQuery(sprintf(
-            '{ socialIdentity(id: "%s") { provider createdAt lastUsedAt } }',
+            '{ socialIdentity(id: "%s/social_identities/%s") { provider createdAt lastUsedAt } }',
+            $this->apiPrefix,
             $id
         ));
         $this->graphQlExecutor->sendCurrentQuery();
@@ -93,6 +97,39 @@ final readonly class SocialIdentityGraphQLContext implements Context
     {
         $content = (string) $this->requireResponse()->getContent();
         Assert::assertStringNotContainsString($text, $content);
+    }
+
+    /**
+     * @Then the GraphQL social identity should be :provider
+     */
+    public function theGraphQlSocialIdentityShouldBe(string $provider): void
+    {
+        $identity = $this->decodeItemResponse();
+
+        Assert::assertIsArray($identity);
+        Assert::assertSame($provider, $identity['provider'] ?? null);
+    }
+
+    /**
+     * @Then the GraphQL social identity should be null
+     */
+    public function theGraphQlSocialIdentityShouldBeNull(): void
+    {
+        Assert::assertNull($this->decodeItemResponse());
+    }
+
+    /**
+     * @return array<string, string>|null
+     */
+    private function decodeItemResponse(): ?array
+    {
+        $content = (string) $this->requireResponse()->getContent();
+        /** @var array<string, array<string, array<string, string>|null>> $body */
+        $body = json_decode($content, true);
+        Assert::assertArrayNotHasKey('errors', $body, $content);
+        Assert::assertArrayHasKey('socialIdentity', $body['data'], $content);
+
+        return $body['data']['socialIdentity'];
     }
 
     /**

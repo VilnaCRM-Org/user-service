@@ -8,7 +8,11 @@ resources:
       id:
         identifier: true
 
-    operations: []
+    # Not exposed: gives the resource an IRI (404 over REST) so that GraphQL's
+    # item query can resolve `socialIdentity(id: ...)` through its own provider.
+    operations:
+      - class: 'ApiPlatform\Metadata\NotExposed'
+        uriTemplate: '/social_identities/{id}'
 
     graphQlOperations:
       - class: 'ApiPlatform\Metadata\GraphQl\Query'

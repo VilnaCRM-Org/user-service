@@ -201,7 +201,19 @@ Feature: Social identity linking
     And user with email "item-private-other@test.com" and password "passWORD1" exists
     And I am authenticated as user "item-private-other@test.com"
     When I query the social identity with id "github" through GraphQL
-    Then the GraphQL response body should not contain "lastUsedAt"
+    Then the GraphQL social identity should be null
+    And the GraphQL response body should not contain "lastUsedAt"
+
+  Scenario: The owner reads their own linked provider by id
+    Given user with email "item-owner@test.com" and password "passWORD1" exists
+    And the "github" account "item-owner" is linked to user "item-owner@test.com"
+    And I am authenticated as user "item-owner@test.com"
+    When I query the social identity with id "github" through GraphQL
+    Then the GraphQL social identity should be "github"
+
+  Scenario: The social identity IRI is not a public REST endpoint
+    When GET request is send to "/api/social_identities/github"
+    Then the response status code should be 401
 
   Scenario: Reading a linked provider by id requires a token
     When I query the social identity with id "github" through GraphQL
