@@ -6,13 +6,13 @@ result behind a storage port, and exposes the public URL as the nullable `User.a
 
 ## API
 
-| Operation | Endpoint | Who | Result |
-| --- | --- | --- | --- |
-| Upload or replace | `POST /api/users/{id}/avatar` (`multipart/form-data`, one file part named `avatar`) | the owner | `200` with the user and its new `avatarUrl` |
-| Remove | `DELETE /api/users/{id}/avatar` | the owner | `204`, also when there was no photo |
-| Remove (GraphQL) | `removeAvatarUser(input: {id})` mutation | the owner | the user, `avatarUrl: null` |
-| Read | `User.avatarUrl` on `GET /api/users/{id}`, `GET /api/users` and the GraphQL `User` type | as for the user | URL or `null` |
-| Serve | `GET /api/avatars/{key}` | anyone (public) | the WebP bytes |
+| Operation         | Endpoint                                                                                | Who             | Result                                      |
+| ----------------- | --------------------------------------------------------------------------------------- | --------------- | ------------------------------------------- |
+| Upload or replace | `POST /api/users/{id}/avatar` (`multipart/form-data`, one file part named `avatar`)     | the owner       | `200` with the user and its new `avatarUrl` |
+| Remove            | `DELETE /api/users/{id}/avatar`                                                         | the owner       | `204`, also when there was no photo         |
+| Remove (GraphQL)  | `removeAvatarUser(input: {id})` mutation                                                | the owner       | the user, `avatarUrl: null`                 |
+| Read              | `User.avatarUrl` on `GET /api/users/{id}`, `GET /api/users` and the GraphQL `User` type | as for the user | URL or `null`                               |
+| Serve             | `GET /api/avatars/{key}`                                                                | anyone (public) | the WebP bytes                              |
 
 Uploading is REST only (multipart). GraphQL exposes the result and the removal, so no GraphQL
 multipart request spec is needed.
@@ -118,21 +118,21 @@ images. For the CRM, add it to `img-src` in its `config/security-headers.json`, 
 
 ## Configuration
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `AVATAR_STORAGE_DRIVER` | `s3` (`local` in dev, test, load_test) | `s3` or `local`; any other value fails on first use |
-| `AVATAR_S3_BUCKET` | empty | bucket of the `s3` driver; required, an empty value fails on first use |
-| `AVATAR_S3_REGION` | `eu-central-1` | region of the bucket |
-| `AVATAR_S3_ENDPOINT` | empty | empty means AWS; set a URL for an S3-compatible store |
-| `AVATAR_S3_USE_PATH_STYLE` | `false` | path-style addressing, needed by some S3-compatible stores |
-| `AVATAR_S3_PREFIX` | `avatars/` | optional object key prefix, also part of the public URL (`s3` driver only) |
-| `AVATAR_STORAGE_PATH` | `/srv/app/var/avatars` | directory of the `local` driver |
-| `AVATAR_PUBLIC_BASE_URL` | `https://cdn.example.com` (`https://localhost/api/avatars` in dev, test) | public origin used to build `avatarUrl`: the CDN in production |
-| `AVATAR_MAX_BYTES` | `2097152` | largest accepted file |
-| `AVATAR_MAX_DIMENSION` | `4096` | largest accepted width or height in pixels |
-| `AVATAR_MAX_PIXELS` | `16000000` | largest accepted width x height, checked before decoding |
-| `USER_AVATAR_RATE_LIMIT_MAX_REQUESTS` | `5` | uploads/removals per user per interval |
-| `USER_AVATAR_RATE_LIMIT_INTERVAL` | `1 minute` | limiter window |
+| Variable                              | Default                                                                  | Meaning                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `AVATAR_STORAGE_DRIVER`               | `s3` (`local` in dev, test, load_test)                                   | `s3` or `local`; any other value fails on first use                        |
+| `AVATAR_S3_BUCKET`                    | empty                                                                    | bucket of the `s3` driver; required, an empty value fails on first use     |
+| `AVATAR_S3_REGION`                    | `eu-central-1`                                                           | region of the bucket                                                       |
+| `AVATAR_S3_ENDPOINT`                  | empty                                                                    | empty means AWS; set a URL for an S3-compatible store                      |
+| `AVATAR_S3_USE_PATH_STYLE`            | `false`                                                                  | path-style addressing, needed by some S3-compatible stores                 |
+| `AVATAR_S3_PREFIX`                    | `avatars/`                                                               | optional object key prefix, also part of the public URL (`s3` driver only) |
+| `AVATAR_STORAGE_PATH`                 | `/srv/app/var/avatars`                                                   | directory of the `local` driver                                            |
+| `AVATAR_PUBLIC_BASE_URL`              | `https://cdn.example.com` (`https://localhost/api/avatars` in dev, test) | public origin used to build `avatarUrl`: the CDN in production             |
+| `AVATAR_MAX_BYTES`                    | `2097152`                                                                | largest accepted file                                                      |
+| `AVATAR_MAX_DIMENSION`                | `4096`                                                                   | largest accepted width or height in pixels                                 |
+| `AVATAR_MAX_PIXELS`                   | `16000000`                                                               | largest accepted width x height, checked before decoding                   |
+| `USER_AVATAR_RATE_LIMIT_MAX_REQUESTS` | `5`                                                                      | uploads/removals per user per interval                                     |
+| `USER_AVATAR_RATE_LIMIT_INTERVAL`     | `1 minute`                                                               | limiter window                                                             |
 
 The PHP `upload_max_filesize` (3M) and `post_max_size` (4M) in
 `infrastructure/docker/php/conf.d/app.ini` must stay above `AVATAR_MAX_BYTES`, otherwise PHP
