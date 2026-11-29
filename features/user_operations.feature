@@ -345,13 +345,24 @@ Feature: User Operations
     Then the response status code should be 422
     And violation should be "This value is not a valid email address."
 
-  Scenario: Updating user with no input
+  Scenario: Updating user with a blank current password
     Given I am authenticated as user "patch-auth7@test.com" with id "8be90127-9840-4235-a6da-39b8debfb222"
     And user with id "8be90127-9840-4235-a6da-39b8debfb222" exists
-    And sending empty body
+    And updating user with oldPassword ""
     When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb222"
     Then the response status code should be 422
     And violation should be "This value should not be blank."
+
+  Scenario: Updating user with no input is a no-op
+    Given I am authenticated as user "patch-noop@test.com" with id "8be90127-9840-4235-a6da-39b8debfb226"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb226" and password "passWORD1" exists
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb226" is remembered
+    And sending empty body
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb226"
+    Then the response status code should be 200
+    And user with id "8be90127-9840-4235-a6da-39b8debfb226" should have email "patch-noop@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb226" should have no pending email
+    And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb226" should be unchanged
 
   Scenario: Resending email to user
     Given I am authenticated as user "resend-own-auth@test.com" with id "8be90127-9840-4235-a6da-39b8debfb222"

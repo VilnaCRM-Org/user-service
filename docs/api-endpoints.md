@@ -121,7 +121,7 @@ mutation {
 
 ### Profile changes (`updateUser`, `setPasswordUser`, e-mail change)
 
-`password` (GraphQL) and `oldPassword` (REST PATCH) are optional. What a call needs depends on what it changes:
+`password` (GraphQL) and `oldPassword` (REST PATCH) are optional. What a call needs depends on what it changes: A PATCH with an empty body changes nothing and returns 200; a blank `oldPassword` is still rejected as "should not be blank".
 
 | Change        | Proof                                                                                                                                                                        |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
