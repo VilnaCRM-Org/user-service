@@ -5,10 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Integration\User;
 
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
+use App\User\Application\DTO\AuthorizationUserDto;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\UserFactoryInterface;
-use Ramsey\Uuid\Uuid;
-use Ramsey\Uuid\UuidInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\User\UserInterface as SecurityUserInterface;
@@ -45,7 +44,7 @@ final class UserTwoFactorEnabledVisibilityTest extends UserIntegrationTestCase
     public function testNonOwnerNormalizationOmitsTwoFactorEnabled(): void
     {
         $user = $this->createUnsavedUser();
-        $this->signIn(Uuid::fromString($this->faker->uuid()));
+        $this->signIn($this->faker->uuid());
 
         $normalized = $this->normalizeUserForOutput($user);
 
@@ -57,7 +56,7 @@ final class UserTwoFactorEnabledVisibilityTest extends UserIntegrationTestCase
     {
         $user = $this->createUnsavedUser();
         $user->setTwoFactorEnabled(true);
-        $this->signIn(Uuid::fromString($user->getId()));
+        $this->signIn($user->getId());
 
         $normalized = $this->normalizeUserForOutput($user);
 
@@ -65,47 +64,19 @@ final class UserTwoFactorEnabledVisibilityTest extends UserIntegrationTestCase
         $this->assertTrue($normalized['twoFactorEnabled']);
     }
 
-    private function signIn(UuidInterface $id): void
+    private function signIn(string $id): void
     {
-        $this->container->get(TokenStorageInterface::class)->setToken(
-            new UsernamePasswordToken(
-                $this->createOwnerPrincipal($id),
-                'main',
-                ['ROLE_USER']
-            )
+        $principal = new AuthorizationUserDto(
+            $this->faker->safeEmail(),
+            $this->faker->name(),
+            $this->faker->sha256(),
+            $this->container->get(UuidTransformer::class)->transformFromString($id),
+            true
         );
-    }
 
-    private function createOwnerPrincipal(UuidInterface $id): SecurityUserInterface
-    {
-        return new class($id) implements SecurityUserInterface {
-            public function __construct(private readonly UuidInterface $id)
-            {
-            }
-
-            /** @return list<string> */
-            #[\Override]
-            public function getRoles(): array
-            {
-                return ['ROLE_USER'];
-            }
-
-            #[\Override]
-            public function eraseCredentials(): void
-            {
-            }
-
-            #[\Override]
-            public function getUserIdentifier(): string
-            {
-                return $this->id->toString();
-            }
-
-            public function getId(): UuidInterface
-            {
-                return $this->id;
-            }
-        };
+        $this->container->get(TokenStorageInterface::class)->setToken(
+            new UsernamePasswordToken($principal, 'main', ['ROLE_USER'])
+        );
     }
 
     private function createPrincipal(): SecurityUserInterface
