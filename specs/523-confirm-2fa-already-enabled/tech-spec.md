@@ -3,6 +3,7 @@
 Delivery scale: QUICK (one-handler bug fix, no API contract change, <= 5 source files).
 
 ## Problem
+
 `confirmTwoFactorUser` (GraphQL) and `POST /api/2fa/confirm` (REST) share
 `ConfirmTwoFactorCommandHandler`. It only requires a stored secret, which stays stored while 2FA is
 enabled. A second confirm with a current TOTP code succeeds, calls `enableTwoFactor()` again, appends
@@ -10,9 +11,11 @@ enabled. A second confirm with a current TOTP code succeeds, calls `enableTwoFac
 300 s re-authentication window of `regenerateRecoveryCodesUser`.
 
 ## Root cause
+
 No `isTwoFactorEnabled()` guard in `resolveUser()`, unlike `SetupTwoFactorCommandHandler`.
 
 ## Fix
+
 New `AuthenticatedUserResolver::resolveWithPendingTwoFactorSetup()` (handler delegates to it; this also
 keeps the handler under the PHPMD coupling limit) resolves the user, then before the secret check throws `ConflictHttpException('Two-factor authentication is already enabled.')` (409),
 identical to setup. The guard runs before TOTP verification, so no side effects occur
@@ -24,18 +27,21 @@ same handler and the same exception mapping as setup.
 > Assumption: the OpenAPI/GraphQL snapshots are unchanged because setup's 409 is not documented there either.
 
 ## AC -> test mapping
-| AC | Test |
-| --- | --- |
+
+| AC                                                              | Test                                                                                                                  |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Confirm on enabled account refused with 409 and setup's message | Unit `testAlreadyEnabledThrowsConflictWithoutSideEffects`; Behat "2FA confirm when 2FA is already enabled is refused" |
-| No extra recovery codes / session revocation / events | Unit `expectNoConfirmSideEffects` in the same test |
-| Enabled check wins even without a stored secret | Unit resolver `testPendingSetupThrowsConflictWhenEnabledWithoutStoredSecret` |
-| Regression: second confirm after a successful confirm | Behat "Second 2FA confirm after a successful confirm is refused" |
-| GraphQL entry point | Shared handler, covered by the handler unit tests (resolver unchanged) |
+| No extra recovery codes / session revocation / events           | Unit `expectNoConfirmSideEffects` in the same test                                                                    |
+| Enabled check wins even without a stored secret                 | Unit resolver `testPendingSetupThrowsConflictWhenEnabledWithoutStoredSecret`                                          |
+| Regression: second confirm after a successful confirm           | Behat "Second 2FA confirm after a successful confirm is refused"                                                      |
+| GraphQL entry point                                             | Shared handler, covered by the handler unit tests (resolver unchanged)                                                |
 
 ## Impact list
+
 - `src/User/Application/CommandHandler/ConfirmTwoFactorCommandHandler.php`, `src/User/Application/Resolver/AuthenticatedUserResolver.php`
 - tests: unit handler test, `features/two_factor_auth.feature`
 - Unchanged: OpenAPI/GraphQL snapshots, workspace.dsl, load tests (confirm load script runs on fresh setup).
 
 ## Readiness self-check: PASS
+
 - Issue open and reproducible; AC testable; no contract change; no new directories/classes; Domain untouched.
