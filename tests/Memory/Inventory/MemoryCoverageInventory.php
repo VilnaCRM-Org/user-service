@@ -33,6 +33,7 @@ final class MemoryCoverageInventory
         'createUserBatch',
         'deleteUser',
         'disableTwoFactor',
+        'getAvatar',
         'getUser',
         'getUsers',
         'health',

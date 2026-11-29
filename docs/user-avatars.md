@@ -53,6 +53,12 @@ A rejected upload stores nothing.
   removed or deleted photo disappears quickly). If a CDN in front of the service caches for longer
   than that, purge the old image URL (the CDN path, or `/api/avatars/<key>` for the local driver) from the CDN when a photo is removed, replaced
   or its user is deleted; the service itself returns `404` for a deleted object.
+- `GET /api/avatars/{key}` is only for the `local` driver. With `s3`, `avatarUrl` is built on
+  `AVATAR_PUBLIC_BASE_URL` (the CDN), so the route answers `404` instead of proxying the bucket for
+  anonymous callers. A storage outage answers `503` (`application/problem+json`, `no-store`).
+- Known limitation: two uploads by the same user at the same moment can leave one unreferenced
+  object behind (the key of the first is overwritten before it can be deleted). Fixing it needs an
+  optimistic-lock version on the user.
 - Upload and removal are limited per authenticated user (`USER_AVATAR_RATE_LIMIT_*`, default 5 per
   minute), on REST and on the GraphQL `removeAvatarUser` mutation.
 

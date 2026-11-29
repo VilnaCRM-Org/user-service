@@ -58,7 +58,7 @@ final class MemoryCoverageCatalog
         ],
         [
             'id' => 'user_query_and_cache',
-            'loadScripts' => ['cachePerformance', 'getUser', 'getUsers'],
+            'loadScripts' => ['cachePerformance', 'getAvatar', 'getUser', 'getUsers'],
             'features' => ['user_avatar', 'user_localization', 'user_operations'],
         ],
         [
