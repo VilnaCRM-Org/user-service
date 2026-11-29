@@ -5,6 +5,9 @@ email:
     linked:
       subject: 'New sign-in method linked'
       text: 'The {provider} account was linked to your account as a new way to sign in. If this was not you, sign in, remove it in your security settings and change your password, or contact our support team immediately.'
+    unlinked:
+      subject: 'Sign-in method removed'
+      text: 'The {provider} account was removed from your account and can no longer be used to sign in. If this was not you, sign in, review your security settings and change your password, or contact our support team immediately.'
   password:
     changed:
       subject: 'Password Change Notification'
