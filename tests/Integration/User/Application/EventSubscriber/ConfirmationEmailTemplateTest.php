@@ -11,6 +11,7 @@ use Twig\Environment;
 final class ConfirmationEmailTemplateTest extends UserIntegrationTestCase
 {
     private Environment $twig;
+    private string $previousLocale = 'en';
 
     #[\Override]
     protected function setUp(): void
@@ -18,6 +19,15 @@ final class ConfirmationEmailTemplateTest extends UserIntegrationTestCase
         parent::setUp();
 
         $this->twig = $this->container->get('twig');
+        $this->previousLocale = $this->container->get('translator')->getLocale();
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        $this->container->get('translator')->setLocale($this->previousLocale);
+
+        parent::tearDown();
     }
 
     public function testConfirmationTemplateHoldsButtonAndTextLink(): void
