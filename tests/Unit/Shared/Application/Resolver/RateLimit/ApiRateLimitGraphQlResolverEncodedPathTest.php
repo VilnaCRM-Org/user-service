@@ -11,7 +11,7 @@ final class ApiRateLimitGraphQlResolverEncodedPathTest extends ApiRateLimitEncod
     public function testEncodedGraphQlPathResolvesLikeDecodedPath(): void
     {
         $resolver = $this->createGraphQlResolver();
-        $query = 'mutation { refreshToken(input: {}) { clientMutationId } }';
+        $query = 'mutation { refreshTokenUser(input: {}) { clientMutationId } }';
 
         $plain = $this->createGraphQlRequest($query);
         $encoded = $this->createEncodedGraphQlRequest('/api/graphq%6C', $query);
@@ -25,7 +25,7 @@ final class ApiRateLimitGraphQlResolverEncodedPathTest extends ApiRateLimitEncod
         $resolver = $this->createGraphQlResolver();
         $request = $this->createEncodedGraphQlRequest(
             '/%61pi/graphql',
-            'mutation { refreshToken(input: {}) { clientMutationId } }'
+            'mutation { refreshTokenUser(input: {}) { clientMutationId } }'
         );
 
         self::assertSame(
@@ -39,7 +39,7 @@ final class ApiRateLimitGraphQlResolverEncodedPathTest extends ApiRateLimitEncod
         $resolver = $this->createGraphQlResolver();
         $request = $this->createEncodedGraphQlRequest(
             '/api/graphq%6Cx',
-            'mutation { refreshToken(input: {}) { clientMutationId } }'
+            'mutation { refreshTokenUser(input: {}) { clientMutationId } }'
         );
 
         self::assertSame([], $resolver->resolve($request));
