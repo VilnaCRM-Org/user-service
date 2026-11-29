@@ -8,6 +8,7 @@ use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitAuthTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitUserAvatarResolver;
@@ -68,6 +69,7 @@ abstract class RateLimitClientTestCase extends UnitTestCase
         return new ApiRateLimitAuthTargetResolver(
             $pendingTwoFactorRepository,
             $resolver,
+            new ApiRateLimitPathResolver(),
         );
     }
 
@@ -80,6 +82,7 @@ abstract class RateLimitClientTestCase extends UnitTestCase
         return new ApiRateLimitGraphQlResolver(
             $this->createJsonSerializer(),
             $resolver,
+            new ApiRateLimitPathResolver(),
             $pendingTwoFactorRepository,
         );
     }
@@ -100,7 +103,11 @@ abstract class RateLimitClientTestCase extends UnitTestCase
                 $clientIdentityResolver,
                 $pendingTwoFactorRepository,
             ),
-            new ApiRateLimitUserAvatarResolver($clientIdentityResolver),
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
+            ),
+            new ApiRateLimitPathResolver(),
         );
     }
 

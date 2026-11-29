@@ -16,6 +16,7 @@ final readonly class ApiRateLimitUserAvatarResolver
 
     public function __construct(
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
+        private ApiRateLimitPathResolver $pathResolver,
     ) {
     }
 
@@ -39,6 +40,6 @@ final readonly class ApiRateLimitUserAvatarResolver
     private function isAvatarWrite(Request $request): bool
     {
         return in_array(strtoupper($request->getMethod()), ['POST', 'DELETE'], true)
-            && preg_match(self::AVATAR_PATH_PATTERN, $request->getPathInfo()) === 1;
+            && preg_match(self::AVATAR_PATH_PATTERN, $this->pathResolver->resolve($request)) === 1;
     }
 }
