@@ -33,28 +33,6 @@ final class ApiRateLimitAuthTargetResolverEncodedPathTest extends
         );
     }
 
-    public function testEncodedGraphQlPathAppliesTwoFactorLimiters(): void
-    {
-        $resolver = $this->createAuthTargetResolver();
-        $request = Request::create(
-            '/api/graphq%6C',
-            'POST',
-            [],
-            [],
-            [],
-            ['REMOTE_ADDR' => '198.51.100.4', 'CONTENT_TYPE' => 'application/json'],
-            json_encode(
-                ['query' => 'mutation { completeTwoFactorUser(input: {}) { id } }'],
-                JSON_THROW_ON_ERROR
-            )
-        );
-
-        self::assertSame(
-            'twofa_verification_ip',
-            $resolver->resolve($request)[0]['name']
-        );
-    }
-
     public function testEncodedAuthenticatedTwoFactorPathAppliesUserLimiter(): void
     {
         $subject = $this->faker->uuid();

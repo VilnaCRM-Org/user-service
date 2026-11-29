@@ -34,6 +34,19 @@ final class ApiRateLimitGraphQlResolverEncodedPathTest extends ApiRateLimitEncod
         );
     }
 
+    public function testEncodedGraphQlPathAppliesTwoFactorLimiters(): void
+    {
+        $request = $this->createEncodedGraphQlRequest(
+            '/api/graphq%6C',
+            'mutation { completeTwoFactorUser(input: {}) { clientMutationId } }'
+        );
+
+        self::assertSame(
+            [['name' => 'twofa_verification_ip', 'key' => 'ip:203.0.113.7']],
+            $this->createGraphQlResolver()->resolve($request)
+        );
+    }
+
     public function testEncodedNonGraphQlPathResolvesToNoTargets(): void
     {
         $resolver = $this->createGraphQlResolver();
