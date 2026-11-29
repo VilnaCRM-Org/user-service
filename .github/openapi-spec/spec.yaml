@@ -1312,7 +1312,10 @@ paths:
           application/json:
             schema:
               type: object
-              properties: { twoFactorCode: { type: string, example: '123456' } }
+              properties:
+                twoFactorCode:
+                  type: string
+                  example: '123456'
         required: false
   /api/users:
     get:
