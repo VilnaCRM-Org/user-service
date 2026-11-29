@@ -195,7 +195,9 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
         $currentSessionId = $this->faker->uuid();
         $this->prepareSecurityTokenExpectation($currentSessionId);
         $updateData = new UserUpdate($email, $initials, $password, $password);
-        $this->transformer->expects($this->once())->method('transform');
+        $this->transformer->expects($this->once())
+            ->method('transform')
+            ->with($this->anything(), $user->getId());
         $this->validator->expects($this->once())->method('validate');
         $this->prepareCommandExpectations($user, $updateData, $currentSessionId);
     }
@@ -234,7 +236,9 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
         string $password
     ): void {
         $updateData = new UserUpdate($email, $initials, $password, $password);
-        $this->transformer->expects($this->once())->method('transform');
+        $this->transformer->expects($this->once())
+            ->method('transform')
+            ->with($this->anything(), $user->getId());
         $this->validator->expects($this->once())->method('validate');
         $this->prepareCommandExpectations($user, $updateData, '');
     }

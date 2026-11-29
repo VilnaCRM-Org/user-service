@@ -109,6 +109,30 @@ final class UserGraphQLMutationContext implements Context
     }
 
     /**
+     * @Given updating user with id :id and password :oldPassword to email :email and initials :initials
+     */
+    public function updatingUserWithInitials(
+        string $id,
+        string $oldPassword,
+        string $email,
+        string $initials
+    ): void {
+        $this->state->setQueryName('updateUser');
+        $this->state->setGraphQLInput(new UpdateUserGraphQLMutationInput(
+            self::GRAPHQL_ID_PREFIX . $id,
+            $email,
+            $oldPassword,
+            $initials
+        ));
+
+        $this->state->setQuery($this->createMutation(
+            $this->state->getQueryName(),
+            $this->state->getGraphQLInput(),
+            $this->state->getResponseContent()
+        ));
+    }
+
+    /**
      * @Given confirming user with token :token via graphQl
      */
     public function confirmingUserWithToken(string $token): void

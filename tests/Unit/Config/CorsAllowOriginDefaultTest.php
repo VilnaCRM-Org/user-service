@@ -113,6 +113,18 @@ final class CorsAllowOriginDefaultTest extends UnitTestCase
         }
     }
 
+    public function testNelmioCorsAllowsCrmCorrelationRequestHeaders(): void
+    {
+        $config = Yaml::parseFile($this->projectDir() . '/config/packages/nelmio_cors.yaml');
+
+        self::assertIsArray($config);
+
+        self::assertSame(
+            ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Correlation-Id'],
+            $config['nelmio_cors']['defaults']['allow_headers'] ?? null
+        );
+    }
+
     private function corsAllowOriginFrom(string $relativeEnvPath): string
     {
         $path = $this->projectDir() . $relativeEnvPath;
