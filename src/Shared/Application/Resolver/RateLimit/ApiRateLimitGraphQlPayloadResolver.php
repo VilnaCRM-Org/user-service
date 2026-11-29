@@ -201,17 +201,13 @@ final readonly class ApiRateLimitGraphQlPayloadResolver
     private function decodeVariablesJson(string $json): ?array
     {
         try {
+            /** @var array<array-key, array|string|int|float|bool|null>|string|int|float|bool|null $decoded */
             $decoded = $this->jsonEncoder->decode($json, JsonEncoder::FORMAT);
         } catch (NotEncodableValueException) {
             return null;
         }
 
-        if (!is_array($decoded)) {
-            return null;
-        }
-
-        /** @var array<array-key, array|string|int|float|bool|null> $decoded */
-        return $decoded;
+        return is_array($decoded) ? $decoded : null;
     }
 
     /**
