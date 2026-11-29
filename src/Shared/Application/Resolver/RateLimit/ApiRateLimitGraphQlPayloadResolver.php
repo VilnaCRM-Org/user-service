@@ -179,6 +179,8 @@ final readonly class ApiRateLimitGraphQlPayloadResolver
     }
 
     /**
+     * @param array<array-key, array|string|int|float|bool|null>|string|int|float|bool|null $variables
+     *
      * @return array<array-key, array|string|int|float|bool|null>|null
      */
     private function normalizeVariables(

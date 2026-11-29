@@ -232,6 +232,8 @@ final class PasskeyResolverTest extends UnitTestCase
         PasskeyCredential $credential,
         RuntimeException $afterSaveFailure
     ): void {
+        $thrown = null;
+
         try {
             $this->createCredentialResolver()->saveUniqueAndRun(
                 $credential,
@@ -239,10 +241,11 @@ final class PasskeyResolverTest extends UnitTestCase
                     throw $afterSaveFailure;
                 }
             );
-            self::fail('Expected after-save failure was not thrown.');
         } catch (RuntimeException $exception) {
-            self::assertSame($afterSaveFailure, $exception);
+            $thrown = $exception;
         }
+
+        self::assertSame($afterSaveFailure, $thrown);
     }
 
     private function createCredentialResolver(): PasskeyCredentialResolver
