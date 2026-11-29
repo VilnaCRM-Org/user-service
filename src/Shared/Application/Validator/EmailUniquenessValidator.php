@@ -21,21 +21,36 @@ final readonly class EmailUniquenessValidator
     ) {
     }
 
-    public function isUnique(string $email): bool
+    /**
+     * @param string|null $currentUserId id of the user being updated, when the
+     *                                   caller knows it without a route (GraphQL)
+     */
+    public function isUnique(string $email, ?string $currentUserId = null): bool
     {
-        if ($this->hasConflictingUser($this->findExactUsersByEmail($email))) {
+        $currentUserId ??= $this->getCurrentUserIdFromRoute();
+
+        if ($this->hasConflictingUser(
+            $this->findExactUsersByEmail($email),
+            $currentUserId
+        )) {
             return false;
         }
 
         return !$this->hasConflictingUser(
-            $this->findCaseInsensitiveUsersByEmail($email)
+            $this->findCaseInsensitiveUsersByEmail($email),
+            $currentUserId
         );
     }
 
-    private function hasConflictingUser(UserCollection $users): bool
-    {
+    private function hasConflictingUser(
+        UserCollection $users,
+        ?string $currentUserId
+    ): bool {
         foreach ($users as $existingUserWithEmail) {
-            if (!$this->isCurrentUserUpdatingOwnEmail($existingUserWithEmail)) {
+            if (!$this->isCurrentUserUpdatingOwnEmail(
+                $existingUserWithEmail,
+                $currentUserId
+            )) {
                 return true;
             }
         }
@@ -44,9 +59,9 @@ final readonly class EmailUniquenessValidator
     }
 
     private function isCurrentUserUpdatingOwnEmail(
-        UserInterface $userWithEmail
+        UserInterface $userWithEmail,
+        ?string $currentUserId
     ): bool {
-        $currentUserId = $this->getCurrentUserIdFromRoute();
         if ($currentUserId === null) {
             return false;
         }

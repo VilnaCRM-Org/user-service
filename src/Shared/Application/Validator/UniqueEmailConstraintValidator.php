@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Validator;
 
+use App\User\Domain\Contract\CurrentUserIdAwareInterface;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\ConstraintValidator;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -37,6 +38,15 @@ final class UniqueEmailConstraintValidator extends ConstraintValidator
         )->addViolation();
     }
 
+    private function currentUserId(): ?string
+    {
+        $input = $this->context->getObject();
+
+        return $input instanceof CurrentUserIdAwareInterface
+            ? $input->currentUserId()
+            : null;
+    }
+
     private function normalizedCandidate(string $value): ?string
     {
         $trimmed = trim($value);
@@ -54,6 +64,9 @@ final class UniqueEmailConstraintValidator extends ConstraintValidator
             return true;
         }
 
-        return $this->emailUniquenessValidator->isUnique($candidate);
+        return $this->emailUniquenessValidator->isUnique(
+            $candidate,
+            $this->currentUserId()
+        );
     }
 }
