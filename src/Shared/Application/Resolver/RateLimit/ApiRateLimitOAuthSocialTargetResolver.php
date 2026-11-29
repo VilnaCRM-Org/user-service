@@ -12,6 +12,11 @@ final readonly class ApiRateLimitOAuthSocialTargetResolver
     private const INITIATE_PATTERN = '#^/api/auth/social/[^/]+$#';
     private const CALLBACK_PATTERN = '#^/api/auth/social/[^/]+/callback$#';
 
+    public function __construct(
+        private ApiRateLimitPathResolver $pathResolver,
+    ) {
+    }
+
     /**
      * @return array{name: 'oauth_social_callback'|'oauth_social_initiate', key: string}|null
      */
@@ -21,7 +26,7 @@ final readonly class ApiRateLimitOAuthSocialTargetResolver
             return null;
         }
 
-        $path = $request->getPathInfo();
+        $path = $this->pathResolver->resolve($request);
         $targetName = match (true) {
             preg_match(self::CALLBACK_PATTERN, $path) === 1 => 'oauth_social_callback',
             preg_match(self::INITIATE_PATTERN, $path) === 1 => 'oauth_social_initiate',

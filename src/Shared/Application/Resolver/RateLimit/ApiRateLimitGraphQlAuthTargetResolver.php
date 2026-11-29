@@ -30,6 +30,7 @@ final readonly class ApiRateLimitGraphQlAuthTargetResolver
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
         private ApiRateLimitGraphQlQueryInspector $graphQlQueryInspector,
         private ApiRateLimitGraphQlPayloadResolver $graphQlPayloadResolver,
+        private ApiRateLimitPathResolver $pathResolver,
     ) {
     }
 
@@ -85,7 +86,7 @@ final readonly class ApiRateLimitGraphQlAuthTargetResolver
     private function supports(Request $request): bool
     {
         return strtoupper($request->getMethod()) === 'POST'
-            && $request->getPathInfo() === self::GRAPHQL_PATH;
+            && $this->pathResolver->resolve($request) === self::GRAPHQL_PATH;
     }
 
     /**

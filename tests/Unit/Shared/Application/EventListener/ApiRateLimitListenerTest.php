@@ -15,6 +15,7 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitOAuthSocialTargetResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
 use App\Tests\Unit\UnitTestCase;
@@ -310,14 +311,23 @@ final class ApiRateLimitListenerTest extends UnitTestCase
 
     private function createDefaultRequestMatcher(): ApiRateLimitRequestResolver
     {
-        $clientIdentityResolver = $this->createClientIdentityResolver();
+        return $this->createRequestMatcher($this->createClientIdentityResolver());
+    }
 
+    private function createRequestMatcher(
+        ApiRateLimitClientIdentityResolver $clientIdentityResolver
+    ): ApiRateLimitRequestResolver {
         return new ApiRateLimitRequestResolver(
             $clientIdentityResolver,
-            new ApiRateLimitAuthTargetResolver(null, $clientIdentityResolver),
+            new ApiRateLimitAuthTargetResolver(
+                null,
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
+            ),
             $this->createGraphQlAuthTargetResolver($clientIdentityResolver),
-            new ApiRateLimitOAuthSocialTargetResolver(),
+            new ApiRateLimitOAuthSocialTargetResolver(new ApiRateLimitPathResolver()),
             $this->createGraphQlResolver($clientIdentityResolver),
+            new ApiRateLimitPathResolver(),
         );
     }
 
@@ -327,6 +337,7 @@ final class ApiRateLimitListenerTest extends UnitTestCase
         return new ApiRateLimitGraphQlResolver(
             $this->createJsonSerializer(),
             $clientIdentityResolver,
+            new ApiRateLimitPathResolver(),
             null,
         );
     }
@@ -340,21 +351,14 @@ final class ApiRateLimitListenerTest extends UnitTestCase
         string $token,
         array $payload
     ): ApiRateLimitListener {
-        $jwtConverter = $this->createJwtConverter($token, $payload);
-        $clientIdentityResolver = $this->createClientIdentityResolver($jwtConverter);
-        $authTargetResolver = new ApiRateLimitAuthTargetResolver(
-            null,
-            $clientIdentityResolver,
-        );
-        $requestMatcher = new ApiRateLimitRequestResolver(
-            $clientIdentityResolver,
-            $authTargetResolver,
-            $this->createGraphQlAuthTargetResolver($clientIdentityResolver),
-            new ApiRateLimitOAuthSocialTargetResolver(),
-            $this->createGraphQlResolver($clientIdentityResolver),
+        $clientIdentityResolver = $this->createClientIdentityResolver(
+            $this->createJwtConverterFor($token, $payload)
         );
 
-        return $this->createListener($limiterFactories, $requestMatcher);
+        return $this->createListener(
+            $limiterFactories,
+            $this->createRequestMatcher($clientIdentityResolver)
+        );
     }
 
     private function createClientIdentityResolver(
@@ -378,19 +382,22 @@ final class ApiRateLimitListenerTest extends UnitTestCase
             $clientIdentityResolver,
             new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver()),
             new ApiRateLimitGraphQlPayloadResolver(new JsonEncoder()),
+            new ApiRateLimitPathResolver(),
         );
     }
 
     /**
      * @param array<string, array<int, string>|bool|float|int|string|null> $payload
      */
-    private function createJwtConverter(string $token, array $payload): JwtTokenConverterInterface
-    {
+    private function createJwtConverterFor(
+        string $token,
+        array $payload
+    ): JwtTokenConverterInterface {
         $jwtConverter = $this->createMock(JwtTokenConverterInterface::class);
         $jwtConverter->method('decode')->willReturnCallback(
-            static fn (string $candidateToken): ?array => $candidateToken === $token
-                ? $payload
-                : null
+            static function (string $candidateToken) use ($token, $payload): ?array {
+                return $candidateToken === $token ? $payload : null;
+            }
         );
 
         return $jwtConverter;

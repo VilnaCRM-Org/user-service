@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\User\Domain\Entity\PendingTwoFactor;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
@@ -85,6 +86,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         $resolver = new ApiRateLimitGraphQlResolver(
             $this->createJsonSerializer(),
             $this->createClientIdentityResolver(),
+            new ApiRateLimitPathResolver(),
             $repository
         );
         $byName = array_column($resolver->resolve($request), 'key', 'name');
@@ -220,6 +222,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         $resolver = new ApiRateLimitGraphQlResolver(
             $this->createJsonSerializer(),
             $this->createClientIdentityResolver(),
+            new ApiRateLimitPathResolver(),
             $repository
         );
         $byName = array_column($resolver->resolve($request), 'key', 'name');
@@ -245,6 +248,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         $resolver = new ApiRateLimitGraphQlResolver(
             $this->createJsonSerializer(),
             $this->createClientIdentityResolver(),
+            new ApiRateLimitPathResolver(),
             $repository
         );
         $byName = array_column($resolver->resolve($request), 'key', 'name');
@@ -267,6 +271,7 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         $resolver = new ApiRateLimitGraphQlResolver(
             $this->createJsonSerializer(),
             $this->createClientIdentityResolver(),
+            new ApiRateLimitPathResolver(),
             $repository
         );
         $byName = array_column($resolver->resolve($request), 'key', 'name');
