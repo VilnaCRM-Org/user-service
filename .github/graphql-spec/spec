@@ -184,10 +184,13 @@ type SocialIdentityPageInfo {
 type User implements Node {
   id: ID!
   confirmed: Boolean!
-  email: String!
+
+  "Accessor the serializer resolves for the `hasPassword` output field."
   hasPassword: Boolean!
-  initials: String!
+
   pendingEmail: String
+  email: String!
+  initials: String!
 }
 
 "Cursor connection for User."
