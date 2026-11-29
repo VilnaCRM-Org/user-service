@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Shared\Application\Resolver\RateLimit;
+
+use GraphQL\Language\AST\DocumentNode;
+use GraphQL\Language\AST\FieldNode;
+use GraphQL\Language\AST\FragmentDefinitionNode;
+use GraphQL\Language\AST\FragmentSpreadNode;
+use GraphQL\Language\AST\InlineFragmentNode;
+use GraphQL\Language\AST\OperationDefinitionNode;
+use GraphQL\Language\AST\SelectionNode;
+use GraphQL\Language\AST\SelectionSetNode;
+
+/**
+ * Lists the root fields of an operation, following inline fragments and named
+ * fragment spreads, and keeping every occurrence of a field (aliases are ignored
+ * because only the real field name decides which rate limiter applies).
+ */
+final readonly class GraphQlRootFieldCollector
+{
+    /**
+     * @return list<FieldNode>
+     */
+    public function collect(DocumentNode $document, OperationDefinitionNode $operation): array
+    {
+        $fragments = [];
+        foreach ($document->definitions as $definition) {
+            if ($definition instanceof FragmentDefinitionNode) {
+                $fragments[$definition->name->value] = $definition;
+            }
+        }
+        $visited = [];
+
+        return $this->collectFields($operation->selectionSet, $fragments, $visited);
+    }
+
+    /**
+     * @param array<string, FragmentDefinitionNode> $fragments
+     * @param array<string, true> $visited
+     *
+     * @return list<FieldNode>
+     */
+    private function collectFields(
+        SelectionSetNode $selectionSet,
+        array $fragments,
+        array &$visited
+    ): array {
+        $fields = [];
+        foreach ($selectionSet->selections as $selection) {
+            foreach ($this->fieldsOf($selection, $fragments, $visited) as $field) {
+                $fields[] = $field;
+            }
+        }
+
+        return $fields;
+    }
+
+    /**
+     * @param array<string, FragmentDefinitionNode> $fragments
+     * @param array<string, true> $visited
+     *
+     * @return list<FieldNode>
+     */
+    private function fieldsOf(SelectionNode $selection, array $fragments, array &$visited): array
+    {
+        return match (true) {
+            $selection instanceof FieldNode => [$selection],
+            $selection instanceof InlineFragmentNode => $this->collectFields(
+                $selection->selectionSet,
+                $fragments,
+                $visited
+            ),
+            default => $this->fieldsOfSpread($selection, $fragments, $visited),
+        };
+    }
+
+    /**
+     * Each named fragment is expanded once, as the executor does, which also
+     * keeps cyclic spreads from recursing forever.
+     *
+     * @param array<string, FragmentDefinitionNode> $fragments
+     * @param array<string, true> $visited
+     *
+     * @return list<FieldNode>
+     */
+    private function fieldsOfSpread(
+        FragmentSpreadNode $spread,
+        array $fragments,
+        array &$visited
+    ): array {
+        $name = $spread->name->value;
+        if (isset($visited[$name]) || !isset($fragments[$name])) {
+            return [];
+        }
+        $visited[$name] = true;
+
+        return $this->collectFields($fragments[$name]->selectionSet, $fragments, $visited);
+    }
+}

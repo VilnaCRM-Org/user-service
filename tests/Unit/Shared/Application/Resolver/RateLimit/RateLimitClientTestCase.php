@@ -10,6 +10,10 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlFieldInputResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -77,7 +81,11 @@ abstract class RateLimitClientTestCase extends UnitTestCase
         $resolver = $clientIdentityResolver ?? $this->createClientIdentityResolver();
 
         return new ApiRateLimitGraphQlResolver(
-            $this->createJsonSerializer(),
+            new GraphQlMutationInvocationExtractor(
+                new GraphQlRequestParameterResolver(),
+                new GraphQlRootFieldCollector(),
+                new GraphQlFieldInputResolver(),
+            ),
             $resolver,
             $pendingTwoFactorRepository,
         );

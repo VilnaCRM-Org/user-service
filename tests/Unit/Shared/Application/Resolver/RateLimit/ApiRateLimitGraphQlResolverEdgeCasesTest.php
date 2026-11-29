@@ -8,6 +8,9 @@ use Symfony\Component\HttpFoundation\Request;
 
 final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTestCase
 {
+    private const SIGN_IN_WITH_VARIABLE =
+        'mutation($input: signInUserInput!) { signInUser(input: $input) { id } }';
+
     public function testNonGraphQlPathReturnsNoTargets(): void
     {
         $request = Request::create('/api/users', 'POST');
@@ -99,7 +102,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
             [],
             ['CONTENT_TYPE' => 'application/json'],
             json_encode(
-                ['query' => 'mutation { signInUser(input: {}) { id } }', 'variables' => 'not-an-array'],
+                ['query' => self::SIGN_IN_WITH_VARIABLE, 'variables' => 'not-an-array'],
                 JSON_THROW_ON_ERROR
             )
         );
@@ -122,7 +125,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
         self::assertSame('email:user@example.com', $byName['signin_email']);
     }
 
-    public function testTopLevelVariablesAreUsedWhenInputKeyMissing(): void
+    public function testArgumentsOtherThanInputAreIgnored(): void
     {
         $request = $this->createGraphQlRequest(
             'mutation($email: String!) { signInUser(email: $email) { user { id } } }',
@@ -132,7 +135,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
 
         $byName = array_column($this->createGraphQlResolver()->resolve($request), 'key', 'name');
 
-        self::assertSame('email:top.level@example.com', $byName['signin_email']);
+        self::assertSame(['signin_ip'], array_keys($byName));
     }
 
     public function testEmptyEmailStringIsTreatedAsAbsent(): void
@@ -173,7 +176,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
             ['REMOTE_ADDR' => '198.51.100.46', 'CONTENT_TYPE' => 'application/json'],
             json_encode(
                 [
-                    'query' => 'mutation { signInUser(input: {}) { id } }',
+                    'query' => self::SIGN_IN_WITH_VARIABLE,
                     'variables' => ['input' => 'not-an-array'],
                 ],
                 JSON_THROW_ON_ERROR
@@ -211,7 +214,7 @@ final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTest
             ['CONTENT_TYPE' => 'application/json'],
             json_encode(
                 [
-                    'query' => 'mutation { signInUser(input: {}) { id } }',
+                    'query' => self::SIGN_IN_WITH_VARIABLE,
                     'variables' => ['input' => ['email' => 'nested@example.com']],
                 ],
                 JSON_THROW_ON_ERROR
