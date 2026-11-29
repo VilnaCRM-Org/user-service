@@ -120,4 +120,18 @@ final class LocalFilesystemAvatarStorageTest extends UnitTestCase
 
         $this->assertNull($this->storage->get(self::KEY));
     }
+
+    public function testPutAndDeleteResolveThePathWithoutADoubleSlash(): void
+    {
+        $filesystem = $this->createMock(Filesystem::class);
+        $expected = $this->directory . '/' . self::KEY;
+        $filesystem->expects($this->once())->method('dumpFile')
+            ->with($this->identicalTo($expected), 'bytes');
+        $filesystem->expects($this->once())->method('remove')
+            ->with($this->identicalTo($expected));
+
+        $storage = new LocalFilesystemAvatarStorage($this->directory . '/', $filesystem);
+        $storage->put(self::KEY, 'bytes', 'image/webp');
+        $storage->delete(self::KEY);
+    }
 }
