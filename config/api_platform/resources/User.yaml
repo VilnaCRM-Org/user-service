@@ -14,12 +14,6 @@ resources:
     normalizationContext:
       groups: ['output']
 
-    properties:
-      twoFactorEnabled:
-        # Owner-only field: hidden for every principal except the signed-in
-        # owner of the record, on every REST and GraphQL operation.
-        security: "is_granted('ROLE_USER') and object.getId() == user.getId().__toString()"
-
     operations:
       ApiPlatform\Metadata\GetCollection:
         provider: 'App\User\Application\Provider\UserCollectionProvider'
@@ -159,3 +153,12 @@ resources:
             type: 'String!'
           newPassword:
             type: 'String!'
+
+# API Platform reads property metadata from a top-level "properties" key, keyed
+# by resource class. Nested under a resource it is silently ignored.
+properties:
+  App\User\Domain\Entity\User:
+    twoFactorEnabled:
+      # Owner-only field: hidden for every principal except the signed-in
+      # owner of the record, on every REST and GraphQL operation.
+      security: "is_granted('ROLE_USER') and object.getId() == user.getId().__toString()"

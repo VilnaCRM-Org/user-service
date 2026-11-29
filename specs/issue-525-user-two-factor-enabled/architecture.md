@@ -4,7 +4,7 @@ Field-level change only; no new class, directory, layer or dependency (workspace
 
 - `config/serialization/User.yaml`: `twoFactorEnabled` joins the `output` group, so the
   existing normalization context serializes `User::isTwoFactorEnabled()`.
-- `config/api_platform/resources/User.yaml`: resource-level `properties.twoFactorEnabled.security`
+- `config/api_platform/resources/User.yaml`: top-level `properties` (keyed by class; nested under the resource API Platform ignores it) `twoFactorEnabled.security`
   uses API Platform's property-level security (`AbstractItemNormalizer::canAccessAttribute`),
   with the same expression as the item operations:
   `is_granted('ROLE_USER') and object.getId() == user.getId().__toString()`.
