@@ -69,7 +69,11 @@ final class MemoryCoverageCatalog
                 'resendEmailToUser',
                 'updateUser',
             ],
-            'features' => ['user_localization', 'user_operations'],
+            'features' => [
+                'profile_changes_without_password',
+                'user_localization',
+                'user_operations',
+            ],
         ],
         [
             'id' => 'session_lifecycle',
@@ -141,6 +145,7 @@ final class MemoryCoverageCatalog
             ],
             'features' => [
                 'graphql_authentication',
+                'profile_changes_without_password',
                 'user_graphql_localization',
                 'user_graphql_operations',
             ],
