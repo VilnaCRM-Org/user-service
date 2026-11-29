@@ -8,7 +8,7 @@ use App\User\Domain\Entity\PendingTwoFactor;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
 
-final class ApiRateLimitGraphQlResolverPendingSessionTest extends ApiRateLimitGraphQlResolverTestCase
+final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlResolverTestCase
 {
     public function testAliasesOfOneSessionLookItUpOnceButKeepEveryTarget(): void
     {
