@@ -21,7 +21,8 @@ final class SetPasswordCommandFactoryTest extends UnitTestCase
             (new UuidTransformer(new UuidFactory()))->transformFromString($this->faker->uuid())
         );
 
-        $command = (new SetPasswordCommandFactory())->create($user, 'New1password', 'sid', '123456');
+        $factory = new SetPasswordCommandFactory();
+        $command = $factory->create($user, 'New1password', 'sid', '123456');
 
         $this->assertSame($user, $command->user);
         $this->assertSame('New1password', $command->newPassword);

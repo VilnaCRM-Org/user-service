@@ -136,7 +136,8 @@ final class UserProfileChangeAssertionContext implements Context
      */
     public function responseShouldMention(string $text): void
     {
-        Assert::assertStringContainsString($text, (string) $this->state->getResponse()->getContent());
+        $content = (string) $this->state->getResponse()->getContent();
+        Assert::assertStringContainsString($text, $content);
     }
 
     /**
@@ -151,7 +152,8 @@ final class UserProfileChangeAssertionContext implements Context
         Assert::assertArrayHasKey($field, $node);
         $actual = $node[$field];
 
-        Assert::assertSame($value, is_bool($actual) ? ($actual ? 'true' : 'false') : (string) $actual);
+        $rendered = is_bool($actual) ? ($actual ? 'true' : 'false') : (string) $actual;
+        Assert::assertSame($value, $rendered);
     }
 
     private function requireUser(string $id): User

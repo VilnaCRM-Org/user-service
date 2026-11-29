@@ -61,10 +61,10 @@ final class SetPasswordMutationResolverTest extends UnitTestCase
                     && $c->twoFactorCode === '123456'
             ));
 
-        $result = $this->resolver->__invoke($user, ['args' => ['input' => [
+        $result = $this->resolver->__invoke($user, $this->args([
             'newPassword' => 'New1password',
             'twoFactorCode' => '123456',
-        ]]]);
+        ]));
 
         $this->assertSame($user, $result);
     }
@@ -75,10 +75,11 @@ final class SetPasswordMutationResolverTest extends UnitTestCase
         $this->commandBus->expects($this->once())
             ->method('dispatch')
             ->with($this->callback(
-                static fn (SetPasswordCommand $c): bool => $c->currentSessionId === '' && $c->twoFactorCode === null
+                static fn (SetPasswordCommand $c): bool => $c->currentSessionId === ''
+                    && $c->twoFactorCode === null
             ));
 
-        $this->resolver->__invoke($this->user(), ['args' => ['input' => ['newPassword' => 'New1password']]]);
+        $this->resolver->__invoke($this->user(), $this->args(['newPassword' => 'New1password']));
     }
 
     public function testNonStringSessionIdYieldsAnEmptySessionId(): void
@@ -88,9 +89,11 @@ final class SetPasswordMutationResolverTest extends UnitTestCase
         $this->security->method('getToken')->willReturn($token);
         $this->commandBus->expects($this->once())
             ->method('dispatch')
-            ->with($this->callback(static fn (SetPasswordCommand $c): bool => $c->currentSessionId === ''));
+            ->with($this->callback(
+                static fn (SetPasswordCommand $c): bool => $c->currentSessionId === ''
+            ));
 
-        $this->resolver->__invoke($this->user(), ['args' => ['input' => ['newPassword' => 'New1password']]]);
+        $this->resolver->__invoke($this->user(), $this->args(['newPassword' => 'New1password']));
     }
 
     public function testInvalidInputIsNotDispatched(): void
@@ -101,7 +104,17 @@ final class SetPasswordMutationResolverTest extends UnitTestCase
 
         $this->expectException(ValidationException::class);
 
-        $this->resolver->__invoke($this->user(), ['args' => ['input' => ['newPassword' => 'weak']]]);
+        $this->resolver->__invoke($this->user(), $this->args(['newPassword' => 'weak']));
+    }
+
+    /**
+     * @param array<string, string> $input
+     *
+     * @return array<string, array<string, array<string, string>>>
+     */
+    private function args(array $input): array
+    {
+        return ['args' => ['input' => $input]];
     }
 
     private function user(): \App\User\Domain\Entity\User

@@ -12,8 +12,11 @@ use App\User\Domain\Entity\EmailChangeRequest;
 use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\Factory\EmailChangeRequestFactoryInterface;
 use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
+use ArrayObject;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Rule\AnyInvokedCount;
+use PHPUnit\Framework\MockObject\Rule\InvokedCount;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Email;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -37,7 +40,8 @@ final class EmailChangeRequestedEventSubscriberTest extends UnitTestCase
         $this->emailFactory = $this->createMock(EmailFactoryInterface::class);
         $translator = $this->createMock(TranslatorInterface::class);
         $translator->method('trans')->willReturnCallback(
-            static fn (string $id, array $params = []): string => $id . json_encode($params, JSON_UNESCAPED_SLASHES)
+            static fn (string $id, array $params = []): string => $id
+                . json_encode($params, JSON_UNESCAPED_SLASHES)
         );
         $this->subscriber = new EmailChangeRequestedEventSubscriber(
             $this->repository,
@@ -52,7 +56,47 @@ final class EmailChangeRequestedEventSubscriberTest extends UnitTestCase
     public function testIssuesTokensStoresTheRequestAndMailsBothAddresses(): void
     {
         $event = new EmailChangeRequestedEvent('uid', 'old@example.com', 'new@example.com', 'eid');
-        $request = new EmailChangeRequest(
+        $request = $this->createRequest();
+        $tokens = new ArrayObject();
+        $captured = new ArrayObject();
+        $this->stubRequestFactory($tokens, $request);
+        $this->repository->expects($this->once())->method('deleteByUserId')->with('uid');
+        $this->repository->expects($this->once())->method('save')->with($request);
+        $this->stubEmailFactory($captured, $this->exactly(2));
+        $this->mailer->expects($this->exactly(2))->method('send');
+
+        $this->subscriber->__invoke($event);
+
+        $issued = $tokens->getArrayCopy();
+        $this->assertTokensIssued($issued);
+        [$toNew, $toOld] = $captured->getArrayCopy();
+        $this->assertConfirmationMail($toNew, $issued);
+        $this->assertCancellationMail($toOld, $issued);
+        $this->assertSame('email/confirm.html.twig', $toNew[3]);
+    }
+
+    public function testPassesTheExactTemplateContextToBothTranslations(): void
+    {
+        $event = new EmailChangeRequestedEvent('uid', 'old@example.com', 'new@example.com', 'eid');
+        $tokens = new ArrayObject();
+        $this->stubRequestFactory($tokens, $this->createRequest());
+        $captured = new ArrayObject();
+        $this->stubEmailFactory($captured, $this->any());
+
+        $this->subscriber->__invoke($event);
+
+        $contents = array_column($captured->getArrayCopy(), 2);
+        $this->assertSame($this->expectedContents($tokens->getArrayCopy()), $contents);
+    }
+
+    public function testSubscribedTo(): void
+    {
+        $this->assertSame([EmailChangeRequestedEvent::class], $this->subscriber->subscribedTo());
+    }
+
+    private function createRequest(): EmailChangeRequest
+    {
+        return new EmailChangeRequest(
             'c',
             'x',
             'uid',
@@ -61,103 +105,115 @@ final class EmailChangeRequestedEventSubscriberTest extends UnitTestCase
             new DateTimeImmutable('+1 day'),
             new DateTimeImmutable()
         );
-        $tokens = [];
+    }
+
+    /**
+     * @param ArrayObject<int, string> $tokens
+     */
+    private function stubRequestFactory(ArrayObject $tokens, EmailChangeRequest $request): void
+    {
         $this->requestFactory->expects($this->once())
             ->method('create')
             ->willReturnCallback(
-                static function (string $confirm, string $cancel, string $uid, string $old, string $new) use (&$tokens, $request): EmailChangeRequest {
-                    $tokens = [$confirm, $cancel, $uid, $old, $new];
+                static function (
+                    string $confirm,
+                    string $cancel,
+                    string $uid,
+                    string $old,
+                    string $new
+                ) use (
+                    $tokens,
+                    $request
+                ): EmailChangeRequest {
+                    $tokens->exchangeArray([$confirm, $cancel, $uid, $old, $new]);
 
                     return $request;
                 }
             );
-        $this->repository->expects($this->once())->method('deleteByUserId')->with('uid');
-        $this->repository->expects($this->once())->method('save')->with($request);
-        $captured = [];
-        $this->emailFactory->expects($this->exactly(2))
+    }
+
+    /**
+     * @param ArrayObject<int, array<int, string>> $captured
+     */
+    private function stubEmailFactory(
+        ArrayObject $captured,
+        InvokedCount|AnyInvokedCount $times
+    ): void {
+        $this->emailFactory->expects($times)
             ->method('create')
             ->willReturnCallback(
-                static function (string $to, string $subject, string $content, string $template) use (&$captured): Email {
-                    $captured[] = [$to, $subject, $content, $template];
+                static function (
+                    string $to,
+                    string $subject,
+                    string $content,
+                    string $template
+                ) use ($captured): Email {
+                    $captured->append([$to, $subject, $content, $template]);
 
                     return new Email();
                 }
             );
-        $this->mailer->expects($this->exactly(2))->method('send');
+    }
 
-        $this->subscriber->__invoke($event);
-
+    /**
+     * @param array<int, string> $tokens
+     */
+    private function assertTokensIssued(array $tokens): void
+    {
         $this->assertSame(64, strlen($tokens[0]));
         $this->assertSame(64, strlen($tokens[1]));
         $this->assertNotSame($tokens[0], $tokens[1]);
         $this->assertSame(['uid', 'old@example.com', 'new@example.com'], array_slice($tokens, 2));
-        [$toNew, $toOld] = $captured;
-        $this->assertSame('new@example.com', $toNew[0]);
-        $this->assertSame('email_change.confirm.subject[]', $toNew[1]);
+    }
+
+    /**
+     * @param array<int, string> $mail
+     * @param array<int, string> $tokens
+     */
+    private function assertConfirmationMail(array $mail, array $tokens): void
+    {
+        $this->assertSame('new@example.com', $mail[0]);
+        $this->assertSame('email_change.confirm.subject[]', $mail[1]);
         $this->assertStringContainsString(
             'https://app.test/email-change/confirm?token=' . $tokens[0],
-            $toNew[2]
+            $mail[2]
         );
-        $this->assertStringNotContainsString($tokens[1], $toNew[2]);
-        $this->assertSame('old@example.com', $toOld[0]);
-        $this->assertSame('email_change.requested.subject[]', $toOld[1]);
+        $this->assertStringNotContainsString($tokens[1], $mail[2]);
+    }
+
+    /**
+     * @param array<int, string> $mail
+     * @param array<int, string> $tokens
+     */
+    private function assertCancellationMail(array $mail, array $tokens): void
+    {
+        $this->assertSame('old@example.com', $mail[0]);
+        $this->assertSame('email_change.requested.subject[]', $mail[1]);
         $this->assertStringContainsString(
             'https://app.test/email-change/cancel?token=' . $tokens[1],
-            $toOld[2]
+            $mail[2]
         );
-        $this->assertStringNotContainsString($tokens[0], $toOld[2]);
-        $this->assertSame('email/confirm.html.twig', $toNew[3]);
+        $this->assertStringNotContainsString($tokens[0], $mail[2]);
     }
 
-    public function testPassesTheExactTemplateContextToBothTranslations(): void
+    /**
+     * @param array<int, string> $tokens
+     *
+     * @return array<int, string>
+     */
+    private function expectedContents(array $tokens): array
     {
-        $event = new EmailChangeRequestedEvent('uid', 'old@example.com', 'new@example.com', 'eid');
-        $tokens = [];
-        $this->requestFactory->method('create')->willReturnCallback(
-            static function (string $confirm, string $cancel) use (&$tokens): EmailChangeRequest {
-                $tokens = [$confirm, $cancel];
-
-                return new EmailChangeRequest(
-                    'c',
-                    'x',
-                    'uid',
-                    'old@example.com',
-                    'new@example.com',
-                    new DateTimeImmutable('+1 day'),
-                    new DateTimeImmutable()
-                );
-            }
-        );
-        $contents = [];
-        $this->emailFactory->method('create')->willReturnCallback(
-            static function (string $to, string $subject, string $content) use (&$contents): Email {
-                $contents[] = $content;
-
-                return new Email();
-            }
-        );
-
-        $this->subscriber->__invoke($event);
-
-        $this->assertSame(
-            [
-                'email_change.confirm.text' . json_encode([
-                    'oldEmail' => 'old@example.com',
-                    'confirmUrl' => 'https://app.test/email-change/confirm?token=' . $tokens[0],
-                    'tokenValue' => $tokens[0],
-                ], JSON_UNESCAPED_SLASHES),
-                'email_change.requested.text' . json_encode([
-                    'newEmail' => 'new@example.com',
-                    'cancelUrl' => 'https://app.test/email-change/cancel?token=' . $tokens[1],
-                    'tokenValue' => $tokens[1],
-                ], JSON_UNESCAPED_SLASHES),
-            ],
-            $contents
-        );
-    }
-
-    public function testSubscribedTo(): void
-    {
-        $this->assertSame([EmailChangeRequestedEvent::class], $this->subscriber->subscribedTo());
+        return [
+            'email_change.confirm.text' . json_encode([
+                'oldEmail' => 'old@example.com',
+                'confirmUrl' => 'https://app.test/email-change/confirm?token=' . $tokens[0],
+                'tokenValue' => $tokens[0],
+            ], JSON_UNESCAPED_SLASHES),
+            'email_change.requested.text' . json_encode([
+                'newEmail' => 'new@example.com',
+                'cancelUrl' => 'https://app.test/email-change/cancel?token=' . $tokens[1],
+                'tokenValue' => $tokens[1],
+            ], JSON_UNESCAPED_SLASHES),
+        ];
     }
 }

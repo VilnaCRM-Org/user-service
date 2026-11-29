@@ -36,7 +36,15 @@ final class EmailChangeRequestTest extends UnitTestCase
     public function testIsExpiredOnlyAfterTheExpiryInstant(): void
     {
         $expiresAt = new DateTimeImmutable('2026-01-02 10:00:00');
-        $request = new EmailChangeRequest('c', 'x', 'u', 'o@e.co', 'n@e.co', $expiresAt, $expiresAt);
+        $request = new EmailChangeRequest(
+            'c',
+            'x',
+            'u',
+            'o@e.co',
+            'n@e.co',
+            $expiresAt,
+            $expiresAt
+        );
 
         $this->assertFalse($request->isExpired($expiresAt));
         $this->assertFalse($request->isExpired($expiresAt->modify('-1 second')));

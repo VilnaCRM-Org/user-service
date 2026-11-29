@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Infrastructure\Command;
 
-use App\OAuth\Domain\Entity\SocialIdentity;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Entity\User;
 use App\User\Infrastructure\Command\BackfillSocialAccountsHasPasswordBackfiller;

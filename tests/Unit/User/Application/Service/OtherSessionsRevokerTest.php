@@ -31,7 +31,11 @@ final class OtherSessionsRevokerTest extends UnitTestCase
         $this->sessions = $this->createMock(AuthSessionRepositoryInterface::class);
         $this->refreshTokens = $this->createMock(AuthRefreshTokenRepositoryInterface::class);
         $this->eventFactory = $this->createMock(SessionRevocationEventFactoryInterface::class);
-        $this->revoker = new OtherSessionsRevoker($this->sessions, $this->refreshTokens, $this->eventFactory);
+        $this->revoker = new OtherSessionsRevoker(
+            $this->sessions,
+            $this->refreshTokens,
+            $this->eventFactory
+        );
     }
 
     public function testRevokesOnlyOtherActiveSessionsAndTheirActiveRefreshTokens(): void
@@ -39,40 +43,29 @@ final class OtherSessionsRevokerTest extends UnitTestCase
         $current = $this->session('current');
         $alreadyRevoked = $this->session('revoked');
         $alreadyRevoked->revoke();
-        $other = $this->session('other');
-        $active = $this->refreshToken('other');
-        $revokedToken = $this->refreshToken('other');
-        $revokedToken->revoke();
         $this->sessions->method('findByUserId')
             ->with('uid')
-            ->willReturn(new AuthSessionCollection($current, $alreadyRevoked, $other));
-        $this->sessions->expects($this->once())
-            ->method('save')
-            ->with($this->callback(
-                static fn (AuthSession $s): bool => $s->getId() === 'other' && $s->isRevoked()
-            ));
-        $this->refreshTokens->expects($this->once())
-            ->method('findBySessionId')
-            ->with('other')
-            ->willReturn([$revokedToken, $active]);
-        $this->refreshTokens->expects($this->once())
-            ->method('save')
-            ->with($this->callback(
-                static fn (AuthRefreshToken $t): bool => $t->getId() === $active->getId() && $t->isRevoked()
-            ));
+            ->willReturn(
+                new AuthSessionCollection($current, $alreadyRevoked, $this->session('other'))
+            );
+        $this->expectOnlySessionOtherSaved();
+        $this->expectOnlyActiveTokenSaved();
         $event = new AllSessionsRevokedEvent('uid', 'password_change', 1, 'eid');
         $this->eventFactory->expects($this->once())
             ->method('createAllSessionsRevoked')
             ->with('uid', 'password_change', 1, 'eid')
             ->willReturn($event);
 
-        $this->assertSame($event, $this->revoker->revoke('uid', 'current', 'password_change', 'eid'));
+        $revoked = $this->revoker->revoke('uid', 'current', 'password_change', 'eid');
+
+        $this->assertSame($event, $revoked);
         $this->assertFalse($current->isRevoked());
     }
 
     public function testReportsZeroWhenThereIsNothingToRevoke(): void
     {
-        $this->sessions->method('findByUserId')->willReturn(new AuthSessionCollection($this->session('current')));
+        $this->sessions->method('findByUserId')
+            ->willReturn(new AuthSessionCollection($this->session('current')));
         $this->sessions->expects($this->never())->method('save');
         $this->eventFactory->expects($this->once())
             ->method('createAllSessionsRevoked')
@@ -82,11 +75,39 @@ final class OtherSessionsRevokerTest extends UnitTestCase
         $this->revoker->revoke('uid', 'current', 'password_change', 'eid');
     }
 
+    private function expectOnlySessionOtherSaved(): void
+    {
+        $this->sessions->expects($this->once())
+            ->method('save')
+            ->with($this->callback(
+                static fn (AuthSession $s): bool => $s->getId() === 'other' && $s->isRevoked()
+            ));
+    }
+
+    private function expectOnlyActiveTokenSaved(): void
+    {
+        $active = $this->refreshToken('other');
+        $revokedToken = $this->refreshToken('other');
+        $revokedToken->revoke();
+        $this->refreshTokens->expects($this->once())
+            ->method('findBySessionId')
+            ->with('other')
+            ->willReturn([$revokedToken, $active]);
+        $this->refreshTokens->expects($this->once())
+            ->method('save')
+            ->with($this->callback(
+                static fn (AuthRefreshToken $t): bool => $t->getId() === $active->getId()
+                    && $t->isRevoked()
+            ));
+    }
+
     private function session(string $id): AuthSession
     {
         $createdAt = new DateTimeImmutable('-5 minutes');
 
-        return new AuthSession($id, 'uid', '127.0.0.1', 'UA', $createdAt, $createdAt->modify('+15 minutes'), false);
+        $expiresAt = $createdAt->modify('+15 minutes');
+
+        return new AuthSession($id, 'uid', '127.0.0.1', 'UA', $createdAt, $expiresAt, false);
     }
 
     private function refreshToken(string $sessionId): AuthRefreshToken

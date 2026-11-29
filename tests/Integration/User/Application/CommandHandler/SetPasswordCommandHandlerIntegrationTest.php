@@ -43,17 +43,22 @@ final class SetPasswordCommandHandlerIntegrationTest extends UserIntegrationTest
         $currentSessionId = $this->saveSession($user, '-1 minute');
         $otherSessionId = $this->saveSession($user, '-2 minutes');
 
-        $this->handler->__invoke(new SetPasswordCommand($user, 'Chosen1password', $currentSessionId));
+        $this->handler->__invoke(
+            new SetPasswordCommand($user, 'Chosen1password', $currentSessionId)
+        );
 
         $stored = $this->userRepository->findById($user->getId());
-        $hasher = $this->container->get(PasswordHasherFactoryInterface::class)->getPasswordHasher(User::class);
+        $hasher = $this->container->get(PasswordHasherFactoryInterface::class)
+            ->getPasswordHasher(User::class);
         $this->assertTrue($stored->hasPassword());
         $this->assertTrue($hasher->verify($stored->getPassword(), 'Chosen1password'));
         $this->assertTrue($this->sessions->findById($otherSessionId)->isRevoked());
         $this->assertFalse($this->sessions->findById($currentSessionId)->isRevoked());
 
         $this->expectException(PasswordAlreadySetException::class);
-        $this->handler->__invoke(new SetPasswordCommand($stored, 'Another1password', $currentSessionId));
+        $this->handler->__invoke(
+            new SetPasswordCommand($stored, 'Another1password', $currentSessionId)
+        );
     }
 
     public function testStaleSignInIsRejected(): void
@@ -62,7 +67,9 @@ final class SetPasswordCommandHandlerIntegrationTest extends UserIntegrationTest
         $staleSessionId = $this->saveSession($user, '-10 minutes');
 
         try {
-            $this->handler->__invoke(new SetPasswordCommand($user, 'Chosen1password', $staleSessionId));
+            $this->handler->__invoke(
+                new SetPasswordCommand($user, 'Chosen1password', $staleSessionId)
+            );
             $this->fail('Expected AccessDeniedHttpException.');
         } catch (AccessDeniedHttpException $e) {
             $this->assertSame('Re-authentication required.', $e->getMessage());

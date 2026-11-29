@@ -35,7 +35,11 @@ final class StepUpAuthenticationValidatorTest extends UnitTestCase
         $this->twoFactor = $this->createMock(TwoFactorCodeValidatorInterface::class);
         $clock = $this->createMock(CurrentTimestampProviderInterface::class);
         $clock->method('currentTimestamp')->willReturn(self::NOW);
-        $this->validator = new StepUpAuthenticationValidator($this->sessions, $clock, $this->twoFactor);
+        $this->validator = new StepUpAuthenticationValidator(
+            $this->sessions,
+            $clock,
+            $this->twoFactor
+        );
     }
 
     public function testRecentSignInIsAccepted(): void
@@ -49,8 +53,8 @@ final class StepUpAuthenticationValidatorTest extends UnitTestCase
 
     public function testSignInExactlyAtTheWindowEdgeIsAccepted(): void
     {
-        $this->sessions->method('findById')
-            ->willReturn($this->session(self::NOW - StepUpAuthenticationValidator::SUDO_MODE_TTL_SECONDS));
+        $edge = self::NOW - StepUpAuthenticationValidator::SUDO_MODE_TTL_SECONDS;
+        $this->sessions->method('findById')->willReturn($this->session($edge));
 
         $this->validator->assertRecentSignIn('sid');
 
@@ -59,8 +63,8 @@ final class StepUpAuthenticationValidatorTest extends UnitTestCase
 
     public function testStaleSignInIsRejected(): void
     {
-        $this->sessions->method('findById')
-            ->willReturn($this->session(self::NOW - StepUpAuthenticationValidator::SUDO_MODE_TTL_SECONDS - 1));
+        $stale = self::NOW - StepUpAuthenticationValidator::SUDO_MODE_TTL_SECONDS - 1;
+        $this->sessions->method('findById')->willReturn($this->session($stale));
 
         $this->expectException(AccessDeniedHttpException::class);
         $this->expectExceptionMessage('Re-authentication required.');
@@ -115,8 +119,12 @@ final class StepUpAuthenticationValidatorTest extends UnitTestCase
     public function testStepUpChecksBothFactors(): void
     {
         $user = $this->user(true);
-        $this->sessions->expects($this->once())->method('findById')->willReturn($this->session(self::NOW));
-        $this->twoFactor->expects($this->once())->method('verifyAndConsumeOrFail')->with($user, '654321');
+        $this->sessions->expects($this->once())
+            ->method('findById')
+            ->willReturn($this->session(self::NOW));
+        $this->twoFactor->expects($this->once())
+            ->method('verifyAndConsumeOrFail')
+            ->with($user, '654321');
 
         $this->validator->assertStepUp($user, 'sid', '654321');
     }
@@ -135,7 +143,9 @@ final class StepUpAuthenticationValidatorTest extends UnitTestCase
     {
         $created = new DateTimeImmutable(sprintf('@%d', $createdAt));
 
-        return new AuthSession('sid', 'uid', '127.0.0.1', 'UA', $created, $created->modify('+15 minutes'), false);
+        $expiresAt = $created->modify('+15 minutes');
+
+        return new AuthSession('sid', 'uid', '127.0.0.1', 'UA', $created, $expiresAt, false);
     }
 
     private function user(bool $twoFactor): User

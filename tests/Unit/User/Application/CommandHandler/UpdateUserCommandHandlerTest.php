@@ -57,7 +57,8 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
     public function testRejectedAuthorizationStopsBeforeAnyChange(): void
     {
         $user = $this->createUser();
-        $command = new UpdateUserCommand($user, new UserUpdate($user->getEmail(), 'NE', 'New1password', 'x'), 'sid');
+        $update = new UserUpdate($user->getEmail(), 'NE', 'New1password', 'x');
+        $command = new UpdateUserCommand($user, $update, 'sid');
         $this->authorizationValidator->expects($this->once())
             ->method('validate')
             ->with($command)
@@ -104,11 +105,7 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
             ->willReturn('new-hash');
         $this->eventFactory->method('createPasswordChanged')
             ->willReturn(new PasswordChangedEvent($user->getEmail(), self::EVENT_ID));
-        $revoked = new AllSessionsRevokedEvent($user->getId(), 'password_change', 2, self::EVENT_ID);
-        $this->revoker->expects($this->once())
-            ->method('revoke')
-            ->with($user->getId(), 'current-sid', 'password_change', self::EVENT_ID)
-            ->willReturn($revoked);
+        $revoked = $this->expectSessionsRevoked($user);
         $this->stubUserUpdated($user);
 
         $published = $this->captureEvents();
@@ -141,15 +138,7 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
         $user = $this->createUser();
         $previous = $user->getEmail();
         $command = new UpdateUserCommand($user, new UserUpdate('new@example.com', 'NE'), 'sid');
-        $requested = new EmailChangeRequestedEvent($user->getId(), $previous, 'new@example.com', self::EVENT_ID);
-        $this->eventFactory->expects($this->once())
-            ->method('createEmailChangeRequested')
-            ->with($user, 'new@example.com', self::EVENT_ID)
-            ->willReturn($requested);
-        $this->eventFactory->expects($this->once())
-            ->method('createUserUpdated')
-            ->with($user, null, self::EVENT_ID)
-            ->willReturn(new UserUpdatedEvent($user->getId(), $previous, null, self::EVENT_ID));
+        $requested = $this->expectEmailChangeRequested($user, $previous);
         $this->revoker->expects($this->never())->method('revoke');
 
         $published = $this->captureEvents();
@@ -163,7 +152,43 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
     private function stubUserUpdated(User $user): void
     {
         $this->eventFactory->method('createUserUpdated')
-            ->willReturn(new UserUpdatedEvent($user->getId(), $user->getEmail(), null, self::EVENT_ID));
+            ->willReturn(
+                new UserUpdatedEvent($user->getId(), $user->getEmail(), null, self::EVENT_ID)
+            );
+    }
+
+    private function expectEmailChangeRequested(
+        User $user,
+        string $previous
+    ): EmailChangeRequestedEvent {
+        $requested = new EmailChangeRequestedEvent(
+            $user->getId(),
+            $previous,
+            'new@example.com',
+            self::EVENT_ID
+        );
+        $this->eventFactory->expects($this->once())
+            ->method('createEmailChangeRequested')
+            ->with($user, 'new@example.com', self::EVENT_ID)
+            ->willReturn($requested);
+        $this->eventFactory->expects($this->once())
+            ->method('createUserUpdated')
+            ->with($user, null, self::EVENT_ID)
+            ->willReturn(new UserUpdatedEvent($user->getId(), $previous, null, self::EVENT_ID));
+
+        return $requested;
+    }
+
+    private function expectSessionsRevoked(User $user): AllSessionsRevokedEvent
+    {
+        $id = $user->getId();
+        $revoked = new AllSessionsRevokedEvent($id, 'password_change', 2, self::EVENT_ID);
+        $this->revoker->expects($this->once())
+            ->method('revoke')
+            ->with($user->getId(), 'current-sid', 'password_change', self::EVENT_ID)
+            ->willReturn($revoked);
+
+        return $revoked;
     }
 
     /**
@@ -189,7 +214,8 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
             $this->faker->unique()->email(),
             'AB',
             $this->faker->password(),
-            (new UuidTransformer(new SharedUuidFactory()))->transformFromString($this->faker->uuid())
+            (new UuidTransformer(new SharedUuidFactory()))
+                ->transformFromString($this->faker->uuid())
         );
     }
 

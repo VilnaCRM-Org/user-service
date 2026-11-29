@@ -70,12 +70,18 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
     /**
      * @dataProvider userUpdateMutationProvider
      */
-    public function testUserUpdateMutationsAreThrottledPerAuthenticatedCaller(string $mutation): void
+    public function testUserUpdateMutationsAreThrottledPerAuthenticatedCaller(
+        string $mutation
+    ): void
     {
         $callerId = $this->faker->uuid();
         $victimId = $this->faker->uuid();
         $request = $this->createGraphQlRequest(
-            sprintf('mutation($input: %sInput!) { %s(input: $input) { user { id } } }', $mutation, $mutation),
+            sprintf(
+                'mutation($input: %sInput!) { %s(input: $input) { user { id } } }',
+                $mutation,
+                $mutation
+            ),
             ['input' => ['id' => '/api/users/' . $victimId, 'initials' => 'NE']],
             '198.51.100.60'
         );
@@ -101,7 +107,10 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
     {
         $callerId = $this->faker->uuid();
         $request = $this->createGraphQlRequest(
-            sprintf('mutation { updateUser(input: {id: "/api/users/%s"}) { user { id } } }', $this->faker->uuid()),
+            sprintf(
+                'mutation { updateUser(input: {id: "/api/users/%s"}) { user { id } } }',
+                $this->faker->uuid()
+            ),
             [],
             '198.51.100.61'
         );
@@ -123,16 +132,6 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
         );
 
         self::assertSame([], $this->createGraphQlResolver()->resolve($request));
-    }
-
-    private function createCallerIdentityResolver(string $userId): ApiRateLimitClientIdentityResolver
-    {
-        $jwtConverter = $this->createMock(
-            \App\Shared\Application\Converter\JwtTokenConverterInterface::class
-        );
-        $jwtConverter->method('decode')->willReturn($this->buildValidPayload(['sub' => $userId]));
-
-        return $this->createClientIdentityResolver($jwtConverter);
     }
 
     /**
@@ -368,5 +367,17 @@ final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
 
         self::assertArrayHasKey('twofa_verification_ip', $byName);
         self::assertArrayNotHasKey('twofa_verification_user', $byName);
+    }
+
+    private function createCallerIdentityResolver(
+        string $userId
+    ): ApiRateLimitClientIdentityResolver {
+        $jwtConverter = $this->createMock(
+            \App\Shared\Application\Converter\JwtTokenConverterInterface::class
+        );
+        $jwtConverter->method('decode')
+            ->willReturn($this->buildValidPayload(['sub' => $userId]));
+
+        return $this->createClientIdentityResolver($jwtConverter);
     }
 }
