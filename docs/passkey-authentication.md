@@ -122,6 +122,15 @@ tests, an integration test against MongoDB and the Behat scenario "Confirming a
 password reset removes passkeys registered before the reset", which asserts that
 passkey sign-in answers `401` after the reset.
 
+### Account deletion
+
+Deleting a user (`DELETE /api/users/{id}` or the matching GraphQL mutation) also
+deletes every passkey credential of that user through
+`PasskeyCredentialRepositoryInterface::deleteByUserId` in `DeleteUserCommandHandler`,
+so no credential outlives its account. The deletion is covered by a unit test of
+the handler and an integration test against MongoDB that also checks the
+credentials of other users stay untouched.
+
 ### Logging
 
 Passkey event-dispatch failures log only the exception and, where available,
