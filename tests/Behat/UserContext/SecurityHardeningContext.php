@@ -38,6 +38,22 @@ final class SecurityHardeningContext implements Context
     }
 
     /**
+     * @When an OPTIONS request is send to :path with Origin header requesting headers :headers
+     */
+    public function anOptionsRequestIsSendToRequestingHeaders(
+        string $path,
+        string $headers
+    ): void {
+        $this->sendRequestWithOrigin(
+            'OPTIONS',
+            $path,
+            self::DEFAULT_ORIGIN,
+            $headers,
+            'POST'
+        );
+    }
+
+    /**
      * @When /^an OPTIONS request is send to "([^"]*)" with Origin "([^"]*)"$/
      */
     public function anOptionsRequestIsSendToWithSpecificOrigin(
@@ -317,14 +333,16 @@ final class SecurityHardeningContext implements Context
     private function sendRequestWithOrigin(
         string $method,
         string $path,
-        string $origin
+        string $origin,
+        string $requestedHeaders = 'Authorization',
+        string $requestedMethod = 'GET'
     ): void {
         $headers = $this->buildBaseHeaders();
         $headers['HTTP_ORIGIN'] = $origin;
 
         if ($method === 'OPTIONS') {
-            $headers['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] = 'GET';
-            $headers['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] = 'Authorization';
+            $headers['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] = $requestedMethod;
+            $headers['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] = $requestedHeaders;
         }
 
         $accessToken = $this->state->accessToken;

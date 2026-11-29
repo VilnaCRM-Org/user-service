@@ -24,6 +24,7 @@ use App\User\Infrastructure\Publisher\SessionPublisherInterface;
 use App\User\Infrastructure\Publisher\TwoFactorPublisherInterface;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 use Symfony\Component\Uid\Ulid;
 
@@ -69,7 +70,8 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
         $this->expectUserSavedWithTwoFactorEnabled();
         $this->expectGeneratedRecoveryCodes($user, $expectedCodes);
         $this->expectBulkSessionRevocation($user, $sessionId, 0);
-        $this->expectSuccessEvents();
+        $this->events->expects($this->once())->method('publishEnabled');
+        $this->sessionEvents->expects($this->once())->method('publishAllSessionsRevoked');
 
         $response = $this->invokeHandler($user->getEmail(), $code, $sessionId);
         $codes = $response->getRecoveryCodes();
@@ -104,7 +106,19 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
         $this->findUserByEmailQueryHandler->method('find')->willReturn($user);
         $this->twoFactorCodeVerifier->expects($this->never())->method('verifyTotpForSetupOrFail');
         $this->expectException(UnauthorizedHttpException::class);
-        $this->invokeExpectingUnauthorized($user->getEmail());
+        $this->invokeWithDefaultCode($user->getEmail());
+    }
+
+    public function testAlreadyEnabledThrowsConflictWithoutSideEffects(): void
+    {
+        $user = $this->createUserWithSecret();
+        $user->enableTwoFactor();
+        $this->configureUserLookupStub($user);
+        $this->expectNoConfirmSideEffects();
+
+        $this->expectException(ConflictHttpException::class);
+        $this->expectExceptionMessage('Two-factor authentication is already enabled.');
+        $this->invokeWithDefaultCode($user->getEmail());
     }
 
     public function testUserNotFoundThrowsUnauthorized(): void
@@ -113,7 +127,7 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
 
         $this->expectException(UnauthorizedHttpException::class);
 
-        $this->invokeExpectingUnauthorized($this->faker->email());
+        $this->invokeWithDefaultCode($this->faker->email());
     }
 
     public function testDuplicateEmailThrowsUnauthorizedWithoutSideEffects(): void
@@ -125,7 +139,7 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
 
         $this->expectException(UnauthorizedHttpException::class);
         $this->expectExceptionMessage('Authentication required.');
-        $this->invokeExpectingUnauthorized($email);
+        $this->invokeWithDefaultCode($email);
     }
 
     public function testRevokesOtherSessionsOnSuccess(): void
@@ -255,12 +269,6 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
         );
     }
 
-    private function expectSuccessEvents(): void
-    {
-        $this->events->expects($this->once())->method('publishEnabled');
-        $this->sessionEvents->expects($this->once())->method('publishAllSessionsRevoked');
-    }
-
     private function configureRecoveryAndSessions(): void
     {
         $this->recoveryCodeBatchFactory->method('create')->willReturn([]);
@@ -296,7 +304,7 @@ final class ConfirmTwoFactorCommandHandlerTest extends UnitTestCase
         return $handler->__invoke($command);
     }
 
-    private function invokeExpectingUnauthorized(string $email): void
+    private function invokeWithDefaultCode(string $email): void
     {
         $this->createHandler()->__invoke(
             new ConfirmTwoFactorCommand($email, '123456', $this->faker->uuid())

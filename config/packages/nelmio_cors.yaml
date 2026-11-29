@@ -3,7 +3,9 @@ nelmio_cors:
     origin_regex: true
     allow_credentials: true # AC: NFR-65 - enable credentials for cookies/auth
     allow_methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
-    allow_headers: ['Content-Type', 'Authorization']
+    # Interim (issue #514): the CRM frontend sends both correlation headers on every request.
+    # Remove them at the API gateway cut-over (VilnaCRM-Org/api-gateway-service#11).
+    allow_headers: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Correlation-Id']
     expose_headers: ['Link']
     max_age: 3600
 

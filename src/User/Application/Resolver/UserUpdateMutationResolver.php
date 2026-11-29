@@ -32,9 +32,9 @@ final readonly class UserUpdateMutationResolver implements
     {
         $args = $context['args']['input'];
 
-        $this->validator->validate($this->transformer->transform($args));
-
         $user = $item;
+
+        $this->validator->validate($this->transformer->transform($args, $user->getId()));
 
         $newEmail = $args['email'] ?? $user->getEmail();
         $newInitials = $args['initials'] ?? $user->getInitials();
