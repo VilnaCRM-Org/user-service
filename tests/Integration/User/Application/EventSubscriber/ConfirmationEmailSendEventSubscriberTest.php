@@ -40,9 +40,12 @@ final class ConfirmationEmailSendEventSubscriberTest extends UserIntegrationTest
 
         $message = $this->getMailerEvent()->getMessage();
         $this->assertInstanceOf(TemplatedEmail::class, $message);
-        $this->assertSame(
-            'http://localhost:3000/confirm-email?token=' . urlencode($tokenValue),
-            $message->getContext()['confirmationUrl']
+        $confirmationUrl = 'http://localhost:3000/confirm-email?token='
+            . urlencode($tokenValue);
+        // the mailer renders the template and then clears the e-mail context
+        $this->assertStringContainsString(
+            htmlspecialchars($confirmationUrl, ENT_QUOTES),
+            (string) $message->getHtmlBody()
         );
         $this->emailUtils->assertEmailWasSent($this->getMailerEvent(), $emailAddress);
     }

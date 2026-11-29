@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\User\Application\EventSubscriber;
 
 use App\Tests\Integration\User\UserIntegrationTestCase;
+use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Twig\Environment;
 
 final class ConfirmationEmailTemplateTest extends UserIntegrationTestCase
@@ -58,7 +59,10 @@ final class ConfirmationEmailTemplateTest extends UserIntegrationTestCase
     {
         $html = $this->twig->render(
             'email/confirm.html.twig',
-            ['content' => 'Your password has been updated']
+            [
+                'content' => 'Your password has been updated',
+                'email' => (new TemplatedEmail())->subject('Password updated'),
+            ]
         );
 
         $this->assertStringNotContainsString('<a ', $html);
