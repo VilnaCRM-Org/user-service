@@ -33,14 +33,6 @@ final class DomainEventCollection implements
         return $clone;
     }
 
-    public function merge(self $other): self
-    {
-        $clone = clone $this;
-        $clone->events = array_merge($clone->events, $other->events);
-
-        return $clone;
-    }
-
     public function isEmpty(): bool
     {
         return $this->events === [];

@@ -123,7 +123,7 @@ Which proof a profile change needs (`updateUser`, `PATCH`/`PUT /api/users/{id}`,
 
 - `initials`: the authenticated owner session only.
 - `email`: a sign-in no older than 300 seconds (the sudo-mode window of recovery-code regeneration) and a valid
-  second factor when 2FA is enabled; no password. The change is only *requested*. The account keeps the old address
+  second factor when 2FA is enabled; no password. The change is only _requested_. The account keeps the old address
   (sign-in and password reset keep using it) until a single-use token mailed to the **new** address is presented.
   The **old** address gets a notice with a cancel token and a second notice when the switch completes. Completing the
   switch revokes **all** sessions and refresh tokens of the account (the confirm call is public and has no session of

@@ -28,14 +28,14 @@ future tightening) gets a rule message instead of a password check and cannot up
 
 ## AC to test mapping
 
-| Acceptance criterion | Test |
-| --- | --- |
-| Current password rules reduced on all three DTOs; `newPassword` keeps full rules | `tests/Integration/Shared/Application/Validator/CurrentPasswordValidationIntegrationTest.php` |
-| Wrong current password (compliant or not) gives "Old password is invalid" | Behat: `features/user_operations.feature` (PATCH, PUT), `features/user_graphql_operations.feature` |
-| Non-compliant stored password can update `initials` | Behat PATCH and GraphQL scenarios "whose stored password breaks the password rules" |
-| Same user can set a compliant `newPassword` | Behat PATCH, PUT and GraphQL scenarios |
-| Non-compliant `newPassword` still rejected with the rule message | Behat PATCH, PUT and GraphQL scenarios; integration test |
-| OpenAPI contract matches | `UpdateUserRequestFactoryTest`, `ReplaceUserRequestFactoryTest`, spec snapshot |
+| Acceptance criterion                                                             | Test                                                                                               |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Current password rules reduced on all three DTOs; `newPassword` keeps full rules | `tests/Integration/Shared/Application/Validator/CurrentPasswordValidationIntegrationTest.php`      |
+| Wrong current password (compliant or not) gives "Old password is invalid"        | Behat: `features/user_operations.feature` (PATCH, PUT), `features/user_graphql_operations.feature` |
+| Non-compliant stored password can update `initials`                              | Behat PATCH and GraphQL scenarios "whose stored password breaks the password rules"                |
+| Same user can set a compliant `newPassword`                                      | Behat PATCH, PUT and GraphQL scenarios                                                             |
+| Non-compliant `newPassword` still rejected with the rule message                 | Behat PATCH, PUT and GraphQL scenarios; integration test                                           |
+| OpenAPI contract matches                                                         | `UpdateUserRequestFactoryTest`, `ReplaceUserRequestFactoryTest`, spec snapshot                     |
 
 ## Impact
 
