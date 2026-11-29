@@ -101,6 +101,7 @@ final class MemoryCoverageInventory
         'signin_story_2_2',
         'token_refresh',
         'two_factor_auth',
+        'user_avatar',
         'user_graphql_localization',
         'user_graphql_operations',
         'user_localization',
@@ -364,7 +365,10 @@ final class MemoryCoverageInventory
     private static function userFeatureMemoryTests(): array
     {
         return self::featureCoverage(
-            ['user_localization'],
+            [
+                'user_avatar',
+                'user_localization',
+            ],
             UserLifecycleMemoryTest::class,
             'testGetUsersScenarioReusesSameKernelAcrossRepeatedRequests',
         ) + self::featureCoverage(

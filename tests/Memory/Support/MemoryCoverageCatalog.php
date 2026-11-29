@@ -59,7 +59,7 @@ final class MemoryCoverageCatalog
         [
             'id' => 'user_query_and_cache',
             'loadScripts' => ['cachePerformance', 'getUser', 'getUsers'],
-            'features' => ['user_localization', 'user_operations'],
+            'features' => ['user_avatar', 'user_localization', 'user_operations'],
         ],
         [
             'id' => 'user_mutation_and_resend',
@@ -69,7 +69,7 @@ final class MemoryCoverageCatalog
                 'resendEmailToUser',
                 'updateUser',
             ],
-            'features' => ['user_localization', 'user_operations'],
+            'features' => ['user_avatar', 'user_localization', 'user_operations'],
         ],
         [
             'id' => 'session_lifecycle',
@@ -141,6 +141,7 @@ final class MemoryCoverageCatalog
             ],
             'features' => [
                 'graphql_authentication',
+                'user_avatar',
                 'user_graphql_localization',
                 'user_graphql_operations',
             ],
