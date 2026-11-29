@@ -52,7 +52,10 @@ App\User\Application\DTO\UserPatchDto:
           max: 255
       - App\Shared\Application\Validator\Constraint\Initials: ~
     oldPassword:
-      - NotBlank: { message: 'not.blank', normalizer: 'trim' }
+      - NotBlank: { message: 'not.blank' }
+      - Regex:
+          pattern: '/[^\t\n\x{0B}\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]/u'
+          message: 'not.blank'
       - Length:
           max: 255
     newPassword:
@@ -74,7 +77,10 @@ App\User\Application\DTO\UserPutDto:
     oldPassword:
       - Length:
           max: 255
-      - NotBlank: { message: 'not.blank', normalizer: 'trim' }
+      - NotBlank: { message: 'not.blank' }
+      - Regex:
+          pattern: '/[^\t\n\x{0B}\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]/u'
+          message: 'not.blank'
     newPassword:
       - Length:
           max: 64
@@ -146,7 +152,10 @@ App\User\Application\MutationInput\UpdateUserMutationInput:
           max: 255
       - App\Shared\Application\Validator\Constraint\Initials: ~
     password:
-      - NotBlank: { message: 'not.blank', normalizer: 'trim' }
+      - NotBlank: { message: 'not.blank' }
+      - Regex:
+          pattern: '/[^\t\n\x{0B}\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]/u'
+          message: 'not.blank'
       - Length:
           max: 255
     newPassword:
