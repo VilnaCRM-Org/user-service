@@ -8,6 +8,7 @@ use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Infrastructure\Provider\DeterministicOAuthProvider;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
+use App\Tests\Integration\IntegrationTestCase;
 use App\Tests\Shared\OAuth\Support\RecordingOAuthPublisher;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\UserFactoryInterface;
@@ -16,7 +17,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
-final class OAuthSocialLinkingIntegrationTest extends AuthIntegrationTestCase
+final class OAuthSocialLinkingIntegrationTest extends IntegrationTestCase
 {
     private const FLOW_COOKIE_NAME = 'oauth_flow_binding';
 

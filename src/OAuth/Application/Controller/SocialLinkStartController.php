@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\OAuth\Application\Controller;
 
 use App\OAuth\Application\Command\StartSocialLinkCommand;
+use App\OAuth\Application\DTO\InitiateOAuthResponse;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
 use App\Shared\Application\Converter\JsonBodyConverter;
 use App\Shared\Domain\Bus\Command\CommandBusInterface;
@@ -54,8 +55,12 @@ final readonly class SocialLinkStartController
             return $this->createStepUpProblem($stepUpRefusal);
         }
 
-        $commandResponse = $command->getResponse();
+        return $this->createAuthorizationResponse($command->getResponse());
+    }
 
+    private function createAuthorizationResponse(
+        InitiateOAuthResponse $commandResponse,
+    ): JsonResponse {
         $response = new JsonResponse([
             'authorization_url' => $commandResponse->authorizationUrl,
         ]);
