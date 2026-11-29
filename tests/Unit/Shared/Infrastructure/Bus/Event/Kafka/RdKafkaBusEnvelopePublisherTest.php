@@ -13,6 +13,7 @@ use App\Shared\Infrastructure\Bus\Event\Kafka\RdKafkaBusEnvelopePublisher;
 use App\Tests\Shared\Bus\Support\BusEnvelopeEncoderFixture;
 use App\Tests\Unit\UnitTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
+use RdKafka\Exception as RdKafkaException;
 use RdKafka\Producer;
 use RdKafka\ProducerTopic;
 use RdKafka\TopicConf;
@@ -121,6 +122,41 @@ final class RdKafkaBusEnvelopePublisherTest extends UnitTestCase
         );
 
         $this->publisher->publish($this->envelope());
+    }
+
+    public function testAFatalErrorThrownByProduceStopsTheWorker(): void
+    {
+        $this->producer->method('newTopic')->willReturn($this->topic);
+        $thrown = new RdKafkaException('Fatal: sequence gap', RD_KAFKA_RESP_ERR__FATAL);
+        $this->topic->method('produce')->willThrowException($thrown);
+        $this->producer->expects($this->never())->method('flush');
+
+        try {
+            $this->publisher->publish($this->envelope());
+            self::fail('The publisher must stop the worker.');
+        } catch (KafkaProducerFatalException $exception) {
+            self::assertSame(
+                'The Kafka producer failed fatally and the worker must restart: '
+                . 'Fatal: sequence gap.',
+                $exception->getMessage()
+            );
+            self::assertSame($thrown, $exception->getPrevious());
+        }
+    }
+
+    public function testAnotherProduceErrorIsRethrownUnchangedForRetry(): void
+    {
+        $this->producer->method('newTopic')->willReturn($this->topic);
+        $thrown = new RdKafkaException('Local: Queue full', RD_KAFKA_RESP_ERR__QUEUE_FULL);
+        $this->topic->method('produce')->willThrowException($thrown);
+        $this->producer->expects($this->never())->method('flush');
+
+        try {
+            $this->publisher->publish($this->envelope());
+            self::fail('The publisher must rethrow the produce error.');
+        } catch (RdKafkaException $exception) {
+            self::assertSame($thrown, $exception);
+        }
     }
 
     public function testAProducerThatFailedFatallyEarlierProducesNothing(): void

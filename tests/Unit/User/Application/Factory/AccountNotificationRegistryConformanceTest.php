@@ -25,6 +25,15 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
     private const USER_ID = '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e00';
     private const EVENT_ID = '0195a5c2-7d52-7a11-9c3e-5b6d1f0a2e44';
     private const EMAIL = 'owner@example.com';
+    private const NOT_AN_ENVELOPE = 'not a JSON object with the envelope members';
+    private const UUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/D';
+    private const MEMBER_PATTERNS = [
+        'id' => self::UUID,
+        'type' => '/^[a-z][a-z0-9]*([._-][a-z0-9]+)*$/D',
+        'occurredAt' => '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/D',
+        'userId' => self::UUID,
+        'projectId' => self::UUID,
+    ];
 
     public function testEveryRegisteredTypeIsWrittenWithTheRegisteredData(): void
     {
@@ -48,15 +57,66 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
 
     public function testNoWrittenRecordIsOneTheServiceSkips(): void
     {
-        $skipped = array_column($this->invalidCases(), 'record');
-
         foreach ($this->registeredTypes() as $type) {
             $event = $this->eventFor($type['name'], $type['samples'][0]);
             $envelope = AccountNotificationFactoryFixture::create()->create($event);
             self::assertNotNull($envelope);
 
-            self::assertNotContains(BusEnvelopeEncoderFixture::encode($envelope), $skipped);
+            self::assertNull(
+                $this->skipReason(BusEnvelopeEncoderFixture::encode($envelope)),
+                $type['name']
+            );
         }
+    }
+
+    public function testTheContractCheckRejectsEveryInvalidCase(): void
+    {
+        foreach ($this->invalidCases() as $case) {
+            self::assertSame($case['reason'], $this->skipReason($case['record']), $case['name']);
+        }
+    }
+
+    /**
+     * The reason notification-service skips the record, or null when it reads it.
+     */
+    private function skipReason(string $json): ?string
+    {
+        $record = json_decode($json, true);
+
+        if (!is_array($record) || !$this->isEnvelopeObject($json, $record)) {
+            return self::NOT_AN_ENVELOPE;
+        }
+
+        foreach (self::MEMBER_PATTERNS as $member => $pattern) {
+            if (array_key_exists($member, $record) && !$this->matches($pattern, $record[$member])) {
+                return 'invalid ' . $member;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<array-key, string|int|array<string, string|int>|null> $record
+     */
+    private function isEnvelopeObject(string $json, array $record): bool
+    {
+        $members = preg_match_all('/"(id|type|occurredAt|data|userId|projectId)":/', $json);
+
+        return !array_is_list($record)
+            && $members === count($record)
+            && array_key_exists('data', $record)
+            && array_key_exists('id', $record)
+            && array_key_exists('type', $record)
+            && array_key_exists('occurredAt', $record);
+    }
+
+    /**
+     * @param array<string, int|string>|int|string|null $value
+     */
+    private function matches(string $pattern, array|int|string|null $value): bool
+    {
+        return is_string($value) && preg_match($pattern, $value) === 1;
     }
 
     /**

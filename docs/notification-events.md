@@ -69,8 +69,10 @@ The record value is the notification-service envelope, one JSON object:
 - Kafka settings: an idempotent producer with `acks=all`, as the producer contract asks.
 
 The envelope rules are enforced in `App\Shared\Application\DTO\BusEnvelope`; a record that
-notification-service would skip silently is refused before it is queued. That includes a record value
-(the whole JSON) larger than 64 KiB (65536 bytes), which raises `BusEnvelopeTooLargeException`.
+notification-service would skip silently is refused before it is queued. The 64 KiB (65536 bytes)
+limit on the whole JSON record value is not checked at enqueue time: a larger record is queued, and
+`BusEnvelopeEncoder` raises `BusEnvelopeTooLargeException` in the worker when it publishes the record,
+so operators look for that failure in the worker and in `failed-notification-events`.
 
 ## How it is delivered
 
@@ -90,9 +92,10 @@ unavailable queue is caught by `DefensiveEventSubscriberDecorator`, which logs i
 ### Delivery guarantees
 
 - **At-most-once at enqueue.** The domain event is handled after the change is saved, and only then
-  is the message queued. If the process dies, or the Redis queue is unavailable, between the save and
-  the enqueue, the notification is lost (logged and counted as `EventSubscriberFailures`). Closing
-  that gap needs an outbox, tracked in
+  is the message queued. If the process dies between the save and the enqueue, the notification is
+  lost and nothing records it: no log line and no metric. If the Redis queue is unavailable, the
+  notification is lost too, but `DefensiveEventSubscriberDecorator` logs that failure and counts
+  `EventSubscriberFailures`. Closing that gap needs an outbox, tracked in
   [#536](https://github.com/VilnaCRM-Org/user-service/issues/536).
 - **At-least-once from the queue to Kafka.** A retry after a late acknowledgement, or a manual
   redrive, can write the record twice; both records carry the same envelope `id`.

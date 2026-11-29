@@ -6,6 +6,7 @@ namespace App\Shared\Infrastructure\Bus\Event\Kafka;
 
 use App\Shared\Application\Bus\Event\BusEnvelopePublisherInterface;
 use App\Shared\Application\DTO\BusEnvelope;
+use RdKafka\Exception as RdKafkaException;
 use RdKafka\Producer;
 use RdKafka\TopicConf;
 
@@ -44,12 +45,7 @@ final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisher
         $this->assertProducerIsAlive();
         $this->deliveryReport->reset();
 
-        $this->producer->newTopic($this->topic, $this->topicConf)->produce(
-            RD_KAFKA_PARTITION_UA,
-            0,
-            $this->encoder->encode($envelope),
-            $envelope->key()
-        );
+        $this->produce($envelope);
         $this->producer->poll(0);
 
         $result = $this->producer->flush(
@@ -63,6 +59,29 @@ final readonly class RdKafkaBusEnvelopePublisher implements BusEnvelopePublisher
         $failure = $this->deliveryReport->failure();
         if ($failure !== null) {
             throw new KafkaNotDeliveredException($envelope->id(), $failure);
+        }
+    }
+
+    /**
+     * librdkafka can record a fatal error before the error callback has run.
+     * produce() then throws with the fatal code, which must stop the worker
+     * like a fatal error that the callback reported; others stay retryable.
+     */
+    private function produce(BusEnvelope $envelope): void
+    {
+        try {
+            $this->producer->newTopic($this->topic, $this->topicConf)->produce(
+                RD_KAFKA_PARTITION_UA,
+                0,
+                $this->encoder->encode($envelope),
+                $envelope->key()
+            );
+        } catch (RdKafkaException $exception) {
+            if ($exception->getCode() === RD_KAFKA_RESP_ERR__FATAL) {
+                throw new KafkaProducerFatalException($exception->getMessage(), $exception);
+            }
+
+            throw $exception;
         }
     }
 

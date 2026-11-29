@@ -45,7 +45,7 @@ final readonly class RdKafkaConfFactory
         $conf->set('security.protocol', $this->securityProtocol);
         $conf->set('enable.idempotence', 'true');
 
-        if (str_starts_with($this->securityProtocol, 'sasl_')) {
+        if (str_starts_with(strtolower($this->securityProtocol), 'sasl_')) {
             $conf->set('sasl.mechanisms', $this->saslMechanism);
             $conf->set('sasl.username', $this->saslUsername);
             $conf->set('sasl.password', $this->saslPassword);

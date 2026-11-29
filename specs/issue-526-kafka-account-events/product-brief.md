@@ -22,7 +22,7 @@ notification and a broker outage never fails the user's request.
 
 ## Scope
 
-In: the six notification types, the envelope and id rules, the Kafka producer, queueing with retries, configuration for
+In: the seven notification types, the envelope and id rules, the Kafka producer, queueing with retries, configuration for
 Kubernetes, local broker, tests, documentation, architecture model, the two domain event additions the issue asks for.
 
 Out: notification history, unread counts, mark-as-read, delete (notification-service#17); real-time delivery (#16);
@@ -31,14 +31,14 @@ registering the types in notification-service (#22); editing notification-servic
 
 ## Success metrics
 
-- 100 % of the six changes produce one envelope that passes the notification-service parser rules (contract test).
+- 100 % of the seven changes produce one envelope that passes the notification-service parser rules (contract test).
 - 0 envelopes contain an e-mail address, password, token or code (unit, contract and Behat tests).
 - A broker outage produces no failed request (integration test) and no lost message within about 20 minutes of retries.
 
 ## Assumptions
 
 > Assumption: the type names `user.account.password_changed`, `user.account.email_changed`, `user.account.name_changed`, `user.account.two_factor_enabled`,
-> `user.account.two_factor_disabled`, `user.account.all_sessions_revoked` are accepted by notification-service; they follow the
+> `user.account.two_factor_disabled`, `user.account.all_sessions_revoked`, `user.account.password_reset` are accepted by notification-service; they follow the
 > `user.account.*` family of the producer contract (notification-service PR #35) and the example in the issue comment (`user.account.password_changed`).
 >
 > Assumption: `userId` is an envelope member (as #16 and #22 specify), not a member of `data`.

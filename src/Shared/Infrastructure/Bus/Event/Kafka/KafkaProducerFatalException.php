@@ -14,11 +14,11 @@ use Symfony\Component\Messenger\Exception\StopWorkerException;
  */
 final class KafkaProducerFatalException extends StopWorkerException
 {
-    public function __construct(string $reason)
+    public function __construct(string $reason, ?\Throwable $previous = null)
     {
         parent::__construct(sprintf(
             'The Kafka producer failed fatally and the worker must restart: %s.',
             $reason
-        ));
+        ), 0, $previous);
     }
 }

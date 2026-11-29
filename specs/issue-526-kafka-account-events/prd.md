@@ -52,7 +52,7 @@ Issue acceptance criteria are AC1 to AC5 of the body, AC6 to AC9 of the comments
 | Id   | Requirement                                                                                                                                   |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | NFR1 | No PII beyond the owner's opaque user id leaves the service; logs never contain payloads.                                                     |
-| NFR2 | At-least-once delivery; the consumer deduplicates by `id` (its ADR 0017); the producer never writes an envelope that the consumer would drop. |
+| NFR2 | At-least-once delivery; a retry or redrive can write the same envelope twice and notification-service does not deduplicate, so clients deduplicate by `id` (AC3); the producer never writes an envelope that the consumer would drop. |
 | NFR3 | No AWS dependency; configuration only by environment; the SASL password is never in `.env` or the image.                                      |
 | NFR4 | Hexagonal layering preserved (Domain framework-free, Deptrac clean); no new directory type; no protected configuration changed.               |
 | NFR5 | 100 % line coverage, Infection MSI 100, PHP Insights src 100/97+/100/100, tests 100/95+/100/100, phpmd clean.                                 |

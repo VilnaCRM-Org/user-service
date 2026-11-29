@@ -122,6 +122,18 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
         }
     }
 
+    public function testAnUpperCaseSaslProtocolConfiguresTheCredentials(): void
+    {
+        foreach (['SASL_SSL', 'SASL_PLAINTEXT'] as $protocol) {
+            $settings = $this->factory($protocol)
+                ->create(new KafkaDeliveryReport())
+                ->dump();
+
+            self::assertSame('SCRAM-SHA-512', $settings['sasl.mechanisms']);
+            self::assertSame('alice', $settings['sasl.username']);
+        }
+    }
+
     /**
      * @param ArrayObject<string, callable> $registered
      */
