@@ -151,16 +151,25 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
         $this->assertSame($expected, $this->normalizer->getSupportedTypes('json'));
     }
 
-    public function testForeignViolationImplementationGetsNoCode(): void
+    public function testForeignViolationImplementationGetsCodeFromItsConstraint(): void
     {
         $payload = [['path' => 'email', 'message' => 'taken']];
         $foreign = $this->createStub(ConstraintViolationInterface::class);
         $foreign->method('getPropertyPath')->willReturn('email');
-        $foreign->method('getMessage')->willReturn('taken');
+        $foreign->method('getMessage')->willReturn(new class () implements \Stringable {
+            public function __toString(): string
+            {
+                return 'taken';
+            }
+        });
+        $foreign->method('getConstraint')->willReturn(new UniqueEmail());
 
         $normalized = $this->normalizeWith($payload, [$foreign]);
 
-        $this->assertSame($payload, $normalized['extensions']['violations']);
+        $this->assertSame(
+            [['path' => 'email', 'message' => 'taken', 'code' => 'EMAIL_ALREADY_REGISTERED']],
+            $normalized['extensions']['violations']
+        );
     }
 
     /**

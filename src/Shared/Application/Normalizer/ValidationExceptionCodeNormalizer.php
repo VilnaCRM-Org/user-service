@@ -9,7 +9,7 @@ use App\Shared\Application\Validator\Constraint\UniqueEmail;
 use App\User\Domain\Exception\DuplicateEmailException;
 use GraphQL\Error\Error;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
-use Symfony\Component\Validator\ConstraintViolation;
+use Symfony\Component\Validator\ConstraintViolationInterface;
 
 /**
  * Decorates API Platform's GraphQL validation exception normalizer and adds
@@ -90,37 +90,32 @@ final readonly class ValidationExceptionCodeNormalizer implements
         $codes = [];
         foreach ($exception->getConstraintViolationList() as $violation) {
             $code = $this->violationCode($violation);
-            $key = $this->key($violation->getPropertyPath(), $violation->getMessage());
             if ($code !== null) {
-                $codes[$key] = $code;
+                $codes[$violation->getPropertyPath()][(string) $violation->getMessage()] = $code;
             }
         }
 
         /** @var array<int, array{path: string, message: string}> $payloads */
         $payloads = $error['extensions']['violations'];
         foreach ($payloads as $index => $payload) {
-            $code = $codes[$this->key($payload['path'], $payload['message'])] ?? null;
-            if ($code !== null) {
-                $error['extensions']['violations'][$index]['code'] = $code;
+            if (isset($codes[$payload['path']][$payload['message']])) {
+                $error['extensions']['violations'][$index]['code'] =
+                    $codes[$payload['path']][$payload['message']];
             }
         }
     }
 
-    private function key(string $path, string $message): string
-    {
-        return $path . "\0" . $message;
-    }
-
-    private function violationCode(object $violation): ?string
-    {
-        if (!$violation instanceof ConstraintViolation) {
-            return null;
-        }
-
+    private function violationCode(
+        ConstraintViolationInterface $violation
+    ): ?string {
         $constraint = $violation->getConstraint();
 
-        return $constraint === null
-            ? null
-            : (self::VIOLATION_CODES[$constraint::class] ?? null);
+        foreach (self::VIOLATION_CODES as $class => $code) {
+            if ($constraint instanceof $class) {
+                return $code;
+            }
+        }
+
+        return null;
     }
 }
