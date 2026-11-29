@@ -49,11 +49,7 @@ final readonly class FrontendUrlFactory
             return false;
         }
 
-        $parts = parse_url($url);
-
-        if ($parts === false) {
-            return false;
-        }
+        $parts = $this->urlParts($url);
 
         if (!in_array($parts['scheme'] ?? '', ['http', 'https'], true)) {
             return false;
@@ -64,5 +60,15 @@ final readonly class FrontendUrlFactory
         }
 
         return array_diff_key($parts, array_flip(['scheme', 'host', 'port'])) === [];
+    }
+
+    /**
+     * @return array<string, int|string>
+     */
+    private function urlParts(string $url): array
+    {
+        $parts = parse_url($url);
+
+        return is_array($parts) ? $parts : [];
     }
 }
