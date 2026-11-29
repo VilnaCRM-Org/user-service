@@ -50,10 +50,15 @@ final class SocialIdentityLinkedNotificationSubscriberTest extends UnitTestCase
             $this->faker->sha256(),
             (new UuidTransformer(new UuidFactory()))->transformFromString($userId),
         ));
+        $translations = [];
         $this->translator->expects($this->exactly(2))
             ->method('trans')
             ->willReturnCallback(
-                static fn (string $key, array $params = []): string => $key . json_encode($params)
+                static function (string $key, array $params = []) use (&$translations): string {
+                    $translations[] = [$key, $params];
+
+                    return $key . json_encode($params);
+                }
             );
         $this->mailer->expects($this->once())
             ->method('send')
@@ -70,6 +75,14 @@ final class SocialIdentityLinkedNotificationSubscriberTest extends UnitTestCase
             'github',
             $this->faker->uuid(),
         ));
+
+        $this->assertSame(
+            [
+                ['email.social_identity.linked.subject', []],
+                ['email.social_identity.linked.text', ['provider' => 'github']],
+            ],
+            $translations
+        );
     }
 
     public function testSendsNothingWhenTheUserIsGone(): void

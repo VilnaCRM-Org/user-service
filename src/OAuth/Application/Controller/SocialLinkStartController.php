@@ -93,17 +93,23 @@ final readonly class SocialLinkStartController
 
     private function resolveTwoFactorCode(Request $request): ?string
     {
+        $code = $this->decodeBodyOrEmpty($request)['twoFactorCode'] ?? null;
+
+        return is_string($code) ? $code : null;
+    }
+
+    /**
+     * @return array<int|string, array|scalar|null>
+     */
+    private function decodeBodyOrEmpty(Request $request): array
+    {
         try {
-            $body = $this->jsonBodyConverter->decodeToArray(
+            return $this->jsonBodyConverter->decodeToArray(
                 $request->getContent(),
                 'Invalid JSON body.'
             );
         } catch (BadRequestHttpException) {
-            return null;
+            return [];
         }
-
-        $code = $body['twoFactorCode'] ?? null;
-
-        return is_string($code) ? $code : null;
     }
 }
