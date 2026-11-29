@@ -299,6 +299,32 @@ Feature: Rate Limiting
     When I send a GraphQL mutation "signOutAll"
     Then the response status code should be 429
 
+  # Rate limits are matched on the decoded request path, consistent with routing
+
+  Scenario: Global anonymous rate limit applies to a percent-encoded API prefix
+    Given 100 anonymous requests have been sent within 1 minute
+    When GET request is send to "/%61pi/health"
+    Then the response status code should be 429
+    And the response should have header "Retry-After"
+
+  Scenario: Registration rate limit applies to a percent-encoded path
+    Given 5 registration requests have been sent from the same IP within 1 minute
+    And creating user with email "rate-reg-enc@test.com", initials "name surname", password "passWORD1"
+    When POST request is send to "/api/%75sers"
+    Then the response status code should be 429
+
+  Scenario: Email confirmation rate limit applies to a percent-encoded path
+    Given 10 email confirmation requests from the same IP have been sent within 1 minute
+    And confirming user with token "some-token"
+    When PATCH request is send to "/api/users/c%6Fnfirm"
+    Then the response status code should be 429
+
+  Scenario: Sign-in rate limit applies to a percent-encoded path
+    Given 10 sign-in requests from the same IP have been sent within 1 minute
+    And signing in with email "rate-ip-enc@test.com" and password "passWORD1"
+    When POST request is send to "/api/sign%69n"
+    Then the response status code should be 429
+
   # Rate limit does not block different resources
 
   Scenario: Rate limit on one user's update does not affect another user

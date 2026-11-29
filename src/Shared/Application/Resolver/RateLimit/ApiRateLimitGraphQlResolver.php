@@ -41,6 +41,7 @@ final readonly class ApiRateLimitGraphQlResolver
     public function __construct(
         private GraphQlMutationInvocationExtractor $mutationExtractor,
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
+        private ApiRateLimitPathResolver $pathResolver,
         private ?PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository = null,
     ) {
     }
@@ -50,7 +51,7 @@ final readonly class ApiRateLimitGraphQlResolver
      */
     public function resolve(Request $request): array
     {
-        if ($request->getPathInfo() !== self::GRAPHQL_PATH) {
+        if ($this->pathResolver->resolve($request) !== self::GRAPHQL_PATH) {
             return [];
         }
 
