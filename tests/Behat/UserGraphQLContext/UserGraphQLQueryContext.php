@@ -27,6 +27,17 @@ final class UserGraphQLQueryContext implements Context
     }
 
     /**
+     * @Given requesting to return user's id, email, initials and confirmed status
+     */
+    public function expectingToGetIdEmailInitialsAndConfirmed(): void
+    {
+        $this->state->addResponseField('id');
+        $this->state->addResponseField('email');
+        $this->state->addResponseField('initials');
+        $this->state->addResponseField('confirmed');
+    }
+
+    /**
      * @Given requesting to return user's id
      */
     public function expectingToGetId(): void

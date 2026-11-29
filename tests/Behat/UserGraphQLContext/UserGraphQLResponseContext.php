@@ -53,6 +53,19 @@ final class UserGraphQLResponseContext implements Context
     }
 
     /**
+     * @Then query response should contain the user's initials and confirmed status
+     */
+    public function queryResponseShouldContainInitialsAndConfirmed(): void
+    {
+        $userData = $this->extractQueryUserData();
+
+        Assert::assertIsArray($userData);
+        Assert::assertIsString($userData['initials'] ?? null);
+        Assert::assertNotSame('', $userData['initials']);
+        Assert::assertIsBool($userData['confirmed'] ?? null);
+    }
+
+    /**
      * @Then graphql response should be null
      */
     public function queryResponseShouldBeNull(): void

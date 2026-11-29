@@ -170,11 +170,12 @@ Feature: User GraphQL Operations
 
   Scenario: Getting the current user with a Bearer token
     Given I am authenticated as user "gql-ops-me1@test.com" with id "8be90127-9840-4235-a6da-39b8debfb114"
-    And requesting to return user's id and email
+    And requesting to return user's id, email, initials and confirmed status
     And getting the current user
     When graphQL request is send
     Then query response should return requested fields
     And query response should be the user with id "8be90127-9840-4235-a6da-39b8debfb114"
+    And query response should contain the user's initials and confirmed status
 
   Scenario: Getting the current user returns the same id as the user query
     Given I am authenticated as user "gql-ops-me2@test.com" with id "8be90127-9840-4235-a6da-39b8debfb115"
