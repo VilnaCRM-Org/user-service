@@ -86,6 +86,21 @@ final class SocialIdentityItemProviderTest extends UnitTestCase
         );
     }
 
+    public function testWithoutAnAuthenticatedUserNothingIsRead(): void
+    {
+        $this->identities->expects($this->never())->method('findByUserIdAndProvider');
+
+        $security = $this->createMock(Security::class);
+        $security->method('getUser')->willReturn(null);
+        $provider = new SocialIdentityItemProvider(
+            $this->identities,
+            new SocialIdentityPayloadFactory(),
+            new CurrentUserIdentityResolver($security),
+        );
+
+        $this->assertNull($provider->provide(new Query(), ['id' => 'github']));
+    }
+
     private function expectLookup(string $provider, ?SocialIdentity $result): void
     {
         $this->identities->expects($this->once())

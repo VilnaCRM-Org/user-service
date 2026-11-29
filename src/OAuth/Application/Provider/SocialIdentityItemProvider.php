@@ -19,6 +19,10 @@ use App\User\Application\Resolver\CurrentUserIdentityResolver;
  * the owner taken from the access token: an id that names a provider the caller
  * did not link, or one linked only by another user, resolves to null.
  *
+ * GraphQL item queries read before the operation's security is checked, so a
+ * request without a token also resolves to null here and is then refused by
+ * the `is_granted('ROLE_USER')` security of the operation.
+ *
  * @implements ProviderInterface<SocialIdentityPayload>
  */
 final readonly class SocialIdentityItemProvider implements ProviderInterface
@@ -40,9 +44,9 @@ final readonly class SocialIdentityItemProvider implements ProviderInterface
         array $uriVariables = [],
         array $context = []
     ): ?SocialIdentityPayload {
-        $userId = $this->currentUserIdentityResolver->resolveUserId();
+        $userId = $this->currentUserIdentityResolver->findUserId();
         $name = $this->requestedProvider($uriVariables, $context);
-        if ($name === '') {
+        if ($userId === null || $name === '') {
             return null;
         }
 

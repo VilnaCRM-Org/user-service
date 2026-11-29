@@ -57,15 +57,19 @@ final readonly class CurrentUserIdentityResolver
 
     public function resolveUserId(): string
     {
-        $user = $this->security->getUser();
-
-        if ($user instanceof AuthorizationUserDto) {
-            return $user->getId()->__toString();
-        }
-
-        throw new UnauthorizedHttpException(
+        return $this->findUserId() ?? throw new UnauthorizedHttpException(
             'Bearer',
             'Authentication required.'
         );
+    }
+
+    /**
+     * The id of the authenticated user, or null when the request carries none.
+     */
+    public function findUserId(): ?string
+    {
+        $user = $this->security->getUser();
+
+        return $user instanceof AuthorizationUserDto ? $user->getId()->__toString() : null;
     }
 }
