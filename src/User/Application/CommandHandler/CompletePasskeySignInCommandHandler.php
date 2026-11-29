@@ -7,10 +7,10 @@ namespace App\User\Application\CommandHandler;
 use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 use App\User\Application\Command\CompletePasskeySignInCommand;
 use App\User\Application\DTO\PasskeyAuthenticationResult;
+use App\User\Application\Factory\PasskeyPendingTwoFactorResultFactory;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
-use App\User\Application\Service\PasskeySignInCredentialVerifier;
-use App\User\Application\Service\PasskeyTwoFactorHandler;
+use App\User\Application\Validator\PasskeySignInValidator;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Domain\Entity\User;
@@ -24,8 +24,8 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
 
     public function __construct(
         private PasskeyChallengeResolver $challengeResolver,
-        private PasskeySignInCredentialVerifier $credentialVerifier,
-        private PasskeyTwoFactorHandler $twoFactorHandler,
+        private PasskeySignInValidator $signInValidator,
+        private PasskeyPendingTwoFactorResultFactory $pendingTwoFactorFactory,
         private PasskeyAuthenticationIssuer $authenticationIssuer
     ) {
     }
@@ -53,7 +53,7 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
         $rememberMe = $challenge->isRememberMe();
 
         if ($user->isTwoFactorEnabled()) {
-            return $this->twoFactorHandler->handle($user, $rememberMe, $now);
+            return $this->pendingTwoFactorFactory->create($user, $rememberMe, $now);
         }
 
         return $this->authenticationIssuer->issue(
@@ -74,7 +74,7 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
         ?string $challengeEmail
     ): array {
         try {
-            return $this->credentialVerifier->resolveCredentialAndOwner(
+            return $this->signInValidator->resolveCredentialAndOwner(
                 $command->credential,
                 $userId
             );
@@ -97,7 +97,7 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
         PasskeyCredential $storedCredential
     ): DateTimeImmutable {
         try {
-            return $this->credentialVerifier->verifyAndRecordUsage(
+            return $this->signInValidator->verifyAndRecordUsage(
                 $challenge,
                 $command->credential,
                 $storedCredential

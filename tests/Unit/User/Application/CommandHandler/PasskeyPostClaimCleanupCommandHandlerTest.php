@@ -17,15 +17,15 @@ use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Application\Factory\PasskeyAuthenticationResultFactory;
 use App\User\Application\Factory\PasskeyCredentialFactory;
+use App\User\Application\Factory\PasskeyPendingTwoFactorResultFactory;
 use App\User\Application\Query\FindUserByEmailQueryHandler;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
 use App\User\Application\Resolver\PasskeyUserResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
-use App\User\Application\Service\PasskeySignInCredentialVerifier;
-use App\User\Application\Service\PasskeyTwoFactorHandler;
 use App\User\Application\Validator\PasskeyAccountLockoutValidator;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
+use App\User\Application\Validator\PasskeySignInValidator;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Domain\Entity\User;
@@ -312,7 +312,7 @@ final class PasskeyPostClaimCleanupCommandHandlerTest extends UnitTestCase
     {
         return new CompletePasskeySignInCommandHandler(
             new PasskeyChallengeResolver($this->challengeRepository, $this->logger),
-            new PasskeySignInCredentialVerifier(
+            new PasskeySignInValidator(
                 new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
                 new PasskeyUserResolver(
                     $this->userRepository,
@@ -326,14 +326,14 @@ final class PasskeyPostClaimCleanupCommandHandlerTest extends UnitTestCase
                     new EmailNormalizer()
                 )
             ),
-            $this->createTwoFactorHandler(),
+            $this->createPendingTwoFactorFactory(),
             $this->createAuthenticationIssuer()
         );
     }
 
-    private function createTwoFactorHandler(): PasskeyTwoFactorHandler
+    private function createPendingTwoFactorFactory(): PasskeyPendingTwoFactorResultFactory
     {
-        return new PasskeyTwoFactorHandler(
+        return new PasskeyPendingTwoFactorResultFactory(
             $this->pendingTwoFactorRepository,
             new ExpiringPendingTwoFactorFactory(new PendingTwoFactorFactory(), $this->idFactory)
         );

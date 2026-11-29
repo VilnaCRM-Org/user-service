@@ -17,17 +17,17 @@ use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Application\Factory\PasskeyAuthenticationResultFactory;
 use App\User\Application\Factory\PasskeyOptionsFactory;
+use App\User\Application\Factory\PasskeyPendingTwoFactorResultFactory;
 use App\User\Application\Provider\AccountLockoutProviderInterface;
 use App\User\Application\Query\FindUserByEmailQueryHandler;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
 use App\User\Application\Resolver\PasskeyUserResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
-use App\User\Application\Service\PasskeySignInCredentialVerifier;
-use App\User\Application\Service\PasskeyTwoFactorHandler;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
 use App\User\Application\Validator\PasskeyAccountLockoutValidator;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
+use App\User\Application\Validator\PasskeySignInValidator;
 use App\User\Domain\Factory\PendingTwoFactorFactory;
 use App\User\Domain\Repository\PasskeyChallengeRepositoryInterface;
 use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
@@ -95,8 +95,8 @@ final readonly class PasskeySignInCommandHandlerTestSupport
     {
         return new CompletePasskeySignInCommandHandler(
             new PasskeyChallengeResolver($this->challengeRepository),
-            $this->createCredentialVerifier(),
-            new PasskeyTwoFactorHandler(
+            $this->createSignInValidator(),
+            new PasskeyPendingTwoFactorResultFactory(
                 $this->pendingTwoFactorRepository,
                 new ExpiringPendingTwoFactorFactory(
                     new PendingTwoFactorFactory(),
@@ -111,9 +111,9 @@ final readonly class PasskeySignInCommandHandlerTestSupport
         );
     }
 
-    private function createCredentialVerifier(): PasskeySignInCredentialVerifier
+    private function createSignInValidator(): PasskeySignInValidator
     {
-        return new PasskeySignInCredentialVerifier(
+        return new PasskeySignInValidator(
             new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
             new PasskeyUserResolver(
                 $this->userRepository,
@@ -134,7 +134,7 @@ final readonly class PasskeySignInCommandHandlerTestSupport
         $configuration = new PasskeyConfiguration(
             $this->objects->user('rpId'),
             $this->objects->user('rpName'),
-            $this->objects->user('origin'),
+            [$this->objects->user('origin')],
             300,
             300
         );

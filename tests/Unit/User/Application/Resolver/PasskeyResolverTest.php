@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
+use stdClass;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 
 final class PasskeyResolverTest extends UnitTestCase
@@ -212,20 +213,19 @@ final class PasskeyResolverTest extends UnitTestCase
     public function testSaveUniqueAndRunDoesNotDeleteWhenAfterSaveSucceeds(): void
     {
         $credential = $this->createCredential($this->userId);
-        $calls = 0;
+        $result = new stdClass();
 
         $this->credentialRepository->expects($this->once())->method('save')->with($credential);
         $this->credentialRepository->expects($this->never())->method('delete');
         $this->logger->expects($this->never())->method('error');
 
-        $this->createCredentialResolver()->saveUniqueAndRun(
-            $credential,
-            static function () use (&$calls): void {
-                ++$calls;
-            }
+        self::assertSame(
+            $result,
+            $this->createCredentialResolver()->saveUniqueAndRun(
+                $credential,
+                static fn (): stdClass => $result
+            )
         );
-
-        self::assertSame(1, $calls);
     }
 
     private function assertAfterSaveFailureRethrown(
@@ -235,7 +235,7 @@ final class PasskeyResolverTest extends UnitTestCase
         try {
             $this->createCredentialResolver()->saveUniqueAndRun(
                 $credential,
-                static function () use ($afterSaveFailure): void {
+                static function () use ($afterSaveFailure): stdClass {
                     throw $afterSaveFailure;
                 }
             );

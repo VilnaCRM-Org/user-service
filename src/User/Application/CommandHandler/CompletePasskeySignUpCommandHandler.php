@@ -10,7 +10,7 @@ use App\User\Application\DTO\PasskeyAuthenticationResult;
 use App\User\Application\Factory\PasskeyCredentialFactory;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
-use App\User\Application\Service\PasskeySignUpCompletionHandler;
+use App\User\Application\Service\PasskeySignUpIssuer;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
@@ -24,7 +24,7 @@ final readonly class CompletePasskeySignUpCommandHandler implements CommandHandl
         private PasskeyCredentialValidatorInterface $credentialValidator,
         private PasskeyCredentialFactory $credentialFactory,
         private PasskeyCredentialResolver $credentialResolver,
-        private PasskeySignUpCompletionHandler $completionHandler
+        private PasskeySignUpIssuer $signUpIssuer
     ) {
     }
 
@@ -32,10 +32,10 @@ final readonly class CompletePasskeySignUpCommandHandler implements CommandHandl
     {
         $challenge = $this->challengeResolver->resolveSignup($command->challengeId);
         $this->challengeResolver->assertSignupChallengeIsComplete($challenge);
-        $this->completionHandler->assertEmailIsAvailable($challenge);
+        $this->signUpIssuer->assertEmailIsAvailable($challenge);
 
         $now = new DateTimeImmutable();
-        $user = $this->completionHandler->createUser($challenge);
+        $user = $this->signUpIssuer->createUser($challenge);
         $credential = $this->createCredential($challenge, $command, $user, $now);
 
         $command->setResponse($this->saveSignupAndIssueAuthentication(
@@ -54,22 +54,29 @@ final readonly class CompletePasskeySignUpCommandHandler implements CommandHandl
         CompletePasskeySignUpCommand $command,
         DateTimeImmutable $now
     ): PasskeyAuthenticationResult {
-        $result = null;
-
-        $this->credentialResolver->saveUniqueAndRun(
+        return $this->credentialResolver->saveUniqueAndRun(
             $credential,
-            function () use ($user, $challenge, $command, $now, &$result): void {
-                $result = $this->completionHandler->persistUserAndIssueAuthentication(
-                    $user,
-                    $challenge,
-                    $command,
-                    $now
-                );
-            }
+            fn (): PasskeyAuthenticationResult => $this->issueAuthentication(
+                $user,
+                $challenge,
+                $command,
+                $now
+            )
         );
+    }
 
-        assert($result instanceof PasskeyAuthenticationResult);
-        return $result;
+    private function issueAuthentication(
+        User $user,
+        PasskeyChallenge $challenge,
+        CompletePasskeySignUpCommand $command,
+        DateTimeImmutable $now
+    ): PasskeyAuthenticationResult {
+        return $this->signUpIssuer->persistUserAndIssueAuthentication(
+            $user,
+            $challenge,
+            $command,
+            $now
+        );
     }
 
     private function createCredential(

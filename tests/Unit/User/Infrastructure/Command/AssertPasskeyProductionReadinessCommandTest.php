@@ -290,10 +290,9 @@ final class AssertPasskeyProductionReadinessCommandTest extends UnitTestCase
         return new PasskeyConfiguration(
             $rpId,
             $this->faker->company(),
-            sprintf('https://app.%s', $rpId),
+            [sprintf('https://app.%s', $rpId)],
             $this->faker->numberBetween(60, 600),
-            $this->faker->numberBetween(60, 600),
-            'prod'
+            $this->faker->numberBetween(60, 600)
         );
     }
 

@@ -94,7 +94,7 @@ final class PasskeyPublicKeyOptionsFactoryTest extends UnitTestCase
             new PasskeyConfiguration(
                 $this->rpId,
                 $this->faker->company(),
-                sprintf('https://%s', $this->rpId),
+                [sprintf('https://%s', $this->rpId)],
                 300,
                 300
             ),

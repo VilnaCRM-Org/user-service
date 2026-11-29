@@ -58,7 +58,7 @@ final class PasskeyWebauthnFactoryTest extends UnitTestCase
         return new PasskeyWebauthnFactory(new PasskeyConfiguration(
             'localhost',
             'VilnaCRM User Service',
-            'https://localhost',
+            ['https://localhost'],
             300,
             300
         ));

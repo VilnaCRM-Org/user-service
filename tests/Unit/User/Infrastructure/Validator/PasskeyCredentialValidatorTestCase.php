@@ -154,7 +154,7 @@ abstract class PasskeyCredentialValidatorTestCase extends UnitTestCase
         return new PasskeyConfiguration(
             $this->fixtures['rpId'],
             $this->fixtures['rpName'],
-            $this->fixtures['origin'],
+            [$this->fixtures['origin']],
             300,
             300
         );

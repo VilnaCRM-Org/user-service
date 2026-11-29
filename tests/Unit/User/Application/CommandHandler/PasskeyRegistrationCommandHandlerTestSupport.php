@@ -25,7 +25,7 @@ use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
 use App\User\Application\Resolver\PasskeyUserResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
-use App\User\Application\Service\PasskeySignUpCompletionHandler;
+use App\User\Application\Service\PasskeySignUpIssuer;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
@@ -182,10 +182,10 @@ final readonly class PasskeyRegistrationCommandHandlerTestSupport
 
     private function createSignUpCompletionHandler(
         PasskeyChallengeResolver $challengeResolver
-    ): PasskeySignUpCompletionHandler {
+    ): PasskeySignUpIssuer {
         $logger = $this->factories->logger ?? new NullLogger();
 
-        return new PasskeySignUpCompletionHandler(
+        return new PasskeySignUpIssuer(
             new PasskeyUserResolver(
                 $this->userRepository,
                 new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
@@ -240,7 +240,7 @@ final readonly class PasskeyRegistrationCommandHandlerTestSupport
         return new PasskeyConfiguration(
             $this->objects->user('rpId'),
             $this->objects->user('rpName'),
-            $this->objects->user('origin'),
+            [$this->objects->user('origin')],
             300,
             300
         );

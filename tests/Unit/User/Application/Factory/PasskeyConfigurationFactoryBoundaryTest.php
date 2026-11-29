@@ -2,13 +2,16 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\DTO;
+namespace App\Tests\Unit\User\Application\Factory;
 
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\PasskeyConfiguration;
+use App\User\Application\Factory\PasskeyConfigurationFactory;
+use App\User\Application\Transformer\PasskeyAllowedOriginTransformer;
+use App\User\Application\Validator\PasskeyRpIdValidator;
 use InvalidArgumentException;
 
-final class PasskeyConfigurationBoundaryTest extends UnitTestCase
+final class PasskeyConfigurationFactoryBoundaryTest extends UnitTestCase
 {
     private const MAXIMUM_SECONDS = 600;
 
@@ -40,7 +43,7 @@ final class PasskeyConfigurationBoundaryTest extends UnitTestCase
 
     public function testUppercaseRpIdIsAcceptedAndNormalizedToLowercase(): void
     {
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             'EXAMPLE.COM',
             'Example',
             'https://example.com',
@@ -56,17 +59,24 @@ final class PasskeyConfigurationBoundaryTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party ID must be a host name.');
 
-        new PasskeyConfiguration('EXAMPLE.COM.', 'Example', 'https://example.com', 60, 60);
+        $this->factory()->create('EXAMPLE.COM.', 'Example', 'https://example.com', 60, 60);
     }
 
     private function createConfiguration(int $timeout, int $ttl): PasskeyConfiguration
     {
-        return new PasskeyConfiguration(
+        return $this->factory()->create(
             'example.com',
             'Example',
             'https://example.com',
             $timeout,
             $ttl
+        );
+    }
+    private function factory(): PasskeyConfigurationFactory
+    {
+        return new PasskeyConfigurationFactory(
+            new PasskeyAllowedOriginTransformer(),
+            new PasskeyRpIdValidator()
         );
     }
 }

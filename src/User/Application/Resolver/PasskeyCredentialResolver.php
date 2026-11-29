@@ -66,14 +66,18 @@ final readonly class PasskeyCredentialResolver
     }
 
     /**
-     * @param callable(): void $afterSave
+     * @template TResult of object
+     *
+     * @param callable(): TResult $afterSave
+     *
+     * @return TResult
      */
-    public function saveUniqueAndRun(PasskeyCredential $credential, callable $afterSave): void
+    public function saveUniqueAndRun(PasskeyCredential $credential, callable $afterSave): object
     {
         $this->saveUnique($credential);
 
         try {
-            $afterSave();
+            return $afterSave();
         } catch (Throwable $exception) {
             $this->rollbackCredential($credential, $exception);
 

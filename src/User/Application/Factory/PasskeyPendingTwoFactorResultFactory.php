@@ -2,15 +2,14 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Service;
+namespace App\User\Application\Factory;
 
 use App\User\Application\DTO\PasskeyAuthenticationResult;
-use App\User\Application\Factory\ExpiringPendingTwoFactorFactory;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
 
-final readonly class PasskeyTwoFactorHandler
+final readonly class PasskeyPendingTwoFactorResultFactory
 {
     public function __construct(
         private PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository,
@@ -18,7 +17,7 @@ final readonly class PasskeyTwoFactorHandler
     ) {
     }
 
-    public function handle(
+    public function create(
         User $user,
         bool $rememberMe,
         DateTimeImmutable $now

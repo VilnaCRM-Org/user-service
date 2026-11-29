@@ -16,7 +16,7 @@ use DateTimeImmutable;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
-final readonly class PasskeySignUpCompletionHandler
+final readonly class PasskeySignUpIssuer
 {
     private const ROLLBACK_FAILURE_MESSAGE =
         'Passkey signup rollback failed after authentication failure.';

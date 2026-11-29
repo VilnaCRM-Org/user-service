@@ -2,22 +2,24 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\DTO;
+namespace App\Tests\Unit\User\Application\Factory;
 
 use App\Tests\Unit\UnitTestCase;
-use App\User\Application\DTO\PasskeyConfiguration;
+use App\User\Application\Factory\PasskeyConfigurationFactory;
+use App\User\Application\Transformer\PasskeyAllowedOriginTransformer;
+use App\User\Application\Validator\PasskeyRpIdValidator;
 use InvalidArgumentException;
 
 use function sprintf;
 use function sys_get_temp_dir;
 
-final class PasskeyConfigurationProductionTest extends UnitTestCase
+final class PasskeyConfigurationFactoryProductionTest extends UnitTestCase
 {
     public function testProductionAllowsHttpsOriginForRpIdSubdomain(): void
     {
         $rpId = $this->faker->domainName();
         $origin = sprintf('https://app.%s', $rpId);
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             $rpId,
             $this->faker->company(),
             $origin,
@@ -34,7 +36,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Production passkey allowed origins must use HTTPS.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'example.com',
             $this->faker->company(),
             'http://example.com',
@@ -51,7 +53,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
             'Production passkey allowed origin host must match the relying party ID or subdomain.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'example.com',
             $this->faker->company(),
             'https://example.net',
@@ -68,7 +70,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
             'Production passkey relying party ID must be a public host name.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'localhost',
             $this->faker->company(),
             'https://localhost',
@@ -85,7 +87,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
             'Production passkey relying party ID must be a public host name.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'intranet',
             $this->faker->company(),
             'https://intranet',
@@ -102,7 +104,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
             'Production passkey relying party ID must be a public host name.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'co.uk',
             $this->faker->company(),
             'https://example.co.uk',
@@ -117,7 +119,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party ID must be a host name.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'co.uk.',
             $this->faker->company(),
             'https://co.uk.',
@@ -134,7 +136,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
             'Production passkey relying party ID must be a public host name.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'ac.ae',
             $this->faker->company(),
             'https://example.ac.ae',
@@ -151,7 +153,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
             'Production passkey relying party ID must be a public host name.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'xn--55qx5d.cn',
             $this->faker->company(),
             'https://example.xn--55qx5d.cn',
@@ -168,7 +170,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
             'Production passkey relying party ID must be a public host name.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'xn--55qx5d.hk',
             $this->faker->company(),
             'https://example.xn--55qx5d.hk',
@@ -185,7 +187,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
             'Production passkey relying party ID must be a public host name.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'example.ck',
             $this->faker->company(),
             'https://app.example.ck',
@@ -197,7 +199,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
 
     public function testProductionAllowsPublicSuffixExceptionRpId(): void
     {
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             'www.ck',
             $this->faker->company(),
             'https://login.www.ck',
@@ -217,7 +219,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
             'Production passkey relying party ID must be a public host name.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'example.com',
             $this->faker->company(),
             'https://example.com',
@@ -230,7 +232,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
 
     public function testProductionAllowsRegistrableDomainBelowKnownPublicSuffix(): void
     {
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             'example.co.uk',
             $this->faker->company(),
             'https://app.example.co.uk',
@@ -245,7 +247,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
 
     public function testProductionAllowsRegistrableDomainBelowIdnPublicSuffix(): void
     {
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             'example.xn--55qx5d.cn',
             $this->faker->company(),
             'https://login.example.xn--55qx5d.cn',
@@ -269,7 +271,7 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey allowed origin must be a browser origin.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'example.com',
             $this->faker->company(),
             $origin,
@@ -288,5 +290,12 @@ final class PasskeyConfigurationProductionTest extends UnitTestCase
         yield 'empty label' => ['origin' => 'https://evil..example.com'];
         yield 'leading hyphen' => ['origin' => 'https://-evil.example.com'];
         yield 'trailing hyphen' => ['origin' => 'https://evil-.example.com'];
+    }
+    private function factory(): PasskeyConfigurationFactory
+    {
+        return new PasskeyConfigurationFactory(
+            new PasskeyAllowedOriginTransformer(),
+            new PasskeyRpIdValidator()
+        );
     }
 }

@@ -283,7 +283,7 @@ final class PasskeyOptionsFactoryTest extends UnitTestCase
         $configuration = new PasskeyConfiguration(
             $this->rpId,
             $this->rpName,
-            $this->origin,
+            [$this->origin],
             $this->timeoutSeconds,
             300
         );

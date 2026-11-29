@@ -2,14 +2,16 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\DTO;
+namespace App\Tests\Unit\User\Application\Factory;
 
 use App\Tests\Unit\UnitTestCase;
-use App\User\Application\DTO\PasskeyConfiguration;
+use App\User\Application\Factory\PasskeyConfigurationFactory;
+use App\User\Application\Transformer\PasskeyAllowedOriginTransformer;
+use App\User\Application\Validator\PasskeyRpIdValidator;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
-final class PasskeyConfigurationTest extends UnitTestCase
+final class PasskeyConfigurationFactoryTest extends UnitTestCase
 {
     public function testAllowedOriginsAreTrimmedNormalizedAndEmptyEntriesAreIgnored(): void
     {
@@ -19,7 +21,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $secondOriginHost = $this->faker->domainName();
         $secondOrigin = sprintf('https://%s', $secondOriginHost);
         $timeoutSeconds = $this->faker->numberBetween(60, 600);
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             $rpId,
             $this->faker->company(),
             sprintf(' %s, ,%s ', $firstOrigin, $secondOrigin),
@@ -39,7 +41,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
     {
         $rpId = $this->faker->domainName();
         $rpName = $this->faker->company();
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             sprintf(' %s ', strtoupper($rpId)),
             sprintf(' %s ', $rpName),
             sprintf('https://%s', $this->faker->domainName()),
@@ -54,7 +56,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
     public function testChallengeExpiryUsesConfiguredTtl(): void
     {
         $ttlSeconds = $this->faker->numberBetween(60, 600);
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             $this->faker->domainName(),
             $this->faker->company(),
             sprintf('https://%s', $this->faker->domainName()),
@@ -74,7 +76,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party ID must be configured.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             '',
             $this->faker->company(),
             sprintf('https://%s', $this->faker->domainName()),
@@ -88,7 +90,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party ID must be configured.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             '  ',
             $this->faker->company(),
             sprintf('https://%s', $this->faker->domainName()),
@@ -102,7 +104,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party name must be configured.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             $this->faker->domainName(),
             '',
             sprintf('https://%s', $this->faker->domainName()),
@@ -116,7 +118,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party name must be configured.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             $this->faker->domainName(),
             '  ',
             sprintf('https://%s', $this->faker->domainName()),
@@ -130,7 +132,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey timeout must be greater than zero.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             $this->faker->domainName(),
             $this->faker->company(),
             sprintf('https://%s', $this->faker->domainName()),
@@ -144,7 +146,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey timeout must not exceed 600 seconds.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             $this->faker->domainName(),
             $this->faker->company(),
             sprintf('https://%s', $this->faker->domainName()),
@@ -158,7 +160,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey challenge TTL must be greater than zero.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             $this->faker->domainName(),
             $this->faker->company(),
             sprintf('https://%s', $this->faker->domainName()),
@@ -172,7 +174,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey challenge TTL must not exceed 600 seconds.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             $this->faker->domainName(),
             $this->faker->company(),
             sprintf('https://%s', $this->faker->domainName()),
@@ -186,7 +188,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('At least one passkey allowed origin must be configured.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             $this->faker->domainName(),
             $this->faker->company(),
             ' , ',
@@ -200,7 +202,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey allowed origins cannot contain wildcards.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             $this->faker->domainName(),
             $this->faker->company(),
             'https://*.example.com',
@@ -216,7 +218,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
             'HTTP passkey allowed origins are only allowed for localhost.'
         );
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             $this->faker->domainName(),
             $this->faker->company(),
             sprintf('http://%s', $this->faker->domainName()),
@@ -227,7 +229,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
 
     public function testLocalhostHttpOriginIsAllowedOutsideProduction(): void
     {
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             'localhost',
             $this->faker->company(),
             'http://localhost:8080',
@@ -240,7 +242,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
 
     public function testIpv6LocalhostHttpOriginIsAllowedOutsideProduction(): void
     {
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             'localhost',
             $this->faker->company(),
             'http://[::1]:8080',
@@ -257,7 +259,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
             'https://192.0.2.%d',
             $this->faker->numberBetween(1, 254)
         );
-        $configuration = new PasskeyConfiguration(
+        $configuration = $this->factory()->create(
             'localhost',
             $this->faker->company(),
             $origin,
@@ -273,7 +275,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party ID must be a host name.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             '127.0.0.1',
             $this->faker->company(),
             'https://127.0.0.1',
@@ -287,7 +289,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party ID must be a host name.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'https://example.com',
             $this->faker->company(),
             'https://example.com',
@@ -301,7 +303,7 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party ID must be a host name.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'example.com:8443',
             $this->faker->company(),
             'https://example.com:8443',
@@ -315,12 +317,19 @@ final class PasskeyConfigurationTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey relying party ID must be a host name.');
 
-        new PasskeyConfiguration(
+        $this->factory()->create(
             'example invalid',
             $this->faker->company(),
             'https://example.com',
             $this->faker->numberBetween(60, 600),
             $this->faker->numberBetween(60, 600)
+        );
+    }
+    private function factory(): PasskeyConfigurationFactory
+    {
+        return new PasskeyConfigurationFactory(
+            new PasskeyAllowedOriginTransformer(),
+            new PasskeyRpIdValidator()
         );
     }
 }

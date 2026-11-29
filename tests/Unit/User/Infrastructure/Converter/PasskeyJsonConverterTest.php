@@ -344,7 +344,7 @@ final class PasskeyJsonConverterTest extends UnitTestCase
         return new PasskeyConfiguration(
             'localhost',
             'VilnaCRM User Service',
-            'https://localhost',
+            ['https://localhost'],
             300,
             300
         );

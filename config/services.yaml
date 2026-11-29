@@ -369,6 +369,7 @@ services:
       $jsonEncoder: null
 
   App\User\Application\DTO\PasskeyConfiguration:
+    factory: ['@App\User\Application\Factory\PasskeyConfigurationFactory', 'create']
     arguments:
       $rpId: '%env(string:PASSKEY_RP_ID)%'
       $rpName: '%env(string:PASSKEY_RP_NAME)%'
