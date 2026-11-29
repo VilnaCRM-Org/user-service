@@ -104,16 +104,21 @@ final class OAuthCallbackControllerProviderDenialTest extends UnitTestCase
         $this->commandBus->expects($this->never())->method('dispatch');
         $this->expectException(MissingOAuthParametersException::class);
 
-        ($this->controller)('github', $this->request('error=access_denied&state=s', false));
+        ($this->controller)('github', $this->request('error=access_denied&state=s', []));
     }
 
-    private function request(string $query, bool $withCookie = true): Request
-    {
+    /**
+     * @param array<string, string> $cookies
+     */
+    private function request(
+        string $query,
+        array $cookies = [OAuthFlowCookieFactory::COOKIE_NAME => 'binding']
+    ): Request {
         return Request::create(
             'https://api.example.test/api/auth/social/github/callback?' . $query,
             'GET',
             [],
-            $withCookie ? [OAuthFlowCookieFactory::COOKIE_NAME => 'binding'] : [],
+            $cookies,
         );
     }
 }
