@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\EventSubscriber;
 
+use App\Shared\Application\Factory\FrontendUrlFactory;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\EventSubscriber\PasswordResetEmailSentEventSubscriber;
 use App\User\Application\Factory\EmailFactoryInterface;
@@ -20,7 +21,7 @@ final class PasswordResetEmailSentEventSubscriberTest extends UnitTestCase
     private TranslatorInterface $translator;
     private EmailFactoryInterface $emailFactory;
     private PasswordResetEmailSentEventSubscriber $subscriber;
-    private string $apiBaseUrl;
+    private string $frontendBaseUrl;
 
     #[\Override]
     protected function setUp(): void
@@ -31,14 +32,14 @@ final class PasswordResetEmailSentEventSubscriberTest extends UnitTestCase
         $this->logger = $this->createMock(LoggerInterface::class);
         $this->translator = $this->createMock(TranslatorInterface::class);
         $this->emailFactory = $this->createMock(EmailFactoryInterface::class);
-        $this->apiBaseUrl = $this->faker->url();
+        $this->frontendBaseUrl = 'https://app.' . $this->faker->domainName();
 
         $this->subscriber = new PasswordResetEmailSentEventSubscriber(
             $this->mailer,
             $this->logger,
             $this->translator,
             $this->emailFactory,
-            $this->apiBaseUrl
+            new FrontendUrlFactory($this->frontendBaseUrl)
         );
     }
 
@@ -73,7 +74,7 @@ final class PasswordResetEmailSentEventSubscriberTest extends UnitTestCase
         string $emailAddress,
         Email $email
     ): void {
-        $resetUrl = $this->apiBaseUrl . '/password-reset?token=' . urlencode($tokenValue);
+        $resetUrl = $this->frontendBaseUrl . '/password-reset?token=' . urlencode($tokenValue);
         $subject = $this->faker->sentence();
         $text = $this->faker->text();
 
