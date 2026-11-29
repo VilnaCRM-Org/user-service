@@ -28,6 +28,8 @@ use MongoDB\Collection;
  *
  * @psalm-type BackfillResult = array{matched: int, modified: int, dryRun: bool}
  * @psalm-type DocumentValue = object|string|int|float|bool|null
+ * @psalm-type DocumentMap = array<string, DocumentValue>|ArrayAccess<string, DocumentValue>
+ * @psalm-type Document = DocumentMap|object|null
  */
 final class BackfillSocialAccountsHasPasswordBackfiller
 {
@@ -66,32 +68,54 @@ final class BackfillSocialAccountsHasPasswordBackfiller
     private function identityBatches(): Generator
     {
         $batch = [];
-        $cursor = $this->identitiesCollection()->find([], [
-            'projection' => ['_id' => 0, 'user_id' => 1, 'created_at' => 1],
-            'sort' => ['user_id' => 1],
-            'batchSize' => self::BATCH_SIZE,
-        ]);
 
-        foreach ($cursor as $document) {
-            $userId = $this->value($document, 'user_id');
-            $createdAt = $this->value($document, 'created_at');
+        foreach ($this->identityDocuments() as $document) {
+            $identity = $this->identityCreation($document);
 
-            if (!is_string($userId) || !$createdAt instanceof UTCDateTime) {
+            if ($identity === null) {
                 continue;
             }
+
+            [$userId, $millis] = $identity;
 
             if (!isset($batch[$userId]) && count($batch) === self::BATCH_SIZE) {
                 yield $batch;
                 $batch = [];
             }
 
-            $millis = (int) (string) $createdAt;
             $batch[$userId] = min($batch[$userId] ?? $millis, $millis);
         }
 
         if ($batch !== []) {
             yield $batch;
         }
+    }
+
+    /** @return iterable<array-key, Document> */
+    private function identityDocuments(): iterable
+    {
+        return $this->identitiesCollection()->find([], [
+            'projection' => ['_id' => 0, 'user_id' => 1, 'created_at' => 1],
+            'sort' => ['user_id' => 1],
+            'batchSize' => self::BATCH_SIZE,
+        ]);
+    }
+
+    /**
+     * @param Document $document
+     *
+     * @return array{string, int}|null user id and identity creation, in ms
+     */
+    private function identityCreation(mixed $document): ?array
+    {
+        $userId = $this->value($document, 'user_id');
+        $createdAt = $this->value($document, 'created_at');
+
+        if (!is_string($userId) || !$createdAt instanceof UTCDateTime) {
+            return null;
+        }
+
+        return [$userId, (int) (string) $createdAt];
     }
 
     /**
@@ -140,7 +164,7 @@ final class BackfillSocialAccountsHasPasswordBackfiller
         )->getModifiedCount();
     }
 
-    /** @param array<string, DocumentValue>|ArrayAccess<string, DocumentValue>|object|null $document */
+    /** @param Document $document */
     private function value(mixed $document, string $field): mixed
     {
         if (is_array($document)) {
