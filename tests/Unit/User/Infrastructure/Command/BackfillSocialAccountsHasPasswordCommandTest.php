@@ -137,22 +137,6 @@ final class BackfillSocialAccountsHasPasswordCommandTest extends UnitTestCase
         $this->assertStringContainsString('Marked 0 of 0', $this->tester->getDisplay());
     }
 
-    public function testReportsZeroWhenTheDriverGivesNoModifiedCount(): void
-    {
-        $id = $this->uuidV7At(self::CREATED_MS);
-        $this->identities->method('find')->willReturn(new ArrayCursor([
-            $this->identity($id, self::CREATED_MS),
-        ]));
-        $this->users->method('find')->willReturn(new ArrayCursor([['_id' => $id]]));
-        $result = $this->createMock(UpdateResult::class);
-        $result->method('getModifiedCount')->willReturn(null);
-        $this->users->method('updateMany')->willReturn($result);
-
-        $this->tester->execute([]);
-
-        $this->assertStringContainsString('Marked 0 of 1', $this->tester->getDisplay());
-    }
-
     /** @return array{user_id: string, created_at: UTCDateTime} */
     private function identity(string $userId, int $createdMs): array
     {

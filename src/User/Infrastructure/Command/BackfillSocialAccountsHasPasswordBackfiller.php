@@ -119,7 +119,7 @@ final class BackfillSocialAccountsHasPasswordBackfiller
         return $this->usersCollection()->updateMany(
             ['_id' => ['$in' => $ids], 'hasPassword' => ['$exists' => false]],
             ['$set' => ['hasPassword' => false]]
-        )->getModifiedCount() ?? 0;
+        )->getModifiedCount();
     }
 
     /** @param array<string, DocumentValue>|ArrayAccess<string, DocumentValue>|object|null $document */
