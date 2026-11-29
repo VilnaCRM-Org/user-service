@@ -348,7 +348,7 @@ Feature: User Operations
   Scenario: Updating user with a blank current password
     Given I am authenticated as user "patch-auth7@test.com" with id "8be90127-9840-4235-a6da-39b8debfb222"
     And user with id "8be90127-9840-4235-a6da-39b8debfb222" exists
-    And updating user with oldPassword ""
+    And updating user with a blank oldPassword
     When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb222"
     Then the response status code should be 422
     And violation should be "This value should not be blank."

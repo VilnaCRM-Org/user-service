@@ -210,7 +210,7 @@ Feature: User Operations Localization
     Given I am authenticated as user "loc-patch-auth4@test.com" with id "8be90127-9840-4235-a6da-39b8debfb222"
     And user with id "8be90127-9840-4235-a6da-39b8debfb222" exists
     And with language "uk"
-    And updating user with oldPassword ""
+    And updating user with a blank oldPassword
     When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb222"
     Then the response status code should be 422
     And violation should be "Це значення не має бути пустим."
