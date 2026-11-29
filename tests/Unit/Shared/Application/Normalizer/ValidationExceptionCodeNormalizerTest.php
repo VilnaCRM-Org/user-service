@@ -108,7 +108,7 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
      * @param array<int, array{path: string, message: string}> $payload
      * @param array<int, ConstraintViolation> $violations
      *
-     * @return array<array-key, mixed>
+     * @return array<array-key, array<array-key, array<array-key, string>|int|string>|string>
      */
     private function normalizeWith(array $payload, array $violations): array
     {
