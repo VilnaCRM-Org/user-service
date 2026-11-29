@@ -23,6 +23,12 @@ interface PasskeyCredentialRepositoryInterface
 
     public function delete(PasskeyCredential $credential): void;
 
+    /**
+     * Removes every credential of the user, e.g. when a password reset must
+     * invalidate passkeys that could have been enrolled by a third party.
+     */
+    public function deleteByUserId(string $userId): void;
+
     public function findByCredentialId(string $credentialId): ?PasskeyCredential;
 
     public function findByUserId(string $userId): PasskeyCredentialCollection;

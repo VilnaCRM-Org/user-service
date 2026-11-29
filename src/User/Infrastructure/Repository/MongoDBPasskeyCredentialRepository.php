@@ -60,6 +60,17 @@ final class MongoDBPasskeyCredentialRepository extends ServiceDocumentRepository
     }
 
     #[\Override]
+    public function deleteByUserId(string $userId): void
+    {
+        $this->createQueryBuilder()
+            ->remove()
+            ->field('userId')->equals($userId)
+            ->getQuery()
+            ->execute();
+        $this->documentManager->clear(PasskeyCredential::class);
+    }
+
+    #[\Override]
     public function findByCredentialId(string $credentialId): ?PasskeyCredential
     {
         return $this->findOneBy(['credentialId' => $credentialId]);

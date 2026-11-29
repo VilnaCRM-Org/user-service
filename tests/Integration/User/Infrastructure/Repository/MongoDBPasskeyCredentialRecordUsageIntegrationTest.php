@@ -46,11 +46,27 @@ final class MongoDBPasskeyCredentialRecordUsageIntegrationTest extends UserInteg
         self::assertSame('{"counter":2}', $stored->getCredentialRecord());
     }
 
-    private function persistCredential(string $record): PasskeyCredential
+    public function testDeleteByUserIdRemovesOnlyThatUsersCredentials(): void
+    {
+        $userId = $this->faker->uuid();
+        $first = $this->persistCredential('{"counter":1}', $userId);
+        $second = $this->persistCredential('{"counter":1}', $userId);
+        $other = $this->persistCredential('{"counter":1}');
+
+        $this->repository->deleteByUserId($userId);
+
+        $this->documentManager->clear();
+        self::assertNull($this->repository->findByCredentialId($first->getCredentialId()));
+        self::assertNull($this->repository->findByCredentialId($second->getCredentialId()));
+        self::assertNotNull($this->repository->findByCredentialId($other->getCredentialId()));
+        self::assertCount(0, $this->repository->findByUserId($userId));
+    }
+
+    private function persistCredential(string $record, ?string $userId = null): PasskeyCredential
     {
         $credential = new PasskeyCredential(
             $this->faker->uuid(),
-            $this->faker->uuid(),
+            $userId ?? $this->faker->uuid(),
             $this->faker->sha256(),
             $record,
             $this->faker->word(),
