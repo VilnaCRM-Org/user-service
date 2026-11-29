@@ -6,7 +6,7 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 
-final class ApiRateLimitGraphQlResolverSchemaTest extends RateLimitClientTestCase
+final class ApiRateLimitGraphQlResolverSchemaTest extends ApiRateLimitGraphQlResolverTestCase
 {
     private const SCHEMA_PATH = __DIR__ . '/../../../../../../.github/graphql-spec/spec';
 

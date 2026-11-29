@@ -6,7 +6,7 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitGraphQlResolverTransportTest extends RateLimitClientTestCase
+final class ApiRateLimitGraphQlResolverTransportTest extends ApiRateLimitGraphQlResolverTestCase
 {
     public function testInlineEmailArgumentIsThrottledPerEmail(): void
     {

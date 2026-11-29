@@ -8,7 +8,7 @@ use App\User\Domain\Entity\PendingTwoFactor;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
 
-final class ApiRateLimitGraphQlResolverPendingSessionTest extends RateLimitClientTestCase
+final class ApiRateLimitGraphQlResolverPendingSessionTest extends ApiRateLimitGraphQlResolverTestCase
 {
     public function testAliasesOfOneSessionLookItUpOnceButKeepEveryTarget(): void
     {
@@ -82,30 +82,5 @@ final class ApiRateLimitGraphQlResolverPendingSessionTest extends RateLimitClien
         }
 
         return 'mutation { ' . implode(' ', $fields) . ' }';
-    }
-
-    /**
-     * @param list<array{name: string, key: string}> $targets
-     *
-     * @return list<string>
-     */
-    private function keysOf(array $targets, string $name): array
-    {
-        $keys = [];
-        foreach ($targets as $target) {
-            if ($target['name'] === $name) {
-                $keys[] = $target['key'];
-            }
-        }
-
-        return $keys;
-    }
-
-    /**
-     * @param list<array{name: string, key: string}> $targets
-     */
-    private function countTargets(array $targets, string $name): int
-    {
-        return count($this->keysOf($targets, $name));
     }
 }
