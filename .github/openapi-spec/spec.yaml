@@ -1113,6 +1113,86 @@ paths:
               scope: 'profile email'
         required: true
       security: []
+  '/api/avatars/{key}':
+    summary: 'Serves a profile photo'
+    description: 'Public. Returns the stored 512x512 WebP image.'
+    get:
+      operationId: avatar_serve_get
+      tags:
+        - User
+      responses:
+        '200':
+          description: 'The avatar image.'
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Cache-Control:
+              description: 'Cache control policy.'
+              schema:
+                type: string
+              example: 'public, max-age=86400'
+        '404':
+          description: 'No avatar is stored under this key.'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/404
+                title: 'An error occurred'
+                detail: 'Avatar not found.'
+                status: 404
+        '500':
+          description: 'Internal server error'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/500
+                title: 'An error occurred'
+                detail: 'Something went wrong'
+                status: 500
+          headers: {  }
+      summary: 'Serves a profile photo'
+      description: 'Serves the re-encoded image stored under a server-generated key.'
+      parameters:
+        -
+          name: key
+          in: path
+          description: 'Server-generated avatar object key.'
+          required: true
+          deprecated: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{32}\.webp$'
+          style: simple
+          explode: false
+          example: 0123456789abcdef0123456789abcdef.webp
+      security: []
   /api/users:
     get:
       operationId: api_users_get_collection
@@ -2255,6 +2335,134 @@ paths:
               oldPassword: Password1!
               newPassword: Password1!
         required: true
+  '/api/users/{id}/avatar':
+    post:
+      operationId: upload_avatar_http
+      tags:
+        - User
+      responses:
+        '200':
+          description: 'Photo stored; the user with its new avatarUrl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User-output'
+        '401':
+          description: 'Authentication required'
+        '403':
+          description: 'The caller is not the owner'
+        '404':
+          description: 'User not found'
+        '413':
+          description: 'Request body too large'
+        '415':
+          description: 'Unsupported media type'
+        '422':
+          description: 'Missing file, oversized file, non-image or unaccepted image type'
+        '429':
+          description: 'Too many photo changes'
+        '503':
+          description: 'The photo could not be stored; retry later'
+        '500':
+          description: 'Internal server error'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/500
+                title: 'An error occurred'
+                detail: 'Something went wrong'
+                status: 500
+          headers: {  }
+      summary: 'Uploads or replaces the profile photo'
+      description: 'Owner-only. Send a multipart/form-data request with one file part named "avatar". The type is detected from the file bytes (JPEG, PNG or WebP only), the size and the pixel dimensions are limited, and the image is re-encoded to a 512x512 WebP without any metadata (EXIF/GPS included). A previous photo is deleted.'
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'User identifier'
+          required: true
+          deprecated: false
+          schema:
+            type: string
+          style: simple
+          explode: false
+      requestBody:
+        description: ''
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - avatar
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+                  description: 'JPEG, PNG or WebP image, at most 2 MB, at most 4096x4096 pixels.'
+        required: true
+    delete:
+      operationId: remove_avatar_http
+      tags:
+        - User
+      responses:
+        '204':
+          description: 'Photo removed (also when there was none)'
+          content: {  }
+        '401':
+          description: 'Authentication required'
+        '403':
+          description: 'The caller is not the owner'
+        '404':
+          description: 'User not found'
+        '429':
+          description: 'Too many photo changes'
+        '500':
+          description: 'Internal server error'
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  title: { type: string }
+                  detail: { type: string }
+                  status: { type: integer }
+                required:
+                  - type
+                  - title
+                  - detail
+                  - status
+              example:
+                type: /errors/500
+                title: 'An error occurred'
+                detail: 'Something went wrong'
+                status: 500
+          headers: {  }
+      summary: 'Removes the profile photo'
+      description: 'Owner-only. Sets avatarUrl to null and deletes the stored object.'
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'User identifier'
+          required: true
+          deprecated: false
+          schema:
+            type: string
+          style: simple
+          explode: false
   '/api/users/{id}/resend-confirmation-email':
     post:
       operationId: api_users_idresend-confirmation-email_post
@@ -2424,220 +2632,6 @@ paths:
               type: object
               properties: {  }
         required: false
-  '/api/users/{id}/avatar':
-    post:
-      operationId: upload_avatar_http
-      tags:
-        - User
-      responses:
-        '200':
-          description: 'Photo stored; the user with its new avatarUrl'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/User-output'
-        '401':
-          description: 'Authentication required'
-        '403':
-          description: 'The caller is not the owner'
-        '404':
-          description: 'User not found'
-        '413':
-          description: 'Request body too large'
-        '415':
-          description: 'Unsupported media type'
-        '422':
-          description: 'Missing file, oversized file, non-image or unaccepted image type'
-        '429':
-          description: 'Too many photo changes'
-        '503':
-          description: 'The photo could not be stored; retry later'
-        '500':
-          description: 'Internal server error'
-          content:
-            application/problem+json:
-              schema:
-                type: object
-                properties:
-                  type: { type: string }
-                  title: { type: string }
-                  detail: { type: string }
-                  status: { type: integer }
-                required:
-                  - type
-                  - title
-                  - detail
-                  - status
-              example:
-                type: /errors/500
-                title: 'An error occurred'
-                detail: 'Something went wrong'
-                status: 500
-          headers: {  }
-      summary: 'Uploads or replaces the profile photo'
-      description: 'Owner-only. Send a multipart/form-data request with one file part named "avatar". The type is detected from the file bytes (JPEG, PNG or WebP only), the size and the pixel dimensions are limited, and the image is re-encoded to a 512x512 WebP without any metadata (EXIF/GPS included). A previous photo is deleted.'
-      parameters:
-        -
-          name: id
-          in: path
-          description: 'User identifier'
-          required: true
-          deprecated: false
-          schema:
-            type: string
-            format: uuid
-            enum:
-              - 018dd6ba-e901-7a8c-b27d-65d122caca6e
-          style: simple
-          explode: false
-          example: 018dd6ba-e901-7a8c-b27d-65d122caca6e
-      requestBody:
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required:
-                - avatar
-              properties:
-                avatar:
-                  type: string
-                  format: binary
-                  description: 'JPEG, PNG or WebP image, at most 2 MB, at most 4096x4096 pixels.'
-        required: true
-    delete:
-      operationId: remove_avatar_http
-      tags:
-        - User
-      responses:
-        '204':
-          description: 'Photo removed (also when there was none)'
-        '401':
-          description: 'Authentication required'
-        '403':
-          description: 'The caller is not the owner'
-        '404':
-          description: 'User not found'
-        '429':
-          description: 'Too many photo changes'
-        '500':
-          description: 'Internal server error'
-          content:
-            application/problem+json:
-              schema:
-                type: object
-                properties:
-                  type: { type: string }
-                  title: { type: string }
-                  detail: { type: string }
-                  status: { type: integer }
-                required:
-                  - type
-                  - title
-                  - detail
-                  - status
-              example:
-                type: /errors/500
-                title: 'An error occurred'
-                detail: 'Something went wrong'
-                status: 500
-          headers: {  }
-      summary: 'Removes the profile photo'
-      description: 'Owner-only. Sets avatarUrl to null and deletes the stored object.'
-      parameters:
-        -
-          name: id
-          in: path
-          description: 'User identifier'
-          required: true
-          deprecated: false
-          schema:
-            type: string
-            format: uuid
-            enum:
-              - 018dd6ba-e901-7a8c-b27d-65d122caca6f
-          style: simple
-          explode: false
-          example: 018dd6ba-e901-7a8c-b27d-65d122caca6f
-  '/api/avatars/{key}':
-    summary: 'Serves a profile photo'
-    description: 'Public. Returns the stored 512x512 WebP image.'
-    get:
-      operationId: avatar_serve_get
-      tags:
-        - User
-      responses:
-        '200':
-          description: 'The avatar image.'
-          content:
-            image/webp:
-              schema:
-                type: string
-                format: binary
-          headers:
-            Cache-Control:
-              description: 'Cache control policy.'
-              schema:
-                type: string
-              example: 'public, max-age=86400'
-        '404':
-          description: 'No avatar is stored under this key.'
-          content:
-            application/problem+json:
-              schema:
-                type: object
-                properties:
-                  type: { type: string }
-                  title: { type: string }
-                  detail: { type: string }
-                  status: { type: integer }
-                required:
-                  - type
-                  - title
-                  - detail
-                  - status
-              example:
-                type: /errors/404
-                title: 'An error occurred'
-                detail: 'Avatar not found.'
-                status: 404
-        '500':
-          description: 'Internal server error'
-          content:
-            application/problem+json:
-              schema:
-                type: object
-                properties:
-                  type: { type: string }
-                  title: { type: string }
-                  detail: { type: string }
-                  status: { type: integer }
-                required:
-                  - type
-                  - title
-                  - detail
-                  - status
-              example:
-                type: /errors/500
-                title: 'An error occurred'
-                detail: 'Something went wrong'
-                status: 500
-          headers: {  }
-      summary: 'Serves a profile photo'
-      description: 'Serves the re-encoded image stored under a server-generated key.'
-      parameters:
-        -
-          name: key
-          in: path
-          description: 'Server-generated avatar object key.'
-          required: true
-          deprecated: false
-          schema:
-            type: string
-            pattern: '^[a-f0-9]{32}\.webp$'
-          style: simple
-          explode: false
-          example: 0123456789abcdef0123456789abcdef.webp
-      security: []
   /api/reset-password:
     post:
       operationId: request_password_reset
@@ -3062,6 +3056,7 @@ components:
         confirmed:
           type: boolean
         avatarUrl:
+          readOnly: true
           type:
             - string
             - 'null'
@@ -3184,6 +3179,7 @@ components:
         confirmed:
           type: boolean
         avatarUrl:
+          readOnly: true
           type:
             - string
             - 'null'
@@ -3203,6 +3199,7 @@ components:
             confirmed:
               type: boolean
             avatarUrl:
+              readOnly: true
               type:
                 - string
                 - 'null'
