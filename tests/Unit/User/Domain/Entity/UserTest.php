@@ -69,7 +69,10 @@ final class UserTest extends UserTestCase
         $hashedNewPassword = $this->faker->password();
         $eventID = $this->faker->uuid();
 
-        $expectedEvent = $this->setupEmailChangeRequestedFactoryMock($updateData->newEmail, $eventID);
+        $expectedEvent = $this->setupEmailChangeRequestedFactoryMock(
+            $updateData->newEmail,
+            $eventID
+        );
 
         $events = $this->user->update(
             $updateData,
@@ -173,13 +176,7 @@ final class UserTest extends UserTestCase
             $this->faker->password(),
             $this->faker->password(),
         );
-        $this->userUpdateEventFactory->method('createEmailChangeRequested')
-            ->willReturn(new EmailChangeRequestedEvent(
-                (string) $this->user->getId(),
-                $this->user->getEmail(),
-                $newEmail,
-                $eventID
-            ));
+        $this->stubEmailChangeRequestedEvent($newEmail, $eventID);
         $currentNormalized = $this->user->getNormalizedEmail();
 
         $this->user->update(
@@ -318,6 +315,17 @@ final class UserTest extends UserTestCase
             $this->faker->password(),
             $this->faker->password()
         );
+    }
+
+    private function stubEmailChangeRequestedEvent(string $newEmail, string $eventID): void
+    {
+        $this->userUpdateEventFactory->method('createEmailChangeRequested')
+            ->willReturn(new EmailChangeRequestedEvent(
+                (string) $this->user->getId(),
+                $this->user->getEmail(),
+                $newEmail,
+                $eventID
+            ));
     }
 
     private function setupEmailChangeRequestedFactoryMock(

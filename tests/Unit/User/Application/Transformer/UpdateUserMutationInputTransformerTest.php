@@ -66,7 +66,8 @@ final class UpdateUserMutationInputTransformerTest extends UnitTestCase
     {
         $transformer = new UpdateUserMutationInputTransformer();
 
-        $this->assertSame('123456', $transformer->transform(['twoFactorCode' => '123456'])->twoFactorCode);
+        $input = $transformer->transform(['twoFactorCode' => '123456']);
+        $this->assertSame('123456', $input->twoFactorCode);
         $this->assertNull($transformer->transform([])->twoFactorCode);
     }
 

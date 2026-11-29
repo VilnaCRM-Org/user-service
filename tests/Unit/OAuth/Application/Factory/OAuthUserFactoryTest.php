@@ -20,7 +20,8 @@ final class OAuthUserFactoryTest extends UnitTestCase
         $hasher->method('hash')->willReturn('random-hash');
         $eventIdFactory = $this->createMock(EventIdFactoryInterface::class);
         $eventIdFactory->method('generate')->willReturn($this->faker->uuid());
-        $factory = new OAuthUserFactory($hasher, $eventIdFactory, new UuidTransformer(new UuidFactory()));
+        $uuidTransformer = new UuidTransformer(new UuidFactory());
+        $factory = new OAuthUserFactory($hasher, $eventIdFactory, $uuidTransformer);
 
         $user = $factory->create(new OAuthUserProfile(
             $this->faker->safeEmail(),

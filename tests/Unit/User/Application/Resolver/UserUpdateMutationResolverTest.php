@@ -137,10 +137,9 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
         $updateData = new UserUpdate('new@example.com', $initials, null, null, '123456');
         $this->prepareCommandExpectations($user, $updateData, 'sid');
 
-        $this->resolver->__invoke($user, ['args' => ['input' => [
-            'email' => 'new@example.com',
-            'twoFactorCode' => '123456',
-        ]]]);
+        $input = ['email' => 'new@example.com', 'twoFactorCode' => '123456'];
+
+        $this->resolver->__invoke($user, ['args' => ['input' => $input]]);
     }
 
     public function testInvokeWithNullSecurityToken(): void

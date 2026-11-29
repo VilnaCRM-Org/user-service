@@ -79,7 +79,11 @@ final class UserProfileStateTest extends UserTestCase
         $this->subject->markPasswordAsUnknown();
         $event = $this->stubPasswordChanged($eventID);
 
-        $events = $this->subject->setInitialPassword($hash, $eventID, $this->userUpdateEventFactory);
+        $events = $this->subject->setInitialPassword(
+            $hash,
+            $eventID,
+            $this->userUpdateEventFactory
+        );
 
         $this->assertSame($hash, $this->subject->getPassword());
         $this->assertTrue($this->subject->hasPassword());
@@ -109,13 +113,13 @@ final class UserProfileStateTest extends UserTestCase
         $user->setConfirmed(false);
         $user->setPendingEmail('New.Address@Example.com');
         $eventID = $this->faker->uuid();
-        $expected = new EmailChangedEvent((string) $user->getId(), 'New.Address@Example.com', 'old@example.com', $eventID);
-        $this->userUpdateEventFactory->expects($this->once())
-            ->method('createEmailChanged')
-            ->with($user, 'old@example.com', $eventID)
-            ->willReturn($expected);
+        $expected = $this->expectEmailChanged($user, $eventID);
 
-        $event = $user->completeEmailChange('New.Address@Example.com', $eventID, $this->userUpdateEventFactory);
+        $event = $user->completeEmailChange(
+            'New.Address@Example.com',
+            $eventID,
+            $this->userUpdateEventFactory
+        );
 
         $this->assertSame($expected, $event);
         $this->assertSame('New.Address@Example.com', $user->getEmail());
@@ -134,6 +138,22 @@ final class UserProfileStateTest extends UserTestCase
         $this->assertNull($user->getPendingEmail());
         $this->assertSame('old@example.com', $user->getEmail());
         $this->assertTrue($user->isConfirmed());
+    }
+
+    private function expectEmailChanged(User $user, string $eventID): EmailChangedEvent
+    {
+        $expected = new EmailChangedEvent(
+            (string) $user->getId(),
+            'New.Address@Example.com',
+            'old@example.com',
+            $eventID
+        );
+        $this->userUpdateEventFactory->expects($this->once())
+            ->method('createEmailChanged')
+            ->with($user, 'old@example.com', $eventID)
+            ->willReturn($expected);
+
+        return $expected;
     }
 
     private function createUser(string $email): User

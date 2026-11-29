@@ -26,6 +26,7 @@ use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
 use App\User\Domain\Factory\UserFactory;
 use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
+use ArrayObject;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -68,50 +69,35 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
     {
         $user = $this->user('old@example.com');
         $user->setPendingEmail('new@example.com');
-        $this->userRepository->method('findByEmailCaseInsensitive')->willReturn(new UserCollection());
-        $changed = new EmailChangedEvent($user->getId(), 'new@example.com', 'old@example.com', 'event-id');
-        $this->eventFactory->expects($this->once())
-            ->method('createEmailChanged')
-            ->with($user, 'old@example.com', 'event-id')
-            ->willReturn($changed);
-        $updated = new UserUpdatedEvent($user->getId(), 'new@example.com', 'old@example.com', 'event-id');
-        $this->eventFactory->expects($this->once())
-            ->method('createUserUpdated')
-            ->with($user, 'old@example.com', 'event-id')
-            ->willReturn($updated);
-        $this->userRepository->expects($this->once())->method('save')->with($user);
-        $this->requestRepository->expects($this->once())->method('deleteByUserId')->with($user->getId());
+        $this->userRepository->method('findByEmailCaseInsensitive')
+            ->willReturn(new UserCollection());
+        [$changed, $updated] = $this->expectEventsCreated($user);
+        $this->expectSwitchPersisted($user);
         $revoked = new AllSessionsRevokedEvent($user->getId(), 'email_change', 3, 'event-id');
         $this->revoker->expects($this->once())
             ->method('revoke')
             ->with($user->getId(), '', 'email_change', 'event-id')
             ->willReturn($revoked);
-        $published = [];
-        $this->eventBus->expects($this->once())
-            ->method('publish')
-            ->willReturnCallback(static function (DomainEvent ...$events) use (&$published): void {
-                $published = $events;
-            });
+        $published = $this->capturePublished();
 
-        $this->handler->__invoke(new ConfirmEmailChangeCommand($user, $this->request($user, '+1 hour')));
+        $this->confirm($user, '+1 hour');
 
         $this->assertSame('new@example.com', $user->getEmail());
         $this->assertTrue($user->isConfirmed());
         $this->assertNull($user->getPendingEmail());
-        $this->assertSame([$changed, $updated, $revoked], $published);
+        $this->assertSame([$changed, $updated, $revoked], $published->getArrayCopy());
     }
 
     public function testAnExpiredRequestIsDroppedAndRejected(): void
     {
         $user = $this->user('old@example.com');
         $user->setPendingEmail('new@example.com');
-        $this->userRepository->expects($this->once())->method('save')->with($user);
-        $this->requestRepository->expects($this->once())->method('deleteByUserId')->with($user->getId());
+        $this->expectSwitchPersisted($user);
         $this->eventBus->expects($this->never())->method('publish');
         $this->revoker->expects($this->never())->method('revoke');
 
         try {
-            $this->handler->__invoke(new ConfirmEmailChangeCommand($user, $this->request($user, '-1 hour')));
+            $this->confirm($user, '-1 hour');
             $this->fail('Expected EmailChangeTokenExpiredException.');
         } catch (EmailChangeTokenExpiredException) {
             $this->assertSame('old@example.com', $user->getEmail());
@@ -137,7 +123,9 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
 
         $this->expectException(EmailChangeTokenExpiredException::class);
 
-        $handler->__invoke(new ConfirmEmailChangeCommand($user, $this->request($user, '+1 hour')));
+        $handler->__invoke(
+            new ConfirmEmailChangeCommand($user, $this->request($user, '+1 hour'))
+        );
     }
 
     public function testAnAddressTakenByAnotherAccountBlocksTheSwitch(): void
@@ -150,7 +138,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
         $this->eventBus->expects($this->never())->method('publish');
 
         try {
-            $this->handler->__invoke(new ConfirmEmailChangeCommand($user, $this->request($user, '+1 hour')));
+            $this->confirm($user, '+1 hour');
             $this->fail('Expected DuplicateEmailException.');
         } catch (DuplicateEmailException) {
             $this->assertSame('old@example.com', $user->getEmail());
@@ -161,36 +149,87 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
     {
         $user = $this->user('old@example.com');
         $user->setPendingEmail('Old@Example.com');
-        $this->userRepository->method('findByEmailCaseInsensitive')->willReturn(new UserCollection([$user]));
+        $this->userRepository->method('findByEmailCaseInsensitive')
+            ->willReturn(new UserCollection([$user]));
         $this->eventFactory->method('createEmailChanged')
-            ->willReturn(new EmailChangedEvent($user->getId(), 'Old@Example.com', 'old@example.com', 'event-id'));
+            ->willReturn(
+                new EmailChangedEvent(
+                    $user->getId(),
+                    'Old@Example.com',
+                    'old@example.com',
+                    'event-id'
+                )
+            );
         $this->eventFactory->method('createUserUpdated')
             ->willReturn(new UserUpdatedEvent($user->getId(), 'Old@Example.com', null, 'event-id'));
 
-        $this->handler->__invoke(new ConfirmEmailChangeCommand(
-            $user,
-            new EmailChangeRequest(
-                'c',
-                'x',
-                $user->getId(),
-                'old@example.com',
-                'Old@Example.com',
-                new DateTimeImmutable('+1 hour'),
-                new DateTimeImmutable()
-            )
-        ));
+        $request = $this->request($user, '+1 hour', 'Old@Example.com');
+        $this->handler->__invoke(new ConfirmEmailChangeCommand($user, $request));
 
         $this->assertSame('Old@Example.com', $user->getEmail());
     }
 
-    private function request(User $user, string $expiresIn): EmailChangeRequest
+    /**
+     * @return ArrayObject<int, DomainEvent>
+     */
+    private function capturePublished(): ArrayObject
     {
+        $published = new ArrayObject();
+        $this->eventBus->expects($this->once())
+            ->method('publish')
+            ->willReturnCallback(static function (DomainEvent ...$events) use ($published): void {
+                $published->exchangeArray($events);
+            });
+
+        return $published;
+    }
+
+    private function confirm(User $user, string $expiresIn): void
+    {
+        $this->handler->__invoke(
+            new ConfirmEmailChangeCommand($user, $this->request($user, $expiresIn))
+        );
+    }
+
+    /**
+     * @return array{EmailChangedEvent, UserUpdatedEvent}
+     */
+    private function expectEventsCreated(User $user): array
+    {
+        $id = $user->getId();
+        $changed = new EmailChangedEvent($id, 'new@example.com', 'old@example.com', 'event-id');
+        $this->eventFactory->expects($this->once())
+            ->method('createEmailChanged')
+            ->with($user, 'old@example.com', 'event-id')
+            ->willReturn($changed);
+        $updated = new UserUpdatedEvent($id, 'new@example.com', 'old@example.com', 'event-id');
+        $this->eventFactory->expects($this->once())
+            ->method('createUserUpdated')
+            ->with($user, 'old@example.com', 'event-id')
+            ->willReturn($updated);
+
+        return [$changed, $updated];
+    }
+
+    private function expectSwitchPersisted(User $user): void
+    {
+        $this->userRepository->expects($this->once())->method('save')->with($user);
+        $this->requestRepository->expects($this->once())
+            ->method('deleteByUserId')
+            ->with($user->getId());
+    }
+
+    private function request(
+        User $user,
+        string $expiresIn,
+        string $newEmail = 'new@example.com'
+    ): EmailChangeRequest {
         return new EmailChangeRequest(
             'c',
             'x',
             $user->getId(),
             $user->getEmail(),
-            'new@example.com',
+            $newEmail,
             new DateTimeImmutable($expiresIn),
             new DateTimeImmutable()
         );
@@ -202,7 +241,8 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
             $email,
             'AB',
             $this->faker->password(),
-            (new UuidTransformer(new SharedUuidFactory()))->transformFromString($this->faker->uuid())
+            (new UuidTransformer(new SharedUuidFactory()))
+                ->transformFromString($this->faker->uuid())
         );
     }
 }

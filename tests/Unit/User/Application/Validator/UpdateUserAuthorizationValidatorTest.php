@@ -40,7 +40,9 @@ final class UpdateUserAuthorizationValidatorTest extends UnitTestCase
         $this->hasher->expects($this->never())->method('verify');
         $this->stepUp->expects($this->never())->method('assertStepUp');
 
-        $this->validator->validate($this->command($user, new UserUpdate('owner@example.com', 'NE')));
+        $this->validator->validate(
+            $this->command($user, new UserUpdate('owner@example.com', 'NE'))
+        );
 
         $this->addToAssertionCount(1);
     }
@@ -50,7 +52,9 @@ final class UpdateUserAuthorizationValidatorTest extends UnitTestCase
         $user = $this->user('Owner@Example.com');
         $this->stepUp->expects($this->never())->method('assertStepUp');
 
-        $this->validator->validate($this->command($user, new UserUpdate('owner@example.com', 'NE')));
+        $this->validator->validate(
+            $this->command($user, new UserUpdate('owner@example.com', 'NE'))
+        );
 
         $this->addToAssertionCount(1);
     }
@@ -151,7 +155,9 @@ final class UpdateUserAuthorizationValidatorTest extends UnitTestCase
         $user = $this->user('owner@example.com');
         $user->markPasswordAsUnknown();
 
-        $this->validator->validate($this->command($user, new UserUpdate('owner@example.com', 'NE')));
+        $this->validator->validate(
+            $this->command($user, new UserUpdate('owner@example.com', 'NE'))
+        );
 
         $this->addToAssertionCount(1);
     }

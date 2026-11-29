@@ -64,18 +64,9 @@ final class SetPasswordCommandHandlerTest extends UnitTestCase
     {
         $user = $this->user(false);
         $this->stepUp->expects($this->once())->method('assertStepUp')->with($user, 'sid', '123456');
-        $this->hasher->expects($this->once())->method('hash')->with('New1password')->willReturn('new-hash');
-        $this->eventFactory->method('createPasswordChanged')
-            ->willReturn(new PasswordChangedEvent($user->getEmail(), 'event-id'));
-        $this->eventFactory->expects($this->once())
-            ->method('createUserUpdated')
-            ->with($user, null, 'event-id')
-            ->willReturn(new UserUpdatedEvent($user->getId(), $user->getEmail(), null, 'event-id'));
-        $revoked = new AllSessionsRevokedEvent($user->getId(), 'password_change', 1, 'event-id');
-        $this->revoker->expects($this->once())
-            ->method('revoke')
-            ->with($user->getId(), 'sid', 'password_change', 'event-id')
-            ->willReturn($revoked);
+        $this->hasher->expects($this->once())->method('hash')
+            ->with('New1password')->willReturn('new-hash');
+        $revoked = $this->expectEventsAndRevocation($user);
         $this->userRepository->expects($this->once())->method('save')->with($user);
         $published = [];
         $this->eventBus->expects($this->once())
@@ -129,13 +120,31 @@ final class SetPasswordCommandHandlerTest extends UnitTestCase
         }
     }
 
+    private function expectEventsAndRevocation(User $user): AllSessionsRevokedEvent
+    {
+        $this->eventFactory->method('createPasswordChanged')
+            ->willReturn(new PasswordChangedEvent($user->getEmail(), 'event-id'));
+        $this->eventFactory->expects($this->once())
+            ->method('createUserUpdated')
+            ->with($user, null, 'event-id')
+            ->willReturn(new UserUpdatedEvent($user->getId(), $user->getEmail(), null, 'event-id'));
+        $revoked = new AllSessionsRevokedEvent($user->getId(), 'password_change', 1, 'event-id');
+        $this->revoker->expects($this->once())
+            ->method('revoke')
+            ->with($user->getId(), 'sid', 'password_change', 'event-id')
+            ->willReturn($revoked);
+
+        return $revoked;
+    }
+
     private function user(bool $hasPassword): User
     {
         $user = (new UserFactory())->create(
             $this->faker->unique()->email(),
             'AB',
             $this->faker->password(),
-            (new UuidTransformer(new SharedUuidFactory()))->transformFromString($this->faker->uuid())
+            (new UuidTransformer(new SharedUuidFactory()))
+                ->transformFromString($this->faker->uuid())
         );
         $user->setHasPassword($hasPassword);
 

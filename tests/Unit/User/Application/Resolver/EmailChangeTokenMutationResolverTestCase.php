@@ -12,6 +12,7 @@ use App\User\Application\Query\GetUserQueryHandlerInterface;
 use App\User\Application\Resolver\AbstractEmailChangeTokenMutationResolver;
 use App\User\Application\Validator\MutationInputValidator;
 use App\User\Domain\Entity\EmailChangeRequest;
+use App\User\Domain\Entity\User;
 use App\User\Domain\Exception\EmailChangeTokenNotFoundException;
 use App\User\Domain\Factory\UserFactory;
 use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
@@ -40,21 +41,8 @@ abstract class EmailChangeTokenMutationResolverTestCase extends UnitTestCase
 
     public function testDispatchesTheCommandForTheTokenOwner(): void
     {
-        $user = (new UserFactory())->create(
-            $this->faker->email(),
-            'AB',
-            $this->faker->password(),
-            (new UuidTransformer(new UuidFactory()))->transformFromString($this->faker->uuid())
-        );
-        $request = new EmailChangeRequest(
-            'c',
-            'x',
-            $user->getId(),
-            'o@example.com',
-            'n@example.com',
-            new DateTimeImmutable('+1 hour'),
-            new DateTimeImmutable()
-        );
+        $user = $this->createUser();
+        $request = $this->createRequestFor($user->getId());
         $this->validator->expects($this->once())
             ->method('validate')
             ->with($this->equalTo($this->expectedInput('plain-token')));
@@ -62,7 +50,8 @@ abstract class EmailChangeTokenMutationResolverTestCase extends UnitTestCase
             ->method($this->consumeMethod())
             ->with('plain-token')
             ->willReturn($request);
-        $this->users->expects($this->once())->method('handle')->with($user->getId())->willReturn($user);
+        $this->users->expects($this->once())->method('handle')
+            ->with($user->getId())->willReturn($user);
         $commandClass = $this->commandClass();
         $this->commandBus->expects($this->once())
             ->method('dispatch')
@@ -93,6 +82,29 @@ abstract class EmailChangeTokenMutationResolverTestCase extends UnitTestCase
     abstract protected function commandClass(): string;
 
     abstract protected function expectedInput(string $token): object;
+
+    private function createUser(): User
+    {
+        return (new UserFactory())->create(
+            $this->faker->email(),
+            'AB',
+            $this->faker->password(),
+            (new UuidTransformer(new UuidFactory()))->transformFromString($this->faker->uuid())
+        );
+    }
+
+    private function createRequestFor(string $userId): EmailChangeRequest
+    {
+        return new EmailChangeRequest(
+            'c',
+            'x',
+            $userId,
+            'o@example.com',
+            'n@example.com',
+            new DateTimeImmutable('+1 hour'),
+            new DateTimeImmutable()
+        );
+    }
 
     private function invoke(string $token): ?object
     {

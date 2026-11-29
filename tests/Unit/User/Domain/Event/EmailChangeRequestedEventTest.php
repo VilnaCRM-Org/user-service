@@ -11,7 +11,12 @@ final class EmailChangeRequestedEventTest extends UnitTestCase
 {
     public function testCreateEvent(): void
     {
-        $event = new EmailChangeRequestedEvent('user-id', 'old@example.com', 'new@example.com', 'event-id');
+        $event = new EmailChangeRequestedEvent(
+            'user-id',
+            'old@example.com',
+            'new@example.com',
+            'event-id'
+        );
 
         $this->assertSame('user-id', $event->userId);
         $this->assertSame('old@example.com', $event->oldEmail);

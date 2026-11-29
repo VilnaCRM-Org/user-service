@@ -7,6 +7,7 @@ namespace App\Tests\Unit\User\Infrastructure\Command;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Entity\User;
 use App\User\Infrastructure\Command\BackfillSocialAccountsHasPasswordBackfiller;
+use ArrayObject;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use MongoDB\BSON\UTCDateTime;
 use MongoDB\Collection;
@@ -49,13 +50,11 @@ final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
 
         $this->backfiller->backfill(true);
 
-        $this->assertSame(
-            [[], [
-                'projection' => ['_id' => 0, 'user_id' => 1, 'created_at' => 1],
-                'batchSize' => 100,
-            ]],
-            $captured
-        );
+        $options = [
+            'projection' => ['_id' => 0, 'user_id' => 1, 'created_at' => 1],
+            'batchSize' => 100,
+        ];
+        $this->assertSame([[], $options], $captured);
     }
 
     public function testSumsMatchedAndModifiedCountsAcrossBatches(): void
@@ -99,24 +98,12 @@ final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
             ['user_id' => 'wrong-date', 'created_at' => 'yesterday'],
             $this->identity($valid, self::CREATED_MS),
         ]));
-        $filters = [];
-        $this->users->method('find')->willReturnCallback(
-            static function (array $filter, array $options) use (&$filters): ArrayCursor {
-                $filters[] = [$filter, $options];
-
-                return new ArrayCursor([]);
-            }
-        );
+        $filters = $this->captureUserQueries();
 
         $this->backfiller->backfill(true);
 
-        $this->assertSame(
-            [[
-                ['_id' => ['$in' => [$valid]], 'hasPassword' => ['$exists' => false]],
-                ['projection' => ['_id' => 1]],
-            ]],
-            $filters
-        );
+        $query = ['_id' => ['$in' => [$valid]], 'hasPassword' => ['$exists' => false]];
+        $this->assertSame([[$query, ['projection' => ['_id' => 1]]]], $filters->getArrayCopy());
     }
 
     public function testKeepsTheEarliestIdentityWhenItComesFirst(): void
@@ -145,6 +132,23 @@ final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
         $result = $this->backfiller->backfill(true);
 
         $this->assertSame(0, $result['matched']);
+    }
+
+    /**
+     * @return ArrayObject<int, list<array<array-key, array<array-key, scalar|array>>>>
+     */
+    private function captureUserQueries(): ArrayObject
+    {
+        $filters = new ArrayObject();
+        $this->users->method('find')->willReturnCallback(
+            static function (array $filter, array $options) use ($filters): ArrayCursor {
+                $filters->append([$filter, $options]);
+
+                return new ArrayCursor([]);
+            }
+        );
+
+        return $filters;
     }
 
     private function stubUsersEchoingFilterIds(): void

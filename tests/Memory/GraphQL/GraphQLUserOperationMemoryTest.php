@@ -120,7 +120,8 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
 
         // The e-mail change is only requested: the account keeps its address
         // until the new one is confirmed.
-        $this->assertReturnedUser($payload, $fixture['user']->getId(), $fixture['user']->getEmail());
+        $user = $fixture['user'];
+        $this->assertReturnedUser($payload, $user->getId(), $user->getEmail());
     }
 
     private function exerciseDeleteUser(KernelBrowser $client, int $iteration): void

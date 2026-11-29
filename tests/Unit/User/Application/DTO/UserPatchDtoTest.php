@@ -34,7 +34,8 @@ final class UserPatchDtoTest extends UnitTestCase
         $this->assertNull((new UserPatchDto())->twoFactorCode);
         $this->assertSame(
             '123456',
-            (new UserPatchDto($email, $initials, $oldPassword, $newPassword, '123456'))->twoFactorCode
+            (new UserPatchDto($email, $initials, $oldPassword, $newPassword, '123456'))
+                ->twoFactorCode
         );
     }
 }

@@ -194,13 +194,17 @@ final class UserProfileChangeContext implements Context
      * @param array<string, string|null> $fields
      * @param array<string>|null $responseFields
      */
-    private function prepare(string $mutationName, array $fields, ?array $responseFields = null): void
-    {
+    private function prepare(
+        string $mutationName,
+        array $fields,
+        ?array $responseFields = null
+    ): void {
         $input = new GenericUserGraphQLMutationInput($fields);
         $this->state->setQueryName($mutationName);
         $this->state->setGraphQLInput($input);
 
-        $responseFields ??= $this->state->getResponseContent() ?: ['id'];
+        $stored = $this->state->getResponseContent();
+        $responseFields ??= $stored === [] || $stored === null ? ['id'] : $stored;
         $mutation = (string) (new RootType($mutationName))->addArgument(
             new Argument('input', $input->toGraphQLArguments())
         )->addSubType((new Type('user'))->addSubTypes($responseFields));

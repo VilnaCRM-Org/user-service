@@ -189,15 +189,13 @@ final class OAuthUserResolverTest extends UnitTestCase
     {
         $provider = $this->createProvider();
         $email = strtolower($this->faker->safeEmail());
-        $hashedPassword = $this->faker->sha256();
 
         $this->arrangeNoIdentityMatch();
         $this->findUserByEmailQueryHandler->expects($this->once())
             ->method('find')
             ->with($email)
             ->willReturn(null);
-        $this->passwordHasher->method('hash')
-            ->willReturn($hashedPassword);
+        $this->passwordHasher->method('hash')->willReturn($this->faker->sha256());
 
         $this->userRepo->expects($this->once())->method('save');
         $this->socialIdentityRepo->expects($this->once())
