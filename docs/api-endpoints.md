@@ -121,13 +121,15 @@ mutation {
 
 ### Profile changes (`updateUser`, `setPasswordUser`, e-mail change)
 
-`password` (GraphQL) and `oldPassword` (REST PATCH) are optional. What a call needs depends on what it changes: A PATCH with an empty body changes nothing and returns 200; a blank `oldPassword` is still rejected as "should not be blank".
+`password` (GraphQL) and `oldPassword` (REST PATCH) are optional. What a call needs depends on what it changes:
 
 | Change        | Proof                                                                                                                                                                        |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `initials`    | The authenticated owner session                                                                                                                                              |
 | `email`       | A sign-in no older than 5 minutes ("Re-authentication required." otherwise), plus `twoFactorCode` when 2FA is enabled. No password. The change is only requested, see below. |
 | `newPassword` | The current password (`password` / `oldPassword`). An account without a known password cannot use this path.                                                                 |
+
+A PATCH with an empty body changes nothing and returns 200; a blank `oldPassword` is still rejected as "should not be blank" (422).
 
 ```graphql
 mutation {
