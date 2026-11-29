@@ -8,15 +8,12 @@ use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 use App\User\Application\Command\CompletePasskeySignInCommand;
 use App\User\Application\DTO\PasskeyAuthenticationResult;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
-use App\User\Application\Resolver\PasskeyCredentialResolver;
-use App\User\Application\Resolver\PasskeyUserResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
+use App\User\Application\Service\PasskeySignInCredentialVerifier;
 use App\User\Application\Service\PasskeyTwoFactorHandler;
-use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Domain\Entity\User;
-use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use DateTimeImmutable;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 
@@ -27,10 +24,7 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
 
     public function __construct(
         private PasskeyChallengeResolver $challengeResolver,
-        private PasskeyCredentialResolver $credentialResolver,
-        private PasskeyUserResolver $userResolver,
-        private PasskeyCredentialValidatorInterface $credentialValidator,
-        private PasskeyCredentialRepositoryInterface $credentialRepository,
+        private PasskeySignInCredentialVerifier $credentialVerifier,
         private PasskeyTwoFactorHandler $twoFactorHandler,
         private PasskeyAuthenticationIssuer $authenticationIssuer
     ) {
@@ -80,12 +74,10 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
         ?string $challengeEmail
     ): array {
         try {
-            $storedCredential = $this->resolveStoredCredential($command->credential, $userId);
-
-            return [
-                $storedCredential,
-                $this->userResolver->resolveCredentialOwner($storedCredential->getUserId()),
-            ];
+            return $this->credentialVerifier->resolveCredentialAndOwner(
+                $command->credential,
+                $userId
+            );
         } catch (UnauthorizedHttpException $exception) {
             $this->authenticationIssuer->publishFailure(
                 $challengeEmail ?? '',
@@ -98,16 +90,6 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
         }
     }
 
-    /**
-     * @param array<string, scalar|array|null> $credential
-     */
-    private function resolveStoredCredential(array $credential, ?string $userId): PasskeyCredential
-    {
-        $credentialId = $this->credentialValidator->extractCredentialId($credential);
-
-        return $this->credentialResolver->resolveForOptionalUser($credentialId, $userId);
-    }
-
     private function verifyAndMarkUsed(
         CompletePasskeySignInCommand $command,
         PasskeyChallenge $challenge,
@@ -115,7 +97,11 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
         PasskeyCredential $storedCredential
     ): DateTimeImmutable {
         try {
-            return $this->verifyAndRecordUsage($challenge, $command->credential, $storedCredential);
+            return $this->credentialVerifier->verifyAndRecordUsage(
+                $challenge,
+                $command->credential,
+                $storedCredential
+            );
         } catch (UnauthorizedHttpException $exception) {
             $this->authenticationIssuer->publishFailure(
                 $email,
@@ -126,33 +112,5 @@ final readonly class CompletePasskeySignInCommandHandler implements CommandHandl
 
             throw $exception;
         }
-    }
-
-    /**
-     * @param array<string, scalar|array|null> $credential
-     */
-    private function verifyAndRecordUsage(
-        PasskeyChallenge $challenge,
-        array $credential,
-        PasskeyCredential $storedCredential
-    ): DateTimeImmutable {
-        $verifiedCredential = $this->credentialValidator->verifyAssertion(
-            $challenge,
-            $credential,
-            $storedCredential
-        );
-        $now = new DateTimeImmutable();
-        $previousCredentialRecord = $storedCredential->getCredentialRecord();
-        $storedCredential->markUsed($verifiedCredential->getCredentialRecord(), $now);
-        $recorded = $this->credentialRepository->recordUsage(
-            $storedCredential,
-            $previousCredentialRecord
-        );
-
-        if (!$recorded) {
-            throw new UnauthorizedHttpException('Bearer', 'Invalid passkey credential.');
-        }
-
-        return $now;
     }
 }

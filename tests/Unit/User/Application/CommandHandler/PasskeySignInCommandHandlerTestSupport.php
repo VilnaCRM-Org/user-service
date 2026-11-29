@@ -24,6 +24,7 @@ use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
 use App\User\Application\Resolver\PasskeyUserResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
+use App\User\Application\Service\PasskeySignInCredentialVerifier;
 use App\User\Application\Service\PasskeyTwoFactorHandler;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
 use App\User\Application\Transformer\PasskeyJsonTransformer;
@@ -90,13 +91,15 @@ final readonly class PasskeySignInCommandHandlerTestSupport
     {
         return new CompletePasskeySignInCommandHandler(
             new PasskeyChallengeResolver($this->challengeRepository),
-            new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
-            new PasskeyUserResolver(
-                $this->userRepository,
-                new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
+            new PasskeySignInCredentialVerifier(
+                new PasskeyCredentialResolver($this->credentialRepository, new NullLogger()),
+                new PasskeyUserResolver(
+                    $this->userRepository,
+                    new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
+                ),
+                $this->credentialValidator,
+                $this->credentialRepository
             ),
-            $this->credentialValidator,
-            $this->credentialRepository,
             new PasskeyTwoFactorHandler(
                 $this->pendingTwoFactorRepository,
                 new ExpiringPendingTwoFactorFactory(
