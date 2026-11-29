@@ -141,10 +141,19 @@ Local registration, password sign-in, and token flows remain unchanged.
 
 #### Profile photos (avatars)
 
-See [User profile photo](user-avatars.md) for the storage, Kubernetes volume and CSP details.
+See [User profile photo](user-avatars.md) for the S3 storage, CDN, bucket policy and CSP details.
 
-- `AVATAR_STORAGE_PATH`: Directory of the local avatar storage adapter; mount a PersistentVolumeClaim here in Kubernetes (default: `/srv/app/var/avatars`).
-- `AVATAR_PUBLIC_BASE_URL`: Public origin used to build `User.avatarUrl` (CDN or ingress path, default: `https://localhost/api/avatars`). Clients with a strict CSP must allow it in `img-src`.
+- `AVATAR_STORAGE_DRIVER`: Avatar storage adapter, `s3` or `local` (default: `s3`; `local` in dev, test and load_test). Any other value fails at boot.
+- `AVATAR_S3_BUCKET`: Bucket of the `s3` driver (placeholder: `change-me-avatars`).
+- `AVATAR_S3_REGION`: Region of the bucket (default: `eu-central-1`).
+- `AVATAR_S3_ENDPOINT`: Endpoint of an S3-compatible store; empty means AWS (default: empty).
+- `AVATAR_S3_USE_PATH_STYLE`: Use path-style addressing, needed by some S3-compatible stores (default: `false`).
+- `AVATAR_S3_PREFIX`: Optional object key prefix such as `avatars/`; it is part of the public URL (default: `avatars/`).
+- `AVATAR_STORAGE_PATH`: Directory of the `local` driver, for development and tests (default: `/srv/app/var/avatars`).
+- `AVATAR_PUBLIC_BASE_URL`: Public origin used to build `User.avatarUrl`: the CDN in front of the bucket in production (placeholder: `https://cdn.example.com`; `https://localhost/api/avatars` in dev and test). Clients with a strict CSP must allow it in `img-src`.
+
+S3 credentials are not configured here: the AWS SDK default provider chain resolves them (IRSA or pod identity, or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from a Secret).
+
 - `AVATAR_MAX_BYTES`: Largest accepted upload in bytes (default: 2097152).
 - `AVATAR_MAX_DIMENSION`: Largest accepted width or height in pixels (default: 4096).
 - `AVATAR_MAX_PIXELS`: Largest accepted total pixel count, width times height (default: 16000000); checked before the image is decoded.

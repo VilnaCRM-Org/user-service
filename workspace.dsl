@@ -99,7 +99,7 @@ workspace {
                     avatarImageNormalizer = component "GdAvatarImageNormalizer" "Validates uploads by content and re-encodes them to a metadata-free 512x512 WebP" "Adapter" {
                         tags "Item"
                     }
-                    avatarStorage = component "LocalFilesystemAvatarStorage" "Implements AvatarStorageInterface on a mounted volume (Kubernetes PersistentVolumeClaim)" "Adapter" {
+                    avatarStorage = component "S3AvatarStorage" "Implements AvatarStorageInterface on an S3 bucket (LocalFilesystemAvatarStorage is the dev and test driver)" "Adapter" {
                         tags "Item"
                     }
                     mailer = component "Symfony Mailer" "Manages sending of emails" {
@@ -110,8 +110,11 @@ workspace {
                     }
                 }
 
-                avatarVolume = component "Avatar Volume" "Stores re-encoded profile photos" "PersistentVolumeClaim" {
+                avatarBucket = component "Avatar Bucket" "Stores re-encoded profile photos (AWS S3 or an S3-compatible store)" "S3 bucket" {
                     tags "Database"
+                }
+                avatarCdn = component "Avatar CDN" "Serves the profile photos to clients from the bucket" "CDN" {
+                    tags "Item"
                 }
                 database = component "Database" "Stores user, information, hashed authentication credentials, access rights, oauth credentials, etc." "MariaDB" {
                     tags "Database"
@@ -161,7 +164,8 @@ workspace {
                 removeUserAvatarCommandHandler -> avatarStorage "deletes the object through AvatarStorageInterface"
                 removeUserAvatarCommandHandler -> user "removes the avatar"
                 avatarController -> avatarStorage "reads the object"
-                avatarStorage -> avatarVolume "reads and writes files"
+                avatarStorage -> avatarBucket "reads, writes and deletes objects" "S3 API"
+                avatarCdn -> avatarBucket "reads objects (origin)" "HTTPS"
                 mailer -> ses "sends email when SES API transport is configured" "HTTPS API"
             }
         }

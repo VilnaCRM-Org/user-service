@@ -11,7 +11,7 @@
 | FR-6 | Bad files get `422` and nothing is stored: oversized, non-image, bytes that do not match JPEG/PNG/WebP, too small or too large dimensions, missing file part. |
 | FR-7 | Deleting the user deletes the stored photo. |
 | FR-8 | Stored images are served publicly with `Content-Type: image/webp`, `nosniff` and immutable cache headers. |
-| FR-9 | The serving origin and the storage volume are documented for deployment (`docs/user-avatars.md`). |
+| FR-9 | The CDN serving origin, the S3 bucket and the driver settings are documented for deployment (`docs/user-avatars.md`). |
 | FR-10 | OpenAPI and GraphQL contract snapshots and Behat scenarios cover the change. |
 
 ## Non-functional requirements
@@ -21,7 +21,7 @@
 | NFR-2 Privacy | Strip EXIF/GPS and all metadata. | decode, centre-crop, re-encode to 512x512 WebP; EXIF fixture proves it |
 | NFR-3 Abuse | Per-user rate limit on REST and GraphQL, configured like `user_update`. | limiter `user_avatar` (5 per minute), `ApiRateLimitUserAvatarResolver` + GraphQL resolver entry |
 | NFR-4 DoS | Reject huge bodies early. | body-size listener allows `AVATAR_MAX_BYTES` + 1 MiB on the upload route only (`413` above), PHP limits 3M/4M, upload read capped at limit + 1 byte, pixel limit checked before decoding |
-| NFR-5 Portability | No AWS dependency; Kubernetes friendly. | port + volume adapter, PVC documented |
+| NFR-5 Portability | S3 API only (AWS or compatible store), no new package. | `S3AvatarStorage` via the installed AWS SDK, driver by env, credentials from the SDK chain |
 | NFR-6 Consistency | No orphan objects. | save before delete of the old object; the new object is removed when saving the user fails; clean-up failures are logged, never fatal |
 | NFR-7 Architecture | Hexagonal, Domain framework free, no new ad-hoc directories. | contracts in `Domain/Contract`, adapters in `Infrastructure/Adapter`, listener in `Infrastructure/EventListener` |
 | NFR-8 Backward compatibility | New nullable field and new operations only. | existing documents hydrate with `avatarKey = null` |

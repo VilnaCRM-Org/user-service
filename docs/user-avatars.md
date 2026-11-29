@@ -51,64 +51,79 @@ A rejected upload stores nothing.
 - Upload and removal are limited per authenticated user (`USER_AVATAR_RATE_LIMIT_*`, default 5 per
   minute), on REST and on the GraphQL `removeAvatarUser` mutation.
 
-## Storage (Kubernetes friendly, no AWS)
+## Storage (S3 behind a CDN)
 
-Storage sits behind the domain port `App\User\Domain\Contract\AvatarStorageInterface`. The shipped
-adapter, `LocalFilesystemAvatarStorage`, writes flat files below `AVATAR_STORAGE_PATH`
-(default `/srv/app/var/avatars`). An S3-compatible adapter (MinIO or a cloud object store) can be
-added later as another implementation of the same port without touching the domain or the
-handlers.
+Storage sits behind the domain port `App\User\Domain\Contract\AvatarStorageInterface`. Two
+adapters ship, chosen by `AVATAR_STORAGE_DRIVER`:
 
-### Kubernetes
+- `s3` (production default): `S3AvatarStorage` keeps one object per avatar in an S3 bucket, using
+  the AWS SDK that is already installed (`Aws\S3\S3Client`). It works with AWS S3 and with any
+  S3-compatible store (set `AVATAR_S3_ENDPOINT`, and `AVATAR_S3_USE_PATH_STYLE=true` when the
+  store needs path-style addressing). Objects are written with `Content-Type: image/webp` and
+  `Cache-Control: public, max-age=86400`.
+- `local`: `LocalFilesystemAvatarStorage` writes flat files below `AVATAR_STORAGE_PATH`. It is for
+  development, CI and tests only; it needs no S3. Do not use it in production with several
+  replicas (it would need a `ReadWriteMany` volume).
 
-Mount a PersistentVolumeClaim at the storage path. With more than one replica the volume must be
-shared (`ReadWriteMany`), because any replica may serve an object that another one wrote.
+An S3 failure is reported as `AvatarStorageException` and answers `503`. Deleting an object that
+does not exist is not an error, and clean-up after a replace, removal or user deletion never fails
+the request (orphans are logged).
 
-```yaml
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: user-service-avatars
-spec:
-  accessModes: [ReadWriteMany]
-  resources:
-    requests:
-      storage: 5Gi
----
-# in the Deployment's pod spec
-securityContext:
-  fsGroup: 1000          # the PHP process must be able to write the volume
-containers:
-  - name: php
-    env:
-      - { name: AVATAR_STORAGE_PATH, value: /srv/app/var/avatars }
-      - { name: AVATAR_PUBLIC_BASE_URL, value: https://api.example.com/api/avatars }
-    volumeMounts:
-      - { name: avatars, mountPath: /srv/app/var/avatars }
-volumes:
-  - name: avatars
-    persistentVolumeClaim:
-      claimName: user-service-avatars
-```
+### Credentials
 
-Size the claim for roughly 20-60 KB per user (a 512x512 WebP).
+The service never reads credentials from its own variables. The AWS SDK default provider chain
+resolves them: in Kubernetes use IRSA or EKS pod identity (or the equivalent workload identity of
+the platform), or inject `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from a Secret. The role
+needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/<prefix>*`.
+
+### Serving through the CDN
+
+`User.avatarUrl` is `AVATAR_PUBLIC_BASE_URL` + the object key prefix + the key, for example
+`https://cdn.example.com/avatars/<32 hex>.webp`. In production `AVATAR_PUBLIC_BASE_URL` is the CDN
+origin in front of the bucket, so images are served by the CDN and never by the API. The prefix
+(`AVATAR_S3_PREFIX`) is part of the object key and therefore of the public URL, so the CDN must map
+the path to the same key.
+
+`GET /api/avatars/{key}` remains for the local driver. With the `s3` driver it still works (it
+reads the object through the storage port and answers with the same safe headers), but it streams
+every image through PHP, so production should use the CDN URL instead.
+
+Bucket guidance:
+
+- Prefer a private bucket (Block Public Access on) and give the CDN origin access (CloudFront
+  Origin Access Control, or the equivalent of another CDN).
+- Alternatively allow public `s3:GetObject` on the avatar prefix only, never on the whole bucket.
+- Never enable bucket listing. Keys are random 128-bit values that change on every upload.
+- Add a lifecycle rule that aborts incomplete multipart uploads. Do not expire current objects:
+  the service deletes replaced and removed avatars itself, and an expiry rule would break live
+  profiles. If you enable versioning, expire noncurrent versions after a few days.
+- A removed avatar can stay visible in the CDN until `max-age` (one day) ends; purge the path for
+  an immediate effect.
+
+### Local driver in Kubernetes (not recommended)
+
+Only for a single replica or a demo: set `AVATAR_STORAGE_DRIVER=local`, mount a volume at
+`AVATAR_STORAGE_PATH` (`fsGroup: 1000` so PHP can write it) and set `AVATAR_PUBLIC_BASE_URL` to the
+ingress path of `/api/avatars`.
 
 ## Serving origin and CSP
 
-`AVATAR_PUBLIC_BASE_URL` is the public origin that clients load the images from. The default,
-`https://localhost/api/avatars`, is this service's own `/api/avatars/{key}` route. In a deployment
-point it at the ingress path of the service, or at a CDN that fronts it.
-
-Clients with a strict Content-Security-Policy must allow that origin for images. For the CRM, add
-it to `img-src` in its `config/security-headers.json`, for example
-`img-src 'self' data: https://api.example.com`.
+Clients with a strict Content-Security-Policy must allow the `AVATAR_PUBLIC_BASE_URL` origin for
+images. For the CRM, add it to `img-src` in its `config/security-headers.json`, for example
+`img-src 'self' data: https://cdn.example.com`.
 
 ## Configuration
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `AVATAR_STORAGE_PATH` | `/srv/app/var/avatars` | directory of the local adapter (mount the PVC here) |
-| `AVATAR_PUBLIC_BASE_URL` | `https://localhost/api/avatars` | public origin used to build `avatarUrl` |
+| `AVATAR_STORAGE_DRIVER` | `s3` (`local` in dev, test, load_test) | `s3` or `local`; any other value fails at boot |
+| `AVATAR_S3_BUCKET` | `change-me-avatars` | bucket of the `s3` driver |
+| `AVATAR_S3_REGION` | `eu-central-1` | region of the bucket |
+| `AVATAR_S3_ENDPOINT` | empty | empty means AWS; set a URL for an S3-compatible store |
+| `AVATAR_S3_USE_PATH_STYLE` | `false` | path-style addressing, needed by some S3-compatible stores |
+| `AVATAR_S3_PREFIX` | `avatars/` | optional object key prefix, also part of the public URL (`s3` driver only) |
+| `AVATAR_STORAGE_PATH` | `/srv/app/var/avatars` | directory of the `local` driver |
+| `AVATAR_PUBLIC_BASE_URL` | `https://cdn.example.com` (`https://localhost/api/avatars` in dev, test) | public origin used to build `avatarUrl`: the CDN in production |
 | `AVATAR_MAX_BYTES` | `2097152` | largest accepted file |
 | `AVATAR_MAX_DIMENSION` | `4096` | largest accepted width or height in pixels |
 | `AVATAR_MAX_PIXELS` | `16000000` | largest accepted width x height, checked before decoding |

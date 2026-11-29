@@ -9,7 +9,8 @@
   handlers, processors `UserAvatarUploadProcessor` / `UserAvatarRemoveProcessor` (REST),
   `RemoveAvatarMutationResolver` (GraphQL), `AvatarUploadContentProvider` (reads the multipart
   part), `AvatarKeyFactory`, `AvatarController` (public serving).
-- Infrastructure: `GdAvatarImageNormalizer`, `LocalFilesystemAvatarStorage`,
+- Infrastructure: `GdAvatarImageNormalizer`, `S3AvatarStorage` (production), `S3ClientFactory`, `AvatarStorageFactory` (driver selection),
+  `LocalFilesystemAvatarStorage` (dev and test),
   `FailSafeAvatarStorage` (decorator: clean-up never throws), `ConfiguredAvatarUrlResolver`,
   `AvatarUrlHydrationListener` (ODM `postLoad`).
 
@@ -48,5 +49,7 @@ Contracts: OpenAPI (new paths, `avatarUrl` in user responses and schemas), Graph
 ## Risks
 - Hand-edited contract snapshots (no Docker here): regenerate with `make generate-openapi-spec` and
   `make generate-graphql-spec` and compare in CI.
-- A volume that is not shared between replicas makes some images answer 404; the docs require
-  `ReadWriteMany` for more than one replica.
+- Storage is S3 behind a CDN (decision of the maintainer comment and the user). The bucket and CDN
+  origin access are an operations task, documented in `docs/user-avatars.md`. The local volume
+  adapter is for dev and test only, so no `ReadWriteMany` volume is needed in production.
+- `GET /api/avatars/{key}` with the `s3` driver streams through PHP; production uses the CDN URL.

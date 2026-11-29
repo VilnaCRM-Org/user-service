@@ -28,4 +28,28 @@ final class ConfiguredAvatarUrlResolverTest extends UnitTestCase
             $resolver->resolve('k.webp')
         );
     }
+
+    public function testS3DriverPutsThePrefixIntoTheUrl(): void
+    {
+        $resolver = new ConfiguredAvatarUrlResolver('https://cdn.example.test/', 's3', '/avatars/');
+
+        $this->assertSame(
+            'https://cdn.example.test/avatars/k.webp',
+            $resolver->resolve('k.webp')
+        );
+    }
+
+    public function testS3DriverWithoutPrefixAddsNothing(): void
+    {
+        $resolver = new ConfiguredAvatarUrlResolver('https://cdn.example.test', 's3', '');
+
+        $this->assertSame('https://cdn.example.test/k.webp', $resolver->resolve('k.webp'));
+    }
+
+    public function testLocalDriverIgnoresThePrefix(): void
+    {
+        $resolver = new ConfiguredAvatarUrlResolver('https://localhost/api', 'local', 'avatars/');
+
+        $this->assertSame('https://localhost/api/k.webp', $resolver->resolve('k.webp'));
+    }
 }

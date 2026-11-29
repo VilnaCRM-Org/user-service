@@ -379,9 +379,35 @@ services:
     arguments:
       $directory: '%env(string:AVATAR_STORAGE_PATH)%'
 
+  App\User\Infrastructure\Factory\S3ClientFactory:
+    arguments:
+      $region: '%env(string:AVATAR_S3_REGION)%'
+      $endpoint: '%env(string:AVATAR_S3_ENDPOINT)%'
+      $usePathStyle: '%env(bool:AVATAR_S3_USE_PATH_STYLE)%'
+
+  avatar.s3_client:
+    class: Aws\S3\S3Client
+    factory: ['@App\User\Infrastructure\Factory\S3ClientFactory', 'create']
+
+  App\User\Infrastructure\Adapter\S3AvatarStorage:
+    arguments:
+      $client: '@avatar.s3_client'
+      $bucket: '%env(string:AVATAR_S3_BUCKET)%'
+      $prefix: '%env(string:AVATAR_S3_PREFIX)%'
+
+  App\User\Infrastructure\Factory\AvatarStorageFactory:
+    arguments:
+      $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
+      $s3: '@App\User\Infrastructure\Adapter\S3AvatarStorage'
+      $local: '@App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage'
+
+  avatar.storage.selected:
+    class: App\User\Domain\Contract\AvatarStorageInterface
+    factory: ['@App\User\Infrastructure\Factory\AvatarStorageFactory', 'create']
+
   App\User\Infrastructure\Adapter\FailSafeAvatarStorage:
     arguments:
-      $inner: '@App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage'
+      $inner: '@avatar.storage.selected'
 
   App\User\Domain\Contract\AvatarStorageInterface: '@App\User\Infrastructure\Adapter\FailSafeAvatarStorage'
 
@@ -396,6 +422,8 @@ services:
   App\User\Infrastructure\Adapter\ConfiguredAvatarUrlResolver:
     arguments:
       $publicBaseUrl: '%env(string:AVATAR_PUBLIC_BASE_URL)%'
+      $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
+      $s3Prefix: '%env(string:AVATAR_S3_PREFIX)%'
 
   App\User\Domain\Contract\AvatarUrlResolverInterface: '@App\User\Infrastructure\Adapter\ConfiguredAvatarUrlResolver'
 

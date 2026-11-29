@@ -5,7 +5,7 @@ Delivery scale: FULL (new endpoints, new field, contract changes, new storage po
 | Check | Result |
 | --- | --- |
 | Acceptance criteria testable | yes, each maps to a Behat scenario (see `prd.md`) |
-| Storage decision | maintainer comment says S3 + CDN; user direction says Kubernetes without AWS: port + volume adapter, S3-compatible adapter left as open question |
+| Storage decision | S3 behind a CDN (maintainer comment, confirmed by the user): `S3AvatarStorage` on the installed AWS SDK, selected by `AVATAR_STORAGE_DRIVER`; local adapter for dev and test |
 | New dependencies | `ext-gd` only (PHP extension), justified in `architecture.md` |
 | Architecture rules | Deptrac 0 violations; Domain free of framework; no new class-type directories |
 | Contracts | OpenAPI and GraphQL snapshots updated by hand, regenerate in CI environment |
