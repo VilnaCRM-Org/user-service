@@ -15,15 +15,15 @@ counts and real-time delivery belong to notification-service; this service only 
 
 One notification event per change, addressed to the owner of the account:
 
-| Domain event                              | `type`                      | `data`                                                                                   |
-| ----------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
-| `PasswordChangedEvent`                    | `user.account.password_changed`     | `{"code":"password_changed"}`                                                            |
-| `PasswordResetConfirmedEvent`             | `user.account.password_reset`       | `{"code":"password_reset"}`                                                              |
-| `EmailChangedEvent`                       | `user.account.email_changed`        | `{"code":"email_changed"}`                                                               |
-| `UserUpdatedEvent` with `fullNameChanged` | `user.account.name_changed`         | `{"code":"name_changed"}`                                                                |
-| `TwoFactorEnabledEvent`                   | `user.account.two_factor_enabled`   | `{"code":"two_factor_enabled"}`                                                          |
-| `TwoFactorDisabledEvent`                  | `user.account.two_factor_disabled`  | `{"code":"two_factor_disabled"}`                                                         |
-| `AllSessionsRevokedEvent`                 | `user.account.all_sessions_revoked` | `{"code":"all_sessions_revoked","params":{"reason":"user_initiated","revokedCount":2}}`  |
+| Domain event                              | `type`                              | `data`                                                                                  |
+| ----------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------- |
+| `PasswordChangedEvent`                    | `user.account.password_changed`     | `{"code":"password_changed"}`                                                           |
+| `PasswordResetConfirmedEvent`             | `user.account.password_reset`       | `{"code":"password_reset"}`                                                             |
+| `EmailChangedEvent`                       | `user.account.email_changed`        | `{"code":"email_changed"}`                                                              |
+| `UserUpdatedEvent` with `fullNameChanged` | `user.account.name_changed`         | `{"code":"name_changed"}`                                                               |
+| `TwoFactorEnabledEvent`                   | `user.account.two_factor_enabled`   | `{"code":"two_factor_enabled"}`                                                         |
+| `TwoFactorDisabledEvent`                  | `user.account.two_factor_disabled`  | `{"code":"two_factor_disabled"}`                                                        |
+| `AllSessionsRevokedEvent`                 | `user.account.all_sessions_revoked` | `{"code":"all_sessions_revoked","params":{"reason":"user_initiated","revokedCount":2}}` |
 
 `UserUpdatedEvent` is published on every update, and now says whether the full name (the `initials`
 field) changed through `fullNameChanged`. Only a change produces `user.account.name_changed`; an update that

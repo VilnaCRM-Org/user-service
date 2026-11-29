@@ -23,8 +23,8 @@ broker unavailable -> handler throws -> Messenger retries (1 s, 4 s, 16 s, 64 s,
 
 ## Event catalogue (proposal for notification-service#22 `event-types.yaml`)
 
-| `type`                      | Source domain event                       | `data`                                                | Scope |
-| --------------------------- | ----------------------------------------- | ----------------------------------------------------- | ----- |
+| `type`                              | Source domain event                       | `data`                                                | Scope |
+| ----------------------------------- | ----------------------------------------- | ----------------------------------------------------- | ----- |
 | `user.account.password_changed`     | `PasswordChangedEvent`                    | `{code}`                                              | user  |
 | `user.account.password_reset`       | `PasswordResetConfirmedEvent`             | `{code}`                                              | user  |
 | `user.account.email_changed`        | `EmailChangedEvent`                       | `{code}`                                              | user  |
@@ -74,5 +74,5 @@ See `docs/notification-events.md`. New: `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_NOTIFI
 | Crash between the domain write and the queueing loses a notification.                                | Same window as all subscribers today; accepted until the outbox decision of #536.                                                        |
 | Notification-service ignores `userId` until #16 ships, so events reach every subscriber of the type. | `data` is already free of PII; deploy with the types unregistered or the topic unread until #16 is live.                                 |
 | Broker down longer than about 20 minutes.                                                            | Messages wait in `failed-notification-events`; documented redrive; the id keeps redriven messages idempotent.                            |
-| `UserUpdatedEvent` fires for every update, `AllSessionsRevokedEvent` fires with `revokedCount` 0.    | Name flag suppresses unchanged updates; a zero count and a password-change revocation are suppressed.                                   |
+| `UserUpdatedEvent` fires for every update, `AllSessionsRevokedEvent` fires with `revokedCount` 0.    | Name flag suppresses unchanged updates; a zero count and a password-change revocation are suppressed.                                    |
 | `rdkafka` build in the image or in setup-php fails.                                                  | Isolated to the Dockerfile line and one workflow line; CI is the first real build (Docker is unavailable where this change was written). |
