@@ -62,6 +62,7 @@ final class MemoryCoverageInventory
         'graphQLCreateUser',
         'graphQLDeleteUser',
         'graphQLDisableTwoFactor',
+        'graphQLGetSocialIdentities',
         'graphQLGetUser',
         'graphQLGetUsers',
         'graphQLRefreshToken',
