@@ -82,7 +82,7 @@ query {
 }
 ```
 
-`id` is the same IRI (`/api/users/<uuid>`) that `user(id:)` returns. Without a valid token the response is HTTP 200 with an authorization error and no user data. A token whose user no longer exists is rejected with HTTP 401 (`Authentication required.`) before the resolver runs; the resolver's `null` branch is only a defensive guard.
+`id` is the same IRI (`/api/users/<uuid>`) that `user(id:)` returns. A request without any credentials (no `Authorization` header and no auth cookie) gets HTTP 200 with an authorization error and no user data. A request whose token is invalid or expired is rejected with HTTP 401 by the authenticator before GraphQL runs, and so is a token whose user no longer exists (`Authentication required.`); the resolver's `null` branch is only a defensive guard.
 
 ## GraphQL Password Reset Feature
 
