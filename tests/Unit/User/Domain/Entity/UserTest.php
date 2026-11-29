@@ -237,17 +237,6 @@ final class UserTest extends UserTestCase
         $this->assertSame($newPassword, $this->user->getPassword());
     }
 
-    private function stubEmailChangedEvent(string $newEmail, string $eventID): void
-    {
-        $this->userUpdateEventFactory->method('createEmailChanged')
-            ->willReturn(new EmailChangedEvent(
-                (string) $this->user->getId(),
-                $newEmail,
-                $this->user->getEmail(),
-                $eventID
-            ));
-    }
-
     private function assertUserNotConfirmed(User $user): void
     {
         $this->assertFalse(
