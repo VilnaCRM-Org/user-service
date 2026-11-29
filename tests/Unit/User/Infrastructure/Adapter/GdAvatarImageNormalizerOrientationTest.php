@@ -20,6 +20,23 @@ final class GdAvatarImageNormalizerOrientationTest extends UnitTestCase
         'yellow' => [255, 255, 0],
     ];
 
+    /**
+     * EXIF orientation => [counter-clockwise rotation in degrees, flip mode or null], applied to
+     * the full-size image by the reference implementation below.
+     */
+    private const TRANSFORMS = [
+        1 => [0, null],
+        2 => [0, IMG_FLIP_HORIZONTAL],
+        3 => [180, null],
+        4 => [0, IMG_FLIP_VERTICAL],
+        5 => [90, IMG_FLIP_VERTICAL],
+        6 => [270, null],
+        7 => [270, IMG_FLIP_VERTICAL],
+        8 => [90, null],
+    ];
+    private const SIZE = GdAvatarImageNormalizer::OUTPUT_SIZE;
+    private const MAX_MEAN_DIFFERENCE = 7.0;
+
     private GdAvatarImageNormalizer $normalizer;
 
     #[\Override]
@@ -83,6 +100,41 @@ final class GdAvatarImageNormalizerOrientationTest extends UnitTestCase
         ];
     }
 
+    #[DataProvider('nonSquareShapes')]
+    public function testNonSquareImagesAreCroppedAfterTheOrientationIsApplied(
+        int $width,
+        int $height,
+        int $orientation
+    ): void {
+        $jpeg = $this->gradient($width, $height, $orientation);
+
+        $output = $this->decode($this->normalizer->normalize($jpeg));
+        $reference = $this->fullSizeReference($jpeg, $orientation);
+
+        $this->assertLessThan(self::MAX_MEAN_DIFFERENCE, $this->worstChannelDifference(
+            $output,
+            $reference
+        ));
+    }
+
+    /**
+     * Odd and even size differences, landscape and portrait, for every orientation.
+     *
+     * @return iterable<string, array{int, int, int}>
+     */
+    public static function nonSquareShapes(): iterable
+    {
+        foreach ([[81, 48], [80, 47], [48, 81], [47, 80]] as [$width, $height]) {
+            foreach (array_keys(self::TRANSFORMS) as $orientation) {
+                yield sprintf('%dx%d orientation %d', $width, $height, $orientation) => [
+                    $width,
+                    $height,
+                    $orientation,
+                ];
+            }
+        }
+    }
+
     #[DataProvider('failedEncodings')]
     public function testAFailedWebpEncodingIsReportedAsAStorageFailure(
         bool $written,
@@ -140,8 +192,35 @@ final class GdAvatarImageNormalizerOrientationTest extends UnitTestCase
             $colour = (int) imagecolorallocate($image, $r, $g, $b);
             imagefilledrectangle($image, $x, $y, $x + 31, $y + 31, $colour);
         }
+
+        return $this->withOrientation($image, $orientation);
+    }
+
+    /**
+     * Red grows with x and green with y, so any shifted crop changes the pixels noticeably.
+     */
+    private function gradient(int $width, int $height, int $orientation): string
+    {
+        $image = imagecreatetruecolor($width, $height);
+        for ($x = 0; $x < $width; ++$x) {
+            for ($y = 0; $y < $height; ++$y) {
+                $colour = (int) imagecolorallocate(
+                    $image,
+                    intdiv($x * 255, $width - 1),
+                    intdiv($y * 255, $height - 1),
+                    0
+                );
+                imagesetpixel($image, $x, $y, $colour);
+            }
+        }
+
+        return $this->withOrientation($image, $orientation);
+    }
+
+    private function withOrientation(\GdImage $image, int $orientation): string
+    {
         ob_start();
-        imagejpeg($image, null, 95);
+        imagejpeg($image, null, 100);
         $jpeg = (string) ob_get_clean();
 
         $tiff = "II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00"
@@ -151,6 +230,66 @@ final class GdAvatarImageNormalizerOrientationTest extends UnitTestCase
         $segment = "\xFF\xE1" . pack('n', strlen($app1) + 2) . $app1;
 
         return substr($jpeg, 0, 2) . $segment . substr($jpeg, 2);
+    }
+
+    /**
+     * The straightforward algorithm: rotate or flip the whole image, then crop and resize it.
+     */
+    private function fullSizeReference(string $jpeg, int $orientation): \GdImage
+    {
+        [$angle, $flip] = self::TRANSFORMS[$orientation];
+        $image = $this->decode($jpeg);
+        if ($angle !== 0) {
+            $image = $this->decodeRotated($image, $angle);
+        }
+        if ($flip !== null) {
+            imageflip($image, $flip);
+        }
+
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $side = min($width, $height);
+        $target = imagecreatetruecolor(self::SIZE, self::SIZE);
+        imagecopyresampled(
+            $target,
+            $image,
+            0,
+            0,
+            intdiv($width - $side, 2),
+            intdiv($height - $side, 2),
+            self::SIZE,
+            self::SIZE,
+            $side,
+            $side
+        );
+
+        return $target;
+    }
+
+    private function decodeRotated(\GdImage $image, int $angle): \GdImage
+    {
+        $rotated = imagerotate($image, $angle, 0);
+        $this->assertInstanceOf(\GdImage::class, $rotated);
+
+        return $rotated;
+    }
+
+    private function worstChannelDifference(\GdImage $actual, \GdImage $expected): float
+    {
+        $sums = [0, 0, 0];
+        $samples = 0;
+        for ($x = 0; $x < self::SIZE; $x += 8) {
+            for ($y = 0; $y < self::SIZE; $y += 8) {
+                $a = $this->rgb(imagecolorat($actual, $x, $y));
+                $b = $this->rgb(imagecolorat($expected, $x, $y));
+                foreach ($a as $channel => $value) {
+                    $sums[$channel] += abs($value - $b[$channel]);
+                }
+                ++$samples;
+            }
+        }
+
+        return max($sums) / $samples;
     }
 
     /**

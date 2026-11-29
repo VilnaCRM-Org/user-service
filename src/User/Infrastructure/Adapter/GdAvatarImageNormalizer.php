@@ -68,17 +68,30 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
     {
         $this->assertAcceptable($contents);
 
-        $source = imagecreatefromstring($contents);
-        if ($source === false) {
-            throw new InvalidAvatarException('The image could not be decoded.');
-        }
-
-        $output = $this->resizeToSquare($this->orient($source, $contents));
+        $transform = $this->readTransform($contents);
+        $output = $this->orient($this->decodeToSquare($contents, $transform), $transform);
 
         ob_start();
         $written = imagewebp($output, null, self::QUALITY);
 
         return $this->assertEncoded($written, ob_get_clean());
+    }
+
+    /**
+     * The decoded bitmap (up to 4 bytes per pixel) is the largest allocation of a request, so it
+     * is cropped and shrunk to the output size before anything else touches it. It goes out of
+     * scope, and is freed, as soon as this method returns.
+     *
+     * @param array{int|null, int|null} $transform
+     */
+    private function decodeToSquare(string $contents, array $transform): \GdImage
+    {
+        $source = imagecreatefromstring($contents);
+        if ($source === false) {
+            throw new InvalidAvatarException('The image could not be decoded.');
+        }
+
+        return $this->resizeToSquare($source, $transform);
     }
 
     private function assertEncoded(bool $written, string|false $output): string
@@ -92,11 +105,14 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
 
     /**
      * Phone cameras store the pixels unrotated and record the rotation in the EXIF
-     * Orientation tag; re-encoding drops the tag, so the rotation is applied first.
+     * Orientation tag; re-encoding drops the tag, so the rotation is applied to the
+     * (already small) square first.
+     *
+     * @param array{int|null, int|null} $transform
      */
-    private function orient(\GdImage $image, string $contents): \GdImage
+    private function orient(\GdImage $image, array $transform): \GdImage
     {
-        [$angle, $flip] = $this->readTransform($contents);
+        [$angle, $flip] = $transform;
 
         if ($angle !== null) {
             $rotated = imagerotate($image, $angle, self::ROTATION_BACKGROUND);
@@ -174,21 +190,23 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
         }
     }
 
-    private function resizeToSquare(\GdImage $source): \GdImage
+    /**
+     * @param array{int|null, int|null} $transform
+     */
+    private function resizeToSquare(\GdImage $source, array $transform): \GdImage
     {
-        $width = imagesx($source);
-        $height = imagesy($source);
-        $side = min($width, $height);
+        [$x, $y, $side] = $this->squareInSource(imagesx($source), imagesy($source), $transform);
 
         $target = imagecreatetruecolor(self::OUTPUT_SIZE, self::OUTPUT_SIZE);
         imagealphablending($target, false);
+        imagesavealpha($target, true);
         imagecopyresampled(
             $target,
             $source,
             0,
             0,
-            intdiv($width - $side, 2),
-            intdiv($height - $side, 2),
+            $x,
+            $y,
             self::OUTPUT_SIZE,
             self::OUTPUT_SIZE,
             $side,
@@ -196,5 +214,44 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
         );
 
         return $target;
+    }
+
+    /**
+     * The centered square of the image as it will look once upright, expressed in the
+     * coordinates of the stored (not yet rotated) pixels.
+     *
+     * @param array{int|null, int|null} $transform
+     *
+     * @return array{int, int, int}
+     */
+    private function squareInSource(int $width, int $height, array $transform): array
+    {
+        [$angle, $flip] = $transform;
+        $side = min($width, $height);
+        $swapped = $angle === 90 || $angle === 270;
+        [$uprightWidth, $uprightHeight] = $swapped ? [$height, $width] : [$width, $height];
+        $x = intdiv($uprightWidth - $side, 2);
+        $y = intdiv($uprightHeight - $side, 2);
+        $x = $flip === IMG_FLIP_HORIZONTAL ? $uprightWidth - $side - $x : $x;
+        $y = $flip === IMG_FLIP_VERTICAL ? $uprightHeight - $side - $y : $y;
+
+        return $this->unrotate([$x, $y, $side], $width, $height, $angle);
+    }
+
+    /**
+     * @param array{int, int, int} $square
+     *
+     * @return array{int, int, int}
+     */
+    private function unrotate(array $square, int $width, int $height, ?int $angle): array
+    {
+        [$x, $y, $side] = $square;
+
+        return match ($angle) {
+            90 => [$width - $y - $side, $x, $side],
+            180 => [$width - $x - $side, $height - $y - $side, $side],
+            270 => [$y, $height - $x - $side, $side],
+            default => $square,
+        };
     }
 }
