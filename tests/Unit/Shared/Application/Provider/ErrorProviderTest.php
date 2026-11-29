@@ -386,6 +386,12 @@ final class ErrorProviderTest extends UnitTestCase
             }
 
             #[\Override]
+            public function getErrorCode(): string
+            {
+                return 'TEST_DOMAIN_ERROR';
+            }
+
+            #[\Override]
             public function getTranslationTemplate(): string
             {
                 return $this->template;
