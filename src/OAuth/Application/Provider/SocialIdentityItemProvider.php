@@ -7,9 +7,9 @@ namespace App\OAuth\Application\Provider;
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProviderInterface;
 use App\OAuth\Application\DTO\SocialIdentityPayload;
+use App\OAuth\Application\Factory\OAuthProviderFactory;
 use App\OAuth\Application\Factory\SocialIdentityPayloadFactory;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
-use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\User\Application\Resolver\CurrentUserIdentityResolver;
 
 /**
@@ -31,6 +31,7 @@ final readonly class SocialIdentityItemProvider implements ProviderInterface
         private SocialIdentityRepositoryInterface $socialIdentityRepository,
         private SocialIdentityPayloadFactory $payloadFactory,
         private CurrentUserIdentityResolver $currentUserIdentityResolver,
+        private OAuthProviderFactory $providerFactory,
     ) {
     }
 
@@ -52,7 +53,7 @@ final readonly class SocialIdentityItemProvider implements ProviderInterface
 
         $identity = $this->socialIdentityRepository->findByUserIdAndProvider(
             $userId,
-            new OAuthProvider($name),
+            $this->providerFactory->create($name),
         );
 
         return $identity === null ? null : $this->payloadFactory->create($identity);

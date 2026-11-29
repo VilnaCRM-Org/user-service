@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\OAuth\Application\Provider;
 
 use ApiPlatform\Metadata\GraphQl\Query;
+use App\OAuth\Application\Factory\OAuthProviderFactory;
 use App\OAuth\Application\Factory\SocialIdentityPayloadFactory;
 use App\OAuth\Application\Provider\SocialIdentityItemProvider;
 use App\OAuth\Domain\Entity\SocialIdentity;
@@ -39,6 +40,15 @@ final class SocialIdentityItemProviderTest extends UnitTestCase
         $payload = $this->createProvider()->provide(new Query(), ['id' => 'github']);
 
         $this->assertSame('github', $payload?->getProvider());
+    }
+
+    public function testTheIdIsNormalisedLikeEveryOtherProviderName(): void
+    {
+        $this->expectLookup('github', $this->createIdentity('github'));
+
+        $this->assertNotNull(
+            $this->createProvider()->provide(new Query(), ['id' => 'GitHub'])
+        );
     }
 
     public function testReadsTheIdOfAGraphQlIri(): void
@@ -105,6 +115,7 @@ final class SocialIdentityItemProviderTest extends UnitTestCase
             $this->identities,
             new SocialIdentityPayloadFactory(),
             new CurrentUserIdentityResolver($security),
+            new OAuthProviderFactory(),
         );
 
         $this->assertNull($provider->provide(new Query(), ['id' => 'github']));
@@ -149,6 +160,7 @@ final class SocialIdentityItemProviderTest extends UnitTestCase
             $this->identities,
             new SocialIdentityPayloadFactory(),
             new CurrentUserIdentityResolver($security),
+            new OAuthProviderFactory(),
         );
     }
 }
