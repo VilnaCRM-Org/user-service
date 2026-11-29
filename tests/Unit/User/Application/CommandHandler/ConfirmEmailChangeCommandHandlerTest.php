@@ -13,9 +13,11 @@ use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Command\ConfirmEmailChangeCommand;
 use App\User\Application\CommandHandler\ConfirmEmailChangeCommandHandler;
 use App\User\Application\Factory\EventIdFactoryInterface;
+use App\User\Application\Service\OtherSessionsRevoker;
 use App\User\Domain\Collection\UserCollection;
 use App\User\Domain\Entity\EmailChangeRequest;
 use App\User\Domain\Entity\User;
+use App\User\Domain\Event\AllSessionsRevokedEvent;
 use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Event\UserUpdatedEvent;
 use App\User\Domain\Exception\DuplicateEmailException;
@@ -33,6 +35,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
     private UserRepositoryInterface&MockObject $userRepository;
     private EmailChangeRequestRepositoryInterface&MockObject $requestRepository;
     private CurrentTimestampProviderInterface&MockObject $clock;
+    private OtherSessionsRevoker&MockObject $revoker;
     private UserUpdateEventFactoryInterface&MockObject $eventFactory;
     private ConfirmEmailChangeCommandHandler $handler;
 
@@ -48,6 +51,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
         $this->requestRepository = $this->createMock(EmailChangeRequestRepositoryInterface::class);
         $this->eventFactory = $this->createMock(UserUpdateEventFactoryInterface::class);
         $this->clock = $this->createMock(CurrentTimestampProviderInterface::class);
+        $this->revoker = $this->createMock(OtherSessionsRevoker::class);
         $this->clock->method('currentTimestamp')->willReturnCallback(static fn (): int => time());
         $this->handler = new ConfirmEmailChangeCommandHandler(
             $this->eventBus,
@@ -56,6 +60,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
             $this->requestRepository,
             $this->eventFactory,
             $this->clock,
+            $this->revoker,
         );
     }
 
@@ -76,6 +81,11 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
             ->willReturn($updated);
         $this->userRepository->expects($this->once())->method('save')->with($user);
         $this->requestRepository->expects($this->once())->method('deleteByUserId')->with($user->getId());
+        $revoked = new AllSessionsRevokedEvent($user->getId(), 'email_change', 3, 'event-id');
+        $this->revoker->expects($this->once())
+            ->method('revoke')
+            ->with($user->getId(), '', 'email_change', 'event-id')
+            ->willReturn($revoked);
         $published = [];
         $this->eventBus->expects($this->once())
             ->method('publish')
@@ -88,7 +98,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
         $this->assertSame('new@example.com', $user->getEmail());
         $this->assertTrue($user->isConfirmed());
         $this->assertNull($user->getPendingEmail());
-        $this->assertSame([$changed, $updated], $published);
+        $this->assertSame([$changed, $updated, $revoked], $published);
     }
 
     public function testAnExpiredRequestIsDroppedAndRejected(): void
@@ -98,6 +108,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
         $this->userRepository->expects($this->once())->method('save')->with($user);
         $this->requestRepository->expects($this->once())->method('deleteByUserId')->with($user->getId());
         $this->eventBus->expects($this->never())->method('publish');
+        $this->revoker->expects($this->never())->method('revoke');
 
         try {
             $this->handler->__invoke(new ConfirmEmailChangeCommand($user, $this->request($user, '-1 hour')));
@@ -119,6 +130,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
             $this->requestRepository,
             $this->eventFactory,
             $clock,
+            $this->revoker,
         );
         $user = $this->user('old@example.com');
         $this->eventBus->expects($this->never())->method('publish');

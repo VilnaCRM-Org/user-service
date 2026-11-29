@@ -109,7 +109,10 @@ Which proof a profile change needs (`updateUser`, `PATCH`/`PUT /api/users/{id}`,
 - `email`: a sign-in no older than 300 seconds (the sudo-mode window of recovery-code regeneration) and a valid
   second factor when 2FA is enabled; no password. The change is only *requested*. The account keeps the old address
   (sign-in and password reset keep using it) until a single-use token mailed to the **new** address is presented.
-  The **old** address gets a notice with a cancel token and a second notice when the switch completes. Tokens are
+  The **old** address gets a notice with a cancel token and a second notice when the switch completes. Completing the
+  switch revokes **all** sessions and refresh tokens of the account (the confirm call is public and has no session of
+  its own) and publishes `AllSessionsRevoked` with reason `email_change`: the e-mail is a recovery identifier and an
+  attacker may hold a session. Tokens are
   stored as SHA-256 hashes and expire after 24 hours.
 - `newPassword`: the current password, as before. An account whose password its owner does not know
   (`hasPassword: false`, created by social sign-in) is rejected here.

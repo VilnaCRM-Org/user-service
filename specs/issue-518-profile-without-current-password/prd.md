@@ -8,7 +8,7 @@ change on two interfaces).
 | Change | Proof required | Notes |
 | --- | --- | --- |
 | `initials` | Authenticated owner session only | No password, no hash rewrite, no "password changed" e-mail, no session revocation. |
-| `email` | Sign-in no older than 300 s, plus a valid second factor when 2FA is enabled; **no password** | Only *requests* the change. The account keeps the old address until the new address confirms. |
+| `email` | Sign-in no older than 300 s, plus a valid second factor when 2FA is enabled; **no password** | Only *requests* the change. The account keeps the old address until the new address confirms. Completing the change revokes **all** sessions and refresh tokens of the user (the confirm call has no session of its own), because the e-mail is a recovery identifier and an attacker may hold a session. |
 | `newPassword` on an account whose password is known (`hasPassword = true`) | The **current password** (unchanged) | A missing or wrong current password gives "Old password is invalid". Other sessions are revoked as before. |
 | `newPassword` on an account without a known password through `updateUser` | **Rejected** | The account has no password to prove; the first password goes through `setPasswordUser`. |
 | First password (`setPasswordUser`) | Sign-in no older than 300 s, plus the second factor when enabled; only while `hasPassword = false` | Hashes with the `Password` policy, sends "password changed", revokes other sessions. |

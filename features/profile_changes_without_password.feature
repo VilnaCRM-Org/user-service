@@ -179,6 +179,22 @@ Feature: Profile changes without the current password
     And user with id "8be90127-9840-4235-a6da-39b8debfb520" should have no pending email
     And no email change request of user with id "8be90127-9840-4235-a6da-39b8debfb520" should exist
 
+  Scenario: Confirming the new address revokes every existing session and refresh token
+    Given user with id "8be90127-9840-4235-a6da-39b8debfb525" and password "passWORD1" exists
+    And user "8be90127-9840-4235-a6da-39b8debfb525" has 2 active sessions with refresh tokens
+    And I am authenticated on session 1 for user "8be90127-9840-4235-a6da-39b8debfb525"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb525" has a pending email change to "profile-revoke-new@test.com" with confirmation token "confirm-token-525" and cancellation token "cancel-token-525"
+    And confirming email change with token "confirm-token-525" via graphQL
+    When graphQL request is send
+    Then user with id "8be90127-9840-4235-a6da-39b8debfb525" should have email "profile-revoke-new@test.com"
+    And all 2 sessions should be revoked
+    And session 1 refresh tokens should be revoked
+    And session 2 refresh tokens should be revoked
+    When I attempt to use the revoked session's access token
+    Then the response status code should be 401
+    When I attempt to use the revoked session's refresh token
+    Then the response status code should be 401
+
   Scenario: Until the new address is confirmed the account keeps its old address
     Given I am authenticated as user "profile-pending@test.com" with id "8be90127-9840-4235-a6da-39b8debfb521"
     And user with id "8be90127-9840-4235-a6da-39b8debfb521" and password "passWORD1" exists
