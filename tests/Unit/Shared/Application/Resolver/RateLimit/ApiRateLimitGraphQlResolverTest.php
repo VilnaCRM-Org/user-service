@@ -10,7 +10,7 @@ use App\User\Domain\Entity\PendingTwoFactor;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
 
-final class ApiRateLimitGraphQlResolverTest extends RateLimitClientTestCase
+final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverTestCase
 {
     public function testSignInMutationProducesIpAndEmailLimiters(): void
     {

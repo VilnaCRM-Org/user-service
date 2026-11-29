@@ -7,7 +7,8 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimitClientTestCase
+final class ApiRateLimitRequestResolverUserMutationLimitersTest extends
+    ApiRateLimitRequestResolverTestCase
 {
     private ApiRateLimitRequestResolver $resolver;
 

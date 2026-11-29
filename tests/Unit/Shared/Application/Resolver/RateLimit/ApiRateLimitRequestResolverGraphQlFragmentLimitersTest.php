@@ -7,7 +7,8 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitRequestResolverGraphQlFragmentLimitersTest extends RateLimitClientTestCase
+final class ApiRateLimitRequestResolverGraphQlFragmentLimitersTest extends
+    ApiRateLimitRequestResolverTestCase
 {
     private const GRAPHQL_PATH = '/api/graphql';
 
