@@ -62,6 +62,7 @@ final class PasskeyAccountLockoutValidatorTest extends UnitTestCase
             self::fail('Expected the locked account to be rejected.');
         } catch (LockedHttpException $exception) {
             self::assertSame('Account temporarily locked', $exception->getMessage());
+            self::assertSame(0, $exception->getCode());
             self::assertSame(
                 ['Retry-After' => (string) $lockoutSeconds],
                 $exception->getHeaders()

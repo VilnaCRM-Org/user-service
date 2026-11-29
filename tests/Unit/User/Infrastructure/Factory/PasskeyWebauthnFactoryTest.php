@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Infrastructure\Factory;
 
+use App\Tests\Shared\Auth\Support\SoftwarePasskeyAuthenticator;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\PasskeyConfiguration;
 use App\User\Infrastructure\Factory\PasskeyWebauthnFactory;
 use Symfony\Component\Uid\Uuid;
+use Webauthn\AuthenticatorAttestationResponse;
 use Webauthn\CredentialRecord;
+use Webauthn\PublicKeyCredential;
 use Webauthn\TrustPath\EmptyTrustPath;
 
 final class PasskeyWebauthnFactoryTest extends UnitTestCase
@@ -51,6 +54,24 @@ final class PasskeyWebauthnFactoryTest extends UnitTestCase
 
         self::assertInstanceOf(CredentialRecord::class, $decoded);
         self::assertSame($credentialId, $decoded->publicKeyCredentialId);
+    }
+
+    public function testSerializerDeserializesNoneAttestationCredential(): void
+    {
+        $credential = (new SoftwarePasskeyAuthenticator())->createRegistrationCredential([
+            'challenge' => rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='),
+        ]);
+
+        $decoded = $this->createFactory()->createSerializer()->deserialize(
+            json_encode($credential, JSON_THROW_ON_ERROR),
+            PublicKeyCredential::class,
+            'json'
+        );
+
+        self::assertInstanceOf(PublicKeyCredential::class, $decoded);
+        $response = $decoded->response;
+        self::assertInstanceOf(AuthenticatorAttestationResponse::class, $response);
+        self::assertSame('none', $response->attestationObject->attStmt->fmt);
     }
 
     private function createFactory(): PasskeyWebauthnFactory

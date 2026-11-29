@@ -7,7 +7,6 @@ namespace App\User\Infrastructure\Factory;
 use App\User\Application\DTO\PasskeyConfiguration;
 use Symfony\Component\Serializer\SerializerInterface;
 use Webauthn\AttestationStatement\AttestationStatementSupportManager;
-use Webauthn\AttestationStatement\NoneAttestationStatementSupport;
 use Webauthn\AuthenticatorAssertionResponseValidator;
 use Webauthn\AuthenticatorAttestationResponseValidator;
 use Webauthn\CeremonyStep\CeremonyStepManagerFactory;
@@ -22,9 +21,7 @@ final readonly class PasskeyWebauthnFactory implements PasskeyWebauthnFactoryInt
     #[\Override]
     public function createSerializer(): SerializerInterface
     {
-        return (new WebauthnSerializerFactory(
-            new AttestationStatementSupportManager([new NoneAttestationStatementSupport()])
-        ))->create();
+        return (new WebauthnSerializerFactory(new AttestationStatementSupportManager()))->create();
     }
 
     #[\Override]
