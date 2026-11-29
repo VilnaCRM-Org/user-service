@@ -30,9 +30,11 @@ final readonly class AuthenticatedUserQueryResolver
     }
 
     /**
-     * @param array<string, array<array-key, object|scalar|null>|object|scalar|null> $context
+     * API Platform calls the resolver positionally with the item and the
+     * context; PHP ignores the surplus arguments, and identity comes from
+     * the security token only.
      */
-    public function __invoke(?object $item, array $context): ?object
+    public function __invoke(): ?object
     {
         $user = $this->security->getUser();
         if (!$user instanceof AuthorizationUserDto) {

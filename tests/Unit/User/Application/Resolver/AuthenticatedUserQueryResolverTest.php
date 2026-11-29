@@ -50,7 +50,7 @@ final class AuthenticatedUserQueryResolverTest extends UnitTestCase
             ->with($userId)
             ->willReturn($ownRecord);
 
-        $this->assertSame($ownRecord, ($this->resolver)(null, []));
+        $this->assertSame($ownRecord, ($this->resolver)());
     }
 
     public function testInvokeReturnsNullWhenTokenUserNoLongerExists(): void
@@ -65,7 +65,7 @@ final class AuthenticatedUserQueryResolverTest extends UnitTestCase
             ->with($userId)
             ->willThrowException(new UserNotFoundException());
 
-        $this->assertNull(($this->resolver)(null, []));
+        $this->assertNull(($this->resolver)());
     }
 
     public function testInvokeReturnsNullWhenUserIsNotAuthorizationUser(): void
@@ -76,7 +76,7 @@ final class AuthenticatedUserQueryResolverTest extends UnitTestCase
         $this->getUserQueryHandler->expects($this->never())
             ->method('handle');
 
-        $this->assertNull(($this->resolver)(null, []));
+        $this->assertNull(($this->resolver)());
     }
 
     public function testInvokeReturnsNullWhenNoUserIsAuthenticated(): void
@@ -87,7 +87,7 @@ final class AuthenticatedUserQueryResolverTest extends UnitTestCase
         $this->getUserQueryHandler->expects($this->never())
             ->method('handle');
 
-        $this->assertNull(($this->resolver)(null, []));
+        $this->assertNull(($this->resolver)());
     }
 
     private function createAuthorizationUserDto(string $userId): AuthorizationUserDto
