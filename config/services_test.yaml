@@ -21,6 +21,10 @@ services:
   App\Tests\Unit\Shared\Infrastructure\Observability\BusinessMetricsEmitterSpy:
     public: true
 
+  test.account_lockout_provider:
+    alias: App\User\Application\Provider\AccountLockoutProviderInterface
+    public: true
+
   App\Tests\Shared\Auth\Factory\TestAccessTokenFactory:
     public: true
 

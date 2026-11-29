@@ -122,6 +122,31 @@ tests, an integration test against MongoDB and the Behat scenario "Confirming a
 password reset removes passkeys registered before the reset", which asserts that
 passkey sign-in answers `401` after the reset.
 
+### Account lockout
+
+Passkey sign-in honours the same account lockout as password sign-in. After the
+credential and its owner are resolved, and before the assertion is verified or
+the signature counter is advanced, `PasskeyAccountLockoutValidator` asks
+`AccountLockoutProviderInterface` whether the owner's normalized e-mail is
+locked. A locked account is rejected with the password flow's `423 Locked`
+response (`Account temporarily locked` with a `Retry-After` header) and the same
+`publishLockedOut` event, so a passkey is not a way around a lockout.
+
+The lock is only reported after an unknown credential has already been rejected
+with the generic `401 Invalid passkey credential.`, so it cannot be used to find
+out which e-mails exist: the sign-in options endpoint answers identically for
+known and unknown e-mails, and only a caller who holds a registered credential id
+can reach the lockout check.
+
+Failed passkey assertions do not count toward the lockout. The failure counter
+exists to slow down password guessing; a WebAuthn assertion cannot be guessed,
+and counting failures would only let anyone who knows a credential id lock the
+owner out. Failures are still published as `invalid_passkey` sign-in failure
+events for monitoring and rate limiting. A successful passkey sign-in does not
+clear the password failure counters, which expire on their own. The behaviour is
+covered by unit tests of the validator and the sign-in handler and by an
+integration test against Redis and MongoDB.
+
 ### Account deletion
 
 Deleting a user (`DELETE /api/users/{id}` or the matching GraphQL mutation) also

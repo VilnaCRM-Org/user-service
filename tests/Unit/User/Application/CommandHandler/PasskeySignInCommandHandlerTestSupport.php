@@ -17,6 +17,7 @@ use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Application\Factory\PasskeyAuthenticationResultFactory;
 use App\User\Application\Factory\PasskeyOptionsFactory;
+use App\User\Application\Provider\AccountLockoutProviderInterface;
 use App\User\Application\Query\FindUserByEmailQueryHandler;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
@@ -25,6 +26,7 @@ use App\User\Application\Service\PasskeyAuthenticationIssuer;
 use App\User\Application\Service\PasskeySignInCredentialVerifier;
 use App\User\Application\Service\PasskeyTwoFactorHandler;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
+use App\User\Application\Validator\PasskeyAccountLockoutValidator;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Factory\PendingTwoFactorFactory;
 use App\User\Domain\Repository\PasskeyChallengeRepositoryInterface;
@@ -49,7 +51,8 @@ final readonly class PasskeySignInCommandHandlerTestSupport
         private IssuedSessionFactoryInterface $sessionFactory,
         private PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository,
         private SignInPublisherInterface $signInPublisher,
-        private PasskeyCommandHandlerTestObjects $objects
+        private PasskeyCommandHandlerTestObjects $objects,
+        private ?AccountLockoutProviderInterface $lockoutProvider = null
     ) {
     }
 
@@ -117,7 +120,12 @@ final readonly class PasskeySignInCommandHandlerTestSupport
                 new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
             ),
             $this->credentialValidator,
-            $this->credentialRepository
+            $this->credentialRepository,
+            new PasskeyAccountLockoutValidator(
+                $this->lockoutProvider ?? new PasskeyAccountLockoutProviderStub(false),
+                $this->signInPublisher,
+                new EmailNormalizer()
+            )
         );
     }
 

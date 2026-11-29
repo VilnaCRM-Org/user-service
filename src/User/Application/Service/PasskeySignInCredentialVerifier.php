@@ -6,6 +6,7 @@ namespace App\User\Application\Service;
 
 use App\User\Application\Resolver\PasskeyCredentialResolver;
 use App\User\Application\Resolver\PasskeyUserResolver;
+use App\User\Application\Validator\PasskeyAccountLockoutValidator;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
@@ -20,7 +21,8 @@ final readonly class PasskeySignInCredentialVerifier
         private PasskeyCredentialResolver $credentialResolver,
         private PasskeyUserResolver $userResolver,
         private PasskeyCredentialValidatorInterface $credentialValidator,
-        private PasskeyCredentialRepositoryInterface $credentialRepository
+        private PasskeyCredentialRepositoryInterface $credentialRepository,
+        private PasskeyAccountLockoutValidator $lockoutValidator
     ) {
     }
 
@@ -37,10 +39,10 @@ final readonly class PasskeySignInCredentialVerifier
             $userId
         );
 
-        return [
-            $storedCredential,
-            $this->userResolver->resolveCredentialOwner($storedCredential->getUserId()),
-        ];
+        $owner = $this->userResolver->resolveCredentialOwner($storedCredential->getUserId());
+        $this->lockoutValidator->assertNotLocked($owner->getEmail());
+
+        return [$storedCredential, $owner];
     }
 
     /**

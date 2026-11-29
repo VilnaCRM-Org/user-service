@@ -24,6 +24,7 @@ use App\User\Application\Resolver\PasskeyUserResolver;
 use App\User\Application\Service\PasskeyAuthenticationIssuer;
 use App\User\Application\Service\PasskeySignInCredentialVerifier;
 use App\User\Application\Service\PasskeyTwoFactorHandler;
+use App\User\Application\Validator\PasskeyAccountLockoutValidator;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
@@ -318,7 +319,12 @@ final class PasskeyPostClaimCleanupCommandHandlerTest extends UnitTestCase
                     new FindUserByEmailQueryHandler($this->userRepository, new EmailNormalizer())
                 ),
                 $this->credentialValidator,
-                $this->credentialRepository
+                $this->credentialRepository,
+                new PasskeyAccountLockoutValidator(
+                    new PasskeyAccountLockoutProviderStub(false),
+                    $this->signInPublisher,
+                    new EmailNormalizer()
+                )
             ),
             $this->createTwoFactorHandler(),
             $this->createAuthenticationIssuer()
