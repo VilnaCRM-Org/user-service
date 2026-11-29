@@ -14,8 +14,7 @@ final class AvatarServeEndpointFactory implements EndpointFactoryInterface
 {
     private const KEY_EXAMPLE = '0123456789abcdef0123456789abcdef.webp';
     private const SUMMARY = 'Serves a profile photo';
-    private const DESCRIPTION = 'Public. Returns the stored 512x512 WebP image. Only the local '
-        . 'storage driver serves it (404 with s3, where avatarUrl points at the CDN).';
+    private const DESCRIPTION = 'Public 512x512 WebP image, served by the local driver only.';
 
     private string $endpointUri = '/avatars/{key}';
 

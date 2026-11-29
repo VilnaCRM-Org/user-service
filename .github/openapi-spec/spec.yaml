@@ -1119,7 +1119,7 @@ paths:
       security: []
   '/api/avatars/{key}':
     summary: 'Serves a profile photo'
-    description: 'Public. Returns the stored 512x512 WebP image. Only the local storage driver serves it (404 with s3, where avatarUrl points at the CDN).'
+    description: 'Public 512x512 WebP image, served by the local driver only.'
     get:
       operationId: avatar_serve_get
       tags:
