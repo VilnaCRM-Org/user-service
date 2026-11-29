@@ -42,21 +42,17 @@ export default function getSocialIdentities() {
   // The list is scoped to the authenticated caller and never carries the
   // provider account id, so it is an array (empty for users without a linked
   // provider) whose nodes expose only the provider and its timestamps.
-  utils.checkResponse(
-    response,
-    'own social identities returned',
-    res => {
-      const body = JSON.parse(res.body);
-      const edges = body.data?.socialIdentities?.edges;
+  utils.checkResponse(response, 'own social identities returned', res => {
+    const body = JSON.parse(res.body);
+    const edges = body.data?.socialIdentities?.edges;
 
-      return (
-        res.status === 200 &&
-        body.errors === undefined &&
-        Array.isArray(edges) &&
-        edges.every(edge => Object.keys(edge.node).join() === 'provider,createdAt,lastUsedAt')
-      );
-    }
-  );
+    return (
+      res.status === 200 &&
+      body.errors === undefined &&
+      Array.isArray(edges) &&
+      edges.every(edge => Object.keys(edge.node).join() === 'provider,createdAt,lastUsedAt')
+    );
+  });
 }
 
 export function teardown() {
