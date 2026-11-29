@@ -105,6 +105,44 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
         $this->assertSame($payload, $normalized['extensions']['violations']);
     }
 
+    public function testSameMessageOnAnotherPathGetsNoCode(): void
+    {
+        $normalized = $this->normalizeWith(
+            [
+                ['path' => 'email', 'message' => 'taken'],
+                ['path' => 'other', 'message' => 'taken'],
+            ],
+            [$this->violation('email', 'taken', new UniqueEmail())]
+        );
+
+        $this->assertSame(
+            [
+                ['path' => 'email', 'message' => 'taken', 'code' => 'EMAIL_ALREADY_REGISTERED'],
+                ['path' => 'other', 'message' => 'taken'],
+            ],
+            $normalized['extensions']['violations']
+        );
+    }
+
+    public function testPathAndMessageBoundaryIsPartOfTheMatch(): void
+    {
+        $normalized = $this->normalizeWith(
+            [
+                ['path' => 'ab', 'message' => 'c'],
+                ['path' => 'a', 'message' => 'bc'],
+            ],
+            [$this->violation('a', 'bc', new UniqueEmail())]
+        );
+
+        $this->assertSame(
+            [
+                ['path' => 'ab', 'message' => 'c'],
+                ['path' => 'a', 'message' => 'bc', 'code' => 'EMAIL_ALREADY_REGISTERED'],
+            ],
+            $normalized['extensions']['violations']
+        );
+    }
+
     public function testSupportedTypesAreExactlyTheGraphQlError(): void
     {
         $expected = [Error::class => false];

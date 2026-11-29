@@ -88,6 +88,23 @@ final class NotFoundExceptionNormalizerTest extends UnitTestCase
         );
     }
 
+    public function testNormalizeKeepsExtensionsAlreadyOnTheError(): void
+    {
+        $this->translatorMock->method('trans')->willReturn('translated');
+        $error = new Error(
+            message: $this->faker->word(),
+            extensions: ['category' => 'graphql'],
+            previous: new NotFoundHttpException('Item "/api/oauth/clients/1" not found.')
+        );
+
+        $normalized = $this->normalizer->normalize($error);
+
+        $this->assertSame(
+            ['category' => 'graphql', 'code' => 'NOT_FOUND', 'status' => 404],
+            $normalized['extensions']
+        );
+    }
+
     public function testSupportsNormalization(): void
     {
         $exception = new NotFoundHttpException();

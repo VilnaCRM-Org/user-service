@@ -104,6 +104,40 @@ final class DomainExceptionNormalizerTest extends UnitTestCase
         $this->assertSame('TEST_CODE', $normalized['extensions']['code']);
     }
 
+    public function testNormalizeKeepsExtensionsAlreadyOnTheError(): void
+    {
+        $this->translatorMock->method('trans')->willReturn('Old password');
+        $error = new Error(
+            message: 'Internal',
+            extensions: ['category' => 'graphql'],
+            previous: new InvalidPasswordException()
+        );
+
+        $normalized = $this->normalizer->normalize($error);
+
+        $this->assertSame(
+            ['category' => 'graphql', 'code' => 'INVALID_PASSWORD', 'status' => 400],
+            $normalized['extensions']
+        );
+    }
+
+    public function testNormalizeUsesTheMappedStatusOverTheDefault(): void
+    {
+        $normalizer = new DomainExceptionNormalizer(
+            $this->translatorMock,
+            [InvalidPasswordException::class => 422]
+        );
+        $this->translatorMock->method('trans')->willReturn('Old password');
+        $error = new Error(
+            message: 'Internal',
+            previous: new InvalidPasswordException()
+        );
+
+        $normalized = $normalizer->normalize($error);
+
+        $this->assertSame(422, $normalized['extensions']['status']);
+    }
+
     public function testSupportsNormalizationWithoutPrevious(): void
     {
         $errorText = $this->faker->word();
