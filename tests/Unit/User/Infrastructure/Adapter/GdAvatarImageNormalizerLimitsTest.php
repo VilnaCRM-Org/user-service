@@ -20,6 +20,7 @@ final class GdAvatarImageNormalizerLimitsTest extends UnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        require_once __DIR__ . '/MemoryStreamOpenOverride.inc';
         $this->normalizer = new GdAvatarImageNormalizer(
             self::MAX_BYTES,
             self::MAX_DIMENSION,
@@ -56,6 +57,30 @@ final class GdAvatarImageNormalizerLimitsTest extends UnitTestCase
             ->normalize($this->png(40, 40));
 
         $this->assertNotSame('', $output);
+    }
+
+    public function testThePixelBudgetUsesWidthTimesHeightOfWideImages(): void
+    {
+        $this->assertBudget(100, 40, 4000, true);
+        $this->assertBudget(100, 40, 3999, false);
+    }
+
+    public function testThePixelBudgetUsesWidthTimesHeightOfTallImages(): void
+    {
+        $this->assertBudget(40, 100, 4000, true);
+        $this->assertBudget(40, 100, 3999, false);
+    }
+
+    private function assertBudget(int $width, int $height, int $budget, bool $accepted): void
+    {
+        $normalizer = new GdAvatarImageNormalizer(self::MAX_BYTES, self::MAX_DIMENSION, $budget);
+        $png = $this->png($width, $height);
+
+        if (!$accepted) {
+            $this->expectException(InvalidAvatarException::class);
+        }
+
+        $this->assertNotSame('', $normalizer->normalize($png));
     }
 
     private function png(int $width, int $height): string

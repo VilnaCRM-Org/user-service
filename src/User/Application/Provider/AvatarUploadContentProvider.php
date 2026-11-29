@@ -37,7 +37,7 @@ final readonly class AvatarUploadContentProvider
             throw new InvalidAvatarException('The file could not be uploaded.');
         }
 
-        $contents = file_get_contents($file->getPathname(), false, null, 0, $this->maxBytes + 1);
+        $contents = file_get_contents($file->getPathname(), length: $this->maxBytes + 1);
 
         return $contents === false ? '' : $contents;
     }

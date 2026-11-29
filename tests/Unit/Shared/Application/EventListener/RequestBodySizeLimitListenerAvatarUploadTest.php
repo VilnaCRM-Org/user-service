@@ -68,15 +68,6 @@ final class RequestBodySizeLimitListenerAvatarUploadTest extends UnitTestCase
         );
     }
 
-    public function testDefaultsWithoutUploadLimitStillAllowSmallBodies(): void
-    {
-        $listener = new RequestBodySizeLimitListener();
-
-        $listener->__invoke($this->event(self::UPLOAD_PATH, 'POST', 65_536));
-
-        $this->addToAssertionCount(1);
-    }
-
     private function event(string $path, string $method, int $contentLength): RequestEvent
     {
         $request = Request::create($path, $method);

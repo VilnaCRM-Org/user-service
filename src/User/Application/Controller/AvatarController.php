@@ -28,7 +28,7 @@ final readonly class AvatarController
 
         return new Response($contents, Response::HTTP_OK, [
             'Content-Type' => 'image/webp',
-            'Content-Length' => (string) strlen($contents),
+            'Content-Length' => strlen($contents),
             'Content-Disposition' => 'inline; filename="avatar.webp"',
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'public, max-age=86400, immutable',

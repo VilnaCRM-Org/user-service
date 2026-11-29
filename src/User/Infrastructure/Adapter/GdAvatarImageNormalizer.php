@@ -20,13 +20,19 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
     private const QUALITY = 85;
     private const ACCEPTED_TYPES = [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP];
     /**
-     * EXIF orientation => [counter-clockwise rotation in degrees, flip mode or null].
+     * Rotation is by multiples of 90 degrees only, so no area is left uncovered and the
+     * background colour of the rotation is irrelevant.
+     */
+    private const ROTATION_BACKGROUND = 0;
+    private const UPRIGHT = [null, null];
+    /**
+     * EXIF orientation => [counter-clockwise rotation in degrees or null, flip mode or null].
      * Orientation 1 (and anything unknown) needs no transformation.
      */
     private const ORIENTATIONS = [
-        2 => [0, IMG_FLIP_HORIZONTAL],
+        2 => [null, IMG_FLIP_HORIZONTAL],
         3 => [180, null],
-        4 => [0, IMG_FLIP_VERTICAL],
+        4 => [null, IMG_FLIP_VERTICAL],
         5 => [90, IMG_FLIP_VERTICAL],
         6 => [270, null],
         7 => [270, IMG_FLIP_VERTICAL],
@@ -90,10 +96,12 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
      */
     private function orient(\GdImage $image, string $contents): \GdImage
     {
-        [$angle, $flip] = self::ORIENTATIONS[$this->readOrientation($contents)] ?? [0, null];
+        [$angle, $flip] = $this->readTransform($contents);
 
-        $rotated = $angle === 0 ? $image : imagerotate($image, $angle, 0);
-        $image = $rotated instanceof \GdImage ? $rotated : $image;
+        if ($angle !== null) {
+            $rotated = imagerotate($image, $angle, self::ROTATION_BACKGROUND);
+            $image = $rotated instanceof \GdImage ? $rotated : $image;
+        }
 
         if ($flip !== null) {
             imageflip($image, $flip);
@@ -102,19 +110,32 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
         return $image;
     }
 
-    private function readOrientation(string $contents): int
+    /**
+     * @return array{int|null, int|null}
+     */
+    private function readTransform(string $contents): array
+    {
+        $orientation = $this->readOrientation($contents);
+
+        return $orientation === null
+            ? self::UPRIGHT
+            : (self::ORIENTATIONS[$orientation] ?? self::UPRIGHT);
+    }
+
+    private function readOrientation(string $contents): ?int
     {
         $stream = fopen('php://memory', 'r+b');
         if ($stream === false) {
-            return 1;
+            return null;
         }
 
         fwrite($stream, $contents);
-        rewind($stream);
         $exif = exif_read_data($stream, 'IFD0');
         fclose($stream);
 
-        return is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
+        $orientation = is_array($exif) ? ($exif['Orientation'] ?? null) : null;
+
+        return is_int($orientation) ? $orientation : null;
     }
 
     private function assertAcceptable(string $contents): void
@@ -161,8 +182,6 @@ final readonly class GdAvatarImageNormalizer implements AvatarImageNormalizerInt
 
         $target = imagecreatetruecolor(self::OUTPUT_SIZE, self::OUTPUT_SIZE);
         imagealphablending($target, false);
-        imagesavealpha($target, true);
-        imagefill($target, 0, 0, (int) imagecolorallocatealpha($target, 0, 0, 0, 127));
         imagecopyresampled(
             $target,
             $source,

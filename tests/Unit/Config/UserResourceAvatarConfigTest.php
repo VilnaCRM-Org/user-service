@@ -32,7 +32,7 @@ final class UserResourceAvatarConfigTest extends UnitTestCase
     }
 
     /**
-     * @return array<string, array<string, array<string, mixed>>>
+     * @return array<array-key, array<array-key, array<array-key, array<array-key, scalar|array<array-key, scalar|array<array-key, scalar>>>>>>
      */
     private function resource(): array
     {

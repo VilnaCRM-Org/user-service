@@ -7,6 +7,7 @@ namespace App\Tests\Unit\User\Infrastructure\Adapter;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Exception\AvatarStorageException;
 use App\User\Infrastructure\Adapter\GdAvatarImageNormalizer;
+use App\User\Infrastructure\Adapter\MemoryStreamOpenTestDouble;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 final class GdAvatarImageNormalizerOrientationTest extends UnitTestCase
@@ -25,7 +26,24 @@ final class GdAvatarImageNormalizerOrientationTest extends UnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        require_once __DIR__ . '/MemoryStreamOpenOverride.inc';
         $this->normalizer = new GdAvatarImageNormalizer(2_097_152, 4096, 16_000_000);
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        MemoryStreamOpenTestDouble::disableFailure();
+        parent::tearDown();
+    }
+
+    public function testAnOrientationThatCannotBeReadLeavesTheImageUpright(): void
+    {
+        MemoryStreamOpenTestDouble::enableFailure();
+
+        $output = $this->decode($this->normalizer->normalize($this->quadrants(6)));
+
+        $this->assertColour(self::COLOURS['red'], $output, 100, 100);
     }
 
     public function testExifOrientationSixIsAppliedBeforeTheCrop(): void

@@ -20,8 +20,8 @@ final readonly class RequestBodySizeLimitListener
      *                                multipart overhead
      */
     public function __construct(
-        private int $maxBodySizeBytes = 65_536,
-        private int $maxUploadFileBytes = 0
+        private int $maxBodySizeBytes,
+        private int $maxUploadFileBytes
     ) {
     }
 

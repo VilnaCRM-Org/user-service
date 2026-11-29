@@ -15,24 +15,8 @@ final class AvatarServeEndpointFactoryTest extends UnitTestCase
 {
     public function testCreateEndpointDocumentsThePublicAvatarRoute(): void
     {
-        $paths = $this->createMock(Paths::class);
-        $openApi = $this->createMock(OpenApi::class);
-        $openApi->method('getPaths')->willReturn($paths);
-        $captured = null;
-        $paths->expects($this->once())
-            ->method('addPath')
-            ->willReturnCallback(
-                static function (string $path, PathItem $item) use (&$captured): Paths {
-                    $captured = [$path, $item];
+        [$path, $item] = $this->createAvatarPathItem();
 
-                    return new Paths();
-                }
-            );
-
-        (new AvatarServeEndpointFactory('/api'))->createEndpoint($openApi);
-
-        $this->assertIsArray($captured);
-        [$path, $item] = $captured;
         $this->assertSame('/api/avatars/{key}', $path);
         $operation = $item->getGet();
         $this->assertInstanceOf(Operation::class, $operation);
@@ -46,5 +30,29 @@ final class AvatarServeEndpointFactoryTest extends UnitTestCase
             '^[a-f0-9]{32}\.webp$',
             $operation->getParameters()[0]->getSchema()['pattern']
         );
+    }
+
+    /**
+     * @return array{string, PathItem}
+     */
+    private function createAvatarPathItem(): array
+    {
+        $paths = $this->createMock(Paths::class);
+        $openApi = $this->createMock(OpenApi::class);
+        $openApi->method('getPaths')->willReturn($paths);
+        $captured = ['', new PathItem()];
+        $paths->expects($this->once())
+            ->method('addPath')
+            ->willReturnCallback(
+                static function (string $path, PathItem $item) use (&$captured): Paths {
+                    $captured = [$path, $item];
+
+                    return new Paths();
+                }
+            );
+
+        (new AvatarServeEndpointFactory('/api'))->createEndpoint($openApi);
+
+        return $captured;
     }
 }

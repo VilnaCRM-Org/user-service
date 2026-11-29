@@ -339,22 +339,25 @@ final class ApiRateLimitListenerTest extends UnitTestCase
                 return $candidateToken === $token ? $payload : null;
             }
         );
+        $requestMatcher = $this->createRequestMatcherWithJwt($jwtConverter);
+
+        return $this->createListener($limiterFactories, $requestMatcher);
+    }
+
+    private function createRequestMatcherWithJwt(
+        JwtTokenConverterInterface $jwtConverter
+    ): ApiRateLimitRequestResolver {
         $clientIdentityResolver = new ApiRateLimitClientIdentityResolver(
             new ApiRateLimitPayloadValueResolver($this->createJsonSerializer()),
             $jwtConverter,
         );
-        $authTargetResolver = new ApiRateLimitAuthTargetResolver(
-            null,
+
+        return new ApiRateLimitRequestResolver(
             $clientIdentityResolver,
-        );
-        $requestMatcher = new ApiRateLimitRequestResolver(
-            $clientIdentityResolver,
-            $authTargetResolver,
+            new ApiRateLimitAuthTargetResolver(null, $clientIdentityResolver),
             $this->createGraphQlResolver($clientIdentityResolver),
             new ApiRateLimitUserAvatarResolver($clientIdentityResolver),
         );
-
-        return $this->createListener($limiterFactories, $requestMatcher);
     }
 
     /**
