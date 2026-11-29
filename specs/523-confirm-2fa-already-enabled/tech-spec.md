@@ -1,6 +1,7 @@
 # Tech spec: confirmTwoFactorUser must refuse when 2FA is already enabled (#523)
 
-Delivery scale: QUICK (one-handler bug fix, no API contract change, <= 5 source files).
+Delivery scale: QUICK (one-handler bug fix, <= 5 source files). Both OpenAPI files document the
+409 for confirm and setup.
 
 ## Problem
 
@@ -24,7 +25,6 @@ same handler and the same exception mapping as setup.
 
 > Assumption: refusing (409) is chosen over delete-old-codes-and-reauth, as the issue lists it first and
 > it needs no new re-auth logic. Recovery codes are regenerated via the dedicated endpoint.
-> Assumption: the OpenAPI/GraphQL snapshots are unchanged because setup's 409 is not documented there either.
 
 ## AC -> test mapping
 
@@ -34,14 +34,16 @@ same handler and the same exception mapping as setup.
 | No extra recovery codes / session revocation / events           | Unit `expectNoConfirmSideEffects` in the same test                                                                    |
 | Enabled check wins even without a stored secret                 | Unit resolver `testPendingSetupThrowsConflictWhenEnabledWithoutStoredSecret`                                          |
 | Regression: second confirm after a successful confirm           | Behat "Second 2FA confirm after a successful confirm is refused"                                                      |
-| GraphQL entry point                                             | Shared handler, covered by the handler unit tests (resolver unchanged)                                                |
+| GraphQL entry point                                             | Behat "Confirm 2FA mutation is refused when 2FA is already enabled" in `features/graphql_authentication.feature`      |
 
 ## Impact list
 
 - `src/User/Application/CommandHandler/ConfirmTwoFactorCommandHandler.php`, `src/User/Application/Resolver/AuthenticatedUserResolver.php`
-- tests: unit handler test, `features/two_factor_auth.feature`
-- Unchanged: OpenAPI/GraphQL snapshots, workspace.dsl, load tests (confirm load script runs on fresh setup).
+- tests: unit handler test, `AuthenticatedUserResolverTest`, `features/two_factor_auth.feature`,
+  `features/graphql_authentication.feature`
+- Unchanged: GraphQL snapshot, workspace.dsl, load tests (confirm load script runs on fresh setup).
 
 ## Readiness self-check: PASS
 
-- Issue open and reproducible; AC testable; no contract change; no new directories/classes; Domain untouched.
+- Issue open and reproducible; AC testable; both OpenAPI files document the 409 for confirm and
+  setup; no new directories/classes; Domain untouched.
