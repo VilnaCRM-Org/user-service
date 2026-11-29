@@ -49,7 +49,11 @@ final readonly class FrontendUrlFactory
             return false;
         }
 
-        $parts = (array) parse_url($url);
+        $parts = parse_url($url);
+
+        if ($parts === false) {
+            return false;
+        }
 
         if (!in_array($parts['scheme'] ?? '', ['http', 'https'], true)) {
             return false;
