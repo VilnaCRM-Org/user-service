@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Behat\UserContext;
 
+use App\Tests\Behat\UserContext\Input\RawBodyInput;
 use App\Tests\Behat\UserContext\Input\UpdateUserInput;
 use Behat\Behat\Context\Context;
 
@@ -52,5 +53,15 @@ final class UserProfileRequestContext implements Context
     public function updatingUserNewPasswordOnly(string $newPassword): void
     {
         $this->state->requestBody = new UpdateUserInput('', '', '', $newPassword);
+    }
+
+    /**
+     * The body serializer drops empty strings, so a blank value needs a raw body.
+     *
+     * @Given updating user with a blank oldPassword
+     */
+    public function updatingUserWithBlankOldPassword(): void
+    {
+        $this->state->requestBody = new RawBodyInput('{"oldPassword":""}');
     }
 }
