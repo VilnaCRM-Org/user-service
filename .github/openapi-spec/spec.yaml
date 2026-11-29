@@ -1132,7 +1132,7 @@ paths:
                 items:
                   type: object
                   properties: { confirmed: { type: boolean }, twoFactorEnabled: { type: boolean }, email: { type: string }, initials: { type: string }, id: { type: string } }
-                  required: [confirmed, twoFactorEnabled, email, initials, id]
+                  required: [confirmed, email, initials, id]
               example:
                 -
                   confirmed: false
