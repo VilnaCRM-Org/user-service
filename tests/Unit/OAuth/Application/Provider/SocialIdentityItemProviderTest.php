@@ -86,6 +86,15 @@ final class SocialIdentityItemProviderTest extends UnitTestCase
         );
     }
 
+    public function testABlankIdResolvesToNullInsteadOfFailing(): void
+    {
+        $this->identities->expects($this->never())->method('findByUserIdAndProvider');
+
+        $this->assertNull(
+            $this->createProvider()->provide(new Query(), ['id' => '  '])
+        );
+    }
+
     public function testWithoutAnAuthenticatedUserNothingIsRead(): void
     {
         $this->identities->expects($this->never())->method('findByUserIdAndProvider');

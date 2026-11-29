@@ -9,7 +9,6 @@ use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
 use App\OAuth\Application\DTO\OAuthResolvedUser;
 use App\OAuth\Application\Provider\OAuthProviderRegistry;
 use App\OAuth\Application\Resolver\OAuthUserResolverInterface;
-use App\OAuth\Domain\Exception\MissingOAuthParametersException;
 use App\OAuth\Domain\Repository\OAuthStateRepositoryInterface;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
@@ -49,10 +48,6 @@ final class HandleOAuthCallbackCommandHandler implements CommandHandlerInterface
             );
 
             return;
-        }
-
-        if ($command->providerDenied) {
-            throw new MissingOAuthParametersException();
         }
 
         $this->signIn($command, $statePayload->codeVerifier);

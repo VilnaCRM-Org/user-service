@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Unit\OAuth\Application\Controller;
 
 use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
+use App\OAuth\Application\Command\HandleOAuthCallbackDeniedCommand;
 use App\OAuth\Application\Controller\OAuthCallbackController;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
+use App\OAuth\Application\Factory\OAuthCallbackCommandFactory;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
 use App\OAuth\Application\Factory\SocialLinkRedirectUrlFactory;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
@@ -36,6 +38,7 @@ final class OAuthCallbackControllerProviderDenialTest extends UnitTestCase
                 new FrontendUrlFactory('https://app.example.test'),
                 '/settings/social-networks',
             ),
+            new OAuthCallbackCommandFactory(),
         );
     }
 
@@ -43,9 +46,10 @@ final class OAuthCallbackControllerProviderDenialTest extends UnitTestCase
     {
         $this->commandBus->expects($this->once())
             ->method('dispatch')
-            ->willReturnCallback(static function (HandleOAuthCallbackCommand $command): void {
-                self::assertTrue($command->providerDenied);
-                self::assertSame('', $command->code);
+            ->willReturnCallback(static function (HandleOAuthCallbackDeniedCommand $command): void {
+                self::assertSame('github', $command->provider);
+                self::assertSame('s', $command->state);
+                self::assertSame('binding', $command->flowBindingToken);
                 $command->setResponse(
                     new HandleOAuthCallbackResponse(false, null, null, null, 'cancelled')
                 );
@@ -70,7 +74,7 @@ final class OAuthCallbackControllerProviderDenialTest extends UnitTestCase
         $this->commandBus->expects($this->once())
             ->method('dispatch')
             ->willReturnCallback(static function (HandleOAuthCallbackCommand $command): void {
-                self::assertFalse($command->providerDenied);
+                self::assertSame('c', $command->code);
                 $command->setResponse(
                     new HandleOAuthCallbackResponse(false, null, null, null, 'linked')
                 );

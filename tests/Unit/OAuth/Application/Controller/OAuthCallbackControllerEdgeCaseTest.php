@@ -7,6 +7,7 @@ namespace App\Tests\Unit\OAuth\Application\Controller;
 use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
 use App\OAuth\Application\Controller\OAuthCallbackController;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
+use App\OAuth\Application\Factory\OAuthCallbackCommandFactory;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
 use App\OAuth\Application\Factory\SocialLinkRedirectUrlFactory;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
@@ -43,6 +44,7 @@ final class OAuthCallbackControllerEdgeCaseTest extends UnitTestCase
                 new FrontendUrlFactory('http://localhost:3000'),
                 '/settings/social-networks',
             ),
+            new OAuthCallbackCommandFactory(),
         );
     }
 

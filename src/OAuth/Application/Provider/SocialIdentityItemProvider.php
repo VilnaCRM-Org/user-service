@@ -46,13 +46,13 @@ final readonly class SocialIdentityItemProvider implements ProviderInterface
     ): ?SocialIdentityPayload {
         $userId = $this->currentUserIdentityResolver->findUserId();
         $name = $this->requestedProvider($uriVariables, $context);
-        if ($userId === null || $name === '') {
+        if ($userId === null || trim($name) === '') {
             return null;
         }
 
         $identity = $this->socialIdentityRepository->findByUserIdAndProvider(
             $userId,
-            OAuthProvider::fromString($name),
+            new OAuthProvider($name),
         );
 
         return $identity === null ? null : $this->payloadFactory->create($identity);

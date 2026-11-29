@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\OAuth\Application\Controller;
 
-use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
+use App\OAuth\Application\Factory\OAuthCallbackCommandFactory;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
 use App\OAuth\Application\Factory\SocialLinkRedirectUrlFactory;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
@@ -28,6 +28,7 @@ final readonly class OAuthCallbackController
         private CommandBusInterface $commandBus,
         private AuthCookieFactoryInterface $authCookieFactory,
         private SocialLinkRedirectUrlFactory $linkRedirectUrlFactory,
+        private OAuthCallbackCommandFactory $commandFactory,
     ) {
     }
 
@@ -78,7 +79,7 @@ final readonly class OAuthCallbackController
         );
 
         if (
-            ($code === '' && !$this->isProviderDenial($request))
+            ($code === '' && !$this->commandFactory->isProviderDenial($request))
             || $state === ''
             || $flowBindingToken === ''
         ) {
@@ -86,29 +87,11 @@ final readonly class OAuthCallbackController
         }
     }
 
-    /**
-     * The provider sends `?error=access_denied` and no code when the user
-     * refuses the consent screen.
-     */
-    private function isProviderDenial(Request $request): bool
-    {
-        return $request->query->getString('code') === ''
-            && $request->query->getString('error') !== '';
-    }
-
     private function dispatchCommand(
         string $provider,
         Request $request,
     ): HandleOAuthCallbackResponse {
-        $command = new HandleOAuthCallbackCommand(
-            $provider,
-            $request->query->getString('code'),
-            $request->query->getString('state'),
-            $request->cookies->getString(OAuthFlowCookieFactory::COOKIE_NAME),
-            $request->getClientIp() ?? '0.0.0.0',
-            $request->headers->get('User-Agent', ''),
-            $this->isProviderDenial($request),
-        );
+        $command = $this->commandFactory->create($provider, $request);
 
         $this->commandBus->dispatch($command);
 

@@ -7,6 +7,7 @@ namespace App\Tests\Unit\OAuth\Application\Controller;
 use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
 use App\OAuth\Application\Controller\OAuthCallbackController;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
+use App\OAuth\Application\Factory\OAuthCallbackCommandFactory;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
 use App\OAuth\Application\Factory\SocialLinkRedirectUrlFactory;
 use App\Shared\Application\Factory\FrontendUrlFactory;
@@ -40,6 +41,7 @@ final class OAuthCallbackControllerLinkFlowTest extends UnitTestCase
                 new FrontendUrlFactory('https://app.example.test'),
                 '/settings/social-networks',
             ),
+            new OAuthCallbackCommandFactory(),
         );
     }
 

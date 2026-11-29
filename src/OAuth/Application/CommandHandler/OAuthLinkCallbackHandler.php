@@ -23,16 +23,15 @@ use App\User\Domain\Repository\AuthSessionRepositoryInterface;
  * alive. Ownership is proven by the single-use state, its session binding and
  * the step-up, and the link is keyed by provider account id, so the e-mail
  * verification flag of the profile is irrelevant here (Facebook and X never
- * report it). A refusal on the provider consent screen ends the flow as
- * "cancelled" without touching the session or the provider. It issues no
- * session.
+ * report it). It issues no session. A refusal on the provider consent
+ * screen never reaches it: `HandleOAuthCallbackDeniedCommandHandler` ends that
+ * flow as "cancelled".
  *
  * @psalm-api
  */
 final readonly class OAuthLinkCallbackHandler
 {
     public const RESULT_LINKED = 'linked';
-    public const RESULT_CANCELLED = 'cancelled';
 
     public function __construct(
         private OAuthProviderRegistry $providerRegistry,
@@ -52,9 +51,7 @@ final readonly class OAuthLinkCallbackHandler
             null,
             null,
             null,
-            $command->providerDenied
-                ? self::RESULT_CANCELLED
-                : $this->resolveResult($userId, $statePayload, $command),
+            $this->resolveResult($userId, $statePayload, $command),
         ));
     }
 
