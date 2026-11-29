@@ -14,15 +14,15 @@
 
 ## Acceptance criteria to test mapping
 
-| Criterion | Test |
-| --- | --- |
-| Wrong current password | `features/graphql_error_codes.feature` (en, uk); `DomainExceptionNormalizerTest` |
-| Unknown id: update, delete, resend | `features/graphql_error_codes.feature`; `NotFoundExceptionNormalizerTest` |
-| Resend too soon with `retryAt` | `features/graphql_error_codes.feature` (en, uk); `DomainExceptionCatalogueTest`, `DomainExceptionNormalizerTest` |
-| Unknown confirmation token | `features/graphql_error_codes.feature` (en, uk) |
-| Taken e-mail, validation | `features/graphql_error_codes.feature` (en, uk); `ValidationExceptionCodeNormalizerTest` |
-| Taken e-mail, `DuplicateEmailException` | `DomainExceptionNormalizerTest`, `DomainExceptionCatalogueTest` (race path, not reachable from Behat) |
-| Shape kept (`message`, `path`) | Behat `the graphql error should have the path`; normalizer tests |
-| Completeness enforced | `DomainExceptionCatalogueTest`, `GraphQlErrorContractTest` |
-| Documentation | `GraphQlErrorContractTest::testEveryCodeIsDocumented` |
-| HTTP-level (two-factor) codes | `HttpExceptionErrorCodeResolverTest`, `HttpExceptionCodeNormalizerTest`, Behat 2FA scenarios |
+| Criterion                               | Test                                                                                                             |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Wrong current password                  | `features/graphql_error_codes.feature` (en, uk); `DomainExceptionNormalizerTest`                                 |
+| Unknown id: update, delete, resend      | `features/graphql_error_codes.feature`; `NotFoundExceptionNormalizerTest`                                        |
+| Resend too soon with `retryAt`          | `features/graphql_error_codes.feature` (en, uk); `DomainExceptionCatalogueTest`, `DomainExceptionNormalizerTest` |
+| Unknown confirmation token              | `features/graphql_error_codes.feature` (en, uk)                                                                  |
+| Taken e-mail, validation                | `features/graphql_error_codes.feature` (en, uk); `ValidationExceptionCodeNormalizerTest`                         |
+| Taken e-mail, `DuplicateEmailException` | `DomainExceptionNormalizerTest`, `DomainExceptionCatalogueTest` (race path, not reachable from Behat)            |
+| Shape kept (`message`, `path`)          | Behat `the graphql error should have the path`; normalizer tests                                                 |
+| Completeness enforced                   | `DomainExceptionCatalogueTest`, `GraphQlErrorContractTest`                                                       |
+| Documentation                           | `GraphQlErrorContractTest::testEveryCodeIsDocumented`                                                            |
+| HTTP-level (two-factor) codes           | `HttpExceptionErrorCodeResolverTest`, `HttpExceptionCodeNormalizerTest`, Behat 2FA scenarios                     |

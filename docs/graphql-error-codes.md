@@ -24,29 +24,29 @@ situation gets a new code; an old code is never renamed or reused.
 }
 ```
 
-| Field                  | Meaning                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------- |
-| `message`              | Human-readable text, translated as before (unchanged by this contract).         |
-| `path`, `locations`    | Standard GraphQL error position.                                                |
-| `extensions.code`      | Stable code from the tables below.                                              |
-| `extensions.status`    | The HTTP status REST reports for the same failure (`exceptionToStatus`).        |
-| `extensions.<data>`    | Exception data, such as `retryAt`, documented next to the code that carries it. |
-| `extensions.violations`| Validation errors only: `[{ path, message, code? }]`.                          |
+| Field                   | Meaning                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------- |
+| `message`               | Human-readable text, translated as before (unchanged by this contract).         |
+| `path`, `locations`     | Standard GraphQL error position.                                                |
+| `extensions.code`       | Stable code from the tables below.                                              |
+| `extensions.status`     | The HTTP status REST reports for the same failure (`exceptionToStatus`).        |
+| `extensions.<data>`     | Exception data, such as `retryAt`, documented next to the code that carries it. |
+| `extensions.violations` | Validation errors only: `[{ path, message, code? }]`.                           |
 
 ## Domain errors
 
-| Code                                | Status | Raised when                                      | Extra extensions                 |
-| ----------------------------------- | ------ | ------------------------------------------------ | -------------------------------- |
-| `INVALID_PASSWORD`                  | 400    | The current password is wrong                    |                                  |
-| `EMAIL_ALREADY_REGISTERED`          | 409    | The e-mail is taken (`DuplicateEmailException`)  |                                  |
-| `USER_NOT_FOUND`                    | 404    | `UserNotFoundException`                          |                                  |
-| `CONFIRMATION_TOKEN_NOT_FOUND`      | 404    | The confirmation token is unknown                |                                  |
-| `CONFIRMATION_RESEND_TOO_SOON`      | 429    | A confirmation e-mail was sent too recently      | `retryAt` (ISO 8601, `ATOM`)     |
-| `PASSWORD_RESET_TOKEN_NOT_FOUND`    | 404    | The password reset token is unknown              |                                  |
-| `PASSWORD_RESET_TOKEN_EXPIRED`      | 400    | The password reset token has expired             |                                  |
-| `PASSWORD_RESET_TOKEN_ALREADY_USED` | 400    | The password reset token was already used        |                                  |
-| `PASSWORD_RESET_TOKEN_MISMATCH`     | 400    | The password reset token belongs to another user  |                                  |
-| `PASSWORD_RESET_RATE_LIMITED`       | 429    | Too many password reset requests                 |                                  |
+| Code                                | Status | Raised when                                      | Extra extensions             |
+| ----------------------------------- | ------ | ------------------------------------------------ | ---------------------------- |
+| `INVALID_PASSWORD`                  | 400    | The current password is wrong                    |                              |
+| `EMAIL_ALREADY_REGISTERED`          | 409    | The e-mail is taken (`DuplicateEmailException`)  |                              |
+| `USER_NOT_FOUND`                    | 404    | `UserNotFoundException`                          |                              |
+| `CONFIRMATION_TOKEN_NOT_FOUND`      | 404    | The confirmation token is unknown                |                              |
+| `CONFIRMATION_RESEND_TOO_SOON`      | 429    | A confirmation e-mail was sent too recently      | `retryAt` (ISO 8601, `ATOM`) |
+| `PASSWORD_RESET_TOKEN_NOT_FOUND`    | 404    | The password reset token is unknown              |                              |
+| `PASSWORD_RESET_TOKEN_EXPIRED`      | 400    | The password reset token has expired             |                              |
+| `PASSWORD_RESET_TOKEN_ALREADY_USED` | 400    | The password reset token was already used        |                              |
+| `PASSWORD_RESET_TOKEN_MISMATCH`     | 400    | The password reset token belongs to another user |                              |
+| `PASSWORD_RESET_RATE_LIMITED`       | 429    | Too many password reset requests                 |                              |
 
 Each domain exception declares its code in `getErrorCode()`. A unit test fails if a
 `DomainException` has no code, if two codes collide, if a released code changes, if its status is
@@ -55,23 +55,23 @@ in `config/api_platform/resources/`), or if the code is missing from this page.
 
 ## Not-found errors
 
-| Code             | Status | Raised when                                     |
-| ---------------- | ------ | ----------------------------------------------- |
-| `USER_NOT_FOUND` | 404    | `Item "/api/users/…" not found.` (user IRI)     |
-| `NOT_FOUND`      | 404    | Any other `Item "…" not found.`                 |
+| Code             | Status | Raised when                                 |
+| ---------------- | ------ | ------------------------------------------- |
+| `USER_NOT_FOUND` | 404    | `Item "/api/users/…" not found.` (user IRI) |
+| `NOT_FOUND`      | 404    | Any other `Item "…" not found.`             |
 
 ## Validation errors
 
-| Code                | Status | Raised when                            |
-| ------------------- | ------ | -------------------------------------- |
-| `VALIDATION_FAILED` | 422    | One or more input constraints failed   |
+| Code                | Status | Raised when                          |
+| ------------------- | ------ | ------------------------------------ |
+| `VALIDATION_FAILED` | 422    | One or more input constraints failed |
 
 `extensions.violations` keeps `path` and `message`. A violation that has a stable code of its own
 also carries `code`:
 
-| Violation code             | Raised when                                            |
-| -------------------------- | ------------------------------------------------------ |
-| `EMAIL_ALREADY_REGISTERED` | The e-mail failed the `UniqueEmail` constraint         |
+| Violation code             | Raised when                                    |
+| -------------------------- | ---------------------------------------------- |
+| `EMAIL_ALREADY_REGISTERED` | The e-mail failed the `UniqueEmail` constraint |
 
 A taken e-mail reaches a client in one of two ways, and both use the same code: as a violation of a
 `VALIDATION_FAILED` error, or, when the database rejects the duplicate, as a
@@ -83,28 +83,28 @@ Errors raised as HTTP exceptions keep their `message` and `extensions.status`, a
 A known message gets its own code; any other HTTP exception gets a code derived from its status,
 so a new exception never reaches a client without one.
 
-| Code                             | Status | Operation(s)                                         | Message                                      |
-| -------------------------------- | ------ | ---------------------------------------------------- | -------------------------------------------- |
-| `TWO_FACTOR_CODE_INVALID`        | 401    | `completeTwoFactorUser`, `confirmTwoFactorUser`      | Invalid two-factor code.                     |
-| `TWO_FACTOR_SESSION_EXPIRED`     | 401    | `completeTwoFactorUser`                              | Invalid or expired two-factor session.       |
-| `TWO_FACTOR_SETUP_NOT_INITIATED` | 401    | `confirmTwoFactorUser`                               | Two-factor setup not initiated.              |
-| `TWO_FACTOR_NOT_ENABLED`         | 403    | `disableTwoFactorUser`, `regenerateRecoveryCodesUser`| Two-factor authentication is not enabled.    |
-| `REAUTHENTICATION_REQUIRED`      | 403    | `regenerateRecoveryCodesUser`                        | Re-authentication required.                  |
-| `TWO_FACTOR_ALREADY_ENABLED`     | 409    | `setupTwoFactorUser`                                  | Two-factor authentication is already enabled.|
+| Code                             | Status | Operation(s)                                          | Message                                       |
+| -------------------------------- | ------ | ----------------------------------------------------- | --------------------------------------------- |
+| `TWO_FACTOR_CODE_INVALID`        | 401    | `completeTwoFactorUser`, `confirmTwoFactorUser`       | Invalid two-factor code.                      |
+| `TWO_FACTOR_SESSION_EXPIRED`     | 401    | `completeTwoFactorUser`                               | Invalid or expired two-factor session.        |
+| `TWO_FACTOR_SETUP_NOT_INITIATED` | 401    | `confirmTwoFactorUser`                                | Two-factor setup not initiated.               |
+| `TWO_FACTOR_NOT_ENABLED`         | 403    | `disableTwoFactorUser`, `regenerateRecoveryCodesUser` | Two-factor authentication is not enabled.     |
+| `REAUTHENTICATION_REQUIRED`      | 403    | `regenerateRecoveryCodesUser`                         | Re-authentication required.                   |
+| `TWO_FACTOR_ALREADY_ENABLED`     | 409    | `setupTwoFactorUser`                                  | Two-factor authentication is already enabled. |
 
 Fallback codes, by status of the HTTP exception:
 
-| Status        | Code                   |
-| ------------- | ---------------------- |
-| 400           | `BAD_REQUEST`          |
-| 401           | `UNAUTHORIZED`         |
-| 403           | `FORBIDDEN`            |
-| 404           | `NOT_FOUND`            |
-| 409           | `CONFLICT`             |
-| 422           | `UNPROCESSABLE_ENTITY` |
-| 429           | `TOO_MANY_REQUESTS`    |
-| other 4xx     | `CLIENT_ERROR`         |
-| 5xx           | `SERVER_ERROR`         |
+| Status    | Code                   |
+| --------- | ---------------------- |
+| 400       | `BAD_REQUEST`          |
+| 401       | `UNAUTHORIZED`         |
+| 403       | `FORBIDDEN`            |
+| 404       | `NOT_FOUND`            |
+| 409       | `CONFLICT`             |
+| 422       | `UNPROCESSABLE_ENTITY` |
+| 429       | `TOO_MANY_REQUESTS`    |
+| other 4xx | `CLIENT_ERROR`         |
+| 5xx       | `SERVER_ERROR`         |
 
 The message-to-code table lives in `HttpExceptionErrorCodeResolver`. The message is the matching
 key, so each one lives in a single public constant on that class and every throw site references
