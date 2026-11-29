@@ -95,6 +95,11 @@ final class MemoryCoverageCatalog
             ],
         ],
         [
+            'id' => 'passkey_completion_lifecycle',
+            'loadScripts' => [],
+            'features' => ['signin', 'user_operations'],
+        ],
+        [
             'id' => 'two_factor_lifecycle',
             'loadScripts' => [
                 'confirmTwoFactor',
@@ -166,6 +171,11 @@ final class MemoryCoverageCatalog
                 'graphQLRequestPasswordReset',
             ],
             'features' => ['graphql_password_reset'],
+        ],
+        [
+            'id' => 'passkey_completion_lifecycle',
+            'loadScripts' => [],
+            'features' => ['graphql_authentication'],
         ],
         [
             'id' => 'hardening',

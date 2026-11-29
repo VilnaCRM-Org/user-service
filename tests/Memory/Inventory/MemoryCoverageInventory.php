@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Memory\Inventory;
 
 use App\Tests\Memory\GraphQL\GraphQLAuthMemoryTest;
+use App\Tests\Memory\GraphQL\GraphQLPasskeyMemoryTest;
 use App\Tests\Memory\GraphQL\GraphQLUserOperationMemoryTest;
 use App\Tests\Memory\OAuth\OAuthSocialFlowMemoryTest;
 use App\Tests\Memory\Rest\AuthTokenMemoryTest;
@@ -145,6 +146,31 @@ final class MemoryCoverageInventory
         'signin_story_2_2',
         'two_factor_auth',
     ];
+
+    /**
+     * @return array<string, array{class: class-string, method: string}>
+     */
+    public static function memoryOnlyTests(): array
+    {
+        $memoryOnly = [];
+
+        foreach (RestMemoryScenarioInventory::MEMORY_ONLY_SCENARIOS as $scenario => $coverage) {
+            $memoryOnly[sprintf('rest:%s', $scenario)] = $coverage;
+        }
+
+        $memoryOnly['graphql:graphQLPasskeySignInComplete'] = self::coverage(
+            GraphQLPasskeyMemoryTest::class,
+            'testPasskeySignInCompleteStaysStableAcrossRepeatedRequests',
+        );
+        $memoryOnly['graphql:graphQLPasskeySignUpComplete'] = self::coverage(
+            GraphQLPasskeyMemoryTest::class,
+            'testPasskeySignUpCompleteStaysStableAcrossRepeatedRequests',
+        );
+
+        ksort($memoryOnly);
+
+        return $memoryOnly;
+    }
 
     /**
      * @return list<string>

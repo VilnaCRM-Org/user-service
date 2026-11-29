@@ -141,6 +141,22 @@ final class RestMemoryScenarioInventory
         ],
     ];
 
+    /**
+     * Memory scenarios without a K6 script: completing a passkey ceremony needs a
+     * signed WebAuthn credential that the K6 runtime cannot produce, so these are
+     * exercised only by the memory suite with the software authenticator.
+     */
+    public const MEMORY_ONLY_SCENARIOS = [
+        'passkeySigninComplete' => [
+            'class' => PasskeyCompletionMemoryTest::class,
+            'method' => 'testPasskeySigninCompleteScenarioReusesSameKernelAcrossRepeatedRequests',
+        ],
+        'passkeySignupComplete' => [
+            'class' => PasskeyCompletionMemoryTest::class,
+            'method' => 'testPasskeySignupCompleteScenarioReusesSameKernelAcrossRepeatedRequests',
+        ],
+    ];
+
     public const DEFERRED_LOAD_SCENARIOS = [
         'oauthSocialCallback',
         'oauthSocialInitiate',

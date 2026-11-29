@@ -142,7 +142,7 @@ Failed passkey assertions do not count toward the lockout. The failure counter
 exists to slow down password guessing; a WebAuthn assertion cannot be guessed,
 and counting failures would only let anyone who knows a credential id lock the
 owner out. Failures are still published as `invalid_passkey` sign-in failure
-events for monitoring and rate limiting. A successful passkey sign-in does not
+events for monitoring. A successful passkey sign-in does not
 clear the password failure counters, which expire on their own. The behaviour is
 covered by unit tests of the validator and the sign-in handler and by an
 integration test against Redis and MongoDB.

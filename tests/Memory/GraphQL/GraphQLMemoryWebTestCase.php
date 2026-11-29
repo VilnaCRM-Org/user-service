@@ -181,6 +181,25 @@ GRAPHQL;
     }
 
     /**
+     * @param array<string, array|bool|float|int|string|null> $variables
+     *
+     * @return array{status: int, body: array<string, array|bool|float|int|string|null>}
+     */
+    protected function executeGraphQlWithVariables(
+        KernelBrowser $client,
+        string $query,
+        array $variables,
+    ): array {
+        return $this->executeGraphQlRequestWithDecoder(
+            $client,
+            $query,
+            null,
+            $this->decodeGraphQlResponse(...),
+            $variables,
+        );
+    }
+
+    /**
      * @return array<string, array|bool|float|int|string|null>
      */
     protected function signInGraphQl(
@@ -853,6 +872,7 @@ GRAPHQL;
 
     /**
      * @param callable(string|false): array<string, array|bool|float|int|string|null> $responseDecoder
+     * @param array<string, array|bool|float|int|string|null> $variables
      *
      * @return array{status: int, body: array<string, array|bool|float|int|string|null>}
      */
@@ -861,6 +881,7 @@ GRAPHQL;
         string $query,
         ?string $accessToken,
         callable $responseDecoder,
+        array $variables = [],
     ): array {
         $client->request(
             'POST',
@@ -868,7 +889,7 @@ GRAPHQL;
             [],
             [],
             $this->createGraphQlServerParameters($accessToken),
-            \Safe\json_encode(['query' => $query]),
+            \Safe\json_encode($this->buildGraphQlPayload($query, $variables)),
         );
 
         $response = $client->getResponse();
@@ -878,6 +899,19 @@ GRAPHQL;
         return [
             'status' => $response->getStatusCode(),
             'body' => $decoded,
+        ];
+    }
+
+    /**
+     * @param array<string, array|bool|float|int|string|null> $variables
+     *
+     * @return array<string, array|string|null>
+     */
+    private function buildGraphQlPayload(string $query, array $variables): array
+    {
+        return $variables === [] ? ['query' => $query] : [
+            'query' => $query,
+            'variables' => $variables,
         ];
     }
 
