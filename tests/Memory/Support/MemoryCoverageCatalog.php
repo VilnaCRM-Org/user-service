@@ -174,7 +174,7 @@ final class MemoryCoverageCatalog
         [
             'id' => 'social_lifecycle',
             'loadScripts' => ['oauthSocialCallback', 'oauthSocialInitiate'],
-            'features' => ['oauth_social'],
+            'features' => ['oauth_social', 'social_identity_linking'],
         ],
     ];
 
