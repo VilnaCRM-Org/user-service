@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Resolver\RateLimit;
 
+use App\Shared\Application\DTO\GraphQlMutationInvocation;
 use Closure;
 use GraphQL\Error\SyntaxError;
 use GraphQL\Language\AST\DocumentNode;
@@ -19,11 +20,6 @@ use Symfony\Component\HttpFoundation\Request;
  * inline or variable arguments cannot hide a mutation from the rate limiters.
  *
  * Security: CWE-799 - GraphQL endpoint bypasses per-endpoint rate limiters (#550).
- *
- * @psalm-type GraphQlInvocation = array{
- *     field: string,
- *     input: array<array-key, array|bool|float|int|string|null>
- * }
  */
 final readonly class GraphQlMutationInvocationExtractor
 {
@@ -41,7 +37,7 @@ final readonly class GraphQlMutationInvocationExtractor
     }
 
     /**
-     * @return list<GraphQlInvocation>
+     * @return list<GraphQlMutationInvocation>
      */
     public function extract(Request $request): array
     {
@@ -50,28 +46,28 @@ final readonly class GraphQlMutationInvocationExtractor
             return [];
         }
 
-        $document = $this->parseDocument($parameters['query']);
+        $document = $this->parseDocument($parameters->query);
         if ($document === null) {
             return [];
         }
 
         $invocations = [];
-        foreach ($this->selectOperations($document, $parameters['operationName']) as $operation) {
-            $variables = $this->inputResolver->applyDefaults($operation, $parameters['variables']);
+        foreach ($this->selectOperations($document, $parameters->operationName) as $operation) {
+            $variables = $this->inputResolver->applyDefaults($operation, $parameters->variables);
             foreach ($this->fieldCollector->collect($document, $operation) as $field) {
-                $invocations[] = [
-                    'field' => $field->name->value,
-                    'input' => $this->inputResolver->resolveInput($field, $variables),
-                ];
+                $invocations[] = new GraphQlMutationInvocation(
+                    $field->name->value,
+                    $this->inputResolver->resolveInput($field, $variables)
+                );
             }
         }
 
         return $invocations;
     }
 
-    private function parseDocument(array|bool|float|int|string|null $query): ?DocumentNode
+    private function parseDocument(?string $query): ?DocumentNode
     {
-        if (!is_string($query)) {
+        if ($query === null) {
             return null;
         }
 
@@ -87,14 +83,14 @@ final readonly class GraphQlMutationInvocationExtractor
      */
     private function selectOperations(
         DocumentNode $document,
-        array|bool|float|int|string|null $operationName
+        ?string $operationName
     ): array {
         $operations = [];
         foreach ($document->definitions as $definition) {
             if (
                 $definition instanceof OperationDefinitionNode
                 && $definition->operation === 'mutation'
-                && (!is_string($operationName) || $definition->name?->value === $operationName)
+                && ($operationName === null || $definition->name?->value === $operationName)
             ) {
                 $operations[] = $definition;
             }

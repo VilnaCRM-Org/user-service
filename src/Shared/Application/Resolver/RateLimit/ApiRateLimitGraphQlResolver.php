@@ -61,8 +61,8 @@ final readonly class ApiRateLimitGraphQlResolver
         foreach ($this->mutationExtractor->extract($request) as $invocation) {
             $fieldTargets = $this->resolveMutationTargets(
                 $request,
-                $invocation['field'],
-                $invocation['input']
+                $invocation->field,
+                $invocation->input
             );
             foreach ($fieldTargets as $target) {
                 $targets[] = $target;

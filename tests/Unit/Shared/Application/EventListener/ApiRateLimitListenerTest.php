@@ -17,10 +17,10 @@ use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
 use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
+use GraphQL\Language\Parser;
 use LogicException;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
-use GraphQL\Language\Parser;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -322,7 +322,7 @@ final class ApiRateLimitListenerTest extends UnitTestCase
     ): ApiRateLimitGraphQlResolver {
         return new ApiRateLimitGraphQlResolver(
             new GraphQlMutationInvocationExtractor(
-                new GraphQlRequestParameterResolver(),
+                new GraphQlRequestParameterResolver($this->createJsonSerializer()),
                 new GraphQlRootFieldCollector(),
                 new GraphQlFieldInputResolver(),
                 Parser::parse(...),

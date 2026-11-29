@@ -24,7 +24,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
         parent::setUp();
 
         $this->extractor = new GraphQlMutationInvocationExtractor(
-            new GraphQlRequestParameterResolver(),
+            new GraphQlRequestParameterResolver($this->createJsonSerializer()),
             new GraphQlRootFieldCollector(),
             new GraphQlFieldInputResolver(),
             Parser::parse(...),
@@ -63,7 +63,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'variables' => '{"i":{"email":"s@b.c"}}',
         ]);
 
-        self::assertSame('s@b.c', $this->extractor->extract($request)[0]['input']['email']);
+        self::assertSame('s@b.c', $this->extractor->extract($request)[0]->input['email']);
     }
 
     public function testVariableDefaultValueIsUsedWhenVariableOmitted(): void
@@ -75,7 +75,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             ]),
         ]);
 
-        self::assertSame('d@b.c', $this->extractor->extract($request)[0]['input']['email']);
+        self::assertSame('d@b.c', $this->extractor->extract($request)[0]->input['email']);
     }
 
     public function testProvidedVariableWinsOverDefaultValue(): void
@@ -88,7 +88,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'variables' => ['i' => ['email' => 'p@b.c']],
         ]);
 
-        self::assertSame('p@b.c', $this->extractor->extract($request)[0]['input']['email']);
+        self::assertSame('p@b.c', $this->extractor->extract($request)[0]->input['email']);
     }
 
     public function testAliasDoesNotHideTheFieldName(): void
@@ -97,7 +97,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'query' => 'mutation { harmless: signInUser(input: {email: "a@b.c"}) { id } }',
         ]);
 
-        self::assertSame('signInUser', $this->extractor->extract($request)[0]['field']);
+        self::assertSame('signInUser', $this->extractor->extract($request)[0]->field);
     }
 
     public function testCommentsAndCommasBetweenNameAndArgumentsAreHandled(): void
@@ -106,7 +106,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'query' => "mutation {\n signInUser #c\n,(input: {email: \"c@b.c\",, p: 1}) { id }\n}",
         ]);
 
-        self::assertSame('c@b.c', $this->extractor->extract($request)[0]['input']['email']);
+        self::assertSame('c@b.c', $this->extractor->extract($request)[0]->input['email']);
     }
 
     public function testNamedFragmentSpreadIsFollowed(): void
@@ -142,7 +142,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'query' => 'mutation { ... on Mutation { signOutUser(input: {}) { id } } }',
         ]);
 
-        self::assertSame('signOutUser', $this->extractor->extract($request)[0]['field']);
+        self::assertSame('signOutUser', $this->extractor->extract($request)[0]->field);
     }
 
     public function testNestedSelectionsAreNotTreatedAsRootMutations(): void
@@ -263,7 +263,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
                 'n' => null,
                 'e' => null,
             ],
-            $this->extractor->extract($request)[0]['input']
+            $this->extractor->extract($request)[0]->input
         );
     }
 
@@ -273,7 +273,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'query' => 'mutation { signInUser(input: {email: $missing}) { id } }',
         ]);
 
-        self::assertSame(['email' => null], $this->extractor->extract($request)[0]['input']);
+        self::assertSame(['email' => null], $this->extractor->extract($request)[0]->input);
     }
 
     /**

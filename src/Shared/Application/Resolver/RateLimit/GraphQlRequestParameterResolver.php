@@ -4,34 +4,41 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Resolver\RateLimit;
 
+use App\Shared\Application\DTO\GraphQlOperationParameters;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Serializer\Encoder\JsonDecode;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\Exception\NotEncodableValueException;
+use Symfony\Component\Serializer\SerializerInterface;
 
 /**
  * Rebuilds the query, variables and operation name that API Platform executes for
  * a request, mirroring ApiPlatform\GraphQl\Action\EntrypointAction::parseRequest():
  * URL query parameters first, then the JSON body, the raw application/graphql body
- * or the multipart `operations` field override them (POST only).
+ * (which replaces the query) or the multipart `operations` field override them
+ * (POST only).
  *
- * @psalm-type GraphQlParameters = array{
- *     query: array|bool|float|int|string|null,
- *     variables: array<array-key, array|bool|float|int|string|null>,
- *     operationName: array|bool|float|int|string|null
- * }
+ * @psalm-type JsonValue = array<array-key, array|bool|float|int|string|null>
+ *     |bool|float|int|string|null
  */
 final readonly class GraphQlRequestParameterResolver
 {
+    public function __construct(private SerializerInterface $serializer)
+    {
+    }
+
     /**
-     * @return GraphQlParameters|null null when the request body cannot be decoded
-     *                                (API Platform rejects such requests with a 400)
+     * @return GraphQlOperationParameters|null null when the request body cannot be
+     *                                         decoded (API Platform rejects it with a 400)
      */
-    public function resolve(Request $request): ?array
+    public function resolve(Request $request): ?GraphQlOperationParameters
     {
         $queryParameters = $request->query->all();
-        $parameters = [
-            'query' => $queryParameters['query'] ?? null,
-            'variables' => $this->decodeVariables($queryParameters['variables'] ?? null),
-            'operationName' => $queryParameters['operationName'] ?? null,
-        ];
+        $parameters = new GraphQlOperationParameters(
+            $this->stringOrNull($queryParameters['query'] ?? null),
+            $this->decodeVariables($queryParameters['variables'] ?? null),
+            $this->stringOrNull($queryParameters['operationName'] ?? null),
+        );
 
         if (!$request->isMethod('POST')) {
             return $parameters;
@@ -39,45 +46,67 @@ final readonly class GraphQlRequestParameterResolver
 
         return match ($request->getContentTypeFormat()) {
             'json' => $this->applyData($parameters, $request->getContent()),
-            'graphql' => [...$parameters, 'query' => $request->getContent()],
-            'form' => $this->applyData(
-                $parameters,
-                $request->request->all()['operations'] ?? null
+            'graphql' => new GraphQlOperationParameters(
+                $request->getContent(),
+                $parameters->variables,
+                $parameters->operationName
             ),
+            'form' => $this->applyData($parameters, $this->formOperations($request)),
             default => $parameters,
         };
     }
 
-    /**
-     * @param GraphQlParameters $parameters
-     *
-     * @return GraphQlParameters|null
-     */
-    private function applyData(array $parameters, array|bool|float|int|string|null $json): ?array
-    {
-        $data = is_string($json) ? json_decode($json, true) : null;
+    private function applyData(
+        GraphQlOperationParameters $parameters,
+        ?string $json
+    ): ?GraphQlOperationParameters {
+        $data = $json === null ? null : $this->decode($json);
         if (!is_array($data)) {
             return null;
         }
 
-        return [
-            'query' => $data['query'] ?? $parameters['query'],
-            'variables' => isset($data['variables'])
+        return new GraphQlOperationParameters(
+            isset($data['query']) ? $this->stringOrNull($data['query']) : $parameters->query,
+            isset($data['variables'])
                 ? $this->decodeVariables($data['variables'])
-                : $parameters['variables'],
-            'operationName' => $data['operationName'] ?? $parameters['operationName'],
-        ];
+                : $parameters->variables,
+            isset($data['operationName'])
+                ? $this->stringOrNull($data['operationName'])
+                : $parameters->operationName,
+        );
     }
 
     /**
+     * @param JsonValue $variables
+     *
      * @return array<array-key, array|bool|float|int|string|null>
      */
     private function decodeVariables(array|bool|float|int|string|null $variables): array
     {
-        if (is_string($variables)) {
-            $variables = json_decode($variables, true);
-        }
+        $decoded = is_string($variables) ? $this->decode($variables) : $variables;
 
-        return is_array($variables) ? $variables : [];
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * @return JsonValue
+     */
+    private function decode(string $json): array|bool|float|int|string|null
+    {
+        try {
+            return $this->serializer->decode($json, JsonEncoder::FORMAT, [
+                JsonDecode::ASSOCIATIVE => true,
+            ]);
+        } catch (NotEncodableValueException) {
+            return null;
+        }
+    }
+
+    /**
+     * @param JsonValue $value
+     */
+    private function stringOrNull(array|bool|float|int|string|null $value): ?string
+    {
+        return is_string($value) ? $value : null;
     }
 }

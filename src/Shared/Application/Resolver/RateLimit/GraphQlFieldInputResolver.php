@@ -62,6 +62,8 @@ final readonly class GraphQlFieldInputResolver
 
     /**
      * @param array<array-key, array|bool|float|int|string|null> $variables
+     *
+     * @return array<array-key, array|bool|float|int|string|null>|bool|float|int|string|null
      */
     private function resolveValue(
         ValueNode $node,

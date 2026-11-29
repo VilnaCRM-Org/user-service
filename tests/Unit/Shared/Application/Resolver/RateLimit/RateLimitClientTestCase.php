@@ -83,7 +83,7 @@ abstract class RateLimitClientTestCase extends UnitTestCase
 
         return new ApiRateLimitGraphQlResolver(
             new GraphQlMutationInvocationExtractor(
-                new GraphQlRequestParameterResolver(),
+                new GraphQlRequestParameterResolver($this->createJsonSerializer()),
                 new GraphQlRootFieldCollector(),
                 new GraphQlFieldInputResolver(),
                 Parser::parse(...),
