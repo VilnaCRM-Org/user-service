@@ -58,12 +58,12 @@ Other library static calls in the rate-limit directory: none.
 
 ## AC to test mapping
 
-| AC | Test |
-| --- | --- |
-| Six mutations rate limited like REST | Unit: `ApiRateLimitGraphQlResolverTest`, `...EdgeCasesTest`, `ApiRateLimitRequestResolverLimitersTest` (real names). Behat: `features/rate_limiting.feature` GraphQL scenarios for all six. |
-| Every match name exists in schema, enforced | Unit: `ApiRateLimitGraphQlResolverSchemaTest` parses `.github/graphql-spec/spec` and resolves a request per throttled constant to non-empty targets. |
-| Inline arguments, aliases, fragments, comments, `application/graphql`, URL query, GET, `operationName`, syntax errors | Unit: `GraphQlMutationInvocationExtractor*Test`, `ApiRateLimitGraphQlResolverTransportTest`. Behat: per-email limit with inline arguments and with an `application/graphql` body. |
-| 2FA limiters consumed once per request | Unit: `ApiRateLimitRequestResolverLimitersTest::testCompleteTwoFactorUserMutationConsumesEachLimiterExactlyOnce`. |
+| AC                                                                                                                    | Test                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Six mutations rate limited like REST                                                                                  | Unit: `ApiRateLimitGraphQlResolverTest`, `...EdgeCasesTest`, `ApiRateLimitRequestResolverLimitersTest` (real names). Behat: `features/rate_limiting.feature` GraphQL scenarios for all six. |
+| Every match name exists in schema, enforced                                                                           | Unit: `ApiRateLimitGraphQlResolverSchemaTest` parses `.github/graphql-spec/spec` and resolves a request per throttled constant to non-empty targets.                                        |
+| Inline arguments, aliases, fragments, comments, `application/graphql`, URL query, GET, `operationName`, syntax errors | Unit: `GraphQlMutationInvocationExtractor*Test`, `ApiRateLimitGraphQlResolverTransportTest`. Behat: per-email limit with inline arguments and with an `application/graphql` body.           |
+| 2FA limiters consumed once per request                                                                                | Unit: `ApiRateLimitRequestResolverLimitersTest::testCompleteTwoFactorUserMutationConsumesEachLimiterExactlyOnce`.                                                                           |
 
 ## Impact
 
