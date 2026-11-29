@@ -38,7 +38,7 @@ final readonly class GraphQlRootFieldCollector
 
     /**
      * @param array<string, FragmentDefinitionNode> $fragments
-     * @param array<string, true> $visited
+     * @param array<string, FragmentDefinitionNode> $visited
      *
      * @return list<FieldNode>
      */
@@ -59,7 +59,7 @@ final readonly class GraphQlRootFieldCollector
 
     /**
      * @param array<string, FragmentDefinitionNode> $fragments
-     * @param array<string, true> $visited
+     * @param array<string, FragmentDefinitionNode> $visited
      *
      * @return list<FieldNode>
      */
@@ -81,7 +81,7 @@ final readonly class GraphQlRootFieldCollector
      * keeps cyclic spreads from recursing forever.
      *
      * @param array<string, FragmentDefinitionNode> $fragments
-     * @param array<string, true> $visited
+     * @param array<string, FragmentDefinitionNode> $visited
      *
      * @return list<FieldNode>
      */
@@ -91,11 +91,12 @@ final readonly class GraphQlRootFieldCollector
         array &$visited
     ): array {
         $name = $spread->name->value;
-        if (isset($visited[$name]) || !isset($fragments[$name])) {
+        $fragment = $fragments[$name] ?? null;
+        if ($fragment === null || isset($visited[$name])) {
             return [];
         }
-        $visited[$name] = true;
+        $visited[$name] = $fragment;
 
-        return $this->collectFields($fragments[$name]->selectionSet, $fragments, $visited);
+        return $this->collectFields($fragment->selectionSet, $fragments, $visited);
     }
 }

@@ -30,12 +30,7 @@ final readonly class GraphQlRequestParameterResolver
      */
     public function resolve(Request $request): ?GraphQlOperationParameters
     {
-        $queryParameters = $request->query->all();
-        $parameters = new GraphQlOperationParameters(
-            $this->stringOrNull($queryParameters['query'] ?? null),
-            $this->decodeVariables($queryParameters['variables'] ?? null),
-            $this->stringOrNull($queryParameters['operationName'] ?? null),
-        );
+        $parameters = $this->fromUrlQuery($request);
 
         if (!$request->isMethod('POST')) {
             return $parameters;
@@ -54,6 +49,17 @@ final readonly class GraphQlRequestParameterResolver
             'form' => $this->applyData($parameters, $this->formOperations($request)),
             default => $parameters,
         };
+    }
+
+    private function fromUrlQuery(Request $request): GraphQlOperationParameters
+    {
+        $queryParameters = $request->query->all();
+
+        return new GraphQlOperationParameters(
+            $this->stringOrNull($queryParameters['query'] ?? null),
+            $this->decodeVariables($queryParameters['variables'] ?? null),
+            $this->stringOrNull($queryParameters['operationName'] ?? null),
+        );
     }
 
     private function applyData(
