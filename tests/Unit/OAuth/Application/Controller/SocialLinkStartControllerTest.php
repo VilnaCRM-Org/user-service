@@ -121,19 +121,33 @@ final class SocialLinkStartControllerTest extends UnitTestCase
         $this->invoke($this->createController('session-id'));
     }
 
-    public function testAnswersAStepUpRefusalWithAProblemThatKeepsItsMessage(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function stepUpMessagesProvider(): array
+    {
+        return [
+            'reauthentication' => ['Re-authentication required.'],
+            'two factor code' => ['Two-factor code required.'],
+        ];
+    }
+
+    #[DataProvider('stepUpMessagesProvider')]
+    public function testAnswersAStepUpRefusalWithTheFullProblemDetails(string $message): void
     {
         $this->commandBus->method('dispatch')
-            ->willThrowException(new AccessDeniedHttpException('Re-authentication required.'));
+            ->willThrowException(new AccessDeniedHttpException($message));
 
         $response = $this->invoke($this->createController('session-id'));
 
         $this->assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
         $this->assertSame('application/problem+json', $response->headers->get('Content-Type'));
-        $this->assertSame(
-            'Re-authentication required.',
-            json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR)['detail']
-        );
+        $body = json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('https://tools.ietf.org/html/rfc2616#section-10', $body['type']);
+        $this->assertSame('An error occurred', $body['title']);
+        $this->assertSame(Response::HTTP_FORBIDDEN, $body['status']);
+        $this->assertSame($message, $body['detail']);
+        $this->assertSame(['type', 'title', 'status', 'detail'], array_keys($body));
         $this->assertCount(0, $response->headers->getCookies());
     }
 
