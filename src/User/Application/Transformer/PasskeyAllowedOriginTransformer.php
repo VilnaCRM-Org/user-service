@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Validator;
+namespace App\User\Application\Transformer;
 
 use function filter_var;
 use function in_array;
@@ -19,7 +19,7 @@ use function str_starts_with;
 use function strtolower;
 use function substr;
 
-final class PasskeyAllowedOriginNormalizer
+final class PasskeyAllowedOriginTransformer
 {
     private const LOCALHOST_HOSTS = ['localhost', '127.0.0.1', '::1'];
     private const NON_BROWSER_ORIGIN_COMPONENTS = [

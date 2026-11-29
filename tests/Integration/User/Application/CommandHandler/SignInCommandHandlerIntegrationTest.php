@@ -10,6 +10,7 @@ use App\Tests\Integration\User\UserIntegrationTestCase;
 use App\User\Application\Command\SignInCommand;
 use App\User\Application\CommandHandler\SignInCommandHandler;
 use App\User\Application\DTO\SignInCommandResponse;
+use App\User\Application\Factory\ExpiringPendingTwoFactorFactory;
 use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Application\Validator\UserCredentialValidatorInterface;
@@ -102,8 +103,10 @@ final class SignInCommandHandlerIntegrationTest extends UserIntegrationTestCase
             $this->sessionIssuanceService,
             $this->signInPublisher,
             $this->pendingTwoFactorRepository,
-            $this->pendingTwoFactorFactory,
-            $this->idFactory,
+            new ExpiringPendingTwoFactorFactory(
+                $this->pendingTwoFactorFactory,
+                $this->idFactory
+            ),
         );
     }
 

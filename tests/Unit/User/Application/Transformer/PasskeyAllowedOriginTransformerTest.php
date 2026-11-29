@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\Validator;
+namespace App\Tests\Unit\User\Application\Transformer;
 
 use App\Tests\Unit\UnitTestCase;
-use App\User\Application\Validator\PasskeyAllowedOriginNormalizer;
+use App\User\Application\Transformer\PasskeyAllowedOriginTransformer;
 use InvalidArgumentException;
 
 use function sprintf;
 
-final class PasskeyAllowedOriginNormalizerTest extends UnitTestCase
+final class PasskeyAllowedOriginTransformerTest extends UnitTestCase
 {
     /**
      * @dataProvider invalidBrowserOriginProvider
@@ -29,7 +29,7 @@ final class PasskeyAllowedOriginNormalizerTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey allowed origin must be a browser origin.');
 
-        (new PasskeyAllowedOriginNormalizer())->normalize($origin, 'dev', $rpId);
+        (new PasskeyAllowedOriginTransformer())->normalize($origin, 'dev', $rpId);
     }
 
     /**

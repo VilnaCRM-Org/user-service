@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\User\Application\EventListener;
 
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
+use App\User\Application\Resolver\PasskeyGraphQlRequestResolver;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;

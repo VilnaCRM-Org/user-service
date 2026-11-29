@@ -188,6 +188,12 @@ Evidence and standards:
   and user-verification requirements.
 - Authenticated registration requires `ROLE_USER`; sign-in completion cannot
   authenticate unknown users or users without matching passkey credentials.
+- Account pre-hijacking is mitigated: confirming a password reset deletes every
+  passkey credential of the user (unit, MongoDB integration and Behat evidence),
+  so a passkey enrolled through an unverified-e-mail sign-up cannot survive the
+  real owner recovering the account.
+- Passkey event-dispatch failures log only the exception and `user_id`; IP
+  addresses and user agents are not written to application logs.
 - Public passkey endpoints participate in the API rate-limit resolver.
 - REST passkey sign-up and authenticated registration endpoints are mapped to
   the registration limiter; REST passkey sign-in endpoints are mapped to the

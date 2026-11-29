@@ -203,7 +203,7 @@ services:
     tags:
       - { name: kernel.event_listener, event: kernel.request, priority: 110 }
 
-  App\User\Application\EventListener\PasskeyGraphQlRequestResolver:
+  App\User\Application\Resolver\PasskeyGraphQlRequestResolver:
     arguments:
       $jsonEncoder: '@serializer.encoder.json'
 
@@ -415,11 +415,7 @@ services:
         - { pattern: '#^/api/\\.well-known#' }
         - { pattern: '#^/healthz#' }
 
-  App\User\Application\CommandHandler\SignInCommandHandler:
-    arguments:
-      $pendingTwoFactorTtlSeconds: '%env(int:PENDING_2FA_TTL_SECONDS)%'
-
-  App\User\Application\Service\PasskeyTwoFactorHandler:
+  App\User\Application\Factory\ExpiringPendingTwoFactorFactory:
     arguments:
       $pendingTwoFactorTtlSeconds: '%env(int:PENDING_2FA_TTL_SECONDS)%'
 

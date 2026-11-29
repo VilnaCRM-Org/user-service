@@ -7,9 +7,9 @@ namespace App\Tests\Unit\User\Application\CommandHandler;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\PasskeyAuthenticationResult;
 use App\User\Application\DTO\VerifiedPasskeyCredential;
+use App\User\Application\Factory\ExpiringPendingTwoFactorFactory;
 use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
-use App\User\Application\Service\PasskeyTwoFactorHandler;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
@@ -81,13 +81,12 @@ final class PasskeySignInTwoFactorCommandHandlerTest extends UnitTestCase
         $this->assertPendingTwoFactorResult($result);
     }
 
-    public function testPasskeyTwoFactorHandlerRejectsInvalidTtl(): void
+    public function testPendingTwoFactorFactoryRejectsInvalidTtl(): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('pendingTwoFactorTtlSeconds must be greater than 0.');
 
-        new PasskeyTwoFactorHandler(
-            $this->pendingTwoFactorRepository,
+        new ExpiringPendingTwoFactorFactory(
             new PendingTwoFactorFactory(),
             $this->idFactory,
             0

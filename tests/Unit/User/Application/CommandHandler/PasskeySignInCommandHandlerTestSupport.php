@@ -12,6 +12,7 @@ use App\User\Application\CommandHandler\StartPasskeySignInCommandHandler;
 use App\User\Application\DTO\PasskeyAuthenticationResult;
 use App\User\Application\DTO\PasskeyConfiguration;
 use App\User\Application\DTO\PasskeyOptionsResult;
+use App\User\Application\Factory\ExpiringPendingTwoFactorFactory;
 use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Application\Factory\PasskeyAuthenticationResultFactory;
@@ -98,8 +99,10 @@ final readonly class PasskeySignInCommandHandlerTestSupport
             $this->credentialRepository,
             new PasskeyTwoFactorHandler(
                 $this->pendingTwoFactorRepository,
-                new PendingTwoFactorFactory(),
-                $this->idFactory
+                new ExpiringPendingTwoFactorFactory(
+                    new PendingTwoFactorFactory(),
+                    $this->idFactory
+                )
             ),
             new PasskeyAuthenticationIssuer(
                 new PasskeyAuthenticationResultFactory($this->sessionFactory),

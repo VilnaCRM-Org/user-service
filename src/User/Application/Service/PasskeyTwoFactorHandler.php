@@ -5,30 +5,17 @@ declare(strict_types=1);
 namespace App\User\Application\Service;
 
 use App\User\Application\DTO\PasskeyAuthenticationResult;
-use App\User\Application\Factory\IdFactoryInterface;
-use App\User\Domain\Entity\PendingTwoFactor;
+use App\User\Application\Factory\ExpiringPendingTwoFactorFactory;
 use App\User\Domain\Entity\User;
-use App\User\Domain\Factory\PendingTwoFactorFactoryInterface;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
-use InvalidArgumentException;
 
 final readonly class PasskeyTwoFactorHandler
 {
-    private const DEFAULT_TTL_SECONDS =
-        PendingTwoFactor::DEFAULT_TTL_MINUTES * 60;
-
     public function __construct(
         private PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository,
-        private PendingTwoFactorFactoryInterface $pendingTwoFactorFactory,
-        private IdFactoryInterface $idFactory,
-        private int $pendingTwoFactorTtlSeconds = self::DEFAULT_TTL_SECONDS,
+        private ExpiringPendingTwoFactorFactory $pendingTwoFactorFactory,
     ) {
-        if ($this->pendingTwoFactorTtlSeconds <= 0) {
-            throw new InvalidArgumentException(
-                'pendingTwoFactorTtlSeconds must be greater than 0.'
-            );
-        }
     }
 
     public function handle(
@@ -36,17 +23,7 @@ final readonly class PasskeyTwoFactorHandler
         bool $rememberMe,
         DateTimeImmutable $now
     ): PasskeyAuthenticationResult {
-        $pending = $this->pendingTwoFactorFactory->create(
-            $this->idFactory->create(),
-            $user->getId(),
-            $now,
-            $now->modify(sprintf('+%d seconds', $this->pendingTwoFactorTtlSeconds))
-        );
-
-        if ($rememberMe) {
-            $pending = $pending->withRememberMe();
-        }
-
+        $pending = $this->pendingTwoFactorFactory->create($user->getId(), $now, $rememberMe);
         $this->pendingTwoFactorRepository->save($pending);
 
         return new PasskeyAuthenticationResult('', '', $rememberMe, '', $pending->getId());

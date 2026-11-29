@@ -12,6 +12,7 @@ use App\User\Application\CommandHandler\CompletePasskeyRegistrationCommandHandle
 use App\User\Application\CommandHandler\CompletePasskeySignInCommandHandler;
 use App\User\Application\DTO\IssuedSession;
 use App\User\Application\DTO\VerifiedPasskeyCredential;
+use App\User\Application\Factory\ExpiringPendingTwoFactorFactory;
 use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Application\Factory\PasskeyAuthenticationResultFactory;
@@ -325,8 +326,7 @@ final class PasskeyPostClaimCleanupCommandHandlerTest extends UnitTestCase
     {
         return new PasskeyTwoFactorHandler(
             $this->pendingTwoFactorRepository,
-            new PendingTwoFactorFactory(),
-            $this->idFactory
+            new ExpiringPendingTwoFactorFactory(new PendingTwoFactorFactory(), $this->idFactory)
         );
     }
 

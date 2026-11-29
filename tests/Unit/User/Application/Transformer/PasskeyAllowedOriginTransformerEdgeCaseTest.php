@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\Validator;
+namespace App\Tests\Unit\User\Application\Transformer;
 
 use App\Tests\Unit\UnitTestCase;
-use App\User\Application\Validator\PasskeyAllowedOriginNormalizer;
+use App\User\Application\Transformer\PasskeyAllowedOriginTransformer;
 use InvalidArgumentException;
 
-final class PasskeyAllowedOriginNormalizerEdgeCaseTest extends UnitTestCase
+final class PasskeyAllowedOriginTransformerEdgeCaseTest extends UnitTestCase
 {
     /**
      * @dataProvider partiallyParsedOriginProvider
@@ -18,7 +18,7 @@ final class PasskeyAllowedOriginNormalizerEdgeCaseTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey allowed origin must be a browser origin.');
 
-        (new PasskeyAllowedOriginNormalizer())->normalize($origin, 'dev', 'example.com');
+        (new PasskeyAllowedOriginTransformer())->normalize($origin, 'dev', 'example.com');
     }
 
     /**
@@ -38,7 +38,7 @@ final class PasskeyAllowedOriginNormalizerEdgeCaseTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Passkey allowed origin must be a browser origin.');
 
-        (new PasskeyAllowedOriginNormalizer())->normalize($origin, 'dev', 'example.com');
+        (new PasskeyAllowedOriginTransformer())->normalize($origin, 'dev', 'example.com');
     }
 
     /**
@@ -52,7 +52,7 @@ final class PasskeyAllowedOriginNormalizerEdgeCaseTest extends UnitTestCase
 
     public function testKeepsExplicitPortAndOmitsMissingPort(): void
     {
-        $normalizer = new PasskeyAllowedOriginNormalizer();
+        $normalizer = new PasskeyAllowedOriginTransformer();
 
         self::assertSame(
             'https://app.example.com:8443',
@@ -68,7 +68,7 @@ final class PasskeyAllowedOriginNormalizerEdgeCaseTest extends UnitTestCase
     {
         self::assertSame(
             'https://[2001:db8::1]:8443',
-            (new PasskeyAllowedOriginNormalizer())->normalize(
+            (new PasskeyAllowedOriginTransformer())->normalize(
                 'https://[2001:db8::1]:8443',
                 'dev',
                 'example.com'
@@ -78,7 +78,7 @@ final class PasskeyAllowedOriginNormalizerEdgeCaseTest extends UnitTestCase
 
     public function testProductionMatchesUppercaseRpIdCaseInsensitively(): void
     {
-        $normalizer = new PasskeyAllowedOriginNormalizer();
+        $normalizer = new PasskeyAllowedOriginTransformer();
 
         self::assertSame(
             'https://example.com',
@@ -95,7 +95,7 @@ final class PasskeyAllowedOriginNormalizerEdgeCaseTest extends UnitTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('must match the relying party ID');
 
-        (new PasskeyAllowedOriginNormalizer())->normalize(
+        (new PasskeyAllowedOriginTransformer())->normalize(
             'https://badexample.com',
             'prod',
             'example.com'

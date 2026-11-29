@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\EventListener;
+namespace App\User\Application\Resolver;
 
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;

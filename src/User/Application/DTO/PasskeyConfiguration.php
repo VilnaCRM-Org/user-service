@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Application\DTO;
 
-use App\User\Application\Validator\PasskeyAllowedOriginNormalizer;
+use App\User\Application\Transformer\PasskeyAllowedOriginTransformer;
 use App\User\Application\Validator\PasskeyRpIdValidator;
 
 use function array_filter;
@@ -30,7 +30,7 @@ final readonly class PasskeyConfiguration
     private const MAX_CHALLENGE_TTL_SECONDS = 600;
     private const PUBLIC_SUFFIX_LIST_PATH =
         __DIR__ . '/../../../../config/passkey/public_suffix_list.dat';
-    private PasskeyAllowedOriginNormalizer $allowedOriginNormalizer;
+    private PasskeyAllowedOriginTransformer $allowedOriginTransformer;
     private PasskeyRpIdValidator $rpIdValidator;
 
     public function __construct(
@@ -42,7 +42,7 @@ final readonly class PasskeyConfiguration
         private string $appEnv = 'dev',
         private string $publicSuffixListPath = self::PUBLIC_SUFFIX_LIST_PATH
     ) {
-        $this->allowedOriginNormalizer = new PasskeyAllowedOriginNormalizer();
+        $this->allowedOriginTransformer = new PasskeyAllowedOriginTransformer();
         $this->rpIdValidator = new PasskeyRpIdValidator();
         $this->assertRelyingParty($rpId, $rpName);
         $this->assertSecondsWithinLimit(
@@ -158,7 +158,7 @@ final readonly class PasskeyConfiguration
 
     private function normalizeAllowedOrigin(string $origin): string
     {
-        return $this->allowedOriginNormalizer->normalize(
+        return $this->allowedOriginTransformer->normalize(
             $origin,
             $this->appEnv,
             $this->getRpId()

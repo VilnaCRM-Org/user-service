@@ -23,8 +23,7 @@ The June refresh included:
 - `src/Shared/Application/OpenApi/Transformer/PasskeyCredentialRequestSchemaTransformer.php`
 - `tests/Unit/Shared/Application/OpenApi/Transformer/PasskeyCredentialRequestSchemaTransformerTest.php`
 - `.github/openapi-spec/spec.yaml`
-- `scripts/normalize-graphql-passkey-descriptions.php`
-- `src/User/Application/EventListener/PasskeyGraphQlRequestResolver.php`
+- `src/User/Application/Resolver/PasskeyGraphQlRequestResolver.php`
 - `src/User/Application/EventListener/PasskeyProductionReadinessListener.php`
 - `src/Shared/Application/Resolver/RateLimit/ApiRateLimitGraphQlAuthTargetResolver.php`
 - `src/Shared/Application/Resolver/RateLimit/ApiRateLimitGraphQlPayloadResolver.php`
@@ -171,8 +170,8 @@ The production-readiness remediation adds:
   `.github/openapi-spec/spec.yaml` passkey REST `503` contract entries
 - `config/api_platform/resources/AuthPayload.yaml` and
   `.github/graphql-spec/spec` passkey GraphQL descriptions
-- `Makefile` and `scripts/normalize-graphql-passkey-descriptions.php`
-  deterministic passkey GraphQL SDL description normalization
+- `Makefile` `generate-graphql-spec` exports the SDL directly; the passkey
+  mutation descriptions come from `AuthPayload.yaml` without post-processing
 - `docker-compose.yml` and `docker-compose.prod.yml` pass-through for the
   production release flags
 - `docs/advanced-configuration.md`, `docs/passkey-authentication.md`,
@@ -228,9 +227,9 @@ Follow-up commits, in order:
 - `2c9f0c1` `composer.lock` update for published advisories (ODM 2.17.4,
   otphp 11.5.1, Twig 3.31.1, Symfony 7.4.24/25, 8.1.12/13; `symfony/*` is pinned
   to 7.4.\* by `extra.symfony.require`, which moved six 8.1.0 packages to 7.4).
-- `495333d` `normalize-graphql-passkey-descriptions.php` is idempotent: it passes
-  when API Platform 4.3.12 already emits the custom descriptions, and fails only
-  when a description is missing or a generated default remains.
+- `495333d` introduced a GraphQL description post-processing script; it was
+  removed because API Platform 4.3.12 emits the custom descriptions from
+  `AuthPayload.yaml` directly.
   `708b952` and `3b15d74` add and tidy a test that reads the descriptions from
   `AuthPayload.yaml` so the YAML and the script cannot drift.
 - `b59c5da` `ApiRateLimitGraphQlQueryValueResolver` extracted from
@@ -287,10 +286,10 @@ up to this file's head):
   access rule over several lines (same path, method and role).
 - `124af1b` `ApiRateLimitGraphQlRootFields` one-line change pinned by
   `ApiRateLimitGraphQlRootFieldsTest` (fragment de-duplication).
-- `139b998` `PasskeyConfiguration`, `PasskeyAllowedOriginNormalizer` and
+- `139b998` `PasskeyConfiguration`, `PasskeyAllowedOriginTransformer` and
   `PasskeyRpIdValidator` simplified to close mutation gaps (same validation
   rules, covered by `PasskeyConfigurationBoundaryTest`,
-  `PasskeyAllowedOriginNormalizerEdgeCaseTest` and
+  `PasskeyAllowedOriginTransformerEdgeCaseTest` and
   `PasskeyRpIdValidatorRulesTest`).
 - `75b0628` `PasskeyCredentialResolver::saveUniqueAndRun()` rethrows the original
   after-save exception and logs a failed credential rollback through an injected
