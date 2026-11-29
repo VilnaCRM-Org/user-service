@@ -19,6 +19,6 @@ final class KafkaProducerFatalException extends StopWorkerException
         parent::__construct(sprintf(
             'The Kafka producer failed fatally and the worker must restart: %s.',
             $reason
-        ), 0, $previous);
+        ), $previous);
     }
 }
