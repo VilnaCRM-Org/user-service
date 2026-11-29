@@ -8,6 +8,9 @@ use Behat\Behat\Context\Context;
 
 final class UserGraphQLAuthenticationContext implements Context
 {
+    private const COMPLETE_TWO_FACTOR_FIELDS =
+        'success twoFactorEnabled accessToken refreshToken recoveryCodesRemaining warning';
+
     public function __construct(
         private readonly UserGraphQLState $state,
         private readonly UserGraphQLRequestExecutor $requestExecutor,
@@ -202,17 +205,7 @@ final class UserGraphQLAuthenticationContext implements Context
     {
         return match ($name) {
             'signIn' => 'success twoFactorEnabled accessToken refreshToken pendingSessionId',
-            'completeTwoFactor' => implode(
-                ' ',
-                [
-                    'success',
-                    'twoFactorEnabled',
-                    'accessToken',
-                    'refreshToken',
-                    'recoveryCodesRemaining',
-                    'warning',
-                ]
-            ),
+            'completeTwoFactor' => self::COMPLETE_TWO_FACTOR_FIELDS,
             'refreshToken' => 'success accessToken refreshToken',
             'setupTwoFactor' => 'success otpauthUri secret',
             'confirmTwoFactor' => 'success recoveryCodes',
