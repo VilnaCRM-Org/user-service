@@ -323,9 +323,9 @@ services:
   App\User\Domain\Repository\PasskeyChallengeRepositoryInterface:
     alias: App\User\Infrastructure\Repository\MongoDBPasskeyChallengeRepository
 
-  App\User\Application\EventSubscriber\PasswordResetEmailSentEventSubscriber:
+  App\Shared\Application\Factory\FrontendUrlFactory:
     arguments:
-      $apiBaseUrl: '%env(API_BASE_URL)%'
+      $frontendBaseUrl: '%env(FRONTEND_BASE_URL)%'
 
   App\User\Application\Validator\CompositePasswordResetTokenValidator:
     arguments:
