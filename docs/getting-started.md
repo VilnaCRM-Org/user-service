@@ -39,6 +39,7 @@ As you will see, we use Make commands to manage the project. Run `make help` aft
    REDIS_URL=redis://redis:6379/0
    MAILER_DSN=smtp://mailer:1025
    API_BASE_URL=https://localhost
+   FRONTEND_BASE_URL=http://localhost:3000
    ```
 
 3. **Start the project**
