@@ -3,7 +3,7 @@
 ## Layers
 
 - Domain
-  - `User`: `hasPassword` (default true), `pendingEmail`; `update()` now *requests* an e-mail change and only
+  - `User`: `hasPassword` (default true), `pendingEmail`; `update()` now _requests_ an e-mail change and only
     hashes a password when the caller supplies a hash; `setInitialPassword()`, `completeEmailChange()`,
     `cancelEmailChange()`, `isEmailChange()`, `markPasswordAsUnknown()`.
   - `EmailChangeRequest` entity (SHA-256 of both tokens, user, old/new address, 24 h expiry),
