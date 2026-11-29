@@ -1931,8 +1931,8 @@ paths:
                   pattern: '^(?!\d).*\S.*$'
                 oldPassword:
                   type: string
-                  minLength: 1
                   maxLength: 255
+                  pattern: '\S'
                 newPassword:
                   type: string
                   maxLength: 64
@@ -2236,8 +2236,8 @@ paths:
                   pattern: '^(?!\d).*\S.*$'
                 oldPassword:
                   type: string
-                  minLength: 1
                   maxLength: 255
+                  pattern: '\S'
                 newPassword:
                   type: string
                   maxLength: 64

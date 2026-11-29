@@ -26,7 +26,6 @@ final readonly class ParameterSchemaFactory
         $filtered = array_filter(
             [
                 'type' => $param->type,
-                'minLength' => $param->minLength,
                 'maxLength' => $param->maxLength,
                 'format' => $param->format,
                 'pattern' => $param->pattern,

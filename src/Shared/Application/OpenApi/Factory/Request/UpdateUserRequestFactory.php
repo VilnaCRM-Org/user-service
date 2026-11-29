@@ -62,7 +62,7 @@ final class UpdateUserRequestFactory implements AbstractRequestFactory
             255,
             null,
             Requirement::REQUIRED,
-            minLength: 1
+            '\\S'
         );
     }
 

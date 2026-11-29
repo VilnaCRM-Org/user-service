@@ -21,8 +21,7 @@ final readonly class Parameter
         public Requirement $requirement = Requirement::REQUIRED,
         public ?string $pattern = null,
         public ?int $minItems = null,
-        public ?array $enum = null,
-        public ?int $minLength = null
+        public ?array $enum = null
     ) {
     }
 
