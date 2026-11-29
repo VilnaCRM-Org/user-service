@@ -143,6 +143,7 @@ type HealthCheckPageInfo {
 type User implements Node {
   id: ID!
   confirmed: Boolean!
+  twoFactorEnabled: Boolean
   email: String!
   initials: String!
 }
