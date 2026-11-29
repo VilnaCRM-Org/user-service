@@ -86,6 +86,10 @@ parameters:
       collectors:
         - type: className
           regex: '^Webauthn\\.*'
+    - name: RdKafka
+      collectors:
+        - type: className
+          regex: '^RdKafka(\\.*)?$'
   ruleset:
     Application:
       - Domain
@@ -112,5 +116,6 @@ parameters:
       - OTPHP
       - PsrCache
       - Webauthn
+      - RdKafka
     Domain:
       - PhpAttributes
