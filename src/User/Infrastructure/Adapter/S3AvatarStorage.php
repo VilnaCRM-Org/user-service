@@ -9,6 +9,7 @@ use App\User\Domain\Exception\AvatarStorageException;
 use Aws\Exception\AwsException;
 use Aws\Exception\CredentialsException;
 use Aws\S3\S3Client;
+use InvalidArgumentException;
 
 /**
  * Keeps avatars as objects of an S3 bucket (AWS S3 or any S3-compatible store). Production serves
@@ -19,6 +20,7 @@ final readonly class S3AvatarStorage implements AvatarStorageInterface
 {
     private const NOT_FOUND_CODE = 'NoSuchKey';
     private const CACHE_CONTROL = 'public, max-age=86400';
+    private const CONTENT_DISPOSITION = 'inline; filename="avatar.webp"';
 
     private string $prefix;
 
@@ -27,6 +29,10 @@ final readonly class S3AvatarStorage implements AvatarStorageInterface
         private string $bucket,
         string $prefix = ''
     ) {
+        if ($bucket === '') {
+            throw new InvalidArgumentException('AVATAR_S3_BUCKET must not be empty.');
+        }
+
         $trimmed = trim($prefix, '/');
         $this->prefix = $trimmed === '' ? '' : $trimmed . '/';
     }
@@ -44,9 +50,10 @@ final readonly class S3AvatarStorage implements AvatarStorageInterface
                 'Body' => $contents,
                 'ContentType' => $contentType,
                 'CacheControl' => self::CACHE_CONTROL,
+                'ContentDisposition' => self::CONTENT_DISPOSITION,
             ]);
         } catch (AwsException | CredentialsException $error) {
-            throw new AvatarStorageException('The avatar could not be stored.', 0, $error);
+            throw new AvatarStorageException('The avatar could not be stored.', previous: $error);
         }
     }
 
@@ -65,9 +72,9 @@ final readonly class S3AvatarStorage implements AvatarStorageInterface
                 return null;
             }
 
-            throw new AvatarStorageException('The avatar could not be read.', 0, $error);
+            throw new AvatarStorageException('The avatar could not be read.', previous: $error);
         } catch (CredentialsException $error) {
-            throw new AvatarStorageException('The avatar could not be read.', 0, $error);
+            throw new AvatarStorageException('The avatar could not be read.', previous: $error);
         }
 
         return (string) $result['Body'];
@@ -84,7 +91,7 @@ final readonly class S3AvatarStorage implements AvatarStorageInterface
         try {
             $this->client->deleteObject(['Bucket' => $this->bucket, 'Key' => $objectKey]);
         } catch (AwsException | CredentialsException $error) {
-            throw new AvatarStorageException('The avatar could not be removed.', 0, $error);
+            throw new AvatarStorageException('The avatar could not be removed.', previous: $error);
         }
     }
 

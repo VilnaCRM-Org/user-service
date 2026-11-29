@@ -143,8 +143,8 @@ Local registration, password sign-in, and token flows remain unchanged.
 
 See [User profile photo](user-avatars.md) for the S3 storage, CDN, bucket policy and CSP details.
 
-- `AVATAR_STORAGE_DRIVER`: Avatar storage adapter, `s3` or `local` (default: `s3`; `local` in dev, test and load_test). Any other value fails at boot.
-- `AVATAR_S3_BUCKET`: Bucket of the `s3` driver (placeholder: `change-me-avatars`).
+- `AVATAR_STORAGE_DRIVER`: Avatar storage adapter, `s3` or `local` (default: `s3`; `local` in dev, test and load_test). Any other value fails on first use.
+- `AVATAR_S3_BUCKET`: Bucket of the `s3` driver (empty by default; required by the `s3` driver, an empty value fails on first use).
 - `AVATAR_S3_REGION`: Region of the bucket (default: `eu-central-1`).
 - `AVATAR_S3_ENDPOINT`: Endpoint of an S3-compatible store; empty means AWS (default: empty).
 - `AVATAR_S3_USE_PATH_STYLE`: Use path-style addressing, needed by some S3-compatible stores (default: `false`).

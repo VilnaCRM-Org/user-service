@@ -398,8 +398,9 @@ services:
   App\User\Infrastructure\Factory\AvatarStorageFactory:
     arguments:
       $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
-      $s3: '@App\User\Infrastructure\Adapter\S3AvatarStorage'
-      $local: '@App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage'
+      $adapters: !service_locator
+        s3: '@App\User\Infrastructure\Adapter\S3AvatarStorage'
+        local: '@App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage'
 
   avatar.storage.selected:
     class: App\User\Domain\Contract\AvatarStorageInterface

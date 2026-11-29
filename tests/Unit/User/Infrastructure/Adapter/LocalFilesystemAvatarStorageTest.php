@@ -86,24 +86,32 @@ final class LocalFilesystemAvatarStorageTest extends UnitTestCase
     public function testPutWrapsFilesystemFailures(): void
     {
         $filesystem = $this->createMock(Filesystem::class);
-        $filesystem->method('dumpFile')->willThrowException(new IOException('disk full'));
+        $cause = new IOException('disk full');
+        $filesystem->method('dumpFile')->willThrowException($cause);
 
-        $this->expectException(AvatarStorageException::class);
-        $this->expectExceptionMessage('could not be stored');
-
-        (new LocalFilesystemAvatarStorage($this->directory, $filesystem))
-            ->put(self::KEY, 'bytes', 'image/webp');
+        try {
+            (new LocalFilesystemAvatarStorage($this->directory, $filesystem))
+                ->put(self::KEY, 'bytes', 'image/webp');
+            $this->fail('Expected AvatarStorageException.');
+        } catch (AvatarStorageException $error) {
+            $this->assertStringContainsString('could not be stored', $error->getMessage());
+            $this->assertSame($cause, $error->getPrevious());
+        }
     }
 
     public function testDeleteWrapsFilesystemFailures(): void
     {
         $filesystem = $this->createMock(Filesystem::class);
-        $filesystem->method('remove')->willThrowException(new IOException('read only'));
+        $cause = new IOException('read only');
+        $filesystem->method('remove')->willThrowException($cause);
 
-        $this->expectException(AvatarStorageException::class);
-        $this->expectExceptionMessage('could not be removed');
-
-        (new LocalFilesystemAvatarStorage($this->directory, $filesystem))->delete(self::KEY);
+        try {
+            (new LocalFilesystemAvatarStorage($this->directory, $filesystem))->delete(self::KEY);
+            $this->fail('Expected AvatarStorageException.');
+        } catch (AvatarStorageException $error) {
+            $this->assertStringContainsString('could not be removed', $error->getMessage());
+            $this->assertSame($cause, $error->getPrevious());
+        }
     }
 
     public function testGetReturnsNullWhenTheKeyIsADirectory(): void

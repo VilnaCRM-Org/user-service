@@ -10,9 +10,9 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
- * Stores avatars as flat files below one directory. In Kubernetes the directory is a
- * PersistentVolumeClaim mount shared by every replica (ReadWriteMany) or a hostPath for a
- * single replica. Keys are validated against a strict pattern, so no path can escape the root.
+ * Stores avatars as flat files below one directory. For development and tests only: production
+ * uses S3AvatarStorage. Keys are validated against a strict pattern, so no path can escape
+ * the root.
  */
 final readonly class LocalFilesystemAvatarStorage implements AvatarStorageInterface
 {
@@ -31,7 +31,7 @@ final readonly class LocalFilesystemAvatarStorage implements AvatarStorageInterf
         try {
             $this->filesystem->dumpFile($path, $contents);
         } catch (IOException $error) {
-            throw new AvatarStorageException('The avatar could not be stored.', 0, $error);
+            throw new AvatarStorageException('The avatar could not be stored.', previous: $error);
         }
     }
 
@@ -59,7 +59,7 @@ final readonly class LocalFilesystemAvatarStorage implements AvatarStorageInterf
         try {
             $this->filesystem->remove($path);
         } catch (IOException $error) {
-            throw new AvatarStorageException('The avatar could not be removed.', 0, $error);
+            throw new AvatarStorageException('The avatar could not be removed.', previous: $error);
         }
     }
 

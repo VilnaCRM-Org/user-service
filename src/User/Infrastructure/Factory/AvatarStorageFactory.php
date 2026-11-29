@@ -6,9 +6,11 @@ namespace App\User\Infrastructure\Factory;
 
 use App\User\Domain\Contract\AvatarStorageInterface;
 use InvalidArgumentException;
+use Psr\Container\ContainerInterface;
 
 /**
- * Picks the avatar storage adapter named by AVATAR_STORAGE_DRIVER (`s3` or `local`).
+ * Picks the avatar storage adapter named by AVATAR_STORAGE_DRIVER (`s3` or `local`). Adapters are
+ * resolved lazily from a service locator, so the unused one is never built.
  */
 final readonly class AvatarStorageFactory
 {
@@ -17,19 +19,18 @@ final readonly class AvatarStorageFactory
 
     public function __construct(
         private string $driver,
-        private AvatarStorageInterface $s3,
-        private AvatarStorageInterface $local
+        private ContainerInterface $adapters
     ) {
     }
 
     public function create(): AvatarStorageInterface
     {
-        return match ($this->driver) {
-            self::DRIVER_S3 => $this->s3,
-            self::DRIVER_LOCAL => $this->local,
-            default => throw new InvalidArgumentException(
+        if (!in_array($this->driver, [self::DRIVER_S3, self::DRIVER_LOCAL], true)) {
+            throw new InvalidArgumentException(
                 sprintf('Unsupported AVATAR_STORAGE_DRIVER "%s" (s3 or local).', $this->driver)
-            ),
-        };
+            );
+        }
+
+        return $this->adapters->get($this->driver);
     }
 }

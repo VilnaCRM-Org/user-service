@@ -22,7 +22,6 @@ final readonly class S3ClientFactory
     public function create(): S3Client
     {
         $config = [
-            'version' => 'latest',
             'region' => $this->region,
             'use_path_style_endpoint' => $this->usePathStyle,
         ];

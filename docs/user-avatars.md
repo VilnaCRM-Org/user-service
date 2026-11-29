@@ -46,7 +46,7 @@ A rejected upload stores nothing.
   `Content-Disposition: inline` and `Cache-Control: public, max-age=86400`
   (every upload gets a new key, so objects never change; the lifetime is kept to one day so a
   removed or deleted photo disappears quickly). If a CDN in front of the service caches for longer
-  than that, purge the old `/api/avatars/<key>` URL from the CDN when a photo is removed, replaced
+  than that, purge the old image URL (the CDN path, or `/api/avatars/<key>` for the local driver) from the CDN when a photo is removed, replaced
   or its user is deleted; the service itself returns `404` for a deleted object.
 - Upload and removal are limited per authenticated user (`USER_AVATAR_RATE_LIMIT_*`, default 5 per
   minute), on REST and on the GraphQL `removeAvatarUser` mutation.
@@ -60,7 +60,9 @@ adapters ship, chosen by `AVATAR_STORAGE_DRIVER`:
   the AWS SDK that is already installed (`Aws\S3\S3Client`). It works with AWS S3 and with any
   S3-compatible store (set `AVATAR_S3_ENDPOINT`, and `AVATAR_S3_USE_PATH_STYLE=true` when the
   store needs path-style addressing). Objects are written with `Content-Type: image/webp` and
-  `Cache-Control: public, max-age=86400`.
+  `Cache-Control: public, max-age=86400` and `Content-Disposition: inline; filename="avatar.webp"`.
+  Add a CDN response-headers policy that sets `X-Content-Type-Options: nosniff`, because S3 does
+  not send it.
 - `local`: `LocalFilesystemAvatarStorage` writes flat files below `AVATAR_STORAGE_PATH`. It is for
   development, CI and tests only; it needs no S3. Do not use it in production with several
   replicas (it would need a `ReadWriteMany` volume).
@@ -74,7 +76,9 @@ the request (orphans are logged).
 The service never reads credentials from its own variables. The AWS SDK default provider chain
 resolves them: in Kubernetes use IRSA or EKS pod identity (or the equivalent workload identity of
 the platform), or inject `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from a Secret. The role
-needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/<prefix>*`.
+needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/<prefix>*`,
+and `s3:ListBucket` on `arn:aws:s3:::<bucket>`: without it S3 answers `403` for a missing key, which
+the service reports as `503` instead of `404`.
 
 ### Serving through the CDN
 
@@ -93,11 +97,11 @@ Bucket guidance:
 - Prefer a private bucket (Block Public Access on) and give the CDN origin access (CloudFront
   Origin Access Control, or the equivalent of another CDN).
 - Alternatively allow public `s3:GetObject` on the avatar prefix only, never on the whole bucket.
-- Never enable bucket listing. Keys are random 128-bit values that change on every upload.
+- Never enable public bucket listing (the service role still needs `s3:ListBucket`, see above). Keys are random 128-bit values that change on every upload.
 - Add a lifecycle rule that aborts incomplete multipart uploads. Do not expire current objects:
   the service deletes replaced and removed avatars itself, and an expiry rule would break live
   profiles. If you enable versioning, expire noncurrent versions after a few days.
-- A removed avatar can stay visible in the CDN until `max-age` (one day) ends; purge the path for
+- A removed avatar can stay visible in the CDN until `max-age` (one day) ends; purge the CDN path (for example `/avatars/<key>.webp`) for
   an immediate effect.
 
 ### Local driver in Kubernetes (not recommended)
@@ -116,8 +120,8 @@ images. For the CRM, add it to `img-src` in its `config/security-headers.json`, 
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `AVATAR_STORAGE_DRIVER` | `s3` (`local` in dev, test, load_test) | `s3` or `local`; any other value fails at boot |
-| `AVATAR_S3_BUCKET` | `change-me-avatars` | bucket of the `s3` driver |
+| `AVATAR_STORAGE_DRIVER` | `s3` (`local` in dev, test, load_test) | `s3` or `local`; any other value fails on first use |
+| `AVATAR_S3_BUCKET` | empty | bucket of the `s3` driver; required, an empty value fails on first use |
 | `AVATAR_S3_REGION` | `eu-central-1` | region of the bucket |
 | `AVATAR_S3_ENDPOINT` | empty | empty means AWS; set a URL for an S3-compatible store |
 | `AVATAR_S3_USE_PATH_STYLE` | `false` | path-style addressing, needed by some S3-compatible stores |
@@ -138,4 +142,4 @@ rejects the file before the application can answer with a precise `422`. The ima
 ## Not in scope
 
 Importing the provider picture during social sign-up (marked optional in the issue) and size
-variants are not implemented. EXIF orientation is not applied before cropping.
+variants are not implemented.
