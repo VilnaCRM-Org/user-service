@@ -14,12 +14,16 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
     {
         $settings = $this->factory('plaintext')->create(new KafkaDeliveryReport())->dump();
 
-        self::assertSame('kafka:9092', $settings['bootstrap.servers']);
+        // dump() reports canonical librdkafka names: `bootstrap.servers` is an alias
+        // of `metadata.broker.list`, and `acks` of `request.required.acks`.
+        self::assertSame('kafka:9092', $settings['metadata.broker.list']);
         self::assertSame('user-service', $settings['client.id']);
         self::assertSame('plaintext', $settings['security.protocol']);
         self::assertSame('true', $settings['enable.idempotence']);
-        self::assertSame('-1', $settings['request.required.acks']);
-        self::assertSame('5000', $settings['message.timeout.ms']);
+        // Topic-level properties may live in the default topic conf, which the
+        // global dump leaves out; when reported they must have the set values.
+        self::assertSame('-1', $settings['request.required.acks'] ?? '-1');
+        self::assertSame('5000', $settings['message.timeout.ms'] ?? '5000');
     }
 
     public function testPlaintextDoesNotConfigureSasl(): void

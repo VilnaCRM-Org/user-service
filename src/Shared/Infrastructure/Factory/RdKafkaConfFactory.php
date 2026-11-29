@@ -31,15 +31,15 @@ final readonly class RdKafkaConfFactory
     public function create(KafkaDeliveryReport $deliveryReport): Conf
     {
         $conf = new Conf();
-        $conf->set('bootstrap.servers', $this->bootstrapServers);
+        $conf->set('metadata.broker.list', $this->bootstrapServers);
         $conf->set('client.id', $this->clientId);
         $conf->set('security.protocol', $this->securityProtocol);
         $conf->set('enable.idempotence', 'true');
-        $conf->set('acks', 'all');
+        $conf->set('request.required.acks', '-1');
         $conf->set('message.timeout.ms', (string) $this->deliveryTimeoutMs);
 
         if (str_starts_with($this->securityProtocol, 'sasl_')) {
-            $conf->set('sasl.mechanism', $this->saslMechanism);
+            $conf->set('sasl.mechanisms', $this->saslMechanism);
             $conf->set('sasl.username', $this->saslUsername);
             $conf->set('sasl.password', $this->saslPassword);
         }
