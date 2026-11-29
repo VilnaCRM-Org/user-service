@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Transformer;
+namespace App\User\Infrastructure\Converter;
 
-interface PasskeyJsonTransformerInterface
+interface PasskeyJsonConverterInterface
 {
     /**
      * @return array<string, scalar|array|null>

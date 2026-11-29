@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Validator;
+namespace App\User\Infrastructure\Validator;
 
 use App\User\Application\DTO\PasskeyConfiguration;
-use App\User\Application\Factory\PasskeyWebauthnFactoryInterface;
-use App\User\Application\Resolver\PasskeyCredentialResponseResolver;
-use App\User\Application\Transformer\PasskeyJsonTransformerInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
+use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
+use App\User\Infrastructure\Factory\PasskeyWebauthnFactoryInterface;
+use App\User\Infrastructure\Resolver\PasskeyCredentialResponseResolver;
 use LogicException;
 
 /**
@@ -17,7 +17,7 @@ use LogicException;
 final readonly class PasskeyAttestationCredentialRecordValidator
 {
     public function __construct(
-        private PasskeyJsonTransformerInterface $jsonTransformer,
+        private PasskeyJsonConverterInterface $jsonConverter,
         private PasskeyWebauthnFactoryInterface $webauthnFactory,
         private PasskeyConfiguration $configuration,
         private PasskeyCredentialResponseResolver $responseResolver
@@ -29,12 +29,12 @@ final readonly class PasskeyAttestationCredentialRecordValidator
      */
     public function verify(PasskeyChallenge $challenge, array $credential): object
     {
-        $publicKeyCredential = $this->jsonTransformer->decodeCredential($credential);
+        $publicKeyCredential = $this->jsonConverter->decodeCredential($credential);
 
         return $this->checkCredentialRecord(
             $this->webauthnFactory->createAttestationValidator(),
             $this->responseResolver->resolveAttestation($publicKeyCredential),
-            $this->jsonTransformer->decodeCreationOptions($challenge->getOptions())
+            $this->jsonConverter->decodeCreationOptions($challenge->getOptions())
         );
     }
 

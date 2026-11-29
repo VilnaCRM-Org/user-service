@@ -358,11 +358,12 @@ services:
   App\User\Infrastructure\Publisher\SignInPublisherInterface: '@App\User\Infrastructure\Publisher\SignInPublisher'
   App\User\Application\Validator\UserCredentialValidatorInterface: '@App\User\Application\Validator\UserCredentialValidator'
   App\User\Application\Validator\OwnershipValidatorInterface: '@App\User\Application\Validator\TokenOwnershipValidator'
-  App\User\Application\Validator\PasskeyCredentialValidatorInterface: '@App\User\Application\Validator\PasskeyCredentialValidator'
-  App\User\Application\Factory\PasskeyWebauthnFactoryInterface: '@App\User\Application\Factory\PasskeyWebauthnFactory'
-  App\User\Application\Transformer\PasskeyJsonTransformerInterface: '@App\User\Application\Transformer\PasskeyJsonTransformer'
+  App\User\Application\Validator\PasskeyCredentialValidatorInterface: '@App\User\Infrastructure\Validator\PasskeyCredentialValidator'
+  App\User\Application\Factory\PasskeyPublicKeyOptionsFactoryInterface: '@App\User\Infrastructure\Factory\PasskeyPublicKeyOptionsFactory'
+  App\User\Infrastructure\Factory\PasskeyWebauthnFactoryInterface: '@App\User\Infrastructure\Factory\PasskeyWebauthnFactory'
+  App\User\Infrastructure\Converter\PasskeyJsonConverterInterface: '@App\User\Infrastructure\Converter\PasskeyJsonConverter'
 
-  App\User\Application\Transformer\PasskeyJsonTransformer:
+  App\User\Infrastructure\Converter\PasskeyJsonConverter:
     arguments:
       $serializer: null
       $jsonEncoder: null

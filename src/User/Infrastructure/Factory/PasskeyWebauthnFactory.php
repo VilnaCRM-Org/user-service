@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Factory;
+namespace App\User\Infrastructure\Factory;
 
 use App\User\Application\DTO\PasskeyConfiguration;
 

@@ -2,20 +2,19 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Resolver;
+namespace App\User\Infrastructure\Resolver;
 
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Webauthn\AuthenticatorAssertionResponse;
+use Webauthn\AuthenticatorAttestationResponse;
 
 final readonly class PasskeyCredentialResponseResolver
 {
-    private const ASSERTION_RESPONSE_CLASS = 'Webauthn\\AuthenticatorAssertionResponse';
-    private const ATTESTATION_RESPONSE_CLASS = 'Webauthn\\AuthenticatorAttestationResponse';
-
     public function resolveAttestation(object $credential): object
     {
         $response = $this->resolveResponse($credential);
 
-        if (!is_a($response, self::ATTESTATION_RESPONSE_CLASS)) {
+        if (!is_a($response, AuthenticatorAttestationResponse::class)) {
             throw new BadRequestHttpException('Passkey attestation response is required.');
         }
 
@@ -26,7 +25,7 @@ final readonly class PasskeyCredentialResponseResolver
     {
         $response = $this->resolveResponse($credential);
 
-        if (!is_a($response, self::ASSERTION_RESPONSE_CLASS)) {
+        if (!is_a($response, AuthenticatorAssertionResponse::class)) {
             throw new BadRequestHttpException('Passkey assertion response is required.');
         }
 

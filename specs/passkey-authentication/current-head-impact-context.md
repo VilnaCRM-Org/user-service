@@ -99,7 +99,7 @@ and the pre-remediation PR head:
 - `tests/Unit/Shared/Application/Resolver/RateLimit/RateLimitClientTestCase.php`
 - `tests/Unit/User/Application/Processor/PasskeyProcessorTest.php`
 - `tests/Unit/User/Application/Resolver/PasskeyAuthMutationResolverConstructionTest.php`
-- `tests/Unit/User/Application/Transformer/PasskeyJsonTransformerTest.php`
+- `tests/Unit/User/Infrastructure/Converter/PasskeyJsonConverterTest.php`
 - `tests/Unit/User/Infrastructure/Factory/RecoveryCodeBatchFactoryTest.php`
 
 The strict BMAD suppression-remediation delta adds the injected
@@ -358,14 +358,15 @@ Passkey ceremony path:
   -> passkey option processors
   -> start passkey command handlers
   -> `PasskeyOptionsFactory`
-  -> `PasskeyJsonTransformer`
+  -> `PasskeyPublicKeyOptionsFactoryInterface` (Infrastructure `PasskeyPublicKeyOptionsFactory`)
+  -> `PasskeyJsonConverter` (Infrastructure)
   -> `PasskeyChallengeResolver`
   -> MongoDB passkey challenge repository
 - REST completion endpoints
   -> passkey completion processors
   -> complete passkey command handlers
-  -> `PasskeyCredentialValidator`
-  -> `PasskeyJsonTransformer`
+  -> `PasskeyCredentialValidatorInterface` (Infrastructure `PasskeyCredentialValidator`)
+  -> `PasskeyJsonConverter`
   -> atomic challenge claim
   -> credential repository
   -> issued session or existing 2FA pending-session behavior

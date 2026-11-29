@@ -6,8 +6,8 @@ namespace App\User\Application\Factory;
 
 use App\User\Application\DTO\PasskeyConfiguration;
 use App\User\Application\DTO\PasskeyOptionsResult;
+use App\User\Application\DTO\PasskeyPublicKeyOptions;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
-use App\User\Application\Transformer\PasskeyJsonTransformerInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Domain\Repository\PasskeyChallengeRepositoryInterface;
@@ -22,9 +22,8 @@ final readonly class PasskeyOptionsFactory
 {
     public function __construct(
         private PasskeyConfiguration $configuration,
-        private PasskeyJsonTransformerInterface $jsonTransformer,
         private PasskeyEncodingTransformer $encoding,
-        private PasskeyPublicKeyOptionsFactory $publicKeyOptionsFactory,
+        private PasskeyPublicKeyOptionsFactoryInterface $publicKeyOptionsFactory,
         private PasskeyChallengeRepositoryInterface $challengeRepository,
         private IdFactoryInterface $idFactory
     ) {
@@ -137,7 +136,7 @@ final readonly class PasskeyOptionsFactory
     private function saveChallenge(
         string $purpose,
         string $challengeBytes,
-        object $options,
+        PasskeyPublicKeyOptions $options,
         DateTimeImmutable $createdAt,
         PasskeyChallengeContext $context
     ): PasskeyOptionsResult {
@@ -145,7 +144,7 @@ final readonly class PasskeyOptionsFactory
             $this->idFactory->create(),
             $purpose,
             $this->encoding->encode($challengeBytes),
-            $this->jsonTransformer->encodeOptions($options),
+            $options->getJson(),
             $createdAt,
             $this->configuration->challengeExpiresAt($createdAt),
             $context
@@ -155,7 +154,7 @@ final readonly class PasskeyOptionsFactory
 
         return new PasskeyOptionsResult(
             $challenge,
-            $this->jsonTransformer->optionsToArray($options)
+            $options->getPayload()
         );
     }
 

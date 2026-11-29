@@ -2,13 +2,22 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Factory;
+namespace App\User\Infrastructure\Factory;
 
 use App\User\Application\DTO\PasskeyConfiguration;
-use App\User\Application\Transformer\PasskeyEncodingTransformer;
+use App\User\Application\DTO\PasskeyPublicKeyOptions;
+use App\User\Application\Factory\PasskeyPublicKeyOptionsFactoryInterface;
 use App\User\Domain\Entity\PasskeyCredential;
+use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
+use Webauthn\AuthenticatorSelectionCriteria;
+use Webauthn\PublicKeyCredentialCreationOptions;
+use Webauthn\PublicKeyCredentialParameters;
+use Webauthn\PublicKeyCredentialRequestOptions;
+use Webauthn\PublicKeyCredentialRpEntity;
+use Webauthn\PublicKeyCredentialUserEntity;
 
-final readonly class PasskeyPublicKeyOptionsFactory
+final readonly class PasskeyPublicKeyOptionsFactory implements
+    PasskeyPublicKeyOptionsFactoryInterface
 {
     private const ATTESTATION_NONE = 'none';
     private const COSE_ALGORITHM_ES256 = -7;
@@ -19,115 +28,90 @@ final readonly class PasskeyPublicKeyOptionsFactory
 
     public function __construct(
         private PasskeyConfiguration $configuration,
-        private PasskeyEncodingTransformer $encoding
+        private PasskeyCredentialDescriptorFactory $descriptorFactory,
+        private PasskeyJsonConverterInterface $jsonConverter
     ) {
     }
 
     /**
      * @param iterable<PasskeyCredential> $existingCredentials
      */
+    #[\Override]
     public function createRegistrationOptions(
         string $email,
         string $userId,
         string $displayName,
         string $challengeBytes,
         iterable $existingCredentials
-    ): object {
-        $creationOptionsClass = 'Webauthn\\PublicKeyCredentialCreationOptions';
-        $userEntityClass = 'Webauthn\\PublicKeyCredentialUserEntity';
-
-        return new $creationOptionsClass(
+    ): PasskeyPublicKeyOptions {
+        return $this->convert(new PublicKeyCredentialCreationOptions(
             $this->createRpEntity(),
-            new $userEntityClass($email, $userId, $displayName),
+            new PublicKeyCredentialUserEntity($email, $userId, $displayName),
             $challengeBytes,
             $this->createPublicKeyParameters(),
             $this->createAuthenticatorSelection(),
             self::ATTESTATION_NONE,
-            $this->createDescriptors($existingCredentials),
+            $this->descriptorFactory->createDescriptors($existingCredentials),
             $this->configuration->getTimeoutMilliseconds()
-        );
+        ));
     }
 
     /**
      * @param iterable<PasskeyCredential> $existingCredentials
      */
+    #[\Override]
     public function createAuthenticationOptions(
         string $challengeBytes,
         iterable $existingCredentials
-    ): object {
-        $requestOptionsClass = 'Webauthn\\PublicKeyCredentialRequestOptions';
-
-        return new $requestOptionsClass(
+    ): PasskeyPublicKeyOptions {
+        return $this->convert(new PublicKeyCredentialRequestOptions(
             $challengeBytes,
             $this->configuration->getRpId(),
-            $this->createDescriptors($existingCredentials),
+            $this->descriptorFactory->createDescriptors($existingCredentials),
             self::USER_VERIFICATION_REQUIRED,
             $this->configuration->getTimeoutMilliseconds()
+        ));
+    }
+
+    private function convert(object $options): PasskeyPublicKeyOptions
+    {
+        return new PasskeyPublicKeyOptions(
+            $this->jsonConverter->encodeOptions($options),
+            $this->jsonConverter->optionsToArray($options)
         );
     }
 
     /**
-     * @return list<object>
+     * @return list<PublicKeyCredentialParameters>
      */
     private function createPublicKeyParameters(): array
     {
-        $parametersClass = 'Webauthn\\PublicKeyCredentialParameters';
-
         return [
-            new $parametersClass(
+            new PublicKeyCredentialParameters(
                 self::CREDENTIAL_TYPE_PUBLIC_KEY,
                 self::COSE_ALGORITHM_ES256
             ),
-            new $parametersClass(
+            new PublicKeyCredentialParameters(
                 self::CREDENTIAL_TYPE_PUBLIC_KEY,
                 self::COSE_ALGORITHM_RS256
             ),
         ];
     }
 
-    private function createRpEntity(): object
+    private function createRpEntity(): PublicKeyCredentialRpEntity
     {
-        $rpEntityClass = 'Webauthn\\PublicKeyCredentialRpEntity';
-
-        return new $rpEntityClass(
+        return new PublicKeyCredentialRpEntity(
             $this->configuration->getRpName(),
             $this->configuration->getRpId()
         );
     }
 
-    private function createAuthenticatorSelection(): object
+    private function createAuthenticatorSelection(): AuthenticatorSelectionCriteria
     {
-        $selectionClass = 'Webauthn\\AuthenticatorSelectionCriteria';
-
-        return new $selectionClass(
+        return new AuthenticatorSelectionCriteria(
             null,
             self::USER_VERIFICATION_REQUIRED,
             self::RESIDENT_KEY_REQUIRED
-        );
-    }
-
-    /**
-     * @param iterable<PasskeyCredential> $credentials
-     *
-     * @return list<object>
-     */
-    private function createDescriptors(iterable $credentials): array
-    {
-        $descriptors = [];
-        foreach ($credentials as $credential) {
-            $descriptors[] = $this->createDescriptor($credential);
-        }
-
-        return $descriptors;
-    }
-
-    private function createDescriptor(PasskeyCredential $credential): object
-    {
-        $descriptorClass = 'Webauthn\\PublicKeyCredentialDescriptor';
-
-        return new $descriptorClass(
-            self::CREDENTIAL_TYPE_PUBLIC_KEY,
-            $this->encoding->decode($credential->getCredentialId())
         );
     }
 }

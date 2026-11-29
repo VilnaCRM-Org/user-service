@@ -2,16 +2,17 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\Transformer;
+namespace App\Tests\Unit\User\Infrastructure\Converter;
 
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\PasskeyConfiguration;
-use App\User\Application\Factory\PasskeyPublicKeyOptionsFactory;
-use App\User\Application\Factory\PasskeyWebauthnFactory;
-use App\User\Application\Factory\PasskeyWebauthnFactoryInterface;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
-use App\User\Application\Transformer\PasskeyJsonTransformer;
 use App\User\Domain\Entity\PasskeyCredential;
+use App\User\Infrastructure\Converter\PasskeyJsonConverter;
+use App\User\Infrastructure\Factory\PasskeyCredentialDescriptorFactory;
+use App\User\Infrastructure\Factory\PasskeyPublicKeyOptionsFactory;
+use App\User\Infrastructure\Factory\PasskeyWebauthnFactory;
+use App\User\Infrastructure\Factory\PasskeyWebauthnFactoryInterface;
 use DateTimeImmutable;
 use ReflectionProperty;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -27,7 +28,7 @@ use Webauthn\PublicKeyCredential;
 use Webauthn\PublicKeyCredentialRequestOptions as RequestOptions;
 use Webauthn\TrustPath\EmptyTrustPath;
 
-final class PasskeyJsonTransformerTest extends UnitTestCase
+final class PasskeyJsonConverterTest extends UnitTestCase
 {
     private PasskeyEncodingTransformer $encoding;
 
@@ -41,8 +42,8 @@ final class PasskeyJsonTransformerTest extends UnitTestCase
 
     public function testCreationAndRequestOptionsRoundTripThroughJson(): void
     {
-        $factory = $this->createPublicKeyOptionsFactory();
         $codec = $this->createCodec();
+        $factory = $this->createPublicKeyOptionsFactory($codec);
 
         $this->assertCreationOptionsRoundTrip($codec, $factory);
         $this->assertRequestOptionsRoundTrip($codec, $factory);
@@ -165,7 +166,7 @@ final class PasskeyJsonTransformerTest extends UnitTestCase
             ->with($json, JsonEncoder::FORMAT, [JsonDecode::ASSOCIATIVE => true])
             ->willReturn($payload);
 
-        $transformer = new PasskeyJsonTransformer($factory, $serializer, $jsonEncoder);
+        $transformer = new PasskeyJsonConverter($factory, $serializer, $jsonEncoder);
 
         self::assertSame($payload, $transformer->optionsToArray($options));
     }
@@ -183,13 +184,18 @@ final class PasskeyJsonTransformerTest extends UnitTestCase
         $this->assertValidatorUsesAllowedOrigins($assertionValidator);
     }
 
-    private function createPublicKeyOptionsFactory(): PasskeyPublicKeyOptionsFactory
-    {
-        return new PasskeyPublicKeyOptionsFactory($this->createConfiguration(), $this->encoding);
+    private function createPublicKeyOptionsFactory(
+        PasskeyJsonConverter $codec
+    ): PasskeyPublicKeyOptionsFactory {
+        return new PasskeyPublicKeyOptionsFactory(
+            $this->createConfiguration(),
+            new PasskeyCredentialDescriptorFactory($this->encoding),
+            $codec
+        );
     }
 
     private function assertCreationOptionsRoundTrip(
-        PasskeyJsonTransformer $codec,
+        PasskeyJsonConverter $codec,
         PasskeyPublicKeyOptionsFactory $factory
     ): void {
         $email = $this->faker->safeEmail();
@@ -205,12 +211,12 @@ final class PasskeyJsonTransformerTest extends UnitTestCase
 
         self::assertSame(
             $email,
-            $codec->decodeCreationOptions($codec->encodeOptions($options))->user->name
+            $codec->decodeCreationOptions($options->getJson())->user->name
         );
     }
 
     private function assertRequestOptionsRoundTrip(
-        PasskeyJsonTransformer $codec,
+        PasskeyJsonConverter $codec,
         PasskeyPublicKeyOptionsFactory $factory
     ): void {
         $options = $factory->createAuthenticationOptions(
@@ -220,11 +226,11 @@ final class PasskeyJsonTransformerTest extends UnitTestCase
 
         self::assertSame(
             'localhost',
-            $codec->decodeRequestOptions($codec->encodeOptions($options))->rpId
+            $codec->decodeRequestOptions($options->getJson())->rpId
         );
     }
 
-    private function createUnexpectedTypeCodec(): PasskeyJsonTransformer
+    private function createUnexpectedTypeCodec(): PasskeyJsonConverter
     {
         $serializer = $this->createMock(SerializerInterface::class);
         $serializer->method('deserialize')->willReturn(new \stdClass());
@@ -232,17 +238,17 @@ final class PasskeyJsonTransformerTest extends UnitTestCase
         return $this->createCodecWithSerializer($serializer);
     }
 
-    private function createCodec(): PasskeyJsonTransformer
+    private function createCodec(): PasskeyJsonConverter
     {
-        return new PasskeyJsonTransformer(
+        return new PasskeyJsonConverter(
             new PasskeyWebauthnFactory($this->createConfiguration())
         );
     }
 
     private function createCodecWithSerializer(
         SerializerInterface $serializer
-    ): PasskeyJsonTransformer {
-        return new PasskeyJsonTransformer(
+    ): PasskeyJsonConverter {
+        return new PasskeyJsonConverter(
             $this->createMock(PasskeyWebauthnFactoryInterface::class),
             $serializer,
             new JsonEncoder()

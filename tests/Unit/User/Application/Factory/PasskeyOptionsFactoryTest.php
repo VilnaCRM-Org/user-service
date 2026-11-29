@@ -9,13 +9,14 @@ use App\User\Application\DTO\PasskeyConfiguration;
 use App\User\Application\DTO\PasskeyOptionsResult;
 use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\PasskeyOptionsFactory;
-use App\User\Application\Factory\PasskeyPublicKeyOptionsFactory;
-use App\User\Application\Factory\PasskeyWebauthnFactory;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
-use App\User\Application\Transformer\PasskeyJsonTransformer;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Domain\Repository\PasskeyChallengeRepositoryInterface;
+use App\User\Infrastructure\Converter\PasskeyJsonConverter;
+use App\User\Infrastructure\Factory\PasskeyCredentialDescriptorFactory;
+use App\User\Infrastructure\Factory\PasskeyPublicKeyOptionsFactory;
+use App\User\Infrastructure\Factory\PasskeyWebauthnFactory;
 use Cose\Algorithms;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -289,9 +290,12 @@ final class PasskeyOptionsFactoryTest extends UnitTestCase
 
         return new PasskeyOptionsFactory(
             $configuration,
-            new PasskeyJsonTransformer(new PasskeyWebauthnFactory($configuration)),
             $this->encoding,
-            new PasskeyPublicKeyOptionsFactory($configuration, $this->encoding),
+            new PasskeyPublicKeyOptionsFactory(
+                $configuration,
+                new PasskeyCredentialDescriptorFactory($this->encoding),
+                new PasskeyJsonConverter(new PasskeyWebauthnFactory($configuration))
+            ),
             $this->challengeRepository,
             $this->idFactory
         );

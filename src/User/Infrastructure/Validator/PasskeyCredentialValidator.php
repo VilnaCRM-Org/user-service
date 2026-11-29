@@ -2,14 +2,15 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Validator;
+namespace App\User\Infrastructure\Validator;
 
 use App\User\Application\DTO\VerifiedPasskeyCredential;
-use App\User\Application\Factory\PasskeyVerifiedCredentialFactory;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
-use App\User\Application\Transformer\PasskeyJsonTransformerInterface;
+use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
+use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
+use App\User\Infrastructure\Factory\PasskeyVerifiedCredentialFactory;
 use Exception;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -21,7 +22,7 @@ use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 final class PasskeyCredentialValidator implements PasskeyCredentialValidatorInterface
 {
     public function __construct(
-        private readonly PasskeyJsonTransformerInterface $jsonTransformer,
+        private readonly PasskeyJsonConverterInterface $jsonConverter,
         private readonly PasskeyEncodingTransformer $encoding,
         private readonly PasskeyAttestationCredentialRecordValidator $attestationValidator,
         private readonly PasskeyAssertionCredentialRecordValidator $assertionValidator,
@@ -37,7 +38,7 @@ final class PasskeyCredentialValidator implements PasskeyCredentialValidatorInte
     {
         try {
             return $this->encoding->encode(
-                $this->jsonTransformer->decodeCredential($credential)->rawId
+                $this->jsonConverter->decodeCredential($credential)->rawId
             );
         } catch (Exception $exception) {
             throw new BadRequestHttpException('Invalid passkey credential payload.', $exception);

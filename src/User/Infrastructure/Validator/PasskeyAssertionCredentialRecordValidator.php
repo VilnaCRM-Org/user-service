@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Validator;
+namespace App\User\Infrastructure\Validator;
 
 use App\User\Application\DTO\PasskeyConfiguration;
-use App\User\Application\Factory\PasskeyWebauthnFactoryInterface;
-use App\User\Application\Resolver\PasskeyCredentialResponseResolver;
-use App\User\Application\Transformer\PasskeyJsonTransformerInterface;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
+use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
+use App\User\Infrastructure\Factory\PasskeyWebauthnFactoryInterface;
+use App\User\Infrastructure\Resolver\PasskeyCredentialResponseResolver;
 use LogicException;
 
 /**
@@ -18,7 +18,7 @@ use LogicException;
 final readonly class PasskeyAssertionCredentialRecordValidator
 {
     public function __construct(
-        private PasskeyJsonTransformerInterface $jsonTransformer,
+        private PasskeyJsonConverterInterface $jsonConverter,
         private PasskeyWebauthnFactoryInterface $webauthnFactory,
         private PasskeyConfiguration $configuration,
         private PasskeyCredentialResponseResolver $responseResolver
@@ -33,7 +33,7 @@ final readonly class PasskeyAssertionCredentialRecordValidator
         PasskeyCredential $storedCredential,
         array $credential
     ): object {
-        $publicKeyCredential = $this->jsonTransformer->decodeCredential($credential);
+        $publicKeyCredential = $this->jsonConverter->decodeCredential($credential);
 
         return $this->verifyResponse(
             $challenge,
@@ -53,11 +53,11 @@ final readonly class PasskeyAssertionCredentialRecordValidator
         }
 
         $credentialRecord = $check(
-            $this->jsonTransformer->decodeCredentialRecord(
+            $this->jsonConverter->decodeCredentialRecord(
                 $storedCredential->getCredentialRecord()
             ),
             $response,
-            $this->jsonTransformer->decodeRequestOptions($challenge->getOptions()),
+            $this->jsonConverter->decodeRequestOptions($challenge->getOptions()),
             $this->configuration->getRpId(),
             $challenge->getUserId()
         );

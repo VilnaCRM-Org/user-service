@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\Validator;
+namespace App\Tests\Unit\User\Infrastructure\Validator;
 
 use App\User\Domain\Entity\PasskeyChallenge;
 use LogicException;
@@ -22,7 +22,7 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
         $credential = $this->createPublicKeyCredential(
             $this->createMock(AuthenticatorAssertionResponse::class)
         );
-        $this->jsonTransformer->expects($this->once())
+        $this->jsonConverter->expects($this->once())
             ->method('decodeCredential')
             ->with(['id' => 'payload'])
             ->willReturn($credential);
@@ -35,7 +35,7 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
 
     public function testExtractCredentialIdRejectsInvalidPayload(): void
     {
-        $this->jsonTransformer->expects($this->once())
+        $this->jsonConverter->expects($this->once())
             ->method('decodeCredential')
             ->willThrowException(new RuntimeException('Broken payload.'));
 
@@ -51,7 +51,7 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
         $record = $this->createCredentialRecord($this->fixtures['rawCredentialId']);
 
         $this->expectAttestationVerification($response, $record);
-        $this->jsonTransformer->method('encodeCredentialRecord')
+        $this->jsonConverter->method('encodeCredentialRecord')
             ->with($record)
             ->willReturn('record-json');
 
@@ -69,7 +69,7 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
 
     public function testVerifyAttestationRejectsAssertionResponse(): void
     {
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential(
                 $this->createMock(AuthenticatorAssertionResponse::class)
             ));
@@ -85,7 +85,7 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
 
     public function testVerifyAttestationRejectsCredentialWithoutResponse(): void
     {
-        $this->jsonTransformer->method('decodeCredential')->willReturn(new stdClass());
+        $this->jsonConverter->method('decodeCredential')->willReturn(new stdClass());
 
         $this->expectException(BadRequestHttpException::class);
         $this->expectExceptionMessage('Invalid passkey credential response.');
@@ -100,9 +100,9 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
     {
         $response = $this->createMock(AuthenticatorAttestationResponse::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCreationOptions')
+        $this->jsonConverter->method('decodeCreationOptions')
             ->willReturn($this->createCreationOptions());
         $this->webauthnFactory->method('createAttestationValidator')
             ->willReturn(new stdClass());
@@ -120,9 +120,9 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
     {
         $response = $this->createMock(AuthenticatorAttestationResponse::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCreationOptions')
+        $this->jsonConverter->method('decodeCreationOptions')
             ->willReturn($this->createCreationOptions());
         $this->webauthnFactory->method('createAttestationValidator')
             ->willReturn($this->createInvalidCredentialRecordValidator());
@@ -141,9 +141,9 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
         $response = $this->createMock(AuthenticatorAttestationResponse::class);
         $validator = $this->createMock(AuthenticatorAttestationResponseValidator::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCreationOptions')
+        $this->jsonConverter->method('decodeCreationOptions')
             ->willReturn($this->createCreationOptions());
         $this->webauthnFactory->method('createAttestationValidator')->willReturn($validator);
         $validator->method('check')->willThrowException(new RuntimeException('Invalid signature.'));
@@ -166,7 +166,7 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
         $verifiedRecord = $this->createCredentialRecord($verifiedCredentialId);
 
         $this->expectAssertionVerification($response, $storedRecord, $verifiedRecord);
-        $this->jsonTransformer->method('encodeCredentialRecord')->with($verifiedRecord)
+        $this->jsonConverter->method('encodeCredentialRecord')->with($verifiedRecord)
             ->willReturn('verified-record-json');
 
         $verified = $this->createValidator()->verifyAssertion(
@@ -184,7 +184,7 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
 
     public function testVerifyAssertionRejectsAttestationResponse(): void
     {
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential(
                 $this->createMock(AuthenticatorAttestationResponse::class)
             ));
@@ -203,7 +203,7 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
     {
         $response = $this->createMock(AuthenticatorAssertionResponse::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
         $this->webauthnFactory->method('createAssertionValidator')
             ->willReturn(new stdClass());
@@ -222,11 +222,11 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
     {
         $response = $this->createMock(AuthenticatorAssertionResponse::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCredentialRecord')
+        $this->jsonConverter->method('decodeCredentialRecord')
             ->willReturn($this->createCredentialRecord($this->faker->sha256()));
-        $this->jsonTransformer->method('decodeRequestOptions')
+        $this->jsonConverter->method('decodeRequestOptions')
             ->willReturn($this->createRequestOptions());
         $this->webauthnFactory->method('createAssertionValidator')
             ->willReturn($this->createInvalidCredentialRecordValidator());
@@ -246,11 +246,11 @@ final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTes
         $response = $this->createMock(AuthenticatorAssertionResponse::class);
         $validator = $this->createMock(AuthenticatorAssertionResponseValidator::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCredentialRecord')
+        $this->jsonConverter->method('decodeCredentialRecord')
             ->willReturn($this->createCredentialRecord($this->faker->sha256()));
-        $this->jsonTransformer->method('decodeRequestOptions')
+        $this->jsonConverter->method('decodeRequestOptions')
             ->willReturn($this->createRequestOptions());
         $this->webauthnFactory->method('createAssertionValidator')->willReturn($validator);
         $validator->method('check')->willThrowException(new RuntimeException('Invalid signature.'));

@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\Validator;
+namespace App\Tests\Unit\User\Infrastructure\Validator;
 
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\PasskeyConfiguration;
-use App\User\Application\Factory\PasskeyWebauthnFactoryInterface;
-use App\User\Application\Resolver\PasskeyCredentialResponseResolver;
-use App\User\Application\Transformer\PasskeyJsonTransformerInterface;
-use App\User\Application\Validator\PasskeyAssertionCredentialRecordValidator;
-use App\User\Application\Validator\PasskeyAttestationCredentialRecordValidator;
 use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Domain\ValueObject\PasskeyChallengeContext;
+use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
+use App\User\Infrastructure\Factory\PasskeyWebauthnFactoryInterface;
+use App\User\Infrastructure\Resolver\PasskeyCredentialResponseResolver;
+use App\User\Infrastructure\Validator\PasskeyAssertionCredentialRecordValidator;
+use App\User\Infrastructure\Validator\PasskeyAttestationCredentialRecordValidator;
 use DateTimeImmutable;
 use LogicException;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -31,7 +31,7 @@ use Webauthn\TrustPath\EmptyTrustPath;
 
 final class PasskeyCredentialRecordValidatorTest extends UnitTestCase
 {
-    private PasskeyJsonTransformerInterface&MockObject $jsonTransformer;
+    private PasskeyJsonConverterInterface&MockObject $jsonConverter;
     private PasskeyWebauthnFactoryInterface&MockObject $webauthnFactory;
     private string $rpId;
     private string $rpName;
@@ -52,7 +52,7 @@ final class PasskeyCredentialRecordValidatorTest extends UnitTestCase
     {
         parent::setUp();
 
-        $this->jsonTransformer = $this->createMock(PasskeyJsonTransformerInterface::class);
+        $this->jsonConverter = $this->createMock(PasskeyJsonConverterInterface::class);
         $this->webauthnFactory = $this->createMock(PasskeyWebauthnFactoryInterface::class);
         $this->rpId = $this->faker->domainName();
         $this->rpName = $this->faker->company();
@@ -73,9 +73,9 @@ final class PasskeyCredentialRecordValidatorTest extends UnitTestCase
     {
         $response = $this->createMock(AuthenticatorAttestationResponse::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCreationOptions')
+        $this->jsonConverter->method('decodeCreationOptions')
             ->willReturn($this->createCreationOptions());
         $this->webauthnFactory->method('createAttestationValidator')
             ->willReturn(new stdClass());
@@ -93,9 +93,9 @@ final class PasskeyCredentialRecordValidatorTest extends UnitTestCase
     {
         $response = $this->createMock(AuthenticatorAttestationResponse::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCreationOptions')
+        $this->jsonConverter->method('decodeCreationOptions')
             ->willReturn($this->createCreationOptions());
         $this->webauthnFactory->method('createAttestationValidator')
             ->willReturn($this->createInvalidCredentialRecordValidator());
@@ -113,7 +113,7 @@ final class PasskeyCredentialRecordValidatorTest extends UnitTestCase
     {
         $response = $this->createMock(AuthenticatorAssertionResponse::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
         $this->webauthnFactory->method('createAssertionValidator')
             ->willReturn(new stdClass());
@@ -132,11 +132,11 @@ final class PasskeyCredentialRecordValidatorTest extends UnitTestCase
     {
         $response = $this->createMock(AuthenticatorAssertionResponse::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCredentialRecord')
+        $this->jsonConverter->method('decodeCredentialRecord')
             ->willReturn($this->createCredentialRecord($this->faker->sha256()));
-        $this->jsonTransformer->method('decodeRequestOptions')
+        $this->jsonConverter->method('decodeRequestOptions')
             ->willReturn($this->createRequestOptions());
         $this->webauthnFactory->method('createAssertionValidator')
             ->willReturn($this->createInvalidCredentialRecordValidator());
@@ -164,7 +164,7 @@ final class PasskeyCredentialRecordValidatorTest extends UnitTestCase
     private function createAttestationValidator(): PasskeyAttestationCredentialRecordValidator
     {
         return new PasskeyAttestationCredentialRecordValidator(
-            $this->jsonTransformer,
+            $this->jsonConverter,
             $this->webauthnFactory,
             $this->createConfiguration(),
             new PasskeyCredentialResponseResolver()
@@ -174,7 +174,7 @@ final class PasskeyCredentialRecordValidatorTest extends UnitTestCase
     private function createAssertionValidator(): PasskeyAssertionCredentialRecordValidator
     {
         return new PasskeyAssertionCredentialRecordValidator(
-            $this->jsonTransformer,
+            $this->jsonConverter,
             $this->webauthnFactory,
             $this->createConfiguration(),
             new PasskeyCredentialResponseResolver()

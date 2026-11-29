@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Transformer;
+namespace App\User\Infrastructure\Converter;
 
-use App\User\Application\Factory\PasskeyWebauthnFactoryInterface;
+use App\User\Infrastructure\Factory\PasskeyWebauthnFactoryInterface;
 
 use function is_array;
 
@@ -13,14 +13,13 @@ use Symfony\Component\Serializer\Encoder\JsonDecode;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Exception\NotEncodableValueException;
 use Symfony\Component\Serializer\SerializerInterface;
+use Webauthn\CredentialRecord;
+use Webauthn\PublicKeyCredential;
+use Webauthn\PublicKeyCredentialCreationOptions;
+use Webauthn\PublicKeyCredentialRequestOptions;
 
-final class PasskeyJsonTransformer implements PasskeyJsonTransformerInterface
+final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
 {
-    private const CREDENTIAL_CLASS = 'Webauthn\\PublicKeyCredential';
-    private const CREDENTIAL_RECORD_CLASS = 'Webauthn\\CredentialRecord';
-    private const CREATION_OPTIONS_CLASS = 'Webauthn\\PublicKeyCredentialCreationOptions';
-    private const REQUEST_OPTIONS_CLASS = 'Webauthn\\PublicKeyCredentialRequestOptions';
-
     private SerializerInterface $serializer;
     private JsonEncoder $jsonEncoder;
 
@@ -53,11 +52,11 @@ final class PasskeyJsonTransformer implements PasskeyJsonTransformerInterface
     {
         $options = $this->serializer->deserialize(
             $json,
-            self::CREATION_OPTIONS_CLASS,
+            PublicKeyCredentialCreationOptions::class,
             'json'
         );
 
-        if (!is_a($options, self::CREATION_OPTIONS_CLASS)) {
+        if (!is_a($options, PublicKeyCredentialCreationOptions::class)) {
             throw new BadRequestHttpException('Invalid passkey creation options.');
         }
 
@@ -69,11 +68,11 @@ final class PasskeyJsonTransformer implements PasskeyJsonTransformerInterface
     {
         $options = $this->serializer->deserialize(
             $json,
-            self::REQUEST_OPTIONS_CLASS,
+            PublicKeyCredentialRequestOptions::class,
             'json'
         );
 
-        if (!is_a($options, self::REQUEST_OPTIONS_CLASS)) {
+        if (!is_a($options, PublicKeyCredentialRequestOptions::class)) {
             throw new BadRequestHttpException('Invalid passkey request options.');
         }
 
@@ -94,11 +93,11 @@ final class PasskeyJsonTransformer implements PasskeyJsonTransformerInterface
 
         $publicKeyCredential = $this->serializer->deserialize(
             $json,
-            self::CREDENTIAL_CLASS,
+            PublicKeyCredential::class,
             'json'
         );
 
-        if (!is_a($publicKeyCredential, self::CREDENTIAL_CLASS)) {
+        if (!is_a($publicKeyCredential, PublicKeyCredential::class)) {
             throw new BadRequestHttpException('Invalid passkey credential payload.');
         }
 
@@ -116,11 +115,11 @@ final class PasskeyJsonTransformer implements PasskeyJsonTransformerInterface
     {
         $credentialRecord = $this->serializer->deserialize(
             $json,
-            self::CREDENTIAL_RECORD_CLASS,
+            CredentialRecord::class,
             'json'
         );
 
-        if (!is_a($credentialRecord, self::CREDENTIAL_RECORD_CLASS)) {
+        if (!is_a($credentialRecord, CredentialRecord::class)) {
             throw new BadRequestHttpException('Invalid passkey credential record.');
         }
 

@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace App\User\Application\Factory;
+namespace App\User\Infrastructure\Factory;
 
 use App\User\Application\DTO\VerifiedPasskeyCredential;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
-use App\User\Application\Transformer\PasskeyJsonTransformerInterface;
+use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
 
 /**
  * @psalm-api
@@ -15,7 +15,7 @@ final readonly class PasskeyVerifiedCredentialFactory
 {
     public function __construct(
         private PasskeyEncodingTransformer $encoding,
-        private PasskeyJsonTransformerInterface $jsonTransformer
+        private PasskeyJsonConverterInterface $jsonConverter
     ) {
     }
 
@@ -23,7 +23,7 @@ final readonly class PasskeyVerifiedCredentialFactory
     {
         return new VerifiedPasskeyCredential(
             $this->encoding->encode($credentialRecord->publicKeyCredentialId),
-            $this->jsonTransformer->encodeCredentialRecord($credentialRecord)
+            $this->jsonConverter->encodeCredentialRecord($credentialRecord)
         );
     }
 }

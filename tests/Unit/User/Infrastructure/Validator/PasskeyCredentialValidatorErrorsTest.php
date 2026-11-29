@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\Validator;
+namespace App\Tests\Unit\User\Infrastructure\Validator;
 
 use App\User\Domain\Entity\PasskeyChallenge;
 use TypeError;
@@ -15,7 +15,7 @@ final class PasskeyCredentialValidatorErrorsTest extends PasskeyCredentialValida
 {
     public function testExtractCredentialIdLetsPhpErrorsEscape(): void
     {
-        $this->jsonTransformer->expects($this->once())
+        $this->jsonConverter->expects($this->once())
             ->method('decodeCredential')
             ->willThrowException(new TypeError('Programming error.'));
 
@@ -29,9 +29,9 @@ final class PasskeyCredentialValidatorErrorsTest extends PasskeyCredentialValida
         $response = $this->createMock(AuthenticatorAttestationResponse::class);
         $validator = $this->createMock(AuthenticatorAttestationResponseValidator::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCreationOptions')
+        $this->jsonConverter->method('decodeCreationOptions')
             ->willReturn($this->createCreationOptions());
         $this->webauthnFactory->method('createAttestationValidator')->willReturn($validator);
         $validator->method('check')->willThrowException(new TypeError('Programming error.'));
@@ -49,11 +49,11 @@ final class PasskeyCredentialValidatorErrorsTest extends PasskeyCredentialValida
         $response = $this->createMock(AuthenticatorAssertionResponse::class);
         $validator = $this->createMock(AuthenticatorAssertionResponseValidator::class);
 
-        $this->jsonTransformer->method('decodeCredential')
+        $this->jsonConverter->method('decodeCredential')
             ->willReturn($this->createPublicKeyCredential($response));
-        $this->jsonTransformer->method('decodeCredentialRecord')
+        $this->jsonConverter->method('decodeCredentialRecord')
             ->willReturn($this->createCredentialRecord($this->faker->sha256()));
-        $this->jsonTransformer->method('decodeRequestOptions')
+        $this->jsonConverter->method('decodeRequestOptions')
             ->willReturn($this->createRequestOptions());
         $this->webauthnFactory->method('createAssertionValidator')->willReturn($validator);
         $validator->method('check')->willThrowException(new TypeError('Programming error.'));

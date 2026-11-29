@@ -17,8 +17,6 @@ use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Application\Factory\PasskeyAuthenticationResultFactory;
 use App\User\Application\Factory\PasskeyOptionsFactory;
-use App\User\Application\Factory\PasskeyPublicKeyOptionsFactory;
-use App\User\Application\Factory\PasskeyWebauthnFactory;
 use App\User\Application\Query\FindUserByEmailQueryHandler;
 use App\User\Application\Resolver\PasskeyChallengeResolver;
 use App\User\Application\Resolver\PasskeyCredentialResolver;
@@ -27,13 +25,16 @@ use App\User\Application\Service\PasskeyAuthenticationIssuer;
 use App\User\Application\Service\PasskeySignInCredentialVerifier;
 use App\User\Application\Service\PasskeyTwoFactorHandler;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
-use App\User\Application\Transformer\PasskeyJsonTransformer;
 use App\User\Application\Validator\PasskeyCredentialValidatorInterface;
 use App\User\Domain\Factory\PendingTwoFactorFactory;
 use App\User\Domain\Repository\PasskeyChallengeRepositoryInterface;
 use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
+use App\User\Infrastructure\Converter\PasskeyJsonConverter;
+use App\User\Infrastructure\Factory\PasskeyCredentialDescriptorFactory;
+use App\User\Infrastructure\Factory\PasskeyPublicKeyOptionsFactory;
+use App\User\Infrastructure\Factory\PasskeyWebauthnFactory;
 use App\User\Infrastructure\Publisher\SignInPublisherInterface;
 use Psr\Log\NullLogger;
 
@@ -132,9 +133,12 @@ final readonly class PasskeySignInCommandHandlerTestSupport
 
         return new PasskeyOptionsFactory(
             $configuration,
-            new PasskeyJsonTransformer(new PasskeyWebauthnFactory($configuration)),
             new PasskeyEncodingTransformer(),
-            new PasskeyPublicKeyOptionsFactory($configuration, new PasskeyEncodingTransformer()),
+            new PasskeyPublicKeyOptionsFactory(
+                $configuration,
+                new PasskeyCredentialDescriptorFactory(new PasskeyEncodingTransformer()),
+                new PasskeyJsonConverter(new PasskeyWebauthnFactory($configuration))
+            ),
             $this->challengeRepository,
             $this->idFactory
         );

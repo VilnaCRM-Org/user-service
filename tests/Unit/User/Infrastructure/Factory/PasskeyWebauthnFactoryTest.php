@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\User\Application\Factory;
+namespace App\Tests\Unit\User\Infrastructure\Factory;
 
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\PasskeyConfiguration;
-use App\User\Application\Factory\PasskeyWebauthnFactory;
+use App\User\Infrastructure\Factory\PasskeyWebauthnFactory;
 use LogicException;
 use ReflectionMethod;
 use ReflectionProperty;
