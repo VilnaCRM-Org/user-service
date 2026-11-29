@@ -12,6 +12,7 @@ use Doctrine\ODM\MongoDB\DocumentManager;
 use MongoDB\BSON\UTCDateTime;
 use MongoDB\Collection;
 use MongoDB\UpdateResult;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
 {
@@ -132,6 +133,110 @@ final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
         $result = $this->backfiller->backfill(true);
 
         $this->assertSame(0, $result['matched']);
+    }
+
+    public function testMatchesAnUpperCaseUuidV7LikeItsLowerCaseForm(): void
+    {
+        $id = strtoupper($this->uuidV7At(self::CREATED_MS));
+        $this->identities->method('find')->willReturn(
+            new ArrayCursor([$this->identity($id, self::CREATED_MS)])
+        );
+        $this->stubUsersEchoingFilterIds();
+
+        $result = $this->backfiller->backfill(true);
+
+        $this->assertSame(1, $result['matched']);
+    }
+
+    public function testNeverMarksAUserThatHasNoIdentityTime(): void
+    {
+        $stray = $this->uuidV7At(self::CREATED_MS);
+        $linked = $this->uuidV7At(self::CREATED_MS + 1);
+        $this->identities->method('find')->willReturn(
+            new ArrayCursor([$this->identity($linked, self::CREATED_MS + 1)])
+        );
+        $this->users->method('find')->willReturn(new ArrayCursor([['_id' => $stray]]));
+        $this->users->expects($this->never())->method('updateMany');
+
+        $result = $this->backfiller->backfill(false);
+
+        $this->assertSame(['matched' => 0, 'modified' => 0, 'dryRun' => false], $result);
+    }
+
+    public function testNeverMarksANonV7IdEvenWhenTheIdentityTimeMatchesItsPrefix(): void
+    {
+        $id = '017f22e2-79b0-4cc3-98c4-dc0c0c07398f';
+        $this->identities->method('find')->willReturn(
+            new ArrayCursor([$this->identity($id, 0x017f22e279b0)])
+        );
+        $this->stubUsersEchoingFilterIds();
+        $this->users->expects($this->never())->method('updateMany');
+
+        $result = $this->backfiller->backfill(false);
+
+        $this->assertSame(['matched' => 0, 'modified' => 0, 'dryRun' => false], $result);
+    }
+
+    #[DataProvider('creationGapProvider')]
+    public function testAcceptsTheCreationGapUpToTheMaximumOnly(int $gapMs, int $matched): void
+    {
+        $id = $this->uuidV7At(self::CREATED_MS);
+        $this->identities->method('find')->willReturn(
+            new ArrayCursor([$this->identity($id, self::CREATED_MS + $gapMs)])
+        );
+        $this->stubUsersEchoingFilterIds();
+
+        $result = $this->backfiller->backfill(true);
+
+        $this->assertSame($matched, $result['matched']);
+    }
+
+    /** @return array<string, array{int, int}> */
+    public static function creationGapProvider(): array
+    {
+        return [
+            'exactly the maximum after' => [300_000, 1],
+            'one past the maximum after' => [300_001, 0],
+            'exactly the maximum before' => [-300_000, 1],
+            'one past the maximum before' => [-300_001, 0],
+        ];
+    }
+
+    public function testReadsArrayAccessDocumentsAndMarksOnlyTheMatchedUser(): void
+    {
+        $id = $this->uuidV7At(self::CREATED_MS);
+        $this->identities->method('find')->willReturn(new ArrayCursor([
+            new ArrayObject(['user_id' => $id]),
+            new ArrayObject($this->identity($id, self::CREATED_MS)),
+        ]));
+        $this->users->method('find')->willReturn(
+            new ArrayCursor([new ArrayObject([]), new ArrayObject(['_id' => $id])])
+        );
+        $updates = $this->captureUpdates();
+
+        $result = $this->backfiller->backfill(false);
+
+        $update = [['_id' => ['$in' => [$id]], 'hasPassword' => ['$exists' => false]]];
+        $update[] = ['$set' => ['hasPassword' => false]];
+        $this->assertSame(['matched' => 1, 'modified' => 1, 'dryRun' => false], $result);
+        $this->assertSame([$update], $updates->getArrayCopy());
+    }
+
+    /** @return ArrayObject<int, list<array<array-key, mixed>>> */
+    private function captureUpdates(): ArrayObject
+    {
+        $updates = new ArrayObject();
+        $this->users->method('updateMany')->willReturnCallback(
+            function (array $filter, array $update) use ($updates): UpdateResult {
+                $updates->append([$filter, $update]);
+                $result = $this->createMock(UpdateResult::class);
+                $result->method('getModifiedCount')->willReturn(1);
+
+                return $result;
+            }
+        );
+
+        return $updates;
     }
 
     /**

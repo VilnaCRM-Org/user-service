@@ -108,7 +108,7 @@ final class BackfillSocialAccountsHasPasswordBackfiller
             return false;
         }
 
-        $createdMillis = (int) hexdec(substr($hex, 0, 12));
+        $createdMillis = hexdec(substr($hex, 0, 12));
 
         return abs($identityMillis - $createdMillis) <= self::MAX_CREATION_GAP_MS;
     }
