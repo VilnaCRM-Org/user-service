@@ -1,0 +1,20 @@
+{% apply inky_to_html %}
+    <container>
+        <row class="header">
+            <columns>
+                <h1 class="text-center">{{ 'email_confirmation.title'|trans }}</h1>
+                <p class="text-center">{{ 'email_confirmation.message'|trans }}</p>
+                <p class="text-center">
+                    <a href="{{ confirmationUrl }}" class="button">{{ 'email_confirmation.button'|trans }}</a>
+                </p>
+                <p class="text-center small">
+                    {{ 'email_confirmation.link_info'|trans }}:
+                    <a href="{{ confirmationUrl }}">{{ confirmationUrl }}</a>
+                </p>
+                <p class="text-center small">
+                    {{ 'email_confirmation.expires_info'|trans }}
+                </p>
+            </columns>
+        </row>
+    </container>
+{% endapply %}

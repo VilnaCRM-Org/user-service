@@ -48,14 +48,23 @@ export default class MailCatcherUtils {
   }
 
   extractConfirmationToken(emailBody) {
-    const tokenRegex = /token - ([a-f0-9]+(?:=\r?\n\s*[a-f0-9]+)*)/i;
-    const hexPattern = /[a-f0-9]/gi;
-    const match = emailBody.match(tokenRegex);
+    const decodedBody = this.decodeQuotedPrintable(emailBody);
+    const linkRegex = /\/confirm-email\?(?:[^"'\s<>#]*?&(?:amp;)?)?token=([^"'\s<>&#]+)/i;
+    const match = decodedBody.match(linkRegex);
     if (match && match[1]) {
-      const matches = match[1].match(hexPattern);
-      return matches.join('');
+      try {
+        return decodeURIComponent(match[1]);
+      } catch (e) {
+        return match[1];
+      }
     }
     return null;
+  }
+
+  decodeQuotedPrintable(body) {
+    return body
+      .replace(/=\r?\n/g, '')
+      .replace(/=([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
   }
 
   async getPasswordResetToken(messageId) {
