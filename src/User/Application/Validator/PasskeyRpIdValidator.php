@@ -113,12 +113,20 @@ final class PasskeyRpIdValidator
      */
     private function isPublicSuffixOnly(string $rpId, array $rules): bool
     {
-        if (($rules['exception'][$rpId] ?? false) === true) {
+        if ($this->hasRule($rules['exception'], $rpId)) {
             return false;
         }
 
-        return ($rules['exact'][$rpId] ?? false) === true
+        return $this->hasRule($rules['exact'], $rpId)
             || $this->matchesWildcardPublicSuffix($rpId, $rules['wildcard']);
+    }
+
+    /**
+     * @param array<string, true> $rules
+     */
+    private function hasRule(array $rules, string $hostName): bool
+    {
+        return ($rules[$hostName] ?? false) === true;
     }
 
     /**
@@ -128,7 +136,7 @@ final class PasskeyRpIdValidator
     {
         $rpIdParts = explode('.', $rpId, 2);
 
-        return ($wildcardRules[$rpIdParts[1] ?? ''] ?? false) === true;
+        return $this->hasRule($wildcardRules, $rpIdParts[1] ?? '');
     }
 
     private function throwInvalidProductionRpId(): never

@@ -40,6 +40,20 @@ final class PasskeyRpIdValidatorRulesTest extends UnitTestCase
         $this->assertAccepted('example.com');
     }
 
+    public function testListWithOnlyWildcardAndExceptionRulesAcceptsRegistrableDomain(): void
+    {
+        $this->writeList("*.wild.test\n!ok.wild.test\n");
+
+        $this->assertAccepted('shop.example.test');
+    }
+
+    public function testListWithOnlyExactRulesAcceptsRegistrableDomain(): void
+    {
+        $this->writeList("co.test\n");
+
+        $this->assertAccepted('shop.example.test');
+    }
+
     public function testExactRuleRejectsPublicSuffix(): void
     {
         $this->writeList("co.test\n");
