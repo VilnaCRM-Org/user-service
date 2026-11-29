@@ -65,12 +65,20 @@ docker compose exec php php bin/console app:backfill-social-accounts-has-passwor
 docker compose exec php php bin/console app:backfill-social-accounts-has-password
 ```
 
+The field is nullable in the ODM mapping. A document stored before the field
+existed hydrates as `null` (unknown), which the API reports as `true`, and a save
+of such an account never writes `true`, so the command can run at any time after
+the deploy, including after such accounts were saved. It selects documents whose
+`hasPassword` is missing or `null`, streams the social identities sorted by user
+id and processes them in batches of 100.
+
 Social-created accounts cannot be told apart by a stored flag, so the command
-uses a conservative heuristic: the account has no `hasPassword` value, its id is
+uses a conservative heuristic: the account has no `hasPassword` value (missing or
+`null`), its id is
 a UUID v7 and its earliest social identity was linked within five minutes of the
 moment encoded in that id (a social sign-up creates both in one request).
 Accounts linked to a social identity later, or with older id formats, are left
-as they are and keep `hasPassword: true`; a data owner can fix those by hand.
+as they are and keep reading as `hasPassword: true`; a data owner can fix those by hand.
 A social-created user who already reset their password before the release is
 marked as having none; they can use `setPassword` to set one again.
 

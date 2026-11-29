@@ -12,6 +12,7 @@ use App\User\Application\Validator\StepUpAuthenticationValidator;
 use App\User\Application\Validator\TwoFactorCodeValidatorInterface;
 use App\User\Domain\Entity\AuthSession;
 use App\User\Domain\Entity\User;
+use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Factory\UserFactory;
 use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 use DateTimeImmutable;
@@ -114,6 +115,18 @@ final class StepUpAuthenticationValidatorTest extends UnitTestCase
             ->with($user, '123456');
 
         $this->validator->assertSecondFactor($user, '123456');
+    }
+
+    public function testAnAccountThatIsNotAUserEntityFailsClosed(): void
+    {
+        $account = $this->createMock(UserInterface::class);
+        $account->method('isTwoFactorEnabled')->willReturn(true);
+        $this->twoFactor->expects($this->never())->method('verifyAndConsumeOrFail');
+
+        $this->expectException(AccessDeniedHttpException::class);
+        $this->expectExceptionMessage('Two-factor code required.');
+
+        $this->validator->assertSecondFactor($account, '123456');
     }
 
     public function testStepUpChecksBothFactors(): void

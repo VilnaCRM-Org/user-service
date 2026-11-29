@@ -17,7 +17,7 @@
         <field field-name="twoFactorEnabled" type="boolean" />
         <field field-name="twoFactorSecret" type="string" nullable="true" />
         <field field-name="lastAcceptedTotpTimestep" type="int" nullable="true" />
-        <field field-name="hasPassword" type="boolean" />
+        <field field-name="hasPassword" type="boolean" nullable="true" />
         <field field-name="pendingEmail" type="string" nullable="true" />
 
         <indexes>

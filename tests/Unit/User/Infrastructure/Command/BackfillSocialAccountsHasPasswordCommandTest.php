@@ -53,7 +53,7 @@ final class BackfillSocialAccountsHasPasswordCommandTest extends UnitTestCase
         $this->users->expects($this->once())
             ->method('updateMany')
             ->with(
-                ['_id' => ['$in' => [$id]], 'hasPassword' => ['$exists' => false]],
+                ['_id' => ['$in' => [$id]], 'hasPassword' => null],
                 ['$set' => ['hasPassword' => false]]
             )
             ->willReturn($result);

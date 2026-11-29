@@ -147,7 +147,8 @@ mutation {
 ```
 
 `User.hasPassword` is `false` for an account created by social sign-in until a password is set or reset;
-`User.pendingEmail` is the address waiting for confirmation (or `null`).
+`User.pendingEmail` is the address waiting for confirmation (or `null`). Submitting the account's current
+address as the e-mail withdraws a pending change and invalidates its confirmation link.
 
 An e-mail change keeps the old address active. A confirmation link and token go to the **new** address, a notice
 with a cancel link and token goes to the **old** address; both expire after 24 hours.

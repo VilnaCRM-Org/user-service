@@ -97,6 +97,16 @@ Feature: Profile changes without the current password
     And user with id "8be90127-9840-4235-a6da-39b8debfb510" should be confirmed
     And an email change request of user with id "8be90127-9840-4235-a6da-39b8debfb510" to "profile-gql-email-new@test.com" should exist
 
+  Scenario: Submitting the current address withdraws a pending e-mail change
+    Given I am authenticated as user "profile-gql-withdraw@test.com" with id "8be90127-9840-4235-a6da-39b8debfb560"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb560" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb560" has a pending email change to "profile-gql-withdraw-new@test.com" with confirmation token "confirm-token-560" and cancellation token "cancel-token-560"
+    And requesting to return user's id
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb560" to new email "profile-gql-withdraw@test.com" without password
+    When graphQL request is send
+    Then user with id "8be90127-9840-4235-a6da-39b8debfb560" should have no pending email
+    And no email change request of user with id "8be90127-9840-4235-a6da-39b8debfb560" should exist
+
   Scenario: An e-mail change through REST with a recent sign-in only becomes pending
     Given I am authenticated as user "profile-rest-email@test.com" with id "8be90127-9840-4235-a6da-39b8debfb511"
     And user with id "8be90127-9840-4235-a6da-39b8debfb511" and password "passWORD1" exists

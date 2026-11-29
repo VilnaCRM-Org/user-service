@@ -134,7 +134,10 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
         $user->setPendingEmail('new@example.com');
         $this->userRepository->method('findByEmailCaseInsensitive')
             ->willReturn(new UserCollection([$this->user('new@example.com')]));
-        $this->userRepository->expects($this->never())->method('save');
+        $this->userRepository->expects($this->once())->method('save')->with($user);
+        $this->requestRepository->expects($this->once())
+            ->method('deleteByUserId')
+            ->with($user->getId());
         $this->eventBus->expects($this->never())->method('publish');
 
         try {
@@ -142,6 +145,7 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
             $this->fail('Expected DuplicateEmailException.');
         } catch (DuplicateEmailException) {
             $this->assertSame('old@example.com', $user->getEmail());
+            $this->assertNull($user->getPendingEmail());
         }
     }
 
