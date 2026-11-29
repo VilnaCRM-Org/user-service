@@ -40,6 +40,7 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
             /** @var array<string, string> */
             private array $written = [];
 
+            #[\Override]
             public function set(string $name, string $value): void
             {
                 $this->written[$name] = $value;
@@ -66,6 +67,7 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
         $this->factory('plaintext')->configure($this->recordingConf($registered), $report);
 
         $message = new class() extends Message {
+            #[\Override]
             public function errstr(): string
             {
                 return 'Broker: Message timed out';
@@ -134,11 +136,13 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
                 parent::__construct();
             }
 
+            #[\Override]
             public function setDrMsgCb(callable $callback): void
             {
                 $this->registered['delivery'] = $callback;
             }
 
+            #[\Override]
             public function setErrorCb(callable $callback): void
             {
                 $this->registered['error'] = $callback;
