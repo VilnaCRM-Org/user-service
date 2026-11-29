@@ -338,15 +338,9 @@ final class ApiRateLimitListenerTest extends UnitTestCase
         string $token,
         array $payload
     ): ApiRateLimitListener {
-        $jwtConverter = $this->createMock(JwtTokenConverterInterface::class);
-        $jwtConverter->method('decode')->willReturnCallback(
-            static function (string $candidateToken) use ($token, $payload): ?array {
-                return $candidateToken === $token ? $payload : null;
-            }
-        );
         $clientIdentityResolver = new ApiRateLimitClientIdentityResolver(
             new ApiRateLimitPayloadValueResolver($this->createJsonSerializer()),
-            $jwtConverter,
+            $this->createJwtConverterFor($token, $payload),
         );
         $authTargetResolver = new ApiRateLimitAuthTargetResolver(
             null,
@@ -361,6 +355,23 @@ final class ApiRateLimitListenerTest extends UnitTestCase
         );
 
         return $this->createListener($limiterFactories, $requestMatcher);
+    }
+
+    /**
+     * @param array<string, array<int, string>|bool|float|int|string|null> $payload
+     */
+    private function createJwtConverterFor(
+        string $token,
+        array $payload
+    ): JwtTokenConverterInterface {
+        $jwtConverter = $this->createMock(JwtTokenConverterInterface::class);
+        $jwtConverter->method('decode')->willReturnCallback(
+            static function (string $candidateToken) use ($token, $payload): ?array {
+                return $candidateToken === $token ? $payload : null;
+            }
+        );
+
+        return $jwtConverter;
     }
 
     /**
