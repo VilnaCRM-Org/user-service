@@ -17,9 +17,6 @@ use Symfony\Component\Serializer\SerializerInterface;
  * URL query parameters first, then the JSON body, the raw application/graphql body
  * (which replaces the query) or the multipart `operations` field override them
  * (POST only).
- *
- * @psalm-type JsonValue = array<array-key, array|bool|float|int|string|null>
- *     |bool|float|int|string|null
  */
 final readonly class GraphQlRequestParameterResolver
 {
@@ -44,13 +41,16 @@ final readonly class GraphQlRequestParameterResolver
             return $parameters;
         }
 
-        return match ($request->getContentTypeFormat()) {
-            'json' => $this->applyData($parameters, $request->getContent()),
-            'graphql' => new GraphQlOperationParameters(
+        if ($this->isGraphQlBody($request)) {
+            return new GraphQlOperationParameters(
                 $request->getContent(),
                 $parameters->variables,
                 $parameters->operationName
-            ),
+            );
+        }
+
+        return match ($request->getContentTypeFormat()) {
+            'json' => $this->applyData($parameters, $request->getContent()),
             'form' => $this->applyData($parameters, $this->formOperations($request)),
             default => $parameters,
         };
@@ -77,9 +77,27 @@ final readonly class GraphQlRequestParameterResolver
     }
 
     /**
-     * @param JsonValue $variables
+     * The `graphql` request format is registered only by the framework configuration,
+     * so the media type is compared directly.
+     */
+    private function isGraphQlBody(Request $request): bool
+    {
+        $mediaType = explode(';', (string) $request->headers->get('Content-Type'))[0];
+
+        return strtolower(trim($mediaType)) === 'application/graphql';
+    }
+
+    private function formOperations(Request $request): ?string
+    {
+        $operations = $request->request->all()['operations'] ?? null;
+
+        return is_string($operations) ? $operations : null;
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null>|scalar|null $variables
      *
-     * @return array<array-key, array|bool|float|int|string|null>
+     * @return array<array-key, array|scalar|null>
      */
     private function decodeVariables(array|bool|float|int|string|null $variables): array
     {
@@ -89,7 +107,7 @@ final readonly class GraphQlRequestParameterResolver
     }
 
     /**
-     * @return JsonValue
+     * @return array<array-key, array|scalar|null>|scalar|null
      */
     private function decode(string $json): array|bool|float|int|string|null
     {
@@ -103,7 +121,7 @@ final readonly class GraphQlRequestParameterResolver
     }
 
     /**
-     * @param JsonValue $value
+     * @param array<array-key, array|scalar|null>|scalar|null $value
      */
     private function stringOrNull(array|bool|float|int|string|null $value): ?string
     {

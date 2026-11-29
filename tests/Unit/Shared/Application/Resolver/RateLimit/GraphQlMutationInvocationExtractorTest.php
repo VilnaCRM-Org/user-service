@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
+use App\Shared\Application\DTO\GraphQlMutationInvocation;
 use App\Shared\Application\Resolver\RateLimit\GraphQlFieldInputResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
@@ -37,8 +38,8 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'query' => 'mutation { signInUser(input: {email: "a@b.c", password: "x"}) { id } }',
         ]);
 
-        self::assertSame(
-            [['field' => 'signInUser', 'input' => ['email' => 'a@b.c', 'password' => 'x']]],
+        self::assertEquals(
+            [new GraphQlMutationInvocation('signInUser', ['email' => 'a@b.c', 'password' => 'x'])],
             $this->extractor->extract($request)
         );
     }
@@ -50,8 +51,8 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'variables' => ['i' => ['email' => 'v@b.c']],
         ]);
 
-        self::assertSame(
-            [['field' => 'signInUser', 'input' => ['email' => 'v@b.c']]],
+        self::assertEquals(
+            [new GraphQlMutationInvocation('signInUser', ['email' => 'v@b.c'])],
             $this->extractor->extract($request)
         );
     }
@@ -118,8 +119,8 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             ]),
         ]);
 
-        self::assertSame(
-            [['field' => 'refreshTokenUser', 'input' => []]],
+        self::assertEquals(
+            [new GraphQlMutationInvocation('refreshTokenUser', [])],
             $this->extractor->extract($request)
         );
     }
@@ -151,8 +152,8 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'query' => 'mutation { createUser(input: {}) { signInUser(input: {}) { id } } }',
         ]);
 
-        self::assertSame(
-            [['field' => 'createUser', 'input' => []]],
+        self::assertEquals(
+            [new GraphQlMutationInvocation('createUser', [])],
             $this->extractor->extract($request)
         );
     }
@@ -174,8 +175,8 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             'operationName' => 'B',
         ]);
 
-        self::assertSame(
-            [['field' => 'refreshTokenUser', 'input' => []]],
+        self::assertEquals(
+            [new GraphQlMutationInvocation('refreshTokenUser', [])],
             $this->extractor->extract($request)
         );
     }
@@ -237,10 +238,10 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             ]),
         ]);
 
-        self::assertSame(
+        self::assertEquals(
             [
-                ['field' => 'signInUser', 'input' => []],
-                ['field' => 'refreshTokenUser', 'input' => []],
+                new GraphQlMutationInvocation('signInUser', []),
+                new GraphQlMutationInvocation('refreshTokenUser', []),
             ],
             $this->extractor->extract($request)
         );
