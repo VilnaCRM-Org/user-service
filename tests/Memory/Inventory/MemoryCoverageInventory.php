@@ -83,6 +83,7 @@ final class MemoryCoverageInventory
         'data_protection',
         'error_format',
         'graphql_authentication',
+        'graphql_error_codes',
         'graphql_password_reset',
         'health_check',
         'input_validation',
@@ -283,6 +284,7 @@ final class MemoryCoverageInventory
             'testGraphQlAuthMutationsStayStableAcrossRepeatedSameKernelRequests',
         ) + self::featureCoverage(
             [
+                'graphql_error_codes',
                 'user_graphql_localization',
                 'user_graphql_operations',
             ],
