@@ -64,7 +64,7 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
      *     name: string,
      *     owner: string,
      *     scope: string,
-     *     samples: list<array<string, mixed>>
+     *     samples: list<array<string, string|int|array<string, string|int>>>
      * }>
      */
     private function registeredTypes(): array
@@ -81,7 +81,7 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, list<array<string, string|int|array<string, string|int>>>>
      */
     private function stub(string $file): array
     {
@@ -92,7 +92,7 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, string|array<string, string|int>>
      */
     private function recordOf(DomainEvent $event): array
     {
@@ -108,9 +108,23 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
     }
 
     /**
-     * @param array<string, mixed> $sample
+     * @param array<string, string|int|array<string, string|int>> $sample
      */
     private function eventFor(string $type, array $sample): DomainEvent
+    {
+        if ($type === 'user.account.all_sessions_revoked') {
+            return new AllSessionsRevokedEvent(
+                self::USER_ID,
+                $sample['params']['reason'],
+                $sample['params']['revokedCount'],
+                self::EVENT_ID
+            );
+        }
+
+        return $this->ownerEventFor($type);
+    }
+
+    private function ownerEventFor(string $type): DomainEvent
     {
         $owner = [self::USER_ID, self::EMAIL];
 
@@ -123,6 +137,15 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
                 self::USER_ID,
                 self::EVENT_ID
             ),
+            default => $this->securityEventFor($type),
+        };
+    }
+
+    private function securityEventFor(string $type): DomainEvent
+    {
+        $owner = [self::USER_ID, self::EMAIL];
+
+        return match ($type) {
             'user.account.email_changed' => new EmailChangedEvent(
                 ...$owner,
                 ...['previous@example.com', self::EVENT_ID]
@@ -138,12 +161,6 @@ final class AccountNotificationRegistryConformanceTest extends UnitTestCase
             'user.account.two_factor_disabled' => new TwoFactorDisabledEvent(
                 ...$owner,
                 ...[self::EVENT_ID]
-            ),
-            'user.account.all_sessions_revoked' => new AllSessionsRevokedEvent(
-                self::USER_ID,
-                $sample['params']['reason'],
-                $sample['params']['revokedCount'],
-                self::EVENT_ID
             ),
         };
     }

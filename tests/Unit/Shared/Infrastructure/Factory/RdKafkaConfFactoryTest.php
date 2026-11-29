@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Shared\Infrastructure\Factory;
 use App\Shared\Infrastructure\Bus\Event\Kafka\KafkaDeliveryReport;
 use App\Shared\Infrastructure\Factory\RdKafkaConfFactory;
 use App\Tests\Unit\UnitTestCase;
+use ArrayObject;
 use RdKafka\Conf;
 use RdKafka\Message;
 use RdKafka\TopicConf;
@@ -35,32 +36,36 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
 
     public function testTopicConfWritesTheAcknowledgementSettingExplicitly(): void
     {
-        $topicConf = new class () extends TopicConf {
+        $topicConf = new class() extends TopicConf {
             /** @var array<string, string> */
-            public array $written = [];
+            private array $written = [];
 
             public function set(string $name, string $value): void
             {
                 $this->written[$name] = $value;
                 parent::set($name, $value);
             }
+
+            public function written(string $name): string
+            {
+                return $this->written[$name];
+            }
         };
 
         $this->factory('plaintext')->configureTopic($topicConf);
 
-        self::assertSame('-1', $topicConf->written['request.required.acks']);
-        self::assertSame('5000', $topicConf->written['message.timeout.ms']);
+        self::assertSame('-1', $topicConf->written('request.required.acks'));
+        self::assertSame('5000', $topicConf->written('message.timeout.ms'));
     }
 
     public function testRegistersTheDeliveryReportCallback(): void
     {
         $report = new KafkaDeliveryReport();
-        $conf = $this->recordingConf();
+        $registered = new ArrayObject();
 
-        $this->factory('plaintext')->configure($conf, $report);
+        $this->factory('plaintext')->configure($this->recordingConf($registered), $report);
 
-        self::assertIsCallable($conf->deliveryCallback);
-        $message = new class () extends Message {
+        $message = new class() extends Message {
             public function errstr(): string
             {
                 return 'Broker: Message timed out';
@@ -68,7 +73,7 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
         };
         $message->err = RD_KAFKA_RESP_ERR__MSG_TIMED_OUT;
 
-        ($conf->deliveryCallback)(null, $message);
+        $registered['delivery'](null, $message);
 
         self::assertSame('Broker: Message timed out', $report->failure());
     }
@@ -76,12 +81,11 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
     public function testRegistersTheErrorCallback(): void
     {
         $report = new KafkaDeliveryReport();
-        $conf = $this->recordingConf();
+        $registered = new ArrayObject();
 
-        $this->factory('plaintext')->configure($conf, $report);
+        $this->factory('plaintext')->configure($this->recordingConf($registered), $report);
 
-        self::assertIsCallable($conf->errorCallback);
-        ($conf->errorCallback)(null, RD_KAFKA_RESP_ERR__FATAL, 'fenced producer');
+        $registered['error'](null, RD_KAFKA_RESP_ERR__FATAL, 'fenced producer');
 
         self::assertSame('fenced producer', $report->fatalError());
     }
@@ -116,20 +120,28 @@ final class RdKafkaConfFactoryTest extends UnitTestCase
         }
     }
 
-    private function recordingConf(): Conf
+    /**
+     * @param ArrayObject<string, callable> $registered
+     */
+    private function recordingConf(ArrayObject $registered): Conf
     {
-        return new class () extends Conf {
-            public mixed $deliveryCallback = null;
-            public mixed $errorCallback = null;
+        return new class($registered) extends Conf {
+            /**
+             * @param ArrayObject<string, callable> $registered
+             */
+            public function __construct(private ArrayObject $registered)
+            {
+                parent::__construct();
+            }
 
             public function setDrMsgCb(callable $callback): void
             {
-                $this->deliveryCallback = $callback;
+                $this->registered['delivery'] = $callback;
             }
 
             public function setErrorCb(callable $callback): void
             {
-                $this->errorCallback = $callback;
+                $this->registered['error'] = $callback;
             }
         };
     }
