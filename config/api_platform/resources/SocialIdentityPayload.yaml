@@ -12,7 +12,8 @@ resources:
 
     graphQlOperations:
       - class: 'ApiPlatform\Metadata\GraphQl\Query'
-        nested: true
+        provider: 'App\OAuth\Application\Provider\SocialIdentityItemProvider'
+        security: "is_granted('ROLE_USER')"
       - class: 'ApiPlatform\Metadata\GraphQl\QueryCollection'
         provider: 'App\OAuth\Application\Provider\SocialIdentityCollectionProvider'
         security: "is_granted('ROLE_USER')"

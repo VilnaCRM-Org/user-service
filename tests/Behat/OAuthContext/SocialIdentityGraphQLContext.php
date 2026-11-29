@@ -36,6 +36,18 @@ final readonly class SocialIdentityGraphQLContext implements Context
     }
 
     /**
+     * @When I query the social identity with id :id through GraphQL
+     */
+    public function iQueryTheSocialIdentityById(string $id): void
+    {
+        $this->graphQlState->setQuery(sprintf(
+            '{ socialIdentity(id: "%s") { provider createdAt lastUsedAt } }',
+            $id
+        ));
+        $this->graphQlExecutor->sendCurrentQuery();
+    }
+
+    /**
      * @When I unlink the :provider social identity through GraphQL
      */
     public function iUnlinkTheSocialIdentity(string $provider): void

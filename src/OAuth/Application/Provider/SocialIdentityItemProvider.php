@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\OAuth\Application\Provider;
+
+use ApiPlatform\Metadata\Operation;
+use ApiPlatform\State\ProviderInterface;
+use App\OAuth\Application\DTO\SocialIdentityPayload;
+use App\OAuth\Application\Factory\SocialIdentityPayloadFactory;
+use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
+use App\OAuth\Domain\ValueObject\OAuthProvider;
+use App\User\Application\Resolver\CurrentUserIdentityResolver;
+
+/**
+ * Reads one linked provider of the authenticated user, or null.
+ *
+ * The id of a linked provider is its name, so the lookup is always scoped to
+ * the owner taken from the access token: an id that names a provider the caller
+ * did not link, or one linked only by another user, resolves to null.
+ *
+ * @implements ProviderInterface<SocialIdentityPayload>
+ */
+final readonly class SocialIdentityItemProvider implements ProviderInterface
+{
+    public function __construct(
+        private SocialIdentityRepositoryInterface $socialIdentityRepository,
+        private SocialIdentityPayloadFactory $payloadFactory,
+        private CurrentUserIdentityResolver $currentUserIdentityResolver,
+    ) {
+    }
+
+    /**
+     * @param array<string, string|int> $uriVariables
+     * @param array<string, string|int|bool|array<string, string|int>> $context
+     */
+    #[\Override]
+    public function provide(
+        Operation $operation,
+        array $uriVariables = [],
+        array $context = []
+    ): ?SocialIdentityPayload {
+        $userId = $this->currentUserIdentityResolver->resolveUserId();
+        $name = $this->requestedProvider($uriVariables, $context);
+        if ($name === '') {
+            return null;
+        }
+
+        $identity = $this->socialIdentityRepository->findByUserIdAndProvider(
+            $userId,
+            OAuthProvider::fromString($name),
+        );
+
+        return $identity === null ? null : $this->payloadFactory->create($identity);
+    }
+
+    /**
+     * @param array<string, string|int> $uriVariables
+     * @param array<string, string|int|bool|array<string, string|int>> $context
+     */
+    private function requestedProvider(array $uriVariables, array $context): string
+    {
+        $args = $context['args'] ?? [];
+        $id = $uriVariables['id'] ?? (is_array($args) ? ($args['id'] ?? null) : null);
+
+        return is_string($id) ? basename($id) : '';
+    }
+}

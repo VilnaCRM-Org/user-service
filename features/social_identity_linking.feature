@@ -107,7 +107,7 @@ Feature: Social identity linking
     And user "link-signout@test.com" should not have a linked "github" identity
     And no social identity linked event should have been published
 
-  Scenario: A provider that does not vouch for its e-mail cannot be linked
+  Scenario: A provider whose adapter cannot vouch for the e-mail of the account is refused
     Given user with email "link-unverified@test.com" and password "passWORD1" exists
     And I am authenticated as user "link-unverified@test.com"
     When POST request is send to "/api/social-identities/github/link"
@@ -194,6 +194,18 @@ Feature: Social identity linking
     When I query my linked social identities through GraphQL
     Then the GraphQL social identities should be exactly ""
     And the GraphQL response body should not contain "github"
+
+  Scenario: Another user cannot read someone else's linked provider by id
+    Given user with email "item-private-owner@test.com" and password "passWORD1" exists
+    And the "github" account "item-private" is linked to user "item-private-owner@test.com"
+    And user with email "item-private-other@test.com" and password "passWORD1" exists
+    And I am authenticated as user "item-private-other@test.com"
+    When I query the social identity with id "github" through GraphQL
+    Then the GraphQL response body should not contain "lastUsedAt"
+
+  Scenario: Reading a linked provider by id requires a token
+    When I query the social identity with id "github" through GraphQL
+    Then the GraphQL response should contain an authorization error
 
   Scenario: Listing linked providers requires a token
     When I query my linked social identities through GraphQL
