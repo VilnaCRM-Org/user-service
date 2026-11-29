@@ -525,7 +525,6 @@ schemathesis-validate: reset-db generate-openapi-spec ## Validate the running AP
 
 generate-graphql-spec:
 	$(EXEC_PHP) php bin/console api:graphql:export --output=.github/graphql-spec/spec
-	$(EXEC_PHP) php scripts/normalize-graphql-passkey-descriptions.php .github/graphql-spec/spec
 
 start-prod-loadtest: ## Start production environment with load testing capabilities
 	$(DOCKER_COMPOSE) -f docker-compose.loadtest.yml up --detach
