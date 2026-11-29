@@ -76,10 +76,10 @@ final class ReplaceUserRequestFactoryTest extends UnitTestCase
             'oldPassword',
             'string',
             'Password1!',
-            64,
+            255,
             null,
             Requirement::REQUIRED,
-            '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+            '\\S'
         );
     }
 
