@@ -77,6 +77,12 @@ resources:
       - class: 'ApiPlatform\Metadata\GraphQl\QueryCollection'
         security: "is_granted('ROLE_USER')"
         provider: 'App\User\Application\Provider\UserCollectionProvider'
+      - class: 'ApiPlatform\Metadata\GraphQl\Query'
+        name: 'me'
+        resolver: 'App\User\Application\Resolver\AuthenticatedUserQueryResolver'
+        args: {}
+        read: false
+        security: "is_granted('ROLE_USER')"
       - class: 'ApiPlatform\Metadata\GraphQl\DeleteMutation'
         normalizationContext:
           groups: ['deleteMutationOutput']

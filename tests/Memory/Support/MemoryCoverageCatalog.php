@@ -138,6 +138,7 @@ final class MemoryCoverageCatalog
                 'graphQLConfirmUser',
                 'graphQLCreateUser',
                 'graphQLDeleteUser',
+                'graphQLGetCurrentUser',
                 'graphQLGetUser',
                 'graphQLGetUsers',
                 'graphQLResendEmailToUser',

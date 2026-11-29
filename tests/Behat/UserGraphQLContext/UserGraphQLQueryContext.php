@@ -35,6 +35,17 @@ final class UserGraphQLQueryContext implements Context
     }
 
     /**
+     * @Given requesting to return user's id, email, initials and confirmed status
+     */
+    public function expectingToGetIdEmailInitialsAndConfirmed(): void
+    {
+        $this->state->addResponseField('id');
+        $this->state->addResponseField('email');
+        $this->state->addResponseField('initials');
+        $this->state->addResponseField('confirmed');
+    }
+
+    /**
      * @Given requesting to return user's id and twoFactorEnabled
      */
     public function expectingToGetIdAndTwoFactorEnabled(): void
@@ -80,6 +91,19 @@ final class UserGraphQLQueryContext implements Context
         $query = (string) (new RootType($this->state->getQueryName()))->addArgument(
             new Argument('id', $id)
         )->addSubTypes($this->state->getResponseContent());
+
+        $this->state->setQuery('query' . $query);
+    }
+
+    /**
+     * @Given getting the current user
+     */
+    public function gettingCurrentUser(): void
+    {
+        $this->state->setQueryName('meUser');
+
+        $query = (string) (new RootType($this->state->getQueryName()))
+            ->addSubTypes($this->state->getResponseContent());
 
         $this->state->setQuery('query' . $query);
     }
