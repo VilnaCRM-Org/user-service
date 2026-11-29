@@ -42,45 +42,6 @@ final class UserGraphQLResponseContext implements Context
     }
 
     /**
-     * @Then the queried user's twoFactorEnabled should be :expected
-     */
-    public function queriedUserTwoFactorEnabledShouldBe(string $expected): void
-    {
-        $this->assertTwoFactorEnabledValue(
-            $this->extractQueryNode(),
-            filter_var($expected, FILTER_VALIDATE_BOOLEAN)
-        );
-    }
-
-    /**
-     * @Then the listed user's twoFactorEnabled should be :expected
-     */
-    public function listedUserTwoFactorEnabledShouldBe(string $expected): void
-    {
-        $collection = $this->extractQueryNode();
-        Assert::assertNotEmpty($collection['edges']);
-
-        $this->assertTwoFactorEnabledValue(
-            $collection['edges'][0]['node'],
-            filter_var($expected, FILTER_VALIDATE_BOOLEAN)
-        );
-    }
-
-    /**
-     * @Then the created user's twoFactorEnabled should be null without errors
-     */
-    public function createdUserTwoFactorEnabledShouldBeNull(): void
-    {
-        $data = $this->parseAndValidateResponse();
-        Assert::assertArrayNotHasKey('errors', $data);
-
-        $this->assertTwoFactorEnabledValue(
-            $this->extractMutationUserData(),
-            null
-        );
-    }
-
-    /**
      * @Then graphql response should be null
      */
     public function queryResponseShouldBeNull(): void
@@ -201,28 +162,6 @@ final class UserGraphQLResponseContext implements Context
     public function theResponseShouldContainAGraphQLErrorAboutComplexity(): void
     {
         $this->assertGraphQlErrorContains('complexity');
-    }
-
-    /**
-     * @return array<string, array|bool|int|string|null>
-     */
-    private function extractQueryNode(): array
-    {
-        $data = $this->parseAndValidateResponse();
-        $this->assertQueryNameExists($data);
-        $node = $data['data'][$this->state->getQueryName()];
-        Assert::assertIsArray($node);
-
-        return $node;
-    }
-
-    /**
-     * @param array<string, array|bool|int|string|null> $user
-     */
-    private function assertTwoFactorEnabledValue(array $user, ?bool $expected): void
-    {
-        Assert::assertArrayHasKey('twoFactorEnabled', $user);
-        Assert::assertSame($expected, $user['twoFactorEnabled']);
     }
 
     /**
