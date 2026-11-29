@@ -16,7 +16,6 @@ use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Infrastructure\Publisher\SessionPublisherInterface;
 use App\User\Infrastructure\Publisher\TwoFactorPublisherInterface;
 use DateTimeImmutable;
-use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 
 /**
  * @psalm-api
@@ -37,7 +36,9 @@ final readonly class ConfirmTwoFactorCommandHandler implements CommandHandlerInt
     public function __invoke(
         ConfirmTwoFactorCommand $command
     ): ConfirmTwoFactorCommandResponse {
-        $user = $this->resolveUser($command->userEmail);
+        $user = $this->authenticatedUserResolver->resolveWithPendingTwoFactorSetup(
+            $command->userEmail
+        );
         $this->verifyTotpOrFail($user, $command->twoFactorCode);
 
         $user->enableTwoFactor();
@@ -49,20 +50,6 @@ final readonly class ConfirmTwoFactorCommandHandler implements CommandHandlerInt
         $this->publishEvents($user, $revokedCount);
 
         return new ConfirmTwoFactorCommandResponse($codes);
-    }
-
-    private function resolveUser(string $email): User
-    {
-        $user = $this->authenticatedUserResolver->resolve($email);
-
-        if ($user->getTwoFactorSecret() === null) {
-            throw new UnauthorizedHttpException(
-                'Bearer',
-                User::TWO_FACTOR_SETUP_NOT_INITIATED_MESSAGE
-            );
-        }
-
-        return $user;
     }
 
     private function verifyTotpOrFail(User $user, string $code): void
