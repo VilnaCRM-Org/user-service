@@ -20,7 +20,7 @@ it also builds the OAuth callback URIs.
   (fail-closed, the prod image bakes `.env`). Deployment: set it in the Kubernetes Deployment/ConfigMap
   of both web and messenger-worker pods; a bad value breaks all domain-event handling.
 - New `App\Shared\Application\Factory\FrontendUrlFactory` (existing `Factory/` directory):
-  validates the origin in its constructor (absolute http(s), no path, non-empty), builds
+  validates the origin in its constructor (absolute http(s), no path, no query, fragment or credentials, non-empty), builds
   `<origin><path>?<urlencoded query>`. Reusable by #528 (`/confirm-email?token=...`).
 - `services.yaml` binds `$frontendBaseUrl: '%env(FRONTEND_BASE_URL)%'` to the factory.
   Unset variable: Symfony `EnvNotFoundException`. Empty or invalid value: `InvalidArgumentException`.
@@ -31,7 +31,7 @@ it also builds the OAuth callback URIs.
 
 | AC                                                  | Test                                                                                                                          |
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Env var in `.env`, `.env.test`, documented          | `FrontendBaseUrlWiringTest::testEnvFileDefinesAValidFrontendOrigin`, `docs/advanced-configuration.md`                         |
+| Env var in `.env`, `.env.test`, documented          | `FrontendBaseUrlWiringTest::testCommittedEnvShipsEmptyFailClosedDefault` (`.env`), `testEnvFileDefinesAValidFrontendOrigin` (dev, test, load_test, schemathesis), `docs/advanced-configuration.md` |
 | Bound to the factory, not `API_BASE_URL`            | `FrontendBaseUrlWiringTest::testFactoryIsBoundToFrontendBaseUrlOnly`                                                          |
 | Path `/password-reset?token=<urlencoded>` unchanged | `PasswordResetEmailSentEventSubscriberTest`, `FrontendUrlFactoryTest::testCreateAppendsPathAndEncodedQuery`                   |
 | Missing or empty setting fails wiring               | `FrontendUrlFactoryTest::testInvalidBaseUrlFailsWiring` (empty, blank, relative, path, ...); unset var: Symfony env processor |
@@ -42,9 +42,9 @@ Behat and e-mail fixtures: no step reads the host of the reset link (only the to
 
 ## Impact list
 
-`.env`, `.env.test`, `config/services.yaml`, `docs/advanced-configuration.md`,
-`docs/getting-started.md`, subscriber, factory, 3 tests. No OpenAPI/GraphQL/workspace.dsl change.
-Out of scope: Kubernetes manifests and `CORS_ALLOW_ORIGIN`.
+`.env`, `.env.dev`, `.env.test`, `.env.load_test`, `.env.schemathesis`, `config/services.yaml`, `docs/advanced-configuration.md`,
+`docs/getting-started.md`, subscriber, factory, 4 tests (incl. `FrontendBaseUrlWiringTest`). No OpenAPI/GraphQL/workspace.dsl change.
+Out of scope: `CORS_ALLOW_ORIGIN`. This repo has no Kubernetes manifests; deployment values are tracked in user-service-infrastructure#82.
 
 ## Readiness self-check
 

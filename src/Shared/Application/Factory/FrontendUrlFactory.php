@@ -49,12 +49,16 @@ final readonly class FrontendUrlFactory
             return false;
         }
 
-        $parts = parse_url($url);
+        $parts = (array) parse_url($url);
 
-        return is_array($parts)
-            && in_array($parts['scheme'] ?? '', ['http', 'https'], true)
-            && ($parts['host'] ?? '') !== ''
-            && array_diff_key($parts, array_flip(['scheme', 'host', 'port'])) === []
-            && !preg_match('/[?#@]/', $url);
+        if (!in_array($parts['scheme'] ?? '', ['http', 'https'], true)) {
+            return false;
+        }
+
+        if (($parts['host'] ?? '') === '') {
+            return false;
+        }
+
+        return array_diff_key($parts, array_flip(['scheme', 'host', 'port'])) === [];
     }
 }
