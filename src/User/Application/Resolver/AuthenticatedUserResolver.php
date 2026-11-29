@@ -54,7 +54,10 @@ final readonly class AuthenticatedUserResolver
         }
 
         if ($user->getTwoFactorSecret() === null) {
-            throw new UnauthorizedHttpException('Bearer', User::TWO_FACTOR_SETUP_NOT_INITIATED_MESSAGE);
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_SETUP_NOT_INITIATED_MESSAGE
+            );
         }
 
         return $user;
