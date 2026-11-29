@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Integration\User\Application\EventSubscriber;
 
 use App\Shared\Domain\Factory\UuidFactoryInterface;
-use App\Tests\Integration\User\UserIntegrationTestCase;
 use App\Tests\Shared\Bus\Support\BusEnvelopeEncoderFixture;
 use App\Tests\Shared\Bus\Support\RecordingBusEnvelopePublisher;
 use App\User\Application\Command\UpdateUserCommand;
@@ -23,7 +22,8 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
 use Symfony\Component\PasswordHasher\Hasher\PasswordHasherFactoryInterface;
 use Symfony\Component\Uid\Factory\UlidFactory;
 
-final class AccountNotificationEventSubscriberIntegrationTest extends UserIntegrationTestCase
+final class AccountNotificationEventSubscriberIntegrationTest extends
+    UserEventSubscriberIntegrationTestCase
 {
     private const V5_UUID =
         '/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
