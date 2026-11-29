@@ -70,9 +70,14 @@ e-mail differs from the account e-mail, list the linked providers and detach one
    `provider_account_already_linked` (the provider account belongs to another user),
    `provider_already_linked` (the user already has that provider),
    `provider_unavailable`, `provider_email_unavailable`, `unverified_provider_email`
-   (the provider does not vouch for the e-mail of the account, so it is refused) or
-   `link_session_ended`. A successful link also e-mails the account owner a
-   "new sign-in method linked" notice.
+   (Google or GitHub cannot vouch for the e-mail of the account; Facebook and X are linked
+   without e-mail verification because the link attaches by provider account id) or
+   `link_session_ended` or `cancelled` (the user refused the provider consent screen:
+   the provider sent the browser back with `?error=...` and no `code`; the single-use state
+   is consumed and nothing is linked). A successful link also e-mails the account owner a
+   "new sign-in method linked" notice, and an unlink e-mails a "sign-in method removed" notice.
+   A provider refusal during a **sign-in** flow (no `code`) is still answered with the
+   missing-parameters problem response.
    A callback whose state cannot be verified (replayed, expired or missing the flow
    cookie) still answers with the `invalid_state` problem response.
 3. GraphQL, owner only:
