@@ -29,13 +29,13 @@ it also builds the OAuth callback URIs.
 
 ## AC to test mapping
 
-| AC                                                  | Test                                                                                                                          |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| AC                                                  | Test                                                                                                                                                                                               |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Env var in `.env`, `.env.test`, documented          | `FrontendBaseUrlWiringTest::testCommittedEnvShipsEmptyFailClosedDefault` (`.env`), `testEnvFileDefinesAValidFrontendOrigin` (dev, test, load_test, schemathesis), `docs/advanced-configuration.md` |
-| Bound to the factory, not `API_BASE_URL`            | `FrontendBaseUrlWiringTest::testFactoryIsBoundToFrontendBaseUrlOnly`                                                          |
-| Path `/password-reset?token=<urlencoded>` unchanged | `PasswordResetEmailSentEventSubscriberTest`, `FrontendUrlFactoryTest::testCreateAppendsPathAndEncodedQuery`                   |
-| Missing or empty setting fails wiring               | `FrontendUrlFactoryTest::testInvalidBaseUrlFailsWiring` (empty, blank, relative, path, ...); unset var: Symfony env processor |
-| Subscriber test asserts host from frontend setting  | `PasswordResetEmailSentEventSubscriberTest` (uses a frontend URL distinct from any API URL)                                   |
+| Bound to the factory, not `API_BASE_URL`            | `FrontendBaseUrlWiringTest::testFactoryIsBoundToFrontendBaseUrlOnly`                                                                                                                               |
+| Path `/password-reset?token=<urlencoded>` unchanged | `PasswordResetEmailSentEventSubscriberTest`, `FrontendUrlFactoryTest::testCreateAppendsPathAndEncodedQuery`                                                                                        |
+| Missing or empty setting fails wiring               | `FrontendUrlFactoryTest::testInvalidBaseUrlFailsWiring` (empty, blank, relative, path, ...); unset var: Symfony env processor                                                                      |
+| Subscriber test asserts host from frontend setting  | `PasswordResetEmailSentEventSubscriberTest` (uses a frontend URL distinct from any API URL)                                                                                                        |
 
 Behat and e-mail fixtures: no step reads the host of the reset link (only the token via
 `PasswordResetTokenRecorder`), so none change.
