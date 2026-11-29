@@ -1,0 +1,186 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Unit\User\Infrastructure\Command;
+
+use App\Tests\Unit\UnitTestCase;
+use App\User\Domain\Entity\User;
+use App\User\Infrastructure\Command\BackfillSocialAccountsHasPasswordBackfiller;
+use Doctrine\ODM\MongoDB\DocumentManager;
+use MongoDB\BSON\UTCDateTime;
+use MongoDB\Collection;
+use MongoDB\UpdateResult;
+
+final class BackfillSocialAccountsHasPasswordBackfillerTest extends UnitTestCase
+{
+    private const CREATED_MS = 1_700_000_000_000;
+
+    private Collection $users;
+    private Collection $identities;
+    private BackfillSocialAccountsHasPasswordBackfiller $backfiller;
+
+    #[\Override]
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->users = $this->createMock(Collection::class);
+        $this->identities = $this->createMock(Collection::class);
+        $documentManager = $this->createMock(DocumentManager::class);
+        $documentManager->method('getDocumentCollection')->willReturnCallback(
+            fn (string $class): Collection => $class === User::class
+                ? $this->users
+                : $this->identities
+        );
+        $this->backfiller = new BackfillSocialAccountsHasPasswordBackfiller($documentManager);
+    }
+
+    public function testReadsIdentitiesWithTheExactProjectionAndBatchSize(): void
+    {
+        $captured = [];
+        $this->identities->expects($this->once())->method('find')->willReturnCallback(
+            static function (array $filter, array $options) use (&$captured): ArrayCursor {
+                $captured = [$filter, $options];
+
+                return new ArrayCursor([]);
+            }
+        );
+
+        $this->backfiller->backfill(true);
+
+        $this->assertSame(
+            [[], [
+                'projection' => ['_id' => 0, 'user_id' => 1, 'created_at' => 1],
+                'batchSize' => 100,
+            ]],
+            $captured
+        );
+    }
+
+    public function testSumsMatchedAndModifiedCountsAcrossBatches(): void
+    {
+        $ids = [];
+        $documents = [];
+        for ($i = 0; $i < 150; ++$i) {
+            $ids[] = $this->uuidV7At(self::CREATED_MS + $i);
+            $documents[] = $this->identity($ids[$i], self::CREATED_MS + $i);
+        }
+        $this->identities->method('find')->willReturn(new ArrayCursor($documents));
+        $this->stubUsersEchoingFilterIds();
+
+        $result = $this->backfiller->backfill(false);
+
+        $this->assertSame(['matched' => 150, 'modified' => 150, 'dryRun' => false], $result);
+    }
+
+    public function testDryRunSumsMatchedAcrossBatchesWithoutModifying(): void
+    {
+        $documents = [];
+        for ($i = 0; $i < 120; ++$i) {
+            $id = $this->uuidV7At(self::CREATED_MS + $i);
+            $documents[] = $this->identity($id, self::CREATED_MS);
+        }
+        $this->identities->method('find')->willReturn(new ArrayCursor($documents));
+        $this->stubUsersEchoingFilterIds();
+        $this->users->expects($this->never())->method('updateMany');
+
+        $result = $this->backfiller->backfill(true);
+
+        $this->assertSame(['matched' => 120, 'modified' => 0, 'dryRun' => true], $result);
+    }
+
+    public function testSkipsMalformedIdentitiesButKeepsReadingTheValidOnes(): void
+    {
+        $valid = $this->uuidV7At(self::CREATED_MS);
+        $this->identities->method('find')->willReturn(new ArrayCursor([
+            ['user_id' => 42, 'created_at' => new UTCDateTime(self::CREATED_MS)],
+            ['user_id' => 'no-date'],
+            ['user_id' => 'wrong-date', 'created_at' => 'yesterday'],
+            $this->identity($valid, self::CREATED_MS),
+        ]));
+        $filters = [];
+        $this->users->method('find')->willReturnCallback(
+            static function (array $filter, array $options) use (&$filters): ArrayCursor {
+                $filters[] = [$filter, $options];
+
+                return new ArrayCursor([]);
+            }
+        );
+
+        $this->backfiller->backfill(true);
+
+        $this->assertSame(
+            [[
+                ['_id' => ['$in' => [$valid]], 'hasPassword' => ['$exists' => false]],
+                ['projection' => ['_id' => 1]],
+            ]],
+            $filters
+        );
+    }
+
+    public function testKeepsTheEarliestIdentityWhenItComesFirst(): void
+    {
+        $id = $this->uuidV7At(self::CREATED_MS);
+        $this->identities->method('find')->willReturn(new ArrayCursor([
+            $this->identity($id, self::CREATED_MS + 1000),
+            $this->identity($id, self::CREATED_MS + 86_400_000),
+        ]));
+        $this->stubUsersEchoingFilterIds();
+
+        $result = $this->backfiller->backfill(true);
+
+        $this->assertSame(1, $result['matched']);
+    }
+
+    public function testIdentitiesLinkedFirstDecideEvenWhenALaterOneIsClose(): void
+    {
+        $id = $this->uuidV7At(self::CREATED_MS);
+        $this->identities->method('find')->willReturn(new ArrayCursor([
+            $this->identity($id, self::CREATED_MS - 86_400_000),
+            $this->identity($id, self::CREATED_MS),
+        ]));
+        $this->stubUsersEchoingFilterIds();
+
+        $result = $this->backfiller->backfill(true);
+
+        $this->assertSame(0, $result['matched']);
+    }
+
+    private function stubUsersEchoingFilterIds(): void
+    {
+        $this->users->method('find')->willReturnCallback(
+            static fn (array $filter): ArrayCursor => new ArrayCursor(
+                array_map(
+                    static fn (string $id): array => ['_id' => $id],
+                    $filter['_id']['$in']
+                )
+            )
+        );
+        $this->users->method('updateMany')->willReturnCallback(
+            function (array $filter): UpdateResult {
+                $result = $this->createMock(UpdateResult::class);
+                $result->method('getModifiedCount')->willReturn(count($filter['_id']['$in']));
+
+                return $result;
+            }
+        );
+    }
+
+    /** @return array{user_id: string, created_at: UTCDateTime} */
+    private function identity(string $userId, int $createdMs): array
+    {
+        return ['user_id' => $userId, 'created_at' => new UTCDateTime($createdMs)];
+    }
+
+    private function uuidV7At(int $millis): string
+    {
+        $hex = str_pad(dechex($millis), 12, '0', STR_PAD_LEFT);
+
+        return sprintf(
+            '%s-%s-7abc-8def-0123456789ab',
+            substr($hex, 0, 8),
+            substr($hex, 8, 4)
+        );
+    }
+}

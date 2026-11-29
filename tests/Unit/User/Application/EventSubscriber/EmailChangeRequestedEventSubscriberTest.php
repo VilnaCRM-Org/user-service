@@ -109,6 +109,53 @@ final class EmailChangeRequestedEventSubscriberTest extends UnitTestCase
         $this->assertSame('email/confirm.html.twig', $toNew[3]);
     }
 
+    public function testPassesTheExactTemplateContextToBothTranslations(): void
+    {
+        $event = new EmailChangeRequestedEvent('uid', 'old@example.com', 'new@example.com', 'eid');
+        $tokens = [];
+        $this->requestFactory->method('create')->willReturnCallback(
+            static function (string $confirm, string $cancel) use (&$tokens): EmailChangeRequest {
+                $tokens = [$confirm, $cancel];
+
+                return new EmailChangeRequest(
+                    'c',
+                    'x',
+                    'uid',
+                    'old@example.com',
+                    'new@example.com',
+                    new DateTimeImmutable('+1 day'),
+                    new DateTimeImmutable()
+                );
+            }
+        );
+        $contents = [];
+        $this->emailFactory->method('create')->willReturnCallback(
+            static function (string $to, string $subject, string $content) use (&$contents): Email {
+                $contents[] = $content;
+
+                return new Email();
+            }
+        );
+
+        $this->subscriber->__invoke($event);
+
+        $this->assertSame(
+            [
+                'email_change.confirm.text' . json_encode([
+                    'oldEmail' => 'old@example.com',
+                    'confirmUrl' => 'https://app.test/email-change/confirm?token=' . $tokens[0],
+                    'tokenValue' => $tokens[0],
+                ], JSON_UNESCAPED_SLASHES),
+                'email_change.requested.text' . json_encode([
+                    'newEmail' => 'new@example.com',
+                    'cancelUrl' => 'https://app.test/email-change/cancel?token=' . $tokens[1],
+                    'tokenValue' => $tokens[1],
+                ], JSON_UNESCAPED_SLASHES),
+            ],
+            $contents
+        );
+    }
+
     public function testSubscribedTo(): void
     {
         $this->assertSame([EmailChangeRequestedEvent::class], $this->subscriber->subscribedTo());
