@@ -205,7 +205,7 @@ type User implements Node {
   confirmed: Boolean!
 
   "Whether the account has a password set (false for social sign-in only accounts)."
-  hasPassword: Boolean!
+  hasPassword: Boolean
 
   pendingEmail: String
   email: String!
