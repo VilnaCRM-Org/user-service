@@ -24,14 +24,14 @@ template, two translation catalogs, tests and docs (under 10 files). It depends 
 
 ## AC to test mapping
 
-| AC | Test |
-| --- | --- |
+| AC                                                                         | Test                                                                                                                                                                                               |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | One button and one text link to `/confirm-email?token=` with encoded token | `ConfirmationEmailSendEventSubscriberTest` (unit, exact URL); `ConfirmationEmailTemplateTest::testConfirmationTemplateHoldsButtonAndTextLink`; integration subscriber test asserts the context URL |
-| After registration, e-mail change and resend | All three dispatch `ConfirmationEmailSentEvent`, handled by this one subscriber |
-| Token from link confirms; GET changes nothing | Unchanged `confirmUser` / PATCH flow (existing Behat); no route added |
-| Translated in `en` and `uk`, no hard-coded string | `ConfirmationEmailTemplateTest::testConfirmationTemplateIsTranslatedToUkrainian` |
-| Password e-mails unchanged, no link | `ConfirmationEmailTemplateTest::testPasswordNotificationTemplateHoldsNoLink` |
-| Link and token not logged | Subscriber logs only the address (unit test asserts the exact log line) |
+| After registration, e-mail change and resend                               | All three dispatch `ConfirmationEmailSentEvent`, handled by this one subscriber                                                                                                                    |
+| Token from link confirms; GET changes nothing                              | Unchanged `confirmUser` / PATCH flow (existing Behat); no route added                                                                                                                              |
+| Translated in `en` and `uk`, no hard-coded string                          | `ConfirmationEmailTemplateTest::testConfirmationTemplateIsTranslatedToUkrainian`                                                                                                                   |
+| Password e-mails unchanged, no link                                        | `ConfirmationEmailTemplateTest::testPasswordNotificationTemplateHoldsNoLink`                                                                                                                       |
+| Link and token not logged                                                  | Subscriber logs only the address (unit test asserts the exact log line)                                                                                                                            |
 
 Behat: no step reads the token from the e-mail (tokens come from the repository), so none change.
 
