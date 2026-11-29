@@ -16,6 +16,7 @@ use Symfony\Component\Serializer\SerializerInterface;
 use Webauthn\CredentialRecord;
 use Webauthn\PublicKeyCredential;
 use Webauthn\PublicKeyCredentialCreationOptions;
+use Webauthn\PublicKeyCredentialOptions;
 use Webauthn\PublicKeyCredentialRequestOptions;
 
 final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
@@ -36,19 +37,19 @@ final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
      * @return array<string, scalar|array|null>
      */
     #[\Override]
-    public function optionsToArray(object $options): array
+    public function optionsToArray(PublicKeyCredentialOptions $options): array
     {
         return $this->decodeArray($this->serializer->serialize($options, 'json'));
     }
 
     #[\Override]
-    public function encodeOptions(object $options): string
+    public function encodeOptions(PublicKeyCredentialOptions $options): string
     {
         return $this->serializer->serialize($options, 'json');
     }
 
     #[\Override]
-    public function decodeCreationOptions(string $json): object
+    public function decodeCreationOptions(string $json): PublicKeyCredentialCreationOptions
     {
         $options = $this->serializer->deserialize(
             $json,
@@ -56,7 +57,7 @@ final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
             'json'
         );
 
-        if (!is_a($options, PublicKeyCredentialCreationOptions::class)) {
+        if (!$options instanceof PublicKeyCredentialCreationOptions) {
             throw new BadRequestHttpException('Invalid passkey creation options.');
         }
 
@@ -64,7 +65,7 @@ final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
     }
 
     #[\Override]
-    public function decodeRequestOptions(string $json): object
+    public function decodeRequestOptions(string $json): PublicKeyCredentialRequestOptions
     {
         $options = $this->serializer->deserialize(
             $json,
@@ -72,7 +73,7 @@ final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
             'json'
         );
 
-        if (!is_a($options, PublicKeyCredentialRequestOptions::class)) {
+        if (!$options instanceof PublicKeyCredentialRequestOptions) {
             throw new BadRequestHttpException('Invalid passkey request options.');
         }
 
@@ -83,7 +84,7 @@ final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
      * @param array<string, scalar|array|null> $credential
      */
     #[\Override]
-    public function decodeCredential(array $credential): object
+    public function decodeCredential(array $credential): PublicKeyCredential
     {
         try {
             $json = $this->jsonEncoder->encode($credential, JsonEncoder::FORMAT);
@@ -97,7 +98,7 @@ final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
             'json'
         );
 
-        if (!is_a($publicKeyCredential, PublicKeyCredential::class)) {
+        if (!$publicKeyCredential instanceof PublicKeyCredential) {
             throw new BadRequestHttpException('Invalid passkey credential payload.');
         }
 
@@ -105,13 +106,13 @@ final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
     }
 
     #[\Override]
-    public function encodeCredentialRecord(object $credentialRecord): string
+    public function encodeCredentialRecord(CredentialRecord $credentialRecord): string
     {
         return $this->serializer->serialize($credentialRecord, 'json');
     }
 
     #[\Override]
-    public function decodeCredentialRecord(string $json): object
+    public function decodeCredentialRecord(string $json): CredentialRecord
     {
         $credentialRecord = $this->serializer->deserialize(
             $json,
@@ -119,7 +120,7 @@ final class PasskeyJsonConverter implements PasskeyJsonConverterInterface
             'json'
         );
 
-        if (!is_a($credentialRecord, CredentialRecord::class)) {
+        if (!$credentialRecord instanceof CredentialRecord) {
             throw new BadRequestHttpException('Invalid passkey credential record.');
         }
 

@@ -79,7 +79,7 @@ final readonly class PasskeyGraphQlRequestResolver
         return $this->normalizeStringValue($request->query->get('operationName'));
     }
 
-    private function normalizeStringValue(mixed $value): ?string
+    private function normalizeStringValue(string|int|float|bool|null $value): ?string
     {
         return is_string($value) && trim($value) !== '' ? $value : null;
     }

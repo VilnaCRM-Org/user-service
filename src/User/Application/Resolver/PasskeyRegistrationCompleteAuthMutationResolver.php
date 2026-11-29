@@ -52,7 +52,7 @@ final readonly class PasskeyRegistrationCompleteAuthMutationResolver implements
     /**
      * @return array<string, scalar|array|null>
      */
-    private function credentialFrom(mixed $credential): array
+    private function credentialFrom(iterable|string $credential): array
     {
         if (!is_array($credential)) {
             return [];

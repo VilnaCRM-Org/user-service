@@ -7,6 +7,7 @@ namespace App\User\Infrastructure\Factory;
 use App\User\Application\DTO\VerifiedPasskeyCredential;
 use App\User\Application\Transformer\PasskeyEncodingTransformer;
 use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
+use Webauthn\CredentialRecord;
 
 /**
  * @psalm-api
@@ -19,7 +20,7 @@ final readonly class PasskeyVerifiedCredentialFactory
     ) {
     }
 
-    public function create(object $credentialRecord): VerifiedPasskeyCredential
+    public function create(CredentialRecord $credentialRecord): VerifiedPasskeyCredential
     {
         return new VerifiedPasskeyCredential(
             $this->encoding->encode($credentialRecord->publicKeyCredentialId),

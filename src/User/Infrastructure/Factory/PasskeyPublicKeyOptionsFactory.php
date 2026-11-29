@@ -11,6 +11,7 @@ use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
 use Webauthn\AuthenticatorSelectionCriteria;
 use Webauthn\PublicKeyCredentialCreationOptions;
+use Webauthn\PublicKeyCredentialOptions;
 use Webauthn\PublicKeyCredentialParameters;
 use Webauthn\PublicKeyCredentialRequestOptions;
 use Webauthn\PublicKeyCredentialRpEntity;
@@ -73,7 +74,7 @@ final readonly class PasskeyPublicKeyOptionsFactory implements
         ));
     }
 
-    private function convert(object $options): PasskeyPublicKeyOptions
+    private function convert(PublicKeyCredentialOptions $options): PasskeyPublicKeyOptions
     {
         return new PasskeyPublicKeyOptions(
             $this->jsonConverter->encodeOptions($options),

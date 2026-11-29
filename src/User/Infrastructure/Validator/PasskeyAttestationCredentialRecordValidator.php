@@ -9,7 +9,7 @@ use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
 use App\User\Infrastructure\Factory\PasskeyWebauthnFactoryInterface;
 use App\User\Infrastructure\Resolver\PasskeyCredentialResponseResolver;
-use LogicException;
+use Webauthn\CredentialRecord;
 
 /**
  * @psalm-api
@@ -27,32 +27,14 @@ final readonly class PasskeyAttestationCredentialRecordValidator
     /**
      * @param array<string, scalar|array|null> $credential
      */
-    public function verify(PasskeyChallenge $challenge, array $credential): object
+    public function verify(PasskeyChallenge $challenge, array $credential): CredentialRecord
     {
         $publicKeyCredential = $this->jsonConverter->decodeCredential($credential);
 
-        return $this->checkCredentialRecord(
-            $this->webauthnFactory->createAttestationValidator(),
+        return $this->webauthnFactory->createAttestationValidator()->check(
             $this->responseResolver->resolveAttestation($publicKeyCredential),
-            $this->jsonConverter->decodeCreationOptions($challenge->getOptions())
+            $this->jsonConverter->decodeCreationOptions($challenge->getOptions()),
+            $this->configuration->getRpId()
         );
-    }
-
-    private function checkCredentialRecord(
-        object $validator,
-        object $response,
-        object $options
-    ): object {
-        $check = [$validator, 'check'];
-        if (!is_callable($check)) {
-            throw new LogicException('Passkey attestation validator is invalid.');
-        }
-
-        $credentialRecord = $check($response, $options, $this->configuration->getRpId());
-        if (!is_object($credentialRecord)) {
-            throw new LogicException('Passkey attestation validator returned invalid record.');
-        }
-
-        return $credentialRecord;
     }
 }

@@ -181,24 +181,35 @@ final readonly class ApiRateLimitGraphQlPayloadResolver
     /**
      * @return array<array-key, array|string|int|float|bool|null>|null
      */
-    private function normalizeVariables(mixed $variables): ?array
-    {
-        if (is_string($variables)) {
-            try {
-                $variables = $this->jsonEncoder->decode($variables, JsonEncoder::FORMAT);
-            } catch (NotEncodableValueException) {
-                $variables = null;
-            }
-        }
+    private function normalizeVariables(
+        array|string|int|float|bool|null $variables
+    ): ?array {
+        $decoded = is_string($variables) ? $this->decodeVariablesJson($variables) : $variables;
 
-        if (!is_array($variables)) {
+        if (!is_array($decoded)) {
             return null;
         }
 
-        /** @var array<array-key, array|string|int|float|bool|null> $normalizedVariables */
-        $normalizedVariables = $variables;
+        return $this->normalizeVariableArray($decoded);
+    }
 
-        return $this->normalizeVariableArray($normalizedVariables);
+    /**
+     * @return array<array-key, array|string|int|float|bool|null>|null
+     */
+    private function decodeVariablesJson(string $json): ?array
+    {
+        try {
+            $decoded = $this->jsonEncoder->decode($json, JsonEncoder::FORMAT);
+        } catch (NotEncodableValueException) {
+            return null;
+        }
+
+        if (!is_array($decoded)) {
+            return null;
+        }
+
+        /** @var array<array-key, array|string|int|float|bool|null> $decoded */
+        return $decoded;
     }
 
     /**

@@ -128,16 +128,6 @@ abstract class PasskeyCredentialValidatorTestCase extends UnitTestCase
             ->willReturn($verifiedRecord);
     }
 
-    protected function createInvalidCredentialRecordValidator(): object
-    {
-        return new class() {
-            public function check(mixed ...$arguments): string
-            {
-                return 'invalid-record';
-            }
-        };
-    }
-
     protected function createValidator(): PasskeyCredentialValidator
     {
         return new PasskeyCredentialValidator(

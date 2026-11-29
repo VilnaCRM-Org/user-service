@@ -7,63 +7,50 @@ namespace App\Tests\Unit\User\Infrastructure\Factory;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\DTO\PasskeyConfiguration;
 use App\User\Infrastructure\Factory\PasskeyWebauthnFactory;
-use LogicException;
-use ReflectionMethod;
-use ReflectionProperty;
-use stdClass;
-use Symfony\Component\Serializer\SerializerInterface;
-use Webauthn\AttestationStatement\NoneAttestationStatementSupport;
+use Symfony\Component\Uid\Uuid;
+use Webauthn\CredentialRecord;
+use Webauthn\TrustPath\EmptyTrustPath;
 
 final class PasskeyWebauthnFactoryTest extends UnitTestCase
 {
-    public function testCreatesWebauthnCollaborators(): void
+    public function testCreatesDistinctValidatorsOnEveryCall(): void
     {
         $factory = $this->createFactory();
 
-        self::assertInstanceOf(SerializerInterface::class, $factory->createSerializer());
-        self::assertIsObject($factory->createAttestationValidator());
-        self::assertIsObject($factory->createAssertionValidator());
+        self::assertNotSame(
+            $factory->createAttestationValidator(),
+            $factory->createAttestationValidator()
+        );
+        self::assertNotSame(
+            $factory->createAssertionValidator(),
+            $factory->createAssertionValidator()
+        );
     }
 
-    public function testAttestationManagerIncludesNoneStatementSupport(): void
+    public function testSerializerRoundTripsCredentialRecord(): void
     {
-        $manager = $this->invokeFactoryMethod('createAttestationManager');
-        $supports = (new ReflectionProperty($manager, 'attestationStatementSupports'))
-            ->getValue($manager);
-
-        self::assertIsArray($supports);
-        self::assertArrayHasKey(0, $supports);
-        self::assertArrayHasKey('none', $supports);
-        self::assertInstanceOf(NoneAttestationStatementSupport::class, $supports[0]);
-        self::assertInstanceOf(NoneAttestationStatementSupport::class, $supports['none']);
-    }
-
-    public function testRejectsUnavailableWebauthnClass(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage(
-            'Passkey WebAuthn class Webauthn\\Missing\\ClassName is not available.'
+        $serializer = $this->createFactory()->createSerializer();
+        $credentialId = $this->faker->sha256();
+        $record = new CredentialRecord(
+            $credentialId,
+            'public-key',
+            [],
+            'none',
+            new EmptyTrustPath(),
+            Uuid::v4(),
+            $this->faker->sha256(),
+            $this->faker->uuid(),
+            1
         );
 
-        $this->invokeFactoryMethod('createWebauthnObject', 'Missing\\ClassName');
-    }
-
-    public function testRejectsUnavailableWebauthnMethod(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Passkey WebAuthn method missingMethod is not callable.');
-
-        $this->invokeFactoryMethod('call', new stdClass(), 'missingMethod');
-    }
-
-    public function testRejectsInvalidSerializerResult(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage(
-            'Passkey serializer factory returned an invalid serializer.'
+        $decoded = $serializer->deserialize(
+            $serializer->serialize($record, 'json'),
+            CredentialRecord::class,
+            'json'
         );
 
-        $this->invokeFactoryMethod('resolveSerializer', new stdClass());
+        self::assertInstanceOf(CredentialRecord::class, $decoded);
+        self::assertSame($credentialId, $decoded->publicKeyCredentialId);
     }
 
     private function createFactory(): PasskeyWebauthnFactory
@@ -75,12 +62,5 @@ final class PasskeyWebauthnFactoryTest extends UnitTestCase
             300,
             300
         ));
-    }
-
-    private function invokeFactoryMethod(string $methodName, mixed ...$arguments): mixed
-    {
-        $method = new ReflectionMethod(PasskeyWebauthnFactory::class, $methodName);
-
-        return $method->invoke($this->createFactory(), ...$arguments);
     }
 }

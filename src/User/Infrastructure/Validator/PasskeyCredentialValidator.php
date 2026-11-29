@@ -12,7 +12,6 @@ use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Infrastructure\Converter\PasskeyJsonConverterInterface;
 use App\User\Infrastructure\Factory\PasskeyVerifiedCredentialFactory;
 use Exception;
-use LogicException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 
@@ -84,8 +83,6 @@ final class PasskeyCredentialValidator implements PasskeyCredentialValidatorInte
         try {
             return $verification();
         } catch (BadRequestHttpException $exception) {
-            throw $exception;
-        } catch (LogicException $exception) {
             throw $exception;
         } catch (Exception $exception) {
             throw new UnauthorizedHttpException(
