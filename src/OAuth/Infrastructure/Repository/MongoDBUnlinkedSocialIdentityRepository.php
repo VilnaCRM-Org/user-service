@@ -14,8 +14,6 @@ use Throwable;
 
 /**
  * @extends ServiceDocumentRepository<UnlinkedSocialIdentity>
- *
- * @psalm-suppress UnusedClass - Used via dependency injection
  */
 final class MongoDBUnlinkedSocialIdentityRepository extends ServiceDocumentRepository implements
     UnlinkedSocialIdentityRepositoryInterface
