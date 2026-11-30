@@ -3118,7 +3118,6 @@ components:
             - string
             - 'null'
         avatarUrl:
-          readOnly: true
           type:
             - string
             - 'null'
@@ -3258,7 +3257,6 @@ components:
             - string
             - 'null'
         avatarUrl:
-          readOnly: true
           type:
             - string
             - 'null'
@@ -3289,7 +3287,6 @@ components:
                 - string
                 - 'null'
             avatarUrl:
-              readOnly: true
               type:
                 - string
                 - 'null'
