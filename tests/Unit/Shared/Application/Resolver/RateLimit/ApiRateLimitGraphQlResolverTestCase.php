@@ -4,12 +4,25 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
+use Symfony\Component\HttpFoundation\Request;
+
 /**
  * Groups the GraphQL resolver tests under one parent, so that the shared rate-limit
  * test case keeps a balanced class hierarchy.
  */
 abstract class ApiRateLimitGraphQlResolverTestCase extends RateLimitClientTestCase
 {
+    /**
+     * @return list<array{name: string, key: string}> immediate targets, then deferred ones
+     */
+    protected function resolveBothPhases(
+        ApiRateLimitGraphQlResolver $resolver,
+        Request $request
+    ): array {
+        return array_merge($resolver->resolve($request), $resolver->resolveDeferred($request));
+    }
+
     /**
      * @param list<array{name: string, key: string}> $targets
      *

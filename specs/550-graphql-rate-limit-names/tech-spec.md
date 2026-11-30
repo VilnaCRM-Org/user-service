@@ -35,6 +35,11 @@ same wrong names, so they passed.
 - The old `completeTwoFactor` substring match in `ApiRateLimitAuthTargetResolver` was removed;
   the GraphQL resolver is the single source (it also matched `completeTwoFactorUser`, which
   consumed the 2FA limiters twice per request).
+- GraphQL targets resolve in two phases: `ApiRateLimitGraphQlResolver::resolve()` returns every
+  target that needs no read (one `twofa_verification_ip` per `completeTwoFactorUser`
+  occurrence) and `resolveDeferred()` returns the `twofa_verification_user` targets. The
+  listener consumes the first phase and runs the second (the pending-session reads) only after
+  all of it was accepted, so reads per admitted request never exceed the IP tokens it consumed.
 - No change to limits or quality configs.
 
 ## Design: where the parse happens

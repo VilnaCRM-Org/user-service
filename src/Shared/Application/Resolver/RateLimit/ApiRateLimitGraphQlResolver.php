@@ -57,6 +57,10 @@ final readonly class ApiRateLimitGraphQlResolver
     }
 
     /**
+     * Phase 1: every target that needs no repository read. Each completeTwoFactorUser
+     * occurrence yields one twofa_verification_ip target, so consuming these first caps
+     * the pending-session reads that resolveDeferred() may do for the request.
+     *
      * @return list<array{name: string, key: string}>
      */
     public function resolve(Request $request): array
@@ -68,22 +72,44 @@ final readonly class ApiRateLimitGraphQlResolver
         // One entry per field occurrence: every aliased or repeated mutation
         // executes server-side, so each consumes its own limiter token with its
         // own input (e.g. two signInUser calls for different emails).
-        $invocations = $this->mutationExtractor->extract($request);
-        $userIdsBySession = $this->twoFactorUserResolver->resolve(
-            $this->buildIpKey($request),
-            $this->collectPendingSessionIds($invocations)
-        );
-
         $targets = [];
-        foreach ($invocations as $invocation) {
+        foreach ($this->mutationExtractor->extract($request) as $invocation) {
             $fieldTargets = $this->resolveMutationTargets(
                 $request,
                 $invocation->field,
-                $invocation->input,
-                $userIdsBySession
+                $invocation->input
             );
             foreach ($fieldTargets as $target) {
                 $targets[] = $target;
+            }
+        }
+
+        return $targets;
+    }
+
+    /**
+     * Phase 2: the per-user completeTwoFactorUser targets. It reads pending sessions, so
+     * the caller must run it only after every target of resolve() has been consumed.
+     *
+     * @return list<array{name: string, key: string}>
+     */
+    public function resolveDeferred(Request $request): array
+    {
+        if ($this->pathResolver->resolve($request) !== self::GRAPHQL_PATH) {
+            return [];
+        }
+
+        $invocations = $this->mutationExtractor->extract($request);
+        $sessionIds = $this->collectPendingSessionIds($invocations);
+        $userIdsBySession = $this->twoFactorUserResolver->resolve($sessionIds);
+
+        $targets = [];
+        foreach ($sessionIds as $sessionId) {
+            if (isset($userIdsBySession[$sessionId])) {
+                $targets[] = [
+                    'name' => 'twofa_verification_user',
+                    'key' => $this->buildUserKey($userIdsBySession[$sessionId]),
+                ];
             }
         }
 
@@ -110,23 +136,20 @@ final readonly class ApiRateLimitGraphQlResolver
 
     /**
      * @param array<array-key, array|bool|float|int|string|null> $input
-     * @param array<string, string> $userIdsBySession
      *
      * @return list<array{name: string, key: string}>
      */
     private function resolveMutationTargets(
         Request $request,
         string $mutation,
-        array $input,
-        array $userIdsBySession
+        array $input
     ): array {
         return match ($mutation) {
             self::MUTATION_SIGN_IN => $this->resolveSignInTargets($request, $input),
             self::MUTATION_REFRESH_TOKEN => $this->ipTarget($request, 'refresh_token'),
-            self::MUTATION_COMPLETE_TWO_FACTOR => $this->resolveTwoFactorTargets(
+            self::MUTATION_COMPLETE_TWO_FACTOR => $this->ipTarget(
                 $request,
-                $input,
-                $userIdsBySession
+                'twofa_verification_ip'
             ),
             self::MUTATION_CONFIRM_PASSWORD_RESET => $this->ipTarget(
                 $request,
@@ -181,31 +204,6 @@ final readonly class ApiRateLimitGraphQlResolver
             $targets[] = [
                 'name' => 'signin_email',
                 'key' => $this->buildEmailKey(strtolower(trim($email))),
-            ];
-        }
-
-        return $targets;
-    }
-
-    /**
-     * @param array<array-key, array|bool|float|int|string|null> $input
-     * @param array<string, string> $userIdsBySession
-     *
-     * @return list<array{name: string, key: string}>
-     */
-    private function resolveTwoFactorTargets(
-        Request $request,
-        array $input,
-        array $userIdsBySession
-    ): array {
-        $targets = [['name' => 'twofa_verification_ip', 'key' => $this->buildIpKey($request)]];
-
-        $sessionId = $this->resolveInputString($input, 'pendingSessionId');
-        $userId = $sessionId === null ? null : ($userIdsBySession[$sessionId] ?? null);
-        if ($userId !== null) {
-            $targets[] = [
-                'name' => 'twofa_verification_user',
-                'key' => $this->buildUserKey($userId),
             ];
         }
 

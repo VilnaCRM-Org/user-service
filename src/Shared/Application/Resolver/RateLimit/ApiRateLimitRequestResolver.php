@@ -70,6 +70,17 @@ final readonly class ApiRateLimitRequestResolver
     }
 
     /**
+     * Targets that need a repository read; consume them only after every target of
+     * resolveEndpointLimiters() was accepted.
+     *
+     * @return list<array{name: string, key: string}>
+     */
+    public function resolveDeferredEndpointLimiters(Request $request): array
+    {
+        return $this->graphQlResolver->resolveDeferred($request);
+    }
+
+    /**
      * @return list<array{name: string, key: string}>
      */
     private function resolveSingleEndpointLimiters(

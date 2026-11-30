@@ -338,15 +338,15 @@ final class ApiRateLimitRequestResolverLimitersTest extends ApiRateLimitRequestR
             '203.0.113.13'
         );
 
-        $targets = $this->createRequestResolver(null, $repository)
-            ->resolveEndpointLimiters($request);
+        $resolver = $this->createRequestResolver(null, $repository);
 
         self::assertSame(
-            [
-                ['name' => 'twofa_verification_ip', 'key' => 'ip:203.0.113.13'],
-                ['name' => 'twofa_verification_user', 'key' => 'user:' . $userId],
-            ],
-            $targets
+            [['name' => 'twofa_verification_ip', 'key' => 'ip:203.0.113.13']],
+            $resolver->resolveEndpointLimiters($request)
+        );
+        self::assertSame(
+            [['name' => 'twofa_verification_user', 'key' => 'user:' . $userId]],
+            $resolver->resolveDeferredEndpointLimiters($request)
         );
     }
 }

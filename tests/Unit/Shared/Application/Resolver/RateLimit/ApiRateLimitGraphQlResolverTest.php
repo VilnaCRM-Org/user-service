@@ -179,7 +179,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
 
         $resolver = $this->createGraphQlResolver(null, $repository);
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertSame('ip:198.51.100.40', $byName['twofa_verification_ip']);
         self::assertSame('user:' . $userId, $byName['twofa_verification_user']);
@@ -211,7 +211,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         $resolver = $this->createGraphQlResolver(
             $this->createClientIdentityResolver($jwtConverter)
         );
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertSame('user:' . $userId, $byName['signout']);
     }
@@ -239,7 +239,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         $resolver = $this->createGraphQlResolver(
             $this->createClientIdentityResolver($jwtConverter)
         );
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertSame('user:' . $userId, $byName['signout_all']);
         self::assertArrayNotHasKey('signout', $byName);
@@ -294,7 +294,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
 
         $byName = array_column(
-            $this->createGraphQlResolver(null, null)->resolve($request),
+            $this->resolveBothPhases($this->createGraphQlResolver(null, null), $request),
             'key',
             'name'
         );
@@ -319,7 +319,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
 
         $resolver = $this->createGraphQlResolver(null, $repository);
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertArrayHasKey('twofa_verification_ip', $byName);
         self::assertArrayNotHasKey('twofa_verification_user', $byName);
@@ -343,7 +343,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
 
         $resolver = $this->createGraphQlResolver(null, $repository);
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertArrayHasKey('twofa_verification_ip', $byName);
         self::assertArrayNotHasKey('twofa_verification_user', $byName);
@@ -361,7 +361,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
 
         $resolver = $this->createGraphQlResolver(null, $repository);
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertArrayHasKey('twofa_verification_ip', $byName);
         self::assertArrayNotHasKey('twofa_verification_user', $byName);

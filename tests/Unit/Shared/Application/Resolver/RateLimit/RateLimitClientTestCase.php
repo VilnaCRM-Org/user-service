@@ -21,8 +21,6 @@ use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use GraphQL\Language\Parser;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\RateLimiter\RateLimiterFactory;
-use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 
 abstract class RateLimitClientTestCase extends UnitTestCase
 {
@@ -84,7 +82,6 @@ abstract class RateLimitClientTestCase extends UnitTestCase
     protected function createGraphQlResolver(
         ?ApiRateLimitClientIdentityResolver $clientIdentityResolver = null,
         ?PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository = null,
-        ?RateLimiterFactory $twoFactorIpLimiterFactory = null,
     ): ApiRateLimitGraphQlResolver {
         $resolver = $clientIdentityResolver ?? $this->createClientIdentityResolver();
 
@@ -97,30 +94,13 @@ abstract class RateLimitClientTestCase extends UnitTestCase
             ),
             $resolver,
             new ApiRateLimitPathResolver(),
-            new PendingTwoFactorUserResolver(
-                $twoFactorIpLimiterFactory ?? $this->createIpLimiterFactory(100),
-                $pendingTwoFactorRepository,
-            ),
-        );
-    }
-
-    protected function createIpLimiterFactory(int $limit): RateLimiterFactory
-    {
-        return new RateLimiterFactory(
-            [
-                'id' => 'twofa_verification_ip',
-                'policy' => 'token_bucket',
-                'limit' => $limit,
-                'rate' => ['interval' => '1 minute', 'amount' => $limit],
-            ],
-            new InMemoryStorage()
+            new PendingTwoFactorUserResolver($pendingTwoFactorRepository),
         );
     }
 
     protected function createRequestResolver(
         ?JwtTokenConverterInterface $jwtConverter = null,
         ?PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository = null,
-        ?RateLimiterFactory $twoFactorIpLimiterFactory = null,
     ): ApiRateLimitRequestResolver {
         $clientIdentityResolver = $this->createClientIdentityResolver($jwtConverter);
 
@@ -133,7 +113,6 @@ abstract class RateLimitClientTestCase extends UnitTestCase
             $this->createGraphQlResolver(
                 $clientIdentityResolver,
                 $pendingTwoFactorRepository,
-                $twoFactorIpLimiterFactory,
             ),
             new ApiRateLimitUserAvatarResolver(
                 $clientIdentityResolver,

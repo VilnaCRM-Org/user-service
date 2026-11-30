@@ -30,7 +30,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimit;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
-use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 
 final class ApiRateLimitListenerTest extends UnitTestCase
 {
@@ -342,17 +341,7 @@ final class ApiRateLimitListenerTest extends UnitTestCase
             ),
             $clientIdentityResolver,
             new ApiRateLimitPathResolver(),
-            new PendingTwoFactorUserResolver(
-                new RateLimiterFactory(
-                    [
-                        'id' => 'twofa_verification_ip',
-                        'policy' => 'token_bucket',
-                        'limit' => 5,
-                        'rate' => ['interval' => '1 minute', 'amount' => 5],
-                    ],
-                    new InMemoryStorage()
-                ),
-            ),
+            new PendingTwoFactorUserResolver(),
         );
     }
 
