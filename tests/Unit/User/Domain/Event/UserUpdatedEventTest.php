@@ -16,11 +16,46 @@ final class UserUpdatedEventTest extends UnitTestCase
         $previousEmail = $this->faker->email();
         $eventId = $this->faker->uuid();
 
-        $event = new UserUpdatedEvent($userId, $email, $previousEmail, $eventId);
+        $event = new UserUpdatedEvent(
+            $userId,
+            $email,
+            $previousEmail,
+            true,
+            $eventId
+        );
 
         $this->assertEquals($userId, $event->userId);
         $this->assertEquals($email, $event->email);
         $this->assertEquals($previousEmail, $event->previousEmail);
+        $this->assertTrue($event->fullNameChanged);
+    }
+
+    public function testToPrimitivesCarriesTheFullNameFlag(): void
+    {
+        $event = new UserUpdatedEvent(
+            $this->faker->uuid(),
+            $this->faker->email(),
+            null,
+            true,
+            $this->faker->uuid()
+        );
+
+        $this->assertTrue($event->toPrimitives()['fullNameChanged']);
+    }
+
+    public function testFromPrimitivesTreatsAMissingFlagAsNoNameChange(): void
+    {
+        $event = UserUpdatedEvent::fromPrimitives(
+            [
+                'userId' => $this->faker->uuid(),
+                'email' => $this->faker->email(),
+            ],
+            $this->faker->uuid(),
+            $this->faker->date()
+        );
+
+        $this->assertFalse($event->fullNameChanged);
+        $this->assertNull($event->previousEmail);
     }
 
     public function testFromPrimitivesAndToPrimitives(): void
@@ -35,6 +70,7 @@ final class UserUpdatedEventTest extends UnitTestCase
             $userId,
             $email,
             $previousEmail,
+            true,
             $eventId,
             $occurredOn
         );
@@ -66,6 +102,7 @@ final class UserUpdatedEventTest extends UnitTestCase
             $userId,
             $email,
             $previousEmail,
+            true,
             $eventId,
             $occurredOn
         );
@@ -85,6 +122,7 @@ final class UserUpdatedEventTest extends UnitTestCase
             $userId,
             $email,
             $previousEmail,
+            true,
             $eventId,
             $occurredOn
         );

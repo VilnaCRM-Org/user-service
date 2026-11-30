@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\User\Application\EventSubscriber;
 
-use App\Tests\Integration\User\UserIntegrationTestCase;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Twig\Environment;
 
-final class ConfirmationEmailTemplateTest extends UserIntegrationTestCase
+final class ConfirmationEmailTemplateTest extends UserEventSubscriberIntegrationTestCase
 {
     private Environment $twig;
     private string $previousLocale = 'en';

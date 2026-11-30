@@ -56,6 +56,7 @@ type Query {
     "Returns the elements in the list that come after the specified cursor."
     after: String
   ): UserCursorConnection
+  meUser: User
 }
 
 "A node, according to the Relay specification."
@@ -142,6 +143,7 @@ type HealthCheckPageInfo {
 type User implements Node {
   id: ID!
   confirmed: Boolean!
+  twoFactorEnabled: Boolean
 
   "Whether the account has a password set (false for social sign-in only accounts)."
   hasPassword: Boolean

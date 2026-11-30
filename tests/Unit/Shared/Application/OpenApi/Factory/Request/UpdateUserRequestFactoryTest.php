@@ -80,7 +80,8 @@ final class UpdateUserRequestFactoryTest extends UnitTestCase
             'Password1!',
             255,
             null,
-            Requirement::OPTIONAL
+            Requirement::OPTIONAL,
+            '\\S'
         );
     }
 

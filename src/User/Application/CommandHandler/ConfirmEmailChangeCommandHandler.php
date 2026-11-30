@@ -54,7 +54,12 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
         // the e-mail is a recovery identifier and an attacker may hold a session.
         $this->eventBus->publish(
             $changed,
-            $this->userUpdateEventFactory->createUserUpdated($user, $previousEmail, $eventId),
+            $this->userUpdateEventFactory->createUserUpdated(
+                $user,
+                $previousEmail,
+                false,
+                $eventId
+            ),
             $this->sessionsRevoker->revoke($user->getId(), '', 'email_change', $eventId)
         );
     }

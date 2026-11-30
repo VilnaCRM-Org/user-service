@@ -218,10 +218,14 @@ final class UserProfileStateTest extends UserTestCase
 
     private function stubPasswordChanged(string $eventID): PasswordChangedEvent
     {
-        $event = new PasswordChangedEvent($this->subject->getEmail(), $eventID);
+        $event = new PasswordChangedEvent(
+            $this->subject->getId(),
+            $this->subject->getEmail(),
+            $eventID
+        );
         $this->userUpdateEventFactory->expects($this->once())
             ->method('createPasswordChanged')
-            ->with($this->subject->getEmail(), $eventID)
+            ->with($this->subject->getId(), $this->subject->getEmail(), $eventID)
             ->willReturn($event);
 
         return $event;

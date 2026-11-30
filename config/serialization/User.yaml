@@ -12,3 +12,5 @@ App\User\Domain\Entity\User:
       groups: ['output']
     pendingEmail:
       groups: ['output']
+    twoFactorEnabled:
+      groups: ['output']

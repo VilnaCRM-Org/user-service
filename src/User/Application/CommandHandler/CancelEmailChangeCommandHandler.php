@@ -35,6 +35,7 @@ final readonly class CancelEmailChangeCommandHandler implements CommandHandlerIn
             $this->userUpdateEventFactory->createUserUpdated(
                 $user,
                 null,
+                false,
                 $this->eventIdFactory->generate()
             )
         );

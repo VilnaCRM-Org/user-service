@@ -35,12 +35,23 @@ final class UserGraphQLQueryContext implements Context
     }
 
     /**
-     * @Given requesting to return user's id, email and initials
+     * @Given requesting to return user's id, email, initials and confirmed status
      */
-    public function expectingToGetIdEmailAndInitials(): void
+    public function expectingToGetIdEmailInitialsAndConfirmed(): void
     {
-        $this->expectingToGetIdAndEmail();
+        $this->state->addResponseField('id');
+        $this->state->addResponseField('email');
         $this->state->addResponseField('initials');
+        $this->state->addResponseField('confirmed');
+    }
+
+    /**
+     * @Given requesting to return user's id and twoFactorEnabled
+     */
+    public function expectingToGetIdAndTwoFactorEnabled(): void
+    {
+        $this->state->addResponseField('id');
+        $this->state->addResponseField('twoFactorEnabled');
     }
 
     /**
@@ -49,6 +60,15 @@ final class UserGraphQLQueryContext implements Context
     public function expectingToGetIdAndInitials(): void
     {
         $this->state->addResponseField('id');
+        $this->state->addResponseField('initials');
+    }
+
+    /**
+     * @Given requesting to return user's id, email and initials
+     */
+    public function expectingToGetIdEmailAndInitials(): void
+    {
+        $this->expectingToGetIdAndEmail();
         $this->state->addResponseField('initials');
     }
 
@@ -71,6 +91,19 @@ final class UserGraphQLQueryContext implements Context
         $query = (string) (new RootType($this->state->getQueryName()))->addArgument(
             new Argument('id', $id)
         )->addSubTypes($this->state->getResponseContent());
+
+        $this->state->setQuery('query' . $query);
+    }
+
+    /**
+     * @Given getting the current user
+     */
+    public function gettingCurrentUser(): void
+    {
+        $this->state->setQueryName('meUser');
+
+        $query = (string) (new RootType($this->state->getQueryName()))
+            ->addSubTypes($this->state->getResponseContent());
 
         $this->state->setQuery('query' . $query);
     }

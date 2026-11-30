@@ -15,6 +15,14 @@ use App\User\Domain\ValueObject\UserUpdate;
 
 class User implements UserInterface
 {
+    public const TWO_FACTOR_CODE_INVALID_MESSAGE = 'Invalid two-factor code.';
+    public const TWO_FACTOR_SESSION_EXPIRED_MESSAGE = 'Invalid or expired two-factor session.';
+    public const TWO_FACTOR_SETUP_NOT_INITIATED_MESSAGE = 'Two-factor setup not initiated.';
+    public const TWO_FACTOR_NOT_ENABLED_MESSAGE = 'Two-factor authentication is not enabled.';
+    public const TWO_FACTOR_ALREADY_ENABLED_MESSAGE =
+        'Two-factor authentication is already enabled.';
+    public const TWO_FACTOR_REAUTH_REQUIRED_MESSAGE = 'Re-authentication required.';
+
     private bool $confirmed;
     private bool $twoFactorEnabled;
     private ?string $twoFactorSecret;
@@ -89,6 +97,7 @@ class User implements UserInterface
         $this->normalizedEmail = $normalizedEmail;
     }
 
+    #[\Override]
     public function getInitials(): string
     {
         return $this->initials;
@@ -232,7 +241,11 @@ class User implements UserInterface
         $this->hasPassword = true;
 
         return $events->add(
-            $userUpdateEventFactory->createPasswordChanged($this->email, $eventID)
+            $userUpdateEventFactory->createPasswordChanged(
+                (string) $this->id,
+                $this->email,
+                $eventID
+            )
         );
     }
 
@@ -250,7 +263,11 @@ class User implements UserInterface
         $this->hasPassword = true;
 
         return new DomainEventCollection(
-            $userUpdateEventFactory->createPasswordChanged($this->email, $eventID)
+            $userUpdateEventFactory->createPasswordChanged(
+                (string) $this->id,
+                $this->email,
+                $eventID
+            )
         );
     }
 

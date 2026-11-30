@@ -93,7 +93,7 @@ final class PasswordResetConfirmationPublisherTest extends UnitTestCase
 
         $this->userUpdatedEventFactory->expects($this->once())
             ->method('create')
-            ->with($user, null, $eventId)
+            ->with($user, null, false, $eventId)
             ->willReturn($userUpdatedEvent);
 
         return [$passwordResetEvent, $userUpdatedEvent];

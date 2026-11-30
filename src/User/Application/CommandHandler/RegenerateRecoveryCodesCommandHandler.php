@@ -44,7 +44,9 @@ final readonly class RegenerateRecoveryCodesCommandHandler implements CommandHan
         $user = $this->authenticatedUserResolver->resolve($email);
 
         if (!$user->isTwoFactorEnabled()) {
-            throw new AccessDeniedHttpException('Two-factor authentication is not enabled.');
+            throw new AccessDeniedHttpException(
+                User::TWO_FACTOR_NOT_ENABLED_MESSAGE
+            );
         }
 
         return $user;

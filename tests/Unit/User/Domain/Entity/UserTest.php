@@ -296,12 +296,13 @@ final class UserTest extends UserTestCase
         string $eventID
     ): PasswordChangedEvent {
         $event = new PasswordChangedEvent(
+            $this->user->getId(),
             $this->user->getEmail(),
             $eventID
         );
         $this->userUpdateEventFactory->expects($this->once())
             ->method('createPasswordChanged')
-            ->with($this->user->getEmail(), $eventID)
+            ->with($this->user->getId(), $this->user->getEmail(), $eventID)
             ->willReturn($event);
 
         return $event;

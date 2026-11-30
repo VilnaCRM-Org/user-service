@@ -47,6 +47,7 @@ final readonly class UpdateUserCommandHandler implements CommandHandlerInterface
         $user = $command->user;
         $update = $command->updateData;
         $previousEmail = $user->getEmail();
+        $previousInitials = $user->getInitials();
 
         $events = $user->update(
             $update,
@@ -61,6 +62,7 @@ final readonly class UpdateUserCommandHandler implements CommandHandlerInterface
         return $events->add($this->userUpdateEventFactory->createUserUpdated(
             $user,
             $previousEmail !== $user->getEmail() ? $previousEmail : null,
+            $previousInitials !== $user->getInitials(),
             $eventId
         ));
     }
