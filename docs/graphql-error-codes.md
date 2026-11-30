@@ -111,10 +111,10 @@ Fallback codes, by status of the HTTP exception:
 | 5xx       | `SERVER_ERROR`         |
 
 The message-to-code table lives in `HttpExceptionErrorCodeResolver`. The message is the matching
-key, so each one lives in a single public constant on that class and every throw site references
-the constant instead of repeating the text. A unit test fails if a mapped constant is no longer
+key, so each one lives in a single public `TWO_FACTOR_*_MESSAGE` constant on `User`; every throw
+site and the resolver's private map reference that constant instead of repeating the text. A unit test fails if a mapped constant is no longer
 used at a throw site in `src`, so a reword cannot silently drop its code. To change a message,
-edit the constant.
+edit the constant on `User`.
 
 ## Adding a code
 
@@ -122,6 +122,8 @@ edit the constant.
    resolver for an HTTP exception).
 2. Add its status to `exceptionToStatus` in both resource files and to `domain_exception_to_status`.
 3. Add it to this page and to a Behat scenario in `features/graphql_error_codes.feature`.
+4. Add it to `DomainExceptionCatalogueTest::RELEASED_CODES`. Never change an existing entry there:
+   that test fails when a released code changes.
 
 ## Implementation
 

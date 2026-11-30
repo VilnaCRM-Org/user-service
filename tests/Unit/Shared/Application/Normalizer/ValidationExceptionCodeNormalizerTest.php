@@ -173,6 +173,28 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
         );
     }
 
+    public function testStringableMessageKeptByTheRealInnerNormalizerGetsItsCode(): void
+    {
+        $foreign = $this->createStub(ConstraintViolationInterface::class);
+        $foreign->method('getPropertyPath')->willReturn('email');
+        $foreign->method('getMessage')->willReturn(new class () implements \Stringable {
+            #[\Override]
+            public function __toString(): string
+            {
+                return 'taken';
+            }
+        });
+        $foreign->method('getConstraint')->willReturn(new UniqueEmail());
+
+        $normalized = $this->normalizer->normalize(
+            $this->createError(new ConstraintViolationList([$foreign]))
+        );
+        $violation = $normalized['extensions']['violations'][0];
+
+        $this->assertSame('EMAIL_ALREADY_REGISTERED', $violation['code']);
+        $this->assertSame('taken', (string) $violation['message']);
+    }
+
     /**
      * @param array<int, array{path: string, message: string}> $payload
      * @param array<int, ConstraintViolationInterface> $violations

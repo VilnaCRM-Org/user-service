@@ -95,12 +95,13 @@ final readonly class ValidationExceptionCodeNormalizer implements
             }
         }
 
-        /** @var array<int, array{path: string, message: string}> $payloads */
+        /** @var array<int, array{path: string, message: string|\Stringable}> $payloads */
         $payloads = $error['extensions']['violations'];
         foreach ($payloads as $index => $payload) {
-            if (isset($codes[$payload['path']][$payload['message']])) {
+            $message = (string) $payload['message'];
+            if (isset($codes[$payload['path']][$message])) {
                 $error['extensions']['violations'][$index]['code'] =
-                    $codes[$payload['path']][$payload['message']];
+                    $codes[$payload['path']][$message];
             }
         }
     }
