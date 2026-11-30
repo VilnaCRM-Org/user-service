@@ -90,6 +90,7 @@ class User implements UserInterface
         $this->normalizedEmail = $normalizedEmail;
     }
 
+    #[\Override]
     public function getInitials(): string
     {
         return $this->initials;
@@ -302,6 +303,7 @@ class User implements UserInterface
 
         return new DomainEventCollection(
             $userUpdateEventFactory->createPasswordChanged(
+                (string) $this->id,
                 $this->email,
                 $eventID
             )

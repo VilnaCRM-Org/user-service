@@ -352,28 +352,14 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
     private function setupUpdateMocks(UserInterface $user): void
     {
         $eventId = $this->faker->uuid();
+        [$id, $email] = [$user->getId(), $user->getEmail()];
 
         $this->userUpdateEventFactory->method('createEmailChanged')
-            ->willReturn(new EmailChangedEvent(
-                $user->getId(),
-                $user->getEmail(),
-                $user->getEmail(),
-                $eventId
-            ));
-
+            ->willReturn(new EmailChangedEvent($id, $email, $email, $eventId));
         $this->userUpdateEventFactory->method('createPasswordChanged')
-            ->willReturn(new PasswordChangedEvent(
-                $user->getEmail(),
-                $eventId
-            ));
-
+            ->willReturn(new PasswordChangedEvent($id, $email, $eventId));
         $this->userUpdateEventFactory->method('createUserUpdated')
-            ->willReturn(new UserUpdatedEvent(
-                $user->getId(),
-                $user->getEmail(),
-                null,
-                $eventId
-            ));
+            ->willReturn(new UserUpdatedEvent($id, $email, null, false, $eventId));
     }
 
     private function createHandler(): UpdateUserCommandHandler
@@ -479,21 +465,16 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
         string $previousEmail
     ): void {
         $eventId = $this->faker->uuid();
+        [$id, $email] = [$user->getId(), $user->getEmail()];
 
         $this->userUpdateEventFactory->method('createEmailChanged')
-            ->willReturn(new EmailChangedEvent(
-                $user->getId(),
-                $user->getEmail(),
-                $previousEmail,
-                $eventId
-            ));
+            ->willReturn(new EmailChangedEvent($id, $email, $previousEmail, $eventId));
         $this->userUpdateEventFactory->method('createPasswordChanged')
-            ->willReturn(new PasswordChangedEvent($user->getEmail(), $eventId));
-        $event = new UserUpdatedEvent($user->getId(), $user->getEmail(), $previousEmail, $eventId);
+            ->willReturn(new PasswordChangedEvent($id, $email, $eventId));
         $this->userUpdateEventFactory->expects($this->once())
             ->method('createUserUpdated')
-            ->with($user, $previousEmail, $this->anything())
-            ->willReturn($event);
+            ->with($user, $previousEmail, true, $this->anything())
+            ->willReturn(new UserUpdatedEvent($id, $email, $previousEmail, false, $eventId));
     }
 
     private function expectAllSessionsRevokedEventFactory(

@@ -5,12 +5,11 @@ declare(strict_types=1);
 namespace App\Tests\Integration\User\Application\EventSubscriber;
 
 use App\Tests\Integration\TestEmailSendingUtils;
-use App\Tests\Integration\User\UserIntegrationTestCase;
 use App\User\Application\EventSubscriber\ConfirmationEmailSentEventSubscriber;
 use App\User\Domain\Event\ConfirmationEmailSentEvent;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 
-final class ConfirmationEmailSendEventSubscriberTest extends UserIntegrationTestCase
+final class ConfirmationEmailSendEventSubscriberTest extends UserEventSubscriberIntegrationTestCase
 {
     private ConfirmationEmailSentEventSubscriber $subscriber;
     private TestEmailSendingUtils $emailUtils;

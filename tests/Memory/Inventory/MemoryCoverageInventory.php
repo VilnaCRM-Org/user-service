@@ -62,6 +62,7 @@ final class MemoryCoverageInventory
         'graphQLCreateUser',
         'graphQLDeleteUser',
         'graphQLDisableTwoFactor',
+        'graphQLGetCurrentUser',
         'graphQLGetUser',
         'graphQLGetUsers',
         'graphQLRefreshToken',
@@ -77,6 +78,7 @@ final class MemoryCoverageInventory
 
     public const BEHAT_FEATURES = [
         'account_lockout',
+        'account_notifications',
         'auth_gate',
         'cookie_security',
         'cors',
@@ -106,6 +108,7 @@ final class MemoryCoverageInventory
         'user_graphql_operations',
         'user_localization',
         'user_operations',
+        'user_two_factor_enabled',
     ];
 
     private const GRAPHQL_AUTH_LOAD_SCENARIOS = [
@@ -316,6 +319,7 @@ final class MemoryCoverageInventory
     {
         return self::featureCoverage(
             [
+                'account_notifications',
                 'password_reset',
                 'password_reset_auth_integration',
             ],
@@ -366,7 +370,10 @@ final class MemoryCoverageInventory
     private static function userFeatureMemoryTests(): array
     {
         return self::featureCoverage(
-            ['user_localization'],
+            [
+                'user_localization',
+                'user_two_factor_enabled',
+            ],
             UserLifecycleMemoryTest::class,
             'testGetUsersScenarioReusesSameKernelAcrossRepeatedRequests',
         ) + self::featureCoverage(

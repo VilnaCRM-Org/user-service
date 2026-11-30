@@ -59,7 +59,11 @@ final class MemoryCoverageCatalog
         [
             'id' => 'user_query_and_cache',
             'loadScripts' => ['cachePerformance', 'getUser', 'getUsers'],
-            'features' => ['user_localization', 'user_operations'],
+            'features' => [
+                'user_localization',
+                'user_operations',
+                'user_two_factor_enabled',
+            ],
         ],
         [
             'id' => 'user_mutation_and_resend',
@@ -69,7 +73,11 @@ final class MemoryCoverageCatalog
                 'resendEmailToUser',
                 'updateUser',
             ],
-            'features' => ['user_localization', 'user_operations'],
+            'features' => [
+                'account_notifications',
+                'user_localization',
+                'user_operations',
+            ],
         ],
         [
             'id' => 'session_lifecycle',
@@ -98,7 +106,11 @@ final class MemoryCoverageCatalog
         [
             'id' => 'password_reset_lifecycle',
             'loadScripts' => ['resetPassword', 'resetPasswordConfirm'],
-            'features' => ['password_reset', 'password_reset_auth_integration'],
+            'features' => [
+                'account_notifications',
+                'password_reset',
+                'password_reset_auth_integration',
+            ],
         ],
     ];
 
@@ -138,16 +150,19 @@ final class MemoryCoverageCatalog
                 'graphQLConfirmUser',
                 'graphQLCreateUser',
                 'graphQLDeleteUser',
+                'graphQLGetCurrentUser',
                 'graphQLGetUser',
                 'graphQLGetUsers',
                 'graphQLResendEmailToUser',
                 'graphQLUpdateUser',
             ],
             'features' => [
+                'account_notifications',
                 'graphql_authentication',
                 'graphql_error_codes',
                 'user_graphql_localization',
                 'user_graphql_operations',
+                'user_two_factor_enabled',
             ],
         ],
         [
@@ -156,7 +171,7 @@ final class MemoryCoverageCatalog
                 'graphQLConfirmPasswordReset',
                 'graphQLRequestPasswordReset',
             ],
-            'features' => ['graphql_password_reset'],
+            'features' => ['account_notifications', 'graphql_password_reset'],
         ],
         [
             'id' => 'hardening',

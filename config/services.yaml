@@ -87,6 +87,53 @@ services:
   App\Shared\Domain\Bus\Event\EventBusInterface:
     alias: App\Shared\Infrastructure\Bus\Event\InMemorySymfonyEventBus
 
+  # Company Kafka event bus (account notification events for notification-service)
+  App\Shared\Infrastructure\Factory\RdKafkaConfFactory:
+    arguments:
+      $bootstrapServers: '%env(KAFKA_BOOTSTRAP_SERVERS)%'
+      $clientId: '%env(KAFKA_CLIENT_ID)%'
+      $securityProtocol: '%env(KAFKA_SECURITY_PROTOCOL)%'
+      $saslMechanism: '%env(KAFKA_SASL_MECHANISM)%'
+      $saslUsername: '%env(KAFKA_SASL_USERNAME)%'
+      $saslPassword: '%env(KAFKA_SASL_PASSWORD)%'
+      $deliveryTimeoutMs: '%env(int:KAFKA_DELIVERY_TIMEOUT_MS)%'
+
+  RdKafka\Conf:
+    factory: ['@App\Shared\Infrastructure\Factory\RdKafkaConfFactory', 'create']
+    arguments:
+      - '@App\Shared\Infrastructure\Bus\Event\Kafka\KafkaDeliveryReport'
+
+  RdKafka\TopicConf:
+    factory: ['@App\Shared\Infrastructure\Factory\RdKafkaConfFactory', 'createTopicConf']
+
+  RdKafka\Producer:
+    arguments:
+      - '@RdKafka\Conf'
+
+  App\Shared\Infrastructure\Bus\Event\Kafka\RdKafkaBusEnvelopePublisher:
+    arguments:
+      $topic: '%env(KAFKA_NOTIFICATION_TOPIC)%'
+      $deliveryTimeoutMs: '%env(int:KAFKA_DELIVERY_TIMEOUT_MS)%'
+
+  App\Shared\Application\Bus\Event\BusEnvelopePublisherInterface:
+    alias: App\Shared\Infrastructure\Bus\Event\Kafka\RdKafkaBusEnvelopePublisher
+
+  # Name-based (UUID v5) ids of the notification envelopes: the same domain
+  # event always gets the same envelope id. Never change the namespace.
+  app.account_notification.envelope_id_factory:
+    class: Symfony\Component\Uid\Factory\NameBasedUuidFactory
+    factory: ['@uuid.factory', 'nameBased']
+    arguments:
+      - 'b73ffec5-4b35-42d6-af14-8d81d3085689'
+
+  App\User\Application\Factory\AccountNotificationFactory:
+    arguments:
+      $envelopeIdFactory: '@app.account_notification.envelope_id_factory'
+
+  App\User\Application\EventSubscriber\AccountNotificationEventSubscriber:
+    arguments:
+      $enabled: '%env(bool:ACCOUNT_NOTIFICATIONS_ENABLED)%'
+
   Ramsey\Uuid\Validator\GenericValidator: ~
 
   App\Shared\Application\OpenApi\Factory\OpenApiFactory:
@@ -355,6 +402,9 @@ services:
 
   App\User\Application\Factory\AuthTokenFactoryInterface: '@App\User\Application\Factory\AuthTokenFactory'
   App\User\Application\Factory\AuthCookieFactoryInterface: '@App\User\Application\Factory\AuthCookieFactory'
+  App\User\Application\Resolver\AuthenticatedUserQueryResolver:
+    tags: ['api_platform.graphql.resolver']
+
   App\User\Application\Query\FindUserByEmailQueryHandlerInterface: '@App\User\Application\Query\FindUserByEmailQueryHandler'
   App\OAuth\Application\Factory\OAuthProviderCollectionFactoryInterface: '@App\OAuth\Application\Factory\OAuthProviderCollectionFactory'
   App\User\Application\Validator\TwoFactorCodeValidatorInterface: '@App\User\Application\Validator\TwoFactorCodeValidator'
