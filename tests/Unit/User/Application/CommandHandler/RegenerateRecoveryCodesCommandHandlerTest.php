@@ -13,6 +13,8 @@ use App\User\Application\CommandHandler\RegenerateRecoveryCodesCommandHandler;
 use App\User\Application\Factory\RecoveryCodeBatchFactoryInterface;
 use App\User\Application\Query\FindUserByEmailQueryHandlerInterface;
 use App\User\Application\Resolver\AuthenticatedUserResolver;
+use App\User\Application\Validator\StepUpAuthenticationValidator;
+use App\User\Application\Validator\TwoFactorCodeValidatorInterface;
 use App\User\Domain\Entity\AuthSession;
 use App\User\Domain\Entity\RecoveryCode;
 use App\User\Domain\Entity\User;
@@ -175,9 +177,12 @@ final class RegenerateRecoveryCodesCommandHandlerTest extends UnitTestCase
         return new RegenerateRecoveryCodesCommandHandler(
             new AuthenticatedUserResolver($this->findUserByEmailQueryHandler),
             $this->recoveryCodeRepository,
-            $this->authSessionRepository,
+            new StepUpAuthenticationValidator(
+                $this->authSessionRepository,
+                $this->currentTimestampProvider,
+                $this->createMock(TwoFactorCodeValidatorInterface::class),
+            ),
             $this->recoveryCodeBatchFactory,
-            $this->currentTimestampProvider,
         );
     }
 

@@ -1238,11 +1238,12 @@ paths:
                 type: array
                 items:
                   type: object
-                  properties: { confirmed: { type: boolean }, email: { type: string }, initials: { type: string }, id: { type: string }, avatarUrl: { type: [string, 'null'] } }
+                  properties: { confirmed: { type: boolean }, twoFactorEnabled: { type: boolean }, email: { type: string }, initials: { type: string }, id: { type: string }, avatarUrl: { type: [string, 'null'] } }
                   required: [confirmed, email, initials, id, avatarUrl]
               example:
                 -
                   confirmed: false
+                  twoFactorEnabled: false
                   email: user@example.com
                   initials: 'Name Surname'
                   id: 018dd6ba-e901-7a8c-b27d-65d122caca6b
@@ -1749,18 +1750,21 @@ paths:
                 type: object
                 properties:
                   confirmed: { type: boolean }
+                  twoFactorEnabled: { type: boolean }
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
                   avatarUrl: { type: [string, 'null'] }
                 required:
                   - confirmed
+                  - twoFactorEnabled
                   - email
                   - initials
                   - id
                   - avatarUrl
               example:
                 confirmed: false
+                twoFactorEnabled: false
                 email: user@example.com
                 initials: 'Name Surname'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca6b
@@ -1862,18 +1866,21 @@ paths:
                 type: object
                 properties:
                   confirmed: { type: boolean }
+                  twoFactorEnabled: { type: boolean }
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
                   avatarUrl: { type: [string, 'null'] }
                 required:
                   - confirmed
+                  - twoFactorEnabled
                   - email
                   - initials
                   - id
                   - avatarUrl
               example:
                 confirmed: false
+                twoFactorEnabled: false
                 email: update-user@example.com
                 initials: 'Update User'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca6c
@@ -2048,12 +2055,15 @@ paths:
                   pattern: '^(?!\d).*\S.*$'
                 oldPassword:
                   type: string
-                  maxLength: 64
-                  pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+                  maxLength: 255
+                  pattern: \S
                 newPassword:
                   type: string
                   maxLength: 64
                   pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+                twoFactorCode:
+                  type: string
+                  maxLength: 32
               required:
                 - email
                 - initials
@@ -2064,6 +2074,7 @@ paths:
               initials: 'Update User'
               oldPassword: Password1!
               newPassword: Password1!
+              twoFactorCode: '123456'
         required: true
     delete:
       operationId: api_users_id_delete
@@ -2170,18 +2181,21 @@ paths:
                 type: object
                 properties:
                   confirmed: { type: boolean }
+                  twoFactorEnabled: { type: boolean }
                   email: { type: string }
                   initials: { type: string }
                   id: { type: string }
                   avatarUrl: { type: [string, 'null'] }
                 required:
                   - confirmed
+                  - twoFactorEnabled
                   - email
                   - initials
                   - id
                   - avatarUrl
               example:
                 confirmed: false
+                twoFactorEnabled: false
                 email: update-user@example.com
                 initials: 'Update User'
                 id: 018dd6ba-e901-7a8c-b27d-65d122caca6c
@@ -2356,19 +2370,21 @@ paths:
                   pattern: '^(?!\d).*\S.*$'
                 oldPassword:
                   type: string
-                  maxLength: 64
-                  pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+                  maxLength: 255
+                  pattern: \S
                 newPassword:
                   type: string
                   maxLength: 64
                   pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
-              required:
-                - oldPassword
+                twoFactorCode:
+                  type: string
+                  maxLength: 32
             example:
               email: update-user@example.com
               initials: 'Update User'
               oldPassword: Password1!
               newPassword: Password1!
+              twoFactorCode: '123456'
         required: true
   '/api/users/{id}/avatar':
     post:
@@ -3090,6 +3106,17 @@ components:
       properties:
         confirmed:
           type: boolean
+        twoFactorEnabled:
+          type: boolean
+        hasPassword:
+          description: 'Whether the account has a password set (false for social sign-in only accounts).'
+          type:
+            - boolean
+            - 'null'
+        pendingEmail:
+          type:
+            - string
+            - 'null'
         avatarUrl:
           readOnly: true
           type:
@@ -3126,9 +3153,7 @@ components:
             - string
             - 'null'
         oldPassword:
-          maxLength: 64
-          minLength: 8
-          pattern: '^(.*[A-Z].*)$'
+          maxLength: 255
           type:
             - string
             - 'null'
@@ -3136,6 +3161,11 @@ components:
           minLength: 8
           maxLength: 64
           pattern: '^(.*[A-Z].*)$'
+          type:
+            - string
+            - 'null'
+        twoFactorCode:
+          maxLength: 32
           type:
             - string
             - 'null'
@@ -3162,9 +3192,7 @@ components:
             - string
             - 'null'
         oldPassword:
-          maxLength: 64
-          minLength: 8
-          pattern: '^(.*[A-Z].*)$'
+          maxLength: 255
           type:
             - string
             - 'null'
@@ -3172,6 +3200,11 @@ components:
           maxLength: 64
           minLength: 8
           pattern: '^(.*[A-Z].*)$'
+          type:
+            - string
+            - 'null'
+        twoFactorCode:
+          maxLength: 32
           type:
             - string
             - 'null'
@@ -3213,6 +3246,17 @@ components:
       properties:
         confirmed:
           type: boolean
+        twoFactorEnabled:
+          type: boolean
+        hasPassword:
+          description: 'Whether the account has a password set (false for social sign-in only accounts).'
+          type:
+            - boolean
+            - 'null'
+        pendingEmail:
+          type:
+            - string
+            - 'null'
         avatarUrl:
           readOnly: true
           type:
@@ -3233,6 +3277,17 @@ components:
           properties:
             confirmed:
               type: boolean
+            twoFactorEnabled:
+              type: boolean
+            hasPassword:
+              description: 'Whether the account has a password set (false for social sign-in only accounts).'
+              type:
+                - boolean
+                - 'null'
+            pendingEmail:
+              type:
+                - string
+                - 'null'
             avatarUrl:
               readOnly: true
               type:

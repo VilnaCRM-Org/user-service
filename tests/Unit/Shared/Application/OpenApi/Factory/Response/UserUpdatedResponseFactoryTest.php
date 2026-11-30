@@ -24,6 +24,7 @@ final class UserUpdatedResponseFactoryTest extends UnitTestCase
                 'User updated',
                 [
                     $this->getConfirmedParam(),
+                    $this->getTwoFactorEnabledParam(),
                     $this->getEmailParam(),
                     $this->getInitialsParam(),
                     $this->getIdParam(),
@@ -40,6 +41,15 @@ final class UserUpdatedResponseFactoryTest extends UnitTestCase
     {
         return new Parameter(
             'confirmed',
+            'boolean',
+            false
+        );
+    }
+
+    private function getTwoFactorEnabledParam(): Parameter
+    {
+        return new Parameter(
+            'twoFactorEnabled',
             'boolean',
             false
         );

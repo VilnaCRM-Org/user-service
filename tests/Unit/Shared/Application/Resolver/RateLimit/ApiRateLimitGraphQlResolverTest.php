@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\User\Domain\Entity\PendingTwoFactor;
@@ -65,6 +66,99 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         $byName = array_column($this->createGraphQlResolver()->resolve($request), 'key', 'name');
 
         self::assertSame('ip:198.51.100.30', $byName['password_reset_confirm']);
+    }
+
+    /**
+     * @dataProvider userUpdateMutationProvider
+     */
+    public function testUserUpdateMutationsAreThrottledPerAuthenticatedCaller(
+        string $mutation
+    ): void
+    {
+        $callerId = $this->faker->uuid();
+        $victimId = $this->faker->uuid();
+        $request = $this->createGraphQlRequest(
+            sprintf(
+                'mutation($input: %sInput!) { %s(input: $input) { user { id } } }',
+                $mutation,
+                $mutation
+            ),
+            ['input' => ['id' => '/api/users/' . $victimId, 'initials' => 'NE']],
+            '198.51.100.60'
+        );
+        $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
+
+        self::assertSame(
+            [['name' => 'user_update', 'key' => 'user:' . $callerId]],
+            $this->createGraphQlResolver($this->createCallerIdentityResolver($callerId))
+                ->resolve($request)
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function userUpdateMutationProvider(): iterable
+    {
+        yield 'updateUser' => ['updateUser'];
+        yield 'setPasswordUser' => ['setPasswordUser'];
+    }
+
+    public function testUserUpdateLimiterIgnoresInlineArgumentIds(): void
+    {
+        $callerId = $this->faker->uuid();
+        $request = $this->createGraphQlRequest(
+            sprintf(
+                'mutation { updateUser(input: {id: "/api/users/%s"}) { user { id } } }',
+                $this->faker->uuid()
+            ),
+            [],
+            '198.51.100.61'
+        );
+        $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
+
+        self::assertSame(
+            [['name' => 'user_update', 'key' => 'user:' . $callerId]],
+            $this->createGraphQlResolver($this->createCallerIdentityResolver($callerId))
+                ->resolve($request)
+        );
+    }
+
+    public function testUserUpdateMutationWithoutAuthenticationAddsNoLimiter(): void
+    {
+        $request = $this->createGraphQlRequest(
+            'mutation { updateUser(input: {initials: "NE"}) { user { id } } }',
+            [],
+            '198.51.100.61'
+        );
+
+        self::assertSame([], $this->createGraphQlResolver()->resolve($request));
+    }
+
+    /**
+     * @dataProvider emailChangeTokenMutationProvider
+     */
+    public function testEmailChangeTokenMutationsAreThrottledPerIp(string $mutation): void
+    {
+        $request = $this->createGraphQlRequest(
+            sprintf('mutation { %s(input: {token: "t"}) { user { id } } }', $mutation),
+            [],
+            '198.51.100.62'
+        );
+
+        self::assertSame(
+            [['name' => 'email_confirmation', 'key' => 'ip:198.51.100.62']],
+            $this->createGraphQlResolver()->resolve($request)
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function emailChangeTokenMutationProvider(): iterable
+    {
+        yield 'confirm' => ['confirmEmailChangeUser'];
+        yield 'cancel' => ['cancelEmailChangeUser'];
     }
 
     public function testCompleteTwoFactorMutationProducesIpAndUserLimiters(): void
@@ -278,5 +372,17 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
 
         self::assertArrayHasKey('twofa_verification_ip', $byName);
         self::assertArrayNotHasKey('twofa_verification_user', $byName);
+    }
+
+    private function createCallerIdentityResolver(
+        string $userId
+    ): ApiRateLimitClientIdentityResolver {
+        $jwtConverter = $this->createMock(
+            \App\Shared\Application\Converter\JwtTokenConverterInterface::class
+        );
+        $jwtConverter->method('decode')
+            ->willReturn($this->buildValidPayload(['sub' => $userId]));
+
+        return $this->createClientIdentityResolver($jwtConverter);
     }
 }

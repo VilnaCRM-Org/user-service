@@ -11,8 +11,14 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 final readonly class DomainExceptionNormalizer implements NormalizerInterface
 {
+    private const DEFAULT_STATUS = 400;
+
+    /**
+     * @param array<class-string<DomainException>, int> $exceptionToStatus
+     */
     public function __construct(
-        private TranslatorInterface $translator
+        private TranslatorInterface $translator,
+        private array $exceptionToStatus
     ) {
     }
 
@@ -21,9 +27,7 @@ final readonly class DomainExceptionNormalizer implements NormalizerInterface
      * @param string|null $format
      * @param array<string,array<string>> $context
      *
-     * @return array<string>
-     *
-     * @psalm-return array{message: string}
+     * @return array<string, array<string, int|string>|string>
      */
     #[\Override]
     public function normalize(
@@ -31,13 +35,26 @@ final readonly class DomainExceptionNormalizer implements NormalizerInterface
         mixed $format = null,
         array $context = []
     ): array {
+        /** @var DomainException $exception */
         $exception = $object->getPrevious();
         $translatedMessage = $this->translator->trans(
             $exception->getTranslationTemplate(),
             $exception->getTranslationArgs()
         );
 
-        return ['message' => $translatedMessage];
+        $error = $object->jsonSerialize();
+        $error['message'] = $translatedMessage;
+        $error['extensions'] = array_merge(
+            $error['extensions'] ?? [],
+            $exception->getErrorExtensions(),
+            [
+                'code' => $exception->getErrorCode(),
+                'status' => $this->exceptionToStatus[$exception::class]
+                    ?? self::DEFAULT_STATUS,
+            ]
+        );
+
+        return $error;
     }
 
     /**

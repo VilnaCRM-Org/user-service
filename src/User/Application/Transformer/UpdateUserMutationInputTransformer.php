@@ -20,7 +20,8 @@ final class UpdateUserMutationInputTransformer
             $this->value($args, 'initials'),
             $this->value($args, 'email'),
             $this->value($args, 'newPassword'),
-            $userId
+            $userId,
+            $this->value($args, 'twoFactorCode')
         );
     }
 

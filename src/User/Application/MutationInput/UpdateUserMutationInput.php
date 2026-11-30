@@ -16,6 +16,7 @@ final readonly class UpdateUserMutationInput implements
         public ?string $email = null,
         public ?string $newPassword = null,
         public ?string $userId = null,
+        public ?string $twoFactorCode = null,
     ) {
     }
 

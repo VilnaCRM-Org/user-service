@@ -6,6 +6,17 @@ namespace App\User\Domain\Exception;
 
 final class InvalidAvatarException extends DomainException
 {
+    public const ERROR_CODE = 'INVALID_AVATAR';
+
+    /**
+     * @psalm-return 'INVALID_AVATAR'
+     */
+    #[\Override]
+    public function getErrorCode(): string
+    {
+        return self::ERROR_CODE;
+    }
+
     /**
      * @psalm-return 'error.invalid-avatar'
      */

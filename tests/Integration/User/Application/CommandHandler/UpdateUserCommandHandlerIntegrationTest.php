@@ -68,6 +68,45 @@ final class UpdateUserCommandHandlerIntegrationTest extends UserIntegrationTestC
         $this->assertOtherSessionsRevoked($otherSessionOneId, $otherSessionTwoId);
     }
 
+    public function testInitialsOnlyUpdateWithoutPasswordKeepsTheHashAndSessions(): void
+    {
+        $user = $this->createUserWithHashedPassword($this->faker->password());
+        $hash = $user->getPassword();
+        $currentSessionId = (string) $this->ulidFactory->create();
+        $otherSessionId = (string) $this->ulidFactory->create();
+        $this->createSessionsWithTokens($user->getId(), $currentSessionId, $otherSessionId);
+
+        $this->handler->__invoke(new UpdateUserCommand(
+            $user,
+            new UserUpdate($user->getEmail(), 'ZZ'),
+            $currentSessionId
+        ));
+
+        $stored = $this->userRepository->findById($user->getId());
+        $this->assertSame('ZZ', $stored->getInitials());
+        $this->assertSame($hash, $stored->getPassword());
+        $this->assertFalse($this->authSessionRepository->findById($otherSessionId)->isRevoked());
+    }
+
+    public function testEmailChangeIsOnlyPendingUntilConfirmed(): void
+    {
+        $user = $this->createUserWithHashedPassword($this->faker->password());
+        $currentSessionId = (string) $this->ulidFactory->create();
+        $this->authSessionRepository->save($this->createSession($currentSessionId, $user->getId()));
+        $oldEmail = $user->getEmail();
+        $newEmail = 'pending-' . $this->faker->unique()->email();
+
+        $this->handler->__invoke(new UpdateUserCommand(
+            $user,
+            new UserUpdate($newEmail, 'ZZ'),
+            $currentSessionId
+        ));
+
+        $stored = $this->userRepository->findById($user->getId());
+        $this->assertSame($oldEmail, $stored->getEmail());
+        $this->assertSame($newEmail, $stored->getPendingEmail());
+    }
+
     private function createUserWithHashedPassword(string $plainPassword): User
     {
         $hashedPassword = $this->hasherFactory

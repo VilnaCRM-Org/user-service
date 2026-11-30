@@ -16,5 +16,6 @@ final class InvalidAvatarExceptionTest extends UnitTestCase
         $this->assertSame('too big', $exception->getMessage());
         $this->assertSame('error.invalid-avatar', $exception->getTranslationTemplate());
         $this->assertSame(['reason' => 'too big'], $exception->getTranslationArgs());
+        $this->assertSame('INVALID_AVATAR', $exception->getErrorCode());
     }
 }

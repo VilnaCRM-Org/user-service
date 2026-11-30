@@ -24,6 +24,7 @@ final class ReplaceUserRequestFactory implements AbstractRequestFactory
                 $this->getInitialsParam(),
                 $this->getOldPasswordParam(),
                 $this->getNewPasswordParam(),
+                $this->getTwoFactorCodeParam(),
             ]
         );
     }
@@ -58,10 +59,10 @@ final class ReplaceUserRequestFactory implements AbstractRequestFactory
             'oldPassword',
             'string',
             'Password1!',
-            64,
+            255,
             null,
             Requirement::REQUIRED,
-            '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+            '\\S'
         );
     }
 
@@ -75,6 +76,18 @@ final class ReplaceUserRequestFactory implements AbstractRequestFactory
             null,
             Requirement::REQUIRED,
             '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+        );
+    }
+
+    private function getTwoFactorCodeParam(): Parameter
+    {
+        return new Parameter(
+            'twoFactorCode',
+            'string',
+            '123456',
+            32,
+            null,
+            Requirement::OPTIONAL
         );
     }
 }

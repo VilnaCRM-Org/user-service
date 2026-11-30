@@ -56,6 +56,7 @@ type Query {
     "Returns the elements in the list that come after the specified cursor."
     after: String
   ): UserCursorConnection
+  meUser: User
 }
 
 "A node, according to the Relay specification."
@@ -142,6 +143,12 @@ type HealthCheckPageInfo {
 type User implements Node {
   id: ID!
   confirmed: Boolean!
+  twoFactorEnabled: Boolean
+
+  "Whether the account has a password set (false for social sign-in only accounts)."
+  hasPassword: Boolean
+
+  pendingEmail: String
   avatarUrl: String
   email: String!
   initials: String!
@@ -225,6 +232,15 @@ type Mutation {
 
   "Updates a User."
   updateUser(input: updateUserInput!): updateUserPayload
+
+  "SetPasswords a User."
+  setPasswordUser(input: setPasswordUserInput!): setPasswordUserPayload
+
+  "ConfirmEmailChanges a User."
+  confirmEmailChangeUser(input: confirmEmailChangeUserInput!): confirmEmailChangeUserPayload
+
+  "CancelEmailChanges a User."
+  cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload
 
   "ResendEmailTos a User."
   resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
@@ -611,15 +627,64 @@ input updateUserInput {
   clientMutationId: String
   id: ID!
   newPassword: String
-  password: String!
+  password: String
   email: String
   initials: String
+  twoFactorCode: String
 }
 
 "Updates a User."
 type updateUserPayload {
   user: User
   clientMutationId: String
+}
+
+"SetPasswords a User."
+input setPasswordUserInput {
+  clientMutationId: String
+  id: ID!
+  newPassword: String!
+  twoFactorCode: String
+}
+
+"SetPasswords a User."
+type setPasswordUserPayload {
+  user: User
+  clientMutationId: String
+}
+
+"ConfirmEmailChanges a User."
+input confirmEmailChangeUserInput {
+  clientMutationId: String
+  token: String!
+}
+
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayload {
+  user: confirmEmailChangeUserPayloadData
+  clientMutationId: String
+}
+
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayloadData implements Node {
+  id: ID!
+}
+
+"CancelEmailChanges a User."
+input cancelEmailChangeUserInput {
+  clientMutationId: String
+  token: String!
+}
+
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayload {
+  user: cancelEmailChangeUserPayloadData
+  clientMutationId: String
+}
+
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayloadData implements Node {
+  id: ID!
 }
 
 "ResendEmailTos a User."

@@ -7,6 +7,13 @@ workspace {
             "structurizr.groupSeparator" "/"
         }
 
+        kafka = softwareSystem "Company Kafka Event Bus" "Shared event bus that replaces SQS; notification-service reads its single topic" "Apache Kafka" {
+            tags "External" "MessageBroker"
+        }
+        notificationService = softwareSystem "Notification Service" "Reads account notification events from the Kafka bus and delivers them to the owner's notification bell" "Rust" {
+            tags "External"
+        }
+
         softwareSystem = softwareSystem "VilnaCRM" {
             userService = container "User Service" {
 
@@ -32,7 +39,25 @@ workspace {
                     confirmUserResolver = component "ConfirmUserResolver" "Processes GraphQL requests for user confirmation" "MutationResolver" {
                         tags "Item"
                     }
+                    setPasswordResolver = component "SetPasswordMutationResolver" "Processes GraphQL requests that set the first password of an account" "MutationResolver" {
+                        tags "Item"
+                    }
+                    emailChangeResolvers = component "EmailChangeMutationResolvers" "Process GraphQL requests that confirm or cancel a pending e-mail change" "MutationResolver" {
+                        tags "Item"
+                    }
                     updateUserCommandHandler = component "UpdateUserCommandHandler" "Handles UpdateUserCommand" "CommandHandler" {
+                        tags "Item"
+                    }
+                    stepUpAuthenticationValidator = component "StepUpAuthenticationValidator" "Checks a recent sign-in and the second factor for sensitive account changes" "Validator" {
+                        tags "Item"
+                    }
+                    setPasswordCommandHandler = component "SetPasswordCommandHandler" "Handles SetPasswordCommand" "CommandHandler" {
+                        tags "Item"
+                    }
+                    emailChangeCommandHandlers = component "EmailChangeCommandHandlers" "Handle ConfirmEmailChangeCommand and CancelEmailChangeCommand" "CommandHandler" {
+                        tags "Item"
+                    }
+                    emailChangeRequestedEventSubscriber = component "EmailChangeRequestedEventSubscriber" "Handles EmailChangeRequestedEvent" "EventSubscriber" {
                         tags "Item"
                     }
                     confirmUserCommandHandler = component "ConfirmUserCommandHandler" "Handles ConfirmUserCommand" "CommandHandler" {
@@ -78,6 +103,12 @@ workspace {
                     avatarController = component "AvatarController" "Serves stored profile photos publicly with safe headers" "Controller" {
                         tags "Item"
                     }
+                    accountNotificationEventSubscriber = component "AccountNotificationEventSubscriber" "Queues one notification event per password, password-reset, e-mail, name, 2FA and session-revocation change, without secrets or e-mail addresses" "EventSubscriber" {
+                        tags "Item"
+                    }
+                    publishAccountNotificationMessageHandler = component "PublishAccountNotificationMessageHandler" "Writes a queued account notification to the Kafka bus; a failure makes Messenger retry it" "MessageHandler" {
+                        tags "Item"
+                    }
                 }
 
                 group "Domain" {
@@ -85,6 +116,9 @@ workspace {
                         tags "Item"
                     }
                     token = component "ConfirmationToken" "Represents confirmation token" "Entity" {
+                        tags "Item"
+                    }
+                    emailChangeRequest = component "EmailChangeRequest" "Represents a pending e-mail change with hashed confirmation and cancellation tokens" "Entity" {
                         tags "Item"
                     }
                 }
@@ -102,10 +136,16 @@ workspace {
                     avatarStorage = component "S3AvatarStorage" "Implements AvatarStorageInterface on an S3 bucket (LocalFilesystemAvatarStorage is the dev and test driver)" "Adapter" {
                         tags "Item"
                     }
+                    emailChangeRequestRepository = component "MongoDBEmailChangeRequestRepository" "Manages access to pending e-mail changes" "Repository" {
+                        tags "Item"
+                    }
                     mailer = component "Symfony Mailer" "Manages sending of emails" {
                         tags "Item"
                     }
                     messenger = component "Symfony Messenger" "Manages background tasks" {
+                        tags "Item"
+                    }
+                    rdKafkaBusEnvelopePublisher = component "RdKafkaBusEnvelopePublisher" "Publishes bus envelopes to Kafka with an idempotent, acks=all producer" "Publisher" {
                         tags "Item"
                     }
                 }
@@ -126,6 +166,10 @@ workspace {
                     tags "MessageBroker"
                 }
 
+                notificationEventsStream = component "Notification events stream" "Redis stream that relays account notifications from the request to the Kafka write, with retries and a failure transport" "Redis Streams" {
+                    tags "MessageBroker"
+                }
+
                 ses = component "Amazon SES" "Optional configured email delivery via task credentials" "SES API" {
                     tags "Item"
                 }
@@ -139,7 +183,18 @@ workspace {
                 registerUserCommandHandler -> user "creates"
                 updateUserCommandHandler -> emailChangedEventSubscriber "publishes EmailChangedEvent"
                 updateUserCommandHandler -> passwordChangedEventSubscriber "publishes PasswordChangedEvent"
-                emailChangedEventSubscriber -> sendConfirmationEmailCommandHandler "dispatches SendConfirmationEmailCommand"
+                updateUserCommandHandler -> emailChangeRequestedEventSubscriber "publishes EmailChangeRequestedEvent"
+                updateUserCommandHandler -> stepUpAuthenticationValidator "requires a recent sign-in and second factor for e-mail changes"
+                setPasswordResolver -> setPasswordCommandHandler "dispatches SetPasswordCommand"
+                setPasswordCommandHandler -> stepUpAuthenticationValidator "requires a recent sign-in and second factor"
+                setPasswordCommandHandler -> passwordChangedEventSubscriber "publishes PasswordChangedEvent"
+                emailChangeResolvers -> emailChangeCommandHandlers "dispatches ConfirmEmailChangeCommand or CancelEmailChangeCommand"
+                emailChangeCommandHandlers -> emailChangedEventSubscriber "publishes EmailChangedEvent"
+                emailChangeRequestedEventSubscriber -> emailChangeRequest "creates"
+                emailChangeRequestedEventSubscriber -> messenger "adds confirmation and notification emails to queue"
+                emailChangedEventSubscriber -> messenger "adds notification of the old address to queue"
+                emailChangeRequestRepository -> emailChangeRequest "save and load"
+                emailChangeRequestRepository -> database "accesses data"
                 userRegisteredEventSubscriber -> sendConfirmationEmailCommandHandler "dispatches SendConfirmationEmailCommand"
                 sendConfirmationEmailCommandHandler -> confirmationEmailSentEventSubscriber "publishes ConfirmationEmailSentEvent"
                 passwordChangedEventSubscriber -> messenger "adds email to queue"
@@ -166,9 +221,17 @@ workspace {
                 avatarController -> avatarStorage "reads the object"
                 avatarStorage -> avatarBucket "reads, writes and deletes objects" "S3 API"
                 avatarCdn -> avatarBucket "reads objects (origin)" "HTTPS"
+                updateUserCommandHandler -> accountNotificationEventSubscriber "publishes PasswordChangedEvent, EmailChangedEvent, UserUpdatedEvent and AllSessionsRevokedEvent"
+                accountNotificationEventSubscriber -> messenger "queues PublishAccountNotificationMessage"
+                messenger -> notificationEventsStream "stores and redelivers account notifications"
+                messenger -> publishAccountNotificationMessageHandler "delivers queued account notifications to"
+                publishAccountNotificationMessageHandler -> rdKafkaBusEnvelopePublisher "publishes the envelope with"
+                rdKafkaBusEnvelopePublisher -> kafka "writes id, type, occurredAt, userId and data records" "Kafka protocol"
                 mailer -> ses "sends email when SES API transport is configured" "HTTPS API"
             }
         }
+
+        kafka -> notificationService "delivers account notification events to" "Kafka protocol"
     }
 
     views {
@@ -195,6 +258,10 @@ workspace {
                 color white
                 shape pipe
                 background #34abeb
+            }
+            element "External" {
+                color white
+                background #8a8a8a
             }
         }
     }

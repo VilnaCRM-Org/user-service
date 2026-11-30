@@ -50,11 +50,14 @@ final readonly class AuthenticatedUserResolver
         $user = $this->resolve($email);
 
         if ($user->isTwoFactorEnabled()) {
-            throw new ConflictHttpException('Two-factor authentication is already enabled.');
+            throw new ConflictHttpException(User::TWO_FACTOR_ALREADY_ENABLED_MESSAGE);
         }
 
         if ($user->getTwoFactorSecret() === null) {
-            throw new UnauthorizedHttpException('Bearer', 'Two-factor setup not initiated.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_SETUP_NOT_INITIATED_MESSAGE
+            );
         }
 
         return $user;

@@ -11,6 +11,7 @@ final readonly class UserPutDto
         public ?string $initials = null,
         public ?string $oldPassword = null,
         public ?string $newPassword = null,
+        public ?string $twoFactorCode = null,
     ) {
     }
 }

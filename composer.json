@@ -14,6 +14,7 @@
     "ext-iconv": "*",
     "ext-mbstring": "*",
     "ext-mongodb": "*",
+    "ext-rdkafka": "*",
     "ext-simplexml": "*",
     "ext-xml": "*",
     "api-platform/core": "^4.1",
@@ -84,7 +85,8 @@
     "sort-packages": true,
     "platform": {
       "php": "8.4.4",
-      "ext-mongodb": "2.4.1"
+      "ext-mongodb": "2.4.1",
+      "ext-rdkafka": "6.0.5"
     }
   },
   "autoload": {
