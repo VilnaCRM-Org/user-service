@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Normalizer;
 
+use App\User\Domain\Exception\UserNotFoundException;
 use GraphQL\Error\Error;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
@@ -11,6 +12,10 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 final readonly class NotFoundExceptionNormalizer implements NormalizerInterface
 {
+    public const NOT_FOUND_CODE = 'NOT_FOUND';
+    private const NOT_FOUND_STATUS = 404;
+    private const USER_IRI_SEGMENT = '/users/';
+
     public function __construct(
         private TranslatorInterface $translator
     ) {
@@ -21,9 +26,7 @@ final readonly class NotFoundExceptionNormalizer implements NormalizerInterface
      * @param string|null $format
      * @param array<string,array<string>> $context
      *
-     * @return array<string>
-     *
-     * @psalm-return array{message: string}
+     * @return array<string, array<string, int|string>|string>
      */
     #[\Override]
     public function normalize(
@@ -44,7 +47,17 @@ final readonly class NotFoundExceptionNormalizer implements NormalizerInterface
             ['id' => $id]
         );
 
-        return ['message' => $translatedMessage];
+        $error = $object->jsonSerialize();
+        $error['message'] = $translatedMessage;
+        $error['extensions'] = array_merge(
+            $error['extensions'] ?? [],
+            [
+                'code' => $this->resolveCode($id),
+                'status' => self::NOT_FOUND_STATUS,
+            ]
+        );
+
+        return $error;
     }
 
     /**
@@ -71,5 +84,14 @@ final readonly class NotFoundExceptionNormalizer implements NormalizerInterface
     public function getSupportedTypes(?string $format): array
     {
         return [Error::class => true];
+    }
+
+    private function resolveCode(string $id): string
+    {
+        if (str_contains($id, self::USER_IRI_SEGMENT)) {
+            return UserNotFoundException::ERROR_CODE;
+        }
+
+        return self::NOT_FOUND_CODE;
     }
 }

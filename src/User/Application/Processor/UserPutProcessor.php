@@ -48,7 +48,8 @@ final readonly class UserPutProcessor implements ProcessorInterface
                     $data->email,
                     $data->initials,
                     $data->newPassword,
-                    $data->oldPassword
+                    $data->oldPassword,
+                    $data->twoFactorCode
                 ),
                 $this->resolveCurrentSessionId()
             )

@@ -11,7 +11,7 @@ use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestCase
+final class ApiRateLimitRequestResolverLimitersTest extends ApiRateLimitRequestResolverTestCase
 {
     private ApiRateLimitRequestResolver $resolver;
 

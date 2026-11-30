@@ -10,7 +10,8 @@ final class UpdateUserInput extends RequestInput
         private readonly ?string $email = null,
         private readonly ?string $initials = null,
         private readonly ?string $oldPassword = null,
-        private readonly ?string $newPassword = null
+        private readonly ?string $newPassword = null,
+        private readonly ?string $twoFactorCode = null
     ) {
     }
 
@@ -25,6 +26,7 @@ final class UpdateUserInput extends RequestInput
             'initials' => $this->initials,
             'oldPassword' => $this->oldPassword,
             'newPassword' => $this->newPassword,
+            'twoFactorCode' => $this->twoFactorCode,
         ];
     }
 }

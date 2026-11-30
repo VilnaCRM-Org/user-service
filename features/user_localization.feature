@@ -206,11 +206,11 @@ Feature: User Operations Localization
     Then the response status code should be 422
     And violation should be "Це значення не є дійсною електронною адресою."
 
-  Scenario: Updating user with no input and Ukrainian language
+  Scenario: Updating user with a blank current password and Ukrainian language
     Given I am authenticated as user "loc-patch-auth4@test.com" with id "8be90127-9840-4235-a6da-39b8debfb222"
     And user with id "8be90127-9840-4235-a6da-39b8debfb222" exists
     And with language "uk"
-    And sending empty body
+    And updating user with a blank oldPassword
     When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb222"
     Then the response status code should be 422
     And violation should be "Це значення не має бути пустим."

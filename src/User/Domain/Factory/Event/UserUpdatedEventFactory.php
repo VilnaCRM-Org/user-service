@@ -13,12 +13,14 @@ final class UserUpdatedEventFactory implements UserUpdatedEventFactoryInterface
     public function create(
         UserInterface $user,
         ?string $previousEmail,
+        bool $fullNameChanged,
         string $eventId
     ): UserUpdatedEvent {
         return new UserUpdatedEvent(
             $user->getId(),
             $user->getEmail(),
             $previousEmail,
+            $fullNameChanged,
             $eventId
         );
     }

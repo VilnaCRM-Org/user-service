@@ -17,6 +17,7 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
         'graphQLConfirmUser',
         'graphQLCreateUser',
         'graphQLDeleteUser',
+        'graphQLGetCurrentUser',
         'graphQLGetUser',
         'graphQLGetUsers',
         'graphQLResendEmailToUser',
@@ -78,6 +79,7 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
                 'graphQLCreateUser' => $this->exerciseCreateUser(...),
                 'graphQLUpdateUser' => $this->exerciseUpdateUser(...),
                 'graphQLDeleteUser' => $this->exerciseDeleteUser(...),
+                'graphQLGetCurrentUser' => $this->exerciseGetCurrentUser(...),
                 'graphQLGetUser' => $this->exerciseGetUser(...),
                 'graphQLGetUsers' => $this->exerciseGetUsers(...),
                 'graphQLConfirmUser' => $this->exerciseConfirmUser(...),
@@ -118,7 +120,10 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
         $updatedEmail = $this->uniqueEmail('memory-graphql-updated', $iteration);
         $payload = $this->updateUserPayload($client, $fixture, $updatedEmail);
 
-        $this->assertReturnedUser($payload, $fixture['user']->getId(), $updatedEmail);
+        // The e-mail change is only requested: the account keeps its address
+        // until the new one is confirmed.
+        $user = $fixture['user'];
+        $this->assertReturnedUser($payload, $user->getId(), $user->getEmail());
     }
 
     private function exerciseDeleteUser(KernelBrowser $client, int $iteration): void
@@ -139,6 +144,27 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
         $this->assertSame(
             $this->buildGetUserId($fixture['user']->getId()),
             $payload['id'] ?? null,
+        );
+    }
+
+    private function exerciseGetCurrentUser(KernelBrowser $client, int $iteration): void
+    {
+        $fixture = $this->createUserFixture(
+            email: $this->uniqueEmail('memory-graphql-get-current-user', $iteration),
+        );
+        $payload = $this->extractGraphQlData(
+            $this->executeGraphQl(
+                $client,
+                'query { meUser { id email } }',
+                $this->issueAccessTokenForUser($fixture['user']),
+            ),
+            'meUser',
+        );
+
+        $this->assertReturnedUser(
+            $payload,
+            $fixture['user']->getId(),
+            $fixture['user']->getEmail(),
         );
     }
 

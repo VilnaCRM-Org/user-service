@@ -75,6 +75,11 @@ services:
     networks:
       - user-service
 
+  # The broker itself is defined in docker-compose.yml; dev joins it to the dev network.
+  kafka:
+    networks:
+      - user-service
+
   structurizr:
     image: structurizr/lite
     ports:

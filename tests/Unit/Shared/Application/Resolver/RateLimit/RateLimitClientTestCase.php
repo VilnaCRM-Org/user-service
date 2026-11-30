@@ -11,6 +11,7 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitUserAvatarResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlFieldInputResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
@@ -111,6 +112,10 @@ abstract class RateLimitClientTestCase extends UnitTestCase
             $this->createGraphQlResolver(
                 $clientIdentityResolver,
                 $pendingTwoFactorRepository,
+            ),
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
             ),
             new ApiRateLimitPathResolver(),
         );

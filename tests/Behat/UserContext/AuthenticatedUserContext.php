@@ -104,12 +104,14 @@ final class AuthenticatedUserContext implements Context
 
     /**
      * @Given I am authenticated via session cookie as user :email
+     * @Given I am authenticated via session cookie as user :email with id :id
      */
     public function iAmAuthenticatedViaSessionCookieAsUser(
-        string $email
+        string $email,
+        ?string $id = null
     ): void {
         $existingAccessToken = $this->state->accessToken;
-        $this->authenticateAsUserEmailViaCookie($email);
+        $this->authenticateAsUserEmailViaCookie($email, $id);
 
         if (
             is_string($existingAccessToken)
@@ -253,9 +255,10 @@ final class AuthenticatedUserContext implements Context
     }
 
     private function authenticateAsUserEmailViaCookie(
-        string $email
+        string $email,
+        ?string $forcedUserId
     ): void {
-        $user = $this->resolveAuthenticationUser($email, null);
+        $user = $this->resolveAuthenticationUser($email, $forcedUserId);
         $roles = ['ROLE_USER'];
         $accessToken =
             $this->createAuthenticationAccessToken($user, $roles);

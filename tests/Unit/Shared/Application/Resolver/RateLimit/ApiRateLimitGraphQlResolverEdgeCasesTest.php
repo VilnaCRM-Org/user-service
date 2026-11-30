@@ -6,7 +6,7 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTestCase
+final class ApiRateLimitGraphQlResolverEdgeCasesTest extends ApiRateLimitGraphQlResolverTestCase
 {
     private const SIGN_IN_WITH_VARIABLE =
         'mutation($input: signInUserInput!) { signInUser(input: $input) { id } }';

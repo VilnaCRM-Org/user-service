@@ -81,6 +81,23 @@ final class UserGraphQLRequestExecutor
     }
 
     /**
+     * @return array<string, string>
+     */
+    private function buildCookies(): array
+    {
+        $authCookieToken = $this->userOperationsState->authCookieToken;
+        if (
+            $this->userOperationsState->useAuthCookie === true
+            && is_string($authCookieToken)
+            && $authCookieToken !== ''
+        ) {
+            return ['__Host-auth_token' => $authCookieToken];
+        }
+
+        return [];
+    }
+
+    /**
      * @param array<string, string> $headers
      */
     private function createGraphQlResponse(array $headers): Response
@@ -117,7 +134,7 @@ final class UserGraphQLRequestExecutor
             self::GRAPHQL_ENDPOINT_URI,
             'POST',
             [],
-            [],
+            $this->buildCookies(),
             [],
             $headers,
             \Safe\json_encode(['query' => $this->state->getQuery()])

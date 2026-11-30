@@ -22,6 +22,11 @@ final readonly class ApiRateLimitGraphQlResolver
     public const MUTATION_CONFIRM_PASSWORD_RESET = 'confirmPasswordResetUser';
     public const MUTATION_SIGN_OUT = 'signOutUser';
     public const MUTATION_SIGN_OUT_ALL = 'signOutAllUser';
+    public const MUTATION_UPDATE_USER = 'updateUser';
+    public const MUTATION_SET_PASSWORD = 'setPasswordUser';
+    public const MUTATION_CONFIRM_EMAIL_CHANGE = 'confirmEmailChangeUser';
+    public const MUTATION_CANCEL_EMAIL_CHANGE = 'cancelEmailChangeUser';
+    public const MUTATION_REMOVE_AVATAR = 'removeAvatarUser';
 
     /**
      * Every GraphQL mutation field this resolver throttles. Must stay equal to the
@@ -34,6 +39,11 @@ final readonly class ApiRateLimitGraphQlResolver
         self::MUTATION_CONFIRM_PASSWORD_RESET,
         self::MUTATION_SIGN_OUT,
         self::MUTATION_SIGN_OUT_ALL,
+        self::MUTATION_UPDATE_USER,
+        self::MUTATION_SET_PASSWORD,
+        self::MUTATION_CONFIRM_EMAIL_CHANGE,
+        self::MUTATION_CANCEL_EMAIL_CHANGE,
+        self::MUTATION_REMOVE_AVATAR,
     ];
 
     private const GRAPHQL_PATH = '/api/graphql';
@@ -91,24 +101,49 @@ final readonly class ApiRateLimitGraphQlResolver
     ): array {
         return match ($mutation) {
             self::MUTATION_SIGN_IN => $this->resolveSignInTargets($request, $input),
-            self::MUTATION_REFRESH_TOKEN => [
-                ['name' => 'refresh_token', 'key' => $this->buildIpKey($request)],
-            ],
+            self::MUTATION_REFRESH_TOKEN => $this->ipTarget($request, 'refresh_token'),
             self::MUTATION_COMPLETE_TWO_FACTOR => $this->resolveTwoFactorTargets(
                 $request,
                 $input,
                 $userIdsBySession
             ),
-            self::MUTATION_CONFIRM_PASSWORD_RESET => [
-                ['name' => 'password_reset_confirm', 'key' => $this->buildIpKey($request)],
-            ],
+            self::MUTATION_CONFIRM_PASSWORD_RESET => $this->ipTarget(
+                $request,
+                'password_reset_confirm'
+            ),
+            default => $this->resolveAccountTargets($request, $mutation),
+        };
+    }
+
+    /**
+     * @return list<array{name: string, key: string}>
+     */
+    private function resolveAccountTargets(Request $request, string $mutation): array
+    {
+        return match ($mutation) {
+            self::MUTATION_UPDATE_USER, self::MUTATION_SET_PASSWORD => $this
+                ->resolveAuthenticatedTargets($request, 'user_update'),
+            self::MUTATION_CONFIRM_EMAIL_CHANGE, self::MUTATION_CANCEL_EMAIL_CHANGE => $this
+                ->ipTarget($request, 'email_confirmation'),
             self::MUTATION_SIGN_OUT => $this->resolveAuthenticatedTargets($request, 'signout'),
             self::MUTATION_SIGN_OUT_ALL => $this->resolveAuthenticatedTargets(
                 $request,
                 'signout_all'
             ),
+            self::MUTATION_REMOVE_AVATAR => $this->resolveAuthenticatedTargets(
+                $request,
+                'user_avatar'
+            ),
             default => [],
         };
+    }
+
+    /**
+     * @return list<array{name: string, key: string}>
+     */
+    private function ipTarget(Request $request, string $name): array
+    {
+        return [['name' => $name, 'key' => $this->buildIpKey($request)]];
     }
 
     /**

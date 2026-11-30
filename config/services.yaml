@@ -7,6 +7,25 @@ parameters:
   api_url_prefix: '%env(API_PREFIX)%'
   social_oauth_enabled_default: true
   social_oauth_enabled: '%env(bool:default:social_oauth_enabled_default:SOCIAL_OAUTH_ENABLED)%'
+  # HTTP status of each domain exception in GraphQL errors (extensions.status).
+  # Keep identical to `exceptionToStatus` in config/api_platform/resources/*.yaml
+  # (a unit test enforces it).
+  domain_exception_to_status:
+    'App\User\Domain\Exception\UserTimedOutException': 429
+    'App\User\Domain\Exception\UserNotFoundException': 404
+    'App\User\Domain\Exception\InvalidPasswordException': 400
+    'App\User\Domain\Exception\TokenNotFoundException': 404
+    'App\User\Domain\Exception\DuplicateEmailException': 409
+    'App\User\Domain\Exception\PasswordAlreadySetException': 409
+    'App\User\Domain\Exception\EmailChangeTokenNotFoundException': 404
+    'App\User\Domain\Exception\EmailChangeTokenExpiredException': 400
+    'App\User\Domain\Exception\PasswordResetTokenNotFoundException': 404
+    'App\User\Domain\Exception\PasswordResetTokenExpiredException': 400
+    'App\User\Domain\Exception\PasswordResetTokenAlreadyUsedException': 400
+    'App\User\Domain\Exception\PasswordResetTokenMismatchException': 400
+    'App\User\Domain\Exception\PasswordResetRateLimitExceededException': 429
+    'App\User\Domain\Exception\InvalidAvatarException': 422
+    'App\User\Domain\Exception\AvatarStorageException': 503
 
 services:
   # default configuration for services in *this* file
@@ -73,6 +92,53 @@ services:
   App\Shared\Domain\Bus\Event\EventBusInterface:
     alias: App\Shared\Infrastructure\Bus\Event\InMemorySymfonyEventBus
 
+  # Company Kafka event bus (account notification events for notification-service)
+  App\Shared\Infrastructure\Factory\RdKafkaConfFactory:
+    arguments:
+      $bootstrapServers: '%env(KAFKA_BOOTSTRAP_SERVERS)%'
+      $clientId: '%env(KAFKA_CLIENT_ID)%'
+      $securityProtocol: '%env(KAFKA_SECURITY_PROTOCOL)%'
+      $saslMechanism: '%env(KAFKA_SASL_MECHANISM)%'
+      $saslUsername: '%env(KAFKA_SASL_USERNAME)%'
+      $saslPassword: '%env(KAFKA_SASL_PASSWORD)%'
+      $deliveryTimeoutMs: '%env(int:KAFKA_DELIVERY_TIMEOUT_MS)%'
+
+  RdKafka\Conf:
+    factory: ['@App\Shared\Infrastructure\Factory\RdKafkaConfFactory', 'create']
+    arguments:
+      - '@App\Shared\Infrastructure\Bus\Event\Kafka\KafkaDeliveryReport'
+
+  RdKafka\TopicConf:
+    factory: ['@App\Shared\Infrastructure\Factory\RdKafkaConfFactory', 'createTopicConf']
+
+  RdKafka\Producer:
+    arguments:
+      - '@RdKafka\Conf'
+
+  App\Shared\Infrastructure\Bus\Event\Kafka\RdKafkaBusEnvelopePublisher:
+    arguments:
+      $topic: '%env(KAFKA_NOTIFICATION_TOPIC)%'
+      $deliveryTimeoutMs: '%env(int:KAFKA_DELIVERY_TIMEOUT_MS)%'
+
+  App\Shared\Application\Bus\Event\BusEnvelopePublisherInterface:
+    alias: App\Shared\Infrastructure\Bus\Event\Kafka\RdKafkaBusEnvelopePublisher
+
+  # Name-based (UUID v5) ids of the notification envelopes: the same domain
+  # event always gets the same envelope id. Never change the namespace.
+  app.account_notification.envelope_id_factory:
+    class: Symfony\Component\Uid\Factory\NameBasedUuidFactory
+    factory: ['@uuid.factory', 'nameBased']
+    arguments:
+      - 'b73ffec5-4b35-42d6-af14-8d81d3085689'
+
+  App\User\Application\Factory\AccountNotificationFactory:
+    arguments:
+      $envelopeIdFactory: '@app.account_notification.envelope_id_factory'
+
+  App\User\Application\EventSubscriber\AccountNotificationEventSubscriber:
+    arguments:
+      $enabled: '%env(bool:ACCOUNT_NOTIFICATIONS_ENABLED)%'
+
   Ramsey\Uuid\Validator\GenericValidator: ~
 
   App\Shared\Application\OpenApi\Factory\OpenApiFactory:
@@ -81,6 +147,25 @@ services:
       - '@App\Shared\Application\OpenApi\Factory\OpenApiFactory.inner'
       - !tagged_iterator 'app.openapi_endpoint_factory'
       - '%env(API_URL)%'
+    autoconfigure: false
+
+  App\Shared\Application\Normalizer\DomainExceptionNormalizer:
+    arguments:
+      $exceptionToStatus: '%domain_exception_to_status%'
+
+  # Add `extensions.code` to API Platform's GraphQL HTTP and validation errors.
+  # autoconfigure is off: the decorator inherits the decorated normalizer's
+  # serializer.normalizer tag (and its priority); a second tag would register it twice.
+  App\Shared\Application\Normalizer\HttpExceptionCodeNormalizer:
+    decorates: 'api_platform.graphql.normalizer.http_exception'
+    arguments:
+      $inner: '@.inner'
+    autoconfigure: false
+
+  App\Shared\Application\Normalizer\ValidationExceptionCodeNormalizer:
+    decorates: 'api_platform.graphql.normalizer.validation_exception'
+    arguments:
+      $inner: '@.inner'
     autoconfigure: false
 
   App\OAuth\Application\Collection\OAuthProviderCollection:
@@ -108,6 +193,7 @@ services:
   App\Shared\Application\EventListener\RequestBodySizeLimitListener:
     arguments:
       $maxBodySizeBytes: '%env(int:REQUEST_BODY_MAX_SIZE_BYTES)%'
+      $maxUploadFileBytes: '%env(int:AVATAR_MAX_BYTES)%'
     tags:
       - { name: kernel.event_listener, event: kernel.request, priority: 200 }
 
@@ -194,6 +280,7 @@ services:
         user_collection: '@limiter.user_collection'
         user_update: '@limiter.user_update'
         user_delete: '@limiter.user_delete'
+        user_avatar: '@limiter.user_avatar'
         resend_confirmation: '@limiter.resend_confirmation'
         resend_confirmation_target: '@limiter.resend_confirmation_target'
         password_reset_ip: '@limiter.password_reset_ip'
@@ -300,6 +387,9 @@ services:
   App\User\Domain\Repository\PasswordResetTokenRepositoryInterface:
     alias: App\User\Infrastructure\Repository\MongoDBPasswordResetTokenRepository
 
+  App\User\Domain\Repository\EmailChangeRequestRepositoryInterface:
+    alias: App\User\Infrastructure\Repository\MongoDBEmailChangeRequestRepository
+
   App\User\Domain\Repository\AuthSessionRepositoryInterface:
     alias: App\User\Infrastructure\Repository\MongoDBAuthSessionRepository
 
@@ -333,6 +423,9 @@ services:
 
   App\User\Application\Factory\AuthTokenFactoryInterface: '@App\User\Application\Factory\AuthTokenFactory'
   App\User\Application\Factory\AuthCookieFactoryInterface: '@App\User\Application\Factory\AuthCookieFactory'
+  App\User\Application\Resolver\AuthenticatedUserQueryResolver:
+    tags: ['api_platform.graphql.resolver']
+
   App\User\Application\Query\FindUserByEmailQueryHandlerInterface: '@App\User\Application\Query\FindUserByEmailQueryHandler'
   App\OAuth\Application\Factory\OAuthProviderCollectionFactoryInterface: '@App\OAuth\Application\Factory\OAuthProviderCollectionFactory'
   App\User\Application\Validator\TwoFactorCodeValidatorInterface: '@App\User\Application\Validator\TwoFactorCodeValidator'
@@ -383,6 +476,73 @@ services:
         - { pattern: '#^/api/health#' }
         - { pattern: '#^/api/\\.well-known#' }
         - { pattern: '#^/healthz#' }
+
+  App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage:
+    arguments:
+      $directory: '%env(string:AVATAR_STORAGE_PATH)%'
+      $filesystem: '@filesystem'
+
+  App\User\Infrastructure\Factory\S3ClientFactory:
+    arguments:
+      $region: '%env(string:AVATAR_S3_REGION)%'
+      $endpoint: '%env(string:AVATAR_S3_ENDPOINT)%'
+      $usePathStyle: '%env(bool:AVATAR_S3_USE_PATH_STYLE)%'
+
+  avatar.s3_client:
+    class: Aws\S3\S3Client
+    factory: ['@App\User\Infrastructure\Factory\S3ClientFactory', 'create']
+
+  App\User\Infrastructure\Adapter\S3AvatarStorage:
+    arguments:
+      $client: '@avatar.s3_client'
+      $bucket: '%env(string:AVATAR_S3_BUCKET)%'
+      $prefix: '%env(string:AVATAR_S3_PREFIX)%'
+
+  App\User\Infrastructure\Factory\AvatarStorageFactory:
+    arguments:
+      $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
+      $adapters: !service_locator
+        s3: '@App\User\Infrastructure\Adapter\S3AvatarStorage'
+        local: '@App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage'
+
+  avatar.storage.selected:
+    class: App\User\Domain\Contract\AvatarStorageInterface
+    factory: ['@App\User\Infrastructure\Factory\AvatarStorageFactory', 'create']
+
+  App\User\Infrastructure\Adapter\FailSafeAvatarStorage:
+    arguments:
+      $inner: '@avatar.storage.selected'
+
+  App\User\Domain\Contract\AvatarStorageInterface: '@App\User\Infrastructure\Adapter\FailSafeAvatarStorage'
+
+  App\User\Infrastructure\Adapter\GdAvatarImageNormalizer:
+    arguments:
+      $maxBytes: '%env(int:AVATAR_MAX_BYTES)%'
+      $maxDimension: '%env(int:AVATAR_MAX_DIMENSION)%'
+      $maxPixels: '%env(int:AVATAR_MAX_PIXELS)%'
+
+  App\User\Domain\Contract\AvatarImageNormalizerInterface: '@App\User\Infrastructure\Adapter\GdAvatarImageNormalizer'
+
+  App\User\Infrastructure\Adapter\ConfiguredAvatarUrlResolver:
+    arguments:
+      $publicBaseUrl: '%env(string:AVATAR_PUBLIC_BASE_URL)%'
+      $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
+      $s3Prefix: '%env(string:AVATAR_S3_PREFIX)%'
+
+  App\User\Domain\Contract\AvatarUrlResolverInterface: '@App\User\Infrastructure\Adapter\ConfiguredAvatarUrlResolver'
+
+  App\User\Application\Provider\AvatarUploadContentProvider:
+    arguments:
+      $maxBytes: '%env(int:AVATAR_MAX_BYTES)%'
+
+  App\User\Infrastructure\EventListener\AvatarUrlHydrationListener:
+    tags:
+      - { name: doctrine_mongodb.odm.event_listener, event: postLoad }
+
+  App\User\Application\Controller\AvatarController:
+    arguments:
+      $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
+    tags: ['controller.service_arguments']
 
   App\User\Application\CommandHandler\SignInCommandHandler:
     arguments:

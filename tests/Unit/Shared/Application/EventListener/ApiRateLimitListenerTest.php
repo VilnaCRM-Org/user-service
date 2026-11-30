@@ -12,6 +12,7 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitUserAvatarResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlFieldInputResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
@@ -319,6 +320,10 @@ final class ApiRateLimitListenerTest extends UnitTestCase
                 new ApiRateLimitPathResolver(),
             ),
             $this->createGraphQlResolver($clientIdentityResolver),
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
+            ),
             new ApiRateLimitPathResolver(),
         );
     }
@@ -361,6 +366,10 @@ final class ApiRateLimitListenerTest extends UnitTestCase
             $clientIdentityResolver,
             $authTargetResolver,
             $this->createGraphQlResolver($clientIdentityResolver),
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
+            ),
             new ApiRateLimitPathResolver(),
         );
 

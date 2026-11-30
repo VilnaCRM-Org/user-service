@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "964193f3bfc3bed22152bdd6ad0dc3a4",
+    "content-hash": "5944156a1e954f82139a41dee423fe86",
     "packages": [
         {
             "name": "api-platform/core",
@@ -19487,16 +19487,20 @@
         "php": ">=8.4",
         "ext-ctype": "*",
         "ext-dom": "*",
+        "ext-exif": "*",
+        "ext-gd": "*",
         "ext-iconv": "*",
         "ext-mbstring": "*",
         "ext-mongodb": "*",
+        "ext-rdkafka": "*",
         "ext-simplexml": "*",
         "ext-xml": "*"
     },
     "platform-dev": {},
     "platform-overrides": {
         "php": "8.4.4",
-        "ext-mongodb": "2.4.1"
+        "ext-mongodb": "2.4.1",
+        "ext-rdkafka": "6.0.5"
     },
     "plugin-api-version": "2.6.0"
 }

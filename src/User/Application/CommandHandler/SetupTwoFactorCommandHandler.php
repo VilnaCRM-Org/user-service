@@ -30,7 +30,9 @@ final readonly class SetupTwoFactorCommandHandler implements CommandHandlerInter
         $user = $this->resolveUser($command->userEmail);
 
         if ($user->isTwoFactorEnabled()) {
-            throw new ConflictHttpException('Two-factor authentication is already enabled.');
+            throw new ConflictHttpException(
+                User::TWO_FACTOR_ALREADY_ENABLED_MESSAGE
+            );
         }
 
         $totpData = $this->totpSecretFactory->create($user->getEmail());

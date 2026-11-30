@@ -6,6 +6,7 @@ namespace App\User\Domain\Factory\Event;
 
 use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Event\EmailChangedEvent;
+use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
 use App\User\Domain\Event\UserUpdatedEvent;
 
@@ -17,7 +18,14 @@ interface UserUpdateEventFactoryInterface
         string $eventId
     ): EmailChangedEvent;
 
+    public function createEmailChangeRequested(
+        UserInterface $user,
+        string $newEmail,
+        string $eventId
+    ): EmailChangeRequestedEvent;
+
     public function createPasswordChanged(
+        string $userId,
         string $email,
         string $eventId
     ): PasswordChangedEvent;
@@ -25,6 +33,7 @@ interface UserUpdateEventFactoryInterface
     public function createUserUpdated(
         UserInterface $user,
         ?string $previousEmail,
+        bool $fullNameChanged,
         string $eventId
     ): UserUpdatedEvent;
 }

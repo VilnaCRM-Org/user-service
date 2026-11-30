@@ -9,6 +9,7 @@ use App\Shared\Domain\Bus\Event\DomainEvent;
 final class PasswordChangedEvent extends PasswordDomainEvent
 {
     public function __construct(
+        public readonly ?string $userId,
         public readonly string $email,
         string $eventId,
         ?string $occurredOn = null
@@ -17,6 +18,9 @@ final class PasswordChangedEvent extends PasswordDomainEvent
     }
 
     /**
+     * A password.changed event serialized before the owner id was added has
+     * no userId, so it is read as an event without an owner.
+     *
      * @param array<string, string> $body
      *
      * @return self
@@ -27,7 +31,12 @@ final class PasswordChangedEvent extends PasswordDomainEvent
         string $eventId,
         string $occurredOn
     ): DomainEvent {
-        return new self($body['email'], $eventId, $occurredOn);
+        return new self(
+            $body['userId'] ?? null,
+            $body['email'],
+            $eventId,
+            $occurredOn
+        );
     }
 
     /**
@@ -42,12 +51,13 @@ final class PasswordChangedEvent extends PasswordDomainEvent
     /**
      * @return array<string>
      *
-     * @psalm-return array{email: string}
+     * @psalm-return array{userId: string|null, email: string}
      */
     #[\Override]
     public function toPrimitives(): array
     {
         return [
+            'userId' => $this->userId,
             'email' => $this->email,
         ];
     }

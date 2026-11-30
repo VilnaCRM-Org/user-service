@@ -23,4 +23,19 @@ final class UserPatchDtoTest extends UnitTestCase
         $this->assertEquals($oldPassword, $user->oldPassword);
         $this->assertEquals($newPassword, $user->newPassword);
     }
+
+    public function testTwoFactorCodeDefaultsToNullAndCanBeSet(): void
+    {
+        $email = $this->faker->email();
+        $initials = $this->faker->name();
+        $oldPassword = $this->faker->password();
+        $newPassword = $this->faker->password();
+
+        $this->assertNull((new UserPatchDto())->twoFactorCode);
+        $this->assertSame(
+            '123456',
+            (new UserPatchDto($email, $initials, $oldPassword, $newPassword, '123456'))
+                ->twoFactorCode
+        );
+    }
 }
