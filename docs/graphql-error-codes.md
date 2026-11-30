@@ -122,8 +122,9 @@ edit the constant on `User`.
    resolver for an HTTP exception).
 2. Add its status to `exceptionToStatus` in both resource files and to `domain_exception_to_status`.
 3. Add it to this page and to a Behat scenario in `features/graphql_error_codes.feature`.
-4. Add it to `DomainExceptionCatalogueTest::RELEASED_CODES`. Never change an existing entry there:
-   that test fails when a released code changes.
+4. For a new `DomainException` subclass only, add its code to
+   `DomainExceptionCatalogueTest::RELEASED_CODES` (HTTP codes do not go there). Never change an
+   existing entry: that test fails when a released code changes.
 
 ## Implementation
 
