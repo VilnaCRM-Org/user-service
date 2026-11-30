@@ -39,5 +39,5 @@ Feature: Account notification events for notification-service
     And user with id "8be90127-9840-4235-a6da-39b8debfb303" and password "passWORD1" exists
     And updating user with id "8be90127-9840-4235-a6da-39b8debfb303" and password "passWORD1" to new email "notify-gql-new@test.com"
     When graphQL request is send
-    Then mutation response should return requested fields
+    Then user with id "8be90127-9840-4235-a6da-39b8debfb303" should have pending email "notify-gql-new@test.com"
     And no account notification should be queued
