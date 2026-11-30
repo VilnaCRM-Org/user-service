@@ -42,7 +42,7 @@ final readonly class GraphQlFieldInputResolver
 
     /**
      * Variables the client omitted fall back to the default value declared by
-     * the operation, exactly like the executor does.
+     * the operation, exactly like the executor does; an explicit null is kept.
      *
      * @param array<array-key, array|bool|float|int|string|null> $variables
      *
@@ -52,7 +52,7 @@ final readonly class GraphQlFieldInputResolver
     {
         foreach ($operation->variableDefinitions as $definition) {
             $name = $definition->variable->name->value;
-            if (!isset($variables[$name]) && $definition->defaultValue !== null) {
+            if (!array_key_exists($name, $variables) && $definition->defaultValue !== null) {
                 $variables[$name] = $this->resolveValue($definition->defaultValue, []);
             }
         }

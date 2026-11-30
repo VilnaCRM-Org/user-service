@@ -52,6 +52,29 @@ final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlRes
         );
     }
 
+    public function testLookupsAreCappedButEveryInvocationKeepsItsIpTarget(): void
+    {
+        $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);
+        $repository->expects(self::exactly(5))->method('findById')->willReturnCallback(
+            static fn (string $id): PendingTwoFactor => new PendingTwoFactor(
+                $id,
+                'user-' . $id,
+                new DateTimeImmutable()
+            )
+        );
+
+        $ids = ['s-1', 's-2', 's-3', 's-4', 's-5', 's-6', 's-7', 's-6', 's-1'];
+        $targets = $this->createGraphQlResolver(null, $repository)
+            ->resolve($this->createGraphQlRequest($this->buildQuery($ids)));
+
+        self::assertSame(9, $this->countTargets($targets, 'twofa_verification_ip'));
+        self::assertSame(
+            ['user:user-s-1', 'user:user-s-2', 'user:user-s-3', 'user:user-s-4',
+                'user:user-s-5', 'user:user-s-1'],
+            $this->keysOf($targets, 'twofa_verification_user')
+        );
+    }
+
     public function testUnknownSessionIsLookedUpOnceAndOnlyThrottlesByIp(): void
     {
         $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);

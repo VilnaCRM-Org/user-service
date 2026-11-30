@@ -265,11 +265,18 @@ Feature: Rate Limiting
     Then the response status code should be 429
     And the response should have header "Retry-After"
 
-  Scenario: GraphQL alone exhausts the 2FA per-user limiter through aliased completeTwoFactorUser calls
+  Scenario: GraphQL aliased completeTwoFactorUser calls are each counted against the 2FA limiters
     Given user with email "gql-alias-2fa@test.com" and password "passWORD1" exists
     And user with email "gql-alias-2fa@test.com" has 2FA enabled
     And 0 two-factor verification requests for user "gql-alias-2fa@test.com" have been sent within 1 minute
     When I send one GraphQL request with 6 aliased "completeTwoFactor" mutations for pending_session_id "some-session" and code "123456"
+    Then the response status code should be 429
+
+  Scenario: GraphQL completeTwoFactorUser follows the 2FA verification per-user rate limit
+    Given user with email "gql-user-2fa@test.com" and password "passWORD1" exists
+    And user with email "gql-user-2fa@test.com" has 2FA enabled
+    And 5 two-factor verification requests for user "gql-user-2fa@test.com" have been sent within 1 minute
+    When I send a GraphQL mutation "completeTwoFactor" with pending_session_id "some-session" and code "123456"
     Then the response status code should be 429
 
   Scenario: GraphQL refreshTokenUser follows the refresh token rate limit

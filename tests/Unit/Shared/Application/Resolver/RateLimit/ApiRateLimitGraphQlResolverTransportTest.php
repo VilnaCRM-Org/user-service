@@ -44,6 +44,44 @@ final class ApiRateLimitGraphQlResolverTransportTest extends ApiRateLimitGraphQl
         self::assertSame('email:raw@example.com', $byName['signin_email']);
     }
 
+    public function testMixedCaseGraphqlContentTypeUsesTheUrlQueryLikeTheExecutor(): void
+    {
+        $request = Request::create(
+            self::GRAPHQL_ENDPOINT . '?' . http_build_query([
+                'query' => 'mutation { signInUser(input: {email: "Url@Example.com"}) { id } }',
+            ]),
+            'POST',
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => '198.51.100.64', 'CONTENT_TYPE' => 'Application/GraphQL'],
+            'query { __typename }'
+        );
+
+        self::assertSame(
+            [
+                ['name' => 'signin_ip', 'key' => 'ip:198.51.100.64'],
+                ['name' => 'signin_email', 'key' => 'email:url@example.com'],
+            ],
+            $this->createGraphQlResolver()->resolve($request)
+        );
+    }
+
+    public function testExplicitNullVariableKeepsItsNullInsteadOfTheDefault(): void
+    {
+        $request = $this->createGraphQlRequest(
+            'mutation($e: String = "default@example.com") '
+            . '{ signInUser(input: {email: $e, password: "x"}) { id } }',
+            ['e' => null],
+            '198.51.100.65'
+        );
+
+        self::assertSame(
+            [['name' => 'signin_ip', 'key' => 'ip:198.51.100.65']],
+            $this->createGraphQlResolver()->resolve($request)
+        );
+    }
+
     public function testGetMutationIsThrottled(): void
     {
         $request = Request::create(

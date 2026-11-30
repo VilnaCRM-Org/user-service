@@ -54,9 +54,14 @@ final class GraphQlRequestParameterResolverTest extends UnitTestCase
         self::assertNull($this->resolver()->resolve($request));
     }
 
-    public function testGraphQlMediaTypeIsMatchedCaseInsensitively(): void
+    public function testMixedCaseGraphQlMediaTypeIsNotAGraphQlBody(): void
     {
-        $request = $this->request('POST', 'Application/GraphQL', self::QUERY);
+        $request = $this->request(
+            'POST',
+            'Application/GraphQL',
+            'query { __typename }',
+            ['query' => self::QUERY]
+        );
 
         self::assertSame(self::QUERY, $this->resolver()->resolve($request)?->query);
     }
@@ -68,9 +73,28 @@ final class GraphQlRequestParameterResolverTest extends UnitTestCase
         self::assertSame(self::QUERY, $this->resolver()->resolve($request)?->query);
     }
 
-    public function testGraphQlMediaTypeWithPaddingOnlyIsMatched(): void
+    public function testGraphQlMediaTypeWithParameterIsMatched(): void
     {
-        $request = $this->request('POST', ' application/graphql', self::QUERY);
+        $request = $this->request('POST', 'application/graphql;charset=utf-8', self::QUERY);
+
+        self::assertSame(self::QUERY, $this->resolver()->resolve($request)?->query);
+    }
+
+    public function testGraphQlMediaTypeIsMatchedExactly(): void
+    {
+        $request = $this->request('POST', 'application/graphql', self::QUERY);
+
+        self::assertSame(self::QUERY, $this->resolver()->resolve($request)?->query);
+    }
+
+    public function testPaddedGraphQlMediaTypeWithoutParametersIsNotAGraphQlBody(): void
+    {
+        $request = $this->request(
+            'POST',
+            ' application/graphql',
+            'query { __typename }',
+            ['query' => self::QUERY]
+        );
 
         self::assertSame(self::QUERY, $this->resolver()->resolve($request)?->query);
     }

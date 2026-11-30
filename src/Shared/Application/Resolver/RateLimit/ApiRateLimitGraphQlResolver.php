@@ -48,6 +48,14 @@ final readonly class ApiRateLimitGraphQlResolver
 
     private const GRAPHQL_PATH = '/api/graphql';
 
+    /**
+     * Distinct pending 2FA sessions read per request. Equals the per-IP budget of
+     * `twofa_verification_ip` (TWOFA_VERIFICATION_IP_RATE_LIMIT_MAX_REQUESTS=5): a
+     * request carrying more completeTwoFactorUser fields than that is rejected by the
+     * IP limiter anyway, so further sessions only get the IP target and cost no read.
+     */
+    private const MAX_PENDING_SESSION_LOOKUPS = 5;
+
     public function __construct(
         private GraphQlMutationInvocationExtractor $mutationExtractor,
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
@@ -69,7 +77,7 @@ final readonly class ApiRateLimitGraphQlResolver
         // executes server-side, so each consumes its own limiter token with its
         // own input (e.g. two signInUser calls for different emails).
         // Pending 2FA sessions are looked up once per request, however many aliases
-        // reference them, so a single large request cannot fan out into many reads.
+        // reference them, and at most MAX_PENDING_SESSION_LOOKUPS distinct sessions are read.
         $targets = [];
         $userIdsBySession = [];
         foreach ($this->mutationExtractor->extract($request) as $invocation) {
@@ -201,12 +209,18 @@ final readonly class ApiRateLimitGraphQlResolver
             return null;
         }
 
-        if (!array_key_exists($pendingSessionId, $userIdsBySession)) {
-            $userId = $this->pendingTwoFactorRepository->findById($pendingSessionId)?->getUserId();
-            $userIdsBySession[$pendingSessionId] = is_string($userId) && $userId !== ''
-                ? $userId
-                : null;
+        if (array_key_exists($pendingSessionId, $userIdsBySession)) {
+            return $userIdsBySession[$pendingSessionId];
         }
+
+        if (count($userIdsBySession) >= self::MAX_PENDING_SESSION_LOOKUPS) {
+            return null;
+        }
+
+        $userId = $this->pendingTwoFactorRepository->findById($pendingSessionId)?->getUserId();
+        $userIdsBySession[$pendingSessionId] = is_string($userId) && $userId !== ''
+            ? $userId
+            : null;
 
         return $userIdsBySession[$pendingSessionId];
     }

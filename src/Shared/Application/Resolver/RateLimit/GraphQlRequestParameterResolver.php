@@ -83,14 +83,21 @@ final readonly class GraphQlRequestParameterResolver
     }
 
     /**
-     * The `graphql` request format is registered only by the framework configuration,
-     * so the media type is compared directly.
+     * Same decision as `$request->getContentTypeFormat() === 'graphql'` in the API
+     * Platform entrypoint: Symfony strips the parameters after `;` and then matches
+     * the media type case-sensitively (`Application/GraphQL` is not GraphQL). The
+     * `graphql` format is registered on the Request only later, by API Platform's
+     * content negotiation, so the media type is compared directly.
      */
     private function isGraphQlBody(Request $request): bool
     {
-        $mediaType = explode(';', (string) $request->headers->get('Content-Type'))[0];
+        $contentType = (string) $request->headers->get('Content-Type');
+        $separator = strpos($contentType, ';');
+        $mediaType = $separator === false
+            ? $contentType
+            : trim(substr($contentType, 0, $separator));
 
-        return strtolower(trim($mediaType)) === 'application/graphql';
+        return $mediaType === 'application/graphql';
     }
 
     private function formOperations(Request $request): ?string
