@@ -17,6 +17,7 @@ use App\Shared\Application\Resolver\RateLimit\GraphQlFieldInputResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
+use App\Shared\Application\Resolver\RateLimit\PendingTwoFactorUserResolver;
 use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
 use GraphQL\Language\Parser;
@@ -29,6 +30,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimit;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 
 final class ApiRateLimitListenerTest extends UnitTestCase
 {
@@ -340,7 +342,17 @@ final class ApiRateLimitListenerTest extends UnitTestCase
             ),
             $clientIdentityResolver,
             new ApiRateLimitPathResolver(),
-            null,
+            new PendingTwoFactorUserResolver(
+                new RateLimiterFactory(
+                    [
+                        'id' => 'twofa_verification_ip',
+                        'policy' => 'token_bucket',
+                        'limit' => 5,
+                        'rate' => ['interval' => '1 minute', 'amount' => 5],
+                    ],
+                    new InMemoryStorage()
+                ),
+            ),
         );
     }
 

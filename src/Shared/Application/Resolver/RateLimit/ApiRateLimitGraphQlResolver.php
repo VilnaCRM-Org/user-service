@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Resolver\RateLimit;
 
-use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
+use App\Shared\Application\DTO\GraphQlMutationInvocation;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -48,19 +48,11 @@ final readonly class ApiRateLimitGraphQlResolver
 
     private const GRAPHQL_PATH = '/api/graphql';
 
-    /**
-     * Distinct pending 2FA sessions read per request. Equals the per-IP budget of
-     * `twofa_verification_ip` (TWOFA_VERIFICATION_IP_RATE_LIMIT_MAX_REQUESTS=5): a
-     * request carrying more completeTwoFactorUser fields than that is rejected by the
-     * IP limiter anyway, so further sessions only get the IP target and cost no read.
-     */
-    private const MAX_PENDING_SESSION_LOOKUPS = 5;
-
     public function __construct(
         private GraphQlMutationInvocationExtractor $mutationExtractor,
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
         private ApiRateLimitPathResolver $pathResolver,
-        private ?PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository = null,
+        private PendingTwoFactorUserResolver $twoFactorUserResolver,
     ) {
     }
 
@@ -76,11 +68,14 @@ final readonly class ApiRateLimitGraphQlResolver
         // One entry per field occurrence: every aliased or repeated mutation
         // executes server-side, so each consumes its own limiter token with its
         // own input (e.g. two signInUser calls for different emails).
-        // Pending 2FA sessions are looked up once per request, however many aliases
-        // reference them, and at most MAX_PENDING_SESSION_LOOKUPS distinct sessions are read.
+        $invocations = $this->mutationExtractor->extract($request);
+        $userIdsBySession = $this->twoFactorUserResolver->resolve(
+            $this->buildIpKey($request),
+            $this->collectPendingSessionIds($invocations)
+        );
+
         $targets = [];
-        $userIdsBySession = [];
-        foreach ($this->mutationExtractor->extract($request) as $invocation) {
+        foreach ($invocations as $invocation) {
             $fieldTargets = $this->resolveMutationTargets(
                 $request,
                 $invocation->field,
@@ -96,8 +91,26 @@ final readonly class ApiRateLimitGraphQlResolver
     }
 
     /**
+     * @param list<GraphQlMutationInvocation> $invocations
+     *
+     * @return list<string>
+     */
+    private function collectPendingSessionIds(array $invocations): array
+    {
+        $sessionIds = [];
+        foreach ($invocations as $invocation) {
+            $sessionId = $this->resolveInputString($invocation->input, 'pendingSessionId');
+            if ($invocation->field === self::MUTATION_COMPLETE_TWO_FACTOR && $sessionId !== null) {
+                $sessionIds[] = $sessionId;
+            }
+        }
+
+        return $sessionIds;
+    }
+
+    /**
      * @param array<array-key, array|bool|float|int|string|null> $input
-     * @param array<string, string|null> $userIdsBySession
+     * @param array<string, string> $userIdsBySession
      *
      * @return list<array{name: string, key: string}>
      */
@@ -105,7 +118,7 @@ final readonly class ApiRateLimitGraphQlResolver
         Request $request,
         string $mutation,
         array $input,
-        array &$userIdsBySession
+        array $userIdsBySession
     ): array {
         return match ($mutation) {
             self::MUTATION_SIGN_IN => $this->resolveSignInTargets($request, $input),
@@ -176,18 +189,19 @@ final readonly class ApiRateLimitGraphQlResolver
 
     /**
      * @param array<array-key, array|bool|float|int|string|null> $input
-     * @param array<string, string|null> $userIdsBySession
+     * @param array<string, string> $userIdsBySession
      *
      * @return list<array{name: string, key: string}>
      */
     private function resolveTwoFactorTargets(
         Request $request,
         array $input,
-        array &$userIdsBySession
+        array $userIdsBySession
     ): array {
         $targets = [['name' => 'twofa_verification_ip', 'key' => $this->buildIpKey($request)]];
 
-        $userId = $this->resolveTwoFactorUserId($input, $userIdsBySession);
+        $sessionId = $this->resolveInputString($input, 'pendingSessionId');
+        $userId = $sessionId === null ? null : ($userIdsBySession[$sessionId] ?? null);
         if ($userId !== null) {
             $targets[] = [
                 'name' => 'twofa_verification_user',
@@ -196,33 +210,6 @@ final readonly class ApiRateLimitGraphQlResolver
         }
 
         return $targets;
-    }
-
-    /**
-     * @param array<array-key, array|bool|float|int|string|null> $input
-     * @param array<string, string|null> $userIdsBySession
-     */
-    private function resolveTwoFactorUserId(array $input, array &$userIdsBySession): ?string
-    {
-        $pendingSessionId = $this->resolveInputString($input, 'pendingSessionId');
-        if ($pendingSessionId === null || $this->pendingTwoFactorRepository === null) {
-            return null;
-        }
-
-        if (array_key_exists($pendingSessionId, $userIdsBySession)) {
-            return $userIdsBySession[$pendingSessionId];
-        }
-
-        if (count($userIdsBySession) >= self::MAX_PENDING_SESSION_LOOKUPS) {
-            return null;
-        }
-
-        $userId = $this->pendingTwoFactorRepository->findById($pendingSessionId)?->getUserId();
-        $userIdsBySession[$pendingSessionId] = is_string($userId) && $userId !== ''
-            ? $userId
-            : null;
-
-        return $userIdsBySession[$pendingSessionId];
     }
 
     /**
