@@ -47,6 +47,9 @@ situation gets a new code; an old code is never renamed or reused.
 | `PASSWORD_RESET_TOKEN_ALREADY_USED` | 400    | The password reset token was already used        |                              |
 | `PASSWORD_RESET_TOKEN_MISMATCH`     | 400    | The password reset token belongs to another user |                              |
 | `PASSWORD_RESET_RATE_LIMITED`       | 429    | Too many password reset requests                 |                              |
+| `EMAIL_CHANGE_TOKEN_NOT_FOUND`      | 404    | The e-mail change token is unknown               |                              |
+| `EMAIL_CHANGE_TOKEN_EXPIRED`        | 400    | The e-mail change token has expired              |                              |
+| `PASSWORD_ALREADY_SET`              | 409    | The account already has a known password         |                              |
 
 Each domain exception declares its code in `getErrorCode()`. A unit test fails if a
 `DomainException` has no code, if two codes collide, if a released code changes, if its status is

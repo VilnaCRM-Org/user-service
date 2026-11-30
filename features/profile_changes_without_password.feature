@@ -253,7 +253,9 @@ Feature: Profile changes without the current password
     Given I am authenticated as user "profile-unknown-token@test.com"
     And confirming email change with token "no-such-token" via graphQL
     When graphQL request is send
-    Then graphql error message should be "Email change token not found"
+    Then the graphql error code should be "EMAIL_CHANGE_TOKEN_NOT_FOUND"
+    And the graphql error status should be 404
+    And graphql error message should be "Email change token not found"
 
   # hasPassword and the first password of a social-only account
 
@@ -298,7 +300,9 @@ Feature: Profile changes without the current password
     And graphQL request is send
     And setting password "Another1pass" for user with id "8be90127-9840-4235-a6da-39b8debfb532"
     When graphQL request is send
-    Then graphql error message should be "A password is already set for this account"
+    Then the graphql error code should be "PASSWORD_ALREADY_SET"
+    And the graphql error status should be 409
+    And graphql error message should be "A password is already set for this account"
     And the stored password of user with id "8be90127-9840-4235-a6da-39b8debfb532" should be "Chosen1pass"
 
   Scenario: An account with a known password cannot use setPasswordUser
@@ -308,7 +312,9 @@ Feature: Profile changes without the current password
     And requesting to return user's id
     And setting password "Chosen1pass" for user with id "8be90127-9840-4235-a6da-39b8debfb533"
     When graphQL request is send
-    Then graphql error message should be "A password is already set for this account"
+    Then the graphql error code should be "PASSWORD_ALREADY_SET"
+    And the graphql error status should be 409
+    And graphql error message should be "A password is already set for this account"
     And the stored password of user with id "8be90127-9840-4235-a6da-39b8debfb533" should be "passWORD1"
 
   Scenario: Setting a first password with a stale sign-in is rejected

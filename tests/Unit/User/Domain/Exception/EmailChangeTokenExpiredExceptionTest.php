@@ -23,6 +23,13 @@ final class EmailChangeTokenExpiredExceptionTest extends UnitTestCase
         $this->assertSame(0, $exception->getCode());
     }
 
+    public function testGetErrorCode(): void
+    {
+        $exception = new EmailChangeTokenExpiredException();
+
+        $this->assertSame('EMAIL_CHANGE_TOKEN_EXPIRED', $exception->getErrorCode());
+    }
+
     public function testGetTranslationTemplate(): void
     {
         $exception = new EmailChangeTokenExpiredException();
