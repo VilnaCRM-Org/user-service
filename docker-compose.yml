@@ -12,117 +12,48 @@ services:
     restart: unless-stopped
     healthcheck:
       interval: 10s
+      test: ['CMD-SHELL', 'curl -fsS http://localhost:8081/ping || exit 1']
       timeout: 3s
       retries: 3
-      start_period: 30s
+      start_period: 180s
     environment:
-      FRANKENPHP_CONFIG: import worker.Caddyfile
-      FRANKENPHP_LOOP_MAX: ${FRANKENPHP_LOOP_MAX:-500}
       SERVER_NAME: ${SERVER_NAME:-localhost}
+      MERCURE_URL: ${CADDY_MERCURE_URL:-http://php/.well-known/mercure}
+      MERCURE_PUBLIC_URL: https://${SERVER_NAME:-localhost}/.well-known/mercure
+      MERCURE_JWT_SECRET: ${CADDY_MERCURE_JWT_SECRET:-!ChangeThisMercureHubJWTSecretKey!}
+      MERCURE_PUBLISHER_JWT_KEY: ${CADDY_MERCURE_JWT_SECRET:-!ChangeThisMercureHubJWTSecretKey!}
+      MERCURE_SUBSCRIBER_JWT_KEY: ${CADDY_MERCURE_JWT_SECRET:-!ChangeThisMercureHubJWTSecretKey!}
+      DB_URL: postgresql://${DB_USER}:${DB_PASSWORD}@database:5432/${DB_NAME}?serverVersion=${DB_VERSION}
     volumes:
       - caddy_data:/data
       - caddy_config:/config
     ports:
-      # HTTP
       - target: 80
         published: ${HTTP_PORT:-80}
         protocol: tcp
-
-  app-prod:
-    build:
-      context: .
-      target: frankenphp_prod
-      args:
-        SYMFONY_VERSION: ${SYMFONY_VERSION:-}
-        STABILITY: ${STABILITY:-stable}
-    depends_on:
-      database:
-        condition: service_healthy
-    restart: unless-stopped
-    environment:
-      SERVER_NAME: ${SERVER_NAME:-:80}
-      APP_ENV: prod
-      FRANKENPHP_CONFIG: import worker.Caddyfile
-      FRANKENPHP_LOOP_MAX: ${FRANKENPHP_LOOP_MAX:-500}
-    ports:
-      - '8082:80'
-
-  workers:
-    depends_on:
-      php:
-        condition: service_healthy
-    build:
-      context: .
-      target: app_workers
-    privileged: true
-    environment:
-      - container=docker
-    volumes:
-      - ./:/srv/app
+      - target: 443
+        published: ${HTTPS_PORT:-443}
+        protocol: tcp
+      - target: 443
+        published: ${HTTP3_PORT:-443}
+        protocol: udp
 
   database:
-    image: ${MONGODB_IMAGE:-mongo:8.0}
+    image: postgres:${DB_VERSION}-alpine
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:-root}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:-secret}
+      - POSTGRES_DB=${DB_NAME}
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_USER=${DB_USER}
     ports:
-      - '${MONGODB_PORT:-27017}:27017'
+      - '${DB_PORT}:5432'
     volumes:
-      - mongodb_data:/data/db
+      - db_data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        [
-          'CMD',
-          'mongosh',
-          '-u',
-          '${MONGODB_USER:-root}',
-          '-p',
-          '${MONGODB_PASSWORD:-secret}',
-          '--authenticationDatabase',
-          'admin',
-          '--eval',
-          'db.runCommand({ ping: 1 }).ok',
-        ]
       interval: 10s
-      timeout: 5s
       retries: 10
-
-  redis:
-    image: redis:8.0.0-alpine
-    ports:
-      - '${REDIS_PORT:-6379}:6379'
-
-  # Single-node Kafka (KRaft) that stands in for the company event bus.
-  # notification-service reads one topic with exactly one partition, so new
-  # topics get one partition.
-  kafka:
-    image: ${KAFKA_IMAGE:-apache/kafka:4.1.1}
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
-      KAFKA_NUM_PARTITIONS: 1
-    healthcheck:
-      test:
-        [
-          'CMD-SHELL',
-          '/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1',
-        ]
-      interval: 10s
-      timeout: 10s
-      retries: 12
-      start_period: 20s
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-app} -d ${POSTGRES_DB:-app}']
 
 volumes:
   caddy_data:
   caddy_config:
-  mongodb_data:
+  db_data:
