@@ -102,16 +102,10 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
             new UserUpdate($user->getEmail(), 'NE', 'New1password', 'Old1password'),
             'current-sid'
         );
-        $this->passwordHasher->expects($this->once())
-            ->method('hash')
-            ->with('New1password')
-            ->willReturn('new-hash');
-        $this->eventFactory->method('createPasswordChanged')
-            ->willReturn(new PasswordChangedEvent(
-                $user->getId(),
-                $user->getEmail(),
-                self::EVENT_ID
-            ));
+        $this->passwordHasher->expects($this->once())->method('hash')
+            ->with('New1password')->willReturn('new-hash');
+        $changed = new PasswordChangedEvent($user->getId(), $user->getEmail(), self::EVENT_ID);
+        $this->eventFactory->method('createPasswordChanged')->willReturn($changed);
         $revoked = $this->expectSessionsRevoked($user);
         $this->stubUserUpdated($user);
 

@@ -155,23 +155,13 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
         $user->setPendingEmail('Old@Example.com');
         $this->userRepository->method('findByEmailCaseInsensitive')
             ->willReturn(new UserCollection([$user]));
-        $this->eventFactory->method('createEmailChanged')
-            ->willReturn(
-                new EmailChangedEvent(
-                    $user->getId(),
-                    'Old@Example.com',
-                    'old@example.com',
-                    'event-id'
-                )
-            );
-        $this->eventFactory->method('createUserUpdated')
-            ->willReturn(new UserUpdatedEvent(
-                $user->getId(),
-                'Old@Example.com',
-                null,
-                false,
-                'event-id'
-            ));
+        $id = $user->getId();
+        $this->eventFactory->method('createEmailChanged')->willReturn(
+            new EmailChangedEvent($id, 'Old@Example.com', 'old@example.com', 'event-id')
+        );
+        $this->eventFactory->method('createUserUpdated')->willReturn(
+            new UserUpdatedEvent($id, 'Old@Example.com', null, false, 'event-id')
+        );
 
         $request = $this->request($user, '+1 hour', 'Old@Example.com');
         $this->handler->__invoke(new ConfirmEmailChangeCommand($user, $request));
