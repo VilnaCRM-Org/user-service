@@ -26,6 +26,6 @@ final readonly class AvatarUrlHydrationListener
         }
 
         $key = $user->getAvatarKey();
-        $user->exposeAvatarUrl($key === null ? null : $this->urlResolver->resolve($key));
+        $user->setAvatarUrl($key === null ? null : $this->urlResolver->resolve($key));
     }
 }

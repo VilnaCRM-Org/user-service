@@ -31,7 +31,8 @@ final class RemoveUserAvatarCommandHandlerTest extends UnitTestCase
 
     public function testSavesTheUserThenDeletesTheStoredObject(): void
     {
-        $this->user->method('removeAvatar')->willReturn('old.webp');
+        $this->user->expects($this->once())->method('setAvatar')
+            ->with(null, null)->willReturn('old.webp');
         $calls = [];
         $this->repository->method('save')->willReturnCallback(
             static function () use (&$calls): void {
@@ -51,7 +52,7 @@ final class RemoveUserAvatarCommandHandlerTest extends UnitTestCase
 
     public function testIsANoOpWhenTheUserHasNoAvatar(): void
     {
-        $this->user->method('removeAvatar')->willReturn(null);
+        $this->user->method('setAvatar')->willReturn(null);
         $this->repository->expects($this->never())->method('save');
         $this->storage->expects($this->never())->method('delete');
 

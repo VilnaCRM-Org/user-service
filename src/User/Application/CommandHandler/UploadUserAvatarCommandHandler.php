@@ -32,7 +32,7 @@ final readonly class UploadUserAvatarCommandHandler implements CommandHandlerInt
         $this->storage->put($key, $image, self::CONTENT_TYPE);
 
         $user = $command->user;
-        $previousKey = $user->changeAvatar($key, $this->urlResolver->resolve($key));
+        $previousKey = $user->setAvatar($key, $this->urlResolver->resolve($key));
 
         try {
             $this->userRepository->save($user);

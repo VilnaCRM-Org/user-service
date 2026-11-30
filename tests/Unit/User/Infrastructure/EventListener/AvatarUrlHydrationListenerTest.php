@@ -20,7 +20,7 @@ final class AvatarUrlHydrationListenerTest extends UnitTestCase
             ->willReturn('https://cdn.test/k.webp');
         $user = $this->createMock(UserInterface::class);
         $user->method('getAvatarKey')->willReturn('k.webp');
-        $user->expects($this->once())->method('exposeAvatarUrl')->with('https://cdn.test/k.webp');
+        $user->expects($this->once())->method('setAvatarUrl')->with('https://cdn.test/k.webp');
 
         (new AvatarUrlHydrationListener($resolver))->postLoad($this->event($user));
     }
@@ -31,7 +31,7 @@ final class AvatarUrlHydrationListenerTest extends UnitTestCase
         $resolver->expects($this->never())->method('resolve');
         $user = $this->createMock(UserInterface::class);
         $user->method('getAvatarKey')->willReturn(null);
-        $user->expects($this->once())->method('exposeAvatarUrl')->with(null);
+        $user->expects($this->once())->method('setAvatarUrl')->with(null);
 
         (new AvatarUrlHydrationListener($resolver))->postLoad($this->event($user));
     }

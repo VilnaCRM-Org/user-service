@@ -33,11 +33,12 @@ interface UserInterface
 
     public function getAvatarUrl(): ?string;
 
-    public function changeAvatar(string $key, string $url): ?string;
+    /**
+     * Sets the profile photo (null key and URL remove it) and returns the previous key.
+     */
+    public function setAvatar(?string $key, ?string $url): ?string;
 
-    public function removeAvatar(): ?string;
-
-    public function exposeAvatarUrl(?string $url): void;
+    public function setAvatarUrl(?string $url): void;
 
     public function confirm(
         ConfirmationToken $token,

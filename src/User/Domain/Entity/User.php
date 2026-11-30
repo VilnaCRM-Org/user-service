@@ -315,27 +315,14 @@ class User implements UserInterface
     }
 
     /**
-     * Replaces the profile photo and returns the key of the replaced one.
+     * Sets the profile photo (null key and URL remove it) and returns the previous key.
      */
     #[\Override]
-    public function changeAvatar(string $key, string $url): ?string
+    public function setAvatar(?string $key, ?string $url): ?string
     {
         $previousKey = $this->avatarKey;
         $this->avatarKey = $key;
         $this->avatarUrl = $url;
-
-        return $previousKey;
-    }
-
-    /**
-     * Removes the profile photo and returns the key of the removed one.
-     */
-    #[\Override]
-    public function removeAvatar(): ?string
-    {
-        $previousKey = $this->avatarKey;
-        $this->avatarKey = null;
-        $this->avatarUrl = null;
 
         return $previousKey;
     }
@@ -346,7 +333,7 @@ class User implements UserInterface
      * @internal For Doctrine ODM hydration only. The URL is derived, never persisted.
      */
     #[\Override]
-    public function exposeAvatarUrl(?string $url): void
+    public function setAvatarUrl(?string $url): void
     {
         $this->avatarUrl = $url;
     }

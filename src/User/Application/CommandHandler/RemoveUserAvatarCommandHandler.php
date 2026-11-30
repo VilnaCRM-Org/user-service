@@ -20,7 +20,7 @@ final readonly class RemoveUserAvatarCommandHandler implements CommandHandlerInt
     public function __invoke(RemoveUserAvatarCommand $command): void
     {
         $user = $command->user;
-        $previousKey = $user->removeAvatar();
+        $previousKey = $user->setAvatar(null, null);
 
         if ($previousKey === null) {
             return;

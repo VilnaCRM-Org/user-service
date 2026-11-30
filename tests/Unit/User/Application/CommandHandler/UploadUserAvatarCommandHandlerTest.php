@@ -54,7 +54,7 @@ final class UploadUserAvatarCommandHandlerTest extends UnitTestCase
         $this->storage->expects($this->once())->method('put')
             ->with('new.webp', 'webp', 'image/webp');
         $this->storage->expects($this->never())->method('delete');
-        $this->user->expects($this->once())->method('changeAvatar')
+        $this->user->expects($this->once())->method('setAvatar')
             ->with('new.webp', 'https://cdn/new.webp')->willReturn(null);
         $this->repository->expects($this->once())->method('save')->with($this->user);
 
@@ -66,7 +66,7 @@ final class UploadUserAvatarCommandHandlerTest extends UnitTestCase
         $this->normalizer->method('normalize')->willReturn('webp');
         $this->keyFactory->method('create')->willReturn('new.webp');
         $this->urlResolver->method('resolve')->willReturn('https://cdn/new.webp');
-        $this->user->method('changeAvatar')->willReturn('old.webp');
+        $this->user->method('setAvatar')->willReturn('old.webp');
         $calls = [];
         $this->repository->method('save')->willReturnCallback(
             static function () use (&$calls): void {
@@ -101,7 +101,7 @@ final class UploadUserAvatarCommandHandlerTest extends UnitTestCase
         $this->normalizer->method('normalize')->willReturn('webp');
         $this->keyFactory->method('create')->willReturn('new.webp');
         $this->urlResolver->method('resolve')->willReturn('https://cdn/new.webp');
-        $this->user->method('changeAvatar')->willReturn('old.webp');
+        $this->user->method('setAvatar')->willReturn('old.webp');
         $this->repository->method('save')->willThrowException(new \RuntimeException('db down'));
         $this->storage->expects($this->once())->method('delete')->with('new.webp');
 
