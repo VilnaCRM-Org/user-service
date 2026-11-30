@@ -4,41 +4,36 @@ declare(strict_types=1);
 
 namespace App\User\Application\EventSubscriber;
 
-use App\Shared\Domain\Bus\Command\CommandBusInterface;
 use App\Shared\Domain\Bus\Event\DomainEventSubscriberInterface;
-use App\User\Application\Factory\SendConfirmationEmailCommandFactoryInterface;
+use App\User\Application\Factory\EmailFactoryInterface;
 use App\User\Domain\Event\EmailChangedEvent;
-use App\User\Domain\Factory\ConfirmationEmailFactoryInterface;
-use App\User\Domain\Factory\ConfirmationTokenFactoryInterface;
-use App\User\Domain\Repository\UserRepositoryInterface;
+use Symfony\Component\Mailer\MailerInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
+/**
+ * Tells the OLD address that the account moved to the new one.
+ */
 final readonly class EmailChangedEventSubscriber implements
     DomainEventSubscriberInterface
 {
     public function __construct(
-        private CommandBusInterface $commandBus,
-        private ConfirmationTokenFactoryInterface $tokenFactory,
-        private ConfirmationEmailFactoryInterface $confirmationEmailFactory,
-        private SendConfirmationEmailCommandFactoryInterface $emailCmdFactory,
-        private UserRepositoryInterface $userRepository
+        private MailerInterface $mailer,
+        private EmailFactoryInterface $emailFactory,
+        private TranslatorInterface $translator,
     ) {
     }
 
     public function __invoke(EmailChangedEvent $event): void
     {
-        $user = $this->userRepository->findById($event->userId);
-
-        if ($user === null) {
-            return;
-        }
-
-        $token = $this->tokenFactory->create($event->userId);
-
-        $this->commandBus->dispatch(
-            $this->emailCmdFactory->create(
-                $this->confirmationEmailFactory->create($token, $user)
-            )
-        );
+        $this->mailer->send($this->emailFactory->create(
+            $event->oldEmail,
+            $this->translator->trans('email_change.completed.subject'),
+            $this->translator->trans(
+                'email_change.completed.text',
+                ['newEmail' => $event->newEmail]
+            ),
+            'email/confirm.html.twig'
+        ));
     }
 
     /**

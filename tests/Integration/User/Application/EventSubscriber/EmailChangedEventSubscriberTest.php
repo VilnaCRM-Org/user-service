@@ -4,12 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\User\Application\EventSubscriber;
 
-use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Integration\TestEmailSendingUtils;
 use App\User\Application\EventSubscriber\EmailChangedEventSubscriber;
 use App\User\Domain\Event\EmailChangedEvent;
-use App\User\Domain\Factory\UserFactoryInterface;
-use App\User\Domain\Repository\UserRepositoryInterface;
 
 final class EmailChangedEventSubscriberTest extends UserEventSubscriberIntegrationTestCase
 {
@@ -27,24 +24,18 @@ final class EmailChangedEventSubscriberTest extends UserEventSubscriberIntegrati
         $this->emailUtils = new TestEmailSendingUtils($this->container);
     }
 
-    public function testConfirmationEmailSent(): void
+    public function testOldAddressIsNotified(): void
     {
-        $userId = $this->faker->uuid();
-        $emailAddress = $this->faker->email();
-        $user = $this->container->get(UserFactoryInterface::class)->create(
-            $emailAddress,
-            $this->faker->name(),
-            $this->faker->password(),
-            $this->container->get(
-                UuidTransformer::class
-            )->transformFromString($userId)
-        );
-        $this->container->get(UserRepositoryInterface::class)->save($user);
-
         $oldEmail = $this->faker->email();
-        $event = new EmailChangedEvent($userId, $emailAddress, $oldEmail, $this->faker->uuid());
+        $event = new EmailChangedEvent(
+            $this->faker->uuid(),
+            $this->faker->email(),
+            $oldEmail,
+            $this->faker->uuid()
+        );
 
         $this->subscriber->__invoke($event);
-        $this->emailUtils->assertEmailWasSent($this->getMailerEvent(), $emailAddress);
+
+        $this->emailUtils->assertEmailWasSent($this->getMailerEvent(), $oldEmail);
     }
 }

@@ -138,6 +138,13 @@ final readonly class ApiRateLimitGraphQlResolver
             'confirmPasswordReset' => [
                 ['name' => 'password_reset_confirm', 'key' => $this->buildIpKey($request)],
             ],
+            'updateUser', 'setPasswordUser' => $this->resolveAuthenticatedTargets(
+                $request,
+                'user_update'
+            ),
+            'confirmEmailChangeUser', 'cancelEmailChangeUser' => [
+                ['name' => 'email_confirmation', 'key' => $this->buildIpKey($request)],
+            ],
             'signOut' => $this->resolveAuthenticatedTargets($request, 'signout'),
             'signOutAll' => $this->resolveAuthenticatedTargets($request, 'signout_all'),
             default => [],

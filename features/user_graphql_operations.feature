@@ -53,13 +53,16 @@ Feature: User GraphQL Operations
     When graphQL request is send
     Then graphql error message should be "initials: Initials cannot consist only of spaces"
 
-  Scenario: Updating user
+  Scenario: Updating user email only makes the new address pending
     Given I am authenticated as user "gql-ops-auth8@test.com" with id "8be90127-9840-4235-a6da-39b8debfb110"
-    And requesting to return user's id and email
+    And requesting to return user's id
+    And requesting to additionally return user's email field
+    And requesting to additionally return user's pendingEmail field
     And user with id "8be90127-9840-4235-a6da-39b8debfb110" and password "passWORD1" exists
     And updating user with id "8be90127-9840-4235-a6da-39b8debfb110" and password "passWORD1" to new email "testUpdateGraphQL@mail.com"
     When graphQL request is send
-    Then mutation response should return requested fields
+    Then mutation response user "email" should be "gql-ops-auth8@test.com"
+    And mutation response user "pendingEmail" should be "testUpdateGraphQL@mail.com"
 
   Scenario: Updating user to duplicate email
     Given I am authenticated as user "gql-ops-auth9@test.com" with id "8be90127-9840-4235-a6da-39b8debfb111"

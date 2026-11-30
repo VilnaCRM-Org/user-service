@@ -75,6 +75,7 @@ final class MemoryCoverageCatalog
             ],
             'features' => [
                 'account_notifications',
+                'profile_changes_without_password',
                 'user_localization',
                 'user_operations',
             ],
@@ -160,6 +161,7 @@ final class MemoryCoverageCatalog
                 'account_notifications',
                 'graphql_authentication',
                 'graphql_error_codes',
+                'profile_changes_without_password',
                 'user_graphql_localization',
                 'user_graphql_operations',
                 'user_two_factor_enabled',

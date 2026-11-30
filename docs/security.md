@@ -100,3 +100,35 @@ health-check queue and never create infrastructure. Static LocalStack credential
 are restricted to development and test configurations. See
 [SQS deployment configuration](advanced-configuration.md#sqs-credentials-in-aws)
 for the coordinated migration and local setup requirements.
+
+## Profile Changes and Re-authentication
+
+Which proof a profile change needs (`updateUser`, `PATCH`/`PUT /api/users/{id}`, `setPasswordUser`):
+
+- `initials`: the authenticated owner session only.
+- `email`: a sign-in no older than 300 seconds (the sudo-mode window of recovery-code regeneration) and a valid
+  second factor when 2FA is enabled; no password. The change is only _requested_. The account keeps the old address
+  (sign-in and password reset keep using it) until a single-use token mailed to the **new** address is presented.
+  The **old** address gets a notice with a cancel token and a second notice when the switch completes. Completing the
+  switch revokes **all** sessions and refresh tokens of the account (the confirm call is public and has no session of
+  its own) and publishes `AllSessionsRevoked` with reason `email_change`: the e-mail is a recovery identifier and an
+  attacker may hold a session. Tokens are
+  stored as SHA-256 hashes and expire after 24 hours.
+- `newPassword`: the current password, as before. An account whose password its owner does not know
+  (`hasPassword: false`, created by social sign-in) is rejected here.
+- first password (`setPasswordUser`): allowed only while `hasPassword` is `false`, with a recent sign-in and the second
+  factor when enabled. It sends the "password changed" e-mail and revokes the other sessions.
+- A current password that is sent is always verified.
+
+GraphQL `updateUser` and `setPasswordUser` are covered by the `user_update` rate limiter (per user), and the token
+operations by `email_confirmation` (per IP).
+
+### Confirming and cancelling an e-mail change are public, token-only operations
+
+`confirmEmailChangeUser` and `cancelEmailChangeUser` need no bearer token on purpose. The links are opened from a
+mailbox, often on another device or in a browser that holds no session, and the cancel link exists precisely for the
+legitimate owner of the **old** address when the account itself may be in the hands of someone else. The 256-bit random
+token is the proof: it is mailed to the address it concerns, stored only as a SHA-256 hash, expires after 24 hours and is
+consumed atomically (find-and-delete), so it works once even under concurrent calls. Requesting a new change replaces
+the pending one, and the confirm and cancel tokens belong to the same request, so using either invalidates both. Both
+operations are throttled per IP by the `email_confirmation` limiter.

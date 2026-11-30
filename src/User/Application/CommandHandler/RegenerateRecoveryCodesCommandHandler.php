@@ -4,15 +4,13 @@ declare(strict_types=1);
 
 namespace App\User\Application\CommandHandler;
 
-use App\Shared\Application\Provider\CurrentTimestampProviderInterface;
 use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 use App\User\Application\Command\RegenerateRecoveryCodesCommand;
 use App\User\Application\DTO\RegenerateRecoveryCodesCommandResponse;
 use App\User\Application\Factory\RecoveryCodeBatchFactoryInterface;
 use App\User\Application\Resolver\AuthenticatedUserResolver;
-use App\User\Domain\Entity\AuthSession;
+use App\User\Application\Validator\StepUpAuthenticationValidator;
 use App\User\Domain\Entity\User;
-use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 use App\User\Domain\Repository\RecoveryCodeRepositoryInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
@@ -21,14 +19,11 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
  */
 final readonly class RegenerateRecoveryCodesCommandHandler implements CommandHandlerInterface
 {
-    private const SUDO_MODE_TTL_SECONDS = 300;
-
     public function __construct(
         private AuthenticatedUserResolver $authenticatedUserResolver,
         private RecoveryCodeRepositoryInterface $recoveryCodeRepository,
-        private AuthSessionRepositoryInterface $authSessionRepository,
+        private StepUpAuthenticationValidator $stepUpValidator,
         private RecoveryCodeBatchFactoryInterface $recoveryCodeBatchFactory,
-        private CurrentTimestampProviderInterface $currentTimestampProvider,
     ) {
     }
 
@@ -36,7 +31,7 @@ final readonly class RegenerateRecoveryCodesCommandHandler implements CommandHan
         RegenerateRecoveryCodesCommand $command
     ): RegenerateRecoveryCodesCommandResponse {
         $user = $this->resolveUser($command->userEmail);
-        $this->verifySudoMode($command->currentSessionId);
+        $this->stepUpValidator->assertRecentSignIn($command->currentSessionId);
 
         $this->recoveryCodeRepository->deleteByUserId($user->getId());
         $codes = $this->recoveryCodeBatchFactory->create($user);
@@ -55,29 +50,5 @@ final readonly class RegenerateRecoveryCodesCommandHandler implements CommandHan
         }
 
         return $user;
-    }
-
-    private function verifySudoMode(string $sessionId): void
-    {
-        $session = $this->authSessionRepository->findById($sessionId);
-        if (!$session instanceof AuthSession) {
-            throw new AccessDeniedHttpException(
-                User::TWO_FACTOR_REAUTH_REQUIRED_MESSAGE
-            );
-        }
-
-        if ($this->isSudoModeExpired($session)) {
-            throw new AccessDeniedHttpException(
-                User::TWO_FACTOR_REAUTH_REQUIRED_MESSAGE
-            );
-        }
-    }
-
-    private function isSudoModeExpired(AuthSession $session): bool
-    {
-        $expiresAtTimestamp = $session->getCreatedAt()->getTimestamp()
-            + self::SUDO_MODE_TTL_SECONDS;
-
-        return $expiresAtTimestamp < $this->currentTimestampProvider->currentTimestamp();
     }
 }

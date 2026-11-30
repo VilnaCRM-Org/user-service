@@ -12,40 +12,34 @@ use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Command\UpdateUserCommand;
 use App\User\Application\CommandHandler\UpdateUserCommandHandler;
 use App\User\Application\Factory\EventIdFactoryInterface;
-use App\User\Domain\Collection\AuthSessionCollection;
+use App\User\Application\Service\OtherSessionsRevoker;
+use App\User\Application\Validator\UpdateUserAuthorizationValidator;
 use App\User\Domain\Contract\PasswordHasherInterface;
-use App\User\Domain\Entity\AuthRefreshToken;
-use App\User\Domain\Entity\AuthSession;
-use App\User\Domain\Entity\UserInterface;
+use App\User\Domain\Entity\User;
 use App\User\Domain\Event\AllSessionsRevokedEvent;
-use App\User\Domain\Event\EmailChangedEvent;
+use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
 use App\User\Domain\Event\UserUpdatedEvent;
 use App\User\Domain\Exception\InvalidPasswordException;
-use App\User\Domain\Factory\Event\SessionRevocationEventFactoryInterface;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
 use App\User\Domain\Factory\UserFactory;
-use App\User\Domain\Factory\UserFactoryInterface;
-use App\User\Domain\Repository\AuthRefreshTokenRepositoryInterface;
-use App\User\Domain\Repository\AuthSessionRepositoryInterface;
+use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Domain\ValueObject\UserUpdate;
-use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
-use Symfony\Component\Uid\Uuid as SymfonyUuid;
 
 final class UpdateUserCommandHandlerTest extends UnitTestCase
 {
+    private const EVENT_ID = 'event-id';
+
     private EventBusInterface&MockObject $eventBus;
     private PasswordHasherInterface&MockObject $passwordHasher;
-    private UserRepositoryInterface&MockObject $userRepository;
-    private SessionRevocationEventFactoryInterface&MockObject $sessionRevocationEventFactory;
-    private UserUpdateEventFactoryInterface&MockObject $userUpdateEventFactory;
-    private AuthSessionRepositoryInterface&MockObject $authSessionRepository;
-    private AuthRefreshTokenRepositoryInterface&MockObject $authRefreshTokenRepository;
     private EventIdFactoryInterface&MockObject $eventIdFactory;
-    private UserFactoryInterface $userFactory;
-    private UuidTransformer $uuidTransformer;
+    private UserRepositoryInterface&MockObject $userRepository;
+    private UserUpdateEventFactoryInterface&MockObject $eventFactory;
+    private UpdateUserAuthorizationValidator|MockObject $authorizationValidator;
+    private OtherSessionsRevoker|MockObject $revoker;
+    private EmailChangeRequestRepositoryInterface&MockObject $requestRepository;
 
     #[\Override]
     protected function setUp(): void
@@ -54,35 +48,24 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
 
         $this->eventBus = $this->createMock(EventBusInterface::class);
         $this->passwordHasher = $this->createMock(PasswordHasherInterface::class);
-        $this->userRepository = $this->createMock(UserRepositoryInterface::class);
-        $this->sessionRevocationEventFactory = $this->createMock(
-            SessionRevocationEventFactoryInterface::class
-        );
-        $this->userUpdateEventFactory = $this->createMock(
-            UserUpdateEventFactoryInterface::class
-        );
-        $this->authSessionRepository = $this->createMock(AuthSessionRepositoryInterface::class);
-        $this->authRefreshTokenRepository = $this->createMock(
-            AuthRefreshTokenRepositoryInterface::class
-        );
         $this->eventIdFactory = $this->createMock(EventIdFactoryInterface::class);
-        $this->userFactory = new UserFactory();
-        $this->uuidTransformer = new UuidTransformer(new SharedUuidFactory());
+        $this->eventIdFactory->method('generate')->willReturn(self::EVENT_ID);
+        $this->userRepository = $this->createMock(UserRepositoryInterface::class);
+        $this->eventFactory = $this->createMock(UserUpdateEventFactoryInterface::class);
+        $this->authorizationValidator = $this->createMock(UpdateUserAuthorizationValidator::class);
+        $this->revoker = $this->createMock(OtherSessionsRevoker::class);
+        $this->requestRepository = $this->createMock(EmailChangeRequestRepositoryInterface::class);
     }
 
-    public function testInvokeInvalidPassword(): void
+    public function testRejectedAuthorizationStopsBeforeAnyChange(): void
     {
         $user = $this->createUser();
-        $updateData = $this->createUpdateData(
-            $this->faker->password(),
-            $this->faker->password()
-        );
-        $command = new UpdateUserCommand($user, $updateData, $this->faker->uuid());
-
-        $this->passwordHasher->expects($this->once())
-            ->method('verify')
-            ->willReturn(false);
-
+        $update = new UserUpdate($user->getEmail(), 'NE', 'New1password', 'x');
+        $command = new UpdateUserCommand($user, $update, 'sid');
+        $this->authorizationValidator->expects($this->once())
+            ->method('validate')
+            ->with($command)
+            ->willThrowException(new InvalidPasswordException());
         $this->userRepository->expects($this->never())->method('save');
         $this->eventBus->expects($this->never())->method('publish');
 
@@ -91,275 +74,188 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
         $this->createHandler()->__invoke($command);
     }
 
-    public function testInvokeRevokesOtherSessionsAndPublishesAuditEventAfterPasswordChange(): void
+    public function testInitialsOnlyUpdateKeepsThePasswordHashAndSendsNoPasswordEvent(): void
     {
         $user = $this->createUser();
-        [$command, , $eventId] = $this->arrangePasswordChange($user);
-        $otherSession = $this->createOtherSession('other-session-id', $user->getId());
-        $this->authSessionRepository->method('findByUserId')
-            ->willReturn(new AuthSessionCollection($otherSession));
-        $this->authSessionRepository->method('save');
-        $this->authRefreshTokenRepository->method('findBySessionId')->willReturn([]);
-        $this->expectAllSessionsRevokedEventFactory(
+        $hash = $user->getPassword();
+        $command = new UpdateUserCommand($user, new UserUpdate($user->getEmail(), 'NE'), 'sid');
+        $this->passwordHasher->expects($this->never())->method('hash');
+        $this->eventFactory->expects($this->never())->method('createPasswordChanged');
+        $this->revoker->expects($this->never())->method('revoke');
+        $this->userRepository->expects($this->once())->method('save')->with($user);
+        $this->stubUserUpdated($user);
+
+        $published = $this->captureEvents();
+        $this->createHandler()->__invoke($command);
+
+        $this->assertSame('NE', $user->getInitials());
+        $this->assertSame($hash, $user->getPassword());
+        $this->assertCount(1, $published());
+        $this->assertInstanceOf(UserUpdatedEvent::class, $published()[0]);
+    }
+
+    public function testPasswordChangeHashesRevokesOtherSessionsAndPublishesBothEvents(): void
+    {
+        $user = $this->createUser();
+        $command = new UpdateUserCommand(
+            $user,
+            new UserUpdate($user->getEmail(), 'NE', 'New1password', 'Old1password'),
+            'current-sid'
+        );
+        $this->passwordHasher->expects($this->once())->method('hash')
+            ->with('New1password')->willReturn('new-hash');
+        $changed = new PasswordChangedEvent($user->getId(), $user->getEmail(), self::EVENT_ID);
+        $this->eventFactory->method('createPasswordChanged')->willReturn($changed);
+        $revoked = $this->expectSessionsRevoked($user);
+        $this->stubUserUpdated($user);
+
+        $published = $this->captureEvents();
+        $this->createHandler()->__invoke($command);
+
+        $this->assertSame('new-hash', $user->getPassword());
+        $this->assertContainsOnlyInstancesOf(DomainEvent::class, $published());
+        $this->assertCount(3, $published());
+        $this->assertSame($revoked, $published()[2]);
+    }
+
+    public function testUnchangedPasswordIsNotRehashedOrRevoked(): void
+    {
+        $user = $this->createUser();
+        $command = new UpdateUserCommand(
+            $user,
+            new UserUpdate($user->getEmail(), 'NE', 'Same1password', 'Same1password'),
+            'sid'
+        );
+        $this->passwordHasher->expects($this->never())->method('hash');
+        $this->revoker->expects($this->never())->method('revoke');
+        $this->stubUserUpdated($user);
+
+        $this->captureEvents();
+        $this->createHandler()->__invoke($command);
+    }
+
+    public function testEmailChangeIsOnlyRequestedAndReportsThePreviousAddress(): void
+    {
+        $user = $this->createUser();
+        $previous = $user->getEmail();
+        $command = new UpdateUserCommand($user, new UserUpdate('new@example.com', 'NE'), 'sid');
+        $requested = $this->expectEmailChangeRequested($user, $previous);
+        $this->revoker->expects($this->never())->method('revoke');
+
+        $published = $this->captureEvents();
+        $this->createHandler()->__invoke($command);
+
+        $this->assertSame($previous, $user->getEmail());
+        $this->assertSame('new@example.com', $user->getPendingEmail());
+        $this->assertSame($requested, $published()[0]);
+    }
+
+    public function testSubmittingTheCurrentAddressWithdrawsThePendingChangeAndItsRequest(): void
+    {
+        $user = $this->createUser();
+        $user->setPendingEmail('new@example.com');
+        $update = new UserUpdate(strtoupper($user->getEmail()), 'NE');
+        $this->stubUserUpdated($user);
+        $this->userRepository->expects($this->once())->method('save')->with($user);
+        $this->requestRepository->expects($this->once())
+            ->method('deleteByUserId')
+            ->with($user->getId());
+        $this->eventFactory->expects($this->never())->method('createEmailChangeRequested');
+
+        $this->captureEvents();
+        $this->createHandler()->__invoke(new UpdateUserCommand($user, $update, 'sid'));
+
+        $this->assertNull($user->getPendingEmail());
+    }
+
+    public function testRequestingANewAddressLeavesTheStoredRequestToTheSubscriber(): void
+    {
+        $user = $this->createUser();
+        $this->expectEmailChangeRequested($user, $user->getEmail());
+        $this->requestRepository->expects($this->never())->method('deleteByUserId');
+
+        $this->captureEvents();
+        $this->createHandler()->__invoke(
+            new UpdateUserCommand($user, new UserUpdate('new@example.com', 'NE'), 'sid')
+        );
+    }
+
+    private function stubUserUpdated(User $user): void
+    {
+        $this->eventFactory->method('createUserUpdated')
+            ->willReturn(
+                new UserUpdatedEvent(
+                    $user->getId(),
+                    $user->getEmail(),
+                    null,
+                    true,
+                    self::EVENT_ID
+                )
+            );
+    }
+
+    private function expectEmailChangeRequested(
+        User $user,
+        string $previous
+    ): EmailChangeRequestedEvent {
+        $requested = new EmailChangeRequestedEvent(
             $user->getId(),
-            'password_change',
-            1,
-            $eventId
+            $previous,
+            'new@example.com',
+            self::EVENT_ID
         );
-        $this->userRepository->expects($this->once())->method('save')->with($user);
-        $publishedEvents = [];
-        $this->expectEventPublish($publishedEvents);
-        $this->createHandler()->__invoke($command);
-        $this->assertSessionRevokedEvent($publishedEvents, $user->getId(), 'password_change', 1);
+        $this->eventFactory->expects($this->once())
+            ->method('createEmailChangeRequested')
+            ->with($user, 'new@example.com', self::EVENT_ID)
+            ->willReturn($requested);
+        $this->eventFactory->expects($this->once())
+            ->method('createUserUpdated')
+            ->with($user, null, true, self::EVENT_ID)
+            ->willReturn(
+                new UserUpdatedEvent($user->getId(), $previous, null, true, self::EVENT_ID)
+            );
+
+        return $requested;
     }
 
-    public function testInvokeSkipsCurrentAndRevokedSessionsAndRevokesActiveTokens(): void
+    private function expectSessionsRevoked(User $user): AllSessionsRevokedEvent
     {
-        $user = $this->createUser();
-        [$command, $currentSessionId, $eventId] = $this->arrangePasswordChange($user);
-        $activeRefreshToken = $this->expectRevocationContext($user, $currentSessionId);
-        $this->expectAllSessionsRevokedEventFactory(
-            $user->getId(),
-            'password_change',
-            1,
-            $eventId
-        );
-        $this->expectActiveRefreshTokenSaved($activeRefreshToken);
-        $this->userRepository->expects($this->once())->method('save')->with($user);
-        $publishedEvents = [];
-        $this->expectEventPublish($publishedEvents);
-        $this->createHandler()->__invoke($command);
-        $this->assertSessionRevokedEvent($publishedEvents, $user->getId(), 'password_change', 1);
+        $id = $user->getId();
+        $revoked = new AllSessionsRevokedEvent($id, 'password_change', 2, self::EVENT_ID);
+        $this->revoker->expects($this->once())
+            ->method('revoke')
+            ->with($user->getId(), 'current-sid', 'password_change', self::EVENT_ID)
+            ->willReturn($revoked);
+
+        return $revoked;
     }
 
-    public function testInvokePassesPreviousEmailToUserUpdatedEventFactoryWhenEmailChanges(): void
+    /**
+     * @return callable(): array<int, DomainEvent>
+     */
+    private function captureEvents(): callable
     {
-        $user = $this->createUser();
-        $previousEmail = $user->getEmail();
-        $updateData = $this->createUpdateData($this->faker->password(), $this->faker->password());
-        $command = new UpdateUserCommand($user, $updateData, $this->faker->uuid());
+        $events = [];
+        $this->eventBus->expects($this->once())
+            ->method('publish')
+            ->willReturnCallback(static function (DomainEvent ...$published) use (&$events): void {
+                $events = $published;
+            });
 
-        $this->preparePasswordChangeScenario($user);
-        $this->setupUpdateMocksForEmailChange($user, $previousEmail);
-
-        $publishedEvents = [];
-        $this->expectEventPublish($publishedEvents);
-        $this->createHandler()->__invoke($command);
-
-        $userUpdatedEvent = $this->findEventOfType($publishedEvents, UserUpdatedEvent::class);
-        $this->assertNotNull($userUpdatedEvent);
-        $this->assertSame($previousEmail, $userUpdatedEvent->previousEmail);
+        return static function () use (&$events): array {
+            return $events;
+        };
     }
 
-    public function testInvokePublishesAllEventsIncludingUserUpdatedEvent(): void
+    private function createUser(): User
     {
-        $user = $this->createUser();
-        $updateData = $this->createUpdateData($this->faker->password(), $this->faker->password());
-        $command = new UpdateUserCommand($user, $updateData, $this->faker->uuid());
-
-        $this->preparePasswordChangeScenario($user);
-        $this->setupUpdateMocks($user);
-
-        $publishedEvents = [];
-        $this->expectEventPublish($publishedEvents);
-        $this->createHandler()->__invoke($command);
-
-        $this->assertNotNull(
-            $this->findEventOfType($publishedEvents, UserUpdatedEvent::class)
-        );
-        $this->assertGreaterThanOrEqual(2, count($publishedEvents));
-    }
-
-    public function testInvokePublishesUserUpdatedEventWhenPasswordUnchanged(): void
-    {
-        $user = $this->createUser();
-        $unchangedPassword = $this->faker->password();
-        $updateData = $this->createUnchangedPasswordUpdate($user, $unchangedPassword);
-        $command = new UpdateUserCommand($user, $updateData, $this->faker->uuid());
-
-        $this->expectEventIdFactory();
-        $this->expectPasswordHasher(true);
-        $this->setupUpdateMocks($user);
-        $this->sessionRevocationEventFactory->expects($this->never())
-            ->method('createAllSessionsRevoked');
-        $this->authSessionRepository->expects($this->never())->method('findByUserId');
-        $this->userRepository->expects($this->once())->method('save')->with($user);
-
-        $publishedEvents = [];
-        $this->expectEventPublish($publishedEvents);
-        $this->createHandler()->__invoke($command);
-
-        $this->assertNotNull(
-            $this->findEventOfType($publishedEvents, UserUpdatedEvent::class)
-        );
-    }
-
-    public function testInvokeDoesNotRevokeSessionsWhenPasswordIsNotChanged(): void
-    {
-        $user = $this->createUser();
-        $unchangedPassword = $this->faker->password();
-        $updateData = $this->createUnchangedPasswordUpdate($user, $unchangedPassword);
-        $command = new UpdateUserCommand($user, $updateData, $this->faker->uuid());
-
-        $this->expectEventIdFactory();
-        $this->expectPasswordHasher(true);
-        $this->setupUpdateMocks($user);
-        $this->sessionRevocationEventFactory->expects($this->never())
-            ->method('createAllSessionsRevoked');
-
-        $this->authSessionRepository->expects($this->never())->method('findByUserId');
-        $this->userRepository->expects($this->once())->method('save')->with($user);
-
-        $publishedEvents = [];
-        $this->expectEventPublish($publishedEvents);
-
-        $this->createHandler()->__invoke($command);
-
-        $this->assertNull($this->findEventOfType($publishedEvents, AllSessionsRevokedEvent::class));
-    }
-
-    public function testInvokePublishesUserUpdatedEventWhenEmailChangesWithoutPasswordChange(): void
-    {
-        $user = $this->createUser();
-        $previousEmail = $user->getEmail();
-        $password = $this->faker->password();
-        $updateData = $this->createUnchangedPasswordUpdate($user, $password, $this->faker->email());
-        $command = new UpdateUserCommand($user, $updateData, $this->faker->uuid());
-
-        $publishedEvents = [];
-        $this->expectEventIdFactory();
-        $this->expectPasswordHasher(true);
-        $this->setupUpdateMocksForEmailChange($user, $previousEmail);
-        $this->sessionRevocationEventFactory->expects($this->never())
-            ->method('createAllSessionsRevoked');
-        $this->authSessionRepository->expects($this->never())->method('findByUserId');
-        $this->userRepository->expects($this->once())->method('save')->with($user);
-        $this->expectEventPublish($publishedEvents);
-        $this->createHandler()->__invoke($command);
-        $userUpdatedEvent = $this->findEventOfType($publishedEvents, UserUpdatedEvent::class);
-        $this->assertNotNull($userUpdatedEvent);
-        $this->assertSame($previousEmail, $userUpdatedEvent->previousEmail);
-        $this->assertNull($this->findEventOfType($publishedEvents, AllSessionsRevokedEvent::class));
-    }
-
-    private function expectRevocationContext(
-        UserInterface $user,
-        string $currentSessionId
-    ): AuthRefreshToken {
-        $currentSession = $this->createOtherSession($currentSessionId, $user->getId());
-        $revokedSession = $this->createOtherSession($this->faker->uuid(), $user->getId());
-        $revokedSession->revoke();
-        $activeSession = $this->createOtherSession($this->faker->uuid(), $user->getId());
-        $activeRefreshToken = $this->createRefreshToken($activeSession->getId());
-        $revokedRefreshToken = $this->createRefreshToken($activeSession->getId());
-        $revokedRefreshToken->revoke();
-        $sessions = new AuthSessionCollection(
-            $currentSession,
-            $revokedSession,
-            $activeSession
-        );
-        $this->authSessionRepository->expects($this->once())
-            ->method('findByUserId')->with($user->getId())
-            ->willReturn($sessions);
-        $this->expectActiveSessionSavedAsRevoked($activeSession);
-        $this->authRefreshTokenRepository->expects($this->once())->method('findBySessionId')
-            ->with($activeSession->getId())
-            ->willReturn([$revokedRefreshToken, $activeRefreshToken]);
-
-        return $activeRefreshToken;
-    }
-
-    private function expectActiveSessionSavedAsRevoked(AuthSession $activeSession): void
-    {
-        $this->authSessionRepository->expects($this->once())
-            ->method('save')
-            ->with($this->callback(
-                static function (AuthSession $session) use ($activeSession): bool {
-                    return $session->getId() === $activeSession->getId()
-                        && $session->isRevoked();
-                }
-            ));
-    }
-
-    private function expectActiveRefreshTokenSaved(AuthRefreshToken $activeRefreshToken): void
-    {
-        $this->authRefreshTokenRepository->expects($this->once())
-            ->method('save')
-            ->with($this->callback(
-                static function (AuthRefreshToken $refreshToken) use ($activeRefreshToken): bool {
-                    return $refreshToken->getId() === $activeRefreshToken->getId()
-                        && $refreshToken->isRevoked();
-                }
-            ));
-    }
-
-    private function createUser(): UserInterface
-    {
-        return $this->userFactory->create(
-            $this->faker->email(),
-            $this->faker->firstName() . ' ' . $this->faker->lastName(),
+        return (new UserFactory())->create(
+            $this->faker->unique()->email(),
+            'AB',
             $this->faker->password(),
-            $this->uuidTransformer->transformFromString($this->faker->uuid())
+            (new UuidTransformer(new SharedUuidFactory()))
+                ->transformFromString($this->faker->uuid())
         );
-    }
-
-    private function createRefreshToken(string $sessionId): AuthRefreshToken
-    {
-        return new AuthRefreshToken(
-            $this->faker->uuid(),
-            $sessionId,
-            $this->faker->sha256(),
-            new DateTimeImmutable('+1 month')
-        );
-    }
-
-    private function createUpdateData(
-        string $oldPassword,
-        string $newPassword
-    ): UserUpdate {
-        return new UserUpdate(
-            $this->faker->email(),
-            $this->faker->firstName(),
-            $newPassword,
-            $oldPassword,
-        );
-    }
-
-    private function expectEventIdFactory(?string $eventId = null): void
-    {
-        $eventId ??= $this->faker->uuid();
-        $this->eventIdFactory
-            ->expects($this->once())
-            ->method('generate')
-            ->willReturn($eventId);
-    }
-
-    private function expectPasswordHasher(bool $isValid): void
-    {
-        $this->passwordHasher->expects($this->once())
-            ->method('verify')
-            ->willReturn($isValid);
-
-        if ($isValid) {
-            $this->passwordHasher->expects($this->once())
-                ->method('hash')
-                ->willReturn($this->faker->sha256());
-        } else {
-            $this->passwordHasher->expects($this->never())->method('hash');
-        }
-    }
-
-    private function setupUpdateMocks(UserInterface $user): void
-    {
-        $eventId = $this->faker->uuid();
-        [$id, $email] = [$user->getId(), $user->getEmail()];
-
-        $this->userUpdateEventFactory->method('createEmailChanged')
-            ->willReturn(new EmailChangedEvent($id, $email, $email, $eventId));
-        $this->userUpdateEventFactory->method('createPasswordChanged')
-            ->willReturn(new PasswordChangedEvent($id, $email, $eventId));
-        $this->userUpdateEventFactory->method('createUserUpdated')
-            ->willReturn(new UserUpdatedEvent($id, $email, null, false, $eventId));
     }
 
     private function createHandler(): UpdateUserCommandHandler
@@ -367,163 +263,12 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
         return new UpdateUserCommandHandler(
             $this->eventBus,
             $this->passwordHasher,
-            $this->authSessionRepository,
-            $this->authRefreshTokenRepository,
             $this->eventIdFactory,
             $this->userRepository,
-            $this->sessionRevocationEventFactory,
-            $this->userUpdateEventFactory,
-        );
-    }
-
-    private function createOtherSession(string $sessionId, string $userId): AuthSession
-    {
-        $createdAt = new DateTimeImmutable('-5 minutes');
-        return new AuthSession(
-            $sessionId,
-            $userId,
-            '127.0.0.1',
-            'Test Agent',
-            $createdAt,
-            $createdAt->modify('+15 minutes'),
-            false
-        );
-    }
-
-    /**
-     * @param array<int, DomainEvent> $publishedEvents
-     */
-    private function expectEventPublish(array &$publishedEvents): void
-    {
-        $this->eventBus
-            ->expects($this->once())
-            ->method('publish')
-            ->willReturnCallback(
-                static function (DomainEvent ...$events) use (&$publishedEvents): void {
-                    $publishedEvents = $events;
-                }
-            );
-    }
-
-    /**
-     * @param array<int, DomainEvent> $events
-     */
-    private function assertSessionRevokedEvent(
-        array $events,
-        string $userId,
-        string $reason,
-        int $revokedCount
-    ): void {
-        $event = $this->findEventOfType($events, AllSessionsRevokedEvent::class);
-        $this->assertInstanceOf(AllSessionsRevokedEvent::class, $event);
-        $this->assertSame($userId, $event->userId);
-        $this->assertSame($reason, $event->reason);
-        $this->assertSame($revokedCount, $event->revokedCount);
-    }
-
-    private function preparePasswordChangeScenario(UserInterface $user): void
-    {
-        $eventId = $this->faker->uuid();
-        $this->expectEventIdFactory($eventId);
-        $this->expectPasswordHasher(true);
-
-        $otherSession = $this->createOtherSession('other-session-id', $user->getId());
-        $this->authSessionRepository->method('findByUserId')
-            ->willReturn(new AuthSessionCollection($otherSession));
-        $this->authSessionRepository->method('save');
-        $this->authRefreshTokenRepository->method('findBySessionId')->willReturn([]);
-        $this->expectAllSessionsRevokedEventFactory(
-            $user->getId(),
-            'password_change',
-            1,
-            $eventId
-        );
-        $this->userRepository->expects($this->once())->method('save');
-    }
-
-    /**
-     * @return array{0: UpdateUserCommand, 1: string, 2: string}
-     */
-    private function arrangePasswordChange(UserInterface $user): array
-    {
-        $currentSessionId = (string) new SymfonyUuid($this->faker->uuid());
-        $updateData = $this->createUpdateData($this->faker->password(), $this->faker->password());
-        $eventId = $this->faker->uuid();
-        $this->expectEventIdFactory($eventId);
-        $this->expectPasswordHasher(true);
-        $this->setupUpdateMocks($user);
-
-        return [
-            new UpdateUserCommand($user, $updateData, $currentSessionId),
-            $currentSessionId,
-            $eventId,
-        ];
-    }
-
-    private function setupUpdateMocksForEmailChange(
-        UserInterface $user,
-        string $previousEmail
-    ): void {
-        $eventId = $this->faker->uuid();
-        [$id, $email] = [$user->getId(), $user->getEmail()];
-
-        $this->userUpdateEventFactory->method('createEmailChanged')
-            ->willReturn(new EmailChangedEvent($id, $email, $previousEmail, $eventId));
-        $this->userUpdateEventFactory->method('createPasswordChanged')
-            ->willReturn(new PasswordChangedEvent($id, $email, $eventId));
-        $this->userUpdateEventFactory->expects($this->once())
-            ->method('createUserUpdated')
-            ->with($user, $previousEmail, true, $this->anything())
-            ->willReturn(new UserUpdatedEvent($id, $email, $previousEmail, false, $eventId));
-    }
-
-    private function expectAllSessionsRevokedEventFactory(
-        string $userId,
-        string $reason,
-        int $revokedCount,
-        string $eventId
-    ): void {
-        $this->sessionRevocationEventFactory->expects($this->once())
-            ->method('createAllSessionsRevoked')
-            ->with($userId, $reason, $revokedCount, $eventId)
-            ->willReturn(
-                new AllSessionsRevokedEvent(
-                    $userId,
-                    $reason,
-                    $revokedCount,
-                    $eventId
-                )
-            );
-    }
-
-    /**
-     * @template T of DomainEvent
-     *
-     * @param array<int, DomainEvent> $events
-     * @param class-string<T> $type
-     *
-     * @return T|null
-     */
-    private function findEventOfType(array $events, string $type): ?DomainEvent
-    {
-        $matches = array_values(array_filter(
-            $events,
-            static fn (DomainEvent $event): bool => $event instanceof $type
-        ));
-
-        return $matches[0] ?? null;
-    }
-
-    private function createUnchangedPasswordUpdate(
-        UserInterface $user,
-        string $password,
-        ?string $email = null
-    ): UserUpdate {
-        return new UserUpdate(
-            $email ?? $user->getEmail(),
-            $this->faker->firstName(),
-            $password,
-            $password,
+            $this->eventFactory,
+            $this->authorizationValidator,
+            $this->revoker,
+            $this->requestRepository,
         );
     }
 }

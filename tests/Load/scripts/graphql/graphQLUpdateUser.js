@@ -22,6 +22,8 @@ export default function updateUser(data) {
 
   const id = utils.getGraphQLIdPrefix() + user.id;
   const mutationName = 'updateUser';
+  // Rename only: an e-mail change now needs a sign-in no older than five minutes
+  // and is confirmed through a link, which a long load run cannot satisfy.
   const generatedUser = utils.generateUser();
 
   const mutation = `
@@ -29,7 +31,6 @@ export default function updateUser(data) {
         ${mutationName}(
             input: {
                 id: "${id}"
-                email: "${generatedUser.email}"
                 newPassword: "${user.password}"
                 initials: "${generatedUser.initials}"
                 password: "${user.password}"

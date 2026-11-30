@@ -36,7 +36,8 @@ signal that matters most if the reset was not theirs.
 `user.account.all_sessions_revoked` is suppressed when `revokedCount` is 0 (nothing was revoked) and when the
 reason is `password_change`: the revocation is a side effect of the password change, which
 `user.account.password_changed` already reports. Other reasons (for example `user_initiated`,
-`two_factor_enabled`, `password_reset`) are published with their `reason` and `revokedCount`.
+`two_factor_enabled`, `password_reset`, `email_change`) are published with their `reason` and
+`revokedCount`.
 
 ## Envelope
 

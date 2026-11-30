@@ -16,6 +16,9 @@ parameters:
     'App\User\Domain\Exception\InvalidPasswordException': 400
     'App\User\Domain\Exception\TokenNotFoundException': 404
     'App\User\Domain\Exception\DuplicateEmailException': 409
+    'App\User\Domain\Exception\PasswordAlreadySetException': 409
+    'App\User\Domain\Exception\EmailChangeTokenNotFoundException': 404
+    'App\User\Domain\Exception\EmailChangeTokenExpiredException': 400
     'App\User\Domain\Exception\PasswordResetTokenNotFoundException': 404
     'App\User\Domain\Exception\PasswordResetTokenExpiredException': 400
     'App\User\Domain\Exception\PasswordResetTokenAlreadyUsedException': 400
@@ -368,6 +371,9 @@ services:
 
   App\User\Domain\Repository\PasswordResetTokenRepositoryInterface:
     alias: App\User\Infrastructure\Repository\MongoDBPasswordResetTokenRepository
+
+  App\User\Domain\Repository\EmailChangeRequestRepositoryInterface:
+    alias: App\User\Infrastructure\Repository\MongoDBEmailChangeRequestRepository
 
   App\User\Domain\Repository\AuthSessionRepositoryInterface:
     alias: App\User\Infrastructure\Repository\MongoDBAuthSessionRepository

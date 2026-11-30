@@ -120,7 +120,10 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
         $updatedEmail = $this->uniqueEmail('memory-graphql-updated', $iteration);
         $payload = $this->updateUserPayload($client, $fixture, $updatedEmail);
 
-        $this->assertReturnedUser($payload, $fixture['user']->getId(), $updatedEmail);
+        // The e-mail change is only requested: the account keeps its address
+        // until the new one is confirmed.
+        $user = $fixture['user'];
+        $this->assertReturnedUser($payload, $user->getId(), $user->getEmail());
     }
 
     private function exerciseDeleteUser(KernelBrowser $client, int $iteration): void

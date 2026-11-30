@@ -94,6 +94,7 @@ final class MemoryCoverageInventory
         'oauth_social',
         'password_reset',
         'password_reset_auth_integration',
+        'profile_changes_without_password',
         'rate_limiting',
         'security_headers',
         'session_lifecycle',
@@ -377,7 +378,10 @@ final class MemoryCoverageInventory
             UserLifecycleMemoryTest::class,
             'testGetUsersScenarioReusesSameKernelAcrossRepeatedRequests',
         ) + self::featureCoverage(
-            ['user_operations'],
+            [
+                'profile_changes_without_password',
+                'user_operations',
+            ],
             UserLifecycleMemoryTest::class,
             'testCreateUserScenarioReusesSameKernelAcrossRepeatedRequests',
         );

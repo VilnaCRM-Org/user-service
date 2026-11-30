@@ -23,6 +23,8 @@ default:
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLStateContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLQueryContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLMutationContext
+        - App\Tests\Behat\UserGraphQLContext\UserProfileChangeContext
+        - App\Tests\Behat\UserGraphQLContext\UserProfileChangeAssertionContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLAuthenticationContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLSecurityContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLResponseContext
@@ -42,6 +44,7 @@ default:
         - App\Tests\Behat\UserContext\AuthSessionAssertionContext
         - App\Tests\Behat\UserContext\AccountNotificationContext
         - App\Tests\Behat\UserContext\UserRequestContext
+        - App\Tests\Behat\UserContext\UserProfileRequestContext
         - App\Tests\Behat\UserContext\TwoFactorManagementRequestContext
         - App\Tests\Behat\UserContext\SignInRequestContext
         - App\Tests\Behat\UserContext\AuthenticationInputContext

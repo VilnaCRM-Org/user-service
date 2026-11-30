@@ -7,15 +7,21 @@ namespace App\Tests\Integration\User\Application\EventSubscriber;
 use App\Shared\Domain\Factory\UuidFactoryInterface;
 use App\Tests\Shared\Bus\Support\BusEnvelopeEncoderFixture;
 use App\Tests\Shared\Bus\Support\RecordingBusEnvelopePublisher;
+use App\User\Application\Command\ConfirmEmailChangeCommand;
 use App\User\Application\Command\UpdateUserCommand;
+use App\User\Application\CommandHandler\ConfirmEmailChangeCommandHandler;
 use App\User\Application\CommandHandler\UpdateUserCommandHandler;
 use App\User\Application\Message\PublishAccountNotificationMessage;
 use App\User\Application\MessageHandler\PublishAccountNotificationMessageHandler;
+use App\User\Domain\Entity\AuthSession;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\UserFactoryInterface;
+use App\User\Domain\Repository\AuthSessionRepositoryInterface;
+use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Domain\ValueObject\UserUpdate;
 use App\User\Infrastructure\Publisher\PasswordResetConfirmationPublisherInterface;
+use DateTimeImmutable;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\TransportInterface;
@@ -83,7 +89,7 @@ final class AccountNotificationEventSubscriberIntegrationTest extends
         self::assertSame([], $this->drainTransport());
     }
 
-    public function testAnEmailChangeQueuesOneNotificationWithoutTheAddress(): void
+    public function testAConfirmedEmailChangeQueuesItsNotificationsWithoutTheAddress(): void
     {
         $user = $this->createUserWithPassword('oldPASSWORD1');
         $previousEmail = $user->getEmail();
@@ -91,11 +97,16 @@ final class AccountNotificationEventSubscriberIntegrationTest extends
         $this->trackUserEmailForCleanup($newEmail);
 
         $this->update($user, 'oldPASSWORD1', 'oldPASSWORD1', $user->getInitials(), $newEmail);
+        self::assertSame([], $this->drainTransport());
+
+        $this->confirmEmailChange($user);
 
         $queued = $this->drainTransport();
-        self::assertSame(['user.account.email_changed'], $this->sortedTypes($queued));
-        self::assertStringNotContainsString($newEmail, $this->json($queued[0]));
-        self::assertStringNotContainsString($previousEmail, $this->json($queued[0]));
+        $types = ['user.account.all_sessions_revoked', 'user.account.email_changed'];
+        self::assertSame($types, $this->sortedTypes($queued));
+        $json = implode("\n", array_map($this->json(...), $queued));
+        self::assertStringNotContainsString($newEmail, $json);
+        self::assertStringNotContainsString($previousEmail, $json);
     }
 
     public function testTheWorkerPublishesTheQueuedEnvelopeAndAReplayKeepsItsId(): void
@@ -163,10 +174,38 @@ final class AccountNotificationEventSubscriberIntegrationTest extends
             $newPassword,
             $oldPassword
         );
-        $sessionId = (string) $this->container->get(UlidFactory::class)->create();
-
         $this->container->get(UpdateUserCommandHandler::class)
-            ->__invoke(new UpdateUserCommand($user, $update, $sessionId));
+            ->__invoke(new UpdateUserCommand($user, $update, $this->recentSessionId($user)));
+    }
+
+    /**
+     * An e-mail change needs a sign-in inside the sudo-mode window.
+     */
+    private function recentSessionId(User $user): string
+    {
+        $sessionId = (string) $this->container->get(UlidFactory::class)->create();
+        $signedInAt = new DateTimeImmutable('-1 minute');
+        $this->container->get(AuthSessionRepositoryInterface::class)->save(new AuthSession(
+            $sessionId,
+            $user->getId(),
+            '203.0.113.7',
+            'AccountNotificationEventSubscriberIntegrationTest',
+            $signedInAt,
+            $signedInAt->modify('+15 minutes'),
+            false
+        ));
+
+        return $sessionId;
+    }
+
+    private function confirmEmailChange(User $user): void
+    {
+        $request = $this->container->get(EmailChangeRequestRepositoryInterface::class)
+            ->findByUserId($user->getId());
+        self::assertNotNull($request);
+
+        $this->container->get(ConfirmEmailChangeCommandHandler::class)
+            ->__invoke(new ConfirmEmailChangeCommand($user, $request));
     }
 
     /**

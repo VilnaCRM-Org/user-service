@@ -27,6 +27,9 @@ final class DomainExceptionCatalogueTest extends UnitTestCase
         'PasswordResetTokenAlreadyUsedException' => 'PASSWORD_RESET_TOKEN_ALREADY_USED',
         'PasswordResetTokenMismatchException' => 'PASSWORD_RESET_TOKEN_MISMATCH',
         'PasswordResetRateLimitExceededException' => 'PASSWORD_RESET_RATE_LIMITED',
+        'EmailChangeTokenNotFoundException' => 'EMAIL_CHANGE_TOKEN_NOT_FOUND',
+        'EmailChangeTokenExpiredException' => 'EMAIL_CHANGE_TOKEN_EXPIRED',
+        'PasswordAlreadySetException' => 'PASSWORD_ALREADY_SET',
     ];
 
     public function testEveryDomainExceptionHasAStableCode(): void

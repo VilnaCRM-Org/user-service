@@ -7,9 +7,11 @@ namespace App\Tests\Unit\User\Domain\Factory\Event;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Event\EmailChangedEvent;
+use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
 use App\User\Domain\Event\UserUpdatedEvent;
 use App\User\Domain\Factory\Event\EmailChangedEventFactoryInterface;
+use App\User\Domain\Factory\Event\EmailChangeRequestedEventFactoryInterface;
 use App\User\Domain\Factory\Event\PasswordChangedEventFactoryInterface;
 use App\User\Domain\Factory\Event\UserUpdatedEventFactoryInterface;
 use App\User\Domain\Factory\Event\UserUpdateEventFactory;
@@ -19,6 +21,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class UserUpdateEventFactoryTest extends UnitTestCase
 {
     private EmailChangedEventFactoryInterface&MockObject $emailChangedEventFactory;
+    private EmailChangeRequestedEventFactoryInterface&MockObject $emailChangeRequestedEventFactory;
     private PasswordChangedEventFactoryInterface&MockObject $passwordChangedEventFactory;
     private UserUpdatedEventFactoryInterface&MockObject $userUpdatedEventFactory;
     private UserUpdateEventFactoryInterface $factory;
@@ -31,14 +34,36 @@ final class UserUpdateEventFactoryTest extends UnitTestCase
         $this->emailChangedEventFactory = $this->createMock(
             EmailChangedEventFactoryInterface::class
         );
+        $this->emailChangeRequestedEventFactory = $this->createMock(
+            EmailChangeRequestedEventFactoryInterface::class
+        );
         $this->passwordChangedEventFactory = $this->createMock(
             PasswordChangedEventFactoryInterface::class
         );
         $this->userUpdatedEventFactory = $this->createMock(UserUpdatedEventFactoryInterface::class);
         $this->factory = new UserUpdateEventFactory(
             $this->emailChangedEventFactory,
+            $this->emailChangeRequestedEventFactory,
             $this->passwordChangedEventFactory,
             $this->userUpdatedEventFactory
+        );
+    }
+
+    public function testCreateEmailChangeRequestedDelegatesToConcreteFactory(): void
+    {
+        $user = $this->createMock(UserInterface::class);
+        $newEmail = $this->faker->email();
+        $eventId = $this->faker->uuid();
+        $event = new EmailChangeRequestedEvent('id', 'old@example.com', $newEmail, $eventId);
+
+        $this->emailChangeRequestedEventFactory->expects($this->once())
+            ->method('create')
+            ->with($user, $newEmail, $eventId)
+            ->willReturn($event);
+
+        $this->assertSame(
+            $event,
+            $this->factory->createEmailChangeRequested($user, $newEmail, $eventId)
         );
     }
 

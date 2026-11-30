@@ -24,6 +24,7 @@ final class UpdateUserRequestFactory implements AbstractRequestFactory
                 $this->getInitialsParam(),
                 $this->getOldPasswordParam(),
                 $this->getNewPasswordParam(),
+                $this->getTwoFactorCodeParam(),
             ],
             contentType: 'application/merge-patch+json'
         );
@@ -61,7 +62,7 @@ final class UpdateUserRequestFactory implements AbstractRequestFactory
             'Password1!',
             255,
             null,
-            Requirement::REQUIRED,
+            Requirement::OPTIONAL,
             '\\S'
         );
     }
@@ -76,6 +77,18 @@ final class UpdateUserRequestFactory implements AbstractRequestFactory
             null,
             requirement: Requirement::OPTIONAL,
             pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$'
+        );
+    }
+
+    private function getTwoFactorCodeParam(): Parameter
+    {
+        return new Parameter(
+            'twoFactorCode',
+            'string',
+            '123456',
+            32,
+            null,
+            requirement: Requirement::OPTIONAL
         );
     }
 }

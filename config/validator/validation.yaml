@@ -52,7 +52,7 @@ App\User\Application\DTO\UserPatchDto:
           max: 255
       - App\Shared\Application\Validator\Constraint\Initials: ~
     oldPassword:
-      - NotBlank: { message: 'not.blank' }
+      - NotBlank: { message: 'not.blank', allowNull: true }
       - Regex:
           pattern: '/[^\t\n\x{0B}\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]/u'
           message: 'not.blank'
@@ -60,6 +60,9 @@ App\User\Application\DTO\UserPatchDto:
           max: 255
     newPassword:
       - App\Shared\Application\Validator\Constraint\Password: ~
+    twoFactorCode:
+      - Length:
+          max: 32
 
 App\User\Application\DTO\UserPutDto:
   properties:
@@ -86,6 +89,9 @@ App\User\Application\DTO\UserPutDto:
           max: 64
       - NotBlank: { message: 'not.blank' }
       - App\Shared\Application\Validator\Constraint\Password: ~
+    twoFactorCode:
+      - Length:
+          max: 32
 
 App\User\Application\DTO\ConfirmUserDto:
   properties:
@@ -152,13 +158,17 @@ App\User\Application\MutationInput\UpdateUserMutationInput:
           max: 255
       - App\Shared\Application\Validator\Constraint\Initials: ~
     password:
-      - NotBlank: { message: 'not.blank' }
+      - NotBlank: { message: 'not.blank', allowNull: true }
       - Regex:
           pattern: '/[^\t\n\x{0B}\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]/u'
           message: 'not.blank'
       - Length:
           max: 255
+    twoFactorCode:
+      - Length:
+          max: 32
     newPassword:
+      - NotBlank: { message: 'not.blank', allowNull: true }
       - Length:
           max: 64
           maxMessage: 'password.invalid.length'
@@ -171,6 +181,38 @@ App\User\Application\MutationInput\UpdateUserMutationInput:
       - Regex:
           pattern: '/^$|.*[A-Z].*/'
           message: 'password.missing.uppercase'
+
+App\User\Application\MutationInput\SetPasswordMutationInput:
+  properties:
+    newPassword:
+      - NotBlank: { message: 'not.blank' }
+      - Length:
+          max: 64
+          maxMessage: 'password.invalid.length'
+      - Regex:
+          pattern: '/^.{8,}$/'
+          message: 'password.invalid.length'
+      - Regex:
+          pattern: '/.*[0-9].*/'
+          message: 'password.missing.number'
+      - Regex:
+          pattern: '/.*[A-Z].*/'
+          message: 'password.missing.uppercase'
+    twoFactorCode:
+      - Length:
+          max: 32
+
+App\User\Application\MutationInput\ConfirmEmailChangeMutationInput:
+  properties:
+    token:
+      - NotBlank: { message: 'not.blank' }
+      - NotNull: ~
+
+App\User\Application\MutationInput\CancelEmailChangeMutationInput:
+  properties:
+    token:
+      - NotBlank: { message: 'not.blank' }
+      - NotNull: ~
 
 App\User\Application\DTO\RequestPasswordResetDto:
   properties:

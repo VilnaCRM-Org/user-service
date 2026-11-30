@@ -39,7 +39,25 @@ workspace {
                     confirmUserResolver = component "ConfirmUserResolver" "Processes GraphQL requests for user confirmation" "MutationResolver" {
                         tags "Item"
                     }
+                    setPasswordResolver = component "SetPasswordMutationResolver" "Processes GraphQL requests that set the first password of an account" "MutationResolver" {
+                        tags "Item"
+                    }
+                    emailChangeResolvers = component "EmailChangeMutationResolvers" "Process GraphQL requests that confirm or cancel a pending e-mail change" "MutationResolver" {
+                        tags "Item"
+                    }
                     updateUserCommandHandler = component "UpdateUserCommandHandler" "Handles UpdateUserCommand" "CommandHandler" {
+                        tags "Item"
+                    }
+                    stepUpAuthenticationValidator = component "StepUpAuthenticationValidator" "Checks a recent sign-in and the second factor for sensitive account changes" "Validator" {
+                        tags "Item"
+                    }
+                    setPasswordCommandHandler = component "SetPasswordCommandHandler" "Handles SetPasswordCommand" "CommandHandler" {
+                        tags "Item"
+                    }
+                    emailChangeCommandHandlers = component "EmailChangeCommandHandlers" "Handle ConfirmEmailChangeCommand and CancelEmailChangeCommand" "CommandHandler" {
+                        tags "Item"
+                    }
+                    emailChangeRequestedEventSubscriber = component "EmailChangeRequestedEventSubscriber" "Handles EmailChangeRequestedEvent" "EventSubscriber" {
                         tags "Item"
                     }
                     confirmUserCommandHandler = component "ConfirmUserCommandHandler" "Handles ConfirmUserCommand" "CommandHandler" {
@@ -82,6 +100,9 @@ workspace {
                     token = component "ConfirmationToken" "Represents confirmation token" "Entity" {
                         tags "Item"
                     }
+                    emailChangeRequest = component "EmailChangeRequest" "Represents a pending e-mail change with hashed confirmation and cancellation tokens" "Entity" {
+                        tags "Item"
+                    }
                 }
 
                 group "Infrastructure" {
@@ -89,6 +110,9 @@ workspace {
                         tags "Item"
                     }
                     tokenRepository = component "RedisTokenRepository" "Manages access to confirmation tokens" "Repository" {
+                        tags "Item"
+                    }
+                    emailChangeRequestRepository = component "MongoDBEmailChangeRequestRepository" "Manages access to pending e-mail changes" "Repository" {
                         tags "Item"
                     }
                     mailer = component "Symfony Mailer" "Manages sending of emails" {
@@ -129,7 +153,18 @@ workspace {
                 registerUserCommandHandler -> user "creates"
                 updateUserCommandHandler -> emailChangedEventSubscriber "publishes EmailChangedEvent"
                 updateUserCommandHandler -> passwordChangedEventSubscriber "publishes PasswordChangedEvent"
-                emailChangedEventSubscriber -> sendConfirmationEmailCommandHandler "dispatches SendConfirmationEmailCommand"
+                updateUserCommandHandler -> emailChangeRequestedEventSubscriber "publishes EmailChangeRequestedEvent"
+                updateUserCommandHandler -> stepUpAuthenticationValidator "requires a recent sign-in and second factor for e-mail changes"
+                setPasswordResolver -> setPasswordCommandHandler "dispatches SetPasswordCommand"
+                setPasswordCommandHandler -> stepUpAuthenticationValidator "requires a recent sign-in and second factor"
+                setPasswordCommandHandler -> passwordChangedEventSubscriber "publishes PasswordChangedEvent"
+                emailChangeResolvers -> emailChangeCommandHandlers "dispatches ConfirmEmailChangeCommand or CancelEmailChangeCommand"
+                emailChangeCommandHandlers -> emailChangedEventSubscriber "publishes EmailChangedEvent"
+                emailChangeRequestedEventSubscriber -> emailChangeRequest "creates"
+                emailChangeRequestedEventSubscriber -> messenger "adds confirmation and notification emails to queue"
+                emailChangedEventSubscriber -> messenger "adds notification of the old address to queue"
+                emailChangeRequestRepository -> emailChangeRequest "save and load"
+                emailChangeRequestRepository -> database "accesses data"
                 userRegisteredEventSubscriber -> sendConfirmationEmailCommandHandler "dispatches SendConfirmationEmailCommand"
                 sendConfirmationEmailCommandHandler -> confirmationEmailSentEventSubscriber "publishes ConfirmationEmailSentEvent"
                 passwordChangedEventSubscriber -> messenger "adds email to queue"
