@@ -33,13 +33,11 @@ Feature: Account notification events for notification-service
     Then the response status code should be 200
     And no account notification should be queued
 
-  Scenario: Updating the e-mail through GraphQL queues one e-mail notification without the address
+  Scenario: Requesting an e-mail change through GraphQL queues no notification until it is confirmed
     Given I am authenticated as user "notify-gql@test.com" with id "8be90127-9840-4235-a6da-39b8debfb303"
     And requesting to return user's id and email
     And user with id "8be90127-9840-4235-a6da-39b8debfb303" and password "passWORD1" exists
     And updating user with id "8be90127-9840-4235-a6da-39b8debfb303" and password "passWORD1" to new email "notify-gql-new@test.com"
     When graphQL request is send
     Then mutation response should return requested fields
-    And exactly one "user.account.email_changed" account notification should be queued
-    And every queued account notification should be addressed to user "8be90127-9840-4235-a6da-39b8debfb303"
-    And no queued account notification should contain "notify-gql-new@test.com"
+    And no account notification should be queued
