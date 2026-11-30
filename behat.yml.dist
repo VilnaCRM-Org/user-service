@@ -26,6 +26,7 @@ default:
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLAuthenticationContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLSecurityContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLResponseContext
+        - App\Tests\Behat\UserGraphQLContext\UserGraphQLErrorCodeContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLTwoFactorEnabledContext
         - App\Tests\Behat\UserGraphQLContext\UserGraphQLAuthenticationResponseContext
         - App\Tests\Behat\UserContext\UserOperationsStateContext

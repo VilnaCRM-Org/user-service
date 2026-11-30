@@ -49,7 +49,9 @@ final readonly class RegenerateRecoveryCodesCommandHandler implements CommandHan
         $user = $this->authenticatedUserResolver->resolve($email);
 
         if (!$user->isTwoFactorEnabled()) {
-            throw new AccessDeniedHttpException('Two-factor authentication is not enabled.');
+            throw new AccessDeniedHttpException(
+                User::TWO_FACTOR_NOT_ENABLED_MESSAGE
+            );
         }
 
         return $user;
@@ -59,11 +61,15 @@ final readonly class RegenerateRecoveryCodesCommandHandler implements CommandHan
     {
         $session = $this->authSessionRepository->findById($sessionId);
         if (!$session instanceof AuthSession) {
-            throw new AccessDeniedHttpException('Re-authentication required.');
+            throw new AccessDeniedHttpException(
+                User::TWO_FACTOR_REAUTH_REQUIRED_MESSAGE
+            );
         }
 
         if ($this->isSudoModeExpired($session)) {
-            throw new AccessDeniedHttpException('Re-authentication required.');
+            throw new AccessDeniedHttpException(
+                User::TWO_FACTOR_REAUTH_REQUIRED_MESSAGE
+            );
         }
     }
 

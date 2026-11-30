@@ -75,6 +75,12 @@ Here is an example:
 
 Learn more about [Developer Guide](developer-guide.md).
 
+### Error codes
+
+Every GraphQL domain, not-found, validation and HTTP-level error carries a stable `extensions.code`
+(for example `INVALID_PASSWORD` or `USER_NOT_FOUND`) next to the translated `message`. Branch on
+the code, not on the message. See [GraphQL Error Codes](graphql-error-codes.md) for the full list.
+
 ### Reading the signed-in user
 
 The `meUser` query returns the user the access token belongs to, so a client does not need to decode the token or call `users(first: 1)`. It takes no arguments and requires a Bearer token or the `__Host-auth_token` cookie.

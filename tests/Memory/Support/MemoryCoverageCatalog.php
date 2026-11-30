@@ -138,7 +138,11 @@ final class MemoryCoverageCatalog
                 'graphQLRegenerateRecoveryCodes',
                 'graphQLSetupTwoFactor',
             ],
-            'features' => ['graphql_authentication', 'two_factor_auth'],
+            'features' => [
+                'graphql_authentication',
+                'graphql_error_codes',
+                'two_factor_auth',
+            ],
         ],
         [
             'id' => 'user_lifecycle',
@@ -155,6 +159,7 @@ final class MemoryCoverageCatalog
             'features' => [
                 'account_notifications',
                 'graphql_authentication',
+                'graphql_error_codes',
                 'user_graphql_localization',
                 'user_graphql_operations',
                 'user_two_factor_enabled',
