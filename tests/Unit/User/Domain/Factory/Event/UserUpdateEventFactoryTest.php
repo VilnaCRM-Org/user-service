@@ -62,18 +62,19 @@ final class UserUpdateEventFactoryTest extends UnitTestCase
 
     public function testCreatePasswordChangedDelegatesToConcreteFactory(): void
     {
+        $userId = $this->faker->uuid();
         $email = $this->faker->email();
         $eventId = $this->faker->uuid();
         $event = $this->createMock(PasswordChangedEvent::class);
 
         $this->passwordChangedEventFactory->expects($this->once())
             ->method('create')
-            ->with($email, $eventId)
+            ->with($userId, $email, $eventId)
             ->willReturn($event);
 
         $this->assertSame(
             $event,
-            $this->factory->createPasswordChanged($email, $eventId)
+            $this->factory->createPasswordChanged($userId, $email, $eventId)
         );
     }
 
@@ -86,12 +87,12 @@ final class UserUpdateEventFactoryTest extends UnitTestCase
 
         $this->userUpdatedEventFactory->expects($this->once())
             ->method('create')
-            ->with($user, $previousEmail, $eventId)
+            ->with($user, $previousEmail, true, $eventId)
             ->willReturn($event);
 
         $this->assertSame(
             $event,
-            $this->factory->createUserUpdated($user, $previousEmail, $eventId)
+            $this->factory->createUserUpdated($user, $previousEmail, true, $eventId)
         );
     }
 }

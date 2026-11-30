@@ -16,6 +16,8 @@ interface UserInterface
 
     public function getEmail(): string;
 
+    public function getInitials(): string;
+
     public function getPassword(): string;
 
     public function setPassword(string $password): void;

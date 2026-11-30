@@ -12,6 +12,7 @@ interface UserUpdatedEventFactoryInterface
     public function create(
         UserInterface $user,
         ?string $previousEmail,
+        bool $fullNameChanged,
         string $eventId
     ): UserUpdatedEvent;
 }

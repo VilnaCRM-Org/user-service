@@ -73,7 +73,11 @@ final class MemoryCoverageCatalog
                 'resendEmailToUser',
                 'updateUser',
             ],
-            'features' => ['user_localization', 'user_operations'],
+            'features' => [
+                'account_notifications',
+                'user_localization',
+                'user_operations',
+            ],
         ],
         [
             'id' => 'session_lifecycle',
@@ -102,7 +106,11 @@ final class MemoryCoverageCatalog
         [
             'id' => 'password_reset_lifecycle',
             'loadScripts' => ['resetPassword', 'resetPasswordConfirm'],
-            'features' => ['password_reset', 'password_reset_auth_integration'],
+            'features' => [
+                'account_notifications',
+                'password_reset',
+                'password_reset_auth_integration',
+            ],
         ],
     ];
 
@@ -145,6 +153,7 @@ final class MemoryCoverageCatalog
                 'graphQLUpdateUser',
             ],
             'features' => [
+                'account_notifications',
                 'graphql_authentication',
                 'user_graphql_localization',
                 'user_graphql_operations',
@@ -157,7 +166,7 @@ final class MemoryCoverageCatalog
                 'graphQLConfirmPasswordReset',
                 'graphQLRequestPasswordReset',
             ],
-            'features' => ['graphql_password_reset'],
+            'features' => ['account_notifications', 'graphql_password_reset'],
         ],
         [
             'id' => 'hardening',

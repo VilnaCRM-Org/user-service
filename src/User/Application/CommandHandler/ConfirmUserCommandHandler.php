@@ -41,7 +41,7 @@ final readonly class ConfirmUserCommandHandler implements
                 $eventId,
                 $this->userConfirmedEventFactory,
             ),
-            $this->userUpdatedEventFactory->create($user, null, $eventId)
+            $this->userUpdatedEventFactory->create($user, null, false, $eventId)
         );
 
         $this->userRepository->save($user);

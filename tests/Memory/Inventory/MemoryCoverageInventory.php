@@ -78,6 +78,7 @@ final class MemoryCoverageInventory
 
     public const BEHAT_FEATURES = [
         'account_lockout',
+        'account_notifications',
         'auth_gate',
         'cookie_security',
         'cors',
@@ -316,6 +317,7 @@ final class MemoryCoverageInventory
     {
         return self::featureCoverage(
             [
+                'account_notifications',
                 'password_reset',
                 'password_reset_auth_integration',
             ],
