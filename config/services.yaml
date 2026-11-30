@@ -24,6 +24,8 @@ parameters:
     'App\User\Domain\Exception\PasswordResetTokenAlreadyUsedException': 400
     'App\User\Domain\Exception\PasswordResetTokenMismatchException': 400
     'App\User\Domain\Exception\PasswordResetRateLimitExceededException': 429
+    'App\User\Domain\Exception\InvalidAvatarException': 422
+    'App\User\Domain\Exception\AvatarStorageException': 503
 
 services:
   # default configuration for services in *this* file
@@ -191,6 +193,7 @@ services:
   App\Shared\Application\EventListener\RequestBodySizeLimitListener:
     arguments:
       $maxBodySizeBytes: '%env(int:REQUEST_BODY_MAX_SIZE_BYTES)%'
+      $maxUploadFileBytes: '%env(int:AVATAR_MAX_BYTES)%'
     tags:
       - { name: kernel.event_listener, event: kernel.request, priority: 200 }
 
@@ -266,6 +269,7 @@ services:
         user_collection: '@limiter.user_collection'
         user_update: '@limiter.user_update'
         user_delete: '@limiter.user_delete'
+        user_avatar: '@limiter.user_avatar'
         resend_confirmation: '@limiter.resend_confirmation'
         resend_confirmation_target: '@limiter.resend_confirmation_target'
         password_reset_ip: '@limiter.password_reset_ip'
@@ -461,6 +465,73 @@ services:
         - { pattern: '#^/api/health#' }
         - { pattern: '#^/api/\\.well-known#' }
         - { pattern: '#^/healthz#' }
+
+  App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage:
+    arguments:
+      $directory: '%env(string:AVATAR_STORAGE_PATH)%'
+      $filesystem: '@filesystem'
+
+  App\User\Infrastructure\Factory\S3ClientFactory:
+    arguments:
+      $region: '%env(string:AVATAR_S3_REGION)%'
+      $endpoint: '%env(string:AVATAR_S3_ENDPOINT)%'
+      $usePathStyle: '%env(bool:AVATAR_S3_USE_PATH_STYLE)%'
+
+  avatar.s3_client:
+    class: Aws\S3\S3Client
+    factory: ['@App\User\Infrastructure\Factory\S3ClientFactory', 'create']
+
+  App\User\Infrastructure\Adapter\S3AvatarStorage:
+    arguments:
+      $client: '@avatar.s3_client'
+      $bucket: '%env(string:AVATAR_S3_BUCKET)%'
+      $prefix: '%env(string:AVATAR_S3_PREFIX)%'
+
+  App\User\Infrastructure\Factory\AvatarStorageFactory:
+    arguments:
+      $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
+      $adapters: !service_locator
+        s3: '@App\User\Infrastructure\Adapter\S3AvatarStorage'
+        local: '@App\User\Infrastructure\Adapter\LocalFilesystemAvatarStorage'
+
+  avatar.storage.selected:
+    class: App\User\Domain\Contract\AvatarStorageInterface
+    factory: ['@App\User\Infrastructure\Factory\AvatarStorageFactory', 'create']
+
+  App\User\Infrastructure\Adapter\FailSafeAvatarStorage:
+    arguments:
+      $inner: '@avatar.storage.selected'
+
+  App\User\Domain\Contract\AvatarStorageInterface: '@App\User\Infrastructure\Adapter\FailSafeAvatarStorage'
+
+  App\User\Infrastructure\Adapter\GdAvatarImageNormalizer:
+    arguments:
+      $maxBytes: '%env(int:AVATAR_MAX_BYTES)%'
+      $maxDimension: '%env(int:AVATAR_MAX_DIMENSION)%'
+      $maxPixels: '%env(int:AVATAR_MAX_PIXELS)%'
+
+  App\User\Domain\Contract\AvatarImageNormalizerInterface: '@App\User\Infrastructure\Adapter\GdAvatarImageNormalizer'
+
+  App\User\Infrastructure\Adapter\ConfiguredAvatarUrlResolver:
+    arguments:
+      $publicBaseUrl: '%env(string:AVATAR_PUBLIC_BASE_URL)%'
+      $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
+      $s3Prefix: '%env(string:AVATAR_S3_PREFIX)%'
+
+  App\User\Domain\Contract\AvatarUrlResolverInterface: '@App\User\Infrastructure\Adapter\ConfiguredAvatarUrlResolver'
+
+  App\User\Application\Provider\AvatarUploadContentProvider:
+    arguments:
+      $maxBytes: '%env(int:AVATAR_MAX_BYTES)%'
+
+  App\User\Infrastructure\EventListener\AvatarUrlHydrationListener:
+    tags:
+      - { name: doctrine_mongodb.odm.event_listener, event: postLoad }
+
+  App\User\Application\Controller\AvatarController:
+    arguments:
+      $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
+    tags: ['controller.service_arguments']
 
   App\User\Application\CommandHandler\SignInCommandHandler:
     arguments:

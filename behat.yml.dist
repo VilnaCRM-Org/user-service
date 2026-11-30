@@ -62,6 +62,8 @@ default:
         - App\Tests\Behat\UserContext\TokenResponseContext
         - App\Tests\Behat\UserContext\SignInCookieAssertionContext
         - App\Tests\Behat\UserContext\SignInJwtAssertionContext
+        - App\Tests\Behat\AvatarContext\AvatarRequestContext
+        - App\Tests\Behat\AvatarContext\AvatarAssertionContext
         - App\Tests\Behat\HealthCheckContext\HealthCheckContext
         - TwentytwoLabs\BehatOpenApiExtension\Context\RestContext: ~
     health_check:

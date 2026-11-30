@@ -11,6 +11,7 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitUserAvatarResolver;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -101,6 +102,10 @@ abstract class RateLimitClientTestCase extends UnitTestCase
             $this->createGraphQlResolver(
                 $clientIdentityResolver,
                 $pendingTwoFactorRepository,
+            ),
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
             ),
             new ApiRateLimitPathResolver(),
         );

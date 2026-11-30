@@ -32,6 +32,8 @@ class User implements UserInterface
     // written back as true, so the backfill can still tell the account apart.
     private ?bool $hasPassword = null;
     private ?string $pendingEmail = null;
+    private ?string $avatarKey = null;
+    private ?string $avatarUrl = null;
 
     public function __construct(
         private string $email,
@@ -298,6 +300,42 @@ class User implements UserInterface
     public function cancelEmailChange(): void
     {
         $this->pendingEmail = null;
+    }
+
+    #[\Override]
+    public function getAvatarKey(): ?string
+    {
+        return $this->avatarKey;
+    }
+
+    #[\Override]
+    public function getAvatarUrl(): ?string
+    {
+        return $this->avatarUrl;
+    }
+
+    /**
+     * Sets the profile photo (null key and URL remove it) and returns the previous key.
+     */
+    #[\Override]
+    public function setAvatar(?string $key, ?string $url): ?string
+    {
+        $previousKey = $this->avatarKey;
+        $this->avatarKey = $key;
+        $this->avatarUrl = $url;
+
+        return $previousKey;
+    }
+
+    /**
+     * @psalm-api
+     *
+     * @internal For Doctrine ODM hydration only. The URL is derived, never persisted.
+     */
+    #[\Override]
+    public function setAvatarUrl(?string $url): void
+    {
+        $this->avatarUrl = $url;
     }
 
     public function isConfirmed(): bool

@@ -149,6 +149,7 @@ type User implements Node {
   hasPassword: Boolean
 
   pendingEmail: String
+  avatarUrl: String
   email: String!
   initials: String!
 }
@@ -243,6 +244,9 @@ type Mutation {
 
   "ResendEmailTos a User."
   resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
+
+  "RemoveAvatars a User."
+  removeAvatarUser(input: removeAvatarUserInput!): removeAvatarUserPayload
 
   "RequestPasswordResets a User."
   requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
@@ -691,6 +695,18 @@ input resendEmailToUserInput {
 
 "ResendEmailTos a User."
 type resendEmailToUserPayload {
+  user: User
+  clientMutationId: String
+}
+
+"RemoveAvatars a User."
+input removeAvatarUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+"RemoveAvatars a User."
+type removeAvatarUserPayload {
   user: User
   clientMutationId: String
 }

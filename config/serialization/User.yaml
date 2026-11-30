@@ -14,3 +14,5 @@ App\User\Domain\Entity\User:
       groups: ['output']
     twoFactorEnabled:
       groups: ['output']
+    avatarUrl:
+      groups: ['output']

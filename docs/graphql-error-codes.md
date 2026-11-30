@@ -50,6 +50,7 @@ situation gets a new code; an old code is never renamed or reused.
 | `EMAIL_CHANGE_TOKEN_NOT_FOUND`      | 404    | The e-mail change token is unknown               |                              |
 | `EMAIL_CHANGE_TOKEN_EXPIRED`        | 400    | The e-mail change token has expired              |                              |
 | `PASSWORD_ALREADY_SET`              | 409    | The account already has a known password         |                              |
+| `INVALID_AVATAR`                    | 422    | The uploaded profile photo is rejected           |                              |
 
 Each domain exception declares its code in `getErrorCode()`. A unit test fails if a
 `DomainException` has no code, if two codes collide, if a released code changes, if its status is

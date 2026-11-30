@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Memory\Rest;
 
+use App\User\Domain\Contract\AvatarStorageInterface;
 use Symfony\Component\HttpFoundation\Response;
 
 final class PublicReadMemoryTest extends RestMemoryWebTestCase
@@ -58,6 +59,25 @@ final class PublicReadMemoryTest extends RestMemoryWebTestCase
             self::assertSame(Response::HTTP_OK, $response->getStatusCode());
             self::assertSame($user->getId(), $body['id'] ?? null);
         }, 5);
+    }
+
+    public function testGetAvatarScenarioReusesSameKernelAcrossRepeatedRequests(): void
+    {
+        $storage = $this->container->get(AvatarStorageInterface::class);
+        $key = bin2hex(random_bytes(16)) . '.webp';
+        $storage->put($key, 'RIFF-webp-bytes', 'image/webp');
+
+        try {
+            $this->runRepeatedRestScenario('getAvatar', function () use ($key): void {
+                $response = $this->requestRaw('GET', '/api/avatars/' . $key);
+
+                self::assertSame(Response::HTTP_OK, $response->getStatusCode());
+                self::assertSame('image/webp', $response->headers->get('Content-Type'));
+                self::assertSame('RIFF-webp-bytes', $response->getContent());
+            }, 5);
+        } finally {
+            $storage->delete($key);
+        }
     }
 
     public function testCachePerformanceScenarioReusesSameKernelAcrossRepeatedRequests(): void

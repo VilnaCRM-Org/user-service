@@ -29,6 +29,17 @@ interface UserInterface
 
     public function disableTwoFactor(): void;
 
+    public function getAvatarKey(): ?string;
+
+    public function getAvatarUrl(): ?string;
+
+    /**
+     * Sets the profile photo (null key and URL remove it) and returns the previous key.
+     */
+    public function setAvatar(?string $key, ?string $url): ?string;
+
+    public function setAvatarUrl(?string $url): void;
+
     public function confirm(
         ConfirmationToken $token,
         string $eventID,

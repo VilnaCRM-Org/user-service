@@ -6,7 +6,7 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitGraphQlResolverEdgeCasesTest extends RateLimitClientTestCase
+final class ApiRateLimitGraphQlResolverEdgeCasesTest extends ApiRateLimitGraphQlResolverTestCase
 {
     public function testNonGraphQlPathReturnsNoTargets(): void
     {

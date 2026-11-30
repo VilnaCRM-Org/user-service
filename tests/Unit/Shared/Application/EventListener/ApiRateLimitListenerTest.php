@@ -12,6 +12,7 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitUserAvatarResolver;
 use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
 use LogicException;
@@ -314,6 +315,10 @@ final class ApiRateLimitListenerTest extends UnitTestCase
                 new ApiRateLimitPathResolver(),
             ),
             $this->createGraphQlResolver($clientIdentityResolver),
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
+            ),
             new ApiRateLimitPathResolver(),
         );
     }
@@ -351,6 +356,10 @@ final class ApiRateLimitListenerTest extends UnitTestCase
             $clientIdentityResolver,
             $authTargetResolver,
             $this->createGraphQlResolver($clientIdentityResolver),
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
+            ),
             new ApiRateLimitPathResolver(),
         );
 

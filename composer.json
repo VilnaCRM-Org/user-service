@@ -9,6 +9,8 @@
     "php": ">=8.4",
     "ext-ctype": "*",
     "ext-dom": "*",
+    "ext-exif": "*",
+    "ext-gd": "*",
     "ext-iconv": "*",
     "ext-mbstring": "*",
     "ext-mongodb": "*",

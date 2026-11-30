@@ -8,7 +8,7 @@ use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestCase
+final class ApiRateLimitRequestResolverLimitersTest extends ApiRateLimitRequestResolverTestCase
 {
     private ApiRateLimitRequestResolver $resolver;
 

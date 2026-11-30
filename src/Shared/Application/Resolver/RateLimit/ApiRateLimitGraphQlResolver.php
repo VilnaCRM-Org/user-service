@@ -131,24 +131,30 @@ final readonly class ApiRateLimitGraphQlResolver
     ): array {
         return match ($mutation) {
             'signIn' => $this->resolveSignInTargets($request, $input),
-            'refreshToken' => [
-                ['name' => 'refresh_token', 'key' => $this->buildIpKey($request)],
-            ],
+            'refreshToken' => $this->ipTarget($request, 'refresh_token'),
             'completeTwoFactor' => $this->resolveTwoFactorTargets($request, $input),
-            'confirmPasswordReset' => [
-                ['name' => 'password_reset_confirm', 'key' => $this->buildIpKey($request)],
-            ],
+            'confirmPasswordReset' => $this->ipTarget($request, 'password_reset_confirm'),
             'updateUser', 'setPasswordUser' => $this->resolveAuthenticatedTargets(
                 $request,
                 'user_update'
             ),
-            'confirmEmailChangeUser', 'cancelEmailChangeUser' => [
-                ['name' => 'email_confirmation', 'key' => $this->buildIpKey($request)],
-            ],
+            'confirmEmailChangeUser', 'cancelEmailChangeUser' => $this->ipTarget(
+                $request,
+                'email_confirmation'
+            ),
             'signOut' => $this->resolveAuthenticatedTargets($request, 'signout'),
             'signOutAll' => $this->resolveAuthenticatedTargets($request, 'signout_all'),
+            'removeAvatarUser' => $this->resolveAuthenticatedTargets($request, 'user_avatar'),
             default => [],
         };
+    }
+
+    /**
+     * @return list<array{name: string, key: string}>
+     */
+    private function ipTarget(Request $request, string $name): array
+    {
+        return [['name' => $name, 'key' => $this->buildIpKey($request)]];
     }
 
     /**

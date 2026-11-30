@@ -29,6 +29,7 @@ final class UserReturnedResponseFactory implements AbstractResponseFactory
                 $this->getEmailParam(),
                 $this->getInitialsParam(),
                 $this->getIdParam(),
+                $this->getAvatarUrlParam(),
             ],
             []
         );
@@ -76,6 +77,15 @@ final class UserReturnedResponseFactory implements AbstractResponseFactory
             'id',
             'string',
             SchemathesisFixtures::USER_ID
+        );
+    }
+
+    private function getAvatarUrlParam(): Parameter
+    {
+        return new Parameter(
+            'avatarUrl',
+            ['string', 'null'],
+            'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp'
         );
     }
 }

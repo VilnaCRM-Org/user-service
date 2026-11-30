@@ -30,6 +30,7 @@ final class DomainExceptionCatalogueTest extends UnitTestCase
         'EmailChangeTokenNotFoundException' => 'EMAIL_CHANGE_TOKEN_NOT_FOUND',
         'EmailChangeTokenExpiredException' => 'EMAIL_CHANGE_TOKEN_EXPIRED',
         'PasswordAlreadySetException' => 'PASSWORD_ALREADY_SET',
+        'InvalidAvatarException' => 'INVALID_AVATAR',
     ];
 
     public function testEveryDomainExceptionHasAStableCode(): void

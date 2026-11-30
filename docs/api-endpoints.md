@@ -24,6 +24,14 @@ Here is how the form looks:
 
 <img src="https://github.com/VilnaCRM-Org/user-service/assets/81823080/214d50d6-61fc-4a43-a04e-c16b40a31581" alt="Description of the image" width="700" height="600">
 
+### Profile photo endpoints
+
+`POST /api/users/{id}/avatar` (multipart, file part `avatar`) uploads or replaces the profile photo
+of the authenticated owner and `DELETE /api/users/{id}/avatar` removes it. The photo is exposed as
+the nullable `avatarUrl` field of the user (REST and GraphQL); GraphQL also offers the
+`removeAvatarUser` mutation. Images are served publicly from `GET /api/avatars/{key}`. See
+[User profile photo](user-avatars.md).
+
 ### Social OAuth endpoints
 
 The REST API also exposes two public social sign-in endpoints:

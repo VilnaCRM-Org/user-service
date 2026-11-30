@@ -33,6 +33,7 @@ final class MemoryCoverageInventory
         'createUserBatch',
         'deleteUser',
         'disableTwoFactor',
+        'getAvatar',
         'getUser',
         'getUsers',
         'health',
@@ -105,6 +106,7 @@ final class MemoryCoverageInventory
         'signin_story_2_2',
         'token_refresh',
         'two_factor_auth',
+        'user_avatar',
         'user_graphql_localization',
         'user_graphql_operations',
         'user_localization',
@@ -372,6 +374,7 @@ final class MemoryCoverageInventory
     {
         return self::featureCoverage(
             [
+                'user_avatar',
                 'user_localization',
                 'user_two_factor_enabled',
             ],

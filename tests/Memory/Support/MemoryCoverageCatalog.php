@@ -58,8 +58,9 @@ final class MemoryCoverageCatalog
         ],
         [
             'id' => 'user_query_and_cache',
-            'loadScripts' => ['cachePerformance', 'getUser', 'getUsers'],
+            'loadScripts' => ['cachePerformance', 'getAvatar', 'getUser', 'getUsers'],
             'features' => [
+                'user_avatar',
                 'user_localization',
                 'user_operations',
                 'user_two_factor_enabled',
@@ -76,6 +77,7 @@ final class MemoryCoverageCatalog
             'features' => [
                 'account_notifications',
                 'profile_changes_without_password',
+                'user_avatar',
                 'user_localization',
                 'user_operations',
             ],
@@ -162,6 +164,7 @@ final class MemoryCoverageCatalog
                 'graphql_authentication',
                 'graphql_error_codes',
                 'profile_changes_without_password',
+                'user_avatar',
                 'user_graphql_localization',
                 'user_graphql_operations',
                 'user_two_factor_enabled',

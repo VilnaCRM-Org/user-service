@@ -20,6 +20,7 @@ final readonly class ApiRateLimitRequestResolver
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
         private ApiRateLimitAuthTargetResolver $authTargetResolver,
         private ApiRateLimitGraphQlResolver $graphQlResolver,
+        private ApiRateLimitUserAvatarResolver $avatarResolver,
         private ApiRateLimitPathResolver $pathResolver,
     ) {
     }
@@ -63,6 +64,7 @@ final readonly class ApiRateLimitRequestResolver
         );
         $this->appendTargets($targets, $this->authTargetResolver->resolve($request));
         $this->appendTargets($targets, $this->graphQlResolver->resolve($request));
+        $this->appendTargets($targets, $this->avatarResolver->resolve($request));
 
         return $targets;
     }
