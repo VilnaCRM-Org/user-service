@@ -11,6 +11,7 @@ use App\User\Application\Command\ConfirmEmailChangeCommand;
 use App\User\Application\Factory\EventIdFactoryInterface;
 use App\User\Application\Service\OtherSessionsRevoker;
 use App\User\Domain\Entity\UserInterface;
+use App\User\Domain\Event\EmailChangedEvent;
 use App\User\Domain\Exception\DuplicateEmailException;
 use App\User\Domain\Exception\EmailChangeTokenExpiredException;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
@@ -49,6 +50,15 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
         $this->userRepository->save($user);
         $this->requestRepository->deleteByUserId($user->getId());
 
+        $this->publishChange($user, $changed, $previousEmail, $eventId);
+    }
+
+    private function publishChange(
+        UserInterface $user,
+        EmailChangedEvent $changed,
+        string $previousEmail,
+        string $eventId
+    ): void {
         // The confirm call is public and has no session of its own, so no session
         // id can match and every session and refresh token of the user is revoked:
         // the e-mail is a recovery identifier and an attacker may hold a session.
