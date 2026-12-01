@@ -31,18 +31,4 @@ final readonly class ApiRateLimitGraphQlObjectFieldResolver
 
         return null;
     }
-
-    /**
-     * @param list<string> $keys
-     */
-    public function findDirect(ObjectValueNode $value, array $keys): ?ValueNode
-    {
-        foreach ($value->fields as $field) {
-            if (in_array($field->name->value, $keys, true)) {
-                return $field->value;
-            }
-        }
-
-        return null;
-    }
 }
