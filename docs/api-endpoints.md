@@ -116,7 +116,8 @@ sign-in and, when two-factor authentication is enabled, a valid `twoFactorCode` 
 same step-up as an e-mail change), and is refused with the stable message "The last way to sign in cannot be
 removed. Set a password or link another provider first." when the account has no other
 linked provider, no registered passkey and no password its owner knows
-(`User::hasPassword()`; accounts created by social or passkey sign-up start without one). An explicit unlink is remembered: the next
+(`User::isPasswordKnown()`, which treats a not yet backfilled password state as unknown;
+accounts created by social or passkey sign-up start without one). An explicit unlink is remembered: the next
 sign-in with that provider account answers `409 social_identity_unlinked` instead of
 silently re-attaching it by e-mail. Linking it again from settings clears that memory.
 Sign-in auto-linking by verified e-mail is unchanged otherwise (see #468).
