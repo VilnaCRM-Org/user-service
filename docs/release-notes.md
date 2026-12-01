@@ -2,7 +2,7 @@ This page provides an overview of the release history and significant updates ma
 
 ## Changelog
 
-Releases from v2.9.0 on are documented in [GitHub Releases](https://github.com/VilnaCRM-Org/user-service/releases). [CHANGELOG.md](https://github.com/VilnaCRM-Org/user-service/blob/main/CHANGELOG.md) keeps the history of earlier releases.
+Releases from v2.9.0 on are documented in [GitHub Releases](https://github.com/VilnaCRM-Org/user-service/releases). [CHANGELOG.md](https://github.com/VilnaCRM-Org/user-service/blob/main/CHANGELOG.md) contains release notes for v0.3.0 through v0.8.0 only.
 
 ## Milestones
 
