@@ -26,10 +26,10 @@ date: '2026-12-01'
 
 ## Options
 
-| Option                                  | Result                                                              |
-| --------------------------------------- | ------------------------------------------------------------------- |
-| Harden the listener (lockout + 2FA)     | Duplicates sign-in logic in a second path; two paths to keep equal. |
-| Disable the grant (chosen)              | One password path; OAuth 2.1 removes ROPC; matches ADR-07.          |
+| Option                              | Result                                                              |
+| ----------------------------------- | ------------------------------------------------------------------- |
+| Harden the listener (lockout + 2FA) | Duplicates sign-in logic in a second path; two paths to keep equal. |
+| Disable the grant (chosen)          | One password path; OAuth 2.1 removes ROPC; matches ADR-07.          |
 
 ## Findings
 
