@@ -69,9 +69,7 @@ final class ApiRateLimitListenerTest extends UnitTestCase
 
     public function testThrowsLogicExceptionWhenLimiterNotConfigured(): void
     {
-        $listener = $this->createListener([
-            'global_api_anonymous' => $this->createLimiterFactoryMock('ip:127.0.0.1', true),
-        ]);
+        $listener = $this->createListener([]);
         $event = $this->createRequestEvent('/api/users', 'POST');
 
         $this->expectException(LogicException::class);
@@ -80,10 +78,10 @@ final class ApiRateLimitListenerTest extends UnitTestCase
         $listener($event);
     }
 
-    public function testGlobalLimiterRejectsBeforeEndpointLimiterResolution(): void
+    public function testGlobalLimiterRejectsAfterEndpointLimiterPasses(): void
     {
         $listener = $this->createListener([
-            'registration' => $this->createNeverCalledFactory(),
+            'registration' => $this->createLimiterFactoryMock('ip:127.0.0.1', true),
             'global_api_anonymous' => $this->createLimiterFactoryMock(
                 'ip:127.0.0.1',
                 false,
@@ -98,7 +96,7 @@ final class ApiRateLimitListenerTest extends UnitTestCase
         $this->assertSame(429, $response->getStatusCode());
     }
 
-    public function testAppliesGlobalAnonymousLimiterThenEndpointLimiter(): void
+    public function testAppliesEndpointLimiterThenGlobalAnonymousLimiter(): void
     {
         $registrationLimiter = $this->createLimiterFactoryMock(
             expectedKey: 'ip:127.0.0.1',
@@ -123,12 +121,12 @@ final class ApiRateLimitListenerTest extends UnitTestCase
     public function testReturnsProblemResponseWhenEndpointLimiterRejects(): void
     {
         $listener = $this->createListener([
-            'global_api_anonymous' => $this->createLimiterFactoryMock('ip:127.0.0.1', true),
             'registration' => $this->createLimiterFactoryMock(
                 'ip:127.0.0.1',
                 false,
                 new DateTimeImmutable('+60 seconds')
             ),
+            'global_api_anonymous' => $this->createNeverCalledFactory(),
         ]);
         $event = $this->createRequestEvent('/api/users', 'POST');
         $listener($event);
