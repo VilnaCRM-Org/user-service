@@ -46,7 +46,8 @@ final readonly class OAuthCallbackCommandFactory
     /**
      * The provider sends `?error=access_denied` and no code when the user
      * refuses the consent screen. Any other `error` (`server_error`,
-     * `invalid_scope`, ...) is a provider failure, not a cancellation.
+     * `invalid_scope`, ...) is not a cancellation: the callback is rejected as
+     * missing parameters.
      */
     public function isProviderDenial(Request $request): bool
     {

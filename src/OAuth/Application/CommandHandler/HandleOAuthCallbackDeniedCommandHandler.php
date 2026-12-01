@@ -13,8 +13,10 @@ use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 /**
  * Ends a flow the user refused on the provider consent screen. The single-use
  * state is consumed first. A link flow ends as "cancelled" without touching
- * the session or the provider; a sign-in flow keeps answering with the
- * missing-parameters problem.
+ * the session or the provider; a sign-in flow with a valid state keeps
+ * answering with the missing-parameters problem. An unknown or expired state
+ * or a provider mismatch fails like any callback (`invalid_state`,
+ * `state_expired`, `provider_mismatch`).
  *
  * @psalm-api
  */

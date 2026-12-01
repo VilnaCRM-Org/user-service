@@ -236,7 +236,7 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
             new SocialIdentity(
                 $this->faker->uuid(),
                 OAuthProvider::fromString($provider),
-                $this->faker->numerify('######'),
+                'memory-provider-account-' . $userId,
                 $userId,
                 new \DateTimeImmutable(),
             )

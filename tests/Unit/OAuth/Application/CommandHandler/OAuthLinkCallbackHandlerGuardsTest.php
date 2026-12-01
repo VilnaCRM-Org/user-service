@@ -14,7 +14,6 @@ use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthStatePayload;
-use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\IdFactoryInterface;

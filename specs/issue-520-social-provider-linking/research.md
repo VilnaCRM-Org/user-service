@@ -29,8 +29,12 @@ date: '2026-11-28'
 - GraphQL mutations of the auth family are declared on `AuthPayload` with `shortName: User`
   (`signOutUser`, `regenerateRecoveryCodesUser`). The rate-limit resolver for GraphQL matches
   the mutation field name.
-- Sudo mode exists only as `RegenerateRecoveryCodesCommandHandler`: the session must have
-  been created within 300 seconds, otherwise `AccessDeniedHttpException('Re-authentication required.')`.
+- Sudo mode lives in the shared `StepUpAuthenticationValidator` (`assertRecentSignIn` with a
+  300 second window, `assertSecondFactor`, `assertStepUp`), used by
+  `RegenerateRecoveryCodesCommandHandler`, `SetPasswordCommandHandler` and
+  `UpdateUserAuthorizationValidator`: the session must have been created within 300 seconds,
+  otherwise `AccessDeniedHttpException('Re-authentication required.')`. Link start and unlink
+  reuse it.
 - Accounts created by social sign-in get `bin2hex(random_bytes(32))` as password
   (`OAuthUserFactory`). Nothing records that the owner does not know it. #518 plans a
   `hasPassword` flag for the same reason.

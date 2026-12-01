@@ -118,7 +118,7 @@ COOKIE;
             in: 'query',
             description: implode(' ', [
                 'Sent by the provider instead of `code` when the user refuses the',
-                'consent screen (`access_denied`). Any other value is a provider failure.',
+                'consent screen (`access_denied`). Any other value is rejected as missing parameters.',
             ]),
             required: false,
             schema: ['type' => 'string'],

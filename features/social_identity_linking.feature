@@ -21,6 +21,24 @@ Feature: Social identity linking
     And the "github" account "link-different-email" should belong to user "link-owner@test.com"
     And a social identity linked event should have been published for user "link-owner@test.com" and provider "github"
 
+  Scenario Outline: Facebook and X link by provider account id, they never vouch for the e-mail
+    Given user with email "link-<provider>@test.com" and password "passWORD1" exists
+    And I am authenticated as user "link-<provider>@test.com"
+    When POST request is send to "/api/social-identities/<provider>/link"
+    Then the response status code should be 200
+    And I store the OAuth state from the authorization URL as "<provider>_state"
+    And I store the "oauth_flow_binding" cookie from the response as "<provider>_cookie"
+    When I complete social OAuth for provider "<provider>" with code "link-<provider>-account" using stored state "<provider>_state" and cookie "<provider>_cookie"
+    Then the response should redirect to the frontend with social link result "linked" for provider "<provider>"
+    And the response should not carry any token or session cookie
+    And user "link-<provider>@test.com" should have a linked "<provider>" identity
+    And a social identity linked event should have been published for user "link-<provider>@test.com" and provider "<provider>"
+
+    Examples:
+      | provider |
+      | facebook |
+      | twitter  |
+
   Scenario: After linking, signing in with that provider opens the same account and creates no second user
     Given user with email "link-signin@test.com" and password "passWORD1" exists
     And I am authenticated as user "link-signin@test.com"
@@ -211,9 +229,11 @@ Feature: Social identity linking
     When I query the social identity with id "github" through GraphQL
     Then the GraphQL social identity provider should be "github"
 
-  Scenario: The social identity IRI is not a public REST endpoint
+  Scenario: The social identity IRI is not a REST endpoint, not even for a signed-in user
+    Given user with email "iri-probe@test.com" and password "passWORD1" exists
+    And I am authenticated as user "iri-probe@test.com"
     When GET request is send to "/api/social_identities/github"
-    Then the response status code should be 401
+    Then the response status code should be 404
 
   Scenario: Reading a linked provider by id requires a token
     When I query the social identity with id "github" through GraphQL
@@ -320,7 +340,8 @@ Feature: Social identity linking
     And I am authenticated as user "unlink-stale@test.com"
     And user "unlink-stale@test.com" has not completed high-trust re-auth recently
     When I unlink the "github" social identity through GraphQL
-    Then the response should contain a GraphQL error
+    Then graphql error message should be "Re-authentication required."
+    And the graphql error code should be "REAUTHENTICATION_REQUIRED"
     And user "unlink-stale@test.com" should have a linked "github" identity
 
   Scenario: With two-factor authentication on, unlinking needs the second factor
@@ -329,7 +350,8 @@ Feature: Social identity linking
     And the "github" account "unlink-2fa" is linked to user "unlink-2fa@test.com"
     And I am authenticated as user "unlink-2fa@test.com"
     When I unlink the "github" social identity through GraphQL
-    Then the response should contain a GraphQL error
+    Then graphql error message should be "Two-factor code required."
+    And the graphql error code should be "FORBIDDEN"
     And user "unlink-2fa@test.com" should have a linked "github" identity
 
   Scenario: Social unlink rate limit is enforced per user

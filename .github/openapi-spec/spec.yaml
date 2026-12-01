@@ -817,7 +817,7 @@ paths:
         -
           name: error
           in: query
-          description: 'Sent by the provider instead of `code` when the user refuses the consent screen (`access_denied`). Any other value is a provider failure.'
+          description: 'Sent by the provider instead of `code` when the user refuses the consent screen (`access_denied`). Any other value is rejected as missing parameters.'
           required: false
           deprecated: false
           schema:

@@ -77,11 +77,13 @@ e-mail differs from the account e-mail, list the linked providers and detach one
    `?social_link=<result>&provider=<provider>`. `<result>` is `linked` or one of
    `provider_account_already_linked` (the provider account belongs to another user),
    `provider_already_linked` (the user already has that provider),
-   `provider_unavailable`, `provider_email_unavailable`, `unverified_provider_email`
+   `provider_unavailable`, `provider_email_unavailable` (the provider returned no e-mail at all,
+   Facebook and X included), `unverified_provider_email`
    (Google or GitHub cannot vouch for the e-mail of the account; Facebook and X are linked
-   without e-mail verification because the link attaches by provider account id) or
-   `link_session_ended` or `cancelled` (the user refused the provider consent screen:
-   the provider sent the browser back with `?error=...` and no `code`; the single-use state
+   without e-mail verification because the link attaches by provider account id),
+   `link_session_ended` (also when the user of the flow no longer exists) or `cancelled` (the
+   user refused the provider consent screen: the provider sent the browser back with
+   `?error=access_denied` and no `code`; any other `error` without a `code` is rejected as `missing_oauth_parameters`; the single-use state
    is consumed and nothing is linked). A successful link also e-mails the account owner a
    "new sign-in method linked" notice, and an unlink e-mails a "sign-in method removed" notice.
    A provider refusal during a **sign-in** flow (no `code`) is still answered with the

@@ -31,6 +31,6 @@ settings "Social networks" card (crm#330, follow-up).
 - Password logic and the `hasPassword` exposure and setter (#518).
 - The CRM user interface.
 
-> Assumption: a recent sign-in (sudo mode, 5 minutes) is required to start a link and to
-> unlink, consistent with recovery-code regeneration, because both change how the account can
-> be entered.
+> Assumption: a recent sign-in (sudo mode, 5 minutes) plus the second factor when it is
+> enabled (`StepUpAuthenticationValidator`) is required to start a link and to unlink, because
+> both change how the account can be entered.

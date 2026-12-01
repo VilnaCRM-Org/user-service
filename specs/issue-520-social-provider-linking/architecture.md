@@ -40,10 +40,13 @@ browser --provider--> GET /api/auth/social/{p}/callback (flow cookie, no Bearer)
 
 - `social_identity_unlinks(id, provider, provider_id, user_id, unlinked_at)`, unique index
   `(user_id, provider, provider_id)`.
-- `users.hasPassword` (boolean; documents without the field read as `true`).
-  > Assumption: existing social-created users cannot be told apart from password users, so
-  > they read `true`; an operator backfill of `hasPassword=false` for users whose only
-  > credential is a social identity is recommended before enabling unlink for them.
+- `users.hasPassword` (nullable boolean; a document without the field hydrates as null and
+  `hasPassword()` reads it as `true`).
+  > The unlink guard does not trust that default: it uses `User::isPasswordKnown()`, which is
+  > true only for an explicit `true`. An account that is not backfilled yet (null) is treated as
+  > having no known password, so unlink can never lock it out: it needs another linked
+  > identity, or the owner sets a password first. The #547 backfill
+  > (`BackfillSocialAccountsHasPasswordCommand`) sets `false` for social-created accounts.
 
 ## Interplay
 
@@ -59,7 +62,15 @@ browser --provider--> GET /api/auth/social/{p}/callback (flow cookie, no Bearer)
   `StepUpAuthenticationValidator` come from there; `SudoModeValidator` was removed.
 - Start and unlink require a recent sign-in and the second factor when 2FA is on.
 - The link state records the starting session id; the callback refuses a revoked, expired or
-  missing session (`link_session_ended`) and an unverified provider e-mail.
+  missing session (`link_session_ended`). A Google or GitHub adapter that cannot vouch for the
+  e-mail still refuses the profile (`unverified_provider_email`); Facebook and X never vouch and
+  are linked by provider account id. A Facebook or X account that returns no e-mail at all is
+  refused (`provider_email_unavailable`) because the adapters fetch the profile with its e-mail.
 - Concurrency: duplicate-key errors of `social_identities` map to the already-linked refusals,
-  the tombstone save is idempotent, and the last-sign-in guard is re-checked after the delete.
+  the tombstone save is idempotent, the identity removal and the tombstone are one flush
+  (record first), and the last-sign-in guard is re-checked after the removal, which puts the
+  identity back when the user would be left without a way to sign in or the recount fails.
+- Step-up order for start and unlink: recent sign-in, then the cheap guards (provider
+  supported and not linked, unlink guards), then the second factor, so a refused request never
+  consumes a TOTP or recovery code.
 - A successful link e-mails the owner (`SocialIdentityLinkedNotificationSubscriber`).

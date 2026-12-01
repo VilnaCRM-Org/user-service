@@ -9,6 +9,7 @@ use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
+use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
 
 final class SocialIdentityPayloadFactoryTest extends UnitTestCase
 {
@@ -33,7 +34,11 @@ final class SocialIdentityPayloadFactoryTest extends UnitTestCase
         $this->assertSame('2026-02-03T04:05:06+00:00', $payload->getLastUsedAt());
         $this->assertStringNotContainsString(
             'provider-account-id-that-must-not-leak',
-            (string) json_encode(get_object_vars($payload))
+            (string) json_encode((new ObjectNormalizer())->normalize($payload))
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'provider', 'createdAt', 'lastUsedAt'],
+            array_keys((new ObjectNormalizer())->normalize($payload))
         );
     }
 }

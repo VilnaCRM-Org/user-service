@@ -111,7 +111,7 @@ final class SocialLinkStartControllerTest extends UnitTestCase
         $this->invoke($this->createController('session-id'), $body);
     }
 
-    public function testPropagatesRefusalsWithoutSettingACookie(): void
+    public function testPropagatesTheRefusalOfTheStartCommand(): void
     {
         $this->commandBus->method('dispatch')
             ->willThrowException(new ProviderAlreadyLinkedException());

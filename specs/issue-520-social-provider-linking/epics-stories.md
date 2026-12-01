@@ -20,4 +20,4 @@ date: '2026-11-28'
 | 1.6 Contracts, docs, tests | OpenAPI and GraphQL snapshots, Behat, unit and integration tests, docs.                                                              | dependent on 1.2-1.5 |
 
 Each story is done when its unit tests pass at 100% line coverage and the quality gates of
-`AGENTS.md#verification` are green in CI.
+`AGENTS.md` (section "Quality Gates") are green in CI.
