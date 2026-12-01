@@ -42,6 +42,33 @@ type Query {
     "Returns the elements in the list that come after the specified cursor."
     after: String
   ): HealthCheckCursorConnection
+
+  """
+  Read model of a linked social provider, as shown to its owner.
+  
+  It deliberately carries neither the provider account id nor any token.
+  """
+  socialIdentity(id: ID!): SocialIdentity
+
+  """
+  Read model of a linked social provider, as shown to its owner.
+  
+  It deliberately carries neither the provider account id nor any token.
+  """
+  socialIdentities(
+    "Returns the first n elements from the list."
+    first: Int
+
+    "Returns the last n elements from the list."
+    last: Int
+
+    "Returns the elements in the list that come before the specified cursor."
+    before: String
+
+    "Returns the elements in the list that come after the specified cursor."
+    after: String
+  ): SocialIdentityCursorConnection
+
   user(id: ID!): User
   users(
     "Returns the first n elements from the list."
@@ -56,6 +83,7 @@ type Query {
     "Returns the elements in the list that come after the specified cursor."
     after: String
   ): UserCursorConnection
+  meUser: User
 }
 
 "A node, according to the Relay specification."
@@ -139,9 +167,50 @@ type HealthCheckPageInfo {
   hasPreviousPage: Boolean!
 }
 
+"""
+Read model of a linked social provider, as shown to its owner.
+
+It deliberately carries neither the provider account id nor any token.
+"""
+type SocialIdentity implements Node {
+  id: ID!
+  provider: String!
+  createdAt: String!
+  lastUsedAt: String!
+  _id: String!
+}
+
+"Cursor connection for SocialIdentity."
+type SocialIdentityCursorConnection {
+  edges: [SocialIdentityEdge]
+  pageInfo: SocialIdentityPageInfo!
+  totalCount: Int!
+}
+
+"Edge of SocialIdentity."
+type SocialIdentityEdge {
+  node: SocialIdentity
+  cursor: String!
+}
+
+"Information about the current page."
+type SocialIdentityPageInfo {
+  endCursor: String
+  startCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+}
+
 type User implements Node {
   id: ID!
   confirmed: Boolean!
+  twoFactorEnabled: Boolean
+
+  "Whether the account has a password set (false for social sign-in only accounts)."
+  hasPassword: Boolean
+
+  pendingEmail: String
+  avatarUrl: String
   email: String!
   initials: String!
 }
@@ -213,6 +282,9 @@ type Mutation {
   "Verifies WebAuthn attestation and stores a passkey for the authenticated user."
   passkeyRegistrationCompleteUser(input: passkeyRegistrationCompleteUserInput!): passkeyRegistrationCompleteUserPayload
 
+  "UnlinkSocialIdentitys a AuthPayload."
+  unlinkSocialIdentityUser(input: unlinkSocialIdentityUserInput!): unlinkSocialIdentityUserPayload
+
   "Updates a EmptyResponse."
   updateEmptyResponse(input: updateEmptyResponseInput!): updateEmptyResponsePayload
 
@@ -243,8 +315,20 @@ type Mutation {
   "Updates a User."
   updateUser(input: updateUserInput!): updateUserPayload
 
+  "SetPasswords a User."
+  setPasswordUser(input: setPasswordUserInput!): setPasswordUserPayload
+
+  "ConfirmEmailChanges a User."
+  confirmEmailChangeUser(input: confirmEmailChangeUserInput!): confirmEmailChangeUserPayload
+
+  "CancelEmailChanges a User."
+  cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload
+
   "ResendEmailTos a User."
   resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
+
+  "RemoveAvatars a User."
+  removeAvatarUser(input: removeAvatarUserInput!): removeAvatarUserPayload
 
   "RequestPasswordResets a User."
   requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
@@ -728,6 +812,38 @@ type passkeyRegistrationCompleteUserPayloadData implements Node {
   warning: String
 }
 
+"UnlinkSocialIdentitys a AuthPayload."
+input unlinkSocialIdentityUserInput {
+  clientMutationId: String
+  provider: String!
+  twoFactorCode: String
+}
+
+"UnlinkSocialIdentitys a AuthPayload."
+type unlinkSocialIdentityUserPayload {
+  user: unlinkSocialIdentityUserPayloadData
+  clientMutationId: String
+}
+
+"UnlinkSocialIdentitys a AuthPayload."
+type unlinkSocialIdentityUserPayloadData implements Node {
+  id: ID!
+  _id: String!
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  accessToken: String
+  refreshToken: String
+  pendingSessionId: String
+  challengeId: String
+  publicKey: Iterable
+  credentialId: String
+  otpauthUri: String
+  secret: String
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  warning: String
+}
+
 "Updates a EmptyResponse."
 input updateEmptyResponseInput {
   id: ID!
@@ -846,15 +962,64 @@ input updateUserInput {
   clientMutationId: String
   id: ID!
   newPassword: String
-  password: String!
+  password: String
   email: String
   initials: String
+  twoFactorCode: String
 }
 
 "Updates a User."
 type updateUserPayload {
   user: User
   clientMutationId: String
+}
+
+"SetPasswords a User."
+input setPasswordUserInput {
+  clientMutationId: String
+  id: ID!
+  newPassword: String!
+  twoFactorCode: String
+}
+
+"SetPasswords a User."
+type setPasswordUserPayload {
+  user: User
+  clientMutationId: String
+}
+
+"ConfirmEmailChanges a User."
+input confirmEmailChangeUserInput {
+  clientMutationId: String
+  token: String!
+}
+
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayload {
+  user: confirmEmailChangeUserPayloadData
+  clientMutationId: String
+}
+
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayloadData implements Node {
+  id: ID!
+}
+
+"CancelEmailChanges a User."
+input cancelEmailChangeUserInput {
+  clientMutationId: String
+  token: String!
+}
+
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayload {
+  user: cancelEmailChangeUserPayloadData
+  clientMutationId: String
+}
+
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayloadData implements Node {
+  id: ID!
 }
 
 "ResendEmailTos a User."
@@ -865,6 +1030,18 @@ input resendEmailToUserInput {
 
 "ResendEmailTos a User."
 type resendEmailToUserPayload {
+  user: User
+  clientMutationId: String
+}
+
+"RemoveAvatars a User."
+input removeAvatarUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+"RemoveAvatars a User."
+type removeAvatarUserPayload {
   user: User
   clientMutationId: String
 }

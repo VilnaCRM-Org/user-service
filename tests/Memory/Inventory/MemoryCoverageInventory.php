@@ -34,6 +34,7 @@ final class MemoryCoverageInventory
         'createUserBatch',
         'deleteUser',
         'disableTwoFactor',
+        'getAvatar',
         'getUser',
         'getUsers',
         'health',
@@ -66,6 +67,8 @@ final class MemoryCoverageInventory
         'graphQLCreateUser',
         'graphQLDeleteUser',
         'graphQLDisableTwoFactor',
+        'graphQLGetCurrentUser',
+        'graphQLGetSocialIdentities',
         'graphQLGetUser',
         'graphQLGetUsers',
         'graphQLRefreshToken',
@@ -81,12 +84,14 @@ final class MemoryCoverageInventory
 
     public const BEHAT_FEATURES = [
         'account_lockout',
+        'account_notifications',
         'auth_gate',
         'cookie_security',
         'cors',
         'data_protection',
         'error_format',
         'graphql_authentication',
+        'graphql_error_codes',
         'graphql_password_reset',
         'health_check',
         'input_validation',
@@ -95,6 +100,7 @@ final class MemoryCoverageInventory
         'oauth_social',
         'password_reset',
         'password_reset_auth_integration',
+        'profile_changes_without_password',
         'rate_limiting',
         'security_headers',
         'session_lifecycle',
@@ -103,12 +109,15 @@ final class MemoryCoverageInventory
         'signin_story_1_2',
         'signin_story_2_1',
         'signin_story_2_2',
+        'social_identity_linking',
         'token_refresh',
         'two_factor_auth',
+        'user_avatar',
         'user_graphql_localization',
         'user_graphql_operations',
         'user_localization',
         'user_operations',
+        'user_two_factor_enabled',
     ];
 
     private const GRAPHQL_AUTH_LOAD_SCENARIOS = [
@@ -312,6 +321,7 @@ final class MemoryCoverageInventory
             'testGraphQlAuthMutationsStayStableAcrossRepeatedSameKernelRequests',
         ) + self::featureCoverage(
             [
+                'graphql_error_codes',
                 'user_graphql_localization',
                 'user_graphql_operations',
             ],
@@ -330,7 +340,10 @@ final class MemoryCoverageInventory
             OAuthClientCredentialsMemoryTest::class,
             'testOauthClientCredentialsScenarioReusesSameKernelAcrossRepeatedRequests',
         ) + self::featureCoverage(
-            ['oauth_social'],
+            [
+                'oauth_social',
+                'social_identity_linking',
+            ],
             OAuthSocialFlowMemoryTest::class,
             'testOAuthSocialFlowsStayStableAcrossRepeatedSameKernelRequests',
         );
@@ -343,6 +356,7 @@ final class MemoryCoverageInventory
     {
         return self::featureCoverage(
             [
+                'account_notifications',
                 'password_reset',
                 'password_reset_auth_integration',
             ],
@@ -393,11 +407,18 @@ final class MemoryCoverageInventory
     private static function userFeatureMemoryTests(): array
     {
         return self::featureCoverage(
-            ['user_localization'],
+            [
+                'user_avatar',
+                'user_localization',
+                'user_two_factor_enabled',
+            ],
             UserLifecycleMemoryTest::class,
             'testGetUsersScenarioReusesSameKernelAcrossRepeatedRequests',
         ) + self::featureCoverage(
-            ['user_operations'],
+            [
+                'profile_changes_without_password',
+                'user_operations',
+            ],
             UserLifecycleMemoryTest::class,
             'testCreateUserScenarioReusesSameKernelAcrossRepeatedRequests',
         );

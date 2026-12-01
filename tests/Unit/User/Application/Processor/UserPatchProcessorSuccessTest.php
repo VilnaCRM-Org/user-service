@@ -33,7 +33,7 @@ final class UserPatchProcessorSuccessTest extends UserPatchProcessorTestCase
             new UserUpdate(
                 $testData->email,
                 $testData->initials,
-                $testData->password,
+                null,
                 $testData->password
             ),
             $testData->userId
@@ -70,7 +70,7 @@ final class UserPatchProcessorSuccessTest extends UserPatchProcessorTestCase
         $userUpdate = new UserUpdate(
             $testData->email,
             $testData->initials,
-            $testData->password,
+            null,
             $testData->password
         );
         $this->setupProcessExpectations($testData->user, $userUpdate, $testData->userId);
@@ -93,7 +93,7 @@ final class UserPatchProcessorSuccessTest extends UserPatchProcessorTestCase
         $userUpdate = new UserUpdate(
             $testData->email,
             $testData->initials,
-            $testData->password,
+            null,
             $testData->password
         );
         $this->setupProcessExpectations($testData->user, $userUpdate, $testData->userId);
@@ -118,7 +118,7 @@ final class UserPatchProcessorSuccessTest extends UserPatchProcessorTestCase
             new UserUpdate(
                 $testData->email,
                 $testData->initials,
-                $testData->password,
+                null,
                 $testData->password
             ),
             $testData->userId
@@ -141,7 +141,7 @@ final class UserPatchProcessorSuccessTest extends UserPatchProcessorTestCase
             new UserUpdate(
                 $testData->email,
                 $testData->initials,
-                $testData->password,
+                null,
                 $testData->password
             ),
             $testData->userId
@@ -206,7 +206,7 @@ final class UserPatchProcessorSuccessTest extends UserPatchProcessorTestCase
         return new UserUpdate(
             $testData->email,
             $testData->initials,
-            $testData->password,
+            null,
             $testData->password
         );
     }

@@ -14,6 +14,7 @@ security:
     - { path: ^/api/token$, methods: [POST], roles: PUBLIC_ACCESS }
     - { path: ^/api/oauth/token$, methods: [POST], roles: PUBLIC_ACCESS }
     - { path: ^/api/docs, roles: PUBLIC_ACCESS }
+    - { path: ^/api/avatars/, methods: [GET], roles: PUBLIC_ACCESS }
     - { path: ^/api/health, roles: PUBLIC_ACCESS }
     - { path: ^/api/\.well-known, roles: PUBLIC_ACCESS }
     - { path: ^/healthz, roles: PUBLIC_ACCESS }

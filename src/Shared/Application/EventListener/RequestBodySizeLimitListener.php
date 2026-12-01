@@ -11,8 +11,18 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 final readonly class RequestBodySizeLimitListener
 {
-    public function __construct(private int $maxBodySizeBytes = 65_536)
-    {
+    private const AVATAR_UPLOAD_PATH_PATTERN = '#^/api/users/[^/]+/avatar$#';
+    private const MULTIPART_OVERHEAD_BYTES = 1_048_576;
+
+    /**
+     * @param int $maxUploadFileBytes largest avatar file accepted by the image validation;
+     *                                the avatar upload route may carry that file plus
+     *                                multipart overhead
+     */
+    public function __construct(
+        private int $maxBodySizeBytes,
+        private int $maxUploadFileBytes
+    ) {
     }
 
     public function __invoke(RequestEvent $event): void
@@ -21,20 +31,34 @@ final readonly class RequestBodySizeLimitListener
             return;
         }
 
-        if ($this->isBodyTooLarge($event->getRequest())) {
+        $request = $event->getRequest();
+        if ($this->isBodyTooLarge($request, $this->resolveLimit($request))) {
             throw new HttpException(413, 'Request body too large.');
         }
     }
 
-    private function isBodyTooLarge(Request $request): bool
+    private function resolveLimit(Request $request): int
+    {
+        $isAvatarUpload = $request->isMethod('POST')
+            && preg_match(self::AVATAR_UPLOAD_PATH_PATTERN, $request->getPathInfo()) === 1;
+
+        return $isAvatarUpload
+            ? max(
+                $this->maxBodySizeBytes,
+                $this->maxUploadFileBytes + self::MULTIPART_OVERHEAD_BYTES
+            )
+            : $this->maxBodySizeBytes;
+    }
+
+    private function isBodyTooLarge(Request $request, int $limit): bool
     {
         $contentLength = $request->headers->get('Content-Length');
-        if ($contentLength !== null && (int) $contentLength > $this->maxBodySizeBytes) {
+        if ($contentLength !== null && (int) $contentLength > $limit) {
             return true;
         }
 
         $content = $request->getContent();
 
-        return strlen($content) > $this->maxBodySizeBytes;
+        return strlen($content) > $limit;
     }
 }

@@ -4,98 +4,122 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Resolver\RateLimit;
 
-use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
+use App\Shared\Application\DTO\GraphQlMutationInvocation;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\Serializer\Encoder\JsonEncoder;
-use Symfony\Component\Serializer\Exception\NotEncodableValueException;
-use Symfony\Component\Serializer\SerializerInterface;
 
 /**
  * Maps sensitive GraphQL mutations to the same rate-limiter targets that protect
  * their REST counterparts so that POST /api/graphql cannot be used to bypass the
  * per-endpoint sign-in, refresh, 2FA and password-reset throttles.
  *
- * Security: CWE-799 - GraphQL endpoint bypasses per-endpoint rate limiters (#315).
- *
- * @psalm-type GraphQlPayloadValue = array<array-key, scalar|array<array-key, scalar|array<array-key, scalar|null>|null>|null>|scalar|null
+ * Security: CWE-799 - GraphQL endpoint bypasses per-endpoint rate limiters (#315, #550).
  */
 final readonly class ApiRateLimitGraphQlResolver
 {
-    private const GRAPHQL_PATH = '/api/graphql';
+    public const MUTATION_SIGN_IN = 'signInUser';
+    public const MUTATION_REFRESH_TOKEN = 'refreshTokenUser';
+    public const MUTATION_COMPLETE_TWO_FACTOR = 'completeTwoFactorUser';
+    public const MUTATION_CONFIRM_PASSWORD_RESET = 'confirmPasswordResetUser';
+    public const MUTATION_SIGN_OUT = 'signOutUser';
+    public const MUTATION_SIGN_OUT_ALL = 'signOutAllUser';
+    public const MUTATION_UPDATE_USER = 'updateUser';
+    public const MUTATION_SET_PASSWORD = 'setPasswordUser';
+    public const MUTATION_CONFIRM_EMAIL_CHANGE = 'confirmEmailChangeUser';
+    public const MUTATION_CANCEL_EMAIL_CHANGE = 'cancelEmailChangeUser';
+    public const MUTATION_REMOVE_AVATAR = 'removeAvatarUser';
+    public const MUTATION_UNLINK_SOCIAL_IDENTITY = 'unlinkSocialIdentityUser';
+    public const MUTATION_CREATE_USER = 'createUser';
+    public const MUTATION_PASSKEY_SIGN_UP_OPTIONS = 'passkeySignUpOptionsUser';
+    public const MUTATION_PASSKEY_SIGN_UP_COMPLETE = 'passkeySignUpCompleteUser';
+    public const MUTATION_PASSKEY_SIGN_IN_OPTIONS = 'passkeySignInOptionsUser';
+    public const MUTATION_PASSKEY_SIGN_IN_COMPLETE = 'passkeySignInCompleteUser';
+    public const MUTATION_PASSKEY_REGISTRATION_OPTIONS = 'passkeyRegistrationOptionsUser';
+    public const MUTATION_PASSKEY_REGISTRATION_COMPLETE = 'passkeyRegistrationCompleteUser';
 
     /**
-     * Captures every GraphQL field invocation (an identifier directly followed by
-     * an argument list). The allowlist of throttled mutations is enforced by the
-     * match expression in {@see resolveMutationTargets()} so that unknown fields
-     * resolve to no rate-limiter targets.
+     * Every GraphQL mutation field this resolver throttles. Must stay equal to the
+     * field names in .github/graphql-spec/spec; a unit test enforces it.
      */
-    private const MUTATION_FIELD_PATTERN = '/([A-Za-z_][A-Za-z0-9_]*)\s*\(/';
+    public const THROTTLED_MUTATIONS = [
+        self::MUTATION_SIGN_IN,
+        self::MUTATION_REFRESH_TOKEN,
+        self::MUTATION_COMPLETE_TWO_FACTOR,
+        self::MUTATION_CONFIRM_PASSWORD_RESET,
+        self::MUTATION_SIGN_OUT,
+        self::MUTATION_SIGN_OUT_ALL,
+        self::MUTATION_UPDATE_USER,
+        self::MUTATION_SET_PASSWORD,
+        self::MUTATION_CONFIRM_EMAIL_CHANGE,
+        self::MUTATION_CANCEL_EMAIL_CHANGE,
+        self::MUTATION_REMOVE_AVATAR,
+        self::MUTATION_UNLINK_SOCIAL_IDENTITY,
+        self::MUTATION_CREATE_USER,
+        self::MUTATION_PASSKEY_SIGN_UP_OPTIONS,
+        self::MUTATION_PASSKEY_SIGN_UP_COMPLETE,
+        self::MUTATION_PASSKEY_SIGN_IN_OPTIONS,
+        self::MUTATION_PASSKEY_SIGN_IN_COMPLETE,
+        self::MUTATION_PASSKEY_REGISTRATION_OPTIONS,
+        self::MUTATION_PASSKEY_REGISTRATION_COMPLETE,
+    ];
+
+    /**
+     * Mutations that create an account or a passkey, throttled per IP like the
+     * REST registration endpoints.
+     */
+    private const REGISTRATION_MUTATIONS = [
+        self::MUTATION_CREATE_USER,
+        self::MUTATION_PASSKEY_SIGN_UP_OPTIONS,
+        self::MUTATION_PASSKEY_SIGN_UP_COMPLETE,
+        self::MUTATION_PASSKEY_REGISTRATION_OPTIONS,
+        self::MUTATION_PASSKEY_REGISTRATION_COMPLETE,
+    ];
+
+    /**
+     * The limiter of each mutation that is throttled per signed-in user.
+     */
+    private const USER_LIMITERS = [
+        self::MUTATION_UPDATE_USER => 'user_update',
+        self::MUTATION_SET_PASSWORD => 'user_update',
+        self::MUTATION_SIGN_OUT => 'signout',
+        self::MUTATION_SIGN_OUT_ALL => 'signout_all',
+        self::MUTATION_REMOVE_AVATAR => 'user_avatar',
+        self::MUTATION_UNLINK_SOCIAL_IDENTITY => 'social_unlink',
+    ];
+
+    private const GRAPHQL_PATH = '/api/graphql';
 
     public function __construct(
-        private SerializerInterface $serializer,
+        private GraphQlMutationInvocationExtractor $mutationExtractor,
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
         private ApiRateLimitPathResolver $pathResolver,
-        private ?PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository = null,
+        private PendingTwoFactorUserResolver $twoFactorUserResolver,
     ) {
     }
 
     /**
+     * Phase 1: every target that needs no repository read. Each completeTwoFactorUser
+     * occurrence yields one twofa_verification_ip target, so consuming these first caps
+     * the pending-session reads that resolveDeferred() may do for the request.
+     *
      * @return list<array{name: string, key: string}>
      */
     public function resolve(Request $request): array
     {
-        if (!$this->isGraphQlMutationRequest($request)) {
+        if ($this->pathResolver->resolve($request) !== self::GRAPHQL_PATH) {
             return [];
         }
 
-        $payload = $this->decodePayload($request->getContent());
-        if ($payload === null) {
-            return [];
-        }
-
-        $query = $this->resolveQuery($payload);
-        if ($query === null) {
-            return [];
-        }
-
-        $input = $this->resolveInput($payload);
-
-        return $this->resolveTargetsForMutations($request, $query, $input);
-    }
-
-    /**
-     * @param array<string, GraphQlPayloadValue> $payload
-     */
-    private function resolveQuery(array $payload): ?string
-    {
-        if (!array_key_exists('query', $payload)) {
-            return null;
-        }
-
-        $query = $payload['query'];
-
-        return is_string($query) ? $query : null;
-    }
-
-    private function isGraphQlMutationRequest(Request $request): bool
-    {
-        return $this->pathResolver->resolve($request) === self::GRAPHQL_PATH
-            && strtoupper($request->getMethod()) === 'POST';
-    }
-
-    /**
-     * @param array<string, array<int, string>|bool|float|int|string|null> $input
-     *
-     * @return list<array{name: string, key: string}>
-     */
-    private function resolveTargetsForMutations(
-        Request $request,
-        string $query,
-        array $input
-    ): array {
+        // One entry per field occurrence: every aliased or repeated mutation
+        // executes server-side, so each consumes its own limiter token with its
+        // own input (e.g. two signInUser calls for different emails).
         $targets = [];
-        foreach ($this->extractMutationNames($query) as $mutation) {
-            foreach ($this->resolveMutationTargets($request, $mutation, $input) as $target) {
+        foreach ($this->mutationExtractor->extract($request) as $invocation) {
+            $fieldTargets = $this->resolveMutationTargets(
+                $request,
+                $invocation->field,
+                $invocation->input
+            );
+            foreach ($fieldTargets as $target) {
                 $targets[] = $target;
             }
         }
@@ -104,23 +128,54 @@ final readonly class ApiRateLimitGraphQlResolver
     }
 
     /**
-     * Returns one entry per field invocation so that repeated throttled
-     * mutations (e.g. aliased duplicates that GraphQL executes more than once)
-     * each consume a rate-limiter token instead of collapsing into a single
-     * hit. Deduplicating here would let an attacker batch N identical sensitive
-     * mutations into one request for the price of a single limiter consumption.
+     * Phase 2: the per-user completeTwoFactorUser targets. It reads pending sessions, so
+     * the caller must run it only after every target of resolve() has been consumed.
      *
-     * @return list<string>
+     * @return list<array{name: string, key: string}>
      */
-    private function extractMutationNames(string $query): array
+    public function resolveDeferred(Request $request): array
     {
-        preg_match_all(self::MUTATION_FIELD_PATTERN, $query, $matches);
+        if ($this->pathResolver->resolve($request) !== self::GRAPHQL_PATH) {
+            return [];
+        }
 
-        return $matches[1];
+        $invocations = $this->mutationExtractor->extract($request);
+        $sessionIds = $this->collectPendingSessionIds($invocations);
+        $userIdsBySession = $this->twoFactorUserResolver->resolve($sessionIds);
+
+        $targets = [];
+        foreach ($sessionIds as $sessionId) {
+            if (isset($userIdsBySession[$sessionId])) {
+                $targets[] = [
+                    'name' => 'twofa_verification_user',
+                    'key' => $this->buildUserKey($userIdsBySession[$sessionId]),
+                ];
+            }
+        }
+
+        return $targets;
     }
 
     /**
-     * @param array<string, array<int, string>|bool|float|int|string|null> $input
+     * @param list<GraphQlMutationInvocation> $invocations
+     *
+     * @return list<string>
+     */
+    private function collectPendingSessionIds(array $invocations): array
+    {
+        $sessionIds = [];
+        foreach ($invocations as $invocation) {
+            $sessionId = $this->resolveInputString($invocation->input, 'pendingSessionId');
+            if ($invocation->field === self::MUTATION_COMPLETE_TWO_FACTOR && $sessionId !== null) {
+                $sessionIds[] = $sessionId;
+            }
+        }
+
+        return $sessionIds;
+    }
+
+    /**
+     * @param array<array-key, array|bool|float|int|string|null> $input
      *
      * @return list<array{name: string, key: string}>
      */
@@ -130,22 +185,56 @@ final readonly class ApiRateLimitGraphQlResolver
         array $input
     ): array {
         return match ($mutation) {
-            'signIn' => $this->resolveSignInTargets($request, $input),
-            'refreshToken' => [
-                ['name' => 'refresh_token', 'key' => $this->buildIpKey($request)],
-            ],
-            'completeTwoFactor' => $this->resolveTwoFactorTargets($request, $input),
-            'confirmPasswordReset' => [
-                ['name' => 'password_reset_confirm', 'key' => $this->buildIpKey($request)],
-            ],
-            'signOut' => $this->resolveAuthenticatedTargets($request, 'signout'),
-            'signOutAll' => $this->resolveAuthenticatedTargets($request, 'signout_all'),
-            default => [],
+            self::MUTATION_SIGN_IN,
+            self::MUTATION_PASSKEY_SIGN_IN_OPTIONS => $this->resolveSignInTargets(
+                $request,
+                $input
+            ),
+            self::MUTATION_PASSKEY_SIGN_IN_COMPLETE => $this->ipTarget($request, 'signin_ip'),
+            self::MUTATION_REFRESH_TOKEN => $this->ipTarget($request, 'refresh_token'),
+            self::MUTATION_COMPLETE_TWO_FACTOR => $this->ipTarget(
+                $request,
+                'twofa_verification_ip'
+            ),
+            self::MUTATION_CONFIRM_PASSWORD_RESET => $this->ipTarget(
+                $request,
+                'password_reset_confirm'
+            ),
+            default => $this->resolveAccountTargets($request, $mutation),
         };
     }
 
     /**
-     * @param array<string, array<int, string>|bool|float|int|string|null> $input
+     * @return list<array{name: string, key: string}>
+     */
+    private function resolveAccountTargets(Request $request, string $mutation): array
+    {
+        if (in_array($mutation, self::REGISTRATION_MUTATIONS, true)) {
+            return $this->ipTarget($request, 'registration');
+        }
+
+        if (
+            $mutation === self::MUTATION_CONFIRM_EMAIL_CHANGE
+            || $mutation === self::MUTATION_CANCEL_EMAIL_CHANGE
+        ) {
+            return $this->ipTarget($request, 'email_confirmation');
+        }
+
+        $limiter = self::USER_LIMITERS[$mutation] ?? null;
+
+        return $limiter === null ? [] : $this->resolveAuthenticatedTargets($request, $limiter);
+    }
+
+    /**
+     * @return list<array{name: string, key: string}>
+     */
+    private function ipTarget(Request $request, string $name): array
+    {
+        return [['name' => $name, 'key' => $this->buildIpKey($request)]];
+    }
+
+    /**
+     * @param array<array-key, array|bool|float|int|string|null> $input
      *
      * @return list<array{name: string, key: string}>
      */
@@ -153,50 +242,12 @@ final readonly class ApiRateLimitGraphQlResolver
     {
         $targets = [['name' => 'signin_ip', 'key' => $this->buildIpKey($request)]];
 
-        $email = $this->resolveInputString($input, 'email');
-        if ($email !== null) {
-            $targets[] = [
-                'name' => 'signin_email',
-                'key' => $this->buildEmailKey(strtolower(trim($email))),
-            ];
+        $email = strtolower(trim($this->resolveInputString($input, 'email') ?? ''));
+        if ($email !== '') {
+            $targets[] = ['name' => 'signin_email', 'key' => $this->buildEmailKey($email)];
         }
 
         return $targets;
-    }
-
-    /**
-     * @param array<string, array<int, string>|bool|float|int|string|null> $input
-     *
-     * @return list<array{name: string, key: string}>
-     */
-    private function resolveTwoFactorTargets(Request $request, array $input): array
-    {
-        $targets = [['name' => 'twofa_verification_ip', 'key' => $this->buildIpKey($request)]];
-
-        $userId = $this->resolveTwoFactorUserId($input);
-        if ($userId !== null) {
-            $targets[] = [
-                'name' => 'twofa_verification_user',
-                'key' => $this->buildUserKey($userId),
-            ];
-        }
-
-        return $targets;
-    }
-
-    /**
-     * @param array<string, array<int, string>|bool|float|int|string|null> $input
-     */
-    private function resolveTwoFactorUserId(array $input): ?string
-    {
-        $pendingSessionId = $this->resolveInputString($input, 'pendingSessionId');
-        if ($pendingSessionId === null || $this->pendingTwoFactorRepository === null) {
-            return null;
-        }
-
-        $userId = $this->pendingTwoFactorRepository->findById($pendingSessionId)?->getUserId();
-
-        return is_string($userId) && $userId !== '' ? $userId : null;
     }
 
     /**
@@ -213,47 +264,7 @@ final readonly class ApiRateLimitGraphQlResolver
     }
 
     /**
-     * @return array<string, GraphQlPayloadValue>|null
-     */
-    private function decodePayload(string $content): ?array
-    {
-        try {
-            // JsonEncoder decodes JSON objects to associative arrays by default,
-            // so nested GraphQL variables are returned as arrays we can traverse.
-            $decoded = $this->serializer->decode($content, JsonEncoder::FORMAT);
-        } catch (NotEncodableValueException) {
-            return null;
-        }
-
-        if (!is_array($decoded)) {
-            return null;
-        }
-
-        return $decoded;
-    }
-
-    /**
-     * @param array<string, GraphQlPayloadValue> $payload
-     *
-     * @return array<string, array<int, string>|bool|float|int|string|null>
-     */
-    private function resolveInput(array $payload): array
-    {
-        $variables = $payload['variables'] ?? null;
-        if (!is_array($variables)) {
-            return [];
-        }
-
-        $input = array_key_exists('input', $variables) ? $variables['input'] : $variables;
-        if (!is_array($input)) {
-            return [];
-        }
-
-        return $input;
-    }
-
-    /**
-     * @param array<string, array<int, string>|bool|float|int|string|null> $input
+     * @param array<array-key, array|bool|float|int|string|null> $input
      */
     private function resolveInputString(array $input, string $key): ?string
     {

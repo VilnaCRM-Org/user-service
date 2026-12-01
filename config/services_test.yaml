@@ -70,9 +70,26 @@ services:
     public: true
     tags: ['app.event_subscriber']
 
+  # The Kafka publisher is replaced by a recording double: tests assert the
+  # envelopes without a broker.
+  App\Tests\Shared\Bus\Support\RecordingBusEnvelopePublisher:
+    public: true
+
+  App\Shared\Application\Bus\Event\BusEnvelopePublisherInterface:
+    alias: App\Tests\Shared\Bus\Support\RecordingBusEnvelopePublisher
+    public: true
+
+  test.messenger.transport.notification-events:
+    alias: messenger.transport.notification-events
+    public: true
+
   App\Tests\Behat\:
     resource: '../tests/Behat/*'
     exclude: '../tests/Behat/Support/*'
+
+  App\Tests\Behat\AvatarContext\AvatarStorageDirectory:
+    arguments:
+      $directory: '%env(string:AVATAR_STORAGE_PATH)%'
 
   App\Tests\Behat\UserContext\UserContext:
     arguments:

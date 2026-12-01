@@ -1,14 +1,15 @@
 #!/bin/sh
 set -eu
 
-expected_processes=10
+expected_processes=20
 
-status="$(supervisorctl status 'messenger-consume:*')" || exit 1
+status="$(supervisorctl status 'messenger-consume:*' 'messenger-consume-notification-events:*')" || exit 1
 
 printf '%s\n' "$status" | awk -v expected_processes="$expected_processes" '
     BEGIN {
-        for (process = 0; process < expected_processes; process++) {
+        for (process = 0; process < expected_processes / 2; process++) {
             expected[sprintf("messenger-consume:messenger-consume_%02d", process)] = 1
+            expected[sprintf("messenger-consume-notification-events:messenger-consume-notification-events_%02d", process)] = 1
         }
     }
 

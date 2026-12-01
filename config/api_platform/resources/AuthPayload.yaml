@@ -1,5 +1,9 @@
 resources:
   App\User\Application\DTO\AuthPayload:
+    exceptionToStatus:
+      'App\OAuth\Domain\Exception\LastSignInMethodException': 409
+      'App\OAuth\Domain\Exception\SocialIdentityNotFoundException': 404
+      'App\User\Domain\Exception\UserNotFoundException': 404
     normalizationContext:
       groups: ['auth:query']
 
@@ -232,4 +236,20 @@ resources:
           credential:
             type: 'Iterable!'
           label:
+            type: 'String'
+      - class: 'ApiPlatform\Metadata\GraphQl\Mutation'
+        shortName: 'User'
+        resolver: 'App\OAuth\Application\Resolver\UnlinkSocialIdentityMutationResolver'
+        name: 'unlinkSocialIdentity'
+        security: "is_granted('ROLE_USER')"
+        deserialize: false
+        output: 'App\User\Application\DTO\AuthPayload'
+        normalizationContext:
+          groups: ['auth:output']
+        denormalizationContext:
+          groups: []
+        extraArgs:
+          provider:
+            type: 'String!'
+          twoFactorCode:
             type: 'String'

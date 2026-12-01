@@ -249,6 +249,11 @@ final class RouteAccessControlIntegrationTest extends AuthIntegrationTestCase
             'POST',
             '{}',
         ];
+        yield 'POST /api/social-identities/{provider}/link' => [
+            '/api/social-identities/github/link',
+            'POST',
+            '{}',
+        ];
         yield 'POST /api/passkeys/register/options' => [
             '/api/passkeys/register/options',
             'POST',

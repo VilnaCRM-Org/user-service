@@ -9,13 +9,12 @@ use App\OAuth\Domain\Exception\OAuthProviderException;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use App\OAuth\Infrastructure\Provider\FacebookOAuthProvider;
-use App\Tests\Unit\UnitTestCase;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Provider\Facebook;
 use League\OAuth2\Client\Provider\FacebookUser;
 use League\OAuth2\Client\Token\AccessToken;
 
-final class FacebookOAuthProviderTest extends UnitTestCase
+final class FacebookOAuthProviderTest extends OAuthProviderTestCase
 {
     private Facebook $facebook;
     private FacebookOAuthProvider $provider;
@@ -188,13 +187,36 @@ final class FacebookOAuthProviderTest extends UnitTestCase
 
     public function testFetchProfileThrowsOAuthProviderExceptionOnApiError(): void
     {
-        $this->facebook->method('getResourceOwner')
-            ->willThrowException(new \RuntimeException('API unavailable'));
+        $failure = new \RuntimeException('API unavailable');
+        $this->facebook->method('getResourceOwner')->willThrowException($failure);
 
-        $this->expectException(OAuthProviderException::class);
-        $this->expectExceptionMessageMatches('/facebook/');
+        $this->assertWrapsFailure(
+            'facebook',
+            $failure,
+            fn () => $this->provider->fetchProfile($this->faker->sha256())
+        );
+    }
 
-        $this->provider->fetchProfile($this->faker->sha256());
+    public function testFetchProviderIdReturnsTheIdWithoutAnEmail(): void
+    {
+        $owner = $this->createMock(FacebookUser::class);
+        $owner->method('getEmail')->willReturn(null);
+        $owner->method('getId')->willReturn('12345');
+        $this->facebook->method('getResourceOwner')->willReturn($owner);
+
+        $this->assertSame('12345', $this->provider->fetchProviderId('token'));
+    }
+
+    public function testFetchProviderIdWrapsFailuresIntoProviderException(): void
+    {
+        $failure = new \RuntimeException('API unavailable');
+        $this->facebook->method('getResourceOwner')->willThrowException($failure);
+
+        $this->assertWrapsFailure(
+            'facebook',
+            $failure,
+            fn () => $this->provider->fetchProviderId($this->faker->sha256())
+        );
     }
 
     public function testExchangeCodeWithoutPkceVerifier(): void

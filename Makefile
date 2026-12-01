@@ -232,7 +232,7 @@ deptrac-debug: ## Find files unassigned for Deptrac
 	$(EXEC_ENV) $(DEPTRAC) debug:unassigned --config-file=deptrac.yaml
 
 behat: setup-test-db clear-test-expression-language-caches ## A php framework for autotesting business expectations
-	APP_ENV=test APP_DEBUG=0 $(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack
+	APP_ENV=test APP_DEBUG=0 $(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack kafka
 	$(EXEC_ENV) $(BEHAT_ENV) $(BEHAT)
 
 integration-tests: setup-test-db ## Run integration tests
@@ -302,7 +302,7 @@ LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES = $(DOCKER_COMPOSE_LOAD_TEST) restart php &
 LOAD_TEST_WAIT_OAUTH_CLIENT_POOL = LOAD_TEST_API_HOST=$(LOAD_TEST_API_HOST) LOAD_TEST_API_PORT=$(LOAD_TEST_API_PORT) LOAD_TEST_CONFIG_FILE="$(LOAD_TEST_CONFIG)" bash tests/Load/wait-for-oauth-client-pool.sh
 
 smoke-load-tests: build-k6-docker ## Run load tests with minimal load
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
 	$(MAKE) setup-load-test-db
 	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
 	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
@@ -310,7 +310,7 @@ smoke-load-tests: build-k6-docker ## Run load tests with minimal load
 	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-smoke-load-tests.sh
 
 average-load-tests: build-k6-docker ## Run load tests with average load
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
 	$(MAKE) setup-load-test-db
 	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
 	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
@@ -318,7 +318,7 @@ average-load-tests: build-k6-docker ## Run load tests with average load
 	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-average-load-tests.sh
 
 stress-load-tests: build-k6-docker ## Run load tests with high load
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
 	$(MAKE) setup-load-test-db
 	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
 	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
@@ -326,7 +326,7 @@ stress-load-tests: build-k6-docker ## Run load tests with high load
 	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-stress-load-tests.sh
 
 spike-load-tests: build-k6-docker ## Run load tests with a spike of extreme load
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
 	$(MAKE) setup-load-test-db
 	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
 	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
@@ -334,7 +334,7 @@ spike-load-tests: build-k6-docker ## Run load tests with a spike of extreme load
 	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-spike-load-tests.sh
 
 load-tests: build-k6-docker ## Run load tests
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
 	$(MAKE) setup-load-test-db
 	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
 	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
@@ -342,7 +342,7 @@ load-tests: build-k6-docker ## Run load tests
 	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-load-tests.sh
 
 memory-load-soak-tests: build-k6-docker ## Run repeated worker-mode smoke load tests and fail on leak signals
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
 	$(MAKE) setup-load-test-db
 	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
 	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
@@ -350,7 +350,7 @@ memory-load-soak-tests: build-k6-docker ## Run repeated worker-mode smoke load t
 	MEMORY_SOAK_ROUNDS=$(MEMORY_SOAK_ROUNDS) MEMORY_SOAK_WARMUP_ROUNDS=$(MEMORY_SOAK_WARMUP_ROUNDS) MEMORY_SOAK_SETTLE_SECONDS=$(MEMORY_SOAK_SETTLE_SECONDS) WORKER_MEMORY_STEP_TOLERANCE_KB=$(WORKER_MEMORY_STEP_TOLERANCE_KB) WORKER_MEMORY_TOTAL_GROWTH_TOLERANCE_KB=$(WORKER_MEMORY_TOTAL_GROWTH_TOLERANCE_KB) MEMORY_SOAK_SCENARIOS="$(MEMORY_SOAK_SCENARIOS)" tests/Load/run-worker-memory-soak.sh
 
 memory-load-soak-tests-full: build-k6-docker ## Run exhaustive worker-mode smoke load tests across every load scenario
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
 	$(MAKE) setup-load-test-db
 	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
 	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
@@ -358,7 +358,7 @@ memory-load-soak-tests-full: build-k6-docker ## Run exhaustive worker-mode smoke
 	MEMORY_SOAK_ROUNDS=$(MEMORY_SOAK_ROUNDS) MEMORY_SOAK_WARMUP_ROUNDS=$(MEMORY_SOAK_WARMUP_ROUNDS) MEMORY_SOAK_SETTLE_SECONDS=$(MEMORY_SOAK_SETTLE_SECONDS) WORKER_MEMORY_STEP_TOLERANCE_KB=$(WORKER_MEMORY_STEP_TOLERANCE_KB) WORKER_MEMORY_TOTAL_GROWTH_TOLERANCE_KB=$(WORKER_MEMORY_TOTAL_GROWTH_TOLERANCE_KB) MEMORY_SOAK_SCENARIOS="$$(./tests/Load/get-worker-memory-soak-scenarios.sh | paste -sd, -)" tests/Load/run-worker-memory-soak.sh
 
 execute-load-tests-script: build-k6-docker ## Execute single load test scenario.
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
 	$(MAKE) setup-load-test-db
 	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
 	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
@@ -366,7 +366,7 @@ execute-load-tests-script: build-k6-docker ## Execute single load test scenario.
 	tests/Load/execute-load-test.sh $(scenario) $(or $(runSmoke),true) $(or $(runAverage),true) $(or $(runStress),true) $(or $(runSpike),true)
 
 cache-performance-load-tests: build-k6-docker ## Run cache performance K6 load tests
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
 	tests/Load/execute-load-test.sh cachePerformance true false false false
 
 build-k6-docker:
@@ -421,11 +421,11 @@ new-logs: ## Show live logs
 	@$(DOCKER_COMPOSE) logs --tail=0 --follow
 
 start: ## Start docker
-	$(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack kafka
 	$(MAKE) build-spectral-docker
 
 start-memory-tests: ## Start only services required for memory leak tests
-	$(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack
+	$(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack kafka
 
 ps: ## Check docker containers
 	$(DOCKER_COMPOSE) ps

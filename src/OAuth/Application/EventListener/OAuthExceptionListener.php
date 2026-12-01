@@ -8,7 +8,10 @@ use App\OAuth\Domain\Exception\InvalidStateException;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
 use App\OAuth\Domain\Exception\OAuthEmailUnavailableException;
 use App\OAuth\Domain\Exception\OAuthProviderException;
+use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
+use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderMismatchException;
+use App\OAuth\Domain\Exception\SocialIdentityUnlinkedException;
 use App\OAuth\Domain\Exception\StateExpiredException;
 use App\OAuth\Domain\Exception\UnsupportedProviderException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
@@ -75,6 +78,21 @@ final class OAuthExceptionListener
             'error_code' => 'duplicate_email',
             'status' => Response::HTTP_CONFLICT,
             'detail' => 'Email address matches multiple local users; automatic linking is blocked.',
+        ],
+        SocialIdentityUnlinkedException::class => [
+            'error_code' => 'social_identity_unlinked',
+            'status' => Response::HTTP_CONFLICT,
+            'detail' => 'This provider account was unlinked. Sign in another way to link it again.',
+        ],
+        ProviderAlreadyLinkedException::class => [
+            'error_code' => 'provider_already_linked',
+            'status' => Response::HTTP_CONFLICT,
+            'detail' => 'This provider is already linked to your account.',
+        ],
+        ProviderAccountAlreadyLinkedException::class => [
+            'error_code' => 'provider_account_already_linked',
+            'status' => Response::HTTP_CONFLICT,
+            'detail' => 'This provider account is already linked to another user.',
         ],
         OAuthProviderException::class => [
             'error_code' => 'provider_unavailable',

@@ -109,12 +109,33 @@ final class TwitterOAuthProvider implements OAuthProviderInterface
         }
     }
 
-    private function buildProfile(string $accessToken): OAuthUserProfile
+    #[\Override]
+    public function fetchProviderId(string $accessToken): string
+    {
+        try {
+            return (string) $this->fetchOwner($accessToken)->getId();
+        } catch (\Throwable $e) {
+            throw new OAuthProviderException(
+                self::PROVIDER_NAME,
+                $e->getMessage(),
+                $e,
+            );
+        }
+    }
+
+    private function fetchOwner(string $accessToken): TwitterUser
     {
         $token = new AccessToken(['access_token' => $accessToken]);
 
         /** @var TwitterUser $owner */
         $owner = $this->twitter->getResourceOwner($token);
+
+        return $owner;
+    }
+
+    private function buildProfile(string $accessToken): OAuthUserProfile
+    {
+        $owner = $this->fetchOwner($accessToken);
 
         if ($owner->getEmail() === null) {
             throw new OAuthEmailUnavailableException(self::PROVIDER_NAME);

@@ -47,6 +47,30 @@ final readonly class ApiRateLimitPayloadValueResolver
     }
 
     /**
+     * Reads a string value from the top level of a nested JSON payload path (e.g.
+     * GraphQL `variables.input.pendingSessionId`). Returns null when the path or
+     * value is missing.
+     *
+     * @param list<string> $path
+     * @param list<string> $keys
+     */
+    public function resolveNested(Request $request, array $path, array $keys): ?string
+    {
+        $payload = $this->decodeJsonPayload($request->getContent());
+
+        foreach ($path as $segment) {
+            $next = $payload[$segment] ?? null;
+            if (!is_array($next)) {
+                return null;
+            }
+
+            $payload = $next;
+        }
+
+        return is_array($payload) ? $this->findTopLevelStringValue($payload, $keys) : null;
+    }
+
+    /**
      * @param list<string> $keys
      */
     private function resolveJsonPayloadValue(string $rawPayload, array $keys): ?string

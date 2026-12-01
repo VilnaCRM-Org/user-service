@@ -6,11 +6,18 @@ resources:
       'App\User\Domain\Exception\InvalidPasswordException': 400
       'App\User\Domain\Exception\TokenNotFoundException': 404
       'App\User\Domain\Exception\DuplicateEmailException': 409
+      'App\User\Domain\Exception\PasswordAlreadySetException': 409
+      'App\User\Domain\Exception\EmailChangeTokenNotFoundException': 404
+      'App\User\Domain\Exception\EmailChangeTokenExpiredException': 400
       'App\User\Domain\Exception\PasswordResetTokenNotFoundException': 404
       'App\User\Domain\Exception\PasswordResetTokenExpiredException': 400
       'App\User\Domain\Exception\PasswordResetTokenAlreadyUsedException': 400
       'App\User\Domain\Exception\PasswordResetTokenMismatchException': 400
       'App\User\Domain\Exception\PasswordResetRateLimitExceededException': 429
+      'App\User\Domain\Exception\InvalidAvatarException': 422
+      'App\User\Domain\Exception\AvatarStorageException': 503
+      'App\OAuth\Domain\Exception\LastSignInMethodException': 409
+      'App\OAuth\Domain\Exception\SocialIdentityNotFoundException': 404
     operations:
       refresh_token_http:
         class: ApiPlatform\Metadata\Post

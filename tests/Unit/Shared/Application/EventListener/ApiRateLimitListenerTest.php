@@ -8,9 +8,7 @@ use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\EventListener\ApiRateLimitListener;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitAuthTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
-use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlAuthTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlDocumentResolver;
-use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlPayloadResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
@@ -18,8 +16,16 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitOAuthSocialTargetResol
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitUserAvatarResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlFieldInputResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
+use App\Shared\Application\Resolver\RateLimit\PendingTwoFactorUserResolver;
 use App\Tests\Unit\UnitTestCase;
+use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
+use GraphQL\Language\Parser;
 use LogicException;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -29,7 +35,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimit;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
-use Symfony\Component\Serializer\Encoder\JsonEncoder;
 
 final class ApiRateLimitListenerTest extends UnitTestCase
 {
@@ -324,9 +329,12 @@ final class ApiRateLimitListenerTest extends UnitTestCase
                 $clientIdentityResolver,
                 new ApiRateLimitPathResolver(),
             ),
-            $this->createGraphQlAuthTargetResolver($clientIdentityResolver),
             new ApiRateLimitOAuthSocialTargetResolver(new ApiRateLimitPathResolver()),
             $this->createGraphQlResolver($clientIdentityResolver),
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
+            ),
             new ApiRateLimitPathResolver(),
         );
     }
@@ -335,10 +343,17 @@ final class ApiRateLimitListenerTest extends UnitTestCase
         ApiRateLimitClientIdentityResolver $clientIdentityResolver
     ): ApiRateLimitGraphQlResolver {
         return new ApiRateLimitGraphQlResolver(
-            $this->createJsonSerializer(),
+            new GraphQlMutationInvocationExtractor(
+                new GraphQlRequestParameterResolver($this->createJsonSerializer()),
+                new GraphQlRootFieldCollector(),
+                new GraphQlFieldInputResolver(),
+                Parser::parse(...),
+            ),
             $clientIdentityResolver,
             new ApiRateLimitPathResolver(),
-            null,
+            new PendingTwoFactorUserResolver(
+                $this->createStub(PendingTwoFactorRepositoryInterface::class)
+            ),
         );
     }
 
@@ -372,17 +387,6 @@ final class ApiRateLimitListenerTest extends UnitTestCase
                 )
             ),
             $jwtConverter,
-        );
-    }
-
-    private function createGraphQlAuthTargetResolver(
-        ApiRateLimitClientIdentityResolver $clientIdentityResolver
-    ): ApiRateLimitGraphQlAuthTargetResolver {
-        return new ApiRateLimitGraphQlAuthTargetResolver(
-            $clientIdentityResolver,
-            new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver()),
-            new ApiRateLimitGraphQlPayloadResolver(new JsonEncoder()),
-            new ApiRateLimitPathResolver(),
         );
     }
 

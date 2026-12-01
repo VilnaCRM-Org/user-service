@@ -18,9 +18,20 @@ SUPERVISOR;
 
     private const SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
-    private const WORKER_COMMAND = <<<'COMMAND'
-messenger:consume send-email insert-user-batch domain-events --time-limit=3600 --env=prod --no-debug
-COMMAND;
+    private const WORKER_TRANSPORTS = <<<'TRANSPORTS'
+send-email insert-user-batch domain-events
+TRANSPORTS;
+
+    private const WORKER_OPTIONS = '--time-limit=3600 --env=prod --no-debug';
+
+    private const WORKER_COMMAND = 'messenger:consume ' . self::WORKER_TRANSPORTS
+        . ' ' . self::WORKER_OPTIONS;
+
+    private const NOTIFICATION_COMMAND = 'messenger:consume notification-events '
+        . self::WORKER_OPTIONS;
+
+    private const NOTIFICATION_PROCESS_NAME =
+        'process_name=messenger-consume-notification-events_%(process_num)02d';
 
     private const WORKER_HEALTHCHECK_PATH = 'infrastructure/supervisor/worker-healthcheck';
 
@@ -45,11 +56,24 @@ SH;
         self::assertStringNotContainsString('messenger-consume-test', $config);
         self::assertStringNotContainsString('failed-send-email', $config);
         self::assertStringNotContainsString('failed-domain-events', $config);
-        self::assertStringContainsString('numprocs=10', $config);
         self::assertStringContainsString('startsecs=10', $config);
         self::assertStringContainsString(self::PROCESS_NAME, $config);
         self::assertStringContainsString('stdout_logfile=/dev/fd/1', $config);
         self::assertStringContainsString('stderr_logfile=/dev/fd/2', $config);
+    }
+
+    public function testNotificationEventsRunInTheirOwnSupervisorProgram(): void
+    {
+        $config = $this->supervisorConfig();
+
+        self::assertStringContainsString(
+            '[program:messenger-consume-notification-events]',
+            $config
+        );
+        self::assertStringContainsString(self::NOTIFICATION_COMMAND, $config);
+        self::assertStringContainsString(self::NOTIFICATION_PROCESS_NAME, $config);
+        self::assertSame(1, substr_count($config, 'notification-events --time-limit'));
+        self::assertSame(2, substr_count($config, 'numprocs=10'));
     }
 
     public function testWorkerImageUsesSupervisorProcessHealthcheck(): void
@@ -99,6 +123,9 @@ SH;
         yield 'missing consumer' => [self::withoutLastConsumer($runningStatus)];
         yield 'duplicate consumer' => [
             $runningStatus . "\n" . strtok($runningStatus, "\n"),
+        ];
+        yield 'stopped notification consumer' => [
+            self::replaceLastState($runningStatus, 'STOPPED'),
         ];
         yield 'extra consumer' => [$runningStatus . "\n" . self::extraConsumerStatus()];
     }
@@ -179,11 +206,14 @@ SH;
         $status = [];
 
         for ($process = 0; $process < 10; $process++) {
-            $status[] = sprintf(
-                'messenger-consume:messenger-consume_%02d %s pid 1, uptime 0:00:01',
-                $process,
-                $state
-            );
+            foreach (['messenger-consume', 'messenger-consume-notification-events'] as $program) {
+                $status[] = sprintf(
+                    '%1$s:%1$s_%2$02d %3$s pid 1, uptime 0:00:01',
+                    $program,
+                    $process,
+                    $state
+                );
+            }
         }
 
         return implode("\n", $status);
@@ -192,6 +222,13 @@ SH;
     private static function replaceFirstState(string $status, string $state): string
     {
         return preg_replace('/ RUNNING /', ' ' . $state . ' ', $status, 1) ?? $status;
+    }
+
+    private static function replaceLastState(string $status, string $state): string
+    {
+        $position = (int) strrpos($status, ' RUNNING ');
+
+        return substr_replace($status, ' ' . $state . ' ', $position, strlen(' RUNNING '));
     }
 
     private static function withoutLastConsumer(string $status): string

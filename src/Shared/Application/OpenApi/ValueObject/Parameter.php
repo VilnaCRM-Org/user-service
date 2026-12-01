@@ -10,11 +10,12 @@ final readonly class Parameter
 {
     /**
      * @param array<string|array<string, string|bool>>|string|int|bool|null $example
+     * @param list<string>|string $type
      * @param list<string>|null $enum
      */
     public function __construct(
         public string $name,
-        public string $type,
+        public string|array $type,
         public string|int|array|bool|null $example,
         public ?int $maxLength = null,
         public ?string $format = null,

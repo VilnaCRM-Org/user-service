@@ -7,6 +7,7 @@ namespace App\User\Application\CommandHandler;
 use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 use App\Shared\Domain\Bus\Event\EventBusInterface;
 use App\User\Application\Command\DeleteUserCommand;
+use App\User\Domain\Contract\AvatarStorageInterface;
 use App\User\Domain\Factory\Event\UserDeletedEventFactoryInterface;
 use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
@@ -19,7 +20,8 @@ final readonly class DeleteUserCommandHandler implements CommandHandlerInterface
         private EventBusInterface $eventBus,
         private UuidFactory $uuidFactory,
         private UserDeletedEventFactoryInterface $eventFactory,
-        private PasskeyCredentialRepositoryInterface $passkeyCredentialRepository
+        private PasskeyCredentialRepositoryInterface $passkeyCredentialRepository,
+        private AvatarStorageInterface $avatarStorage
     ) {
     }
 
@@ -27,8 +29,13 @@ final readonly class DeleteUserCommandHandler implements CommandHandlerInterface
     {
         $user = $command->user;
 
+        $avatarKey = $user->getAvatarKey();
+
         $this->userRepository->delete($user);
         $this->passkeyCredentialRepository->deleteByUserId($user->getId());
+        if ($avatarKey !== null) {
+            $this->avatarStorage->delete($avatarKey);
+        }
         $this->eventBus->publish(
             $this->eventFactory->create(
                 $user,

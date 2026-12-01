@@ -11,7 +11,7 @@ final class ApiRateLimitGraphQlResolverEncodedPathTest extends ApiRateLimitEncod
     public function testEncodedGraphQlPathResolvesLikeDecodedPath(): void
     {
         $resolver = $this->createGraphQlResolver();
-        $query = 'mutation { refreshToken(input: {}) { clientMutationId } }';
+        $query = 'mutation { refreshTokenUser(input: {}) { clientMutationId } }';
 
         $plain = $this->createGraphQlMutationRequest($query);
         $encoded = $this->createEncodedGraphQlRequest('/api/graphq%6C', $query);
@@ -25,7 +25,7 @@ final class ApiRateLimitGraphQlResolverEncodedPathTest extends ApiRateLimitEncod
         $resolver = $this->createGraphQlResolver();
         $request = $this->createEncodedGraphQlRequest(
             '/%61pi/graphql',
-            'mutation { refreshToken(input: {}) { clientMutationId } }'
+            'mutation { refreshTokenUser(input: {}) { clientMutationId } }'
         );
 
         self::assertSame(
@@ -34,12 +34,25 @@ final class ApiRateLimitGraphQlResolverEncodedPathTest extends ApiRateLimitEncod
         );
     }
 
+    public function testEncodedGraphQlPathAppliesTwoFactorLimiters(): void
+    {
+        $request = $this->createEncodedGraphQlRequest(
+            '/api/graphq%6C',
+            'mutation { completeTwoFactorUser(input: {}) { clientMutationId } }'
+        );
+
+        self::assertSame(
+            [['name' => 'twofa_verification_ip', 'key' => 'ip:203.0.113.7']],
+            $this->createGraphQlResolver()->resolve($request)
+        );
+    }
+
     public function testEncodedNonGraphQlPathResolvesToNoTargets(): void
     {
         $resolver = $this->createGraphQlResolver();
         $request = $this->createEncodedGraphQlRequest(
             '/api/graphq%6Cx',
-            'mutation { refreshToken(input: {}) { clientMutationId } }'
+            'mutation { refreshTokenUser(input: {}) { clientMutationId } }'
         );
 
         self::assertSame([], $resolver->resolve($request));

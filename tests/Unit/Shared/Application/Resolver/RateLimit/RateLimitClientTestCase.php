@@ -7,9 +7,7 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitAuthTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
-use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlAuthTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlDocumentResolver;
-use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlPayloadResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
@@ -17,10 +15,16 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitOAuthSocialTargetResol
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitUserAvatarResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlFieldInputResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
+use App\Shared\Application\Resolver\RateLimit\PendingTwoFactorUserResolver;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
+use GraphQL\Language\Parser;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\Serializer\Encoder\JsonEncoder;
 
 abstract class RateLimitClientTestCase extends UnitTestCase
 {
@@ -91,10 +95,18 @@ abstract class RateLimitClientTestCase extends UnitTestCase
         $resolver = $clientIdentityResolver ?? $this->createClientIdentityResolver();
 
         return new ApiRateLimitGraphQlResolver(
-            $this->createJsonSerializer(),
+            new GraphQlMutationInvocationExtractor(
+                new GraphQlRequestParameterResolver($this->createJsonSerializer()),
+                new GraphQlRootFieldCollector(),
+                new GraphQlFieldInputResolver(),
+                Parser::parse(...),
+            ),
             $resolver,
             new ApiRateLimitPathResolver(),
-            $pendingTwoFactorRepository,
+            new PendingTwoFactorUserResolver(
+                $pendingTwoFactorRepository
+                    ?? $this->createStub(PendingTwoFactorRepositoryInterface::class)
+            ),
         );
     }
 
@@ -110,16 +122,14 @@ abstract class RateLimitClientTestCase extends UnitTestCase
                 $pendingTwoFactorRepository,
                 $clientIdentityResolver,
             ),
-            new ApiRateLimitGraphQlAuthTargetResolver(
-                $clientIdentityResolver,
-                new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver()),
-                new ApiRateLimitGraphQlPayloadResolver(new JsonEncoder()),
-                new ApiRateLimitPathResolver(),
-            ),
             new ApiRateLimitOAuthSocialTargetResolver(new ApiRateLimitPathResolver()),
             $this->createGraphQlResolver(
                 $clientIdentityResolver,
                 $pendingTwoFactorRepository,
+            ),
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
             ),
             new ApiRateLimitPathResolver(),
         );

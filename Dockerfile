@@ -27,6 +27,8 @@ ENV SYMFONY_VERSION=${SYMFONY_VERSION}
 ARG APCU_VERSION=v5.1.28
 ARG MONGODB_VERSION=2.4.1
 ARG REDIS_VERSION=6.3.0
+# TODO(maintainer): pin rdkafka 6.0.5 like the extensions above (download the PECL tgz and
+# check its SHA256); install-php-extensions pins only the version for now.
 ARG APCU_SHA256=ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf
 ARG MONGODB_SHA256=a57dc6bd18938ac2396086d9eec44bc82e7d17c399844923b04fe4cdff895ac0
 ARG REDIS_SHA256=0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5
@@ -58,6 +60,8 @@ RUN set -eux; \
     install-php-extensions \
         @composer \
         "$apcu_src/apcu-${APCU_VERSION#v}" \
+        exif \
+        gd \
         intl \
         opcache \
         zip \
@@ -65,6 +69,7 @@ RUN set -eux; \
         openssl \
         xsl \
         "$redis_src/redis-${REDIS_VERSION}" \
+        rdkafka-6.0.5 \
     && rm -rf "$apcu_src" "$mongodb_src" "$redis_src" \
     && apk add --no-cache \
         icu-libs=~74.2 \
@@ -102,7 +107,7 @@ RUN set -eux; \
     fi
 
 RUN set -eux; \
-    mkdir -p var/cache var/log; \
+    mkdir -p var/cache var/log var/avatars; \
     if [ -f composer.json ]; then \
         composer dump-autoload --classmap-authoritative --no-dev; \
         composer dump-env prod; \

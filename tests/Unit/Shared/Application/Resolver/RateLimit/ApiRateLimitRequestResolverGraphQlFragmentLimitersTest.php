@@ -205,7 +205,7 @@ GRAPHQL,
         );
     }
 
-    public function testInvalidGraphQlJsonSigninFallbackUsesPayloadEmail(): void
+    public function testInvalidGraphQlJsonSigninPayloadIsNotExecutedSoNoLimiterApplies(): void
     {
         $clientIp = $this->faker->ipv4();
         $email = '  MixedFallback@example.TEST  ';
@@ -214,10 +214,7 @@ GRAPHQL,
             ['query' => 42, 'operation' => 'passkeySignInOptionsUser', 'email' => $email]
         );
 
-        self::assertSame(
-            $this->signInLimiters($clientIp, $email),
-            $this->resolver->resolveEndpointLimiters($request)
-        );
+        self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
     }
 
     public function testInvalidGraphQlJsonWithoutSigninTokenIgnoresPayloadEmail(): void
@@ -282,9 +279,15 @@ GRAPHQL,
         int $attempts,
         string ...$emails
     ): array {
-        $limiters = $this->signInIpLimiters($clientIp, $attempts);
-        foreach ($emails as $email) {
-            $limiters[] = ['name' => 'signin_email', 'key' => 'email:' . strtolower(trim($email))];
+        $limiters = [];
+        for ($index = 0; $index < $attempts; ++$index) {
+            $limiters[] = ['name' => 'signin_ip', 'key' => 'ip:' . $clientIp];
+            if (isset($emails[$index])) {
+                $limiters[] = [
+                    'name' => 'signin_email',
+                    'key' => 'email:' . strtolower(trim($emails[$index])),
+                ];
+            }
         }
 
         return $limiters;
@@ -314,7 +317,7 @@ GRAPHQL,
             [],
             [],
             [],
-            ['REMOTE_ADDR' => $clientIp],
+            ['CONTENT_TYPE' => 'application/graphql', 'REMOTE_ADDR' => $clientIp],
             $query
         );
     }

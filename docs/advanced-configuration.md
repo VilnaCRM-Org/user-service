@@ -44,6 +44,20 @@ load balancer. The development override publishes HTTPS and HTTP/3 on port 443.
 - `FAILED_EMAIL_TRANSPORT_DSN`: The DSN for the messenger transport used for handling failed email deliveries.
 - `INSERT_USER_BATCH_TRANSPORT_DSN`: The DSN for the messenger transport used for batch user inserts.
 - `MESSENGER_CONSUMER_NAME`: The name identifier for the messenger consumer (overwritten by Supervisor).
+- `NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the Redis stream that relays account notification events to the worker that writes them to Kafka.
+- `FAILED_NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the failure transport for account notification events that exhausted their retries.
+
+#### Kafka event bus (account notification events)
+
+- `ACCOUNT_NOTIFICATIONS_ENABLED`: Kill switch of the account notification events, `false` by default. Keep it `false` until notification-service filters by `userId` (its issue #16); otherwise every subscriber would receive every user's notifications.
+- `KAFKA_BOOTSTRAP_SERVERS`: Comma-separated `host:port` list of Kafka brokers.
+- `KAFKA_NOTIFICATION_TOPIC`: The single topic notification-service reads (its `KAFKA_TOPIC`); it must exist with one partition.
+- `KAFKA_CLIENT_ID`: The client id of the producer.
+- `KAFKA_SECURITY_PROTOCOL`: `plaintext`, `ssl`, `sasl_plaintext` or `sasl_ssl`.
+- `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD`: SASL settings, read only with a `sasl_*` protocol. Supply the password from a secret.
+- `KAFKA_DELIVERY_TIMEOUT_MS`: How long the broker may take to acknowledge a record before the attempt fails and Messenger retries it.
+
+See [Account Notification Events](notification-events.md) for the contract, retries and the redrive procedure.
 
 #### Mailer
 
@@ -150,6 +164,8 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `USER_UPDATE_RATE_LIMIT_INTERVAL`: Time window for user update rate limiting (default: "1 minute").
 - `USER_DELETE_RATE_LIMIT_MAX_REQUESTS`: Maximum user delete requests per user per interval (default: 3).
 - `USER_DELETE_RATE_LIMIT_INTERVAL`: Time window for user delete rate limiting (default: "1 minute").
+- `USER_AVATAR_RATE_LIMIT_MAX_REQUESTS`: Maximum profile photo uploads/removals per user per interval, REST and GraphQL (default: 5).
+- `USER_AVATAR_RATE_LIMIT_INTERVAL`: Time window for profile photo rate limiting (default: "1 minute").
 - `RESEND_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS`: Maximum resend confirmation requests per interval (default: 3).
 - `RESEND_CONFIRMATION_RATE_LIMIT_INTERVAL`: Time window for resend confirmation rate limiting (default: "1 minute").
 - `RESEND_CONFIRMATION_TARGET_RATE_LIMIT_MAX_REQUESTS`: Maximum resend confirmation requests per target user per interval (default: 3).
@@ -160,6 +176,25 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `SIGNOUT_RATE_LIMIT_INTERVAL`: Time window for sign-out rate limiting (default: "1 minute").
 - `SIGNOUT_ALL_RATE_LIMIT_MAX_REQUESTS`: Maximum sign-out-all requests per user per interval (default: 5).
 - `SIGNOUT_ALL_RATE_LIMIT_INTERVAL`: Time window for sign-out-all rate limiting (default: "1 minute").
+
+#### Profile photos (avatars)
+
+See [User profile photo](user-avatars.md) for the S3 storage, CDN, bucket policy and CSP details.
+
+- `AVATAR_STORAGE_DRIVER`: Avatar storage adapter, `s3` or `local` (default: `s3`; `local` in dev, test and load_test). Any other value fails on first use.
+- `AVATAR_S3_BUCKET`: Bucket of the `s3` driver (empty by default; required by the `s3` driver, an empty value fails on first use).
+- `AVATAR_S3_REGION`: Region of the bucket (default: `eu-central-1`).
+- `AVATAR_S3_ENDPOINT`: Endpoint of an S3-compatible store; empty means AWS (default: empty).
+- `AVATAR_S3_USE_PATH_STYLE`: Use path-style addressing, needed by some S3-compatible stores (default: `false`).
+- `AVATAR_S3_PREFIX`: Optional object key prefix such as `avatars/`; it is part of the public URL (default: `avatars/`).
+- `AVATAR_STORAGE_PATH`: Directory of the `local` driver, for development and tests (default: `/srv/app/var/avatars`).
+- `AVATAR_PUBLIC_BASE_URL`: Public origin used to build `User.avatarUrl`: the CDN in front of the bucket in production (placeholder: `https://cdn.example.com`; `https://localhost/api/avatars` in dev and test). Clients with a strict CSP must allow it in `img-src`.
+
+S3 credentials are not configured here: the AWS SDK default provider chain resolves them (IRSA or pod identity, or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from a Secret).
+
+- `AVATAR_MAX_BYTES`: Largest accepted upload in bytes (default: 2097152).
+- `AVATAR_MAX_DIMENSION`: Largest accepted width or height in pixels (default: 4096).
+- `AVATAR_MAX_PIXELS`: Largest accepted total pixel count, width times height (default: 16000000); checked before the image is decoded.
 
 #### CORS
 

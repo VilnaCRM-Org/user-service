@@ -15,13 +15,14 @@ final readonly class ApiRateLimitRequestResolver
     private const RECOVERY_CODES_PATH = '/api/2fa/recovery-codes';
     private const SIGNOUT_PATH = '/api/signout';
     private const SIGNOUT_ALL_PATH = '/api/signout/all';
+    private const SOCIAL_LINK_START_PATTERN = '#^/api/social-identities/[^/]+/link$#';
 
     public function __construct(
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
         private ApiRateLimitAuthTargetResolver $authTargetResolver,
-        private ApiRateLimitGraphQlAuthTargetResolver $graphQlAuthTargetResolver,
         private ApiRateLimitOAuthSocialTargetResolver $oauthSocialTargetResolver,
         private ApiRateLimitGraphQlResolver $graphQlResolver,
+        private ApiRateLimitUserAvatarResolver $avatarResolver,
         private ApiRateLimitPathResolver $pathResolver,
     ) {
     }
@@ -64,10 +65,21 @@ final readonly class ApiRateLimitRequestResolver
             $this->resolveAuthenticatedSecurityLimiters($request, $path, $method)
         );
         $this->appendTargets($targets, $this->authTargetResolver->resolve($request));
-        $this->appendTargets($targets, $this->graphQlAuthTargetResolver->resolve($request));
         $this->appendTargets($targets, $this->graphQlResolver->resolve($request));
+        $this->appendTargets($targets, $this->avatarResolver->resolve($request));
 
         return $targets;
+    }
+
+    /**
+     * Targets that need a repository read; consume them only after every target of
+     * resolveEndpointLimiters() was accepted.
+     *
+     * @return list<array{name: string, key: string}>
+     */
+    public function resolveDeferredEndpointLimiters(Request $request): array
+    {
+        return $this->graphQlResolver->resolveDeferred($request);
     }
 
     /**
@@ -306,7 +318,7 @@ final readonly class ApiRateLimitRequestResolver
     /**
      * @return array<array<string>>
      *
-     * @psalm-return list{0?: array{name: 'recovery_codes'|'signout'|'signout_all', key: string}}
+     * @psalm-return list{0?: array{name: 'recovery_codes'|'signout'|'signout_all'|'social_link_start', key: string}}
      */
     private function resolveAuthenticatedSecurityLimiters(
         Request $request,
@@ -317,10 +329,11 @@ final readonly class ApiRateLimitRequestResolver
             return [];
         }
 
-        $limiter = match ($path) {
-            self::RECOVERY_CODES_PATH => 'recovery_codes',
-            self::SIGNOUT_PATH => 'signout',
-            self::SIGNOUT_ALL_PATH => 'signout_all',
+        $limiter = match (true) {
+            $path === self::RECOVERY_CODES_PATH => 'recovery_codes',
+            $path === self::SIGNOUT_PATH => 'signout',
+            $path === self::SIGNOUT_ALL_PATH => 'signout_all',
+            preg_match(self::SOCIAL_LINK_START_PATTERN, $path) === 1 => 'social_link_start',
             default => null,
         };
         if (!is_string($limiter) || $limiter === '') {

@@ -59,6 +59,10 @@ final class RestMemoryScenarioInventory
             'class' => TwoFactorMemoryTest::class,
             'method' => 'testDisableTwoFactorScenarioReusesSameKernelAcrossRepeatedRequests',
         ],
+        'getAvatar' => [
+            'class' => PublicReadMemoryTest::class,
+            'method' => 'testGetAvatarScenarioReusesSameKernelAcrossRepeatedRequests',
+        ],
         'getUser' => [
             'class' => PublicReadMemoryTest::class,
             'method' => 'testGetUserScenarioReusesSameKernelAcrossRepeatedRequests',

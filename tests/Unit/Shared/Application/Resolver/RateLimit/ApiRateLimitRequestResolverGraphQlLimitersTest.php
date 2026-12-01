@@ -193,7 +193,7 @@ GRAPHQL,
         );
     }
 
-    public function testResolveEndpointLimitersSupportsInvalidRawGraphQlRequestFallback(): void
+    public function testInvalidRawGraphQlRequestIsNotExecutedSoNoLimiterApplies(): void
     {
         $clientIp = $this->faker->ipv4();
         $request = Request::create(
@@ -206,13 +206,10 @@ GRAPHQL,
             'not valid GraphQL passkeySignInOptionsUser'
         );
 
-        self::assertSame(
-            $this->signInIpLimiters($clientIp),
-            $this->resolver->resolveEndpointLimiters($request)
-        );
+        self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
     }
 
-    public function testInvalidRawGraphQlPasskeySigninCompleteFallbackDoesNotUseEmailLimiter(): void
+    public function testInvalidRawPasskeySigninCompleteIsNotExecutedSoNoLimiterApplies(): void
     {
         $clientIp = $this->faker->ipv4();
         $request = Request::create(
@@ -228,10 +225,7 @@ GRAPHQL,
             )
         );
 
-        self::assertSame(
-            $this->signInIpLimiters($clientIp),
-            $this->resolver->resolveEndpointLimiters($request)
-        );
+        self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
     }
 
     public function testResolveEndpointLimitersSkipsGraphQlAuthWhenQueryPayloadIsNotString(): void

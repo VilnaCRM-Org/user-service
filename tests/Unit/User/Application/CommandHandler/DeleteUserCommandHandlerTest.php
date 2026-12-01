@@ -8,6 +8,7 @@ use App\Shared\Domain\Bus\Event\EventBusInterface;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Command\DeleteUserCommand;
 use App\User\Application\CommandHandler\DeleteUserCommandHandler;
+use App\User\Domain\Contract\AvatarStorageInterface;
 use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Event\UserDeletedEvent;
 use App\User\Domain\Factory\Event\UserDeletedEventFactoryInterface;
@@ -24,6 +25,7 @@ final class DeleteUserCommandHandlerTest extends UnitTestCase
     private UuidFactory&MockObject $uuidFactory;
     private UserDeletedEventFactoryInterface&MockObject $eventFactory;
     private PasskeyCredentialRepositoryInterface&MockObject $passkeyCredentialRepository;
+    private AvatarStorageInterface&MockObject $avatarStorage;
     private DeleteUserCommandHandler $handler;
 
     #[\Override]
@@ -37,12 +39,14 @@ final class DeleteUserCommandHandlerTest extends UnitTestCase
         $this->passkeyCredentialRepository = $this->createMock(
             PasskeyCredentialRepositoryInterface::class
         );
+        $this->avatarStorage = $this->createMock(AvatarStorageInterface::class);
         $this->handler = new DeleteUserCommandHandler(
             $this->userRepository,
             $this->eventBus,
             $this->uuidFactory,
             $this->eventFactory,
-            $this->passkeyCredentialRepository
+            $this->passkeyCredentialRepository,
+            $this->avatarStorage
         );
     }
 
@@ -78,5 +82,33 @@ final class DeleteUserCommandHandlerTest extends UnitTestCase
             ->with($event);
 
         $this->handler->__invoke($command);
+    }
+
+    public function testInvokeDeletesTheStoredAvatarOfTheUser(): void
+    {
+        $user = $this->createMock(UserInterface::class);
+        $user->method('getAvatarKey')->willReturn('0123456789abcdef0123456789abcdef.webp');
+        $this->uuidFactory->method('create')->willReturn(Uuid::v4());
+        $this->eventFactory->method('create')
+            ->willReturn($this->createMock(UserDeletedEvent::class));
+
+        $this->avatarStorage->expects($this->once())
+            ->method('delete')
+            ->with('0123456789abcdef0123456789abcdef.webp');
+
+        $this->handler->__invoke(new DeleteUserCommand($user));
+    }
+
+    public function testInvokeDoesNotTouchStorageWhenUserHasNoAvatar(): void
+    {
+        $user = $this->createMock(UserInterface::class);
+        $user->method('getAvatarKey')->willReturn(null);
+        $this->uuidFactory->method('create')->willReturn(Uuid::v4());
+        $this->eventFactory->method('create')
+            ->willReturn($this->createMock(UserDeletedEvent::class));
+
+        $this->avatarStorage->expects($this->never())->method('delete');
+
+        $this->handler->__invoke(new DeleteUserCommand($user));
     }
 }

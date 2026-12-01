@@ -146,7 +146,7 @@ GRAPHQL;
         );
     }
 
-    public function testPasskeySigninOptionsDirectEmailArgumentUsesEmailLimiter(): void
+    public function testPasskeySigninOptionsDirectEmailArgumentIsIgnored(): void
     {
         $clientIp = $this->faker->ipv4();
         $email = $this->faker->email();
@@ -158,7 +158,7 @@ GRAPHQL;
         $request = $this->createGraphQlRequest($query, $clientIp);
 
         self::assertSame(
-            $this->signInLimiters($clientIp, $email),
+            $this->signInIpLimiters($clientIp),
             $this->resolver->resolveEndpointLimiters($request)
         );
     }

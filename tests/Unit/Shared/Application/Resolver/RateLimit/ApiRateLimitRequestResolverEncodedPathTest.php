@@ -119,7 +119,7 @@ final class ApiRateLimitRequestResolverEncodedPathTest extends ApiRateLimitEncod
     public function testEncodedGraphQlPathResolvesViaGraphQlResolver(): void
     {
         $request = $this->createEncodedPathRequest('/api/graphq%6C', 'POST', json_encode([
-            'query' => 'mutation { refreshToken(input: {}) { clientMutationId } }',
+            'query' => 'mutation { refreshTokenUser(input: {}) { clientMutationId } }',
         ], JSON_THROW_ON_ERROR));
 
         self::assertSame(

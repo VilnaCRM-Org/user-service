@@ -64,17 +64,14 @@ final class ApiRateLimitRequestResolverGraphQlPayloadLimitersTest extends GraphQ
         );
     }
 
-    public function testMalformedFormOperationsFallsBackToQueryStringLimiters(): void
+    public function testMalformedFormOperationsIsNotExecutedSoNoLimiterApplies(): void
     {
         $clientIp = $this->faker->ipv4();
         $email = $this->faker->email();
         $request = $this->createMalformedOperationsRequest($clientIp, self::FORM_CONTENT_TYPE);
         $request->query->set('query', sprintf(self::PASSKEY_SIGNIN_OPTIONS_MUTATION, $email));
 
-        self::assertSame(
-            $this->signInLimiters($clientIp, $email),
-            $this->resolver->resolveEndpointLimiters($request)
-        );
+        self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
     }
 
     public function testFormOperationsVariablesOverlayQueryStringQuery(): void
@@ -104,17 +101,14 @@ final class ApiRateLimitRequestResolverGraphQlPayloadLimitersTest extends GraphQ
         self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
     }
 
-    public function testInvalidJsonPayloadFallsBackToQueryStringLimiters(): void
+    public function testInvalidJsonPayloadIsNotExecutedSoNoLimiterApplies(): void
     {
         $clientIp = $this->faker->ipv4();
         $email = $this->faker->email();
         $request = $this->createInvalidJsonRequest($clientIp);
         $request->query->set('query', sprintf(self::PASSKEY_SIGNIN_OPTIONS_MUTATION, $email));
 
-        self::assertSame(
-            $this->signInLimiters($clientIp, $email),
-            $this->resolver->resolveEndpointLimiters($request)
-        );
+        self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
     }
 
     public function testJsonStringVariablesPreserveInputAfterNestedVariable(): void
@@ -134,6 +128,7 @@ final class ApiRateLimitRequestResolverGraphQlPayloadLimitersTest extends GraphQ
         $clientIp = $this->faker->ipv4();
         $request = $this->createGraphQlRequest($this->passkeySigninOptionsInputQuery(), $clientIp);
         $request->headers->set('CONTENT_TYPE', 'text/plain');
+        $request->query->set('query', $this->passkeySigninOptionsInputQuery());
         $request->query->set('variables', '{');
 
         self::assertSame(
@@ -175,15 +170,20 @@ final class ApiRateLimitRequestResolverGraphQlPayloadLimitersTest extends GraphQ
         self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
     }
 
-    public function testApplicationGraphQlMimeTypeComparisonIsCaseInsensitive(): void
+    public function testApplicationGraphQlMimeTypeComparisonIsCaseSensitive(): void
     {
+        $clientIp = $this->faker->ipv4();
+        $email = $this->faker->email();
         $request = $this->createProjectUpdateWithQueryStringPasskeyRequest(
-            $this->faker->ipv4(),
-            $this->faker->email(),
+            $clientIp,
+            $email,
             'APPLICATION/GRAPHQL'
         );
 
-        self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
+        self::assertSame(
+            $this->signInLimiters($clientIp, $email),
+            $this->resolver->resolveEndpointLimiters($request)
+        );
     }
 
     public function testRawGraphQlBodyOverridesQueryStringQuery(): void
@@ -197,17 +197,14 @@ final class ApiRateLimitRequestResolverGraphQlPayloadLimitersTest extends GraphQ
         self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
     }
 
-    public function testRawGraphQlEmptyBodyUsesQueryStringLimiters(): void
+    public function testRawGraphQlEmptyBodyReplacesQueryStringQuery(): void
     {
         $clientIp = $this->faker->ipv4();
         $email = $this->faker->email();
         $request = $this->createRawGraphQlRequest('', $clientIp);
         $request->query->set('query', sprintf(self::PASSKEY_SIGNIN_OPTIONS_MUTATION, $email));
 
-        self::assertSame(
-            $this->signInLimiters($clientIp, $email),
-            $this->resolver->resolveEndpointLimiters($request)
-        );
+        self::assertSame([], $this->resolver->resolveEndpointLimiters($request));
     }
 
     public function testPasskeySigninOptionsMultipartOperationsIgnoresNestedCredentialEmail(): void

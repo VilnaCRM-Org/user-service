@@ -6,7 +6,7 @@ namespace App\Tests\Unit\User\Domain\Entity;
 
 use App\Shared\Domain\Collection\DomainEventCollection;
 use App\User\Domain\Entity\User;
-use App\User\Domain\Event\EmailChangedEvent;
+use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\ValueObject\UserUpdate;
 
 final class UserEmailUpdateTest extends UserTestCase
@@ -15,7 +15,7 @@ final class UserEmailUpdateTest extends UserTestCase
     {
         $user = $this->createConfirmedUser('Own.User@Example.com');
         $this->userUpdateEventFactory->expects($this->never())
-            ->method('createEmailChanged');
+            ->method('createEmailChangeRequested');
 
         $events = $this->updateEmail($user, '  own.user@EXAMPLE.com ');
 
@@ -25,23 +25,25 @@ final class UserEmailUpdateTest extends UserTestCase
         $this->assertTrue($user->isConfirmed());
     }
 
-    public function testRealEmailChangeUnconfirmsTheUser(): void
+    public function testRealEmailChangeOnlyRequestsTheSwitch(): void
     {
         $user = $this->createConfirmedUser($this->faker->unique()->safeEmail());
         $newEmail = 'completely.different@example.org';
-        $this->userUpdateEventFactory->method('createEmailChanged')
-            ->willReturn(new EmailChangedEvent(
+        $this->userUpdateEventFactory->method('createEmailChangeRequested')
+            ->willReturn(new EmailChangeRequestedEvent(
                 (string) $user->getId(),
-                $newEmail,
                 $user->getEmail(),
+                $newEmail,
                 $this->faker->uuid()
             ));
+        $currentEmail = $user->getEmail();
 
         $events = $this->updateEmail($user, $newEmail);
 
         $this->assertCount(1, $events);
-        $this->assertSame($newEmail, $user->getEmail());
-        $this->assertFalse($user->isConfirmed());
+        $this->assertSame($currentEmail, $user->getEmail());
+        $this->assertSame($newEmail, $user->getPendingEmail());
+        $this->assertTrue($user->isConfirmed());
     }
 
     private function createConfirmedUser(string $email): User
@@ -63,7 +65,7 @@ final class UserEmailUpdateTest extends UserTestCase
 
         return $user->update(
             new UserUpdate($email, $this->faker->name(), $password, $password),
-            $this->faker->sha256(),
+            null,
             $this->faker->uuid(),
             $this->userUpdateEventFactory
         );
