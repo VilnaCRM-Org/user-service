@@ -97,6 +97,7 @@ final class ApiRateLimitGraphQlTwoFactorAdmissionTest extends ApiRateLimitGraphQ
 
         self::assertSame(429, $event->getResponse()?->getStatusCode());
         self::assertSame(6, $this->remaining('twofa_verification_ip', self::IP_KEY));
+        self::assertSame(100, $this->remaining('global_api_anonymous', self::IP_KEY));
     }
 
     public function testGlobalLimiterIsConsumedOnceAfterBothPhases(): void
