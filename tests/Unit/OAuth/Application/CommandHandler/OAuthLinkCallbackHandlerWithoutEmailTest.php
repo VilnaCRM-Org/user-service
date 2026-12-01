@@ -15,7 +15,6 @@ use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthStatePayload;
-use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
@@ -29,32 +28,53 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Facebook and X never vouch for the e-mail of the account. The explicit link
- * flow is already bound to the signed-in user, so it must still succeed.
+ * The link is keyed by provider account id, so an account that reports no
+ * e-mail (Facebook, X) or no verified e-mail (GitHub, Google) must still link:
+ * the handler asks the provider for the id only, never for the profile.
  */
-final class OAuthLinkCallbackHandlerUnverifiedEmailTest extends UnitTestCase
+final class OAuthLinkCallbackHandlerWithoutEmailTest extends UnitTestCase
 {
     /**
      * @return iterable<string, array{string}>
      */
-    public static function unverifiedEmailProviders(): iterable
+    public static function providers(): iterable
     {
         yield 'facebook' => ['facebook'];
         yield 'twitter' => ['twitter'];
+        yield 'github' => ['github'];
+        yield 'google' => ['google'];
     }
 
-    #[DataProvider('unverifiedEmailProviders')]
-    public function testLinksAProviderThatDoesNotVouchForTheEmail(string $name): void
+    #[DataProvider('providers')]
+    public function testLinksAnAccountWithoutAnEmailByProviderId(string $name): void
     {
         $userId = $this->faker->uuid();
-        $oAuthProvider = $this->createMock(OAuthProviderInterface::class);
-        $oAuthProvider->method('getProvider')
-            ->willReturn(OAuthProvider::fromString($name));
-        $oAuthProvider->method('supportsPkce')->willReturn(true);
-        $oAuthProvider->method('exchangeCode')->willReturn('token');
-        $oAuthProvider->method('fetchProfile')->willReturn(
-            new OAuthUserProfile($this->faker->safeEmail(), 'Name', 'p-42', false)
-        );
+        $handler = $this->createHandler($userId, $name);
+        $command = $this->createCommand($name);
+
+        $handler->handle($userId, $this->createPayload($name, $userId), $command);
+
+        $this->assertSame('linked', $command->getResponse()->getLinkResult());
+    }
+
+    private function createProvider(string $name): OAuthProviderInterface
+    {
+        $provider = $this->createMock(OAuthProviderInterface::class);
+        $provider->method('getProvider')->willReturn(OAuthProvider::fromString($name));
+        $provider->method('supportsPkce')->willReturn(true);
+        $provider->method('exchangeCode')->willReturn('token');
+        $provider->expects($this->once())->method('fetchProviderId')
+            ->with('token')->willReturn('p-42');
+        $provider->expects($this->never())->method('fetchProfile');
+
+        return $provider;
+    }
+
+    private function createIdentities(
+        string $userId,
+        string $name,
+    ): SocialIdentityRepositoryInterface
+    {
         $identities = $this->createMock(SocialIdentityRepositoryInterface::class);
         $identities->method('findByProviderAndProviderId')->willReturn(null);
         $identities->method('findByUserIdAndProvider')->willReturn(null);
@@ -65,10 +85,12 @@ final class OAuthLinkCallbackHandlerUnverifiedEmailTest extends UnitTestCase
                     && (string) $identity->getProvider() === $name
             )
         );
-        $publisher = $this->createMock(OAuthPublisherInterface::class);
-        $publisher->expects($this->once())
-            ->method('publishSocialIdentityLinked')
-            ->with($userId, $name, 'session-id');
+
+        return $identities;
+    }
+
+    private function createSessions(string $userId): AuthSessionRepositoryInterface
+    {
         $sessions = $this->createMock(AuthSessionRepositoryInterface::class);
         $sessions->method('findById')->willReturn(new AuthSession(
             'session-id',
@@ -79,6 +101,12 @@ final class OAuthLinkCallbackHandlerUnverifiedEmailTest extends UnitTestCase
             new DateTimeImmutable('+1 day'),
             false,
         ));
+
+        return $sessions;
+    }
+
+    private function createUsers(string $userId): UserRepositoryInterface
+    {
         $users = $this->createMock(UserRepositoryInterface::class);
         $users->method('findById')->willReturn(new User(
             $this->faker->safeEmail(),
@@ -86,18 +114,42 @@ final class OAuthLinkCallbackHandlerUnverifiedEmailTest extends UnitTestCase
             $this->faker->sha256(),
             (new UuidTransformer(new UuidFactory()))->transformFromString($userId),
         ));
-        $handler = new OAuthLinkCallbackHandler(
-            new OAuthProviderRegistry(new OAuthProviderCollection($oAuthProvider)),
-            new SocialIdentityLinker(
-                $identities,
-                $this->createMock(IdFactoryInterface::class),
-                $this->createMock(UnlinkedSocialIdentityRepositoryInterface::class),
-                $users,
-            ),
-            $publisher,
-            $sessions,
+
+        return $users;
+    }
+
+    private function createPublisher(string $userId, string $name): OAuthPublisherInterface
+    {
+        $publisher = $this->createMock(OAuthPublisherInterface::class);
+        $publisher->expects($this->once())
+            ->method('publishSocialIdentityLinked')
+            ->with($userId, $name, 'session-id');
+
+        return $publisher;
+    }
+
+    private function createHandler(string $userId, string $name): OAuthLinkCallbackHandler
+    {
+        $linker = new SocialIdentityLinker(
+            $this->createIdentities($userId, $name),
+            $this->createMock(IdFactoryInterface::class),
+            $this->createMock(UnlinkedSocialIdentityRepositoryInterface::class),
+            $this->createUsers($userId),
         );
-        $command = new HandleOAuthCallbackCommand(
+
+        return new OAuthLinkCallbackHandler(
+            new OAuthProviderRegistry(
+                new OAuthProviderCollection($this->createProvider($name))
+            ),
+            $linker,
+            $this->createPublisher($userId, $name),
+            $this->createSessions($userId),
+        );
+    }
+
+    private function createCommand(string $name): HandleOAuthCallbackCommand
+    {
+        return new HandleOAuthCallbackCommand(
             $name,
             'provider-code',
             'state',
@@ -105,7 +157,11 @@ final class OAuthLinkCallbackHandlerUnverifiedEmailTest extends UnitTestCase
             '127.0.0.1',
             'agent',
         );
-        $payload = new OAuthStatePayload(
+    }
+
+    private function createPayload(string $name, string $userId): OAuthStatePayload
+    {
+        return new OAuthStatePayload(
             $name,
             'verifier',
             hash('sha256', 'binding'),
@@ -114,9 +170,5 @@ final class OAuthLinkCallbackHandlerUnverifiedEmailTest extends UnitTestCase
             $userId,
             'session-id',
         );
-
-        $handler->handle($userId, $payload, $command);
-
-        $this->assertSame('linked', $command->getResponse()->getLinkResult());
     }
 }

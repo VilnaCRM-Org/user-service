@@ -9,10 +9,8 @@ use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
 use App\OAuth\Application\Provider\OAuthProviderRegistry;
 use App\OAuth\Application\Service\SocialIdentityLinker;
 use App\OAuth\Domain\Exception\LinkSessionEndedException;
-use App\OAuth\Domain\Exception\OAuthEmailUnavailableException;
 use App\OAuth\Domain\Exception\OAuthProviderException;
 use App\OAuth\Domain\Exception\SocialIdentityException;
-use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\OAuth\Domain\ValueObject\OAuthStatePayload;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\User\Domain\Repository\AuthSessionRepositoryInterface;
@@ -21,9 +19,9 @@ use App\User\Domain\Repository\AuthSessionRepositoryInterface;
  * Finishes a link flow: binds the provider account to the user recorded in
  * the consumed OAuth state. The session that started the flow must still be
  * alive. Ownership is proven by the single-use state, its session binding and
- * the step-up, and the link is keyed by provider account id, so the e-mail
- * verification flag of the profile is irrelevant here (Facebook and X never
- * report it). It issues no session. A refusal on the provider consent
+ * the step-up, and the link is keyed by provider account id alone: only the id
+ * is fetched, so an account without a (verified) e-mail links like any other
+ * (Facebook and X may report none). It issues no session. A refusal on the provider consent
  * screen never reaches it: `HandleOAuthCallbackDeniedCommandHandler` ends that
  * flow as "cancelled".
  *
@@ -68,10 +66,6 @@ final readonly class OAuthLinkCallbackHandler
             return strtolower($e->getErrorCode());
         } catch (OAuthProviderException) {
             return 'provider_unavailable';
-        } catch (OAuthEmailUnavailableException) {
-            return 'provider_email_unavailable';
-        } catch (UnverifiedProviderEmailException) {
-            return 'unverified_provider_email';
         }
     }
 
@@ -87,13 +81,13 @@ final readonly class OAuthLinkCallbackHandler
             $command->code,
             $oAuthProvider->supportsPkce() ? $statePayload->codeVerifier : null,
         );
-        $profile = $oAuthProvider->fetchProfile($accessToken);
+        $providerId = $oAuthProvider->fetchProviderId($accessToken);
         $provider = $oAuthProvider->getProvider();
 
         $this->socialIdentityLinker->linkToUser(
             $userId,
             $provider,
-            $profile->providerId,
+            $providerId,
         );
 
         $this->oAuthPublisher->publishSocialIdentityLinked(

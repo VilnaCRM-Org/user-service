@@ -62,10 +62,11 @@ browser --provider--> GET /api/auth/social/{p}/callback (flow cookie, no Bearer)
   `StepUpAuthenticationValidator` come from there; `SudoModeValidator` was removed.
 - Start and unlink require a recent sign-in and the second factor when 2FA is on.
 - The link state records the starting session id; the callback refuses a revoked, expired or
-  missing session (`link_session_ended`). A Google or GitHub adapter that cannot vouch for the
-  e-mail still refuses the profile (`unverified_provider_email`); Facebook and X never vouch and
-  are linked by provider account id. A Facebook or X account that returns no e-mail at all is
-  refused (`provider_email_unavailable`) because the adapters fetch the profile with its e-mail.
+  missing session (`link_session_ended`). The link is keyed by provider account id alone:
+  `OAuthProviderInterface::fetchProviderId` fetches only the resource owner id, so an account
+  without an e-mail (Facebook, X) or without a verified e-mail (GitHub, Google) links like any
+  other and the link flow never answers `provider_email_unavailable` or
+  `unverified_provider_email` (the sign-in flow still does).
 - Concurrency: duplicate-key errors of `social_identities` map to the already-linked refusals,
   the tombstone save is idempotent, the identity removal and the tombstone are one flush
   (record first), and the last-sign-in guard is re-checked after the removal, which puts the

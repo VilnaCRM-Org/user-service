@@ -197,6 +197,33 @@ final class FacebookOAuthProviderTest extends UnitTestCase
         $this->provider->fetchProfile($this->faker->sha256());
     }
 
+    public function testFetchProviderIdReturnsTheIdWithoutAnEmail(): void
+    {
+        $owner = $this->createMock(FacebookUser::class);
+        $owner->method('getEmail')->willReturn(null);
+        $owner->method('getId')->willReturn(12345);
+        $this->facebook->method('getResourceOwner')->willReturn($owner);
+
+        $this->assertSame('12345', $this->provider->fetchProviderId('token'));
+    }
+
+    public function testFetchProviderIdWrapsFailuresIntoProviderException(): void
+    {
+        $failure = new \RuntimeException('API unavailable');
+        $this->facebook->method('getResourceOwner')->willThrowException($failure);
+
+        try {
+            $this->provider->fetchProviderId($this->faker->sha256());
+            $this->fail('Expected OAuthProviderException.');
+        } catch (OAuthProviderException $e) {
+            $this->assertSame(
+                'OAuth provider facebook error: API unavailable',
+                $e->getMessage()
+            );
+            $this->assertSame($failure, $e->getPrevious());
+        }
+    }
+
     public function testExchangeCodeWithoutPkceVerifier(): void
     {
         $code = $this->faker->sha256();

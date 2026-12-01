@@ -10,6 +10,7 @@ use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use League\OAuth2\Client\Provider\Github;
+use League\OAuth2\Client\Provider\GithubResourceOwner;
 use League\OAuth2\Client\Token\AccessToken;
 
 final class GitHubOAuthProvider implements OAuthProviderInterface
@@ -108,10 +109,34 @@ final class GitHubOAuthProvider implements OAuthProviderInterface
         }
     }
 
+    #[\Override]
+    public function fetchProviderId(string $accessToken): string
+    {
+        try {
+            return (string) $this->fetchOwner($accessToken)->getId();
+        } catch (\Throwable $e) {
+            throw new OAuthProviderException(
+                self::PROVIDER_NAME,
+                $e->getMessage(),
+                $e,
+            );
+        }
+    }
+
+    private function fetchOwner(string $accessToken): GithubResourceOwner
+    {
+        $token = new AccessToken(['access_token' => $accessToken]);
+
+        /** @var GithubResourceOwner $owner */
+        $owner = $this->github->getResourceOwner($token);
+
+        return $owner;
+    }
+
     private function buildProfile(string $accessToken): OAuthUserProfile
     {
         $token = new AccessToken(['access_token' => $accessToken]);
-        $owner = $this->github->getResourceOwner($token);
+        $owner = $this->fetchOwner($accessToken);
         $email = $this->fetchVerifiedPrimaryEmail($token);
 
         return new OAuthUserProfile(

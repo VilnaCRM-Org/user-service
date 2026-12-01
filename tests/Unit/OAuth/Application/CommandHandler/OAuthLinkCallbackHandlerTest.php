@@ -12,14 +12,11 @@ use App\OAuth\Application\Provider\OAuthProviderRegistry;
 use App\OAuth\Application\Service\SocialIdentityLinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
-use App\OAuth\Domain\Exception\OAuthEmailUnavailableException;
 use App\OAuth\Domain\Exception\OAuthProviderException;
-use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthStatePayload;
-use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
@@ -89,16 +86,9 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
 
     public function testLinkingForgetsAnEarlierExplicitUnlink(): void
     {
-        $tombstone = new UnlinkedSocialIdentity(
-            $this->faker->uuid(),
-            $this->provider,
-            'gh-42',
-            $this->userId,
-            new DateTimeImmutable(),
-        );
+        $tombstone = $this->createTombstone();
         $this->arrangeProfile('gh-42');
-        $this->identities->method('findByProviderAndProviderId')->willReturn(null);
-        $this->identities->method('findByUserIdAndProvider')->willReturn(null);
+        $this->arrangeNoExistingIdentity();
         $this->unlinked->expects($this->once())
             ->method('findByUserAndProviderAccount')
             ->with($this->userId, $this->provider, 'gh-42')
@@ -194,20 +184,18 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
         $this->assertSame('provider_unavailable', $command->getResponse()->getLinkResult());
     }
 
-    public function testReportsMissingProviderEmailAsResultCode(): void
+    public function testReportsProviderIdFailureAsResultCode(): void
     {
-        $this->assertProfileFailureReportedAs(
-            new OAuthEmailUnavailableException('github'),
-            'provider_email_unavailable'
-        );
-    }
+        $this->oAuthProvider->method('supportsPkce')->willReturn(true);
+        $this->oAuthProvider->method('exchangeCode')->willReturn('token');
+        $this->oAuthProvider->method('fetchProviderId')
+            ->willThrowException(new OAuthProviderException('github', 'boom'));
+        $this->expectNothingLinked();
 
-    public function testReportsUnverifiedProviderEmailAsResultCode(): void
-    {
-        $this->assertProfileFailureReportedAs(
-            new UnverifiedProviderEmailException('github'),
-            'unverified_provider_email'
-        );
+        $command = $this->createCommand();
+        $this->createHandler()->handle($this->userId, $this->createPayload(), $command);
+
+        $this->assertSame('provider_unavailable', $command->getResponse()->getLinkResult());
     }
 
     public function testReportsAVanishedLinkingUserAsAnEndedLinkSession(): void
@@ -231,8 +219,7 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
             ->method('exchangeCode')
             ->with('provider-code', null)
             ->willReturn('token');
-        $this->oAuthProvider->method('fetchProfile')
-            ->willReturn(new OAuthUserProfile('a@b.test', 'Name', 'gh-42', true));
+        $this->oAuthProvider->method('fetchProviderId')->willReturn('gh-42');
         $this->identities->method('findByProviderAndProviderId')->willReturn(null);
         $this->identities->method('findByUserIdAndProvider')->willReturn(null);
 
@@ -250,8 +237,7 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
             ->method('exchangeCode')
             ->with('provider-code', 'verifier')
             ->willReturn('token');
-        $this->oAuthProvider->method('fetchProfile')
-            ->willReturn(new OAuthUserProfile('a@b.test', 'Name', 'gh-42', true));
+        $this->oAuthProvider->method('fetchProviderId')->willReturn('gh-42');
         $this->identities->method('findByProviderAndProviderId')->willReturn(null);
         $this->identities->method('findByUserIdAndProvider')->willReturn(null);
 
@@ -288,13 +274,28 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
         );
     }
 
+    private function arrangeNoExistingIdentity(): void
+    {
+        $this->identities->method('findByProviderAndProviderId')->willReturn(null);
+        $this->identities->method('findByUserIdAndProvider')->willReturn(null);
+    }
+
+    private function createTombstone(): UnlinkedSocialIdentity
+    {
+        return new UnlinkedSocialIdentity(
+            $this->faker->uuid(),
+            $this->provider,
+            'gh-42',
+            $this->userId,
+            new DateTimeImmutable(),
+        );
+    }
+
     private function arrangeProfile(string $providerId): void
     {
         $this->oAuthProvider->method('supportsPkce')->willReturn(true);
         $this->oAuthProvider->method('exchangeCode')->willReturn('token');
-        $this->oAuthProvider->method('fetchProfile')->willReturn(
-            new OAuthUserProfile($this->faker->safeEmail(), 'Name', $providerId, true)
-        );
+        $this->oAuthProvider->method('fetchProviderId')->willReturn($providerId);
     }
 
     private function createCommand(): HandleOAuthCallbackCommand
@@ -360,20 +361,5 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
             $this->publisher,
             $this->sessions,
         );
-    }
-
-    private function assertProfileFailureReportedAs(
-        \Throwable $failure,
-        string $expectedResult
-    ): void {
-        $this->oAuthProvider->method('supportsPkce')->willReturn(true);
-        $this->oAuthProvider->method('exchangeCode')->willReturn('token');
-        $this->oAuthProvider->method('fetchProfile')->willThrowException($failure);
-        $this->expectNothingLinked();
-
-        $command = $this->createCommand();
-        $this->createHandler()->handle($this->userId, $this->createPayload(), $command);
-
-        $this->assertSame($expectedResult, $command->getResponse()->getLinkResult());
     }
 }

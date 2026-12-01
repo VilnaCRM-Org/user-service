@@ -206,6 +206,34 @@ final class GoogleOAuthProviderTest extends UnitTestCase
         $this->provider->fetchProfile($this->faker->sha256());
     }
 
+    public function testFetchProviderIdReturnsTheIdWithoutAVerifiedEmail(): void
+    {
+        $owner = $this->createMock(GoogleUser::class);
+        $owner->method('getEmail')->willReturn(null);
+        $owner->method('getEmailVerified')->willReturn(false);
+        $owner->method('getId')->willReturn(12345);
+        $this->google->method('getResourceOwner')->willReturn($owner);
+
+        $this->assertSame('12345', $this->provider->fetchProviderId('token'));
+    }
+
+    public function testFetchProviderIdWrapsFailuresIntoProviderException(): void
+    {
+        $failure = new \RuntimeException('API unavailable');
+        $this->google->method('getResourceOwner')->willThrowException($failure);
+
+        try {
+            $this->provider->fetchProviderId($this->faker->sha256());
+            $this->fail('Expected OAuthProviderException.');
+        } catch (OAuthProviderException $e) {
+            $this->assertSame(
+                'OAuth provider google error: API unavailable',
+                $e->getMessage()
+            );
+            $this->assertSame($failure, $e->getPrevious());
+        }
+    }
+
     public function testExchangeCodeWithoutPkceVerifier(): void
     {
         $code = $this->faker->sha256();

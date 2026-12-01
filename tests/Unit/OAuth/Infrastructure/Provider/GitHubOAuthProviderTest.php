@@ -235,6 +235,32 @@ final class GitHubOAuthProviderTest extends UnitTestCase
         $this->provider->fetchProfile($this->faker->sha256());
     }
 
+    public function testFetchProviderIdDoesNotNeedAVerifiedEmail(): void
+    {
+        $this->stubResourceOwner(null, null, 12345);
+        $this->github->expects($this->never())->method('getAuthenticatedRequest');
+        $this->github->expects($this->never())->method('getParsedResponse');
+
+        $this->assertSame('12345', $this->provider->fetchProviderId('token'));
+    }
+
+    public function testFetchProviderIdWrapsFailuresIntoProviderException(): void
+    {
+        $failure = new \RuntimeException('API unavailable');
+        $this->github->method('getResourceOwner')->willThrowException($failure);
+
+        try {
+            $this->provider->fetchProviderId($this->faker->sha256());
+            $this->fail('Expected OAuthProviderException.');
+        } catch (OAuthProviderException $e) {
+            $this->assertSame(
+                'OAuth provider github error: API unavailable',
+                $e->getMessage()
+            );
+            $this->assertSame($failure, $e->getPrevious());
+        }
+    }
+
     public function testExchangeCodeWithoutPkceVerifier(): void
     {
         $code = $this->faker->sha256();

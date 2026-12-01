@@ -18,7 +18,6 @@ use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthStatePayload;
-use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
@@ -131,8 +130,7 @@ final class HandleOAuthCallbackCommandHandlerLinkFlowTest extends UnitTestCase
         $provider->method('getProvider')->willReturn(new OAuthProvider('github'));
         $provider->method('supportsPkce')->willReturn(true);
         $provider->method('exchangeCode')->willReturn('token');
-        $provider->method('fetchProfile')
-            ->willReturn(new OAuthUserProfile('x@y.test', 'N', 'gh-42', true));
+        $provider->method('fetchProviderId')->willReturn('gh-42');
 
         return $provider;
     }

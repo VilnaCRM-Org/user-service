@@ -125,15 +125,16 @@ Feature: Social identity linking
     And user "link-signout@test.com" should not have a linked "github" identity
     And no social identity linked event should have been published
 
-  Scenario: A provider whose adapter cannot vouch for the e-mail of the account is refused
+  Scenario: An account without a verified e-mail is linked by provider account id
     Given user with email "link-unverified@test.com" and password "passWORD1" exists
     And I am authenticated as user "link-unverified@test.com"
     When POST request is send to "/api/social-identities/github/link"
     Then I store the OAuth state from the authorization URL as "unverified_state"
     And I store the "oauth_flow_binding" cookie from the response as "unverified_cookie"
     When I complete social OAuth for provider "github" with code "unverified-email" using stored state "unverified_state" and cookie "unverified_cookie"
-    Then the response should redirect to the frontend with social link result "unverified_provider_email"
-    And user "link-unverified@test.com" should not have a linked "github" identity
+    Then the response should redirect to the frontend with social link result "linked"
+    And user "link-unverified@test.com" should have a linked "github" identity
+    And a social identity linked event should have been published for user "link-unverified@test.com" and provider "github"
 
   Scenario: Starting a link for an unsupported provider is rejected
     Given I am authenticated as user "link-unsupported@test.com"

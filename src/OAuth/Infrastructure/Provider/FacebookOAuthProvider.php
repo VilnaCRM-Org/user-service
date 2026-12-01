@@ -11,6 +11,7 @@ use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Provider\Facebook;
+use League\OAuth2\Client\Provider\FacebookUser;
 use League\OAuth2\Client\Token\AccessToken;
 
 final class FacebookOAuthProvider implements OAuthProviderInterface
@@ -108,11 +109,33 @@ final class FacebookOAuthProvider implements OAuthProviderInterface
         }
     }
 
-    private function buildProfile(string $accessToken): OAuthUserProfile
+    #[\Override]
+    public function fetchProviderId(string $accessToken): string
+    {
+        try {
+            return (string) $this->fetchOwner($accessToken)->getId();
+        } catch (\Throwable $e) {
+            throw new OAuthProviderException(
+                self::PROVIDER_NAME,
+                $e->getMessage(),
+                $e,
+            );
+        }
+    }
+
+    private function fetchOwner(string $accessToken): FacebookUser
     {
         $token = new AccessToken(['access_token' => $accessToken]);
 
+        /** @var FacebookUser $owner */
         $owner = $this->facebook->getResourceOwner($token);
+
+        return $owner;
+    }
+
+    private function buildProfile(string $accessToken): OAuthUserProfile
+    {
+        $owner = $this->fetchOwner($accessToken);
 
         if ($owner->getEmail() === null) {
             throw new OAuthEmailUnavailableException(self::PROVIDER_NAME);
