@@ -59,12 +59,7 @@ final readonly class ApiRateLimitPayloadValueResolver
         $payload = $this->decodeJsonPayload($request->getContent());
 
         foreach ($path as $segment) {
-            $next = $payload[$segment] ?? null;
-            if (!is_array($next)) {
-                return null;
-            }
-
-            $payload = $next;
+            $payload = is_array($payload) ? $payload[$segment] ?? null : null;
         }
 
         return is_array($payload) ? $this->findTopLevelStringValue($payload, $keys) : null;
