@@ -201,7 +201,7 @@ final class FacebookOAuthProviderTest extends OAuthProviderTestCase
     {
         $owner = $this->createMock(FacebookUser::class);
         $owner->method('getEmail')->willReturn(null);
-        $owner->method('getId')->willReturn(12345);
+        $owner->method('getId')->willReturn('12345');
         $this->facebook->method('getResourceOwner')->willReturn($owner);
 
         $this->assertSame('12345', $this->provider->fetchProviderId('token'));
