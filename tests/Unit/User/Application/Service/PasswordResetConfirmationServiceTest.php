@@ -12,6 +12,7 @@ use App\User\Application\Validator\PasswordResetTokenValidatorInterface;
 use App\User\Domain\Contract\PasswordHasherInterface;
 use App\User\Domain\Entity\PasswordResetTokenInterface;
 use App\User\Domain\Entity\User;
+use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use App\User\Domain\Repository\PasswordResetTokenRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 
@@ -64,6 +65,7 @@ final class PasswordResetConfirmationServiceTest extends UnitTestCase
             $users,
             $hasher,
             $this->createMock(PasswordResetTokenValidatorInterface::class),
+            $this->createMock(PasskeyCredentialRepositoryInterface::class),
         );
     }
 }

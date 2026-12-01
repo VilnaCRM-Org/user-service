@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Application\Resolver\RateLimit;
 
-use GraphQL\Language\AST\ArgumentNode;
 use GraphQL\Language\AST\FieldNode;
-use GraphQL\Language\AST\ObjectValueNode;
 use GraphQL\Language\AST\StringValueNode;
 use GraphQL\Language\AST\ValueNode;
 use GraphQL\Language\AST\VariableNode;
@@ -127,36 +125,6 @@ final readonly class ApiRateLimitGraphQlFieldValueResolver
 
     /**
      * @param list<FieldNode> $fields
-     * @param array<array-key, array|string|int|float|bool|null> $variables
-     * @param array<string, ValueNode> $variableDefaultValues
-     * @param list<string> $keys
-     *
-     * @return list<string>
-     */
-    public function findTopLevelInputStringValuesForFields(
-        array $fields,
-        array $variables,
-        array $variableDefaultValues,
-        array $keys
-    ): array {
-        $values = [];
-        foreach ($fields as $field) {
-            $resolved = $this->findTopLevelInputStringValueForField(
-                $field,
-                $variables,
-                $variableDefaultValues,
-                $keys
-            );
-            if ($resolved !== null) {
-                $values[] = $resolved;
-            }
-        }
-
-        return $values;
-    }
-
-    /**
-     * @param list<FieldNode> $fields
      *
      * @return list<string>
      */
@@ -201,110 +169,6 @@ final readonly class ApiRateLimitGraphQlFieldValueResolver
         }
 
         return $values;
-    }
-
-    /**
-     * @param array<array-key, array|string|int|float|bool|null> $variables
-     * @param array<string, ValueNode> $variableDefaultValues
-     * @param list<string> $keys
-     */
-    private function findTopLevelInputStringValueForField(
-        FieldNode $field,
-        array $variables,
-        array $variableDefaultValues,
-        array $keys
-    ): ?string {
-        foreach ($field->arguments as $argument) {
-            $resolved = $this->resolveTopLevelInputArgumentValue(
-                $argument,
-                $variables,
-                $variableDefaultValues,
-                $keys
-            );
-            if ($resolved !== null) {
-                return $resolved;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @param array<array-key, array|string|int|float|bool|null> $variables
-     * @param array<string, ValueNode> $variableDefaultValues
-     * @param list<string> $keys
-     */
-    private function resolveTopLevelInputArgumentValue(
-        ArgumentNode $argument,
-        array $variables,
-        array $variableDefaultValues,
-        array $keys
-    ): ?string {
-        if (in_array($argument->name->value, $keys, true)) {
-            return $this->resolveArgumentStringValue(
-                $argument->value,
-                $variables,
-                $variableDefaultValues
-            );
-        }
-
-        return $argument->name->value === 'input'
-            ? $this->resolveTopLevelInputValue(
-                $argument->value,
-                $variables,
-                $variableDefaultValues,
-                $keys
-            )
-            : null;
-    }
-
-    /**
-     * @param array<array-key, array|string|int|float|bool|null> $variables
-     * @param array<string, ValueNode> $variableDefaultValues
-     */
-    private function resolveArgumentStringValue(
-        ValueNode $value,
-        array $variables,
-        array $variableDefaultValues
-    ): ?string {
-        return $this->variableValueResolver->resolveStringValue(
-            $value,
-            $variables,
-            $variableDefaultValues
-        );
-    }
-
-    /**
-     * @param array<array-key, array|string|int|float|bool|null> $variables
-     * @param array<string, ValueNode> $variableDefaultValues
-     * @param list<string> $keys
-     */
-    private function resolveTopLevelInputValue(
-        ValueNode $value,
-        array $variables,
-        array $variableDefaultValues,
-        array $keys
-    ): ?string {
-        if ($value instanceof VariableNode) {
-            return $this->variableValueResolver->resolveInputVariableTopLevelStringValue(
-                $variables,
-                $variableDefaultValues,
-                $value->name->value,
-                $keys
-            );
-        }
-
-        if (!$value instanceof ObjectValueNode) {
-            return null;
-        }
-
-        $directValue = $this->objectFieldResolver->findDirect($value, $keys);
-
-        return $this->variableValueResolver->resolveStringValue(
-            $directValue,
-            $variables,
-            $variableDefaultValues
-        );
     }
 
     /**
