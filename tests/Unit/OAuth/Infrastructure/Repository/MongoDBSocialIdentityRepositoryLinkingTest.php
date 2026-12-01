@@ -131,14 +131,14 @@ final class MongoDBSocialIdentityRepositoryLinkingTest extends
             ->removeAndRecordUnlink($this->createIdentity(), $this->createRecord());
     }
 
-    public function testRestoreAndForgetUnlinkWritesBothInOneFlush(): void
+    public function testSaveAndForgetUnlinkWritesBothInOneFlush(): void
     {
         $identity = $this->createIdentity();
         $record = $this->createRecord();
         $calls = [];
         $this->recordCalls($calls);
 
-        $this->createRepository()->restoreAndForgetUnlink($identity, $record);
+        $this->createRepository()->saveAndForgetUnlink($identity, $record);
 
         $this->assertSame(
             [['persist', $identity], ['remove', $record], ['flush', null]],
@@ -146,7 +146,7 @@ final class MongoDBSocialIdentityRepositoryLinkingTest extends
         );
     }
 
-    public function testRestoreAndForgetUnlinkMapsADuplicateToAnAlreadyLinkedRefusal(): void
+    public function testSaveAndForgetUnlinkMapsADuplicateToAnAlreadyLinkedRefusal(): void
     {
         $identity = $this->createIdentity();
         $record = $this->createRecord();
@@ -157,7 +157,7 @@ final class MongoDBSocialIdentityRepositoryLinkingTest extends
 
         $this->expectException(ProviderAccountAlreadyLinkedException::class);
 
-        $this->createRepository()->restoreAndForgetUnlink($identity, $record);
+        $this->createRepository()->saveAndForgetUnlink($identity, $record);
     }
 
     #[\Override]

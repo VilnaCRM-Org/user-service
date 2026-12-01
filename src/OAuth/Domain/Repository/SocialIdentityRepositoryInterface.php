@@ -49,13 +49,14 @@ interface SocialIdentityRepositoryInterface
     ): void;
 
     /**
-     * Undoes removeAndRecordUnlink in one flush: stores the identity again and
-     * deletes the record of the unlink.
+     * Stores the identity and deletes the record of an earlier unlink in one
+     * flush, so a crash between the two can never leave a stale record behind.
+     * It undoes removeAndRecordUnlink and also serves an explicit re-link.
      *
      * @throws ProviderAlreadyLinkedException
      * @throws ProviderAccountAlreadyLinkedException
      */
-    public function restoreAndForgetUnlink(
+    public function saveAndForgetUnlink(
         SocialIdentity $socialIdentity,
         UnlinkedSocialIdentity $unlinkRecord,
     ): void;

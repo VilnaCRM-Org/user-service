@@ -94,38 +94,30 @@ final class SocialIdentityLinkerTest extends UnitTestCase
         $this->linker->link($this->provider, 'gh-42', $this->userId);
     }
 
-    public function testLinkToUserSavesBeforeForgettingTheTombstone(): void
+    public function testLinkToUserSavesAndForgetsTheTombstoneInOneCall(): void
     {
         $tombstone = $this->createTombstone();
-        $calls = [];
-        $this->users->method('findById')->willReturn($this->createUser());
-        $this->identities->method('findByProviderAndProviderId')->willReturn(null);
-        $this->identities->method('findByUserIdAndProvider')->willReturn(null);
-        $this->unlinked->expects($this->once())
-            ->method('findByUserAndProviderAccount')
-            ->willReturn($tombstone);
-        $this->identities->expects($this->once())->method('save')
-            ->willReturnCallback(static function () use (&$calls): void {
-                $calls[] = 'save';
-            });
-        $this->unlinked->expects($this->once())->method('delete')->with($tombstone)
-            ->willReturnCallback(static function () use (&$calls): void {
-                $calls[] = 'delete';
-            });
+        $this->arrangeLinkable($tombstone);
+        $this->identities->expects($this->never())->method('save');
+        $this->unlinked->expects($this->never())->method('delete');
+        $this->identities->expects($this->once())
+            ->method('saveAndForgetUnlink')
+            ->with(
+                $this->callback(
+                    fn (SocialIdentity $identity): bool => $identity->getId() === 'new-identity-id'
+                        && $identity->getUserId() === $this->userId
+                        && $identity->getProviderId() === 'gh-42'
+                ),
+                $this->identicalTo($tombstone)
+            );
 
         $this->linker->linkToUser($this->userId, $this->provider, 'gh-42');
-
-        $this->assertSame(['save', 'delete'], $calls);
     }
 
-    public function testLinkToUserKeepsTheTombstoneWhenTheSaveFails(): void
+    public function testLinkToUserPropagatesAFailureOfTheSingleWrite(): void
     {
-        $this->users->method('findById')->willReturn($this->createUser());
-        $this->identities->method('findByProviderAndProviderId')->willReturn(null);
-        $this->identities->method('findByUserIdAndProvider')->willReturn(null);
-        $this->unlinked->method('findByUserAndProviderAccount')
-            ->willReturn($this->createTombstone());
-        $this->identities->method('save')
+        $this->arrangeLinkable($this->createTombstone());
+        $this->identities->method('saveAndForgetUnlink')
             ->willThrowException(new ProviderAlreadyLinkedException());
         $this->unlinked->expects($this->never())->method('delete');
 
@@ -134,16 +126,22 @@ final class SocialIdentityLinkerTest extends UnitTestCase
         $this->linker->linkToUser($this->userId, $this->provider, 'gh-42');
     }
 
-    public function testLinkToUserWithoutTombstoneDeletesNothing(): void
+    public function testLinkToUserWithoutTombstoneSavesPlainly(): void
+    {
+        $this->arrangeLinkable(null);
+        $this->unlinked->expects($this->never())->method('delete');
+        $this->identities->expects($this->never())->method('saveAndForgetUnlink');
+        $this->identities->expects($this->once())->method('save');
+
+        $this->linker->linkToUser($this->userId, $this->provider, 'gh-42');
+    }
+
+    private function arrangeLinkable(?UnlinkedSocialIdentity $tombstone): void
     {
         $this->users->method('findById')->willReturn($this->createUser());
         $this->identities->method('findByProviderAndProviderId')->willReturn(null);
         $this->identities->method('findByUserIdAndProvider')->willReturn(null);
-        $this->unlinked->method('findByUserAndProviderAccount')->willReturn(null);
-        $this->unlinked->expects($this->never())->method('delete');
-        $this->identities->expects($this->once())->method('save');
-
-        $this->linker->linkToUser($this->userId, $this->provider, 'gh-42');
+        $this->unlinked->method('findByUserAndProviderAccount')->willReturn($tombstone);
     }
 
     public function testLinkToUserRefusesAProviderAccountOfAnotherUser(): void

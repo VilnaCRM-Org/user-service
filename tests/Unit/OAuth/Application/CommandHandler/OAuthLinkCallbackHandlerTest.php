@@ -103,7 +103,11 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
             ->method('findByUserAndProviderAccount')
             ->with($this->userId, $this->provider, 'gh-42')
             ->willReturn($tombstone);
-        $this->unlinked->expects($this->once())->method('delete')->with($tombstone);
+        $this->unlinked->expects($this->never())->method('delete');
+        $this->identities->expects($this->never())->method('save');
+        $this->identities->expects($this->once())
+            ->method('saveAndForgetUnlink')
+            ->with($this->anything(), $this->identicalTo($tombstone));
 
         $command = $this->createCommand();
         $this->createHandler()->handle($this->userId, $this->createPayload(), $command);
@@ -118,6 +122,7 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
         $this->identities->method('findByUserIdAndProvider')->willReturn(null);
         $this->unlinked->method('findByUserAndProviderAccount')->willReturn(null);
         $this->unlinked->expects($this->never())->method('delete');
+        $this->identities->expects($this->never())->method('saveAndForgetUnlink');
 
         $this->createHandler()->handle(
             $this->userId,

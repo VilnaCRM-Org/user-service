@@ -97,7 +97,7 @@ final class MongoDBSocialIdentityRepository extends ServiceDocumentRepository im
     }
 
     #[\Override]
-    public function restoreAndForgetUnlink(
+    public function saveAndForgetUnlink(
         SocialIdentity $socialIdentity,
         UnlinkedSocialIdentity $unlinkRecord,
     ): void {

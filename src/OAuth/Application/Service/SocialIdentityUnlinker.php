@@ -63,9 +63,11 @@ final readonly class SocialIdentityUnlinker
      * true race, so the losing unlink can still be refused after its
      * second-factor code was spent.
      *
-     * The record is always new: re-linking deletes it, so one that already
-     * exists means a concurrent unlink won, and its unique index then refuses
-     * this one as not found instead of letting the loser report a success.
+     * The record is always new: re-linking deletes it in the same flush that
+     * saves the identity, so a re-link can no longer leave a stale record
+     * behind. One that already exists therefore means a concurrent unlink won,
+     * and its unique index then refuses this one as not found instead of
+     * letting the loser report a success.
      *
      * @return string the unlinked provider name
      *
@@ -153,7 +155,7 @@ final readonly class SocialIdentityUnlinker
         );
         $restored->touchLastUsed($identity->getLastUsedAt());
 
-        $this->socialIdentityRepository->restoreAndForgetUnlink($restored, $record);
+        $this->socialIdentityRepository->saveAndForgetUnlink($restored, $record);
     }
 
     private function countIdentities(string $userId): int

@@ -90,7 +90,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->identities->expects($this->once())
             ->method('removeAndRecordUnlink')
             ->willThrowException(new SocialIdentityNotFoundException());
-        $this->identities->expects($this->never())->method('restoreAndForgetUnlink');
+        $this->identities->expects($this->never())->method('saveAndForgetUnlink');
 
         $this->expectException(SocialIdentityNotFoundException::class);
 
@@ -146,7 +146,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
             ->method('removeAndRecordUnlink')
             ->with($identity, $this->isInstanceOf(UnlinkedSocialIdentity::class));
         $this->identities->expects($this->once())
-            ->method('restoreAndForgetUnlink')
+            ->method('saveAndForgetUnlink')
             ->with(
                 $this->callback(
                     fn (SocialIdentity $restored): bool => $this->snapshot($restored)
@@ -167,7 +167,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->identities->expects($this->once())
             ->method('findByUserId')
             ->willThrowException(new RuntimeException('connection lost'));
-        $this->identities->expects($this->once())->method('restoreAndForgetUnlink');
+        $this->identities->expects($this->once())->method('saveAndForgetUnlink');
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('connection lost');
@@ -183,7 +183,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->method('findByUserId')->willReturn([]);
         $this->identities->expects($this->once())
-            ->method('restoreAndForgetUnlink')
+            ->method('saveAndForgetUnlink')
             ->with($this->callback(
                 static fn (SocialIdentity $r): bool => $r->getLastUsedAt() == $lastUsed
                     && $r->getLastUsedAt() != $r->getCreatedAt()
@@ -199,7 +199,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $identity = $this->createIdentity('github', 'gh-42');
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->method('findByUserId')->willReturn([]);
-        $this->identities->method('restoreAndForgetUnlink')
+        $this->identities->method('saveAndForgetUnlink')
             ->willThrowException(new ProviderAccountAlreadyLinkedException());
 
         $this->expectException(ProviderAccountAlreadyLinkedException::class);
@@ -212,7 +212,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $identity = $this->createIdentity('github', 'gh-42');
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->expects($this->never())->method('findByUserId');
-        $this->identities->expects($this->never())->method('restoreAndForgetUnlink');
+        $this->identities->expects($this->never())->method('saveAndForgetUnlink');
 
         $this->unlinker->unlink($identity, true);
     }
