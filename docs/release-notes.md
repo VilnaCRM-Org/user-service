@@ -29,7 +29,7 @@ GitHub Actions is a powerful automation platform that allows us to create custom
 Release Workflow:
 
 1. **Commit Parsing**: Once the commit is validated and pushed, [CaptainHook](http://captainhook.info/) parses the commit messages according to the conventional commit specification.
-2. **Release Creation**: On every push to `main`, [this](https://github.com/VilnaCRM-Org/user-service/actions/workflows/autorelease.yml?query=branch%3Amain) workflow runs `scripts/release-next-version.sh`, which picks the next semantic version from the commit messages since the highest `vX.Y.Z` tag. It then creates the tag and a GitHub Release with generated notes through the GitHub API. Nothing is pushed to `main`, so the branch ruleset that requires pull requests stays intact, and `composer.json` carries no `version` field.
+2. **Release Creation**: On every push to `main` that contains a releasable commit (`feat`, `fix`, `perf` or a breaking change), [this](https://github.com/VilnaCRM-Org/user-service/actions/workflows/autorelease.yml?query=branch%3Amain) workflow runs `scripts/release-next-version.sh`, which picks the next semantic version from the commit messages since the highest `vX.Y.Z` tag. It then creates the tag and a GitHub Release with generated notes through the GitHub API. Nothing is pushed to `main`, so the branch ruleset that requires pull requests stays intact, and `composer.json` carries no `version` field.
 3. **Deployment to AWS**: The new version from the main branch is automatically deployed to our AWS services, ensuring that the latest updates are immediately available in our production environment.
 4. **Notification**: Notifications can be sent to the team or community about the new release.
 

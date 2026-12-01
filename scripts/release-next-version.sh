@@ -9,7 +9,7 @@
 # so an orphan tag that is not on the branch is still honoured.
 set -euo pipefail
 
-semver_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+semver_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 breaking_re='^[A-Za-z]+(\([^)]*\))?!:'
 feat_re='^feat(\([^)]*\))?:'
 fix_re='^(fix|perf)(\([^)]*\))?:'
@@ -18,7 +18,12 @@ footer_re='^BREAKING[ -]CHANGE:'
 previous=$(git tag -l 'v*' --sort=-v:refname | grep -E "$semver_re" | head -n 1 || true)
 
 if [ -n "$previous" ]; then
-  range="$(git merge-base "$previous" HEAD)..HEAD"
+  # A tag with no common ancestor (unrelated history) counts every commit on HEAD.
+  if base=$(git merge-base "$previous" HEAD); then
+    range="${base}..HEAD"
+  else
+    range=HEAD
+  fi
   version=${previous#v}
 else
   previous=none
@@ -28,8 +33,9 @@ fi
 
 level=0 # 0 none, 1 patch, 2 minor, 3 major
 while IFS= read -r -d '' message; do
+  # Every record after the first starts with the newline that ends the previous one.
+  message=${message#$'\n'}
   subject=${message%%$'\n'*}
-  subject=${subject#$'\n'}
 
   if [[ $subject =~ $breaking_re ]]; then
     level=3

@@ -91,4 +91,4 @@ You will need both the private key and app ID as repository secrets.
 
 #### 3) How the release is created
 
-The workflow never pushes to `main`. `scripts/release-next-version.sh` computes the next tag from the commits since the highest `vX.Y.Z` tag, and the workflow then runs `gh release create` with the GitHub App token, which creates the tag at the pushed commit and a GitHub Release with generated notes. The App only needs the Contents: Read and Write permission for this, so no branch protection bypass or force push is required.
+The workflow never pushes to `main`. `scripts/release-next-version.sh` computes the next tag from the commits since the highest `vX.Y.Z` tag, and the workflow then runs `gh release create` with the GitHub App token, which creates the tag at the pushed commit and a GitHub Release with generated notes. For this workflow the App needs the Contents: Read and Write permission (the other permissions listed above serve other workflows), so no branch protection bypass or force push is required.

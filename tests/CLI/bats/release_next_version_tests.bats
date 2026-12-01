@@ -185,3 +185,41 @@ BREAKING-CHANGE: config renamed"
   assert_success
   assert_output $'next=v0.1.0\nprevious=none'
 }
+
+@test "an older feat below a newer chore still bumps the minor version" {
+  commit "chore: initial"
+  git tag v1.2.3
+  commit "feat(#1): add thing"
+  commit "fix(#2): repair thing"
+  commit "chore(#3): tidy up"
+
+  run bash "$SCRIPT"
+
+  assert_success
+  assert_output $'next=v1.3.0\nprevious=v1.2.3'
+}
+
+@test "a tag with no common ancestor counts every commit on HEAD" {
+  commit "chore: initial"
+  git checkout -q --orphan other
+  commit "chore: unrelated root"
+  git tag v3.0.0
+  git checkout -q main
+  commit "fix(#4): repair thing"
+
+  run bash "$SCRIPT"
+
+  assert_success
+  assert_output $'next=v3.0.1\nprevious=v3.0.0'
+}
+
+@test "tags with leading zeros are not semver and are ignored" {
+  commit "chore: initial"
+  git tag v1.2.08
+  commit "fix(#5): repair thing"
+
+  run bash "$SCRIPT"
+
+  assert_success
+  assert_output $'next=v0.0.1\nprevious=none'
+}
