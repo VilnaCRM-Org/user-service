@@ -60,8 +60,8 @@ final readonly class SocialIdentityItemProvider implements ProviderInterface
     }
 
     /**
-     * @param array<string, mixed> $uriVariables
-     * @param array<string, mixed> $context
+     * @param array<string, string|int> $uriVariables
+     * @param array<string, string|int|bool|array<string, string|int>> $context
      */
     private function requestedProvider(array $uriVariables, array $context): string
     {
