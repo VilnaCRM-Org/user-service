@@ -45,6 +45,7 @@ final class SocialLinkRedirectUrlFactoryTest extends UnitTestCase
     {
         yield 'empty' => [''];
         yield 'relative' => ['settings'];
+        yield 'protocol relative' => ['//settings'];
         yield 'with query' => ['/settings?x=1'];
         yield 'with fragment' => ['/settings#x'];
         yield 'with whitespace' => ['/set tings'];

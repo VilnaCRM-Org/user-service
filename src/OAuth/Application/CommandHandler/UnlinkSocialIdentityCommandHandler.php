@@ -15,8 +15,8 @@ use App\User\Domain\Repository\UserRepositoryInterface;
 
 /**
  * Removes a linked provider from the signed-in user, unless it is the last
- * way the user can sign in. The unlink guards run before the step-up, so a
- * refused unlink never consumes a second-factor or recovery code.
+ * way the user can sign in. The order is recent sign-in, unlink guards, second
+ * factor, so a refused unlink never consumes a second-factor or recovery code.
  *
  * @psalm-api
  */
@@ -37,16 +37,13 @@ final readonly class UnlinkSocialIdentityCommandHandler implements CommandHandle
             throw new UserNotFoundException();
         }
 
+        $this->stepUpValidator->assertRecentSignIn($command->sessionId);
         $this->socialIdentityUnlinker->assertUnlinkable(
             $command->userId,
             $command->provider,
             $user->hasPassword(),
         );
-        $this->stepUpValidator->assertStepUp(
-            $user,
-            $command->sessionId,
-            $command->twoFactorCode,
-        );
+        $this->stepUpValidator->assertSecondFactor($user, $command->twoFactorCode);
 
         $provider = $this->socialIdentityUnlinker->unlink(
             $command->userId,

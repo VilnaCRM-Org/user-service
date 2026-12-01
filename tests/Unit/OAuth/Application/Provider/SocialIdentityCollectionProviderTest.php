@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\OAuth\Application\Provider;
 
+use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\GraphQl\QueryCollection;
+use ApiPlatform\State\Pagination\Pagination;
 use App\OAuth\Application\DTO\SocialIdentityPayload;
 use App\OAuth\Application\Factory\SocialIdentityPayloadFactory;
 use App\OAuth\Application\Provider\SocialIdentityCollectionProvider;
@@ -64,6 +66,31 @@ final class SocialIdentityCollectionProviderTest extends UnitTestCase
         $this->assertSame([], iterator_to_array($result));
     }
 
+    public function testProvidesTheRequestedPageOnly(): void
+    {
+        $this->identities->method('findByUserId')->willReturn([
+            $this->createIdentity('github'),
+            $this->createIdentity('google'),
+            $this->createIdentity('facebook'),
+        ]);
+
+        $result = $this->createProvider()->provide(
+            new GetCollection(paginationItemsPerPage: 2),
+            [],
+            ['filters' => ['page' => 2]],
+        );
+
+        $items = iterator_to_array($result);
+        $this->assertSame(
+            ['facebook'],
+            array_map(
+                static fn (SocialIdentityPayload $item): string => $item->getProvider(),
+                $items
+            )
+        );
+        $this->assertSame(3.0, $result->getTotalItems());
+    }
+
     private function createIdentity(string $provider): SocialIdentity
     {
         return new SocialIdentity(
@@ -90,6 +117,7 @@ final class SocialIdentityCollectionProviderTest extends UnitTestCase
             $this->identities,
             new SocialIdentityPayloadFactory(),
             new CurrentUserIdentityResolver($security),
+            new Pagination(),
         );
     }
 }

@@ -8,6 +8,9 @@ use App\OAuth\Domain\ValueObject\OAuthStatePayload;
 use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactory;
+use Symfony\Component\Serializer\Mapping\Loader\YamlFileLoader;
+use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
 use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
 use Symfony\Component\Serializer\Serializer;
@@ -115,6 +118,21 @@ final class OAuthStatePayloadTest extends UnitTestCase
         $this->assertFalse($base->equals($other));
     }
 
+    public function testEqualsComparesTheCreationTimeByValue(): void
+    {
+        $base = $this->createPayload();
+        $sameMoment = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            DateTimeImmutable::createFromInterface($base->createdAt),
+        );
+
+        $this->assertNotSame($base->createdAt, $sameMoment->createdAt);
+        $this->assertTrue($base->equals($sameMoment));
+    }
+
     public function testEqualsReturnsFalseForDifferentCreatedAt(): void
     {
         $base = $this->createPayload();
@@ -211,11 +229,11 @@ final class OAuthStatePayloadTest extends UnitTestCase
             'session-id',
         );
 
-        $restored = $serializer->deserialize(
-            $serializer->serialize($payload, 'json'),
-            OAuthStatePayload::class,
-            'json'
-        );
+        $json = $serializer->serialize($payload, 'json');
+        $restored = $serializer->deserialize($json, OAuthStatePayload::class, 'json');
+
+        $this->assertStringContainsString('"link_user_id":"user-id"', $json);
+        $this->assertStringContainsString('"link_session_id":"session-id"', $json);
 
         $this->assertSame('user-id', $restored->linkUserId);
         $this->assertSame('session-id', $restored->linkSessionId);
@@ -223,8 +241,15 @@ final class OAuthStatePayloadTest extends UnitTestCase
 
     private function createStateSerializer(): Serializer
     {
+        $metadata = new ClassMetadataFactory(new YamlFileLoader(
+            dirname(__DIR__, 5) . '/config/serialization/OAuthStatePayload.yaml'
+        ));
+
         return new Serializer(
-            [new DateTimeNormalizer(), new ObjectNormalizer()],
+            [
+                new DateTimeNormalizer(),
+                new ObjectNormalizer($metadata, new MetadataAwareNameConverter($metadata)),
+            ],
             [new JsonEncoder()]
         );
     }

@@ -53,12 +53,17 @@ final class OAuthCallbackCommandFactoryTest extends UnitTestCase
         $this->assertSame('binding', $command->flowBindingToken);
     }
 
-    public function testOnlyAnErrorWithoutACodeIsADenial(): void
+    public function testOnlyAnAccessDeniedErrorWithoutACodeIsADenial(): void
     {
         $factory = new OAuthCallbackCommandFactory();
 
-        $this->assertTrue($factory->isProviderDenial($this->request('error=e', '', null)));
-        $this->assertFalse($factory->isProviderDenial($this->request('code=c&error=e', '', null)));
+        $denied = 'error=access_denied';
+        $this->assertTrue($factory->isProviderDenial($this->request($denied, '', null)));
+        $this->assertFalse($factory->isProviderDenial(
+            $this->request('code=c&' . $denied, '', null)
+        ));
+        $this->assertFalse($factory->isProviderDenial($this->request('error=server_error', '', null)));
+        $this->assertFalse($factory->isProviderDenial($this->request('error=invalid_scope', '', null)));
         $this->assertFalse($factory->isProviderDenial($this->request('state=s', '', null)));
     }
 

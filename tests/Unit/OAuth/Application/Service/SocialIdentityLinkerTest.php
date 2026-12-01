@@ -7,7 +7,7 @@ namespace App\Tests\Unit\OAuth\Application\Service;
 use App\OAuth\Application\Service\SocialIdentityLinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
-use App\OAuth\Domain\Exception\InvalidStateException;
+use App\OAuth\Domain\Exception\LinkSessionEndedException;
 use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\Exception\SocialIdentityUnlinkedException;
@@ -189,7 +189,7 @@ final class SocialIdentityLinkerTest extends UnitTestCase
         $this->users->method('findById')->willReturn(null);
         $this->identities->expects($this->never())->method('save');
 
-        $this->expectException(InvalidStateException::class);
+        $this->expectException(LinkSessionEndedException::class);
 
         $this->linker->linkToUser($this->userId, $this->provider, 'gh-42');
     }

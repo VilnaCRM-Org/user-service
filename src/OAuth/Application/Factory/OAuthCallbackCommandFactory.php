@@ -14,6 +14,8 @@ use Symfony\Component\HttpFoundation\Request;
  */
 final readonly class OAuthCallbackCommandFactory
 {
+    private const ACCESS_DENIED = 'access_denied';
+
     public function create(
         string $provider,
         Request $request,
@@ -43,11 +45,12 @@ final readonly class OAuthCallbackCommandFactory
 
     /**
      * The provider sends `?error=access_denied` and no code when the user
-     * refuses the consent screen.
+     * refuses the consent screen. Any other `error` (`server_error`,
+     * `invalid_scope`, ...) is a provider failure, not a cancellation.
      */
     public function isProviderDenial(Request $request): bool
     {
         return $request->query->getString('code') === ''
-            && $request->query->getString('error') !== '';
+            && $request->query->getString('error') === self::ACCESS_DENIED;
     }
 }

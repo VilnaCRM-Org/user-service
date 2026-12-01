@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\OAuth\Application\DTO;
 
+use InvalidArgumentException;
+
 /**
  * @psalm-api
  */
@@ -21,6 +23,19 @@ final readonly class HandleOAuthCallbackResponse
         private ?string $pendingSessionId = null,
         private ?string $linkResult = null,
     ) {
+        if ($linkResult !== null && $this->carriesASession()) {
+            throw new InvalidArgumentException(
+                'A link flow response carries no session, tokens or 2FA.'
+            );
+        }
+    }
+
+    private function carriesASession(): bool
+    {
+        return $this->twoFactorEnabled
+            || $this->accessToken !== null
+            || $this->refreshToken !== null
+            || $this->pendingSessionId !== null;
     }
 
     public function isTwoFactorEnabled(): bool

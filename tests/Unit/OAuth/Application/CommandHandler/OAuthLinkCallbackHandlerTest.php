@@ -12,7 +12,6 @@ use App\OAuth\Application\Provider\OAuthProviderRegistry;
 use App\OAuth\Application\Service\SocialIdentityLinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
-use App\OAuth\Domain\Exception\InvalidStateException;
 use App\OAuth\Domain\Exception\OAuthEmailUnavailableException;
 use App\OAuth\Domain\Exception\OAuthProviderException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
@@ -206,20 +205,18 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
         );
     }
 
-    public function testFailsWhenTheLinkingUserNoLongerExists(): void
+    public function testReportsAVanishedLinkingUserAsAnEndedLinkSession(): void
     {
         $users = $this->createMock(UserRepositoryInterface::class);
         $users->method('findById')->willReturn(null);
         $this->arrangeProfile('gh-42');
         $this->expectNothingLinked();
 
-        $this->expectException(InvalidStateException::class);
+        $command = $this->createCommand();
 
-        $this->createHandler($users)->handle(
-            $this->userId,
-            $this->createPayload(),
-            $this->createCommand()
-        );
+        $this->createHandler($users)->handle($this->userId, $this->createPayload(), $command);
+
+        $this->assertSame('link_session_ended', $command->getResponse()->getLinkResult());
     }
 
     public function testPassesThePkceVerifierOnlyToProvidersThatSupportIt(): void

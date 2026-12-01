@@ -18,6 +18,7 @@ use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\IdFactoryInterface;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
+use RuntimeException;
 
 final class SocialIdentityUnlinkerTest extends UnitTestCase
 {
@@ -185,6 +186,28 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
             );
 
         $this->expectException(LastSignInMethodException::class);
+
+        $this->unlinker->unlink($this->userId, 'github', false);
+    }
+
+    public function testAFailedRecountPutsTheIdentityBackAndRethrows(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->expects($this->exactly(2))
+            ->method('findByUserId')
+            ->willReturnCallback(function () use ($identity): array {
+                static $calls = 0;
+                if (++$calls === 2) {
+                    throw new RuntimeException('connection lost');
+                }
+
+                return [$identity, $this->createIdentity('google', 'g-1')];
+            });
+        $this->identities->expects($this->once())->method('restoreAndForgetUnlink');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('connection lost');
 
         $this->unlinker->unlink($this->userId, 'github', false);
     }

@@ -6,6 +6,7 @@ namespace App\OAuth\Application\Provider;
 
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\Pagination\ArrayPaginator;
+use ApiPlatform\State\Pagination\Pagination;
 use ApiPlatform\State\ProviderInterface;
 use App\OAuth\Application\DTO\SocialIdentityPayload;
 use App\OAuth\Application\Factory\SocialIdentityPayloadFactory;
@@ -19,18 +20,18 @@ use App\User\Application\Resolver\CurrentUserIdentityResolver;
  * caller can read another user's linked providers.
  *
  * The result is wrapped in an {@see ArrayPaginator} because the GraphQL
- * collection serializer requires a paginator implementation.
+ * collection serializer requires a paginator implementation. The page comes
+ * from the request (`first`/`after` or `page`/`itemsPerPage`).
  *
  * @implements ProviderInterface<SocialIdentityPayload>
  */
 final readonly class SocialIdentityCollectionProvider implements ProviderInterface
 {
-    private const MAX_ITEMS = 100;
-
     public function __construct(
         private SocialIdentityRepositoryInterface $socialIdentityRepository,
         private SocialIdentityPayloadFactory $payloadFactory,
         private CurrentUserIdentityResolver $currentUserIdentityResolver,
+        private Pagination $pagination,
     ) {
     }
 
@@ -51,6 +52,10 @@ final readonly class SocialIdentityCollectionProvider implements ProviderInterfa
             ),
         );
 
-        return new ArrayPaginator($payloads, 0, self::MAX_ITEMS);
+        return new ArrayPaginator(
+            $payloads,
+            $this->pagination->getOffset($operation, $context),
+            $this->pagination->getLimit($operation, $context),
+        );
     }
 }

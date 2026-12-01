@@ -41,6 +41,7 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
     private UserRepositoryInterface&MockObject $users;
     private TwoFactorCodeValidatorInterface&MockObject $twoFactor;
     private User $user;
+    private string $userId;
 
     #[\Override]
     protected function setUp(): void
@@ -55,19 +56,20 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
         $this->commandBus = $this->createMock(CommandBusInterface::class);
         $this->users = $this->createMock(UserRepositoryInterface::class);
         $this->twoFactor = $this->createMock(TwoFactorCodeValidatorInterface::class);
+        $this->userId = $this->faker->uuid();
         $this->user = new User(
             $this->faker->safeEmail(),
             $this->faker->lexify('??'),
             $this->faker->sha256(),
             (new UuidTransformer(new UuidFactory()))
-                ->transformFromString($this->faker->uuid()),
+                ->transformFromString($this->userId),
         );
-        $this->users->method('findById')->willReturn($this->user);
+        $this->users->method('findById')->with($this->userId)->willReturn($this->user);
     }
 
     public function testStartsTheFlowBoundToTheAuthenticatedUser(): void
     {
-        $userId = $this->faker->uuid();
+        $userId = $this->userId;
         $command = new StartSocialLinkCommand(
             'github',
             'https://api.example.test/api/auth/social/github/callback',
@@ -82,7 +84,8 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
             ->willReturn(null);
         $this->commandBus->expects($this->once())
             ->method('dispatch')
-            ->with($this->callback($this->isLinkInitiation($command, $response)));
+            ->with($this->callback($this->isLinkInitiation($command)))
+            ->willReturnCallback($this->respondWith($response));
 
         $this->createHandler()->__invoke($command);
 
@@ -139,16 +142,59 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
         $command = new StartSocialLinkCommand(
             'github',
             'https://api.example.test/callback',
-            $this->faker->uuid(),
+            $this->userId,
             'session-id',
             '123456',
         );
         $response = $this->createResponse();
         $this->commandBus->expects($this->once())
             ->method('dispatch')
-            ->with($this->callback($this->isLinkInitiation($command, $response)));
+            ->with($this->callback($this->isLinkInitiation($command)))
+            ->willReturnCallback($this->respondWith($response));
 
         $this->createHandler()->__invoke($command);
+    }
+
+    public function testAnAlreadyLinkedProviderNeverConsumesTheSecondFactorCode(): void
+    {
+        $this->arrangeRecentSession();
+        $this->user->setTwoFactorEnabled(true);
+        $this->identities->method('findByUserIdAndProvider')
+            ->willReturn(new SocialIdentity(
+                $this->faker->uuid(),
+                OAuthProvider::fromString('github'),
+                $this->faker->numerify('######'),
+                $this->userId,
+                new DateTimeImmutable(),
+            ));
+        $this->twoFactor->expects($this->never())->method('verifyAndConsumeOrFail');
+
+        $this->expectException(ProviderAlreadyLinkedException::class);
+
+        $this->createHandler()->__invoke(new StartSocialLinkCommand(
+            'github',
+            'https://api.example.test/callback',
+            $this->userId,
+            'session-id',
+            '123456',
+        ));
+    }
+
+    public function testAnUnsupportedProviderNeverConsumesTheSecondFactorCode(): void
+    {
+        $this->arrangeRecentSession();
+        $this->user->setTwoFactorEnabled(true);
+        $this->twoFactor->expects($this->never())->method('verifyAndConsumeOrFail');
+
+        $this->expectException(UnsupportedProviderException::class);
+
+        $this->createHandler()->__invoke(new StartSocialLinkCommand(
+            'myspace',
+            'https://api.example.test/callback',
+            $this->userId,
+            'session-id',
+            '123456',
+        ));
     }
 
     public function testFailsWhenTheUserDoesNotExist(): void
@@ -172,18 +218,21 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
         $this->createHandler()->__invoke(new StartSocialLinkCommand(
             'myspace',
             'https://api.example.test/callback',
-            $this->faker->uuid(),
+            $this->userId,
             'session-id',
         ));
     }
 
-    private function isLinkInitiation(
-        StartSocialLinkCommand $command,
-        InitiateOAuthResponse $response,
-    ): \Closure {
-        return static function (InitiateOAuthCommand $initiate) use ($command, $response): bool {
+    private function respondWith(InitiateOAuthResponse $response): \Closure
+    {
+        return static function (InitiateOAuthCommand $initiate) use ($response): void {
             $initiate->setResponse($response);
+        };
+    }
 
+    private function isLinkInitiation(StartSocialLinkCommand $command): \Closure
+    {
+        return static function (InitiateOAuthCommand $initiate) use ($command): bool {
             return $initiate->provider === $command->provider
                 && $initiate->redirectUri === $command->redirectUri
                 && $initiate->linkUserId === $command->userId
@@ -205,17 +254,17 @@ final class StartSocialLinkCommandHandlerTest extends UnitTestCase
         return new StartSocialLinkCommand(
             'github',
             'https://api.example.test/callback',
-            $this->faker->uuid(),
+            $this->userId,
             'session-id',
         );
     }
 
     private function arrangeRecentSession(): void
     {
-        $this->sessions->method('findById')->willReturn(
+        $this->sessions->method('findById')->with('session-id')->willReturn(
             new AuthSession(
                 'session-id',
-                $this->faker->uuid(),
+                $this->userId,
                 '127.0.0.1',
                 'agent',
                 new DateTimeImmutable(),

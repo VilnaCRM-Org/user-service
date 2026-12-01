@@ -12,3 +12,5 @@ App\OAuth\Domain\ValueObject\OAuthStatePayload:
       serialized_name: 'created_at'
     linkUserId:
       serialized_name: 'link_user_id'
+    linkSessionId:
+      serialized_name: 'link_session_id'

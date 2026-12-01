@@ -6,7 +6,7 @@ namespace App\OAuth\Application\Service;
 
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
-use App\OAuth\Domain\Exception\InvalidStateException;
+use App\OAuth\Domain\Exception\LinkSessionEndedException;
 use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\Exception\SocialIdentityUnlinkedException;
@@ -59,7 +59,7 @@ final readonly class SocialIdentityLinker
      * The record of an earlier unlink is deleted only after the identity was
      * saved, so a link that loses a duplicate race keeps it.
      *
-     * @throws InvalidStateException
+     * @throws LinkSessionEndedException the user of the link flow no longer exists
      * @throws ProviderAccountAlreadyLinkedException
      * @throws ProviderAlreadyLinkedException
      */
@@ -69,7 +69,7 @@ final readonly class SocialIdentityLinker
         string $providerId,
     ): void {
         if ($this->userRepository->findById($userId) === null) {
-            throw new InvalidStateException('The user of the link flow no longer exists');
+            throw new LinkSessionEndedException();
         }
 
         $this->assertLinkable($userId, $provider, $providerId);

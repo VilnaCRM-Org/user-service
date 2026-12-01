@@ -22,8 +22,9 @@ use App\User\Domain\Repository\UserRepositoryInterface;
  * The authenticated user id is recorded in the OAuth state, which the flow
  * cookie binds to the browser that started the flow. The session id is
  * recorded too, so a sign-out between start and callback cancels the link.
- * A recent sign-in and, when enabled, the second factor are required. The callback therefore
- * never has to trust a bearer token it cannot receive on a redirect.
+ * A recent sign-in and, when enabled, the second factor are required. The
+ * callback therefore never has to trust a bearer token it cannot receive on a
+ * redirect. The order is recent sign-in, cheap guards, second factor.
  *
  * @psalm-api
  */
@@ -40,16 +41,10 @@ final readonly class StartSocialLinkCommandHandler implements CommandHandlerInte
 
     public function __invoke(StartSocialLinkCommand $command): void
     {
-        $this->assertStepUp($command);
-
-        $provider = $this->providerRegistry->get($command->provider)->getProvider();
-        $existing = $this->socialIdentityRepository->findByUserIdAndProvider(
-            $command->userId,
-            $provider,
-        );
-        if ($existing !== null) {
-            throw new ProviderAlreadyLinkedException();
-        }
+        $user = $this->findUser($command->userId);
+        $this->stepUpValidator->assertRecentSignIn($command->sessionId);
+        $this->assertNotLinked($command);
+        $this->stepUpValidator->assertSecondFactor($user, $command->twoFactorCode);
 
         $initiate = new InitiateOAuthCommand(
             $command->provider,
@@ -62,17 +57,26 @@ final readonly class StartSocialLinkCommandHandler implements CommandHandlerInte
         $command->setResponse($initiate->getResponse());
     }
 
-    private function assertStepUp(StartSocialLinkCommand $command): void
+    /**
+     * The cheap refusals run before the second factor is checked, so a start
+     * that cannot succeed never consumes a TOTP or recovery code.
+     */
+    private function assertNotLinked(StartSocialLinkCommand $command): void
     {
-        $user = $this->userRepository->findById($command->userId);
-        if (!$user instanceof User) {
-            throw new UserNotFoundException();
-        }
-
-        $this->stepUpValidator->assertStepUp(
-            $user,
-            $command->sessionId,
-            $command->twoFactorCode,
+        $provider = $this->providerRegistry->get($command->provider)->getProvider();
+        $existing = $this->socialIdentityRepository->findByUserIdAndProvider(
+            $command->userId,
+            $provider,
         );
+        if ($existing !== null) {
+            throw new ProviderAlreadyLinkedException();
+        }
+    }
+
+    private function findUser(string $userId): User
+    {
+        $user = $this->userRepository->findById($userId);
+
+        return $user instanceof User ? $user : throw new UserNotFoundException();
     }
 }

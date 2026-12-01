@@ -13,6 +13,7 @@ use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\User\Application\Factory\IdFactoryInterface;
 use DateTimeImmutable;
+use Throwable;
 
 final readonly class SocialIdentityUnlinker
 {
@@ -73,10 +74,8 @@ final readonly class SocialIdentityUnlinker
         $record = $this->recordOf($identity);
 
         $this->socialIdentityRepository->removeAndRecordUnlink($identity, $record);
-        if (!$userKnowsPassword && $this->countIdentities($userId) === 0) {
-            $this->restore($identity, $record);
-
-            throw new LastSignInMethodException();
+        if (!$userKnowsPassword) {
+            $this->assertAWayToSignInRemains($identity, $record);
         }
 
         return (string) $identity->getProvider();
@@ -104,6 +103,29 @@ final readonly class SocialIdentityUnlinker
             $identity->getUserId(),
             new DateTimeImmutable(),
         );
+    }
+
+    /**
+     * Puts the identity back when the user would be left without a way to
+     * sign in, or when that cannot be told because the count failed.
+     */
+    private function assertAWayToSignInRemains(
+        SocialIdentity $identity,
+        UnlinkedSocialIdentity $record,
+    ): void {
+        try {
+            $remaining = $this->countIdentities($identity->getUserId());
+        } catch (Throwable $error) {
+            $this->restore($identity, $record);
+
+            throw $error;
+        }
+
+        if ($remaining === 0) {
+            $this->restore($identity, $record);
+
+            throw new LastSignInMethodException();
+        }
     }
 
     private function restore(

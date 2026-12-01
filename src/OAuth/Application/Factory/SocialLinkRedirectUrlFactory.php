@@ -19,9 +19,9 @@ final readonly class SocialLinkRedirectUrlFactory
         private FrontendUrlFactory $frontendUrlFactory,
         private string $redirectPath,
     ) {
-        if (preg_match('#^/[^\s?\#]*\z#', $this->redirectPath) !== 1) {
+        if (preg_match('#^/(?!/)[^\s?\#]*\z#', $this->redirectPath) !== 1) {
             throw new InvalidArgumentException(
-                'OAUTH_SOCIAL_LINK_REDIRECT_PATH must be an absolute path without query or fragment'
+                'OAUTH_SOCIAL_LINK_REDIRECT_PATH must be an absolute path: no //, query or fragment'
             );
         }
     }

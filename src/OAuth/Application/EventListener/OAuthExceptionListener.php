@@ -8,6 +8,7 @@ use App\OAuth\Domain\Exception\InvalidStateException;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
 use App\OAuth\Domain\Exception\OAuthEmailUnavailableException;
 use App\OAuth\Domain\Exception\OAuthProviderException;
+use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderMismatchException;
 use App\OAuth\Domain\Exception\SocialIdentityUnlinkedException;
@@ -87,6 +88,11 @@ final class OAuthExceptionListener
             'error_code' => 'provider_already_linked',
             'status' => Response::HTTP_CONFLICT,
             'detail' => 'This provider is already linked to your account.',
+        ],
+        ProviderAccountAlreadyLinkedException::class => [
+            'error_code' => 'provider_account_already_linked',
+            'status' => Response::HTTP_CONFLICT,
+            'detail' => 'This provider account is already linked to another user.',
         ],
         OAuthProviderException::class => [
             'error_code' => 'provider_unavailable',

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\OAuth\Application\EventListener;
 
 use App\OAuth\Application\EventListener\OAuthExceptionListener;
+use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\Exception\SocialIdentityUnlinkedException;
 use App\Tests\Unit\UnitTestCase;
@@ -33,6 +34,19 @@ final class OAuthExceptionListenerLinkingTest extends UnitTestCase
             '/api/social-identities/github/link',
             ['provider_already_linked', ProviderAlreadyLinkedException::ERROR_CODE],
             'This provider is already linked to your account.'
+        );
+    }
+
+    public function testASignInThatLosesTheProviderAccountRaceReturns409WithStableCode(): void
+    {
+        $this->assertConflictWithStableCode(
+            new ProviderAccountAlreadyLinkedException(),
+            '/api/auth/social/github/callback',
+            [
+                'provider_account_already_linked',
+                ProviderAccountAlreadyLinkedException::ERROR_CODE,
+            ],
+            'This provider account is already linked to another user.'
         );
     }
 

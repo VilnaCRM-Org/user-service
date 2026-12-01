@@ -6,6 +6,8 @@ namespace App\Tests\Unit\OAuth\Application\DTO;
 
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
 use App\Tests\Unit\UnitTestCase;
+use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class HandleOAuthCallbackResponseLinkFlowTest extends UnitTestCase
 {
@@ -31,5 +33,34 @@ final class HandleOAuthCallbackResponseLinkFlowTest extends UnitTestCase
 
         $this->assertFalse($response->isLinkFlow());
         $this->assertNull($response->getLinkResult());
+    }
+
+    /**
+     * @return iterable<string, array{bool, ?string, ?string, ?string}>
+     */
+    public static function sessionCarryingArguments(): iterable
+    {
+        yield 'two factor' => [true, null, null, null];
+        yield 'access token' => [false, 'access', null, null];
+        yield 'refresh token' => [false, null, 'refresh', null];
+        yield 'pending session' => [false, null, null, 'pending'];
+    }
+
+    #[DataProvider('sessionCarryingArguments')]
+    public function testALinkResultCannotBeCombinedWithASession(
+        bool $twoFactor,
+        ?string $accessToken,
+        ?string $refreshToken,
+        ?string $pendingSessionId,
+    ): void {
+        $this->expectException(InvalidArgumentException::class);
+
+        new HandleOAuthCallbackResponse(
+            $twoFactor,
+            $accessToken,
+            $refreshToken,
+            $pendingSessionId,
+            'linked'
+        );
     }
 }
