@@ -56,6 +56,46 @@ COOKIE;
         ],
     ];
 
+    private const CALLBACK_PARAMETERS = [
+        [
+            'name' => 'code',
+            'in' => 'query',
+            'description' => [
+                'Authorization code received from the provider.',
+                'Absent when the user refused the consent screen.',
+            ],
+            'required' => false,
+            'example' => 'provider-code-123',
+        ],
+        [
+            'name' => 'error',
+            'in' => 'query',
+            'description' => [
+                'Sent by the provider instead of `code` when the user refuses the',
+                'consent screen (`access_denied`).',
+                'Any other value is rejected as missing parameters.',
+            ],
+            'required' => false,
+            'example' => 'access_denied',
+        ],
+        [
+            'name' => 'state',
+            'in' => 'query',
+            'description' => ['OAuth state value received from the provider.'],
+            'required' => true,
+            'example' => 'state-123',
+        ],
+        [
+            'name' => 'oauth_flow_binding',
+            'in' => 'cookie',
+            'description' => [
+                'Short-lived flow-binding cookie created by the initiate endpoint.',
+            ],
+            'required' => true,
+            'example' => 'abc123',
+        ],
+    ];
+
     private string $endpointUri = '/auth/social/{provider}/callback';
     /** @var list<string> */
     private array $supportedProviders;
@@ -96,58 +136,24 @@ COOKIE;
         );
     }
 
-    private function createCodeParameter(): Model\Parameter
+    /**
+     * @param array{
+     *     name: string,
+     *     in: string,
+     *     description: list<string>,
+     *     required: bool,
+     *     example: string
+     * } $definition
+     */
+    private function createCallbackParameter(array $definition): Model\Parameter
     {
         return new Model\Parameter(
-            name: 'code',
-            in: 'query',
-            description: implode(' ', [
-                'Authorization code received from the provider.',
-                'Absent when the user refused the consent screen.',
-            ]),
-            required: false,
+            name: $definition['name'],
+            in: $definition['in'],
+            description: implode(' ', $definition['description']),
+            required: $definition['required'],
             schema: ['type' => 'string'],
-            example: 'provider-code-123',
-        );
-    }
-
-    private function createErrorParameter(): Model\Parameter
-    {
-        return new Model\Parameter(
-            name: 'error',
-            in: 'query',
-            description: implode(' ', [
-                'Sent by the provider instead of `code` when the user refuses the',
-                'consent screen (`access_denied`).',
-                'Any other value is rejected as missing parameters.',
-            ]),
-            required: false,
-            schema: ['type' => 'string'],
-            example: 'access_denied',
-        );
-    }
-
-    private function createStateParameter(): Model\Parameter
-    {
-        return new Model\Parameter(
-            name: 'state',
-            in: 'query',
-            description: 'OAuth state value received from the provider.',
-            required: true,
-            schema: ['type' => 'string'],
-            example: 'state-123',
-        );
-    }
-
-    private function createFlowBindingCookieParameter(): Model\Parameter
-    {
-        return new Model\Parameter(
-            name: 'oauth_flow_binding',
-            in: 'cookie',
-            description: 'Short-lived flow-binding cookie created by the initiate endpoint.',
-            required: true,
-            schema: ['type' => 'string'],
-            example: 'abc123',
+            example: $definition['example'],
         );
     }
 
@@ -266,10 +272,7 @@ COOKIE;
     {
         return [
             $this->createProviderParameter(),
-            $this->createCodeParameter(),
-            $this->createErrorParameter(),
-            $this->createStateParameter(),
-            $this->createFlowBindingCookieParameter(),
+            ...array_map($this->createCallbackParameter(...), self::CALLBACK_PARAMETERS),
         ];
     }
 
