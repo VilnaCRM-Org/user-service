@@ -19,6 +19,11 @@ __Host-auth_token=<ACCESS_TOKEN_PLACEHOLDER>; Path=/; Secure; HttpOnly; SameSite
 COOKIE;
     private const LINK_REDIRECT_EXAMPLE
         = 'https://app.example.com/settings/social-networks?social_link=linked&provider=github';
+    private const CONFLICT_ERROR_CODES = [
+        'duplicate_email',
+        'social_identity_unlinked',
+        'provider_account_already_linked',
+    ];
     private const UNPROCESSABLE_ENTITY_ERROR_CODES = [
         'invalid_state',
         'provider_email_unavailable',
@@ -35,7 +40,7 @@ COOKIE;
             'status' => HttpResponse::HTTP_CONFLICT,
             'detail' => 'Email address matches multiple local users; automatic linking is blocked.',
             'errorCode' => 'duplicate_email',
-            'supportedErrorCodes' => [],
+            'supportedErrorCodes' => self::CONFLICT_ERROR_CODES,
         ],
         HttpResponse::HTTP_UNPROCESSABLE_ENTITY => [
             'status' => HttpResponse::HTTP_UNPROCESSABLE_ENTITY,
@@ -96,10 +101,28 @@ COOKIE;
         return new Model\Parameter(
             name: 'code',
             in: 'query',
-            description: 'Authorization code received from the provider.',
-            required: true,
+            description: implode(' ', [
+                'Authorization code received from the provider.',
+                'Absent when the user refused the consent screen.',
+            ]),
+            required: false,
             schema: ['type' => 'string'],
             example: 'provider-code-123',
+        );
+    }
+
+    private function createErrorParameter(): Model\Parameter
+    {
+        return new Model\Parameter(
+            name: 'error',
+            in: 'query',
+            description: implode(' ', [
+                'Sent by the provider instead of `code` when the user refuses the',
+                'consent screen (`access_denied`). Any other value is a provider failure.',
+            ]),
+            required: false,
+            schema: ['type' => 'string'],
+            example: 'access_denied',
         );
     }
 
@@ -181,6 +204,7 @@ COOKIE;
                     'example' => self::LINK_REDIRECT_EXAMPLE,
                 ],
                 'Cache-Control' => $this->createCacheControlHeader(),
+                'Pragma' => $this->createPragmaHeader(),
             ]),
         );
     }
@@ -242,6 +266,7 @@ COOKIE;
         return [
             $this->createProviderParameter(),
             $this->createCodeParameter(),
+            $this->createErrorParameter(),
             $this->createStateParameter(),
             $this->createFlowBindingCookieParameter(),
         ];

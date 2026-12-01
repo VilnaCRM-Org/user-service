@@ -10,6 +10,7 @@ use ApiPlatform\OpenApi\Model\Response;
 use ApiPlatform\OpenApi\OpenApi;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\Shared\Application\OpenApi\Factory\Endpoint\SocialLinkStartEndpointFactory;
+use App\Shared\Application\OpenApi\Factory\Response\UnauthorizedResponseFactory;
 use App\Shared\Application\Provider\OAuthSupportedProvidersProvider;
 use App\Shared\Domain\Collection\OAuthProviderNameCollection;
 use App\Tests\Unit\UnitTestCase;
@@ -37,7 +38,7 @@ final class SocialLinkStartEndpointFactoryTest extends UnitTestCase
         $this->assertSame('path', $parameters[0]->getIn());
         $this->assertTrue($parameters[0]->getRequired());
         $this->assertSame(
-            ['type' => 'string', 'enum' => ['github', 'google']],
+            ['type' => 'string', 'enum' => ['github', 'google', 'facebook', 'twitter']],
             $parameters[0]->getSchema()
         );
     }
@@ -81,20 +82,37 @@ final class SocialLinkStartEndpointFactoryTest extends UnitTestCase
         $this->assertSame([200, 400, 401, 403, 409, 429], array_keys($responses));
         $this->assertProblem($responses[400], 'unsupported_provider');
         $this->assertProblem($responses[409], 'provider_already_linked');
-        $this->assertProblem($responses[401], null);
         $this->assertProblem($responses[403], null);
         $this->assertProblem($responses[429], null);
-        $content = $responses[403]->getContent();
-        $forbidden = $content['application/problem+json']->getExample();
+        $forbidden = $responses[403]->getContent()['application/problem+json']->getExample();
         $this->assertSame('Re-authentication required.', $forbidden['detail']);
-        $this->assertSame('/errors/403', $forbidden['type']);
+        $this->assertSame('https://tools.ietf.org/html/rfc2616#section-10', $forbidden['type']);
+        $limited = $responses[429]->getContent()['application/problem+json']->getExample();
+        $this->assertSame('Too Many Requests', $limited['title']);
+        $this->assertSame('/errors/429', $limited['type']);
+    }
+
+    public function testTheUnauthorizedResponseIsTheSharedOne(): void
+    {
+        $responses = $this->createPathItem()->getPost()?->getResponses() ?? [];
+
+        $description = $responses[401]->getDescription();
+        $this->assertSame('Unauthorized from the shared factory', $description);
+    }
+
+    public function testTheProblemSchemaDocumentsTheErrorCode(): void
+    {
+        $responses = $this->createPathItem()->getPost()?->getResponses() ?? [];
+
+        $schema = $responses[409]->getContent()['application/problem+json']->getSchema();
+        $this->assertSame(['type' => 'string'], $schema['properties']['error_code']);
+        $this->assertNotContains('error_code', $schema['required']);
     }
 
     private function assertProblem(Response $response, ?string $code): void
     {
         $example = $response->getContent()['application/problem+json']->getExample();
         $this->assertSame($code, $example['error_code'] ?? null);
-        $this->assertSame('An error occurred', $example['title']);
     }
 
     private function createPathItem(): PathItem
@@ -113,7 +131,11 @@ final class SocialLinkStartEndpointFactoryTest extends UnitTestCase
         $openApi = $this->createMock(OpenApi::class);
         $openApi->method('getPaths')->willReturn($paths);
 
-        (new SocialLinkStartEndpointFactory('/api', $this->createProviders()))
+        $unauthorized = $this->createMock(UnauthorizedResponseFactory::class);
+        $unauthorized->method('getResponse')
+            ->willReturn(new Response(description: 'Unauthorized from the shared factory'));
+
+        (new SocialLinkStartEndpointFactory('/api', $this->createProviders(), $unauthorized))
             ->createEndpoint($openApi);
 
         $this->assertInstanceOf(PathItem::class, $captured);
@@ -125,7 +147,7 @@ final class SocialLinkStartEndpointFactoryTest extends UnitTestCase
     {
         $names = array_map(
             static fn (string $name): OAuthProvider => OAuthProvider::fromString($name),
-            ['github', 'google'],
+            ['github', 'google', 'facebook', 'twitter'],
         );
 
         return new OAuthSupportedProvidersProvider(new OAuthProviderNameCollection($names));

@@ -41,12 +41,14 @@ final class MongoDBSocialIdentityRepositoryLinkingTest extends
         $this->createRepository()->save($this->createIdentity());
     }
 
-    public function testSaveMapsTheMongoDuplicateKeyCode(): void
+    public function testSaveRethrowsADuplicateKeyOfAnUnknownIndex(): void
     {
-        $this->documentManager->method('flush')
-            ->willThrowException(new RuntimeException('write failed', 11000));
+        $this->documentManager->method('flush')->willThrowException(
+            new RuntimeException('E11000 duplicate key, index: _id_ dup key', 11000)
+        );
 
-        $this->expectException(ProviderAlreadyLinkedException::class);
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('_id_');
 
         $this->createRepository()->save($this->createIdentity());
     }

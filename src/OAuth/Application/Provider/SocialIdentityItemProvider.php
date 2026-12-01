@@ -36,8 +36,8 @@ final readonly class SocialIdentityItemProvider implements ProviderInterface
     }
 
     /**
-     * @param array<string, string|int> $uriVariables
-     * @param array<string, string|int|bool|array<string, string|int>> $context
+     * @param array<string, mixed> $uriVariables
+     * @param array<string, mixed> $context
      */
     #[\Override]
     public function provide(
@@ -60,8 +60,8 @@ final readonly class SocialIdentityItemProvider implements ProviderInterface
     }
 
     /**
-     * @param array<string, string|int> $uriVariables
-     * @param array<string, string|int|bool|array<string, string|int>> $context
+     * @param array<string, mixed> $uriVariables
+     * @param array<string, mixed> $context
      */
     private function requestedProvider(array $uriVariables, array $context): string
     {

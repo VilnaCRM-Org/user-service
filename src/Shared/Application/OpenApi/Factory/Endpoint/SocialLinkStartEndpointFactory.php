@@ -6,6 +6,7 @@ namespace App\Shared\Application\OpenApi\Factory\Endpoint;
 
 use ApiPlatform\OpenApi\Model;
 use ApiPlatform\OpenApi\OpenApi;
+use App\Shared\Application\OpenApi\Factory\Response\UnauthorizedResponseFactory;
 use App\Shared\Application\Provider\OAuthSupportedProvidersProvider;
 use ArrayObject;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
@@ -16,24 +17,29 @@ final class SocialLinkStartEndpointFactory implements EndpointFactoryInterface
         = 'oauth_flow_binding=abc123; Path=/api/auth/social; Secure; HttpOnly; SameSite=Lax';
     private const AUTHORIZATION_URL_EXAMPLE
         = 'https://oauth.mock.example/github/authorize?state=abc123';
+    private const RFC_2616_TYPE = 'https://tools.ietf.org/html/rfc2616#section-10';
     private const PROBLEM_RESPONSE_SPECS = [
         HttpResponse::HTTP_BAD_REQUEST => [
+            'type' => '/errors/400',
+            'title' => 'An error occurred',
             'detail' => 'The requested authentication provider is not supported.',
             'errorCode' => 'unsupported_provider',
         ],
-        HttpResponse::HTTP_UNAUTHORIZED => [
-            'detail' => 'Authentication required.',
-            'errorCode' => null,
-        ],
         HttpResponse::HTTP_FORBIDDEN => [
+            'type' => self::RFC_2616_TYPE,
+            'title' => 'An error occurred',
             'detail' => 'Re-authentication required.',
             'errorCode' => null,
         ],
         HttpResponse::HTTP_CONFLICT => [
+            'type' => '/errors/409',
+            'title' => 'An error occurred',
             'detail' => 'This provider is already linked to your account.',
             'errorCode' => 'provider_already_linked',
         ],
         HttpResponse::HTTP_TOO_MANY_REQUESTS => [
+            'type' => '/errors/429',
+            'title' => 'Too Many Requests',
             'detail' => 'Rate limit exceeded. Please try again later.',
             'errorCode' => null,
         ],
@@ -42,12 +48,15 @@ final class SocialLinkStartEndpointFactory implements EndpointFactoryInterface
     private string $endpointUri = '/social-identities/{provider}/link';
     /** @var list<string> */
     private array $supportedProviders;
+    private Model\Response $unauthorizedResponse;
 
     public function __construct(
         string $apiPrefix,
         OAuthSupportedProvidersProvider $supportedProvidersProvider,
+        UnauthorizedResponseFactory $unauthorizedResponseFactory,
     ) {
         $this->endpointUri = $apiPrefix . $this->endpointUri;
+        $this->unauthorizedResponse = $unauthorizedResponseFactory->getResponse();
         $this->supportedProviders = $supportedProvidersProvider->supportedProviders();
     }
 
@@ -73,7 +82,8 @@ final class SocialLinkStartEndpointFactory implements EndpointFactoryInterface
             summary: 'Start linking a social provider',
             description: implode(' ', [
                 'Requires a signed-in user with a recent sign-in and, when two-factor is enabled,',
-                'a valid `twoFactorCode`. Call it with credentials included, so the',
+                'a valid `twoFactorCode` (a wrong code answers 401, `Invalid two-factor code.`).',
+                'Call it with credentials included, so the',
                 'browser keeps the flow-binding cookie. Records the user in the',
                 'OAuth state, sets the flow-binding cookie and returns the provider',
                 'authorization URL. The callback of this flow links the provider account to',
@@ -126,15 +136,14 @@ final class SocialLinkStartEndpointFactory implements EndpointFactoryInterface
     {
         $responses = [
             HttpResponse::HTTP_OK => $this->createSuccessResponse(),
+            HttpResponse::HTTP_UNAUTHORIZED => $this->unauthorizedResponse,
         ];
 
         foreach (self::PROBLEM_RESPONSE_SPECS as $status => $responseSpec) {
-            $responses[$status] = $this->createProblemResponse(
-                $status,
-                $responseSpec['detail'],
-                $responseSpec['errorCode'],
-            );
+            $responses[$status] = $this->createProblemResponse($status, $responseSpec);
         }
+
+        ksort($responses);
 
         return $responses;
     }
@@ -175,17 +184,16 @@ final class SocialLinkStartEndpointFactory implements EndpointFactoryInterface
         ]);
     }
 
-    private function createProblemResponse(
-        int $status,
-        string $detail,
-        ?string $errorCode,
-    ): Model\Response {
+    /**
+     * @param array{type: string, title: string, detail: string, errorCode: ?string} $spec
+     */
+    private function createProblemResponse(int $status, array $spec): Model\Response {
         return new Model\Response(
             description: 'RFC 7807 problem response.',
             content: new ArrayObject([
                 'application/problem+json' => new Model\MediaType(
                     schema: $this->createProblemSchema(),
-                    example: $this->createProblemExample($status, $detail, $errorCode),
+                    example: $this->createProblemExample($status, $spec),
                 ),
             ]),
         );
@@ -200,28 +208,28 @@ final class SocialLinkStartEndpointFactory implements EndpointFactoryInterface
                 'title' => ['type' => 'string'],
                 'detail' => ['type' => 'string'],
                 'status' => ['type' => 'integer'],
+                'error_code' => ['type' => 'string'],
             ],
             'required' => ['type', 'title', 'detail', 'status'],
         ]);
     }
 
     /**
+     * @param array{type: string, title: string, detail: string, errorCode: ?string} $spec
+     *
      * @return array<string, int|string>
      */
-    private function createProblemExample(
-        int $status,
-        string $detail,
-        ?string $errorCode,
-    ): array {
+    private function createProblemExample(int $status, array $spec): array
+    {
         $example = [
-            'type' => sprintf('/errors/%d', $status),
-            'title' => 'An error occurred',
-            'detail' => $detail,
+            'type' => $spec['type'],
+            'title' => $spec['title'],
+            'detail' => $spec['detail'],
             'status' => $status,
         ];
 
-        if ($errorCode !== null) {
-            $example['error_code'] = $errorCode;
+        if ($spec['errorCode'] !== null) {
+            $example['error_code'] = $spec['errorCode'];
         }
 
         return $example;

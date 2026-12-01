@@ -26,6 +26,7 @@ final class MongoDBSocialIdentityRepository extends ServiceDocumentRepository im
 {
     private const DUPLICATE_KEY_ERROR_CODE = 11000;
     private const PROVIDER_ACCOUNT_INDEX = 'provider_1_provider_id_1';
+    private const USER_PROVIDER_INDEX = 'user_id_1_provider_1';
 
     public function __construct(
         private readonly DocumentManager $documentManager,
@@ -135,12 +136,19 @@ final class MongoDBSocialIdentityRepository extends ServiceDocumentRepository im
     /**
      * The unique index that was hit tells which rule the concurrent link broke:
      * the provider account belongs to someone else, or the user already has
-     * this provider.
+     * this provider. A duplicate key of any other index is a real error and is
+     * returned as it is.
      */
     private function toLinkException(Throwable $error): Throwable
     {
-        return str_contains($error->getMessage(), self::PROVIDER_ACCOUNT_INDEX)
-            ? new ProviderAccountAlreadyLinkedException()
-            : new ProviderAlreadyLinkedException();
+        $message = $error->getMessage();
+
+        return match (true) {
+            str_contains($message, self::PROVIDER_ACCOUNT_INDEX)
+                => new ProviderAccountAlreadyLinkedException(),
+            str_contains($message, self::USER_PROVIDER_INDEX)
+                => new ProviderAlreadyLinkedException(),
+            default => $error,
+        };
     }
 }

@@ -28,10 +28,39 @@ final class OAuthSocialCallbackLinkRedirectDocumentationTest extends UnitTestCas
             $redirect->getDescription()
         );
         $headers = $redirect->getHeaders();
-        $this->assertSame(['Location', 'Cache-Control'], array_keys($headers->getArrayCopy()));
+        $this->assertSame(
+            ['Location', 'Cache-Control', 'Pragma'],
+            array_keys($headers->getArrayCopy())
+        );
+        $this->assertSame('no-cache', $headers['Pragma']['example']);
         $this->assertSame('uri', $headers['Location']['schema']['format']);
         $this->assertStringContainsString('social_link=linked', $headers['Location']['example']);
         $this->assertNull($redirect->getContent());
+    }
+
+    public function testACancelledConsentIsADocumentedRequestWithoutCode(): void
+    {
+        $parameters = [];
+        foreach ($this->createPathItem()->getGet()?->getParameters() ?? [] as $parameter) {
+            $parameters[$parameter->getName()] = $parameter;
+        }
+
+        $this->assertFalse($parameters['code']->getRequired());
+        $this->assertSame('query', $parameters['error']->getIn());
+        $this->assertFalse($parameters['error']->getRequired());
+        $this->assertSame('access_denied', $parameters['error']->getExample());
+        $this->assertTrue($parameters['state']->getRequired());
+    }
+
+    public function testTheConflictDocumentsEveryRefusalOfTheCallback(): void
+    {
+        $content = $this->createPathItem()->getGet()?->getResponses()[409]->getContent();
+
+        $schema = $content['application/problem+json']->getSchema();
+        $this->assertSame(
+            ['duplicate_email', 'social_identity_unlinked', 'provider_account_already_linked'],
+            $schema['properties']['error_code']['enum']
+        );
     }
 
     public function testCallbackDescriptionMentionsTheLinkFlow(): void
