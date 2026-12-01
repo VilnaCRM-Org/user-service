@@ -95,37 +95,4 @@ final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlRes
         self::assertSame([], $resolver->resolveDeferred($noSession));
         self::assertSame([], $resolver->resolveDeferred($rest));
     }
-
-    private function createRepositoryResolving(
-        int $expectedReads
-    ): PendingTwoFactorRepositoryInterface {
-        $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);
-        $repository->expects(self::exactly($expectedReads))->method('findById')
-            ->willReturnCallback(
-                static fn (string $id): PendingTwoFactor => new PendingTwoFactor(
-                    $id,
-                    'user-' . $id,
-                    new DateTimeImmutable()
-                )
-            );
-
-        return $repository;
-    }
-
-    /**
-     * @param list<string> $sessionIds
-     */
-    private function buildQuery(array $sessionIds): string
-    {
-        $fields = [];
-        foreach ($sessionIds as $index => $sessionId) {
-            $fields[] = sprintf(
-                'a%d: completeTwoFactorUser(input: {pendingSessionId: "%s"}) { user { id } }',
-                $index,
-                $sessionId
-            );
-        }
-
-        return 'mutation { ' . implode(' ', $fields) . ' }';
-    }
 }

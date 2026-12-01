@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
+use App\User\Domain\Entity\PendingTwoFactor;
+use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
+use DateTimeImmutable;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -46,5 +49,38 @@ abstract class ApiRateLimitGraphQlResolverTestCase extends RateLimitClientTestCa
     protected function countTargets(array $targets, string $name): int
     {
         return count($this->keysOf($targets, $name));
+    }
+
+    protected function createRepositoryResolving(
+        int $expectedReads
+    ): PendingTwoFactorRepositoryInterface {
+        $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);
+        $repository->expects(self::exactly($expectedReads))->method('findById')
+            ->willReturnCallback(
+                static fn (string $id): PendingTwoFactor => new PendingTwoFactor(
+                    $id,
+                    'user-' . $id,
+                    new DateTimeImmutable()
+                )
+            );
+
+        return $repository;
+    }
+
+    /**
+     * @param list<string> $sessionIds
+     */
+    protected function buildQuery(array $sessionIds): string
+    {
+        $fields = [];
+        foreach ($sessionIds as $index => $sessionId) {
+            $fields[] = sprintf(
+                'a%d: completeTwoFactorUser(input: {pendingSessionId: "%s"}) { user { id } }',
+                $index,
+                $sessionId
+            );
+        }
+
+        return 'mutation { ' . implode(' ', $fields) . ' }';
     }
 }
