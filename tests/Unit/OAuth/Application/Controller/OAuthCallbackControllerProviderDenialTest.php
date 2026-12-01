@@ -77,9 +77,6 @@ final class OAuthCallbackControllerProviderDenialTest extends OAuthCallbackContr
         ($this->controller)('github', $this->request('error=access_denied&state=s', []));
     }
 
-    /**
-     * @param array<string, string> $cookies
-     */
     private function assertUncacheable(RedirectResponse $response): void
     {
         $this->assertStringContainsString(
@@ -89,6 +86,9 @@ final class OAuthCallbackControllerProviderDenialTest extends OAuthCallbackContr
         $this->assertSame('no-cache', $response->headers->get('Pragma'));
     }
 
+    /**
+     * @param array<string, string> $cookies
+     */
     private function request(
         string $query,
         array $cookies = [OAuthFlowCookieFactory::COOKIE_NAME => 'binding']

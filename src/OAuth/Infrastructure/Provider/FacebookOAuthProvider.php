@@ -125,12 +125,9 @@ final class FacebookOAuthProvider implements OAuthProviderInterface
 
     private function fetchOwner(string $accessToken): FacebookUser
     {
-        $token = new AccessToken(['access_token' => $accessToken]);
-
-        /** @var FacebookUser $owner */
-        $owner = $this->facebook->getResourceOwner($token);
-
-        return $owner;
+        return $this->facebook->getResourceOwner(
+            new AccessToken(['access_token' => $accessToken])
+        );
     }
 
     private function buildProfile(string $accessToken): OAuthUserProfile
