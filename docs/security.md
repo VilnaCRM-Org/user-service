@@ -34,7 +34,7 @@ We regularly update project dependencies to mitigate vulnerabilities in third-pa
 
 ### OAuth Grant Policy
 
-- Password grant is disabled by design (`enable_password_grant: false`) to avoid sending user credentials to OAuth clients.
+- Password grant is disabled by design (`enable_password_grant: false`): `grant_type=password` returns `400 unsupported_grant_type`. Passwords authenticate only through `POST /api/signin`, which enforces account lockout and two-factor authentication; the token endpoint has no password path that could bypass them.
 - Supported interactive flow is authorization code with PKCE; machine-to-machine uses client credentials grant.
 
 ### OAuth Encryption Key Policy

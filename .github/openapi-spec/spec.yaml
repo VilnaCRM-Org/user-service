@@ -1623,7 +1623,7 @@ paths:
                 status: 500
           headers: {  }
       summary: 'Exchange authorization data for tokens'
-      description: 'Exchanges an authorization code, password credentials, or refresh token for OAuth access and refresh tokens.'
+      description: 'Exchanges an authorization code, client credentials, or refresh token for OAuth access and refresh tokens.'
       requestBody:
         content:
           application/json:
@@ -1632,8 +1632,8 @@ paths:
               properties:
                 grant_type:
                   type: string
-                  pattern: ^(authorization_code|refresh_token|password)$
-                  enum: [password]
+                  pattern: ^(authorization_code|refresh_token|client_credentials)$
+                  enum: [client_credentials]
                 client_id:
                   type: string
                   pattern: ^.+$
@@ -1654,31 +1654,19 @@ paths:
                 refresh_token:
                   type: string
                   pattern: ^.+$
-                username:
-                  type: string
-                  pattern: ^.+$
-                  enum: [password-reset-confirm@example.com]
-                password:
-                  type: string
-                  pattern: ^.+$
-                  enum: [Password1!]
                 scope:
                   type: string
                   pattern: ^.+$
                   enum: ['profile email']
               required:
                 - grant_type
-                - username
-                - password
             example:
-              grant_type: password
+              grant_type: client_credentials
               client_id: dc0bc6323f16fecd4224a3860ca894c5
               client_secret: 8897b24436ac63e457fbd7d0bd5b678686c0cb214ef92fa9e8464fc7
               redirect_uri: 'https://example.com'
               code: e7f8c62113a47f7a5a9dca1f
               refresh_token: f7a5a9dca1fe7f8c62113a47
-              username: password-reset-confirm@example.com
-              password: Password1!
               scope: 'profile email'
         required: true
       security: []

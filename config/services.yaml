@@ -382,14 +382,6 @@ services:
     tags:
       - { name: kernel.event_listener, event: kernel.terminate }
 
-  App\User\Application\EventListener\UserResolveListener:
-    tags:
-      - {
-          name: kernel.event_listener,
-          event: league.oauth2_server.event.user_resolve,
-          method: onUserResolve,
-        }
-
   # Cached User Repository (decorator with Redis caching)
   App\User\Infrastructure\Repository\CachedUserRepository:
     arguments:

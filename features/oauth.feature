@@ -18,12 +18,12 @@ Feature: OAuth authorization
     When obtaining access token with "authorization_code" grant-type
     Then access token should be provided
 
-  Scenario: Obtaining access token with password grant
+  Scenario: Obtaining access token with password grant is rejected
     Given client with id "PasswordId", secret "PasswordSecret" and redirect uri "https://example.com" exists
     And user with email "passGrant@mail.com" and password "pass" exists
     And passing client id "PasswordId", client secret "PasswordSecret", email "passGrant@mail.com" and password "pass"
     When obtaining access token with "password" grant-type
-    Then access token should be provided
+    Then unsupported grant type error should be returned
 
   Scenario: Obtaining access token with invalid credentials
     And passing client id "invalidId" and client secret "invalidSecret"
@@ -145,13 +145,6 @@ Feature: OAuth authorization
     And passing client id "NoGrantId" and client secret "NoGrantSecret"
     When obtaining access token without grant type
     Then unsupported grant type error should be returned
-
-  Scenario: Obtaining access token with missing password
-    Given client with id "MissingPassId", secret "MissingPassSecret" and redirect uri "https://example.com" exists
-    And user with email "missingpass@mail.com" and password "pass" exists
-    And passing client id "MissingPassId", client secret "MissingPassSecret" and email "missingpass@mail.com"
-    When obtaining access token with password grant without password
-    Then invalid request error should be returned
 
   Scenario: Public client PKCE S256 authorization code flow with valid code verifier
     Given public client with id "PublicPkceId" and redirect uri "https://example.com" exists
@@ -287,13 +280,6 @@ Feature: OAuth authorization
     And passing client id "NoGrantId" and client secret "NoGrantSecret"
     When obtaining access token without grant type
     Then unsupported grant type error should be returned
-
-  Scenario: Obtaining access token with missing password
-    Given client with id "MissingPassId", secret "MissingPassSecret" and redirect uri "https://example.com" exists
-    And user with email "missingpass@mail.com" and password "pass" exists
-    And passing client id "MissingPassId", client secret "MissingPassSecret" and email "missingpass@mail.com"
-    When obtaining access token with password grant without password
-    Then invalid request error should be returned
 
   Scenario: Public client PKCE S256 authorization code flow with valid code verifier
     Given public client with id "PublicPkceId" and redirect uri "https://example.com" exists
