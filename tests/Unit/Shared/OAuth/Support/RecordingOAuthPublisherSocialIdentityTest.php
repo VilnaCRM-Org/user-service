@@ -27,12 +27,12 @@ final class RecordingOAuthPublisherSocialIdentityTest extends UnitTestCase
     {
         $userId = $this->faker->uuid();
         $sessionId = $this->faker->uuid();
-        $this->expectDelegation('publishSocialIdentityLinked', $userId, $sessionId);
+        $this->expectDelegation('publishSocialIdentityLinked', $userId, 'github', $sessionId);
 
         $this->publisher->publishSocialIdentityLinked($userId, 'github', $sessionId);
 
         $this->assertSame(
-            [$this->recorded($userId, $sessionId)],
+            [$this->recorded($userId, 'github', $sessionId)],
             $this->publisher->linkedEvents()
         );
     }
@@ -41,12 +41,12 @@ final class RecordingOAuthPublisherSocialIdentityTest extends UnitTestCase
     {
         $userId = $this->faker->uuid();
         $sessionId = $this->faker->uuid();
-        $this->expectDelegation('publishSocialIdentityUnlinked', $userId, $sessionId);
+        $this->expectDelegation('publishSocialIdentityUnlinked', $userId, 'google', $sessionId);
 
-        $this->publisher->publishSocialIdentityUnlinked($userId, 'github', $sessionId);
+        $this->publisher->publishSocialIdentityUnlinked($userId, 'google', $sessionId);
 
         $this->assertSame(
-            [$this->recorded($userId, $sessionId)],
+            [$this->recorded($userId, 'google', $sessionId)],
             $this->publisher->unlinkedEvents()
         );
     }
@@ -70,18 +70,22 @@ final class RecordingOAuthPublisherSocialIdentityTest extends UnitTestCase
         $this->assertSame([], $this->publisher->unlinkedEvents());
     }
 
-    private function expectDelegation(string $method, string $userId, string $sessionId): void
-    {
+    private function expectDelegation(
+        string $method,
+        string $userId,
+        string $provider,
+        string $sessionId,
+    ): void {
         $this->inner->expects($this->once())
             ->method($method)
-            ->with($userId, 'github', $sessionId);
+            ->with($userId, $provider, $sessionId);
     }
 
     /**
      * @return array<string, string>
      */
-    private function recorded(string $userId, string $sessionId): array
+    private function recorded(string $userId, string $provider, string $sessionId): array
     {
-        return ['userId' => $userId, 'provider' => 'github', 'sessionId' => $sessionId];
+        return ['userId' => $userId, 'provider' => $provider, 'sessionId' => $sessionId];
     }
 }

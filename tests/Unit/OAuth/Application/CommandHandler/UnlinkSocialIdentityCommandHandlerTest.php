@@ -13,7 +13,6 @@ use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
 use App\OAuth\Domain\Exception\LastSignInMethodException;
 use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
-use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Shared\Application\Provider\CurrentTimestampProviderInterface;
@@ -65,6 +64,26 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
             ->with($this->userId, 'github', 'session-id');
 
         $this->createHandler($this->recentSessions())->__invoke($this->createCommand());
+    }
+
+    public function testAnIdentityRemovedDuringTheSecondFactorIsNotUnlinkedTwice(): void
+    {
+        $identity = $this->createIdentity();
+        $user = $this->createUser(true);
+        $user->setTwoFactorEnabled(true);
+        $this->users->method('findById')->willReturn($user);
+        $this->identities->expects($this->exactly(2))
+            ->method('findByUserIdAndProvider')
+            ->willReturnOnConsecutiveCalls($identity, null);
+        $this->twoFactor->expects($this->once())->method('verifyAndConsumeOrFail');
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+        $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
+
+        $this->expectException(SocialIdentityNotFoundException::class);
+
+        $this->createHandler($this->recentSessions())->__invoke(
+            new UnlinkSocialIdentityCommand('github', $this->userId, 'session-id', '123456')
+        );
     }
 
     public function testRefusesTheLastWayToSignInOfAnAccountWithoutAKnownPassword(): void
@@ -261,7 +280,6 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         return new UnlinkSocialIdentityCommandHandler(
             new SocialIdentityUnlinker(
                 $this->identities,
-                $this->createMock(UnlinkedSocialIdentityRepositoryInterface::class),
                 $idFactory,
                 new OAuthProviderFactory(),
             ),

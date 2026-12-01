@@ -12,7 +12,6 @@ use App\OAuth\Domain\Exception\LastSignInMethodException;
 use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
 use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
-use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\IdFactoryInterface;
@@ -23,7 +22,6 @@ use RuntimeException;
 final class SocialIdentityUnlinkerTest extends UnitTestCase
 {
     private SocialIdentityRepositoryInterface&MockObject $identities;
-    private UnlinkedSocialIdentityRepositoryInterface&MockObject $unlinked;
     private SocialIdentityUnlinker $unlinker;
     private string $userId;
 
@@ -33,14 +31,10 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         parent::setUp();
 
         $this->identities = $this->createMock(SocialIdentityRepositoryInterface::class);
-        $this->unlinked = $this->createMock(
-            UnlinkedSocialIdentityRepositoryInterface::class
-        );
         $idFactory = $this->createMock(IdFactoryInterface::class);
         $idFactory->method('create')->willReturn('tombstone-id');
         $this->unlinker = new SocialIdentityUnlinker(
             $this->identities,
-            $this->unlinked,
             $idFactory,
             new OAuthProviderFactory(),
         );
@@ -54,10 +48,6 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->identities->method('findByUserId')
             ->willReturn([$identity, $this->createIdentity('google', 'g-1')]);
 
-        $this->unlinked->expects($this->once())
-            ->method('findByUserAndProviderAccount')
-            ->with($this->userId, new OAuthProvider('github'), 'gh-42')
-            ->willReturn(null);
         $this->identities->expects($this->once())
             ->method('removeAndRecordUnlink')
             ->with($identity, $this->callback($this->isTombstoneOf('gh-42')));
@@ -66,24 +56,45 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->assertSame('github', $this->unlinker->unlink($identity, false));
     }
 
-    public function testUnlinkReusesTheRecordOfAnEarlierUnlink(): void
+    public function testUnlinkRefusesAnIdentityThatAConcurrentUnlinkRemoved(): void
     {
         $identity = $this->createIdentity('github', 'gh-42');
-        $earlier = new UnlinkedSocialIdentity(
-            'earlier-id',
-            new OAuthProvider('github'),
-            'gh-42',
-            $this->userId,
-            new DateTimeImmutable('-1 day'),
-        );
-        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
-        $this->unlinked->method('findByUserAndProviderAccount')->willReturn($earlier);
-
         $this->identities->expects($this->once())
-            ->method('removeAndRecordUnlink')
-            ->with($identity, $this->identicalTo($earlier));
+            ->method('findByUserIdAndProvider')
+            ->with($this->userId, new OAuthProvider('github'))
+            ->willReturn(null);
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+        $this->identities->expects($this->never())->method('findByUserId');
+
+        $this->expectException(SocialIdentityNotFoundException::class);
+
+        $this->unlinker->unlink($identity, false);
+    }
+
+    public function testUnlinkRefusesAnIdentityThatWasLinkedAgainMeanwhile(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $this->identities->method('findByUserIdAndProvider')
+            ->willReturn($this->createIdentity('github', 'gh-42'));
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+
+        $this->expectException(SocialIdentityNotFoundException::class);
 
         $this->unlinker->unlink($identity, true);
+    }
+
+    public function testALostRaceOnTheUnlinkRecordIsNotReportedAsSuccess(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->expects($this->once())
+            ->method('removeAndRecordUnlink')
+            ->willThrowException(new SocialIdentityNotFoundException());
+        $this->identities->expects($this->never())->method('restoreAndForgetUnlink');
+
+        $this->expectException(SocialIdentityNotFoundException::class);
+
+        $this->unlinker->unlink($identity, false);
     }
 
     public function testAssertUnlinkableReturnsTheIdentityWithoutChangingAnything(): void
@@ -252,15 +263,6 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->expectException(SocialIdentityNotFoundException::class);
 
         $this->unlinker->assertUnlinkable($this->userId, '   ', true);
-    }
-
-    public function testUnlinkDoesNotLookTheIdentityUpAgain(): void
-    {
-        $identity = $this->createIdentity('github', 'gh-42');
-        $this->identities->expects($this->never())->method('findByUserIdAndProvider');
-        $this->identities->expects($this->never())->method('findByUserId');
-
-        $this->unlinker->unlink($identity, true);
     }
 
     private function isTombstoneOf(string $providerId): \Closure

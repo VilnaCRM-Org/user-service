@@ -10,7 +10,6 @@ use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
 use App\OAuth\Domain\Exception\LastSignInMethodException;
 use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
-use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\User\Application\Factory\IdFactoryInterface;
 use DateTimeImmutable;
 use Throwable;
@@ -19,7 +18,6 @@ final readonly class SocialIdentityUnlinker
 {
     public function __construct(
         private SocialIdentityRepositoryInterface $socialIdentityRepository,
-        private UnlinkedSocialIdentityRepositoryInterface $unlinkedRepository,
         private IdFactoryInterface $idFactory,
         private OAuthProviderFactory $providerFactory,
     ) {
@@ -56,19 +54,27 @@ final readonly class SocialIdentityUnlinker
      * record of the unlink are written in one flush.
      *
      * The identity comes from `assertUnlinkable`, which the caller ran before
-     * any credential was consumed, so it is not checked again here. Its count
-     * is only a fast path; two concurrent unlinks can both pass it, so the
-     * guard is enforced after the removal and the identity is put back when
-     * the user would be left with no way to sign in. Only that recount can
-     * detect a true race, so the losing unlink can still be refused after its
+     * any credential was consumed, so the last-sign-in guard is not run again
+     * up front. The identity is only looked up again, because a concurrent
+     * unlink may have removed it during the second-factor step. The count is
+     * only a fast path; two concurrent unlinks can both pass it, so the guard
+     * is enforced after the removal and the identity is put back when the user
+     * would be left with no way to sign in. Only that recount can detect a
+     * true race, so the losing unlink can still be refused after its
      * second-factor code was spent.
+     *
+     * The record is always new: re-linking deletes it, so one that already
+     * exists means a concurrent unlink won, and its unique index then refuses
+     * this one as not found instead of letting the loser report a success.
      *
      * @return string the unlinked provider name
      *
+     * @throws SocialIdentityNotFoundException
      * @throws LastSignInMethodException
      */
     public function unlink(SocialIdentity $identity, bool $userKnowsPassword): string
     {
+        $this->assertStillLinked($identity);
         $record = $this->recordOf($identity);
 
         $this->socialIdentityRepository->removeAndRecordUnlink($identity, $record);
@@ -77,6 +83,18 @@ final readonly class SocialIdentityUnlinker
         }
 
         return (string) $identity->getProvider();
+    }
+
+    private function assertStillLinked(SocialIdentity $identity): void
+    {
+        $current = $this->socialIdentityRepository->findByUserIdAndProvider(
+            $identity->getUserId(),
+            $identity->getProvider(),
+        );
+
+        if ($current?->getId() !== $identity->getId()) {
+            throw new SocialIdentityNotFoundException();
+        }
     }
 
     private function findIdentity(string $userId, string $providerName): SocialIdentity
@@ -90,11 +108,7 @@ final readonly class SocialIdentityUnlinker
 
     private function recordOf(SocialIdentity $identity): UnlinkedSocialIdentity
     {
-        return $this->unlinkedRepository->findByUserAndProviderAccount(
-            $identity->getUserId(),
-            $identity->getProvider(),
-            $identity->getProviderId(),
-        ) ?? new UnlinkedSocialIdentity(
+        return new UnlinkedSocialIdentity(
             $this->idFactory->create(),
             $identity->getProvider(),
             $identity->getProviderId(),
