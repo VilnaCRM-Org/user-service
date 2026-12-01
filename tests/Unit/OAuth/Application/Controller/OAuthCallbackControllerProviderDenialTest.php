@@ -6,42 +6,14 @@ namespace App\Tests\Unit\OAuth\Application\Controller;
 
 use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
 use App\OAuth\Application\Command\HandleOAuthCallbackDeniedCommand;
-use App\OAuth\Application\Controller\OAuthCallbackController;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
-use App\OAuth\Application\Factory\OAuthCallbackCommandFactory;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
-use App\OAuth\Application\Factory\SocialLinkRedirectUrlFactory;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
-use App\Shared\Application\Factory\FrontendUrlFactory;
-use App\Shared\Domain\Bus\Command\CommandBusInterface;
-use App\Tests\Unit\UnitTestCase;
-use App\User\Application\Factory\AuthCookieFactoryInterface;
-use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 
-final class OAuthCallbackControllerProviderDenialTest extends UnitTestCase
+final class OAuthCallbackControllerProviderDenialTest extends OAuthCallbackControllerTestCase
 {
-    private CommandBusInterface&MockObject $commandBus;
-    private OAuthCallbackController $controller;
-
-    #[\Override]
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->commandBus = $this->createMock(CommandBusInterface::class);
-        $this->controller = new OAuthCallbackController(
-            $this->commandBus,
-            $this->createMock(AuthCookieFactoryInterface::class),
-            new SocialLinkRedirectUrlFactory(
-                new FrontendUrlFactory('https://app.example.test'),
-                '/settings/social-networks',
-            ),
-            new OAuthCallbackCommandFactory(),
-        );
-    }
-
     public function testADeniedLinkFlowRedirectsToTheFrontendAsCancelled(): void
     {
         $this->commandBus->expects($this->once())

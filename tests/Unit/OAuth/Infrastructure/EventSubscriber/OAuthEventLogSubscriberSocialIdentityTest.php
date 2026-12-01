@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\OAuth\Infrastructure\EventSubscriber;
 
+use App\OAuth\Domain\Event\SocialIdentityDomainEvent;
 use App\OAuth\Domain\Event\SocialIdentityLinkedEvent;
 use App\OAuth\Domain\Event\SocialIdentityUnlinkedEvent;
 use App\OAuth\Infrastructure\EventSubscriber\OAuthEventLogSubscriber;
@@ -32,16 +33,13 @@ final class OAuthEventLogSubscriberSocialIdentityTest extends UnitTestCase
             'github',
             $this->faker->uuid(),
         );
-        $context = [];
 
-        $this->expectInfoLog('Social identity linked', $context);
+        $context = $this->logAndAssertCommonFields(
+            $event,
+            'Social identity linked',
+            'oauth.social_identity_linked'
+        );
 
-        $this->subscriber->__invoke($event);
-
-        $this->assertSame('oauth.social_identity_linked', $context['event']);
-        $this->assertSame($event->userId, $context['userId']);
-        $this->assertSame('github', $context['provider']);
-        $this->assertSame($event->occurredOn(), $context['timestamp']);
         $this->assertCount(4, $context);
     }
 
@@ -53,17 +51,35 @@ final class OAuthEventLogSubscriberSocialIdentityTest extends UnitTestCase
             $this->faker->uuid(),
             $this->faker->uuid(),
         );
-        $context = [];
 
-        $this->expectInfoLog('Social identity unlinked', $context);
+        $context = $this->logAndAssertCommonFields(
+            $event,
+            'Social identity unlinked',
+            'oauth.social_identity_unlinked'
+        );
+
+        $this->assertSame($event->sessionId, $context['sessionId']);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function logAndAssertCommonFields(
+        SocialIdentityDomainEvent $event,
+        string $message,
+        string $eventName
+    ): array {
+        $context = [];
+        $this->expectInfoLog($message, $context);
 
         $this->subscriber->__invoke($event);
 
-        $this->assertSame('oauth.social_identity_unlinked', $context['event']);
+        $this->assertSame($eventName, $context['event']);
         $this->assertSame($event->userId, $context['userId']);
-        $this->assertSame('google', $context['provider']);
-        $this->assertSame($event->sessionId, $context['sessionId']);
+        $this->assertSame($event->provider, $context['provider']);
         $this->assertSame($event->occurredOn(), $context['timestamp']);
+
+        return $context;
     }
 
     /**

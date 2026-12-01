@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\OAuth\Infrastructure\Publisher;
 
+use App\OAuth\Domain\Event\SocialIdentityDomainEvent;
 use App\OAuth\Domain\Event\SocialIdentityLinkedEvent;
 use App\OAuth\Domain\Event\SocialIdentityUnlinkedEvent;
 use App\OAuth\Domain\Factory\Event\OAuthEventFactoryInterface;
@@ -41,18 +42,11 @@ final class OAuthPublisherSocialIdentityTest extends UnitTestCase
         $userId = $this->faker->uuid();
         $provider = $this->faker->word();
         $eventId = $this->faker->uuid();
-        $event = new SocialIdentityLinkedEvent($userId, $provider, $eventId);
-
-        $this->eventIdFactory->expects($this->once())
-            ->method('generate')
-            ->willReturn($eventId);
-        $this->eventFactory->expects($this->once())
-            ->method('createSocialIdentityLinked')
-            ->with($userId, $provider, $eventId)
-            ->willReturn($event);
-        $this->eventBus->expects($this->once())
-            ->method('publish')
-            ->with($event);
+        $this->expectPublication(
+            'createSocialIdentityLinked',
+            [$userId, $provider, $eventId],
+            new SocialIdentityLinkedEvent($userId, $provider, $eventId)
+        );
 
         $this->publisher->publishSocialIdentityLinked($userId, $provider);
     }
@@ -63,19 +57,32 @@ final class OAuthPublisherSocialIdentityTest extends UnitTestCase
         $provider = $this->faker->word();
         $sessionId = $this->faker->uuid();
         $eventId = $this->faker->uuid();
-        $event = new SocialIdentityUnlinkedEvent($userId, $provider, $sessionId, $eventId);
+        $this->expectPublication(
+            'createSocialIdentityUnlinked',
+            [$userId, $provider, $sessionId, $eventId],
+            new SocialIdentityUnlinkedEvent($userId, $provider, $sessionId, $eventId)
+        );
 
+        $this->publisher->publishSocialIdentityUnlinked($userId, $provider, $sessionId);
+    }
+
+    /**
+     * @param array<int, string> $factoryArguments the last one is the generated event id
+     */
+    private function expectPublication(
+        string $factoryMethod,
+        array $factoryArguments,
+        SocialIdentityDomainEvent $event
+    ): void {
         $this->eventIdFactory->expects($this->once())
             ->method('generate')
-            ->willReturn($eventId);
+            ->willReturn($event->eventId());
         $this->eventFactory->expects($this->once())
-            ->method('createSocialIdentityUnlinked')
-            ->with($userId, $provider, $sessionId, $eventId)
+            ->method($factoryMethod)
+            ->with(...$factoryArguments)
             ->willReturn($event);
         $this->eventBus->expects($this->once())
             ->method('publish')
             ->with($event);
-
-        $this->publisher->publishSocialIdentityUnlinked($userId, $provider, $sessionId);
     }
 }

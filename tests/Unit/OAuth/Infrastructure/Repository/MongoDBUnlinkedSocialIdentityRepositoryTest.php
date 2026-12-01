@@ -7,29 +7,12 @@ namespace App\Tests\Unit\OAuth\Infrastructure\Repository;
 use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Infrastructure\Repository\MongoDBUnlinkedSocialIdentityRepository;
-use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
-use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
-use Doctrine\ODM\MongoDB\DocumentManager;
-use PHPUnit\Framework\MockObject\MockObject;
 use RuntimeException;
 
-final class MongoDBUnlinkedSocialIdentityRepositoryTest extends UnitTestCase
+final class MongoDBUnlinkedSocialIdentityRepositoryTest extends
+    MongoDBSocialIdentityRepositoryTestCase
 {
-    private DocumentManager&MockObject $documentManager;
-    private ManagerRegistry&MockObject $registry;
-
-    #[\Override]
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->documentManager = $this->createMock(DocumentManager::class);
-        $this->registry = $this->createMock(ManagerRegistry::class);
-        $this->registry->method('getManagerForClass')
-            ->willReturn($this->documentManager);
-    }
-
     public function testSavePersistsAndFlushes(): void
     {
         $tombstone = $this->createTombstone();
@@ -73,19 +56,6 @@ final class MongoDBUnlinkedSocialIdentityRepositoryTest extends UnitTestCase
         $this->createRepository()->save($this->createTombstone());
     }
 
-    public function testDeleteRemovesAndFlushes(): void
-    {
-        $tombstone = $this->createTombstone();
-
-        $this->documentManager->expects($this->once())
-            ->method('remove')
-            ->with($tombstone);
-        $this->documentManager->expects($this->once())
-            ->method('flush');
-
-        $this->createRepository()->delete($tombstone);
-    }
-
     public function testFindByUserAndProviderAccountQueriesAllThreeKeys(): void
     {
         $userId = $this->faker->uuid();
@@ -105,6 +75,19 @@ final class MongoDBUnlinkedSocialIdentityRepositoryTest extends UnitTestCase
                 $providerId
             )
         );
+    }
+
+    #[\Override]
+    protected function createEntity(): object
+    {
+        return $this->createTombstone();
+    }
+
+    #[\Override]
+    protected function deleteWithRepository(object $entity): void
+    {
+        assert($entity instanceof UnlinkedSocialIdentity);
+        $this->createRepository()->delete($entity);
     }
 
     /**

@@ -192,35 +192,17 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
 
     public function testReportsMissingProviderEmailAsResultCode(): void
     {
-        $this->oAuthProvider->method('supportsPkce')->willReturn(true);
-        $this->oAuthProvider->method('exchangeCode')->willReturn('token');
-        $this->oAuthProvider->method('fetchProfile')
-            ->willThrowException(new OAuthEmailUnavailableException('github'));
-        $this->expectNothingLinked();
-
-        $command = $this->createCommand();
-        $this->createHandler()->handle($this->userId, $this->createPayload(), $command);
-
-        $this->assertSame(
-            'provider_email_unavailable',
-            $command->getResponse()->getLinkResult()
+        $this->assertProfileFailureReportedAs(
+            new OAuthEmailUnavailableException('github'),
+            'provider_email_unavailable'
         );
     }
 
     public function testReportsUnverifiedProviderEmailAsResultCode(): void
     {
-        $this->oAuthProvider->method('supportsPkce')->willReturn(true);
-        $this->oAuthProvider->method('exchangeCode')->willReturn('token');
-        $this->oAuthProvider->method('fetchProfile')
-            ->willThrowException(new UnverifiedProviderEmailException('github'));
-        $this->expectNothingLinked();
-
-        $command = $this->createCommand();
-        $this->createHandler()->handle($this->userId, $this->createPayload(), $command);
-
-        $this->assertSame(
-            'unverified_provider_email',
-            $command->getResponse()->getLinkResult()
+        $this->assertProfileFailureReportedAs(
+            new UnverifiedProviderEmailException('github'),
+            'unverified_provider_email'
         );
     }
 
@@ -376,5 +358,20 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
             $this->publisher,
             $this->sessions,
         );
+    }
+
+    private function assertProfileFailureReportedAs(
+        \Throwable $failure,
+        string $expectedResult
+    ): void {
+        $this->oAuthProvider->method('supportsPkce')->willReturn(true);
+        $this->oAuthProvider->method('exchangeCode')->willReturn('token');
+        $this->oAuthProvider->method('fetchProfile')->willThrowException($failure);
+        $this->expectNothingLinked();
+
+        $command = $this->createCommand();
+        $this->createHandler()->handle($this->userId, $this->createPayload(), $command);
+
+        $this->assertSame($expectedResult, $command->getResponse()->getLinkResult());
     }
 }

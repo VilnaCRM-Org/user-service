@@ -6,9 +6,8 @@ namespace App\Tests\Unit\OAuth\Domain\Event;
 
 use App\OAuth\Domain\Event\OAuthDomainEvent;
 use App\OAuth\Domain\Event\SocialIdentityUnlinkedEvent;
-use App\Tests\Unit\UnitTestCase;
 
-final class SocialIdentityUnlinkedEventTest extends UnitTestCase
+final class SocialIdentityUnlinkedEventTest extends SocialIdentityDomainEventTestCase
 {
     public function testConstructSetsProperties(): void
     {
@@ -31,34 +30,21 @@ final class SocialIdentityUnlinkedEventTest extends UnitTestCase
         $this->assertInstanceOf(OAuthDomainEvent::class, $event);
     }
 
-    public function testEventNameReturnsExpectedValue(): void
+    #[\Override]
+    protected function eventClass(): string
     {
-        $this->assertSame(
-            'oauth.social_identity_unlinked',
-            SocialIdentityUnlinkedEvent::eventName()
-        );
+        return SocialIdentityUnlinkedEvent::class;
     }
 
-    public function testToPrimitivesAndFromPrimitivesRoundTrip(): void
+    #[\Override]
+    protected function expectedEventName(): string
     {
-        $userId = $this->faker->uuid();
-        $provider = $this->faker->word();
-        $sessionId = $this->faker->uuid();
-        $body = [
-            'userId' => $userId,
-            'provider' => $provider,
-            'sessionId' => $sessionId,
-        ];
+        return 'oauth.social_identity_unlinked';
+    }
 
-        $event = SocialIdentityUnlinkedEvent::fromPrimitives(
-            $body,
-            $this->faker->uuid(),
-            $this->faker->dateTimeThisYear()->format('Y-m-d H:i:s')
-        );
-
-        $this->assertInstanceOf(SocialIdentityUnlinkedEvent::class, $event);
-        $this->assertSame($userId, $event->userId);
-        $this->assertSame($provider, $event->provider);
-        $this->assertSame($body, $event->toPrimitives());
+    #[\Override]
+    protected function extraBody(): array
+    {
+        return ['sessionId' => $this->faker->uuid()];
     }
 }

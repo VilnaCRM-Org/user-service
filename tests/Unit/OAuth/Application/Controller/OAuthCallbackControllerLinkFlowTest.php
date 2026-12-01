@@ -5,45 +5,15 @@ declare(strict_types=1);
 namespace App\Tests\Unit\OAuth\Application\Controller;
 
 use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
-use App\OAuth\Application\Controller\OAuthCallbackController;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
-use App\OAuth\Application\Factory\OAuthCallbackCommandFactory;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
-use App\OAuth\Application\Factory\SocialLinkRedirectUrlFactory;
-use App\Shared\Application\Factory\FrontendUrlFactory;
-use App\Shared\Domain\Bus\Command\CommandBusInterface;
-use App\Tests\Unit\UnitTestCase;
-use App\User\Application\Factory\AuthCookieFactoryInterface;
-use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-final class OAuthCallbackControllerLinkFlowTest extends UnitTestCase
+final class OAuthCallbackControllerLinkFlowTest extends OAuthCallbackControllerTestCase
 {
     private const SETTINGS_URL = 'https://app.example.test/settings/social-networks';
-
-    private CommandBusInterface&MockObject $commandBus;
-    private AuthCookieFactoryInterface&MockObject $authCookieFactory;
-    private OAuthCallbackController $controller;
-
-    #[\Override]
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->commandBus = $this->createMock(CommandBusInterface::class);
-        $this->authCookieFactory = $this->createMock(AuthCookieFactoryInterface::class);
-        $this->controller = new OAuthCallbackController(
-            $this->commandBus,
-            $this->authCookieFactory,
-            new SocialLinkRedirectUrlFactory(
-                new FrontendUrlFactory('https://app.example.test'),
-                '/settings/social-networks',
-            ),
-            new OAuthCallbackCommandFactory(),
-        );
-    }
 
     public function testLinkFlowRedirectsToTheFrontendWithTheResultCode(): void
     {

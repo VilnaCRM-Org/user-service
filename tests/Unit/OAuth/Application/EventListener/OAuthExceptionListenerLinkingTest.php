@@ -18,37 +18,38 @@ final class OAuthExceptionListenerLinkingTest extends UnitTestCase
 {
     public function testUnlinkedProviderSignInReturns409WithStableCode(): void
     {
-        $event = $this->handle(
+        $this->assertConflictWithStableCode(
             new SocialIdentityUnlinkedException(),
-            '/api/auth/social/github/callback'
-        );
-
-        $body = $this->assertConflict($event);
-        $this->assertSame('social_identity_unlinked', $body['error_code']);
-        $this->assertSame(
-            strtolower(SocialIdentityUnlinkedException::ERROR_CODE),
-            $body['error_code']
-        );
-        $this->assertSame(
-            'This provider account was unlinked. Sign in another way to link it again.',
-            $body['detail']
+            '/api/auth/social/github/callback',
+            ['social_identity_unlinked', SocialIdentityUnlinkedException::ERROR_CODE],
+            'This provider account was unlinked. Sign in another way to link it again.'
         );
     }
 
     public function testStartingALinkForALinkedProviderReturns409WithStableCode(): void
     {
-        $event = $this->handle(
+        $this->assertConflictWithStableCode(
             new ProviderAlreadyLinkedException(),
-            '/api/social-identities/github/link'
+            '/api/social-identities/github/link',
+            ['provider_already_linked', ProviderAlreadyLinkedException::ERROR_CODE],
+            'This provider is already linked to your account.'
         );
+    }
 
-        $body = $this->assertConflict($event);
-        $this->assertSame('provider_already_linked', $body['error_code']);
-        $this->assertSame(
-            strtolower(ProviderAlreadyLinkedException::ERROR_CODE),
-            $body['error_code']
-        );
-        $this->assertSame('This provider is already linked to your account.', $body['detail']);
+    /**
+     * @param array{string, string} $codes the expected code and the exception's ERROR_CODE
+     */
+    private function assertConflictWithStableCode(
+        \Throwable $exception,
+        string $path,
+        array $codes,
+        string $detail
+    ): void {
+        $body = $this->assertConflict($this->handle($exception, $path));
+
+        $this->assertSame($codes[0], $body['error_code']);
+        $this->assertSame(strtolower($codes[1]), $body['error_code']);
+        $this->assertSame($detail, $body['detail']);
     }
 
     private function handle(\Throwable $exception, string $path): ExceptionEvent

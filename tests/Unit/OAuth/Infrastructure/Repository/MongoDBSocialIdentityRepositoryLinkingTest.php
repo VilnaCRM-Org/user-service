@@ -9,29 +9,12 @@ use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Infrastructure\Repository\MongoDBSocialIdentityRepository;
-use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
-use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
-use Doctrine\ODM\MongoDB\DocumentManager;
-use PHPUnit\Framework\MockObject\MockObject;
 use RuntimeException;
 
-final class MongoDBSocialIdentityRepositoryLinkingTest extends UnitTestCase
+final class MongoDBSocialIdentityRepositoryLinkingTest extends
+    MongoDBSocialIdentityRepositoryTestCase
 {
-    private DocumentManager&MockObject $documentManager;
-    private ManagerRegistry&MockObject $registry;
-
-    #[\Override]
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->documentManager = $this->createMock(DocumentManager::class);
-        $this->registry = $this->createMock(ManagerRegistry::class);
-        $this->registry->method('getManagerForClass')
-            ->willReturn($this->documentManager);
-    }
-
     public function testSaveMapsADuplicateProviderAccountToAnAlreadyLinkedRefusal(): void
     {
         $identity = $this->createIdentity();
@@ -79,22 +62,6 @@ final class MongoDBSocialIdentityRepositoryLinkingTest extends UnitTestCase
         $this->createRepository()->save($identity);
     }
 
-    public function testDeleteRemovesAndFlushes(): void
-    {
-        $identity = $this->createIdentity();
-
-        $this->documentManager->expects($this->once())
-            ->method('remove')
-            ->with($identity);
-        $this->documentManager->expects($this->once())
-            ->method('flush');
-
-        (new MongoDBSocialIdentityRepository(
-            $this->documentManager,
-            $this->registry,
-        ))->delete($identity);
-    }
-
     public function testFindByUserIdReturnsOldestFirstAsList(): void
     {
         $userId = $this->faker->uuid();
@@ -110,6 +77,19 @@ final class MongoDBSocialIdentityRepositoryLinkingTest extends UnitTestCase
             ->willReturn([3 => $first, 7 => $second]);
 
         $this->assertSame([$first, $second], $repository->findByUserId($userId));
+    }
+
+    #[\Override]
+    protected function createEntity(): object
+    {
+        return $this->createIdentity();
+    }
+
+    #[\Override]
+    protected function deleteWithRepository(object $entity): void
+    {
+        assert($entity instanceof SocialIdentity);
+        $this->createRepository()->delete($entity);
     }
 
     private function createRepository(): MongoDBSocialIdentityRepository

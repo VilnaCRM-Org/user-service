@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Unit\OAuth\Domain\Event;
+
+use App\OAuth\Domain\Event\SocialIdentityDomainEvent;
+use App\Tests\Unit\UnitTestCase;
+
+abstract class SocialIdentityDomainEventTestCase extends UnitTestCase
+{
+    /** @return class-string<SocialIdentityDomainEvent> */
+    abstract protected function eventClass(): string;
+
+    abstract protected function expectedEventName(): string;
+
+    /** @return array<string, string> the body fields beyond userId and provider */
+    abstract protected function extraBody(): array;
+
+    final public function testEventNameReturnsExpectedValue(): void
+    {
+        $eventClass = $this->eventClass();
+
+        $this->assertSame($this->expectedEventName(), $eventClass::eventName());
+    }
+
+    final public function testToPrimitivesAndFromPrimitivesRoundTrip(): void
+    {
+        $eventClass = $this->eventClass();
+        $body = [
+            'userId' => $this->faker->uuid(),
+            'provider' => $this->faker->word(),
+            ...$this->extraBody(),
+        ];
+
+        $event = $eventClass::fromPrimitives(
+            $body,
+            $this->faker->uuid(),
+            $this->faker->dateTimeThisYear()->format('Y-m-d H:i:s')
+        );
+
+        $this->assertInstanceOf($eventClass, $event);
+        $this->assertSame($body['userId'], $event->userId);
+        $this->assertSame($body['provider'], $event->provider);
+        $this->assertSame($body, $event->toPrimitives());
+    }
+}
