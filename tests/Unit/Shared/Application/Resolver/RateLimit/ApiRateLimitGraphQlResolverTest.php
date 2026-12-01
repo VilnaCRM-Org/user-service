@@ -285,24 +285,6 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
     }
 
-    public function testCompleteTwoFactorWithoutRepositoryOnlyThrottlesByIp(): void
-    {
-        $request = $this->createGraphQlRequest(
-            'mutation { completeTwoFactorUser(input: {pendingSessionId: "s-1"}) { id } }',
-            [],
-            '198.51.100.41'
-        );
-
-        $byName = array_column(
-            $this->resolveBothPhases($this->createGraphQlResolver(null, null), $request),
-            'key',
-            'name'
-        );
-
-        self::assertArrayHasKey('twofa_verification_ip', $byName);
-        self::assertArrayNotHasKey('twofa_verification_user', $byName);
-    }
-
     public function testCompleteTwoFactorWithUnknownPendingSessionOnlyThrottlesByIp(): void
     {
         $sessionId = $this->faker->uuid();

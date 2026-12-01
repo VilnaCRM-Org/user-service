@@ -19,7 +19,7 @@ use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 final readonly class PendingTwoFactorUserResolver
 {
     public function __construct(
-        private ?PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository = null,
+        private PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository,
     ) {
     }
 
@@ -30,7 +30,7 @@ final readonly class PendingTwoFactorUserResolver
      */
     public function resolve(array $pendingSessionIds): array
     {
-        if ($pendingSessionIds === [] || $this->pendingTwoFactorRepository === null) {
+        if ($pendingSessionIds === []) {
             return [];
         }
 

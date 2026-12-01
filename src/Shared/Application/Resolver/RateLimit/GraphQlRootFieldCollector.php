@@ -15,11 +15,12 @@ use GraphQL\Language\AST\SelectionSetNode;
 
 /**
  * Lists the root fields of an operation, following inline fragments and named
- * fragment spreads, and keeping every occurrence of a field (aliases are ignored
- * because only the real field name decides which rate limiter applies).
+ * fragment spreads. The executor merges fields sharing a response name (alias, or
+ * the field name) into one resolver call, so each response name is kept once, with
+ * its first field; differently aliased fields stay separate because each executes.
  *
- * Fields under `@skip` or `@include(if: false)` and identical unaliased duplicates
- * are counted too: the collector can only over-count, never under-count.
+ * Fields under `@skip` or `@include(if: false)` are counted too: the collector can
+ * only over-count those, never under-count.
  */
 final readonly class GraphQlRootFieldCollector
 {
@@ -36,7 +37,12 @@ final readonly class GraphQlRootFieldCollector
         }
         $visited = [];
 
-        return $this->collectFields($operation->selectionSet, $fragments, $visited);
+        $unique = [];
+        foreach ($this->collectFields($operation->selectionSet, $fragments, $visited) as $field) {
+            $unique[($field->alias ?? $field->name)->value] ??= $field;
+        }
+
+        return array_values($unique);
     }
 
     /**

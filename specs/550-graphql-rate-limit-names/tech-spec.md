@@ -1,6 +1,6 @@
 # Tech spec: GraphQL auth mutations bypass rate limiting (#550)
 
-Delivery scale: QUICK (security bug fix inside the rate-limit resolver directory, no API contract change).
+Delivery scale: QUICK (security bug fix touching the rate-limit listener flow, service wiring, new resolver classes, tests and Behat; no API contract change).
 
 ## Problem
 
@@ -17,20 +17,24 @@ same wrong names, so they passed.
 
 ## Fix
 
-- Six public constants plus `THROTTLED_MUTATIONS` on the resolver; the `match` uses only the
-  constants. When #547 and #551 merge, their arms (`updateUser`, `setPasswordUser`,
-  `confirmEmailChangeUser`, `cancelEmailChangeUser`, `unlinkSocialIdentityUser`) must become
-  constants listed in `THROTTLED_MUTATIONS` too.
+- Eleven public constants plus `THROTTLED_MUTATIONS` on the resolver (`signInUser`,
+  `refreshTokenUser`, `completeTwoFactorUser`, `confirmPasswordResetUser`, `signOutUser`,
+  `signOutAllUser`, `updateUser`, `setPasswordUser`, `confirmEmailChangeUser`,
+  `cancelEmailChangeUser`, `removeAvatarUser`); the `match` uses only the constants and a unit
+  test keeps the list equal to the schema.
 - Alternative transports and inline arguments are in scope (found in review): a regex over the
   raw query and `variables.input` let aliases, comments, fragments, inline arguments,
   `application/graphql` bodies, URL query parameters and GET requests slip through.
   `GraphQlMutationInvocationExtractor` now rebuilds what API Platform executes
   (`GraphQlRequestParameterResolver` mirrors `EntrypointAction::parseRequest`), parses the
   query with the webonyx parser injected as a closure (see Design: no static access, syntax
-  error: no targets), selects the mutation
-  operations (`operationName` or all), walks root fields through inline fragments and named
-  fragment spreads (each fragment once), ignores aliases and emits one `(field, input)` pair
-  per occurrence. `input` comes from the AST (inline literals, variables, variable defaults,
+  error: no targets), selects the
+  operation the executor runs (the one named by `operationName`, or the only one when the
+  document holds a single operation; several operations without a name are rejected by GraphQL,
+  so no targets), walks root fields through inline fragments and named
+  fragment spreads (each fragment once), merges fields sharing a response name (alias or field name) into one, like the executor, and
+  emits one `(field, input)` pair per remaining occurrence; the result is memoised on the
+  request so both phases parse the body once. `input` comes from the AST (inline literals, variables, variable defaults,
   nesting), so each `signInUser` call consumes its own per-email limiter.
 - The old `completeTwoFactor` substring match in `ApiRateLimitAuthTargetResolver` was removed;
   the GraphQL resolver is the single source (it also matched `completeTwoFactorUser`, which

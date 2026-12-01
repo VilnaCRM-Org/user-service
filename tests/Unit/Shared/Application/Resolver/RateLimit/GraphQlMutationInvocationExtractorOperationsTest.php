@@ -78,6 +78,66 @@ final class GraphQlMutationInvocationExtractorOperationsTest extends UnitTestCas
         self::assertSame(['refreshTokenUser'], array_column($invocations, 'field'));
     }
 
+    public function testQueryBesideMutationYieldsNothingWithoutOperationName(): void
+    {
+        $request = $this->jsonRequest([
+            'query' => implode(' ', [
+                'query Q { me { id } } ',
+                'mutation M { signOutUser(input: {}) { id } }',
+            ]),
+        ]);
+
+        self::assertSame([], $this->extractor->extract($request));
+    }
+
+    public function testMutationBesideQueryRunsWhenOperationNameSelectsIt(): void
+    {
+        $request = $this->jsonRequest([
+            'query' => implode(' ', [
+                'query Q { me { id } } ',
+                'mutation M { signOutUser(input: {}) { id } }',
+            ]),
+            'operationName' => 'M',
+        ]);
+
+        self::assertSame(
+            ['signOutUser'],
+            array_column($this->extractor->extract($request), 'field')
+        );
+    }
+
+    public function testFieldsSharingAResponseNameAreReportedOnceWithTheFirstInput(): void
+    {
+        $request = $this->jsonRequest([
+            'query' => implode(' ', [
+                'mutation { signInUser(input: {email: "1@b.c"}) { id } ',
+                '... on Mutation { signInUser(input: {email: "2@b.c"}) { id } } ',
+                '...F } fragment F on Mutation { signInUser(input: {email: "3@b.c"}) { id } }',
+            ]),
+        ]);
+
+        self::assertSame(
+            [['email' => '1@b.c']],
+            array_column($this->extractor->extract($request), 'input')
+        );
+    }
+
+    public function testSameFieldUnderDifferentAliasesIsReportedPerAlias(): void
+    {
+        $request = $this->jsonRequest([
+            'query' => implode(' ', [
+                'mutation { signInUser(input: {}) { id } ',
+                'a: signInUser(input: {}) { id } b: refreshTokenUser(input: {}) { id } ',
+                'refreshTokenUser(input: {}) { id } }',
+            ]),
+        ]);
+
+        self::assertSame(
+            ['signInUser', 'signInUser', 'refreshTokenUser', 'refreshTokenUser'],
+            array_column($this->extractor->extract($request), 'field')
+        );
+    }
+
     public function testMutuallyRecursiveFragmentsAreExpandedOnce(): void
     {
         $request = $this->jsonRequest([

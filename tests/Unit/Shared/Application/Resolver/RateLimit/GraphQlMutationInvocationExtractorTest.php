@@ -181,7 +181,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
         );
     }
 
-    public function testEveryMutationOperationIsExtractedWithoutOperationName(): void
+    public function testSeveralOperationsWithoutOperationNameYieldNothing(): void
     {
         $request = $this->jsonRequest([
             'query' => implode(' ', [
@@ -190,7 +190,7 @@ final class GraphQlMutationInvocationExtractorTest extends UnitTestCase
             ]),
         ]);
 
-        self::assertCount(2, $this->extractor->extract($request));
+        self::assertSame([], $this->extractor->extract($request));
     }
 
     public function testUnknownOperationNameYieldsNothing(): void

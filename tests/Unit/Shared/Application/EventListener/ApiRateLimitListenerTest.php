@@ -19,6 +19,7 @@ use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
 use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
 use App\Shared\Application\Resolver\RateLimit\PendingTwoFactorUserResolver;
 use App\Tests\Unit\UnitTestCase;
+use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
 use GraphQL\Language\Parser;
 use LogicException;
@@ -341,7 +342,9 @@ final class ApiRateLimitListenerTest extends UnitTestCase
             ),
             $clientIdentityResolver,
             new ApiRateLimitPathResolver(),
-            new PendingTwoFactorUserResolver(),
+            new PendingTwoFactorUserResolver(
+                $this->createStub(PendingTwoFactorRepositoryInterface::class)
+            ),
         );
     }
 

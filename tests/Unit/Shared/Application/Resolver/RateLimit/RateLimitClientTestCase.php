@@ -94,7 +94,10 @@ abstract class RateLimitClientTestCase extends UnitTestCase
             ),
             $resolver,
             new ApiRateLimitPathResolver(),
-            new PendingTwoFactorUserResolver($pendingTwoFactorRepository),
+            new PendingTwoFactorUserResolver(
+                $pendingTwoFactorRepository
+                    ?? $this->createStub(PendingTwoFactorRepositoryInterface::class)
+            ),
         );
     }
 

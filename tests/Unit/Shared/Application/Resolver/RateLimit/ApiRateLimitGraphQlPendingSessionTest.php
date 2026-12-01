@@ -96,13 +96,6 @@ final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlRes
         self::assertSame([], $resolver->resolveDeferred($rest));
     }
 
-    public function testWithoutRepositoryThereIsNoDeferredTarget(): void
-    {
-        $request = $this->createGraphQlRequest($this->buildQuery(['s-1']));
-
-        self::assertSame([], $this->createGraphQlResolver(null, null)->resolveDeferred($request));
-    }
-
     private function createRepositoryResolving(
         int $expectedReads
     ): PendingTwoFactorRepositoryInterface {

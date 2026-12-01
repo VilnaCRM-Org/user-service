@@ -23,6 +23,8 @@ use Symfony\Component\HttpFoundation\Request;
  */
 final readonly class GraphQlMutationInvocationExtractor
 {
+    private const INVOCATIONS_ATTRIBUTE = '_graphql_rate_limit_invocations';
+
     /**
      * @param Closure(string, array<string, bool>): DocumentNode $documentParser the executor's
      *        parser (webonyx offers it only as a static entry point, so the container
@@ -37,9 +39,30 @@ final readonly class GraphQlMutationInvocationExtractor
     }
 
     /**
+     * The request body is parsed once: the result is kept on the request so every
+     * rate-limit phase of the same request reuses it.
+     *
      * @return list<GraphQlMutationInvocation>
      */
     public function extract(Request $request): array
+    {
+        if ($request->attributes->has(self::INVOCATIONS_ATTRIBUTE)) {
+            /** @var list<GraphQlMutationInvocation> $cached */
+            $cached = $request->attributes->get(self::INVOCATIONS_ATTRIBUTE);
+
+            return $cached;
+        }
+
+        $invocations = $this->buildInvocations($request);
+        $request->attributes->set(self::INVOCATIONS_ATTRIBUTE, $invocations);
+
+        return $invocations;
+    }
+
+    /**
+     * @return list<GraphQlMutationInvocation>
+     */
+    private function buildInvocations(Request $request): array
     {
         $parameters = $this->parameterResolver->resolve($request);
         if ($parameters === null) {
@@ -79,23 +102,53 @@ final readonly class GraphQlMutationInvocationExtractor
     }
 
     /**
+     * Mirrors the executor: without an operation name only a document holding exactly
+     * one operation (of any kind) runs; otherwise the request is rejected unexecuted.
+     *
      * @return list<OperationDefinitionNode>
      */
     private function selectOperations(
         DocumentNode $document,
         ?string $operationName
     ): array {
+        $operations = $this->operationsOf($document);
+        $selected = $operationName === null
+            ? $this->soleOperation($operations)
+            : array_filter(
+                $operations,
+                static fn (OperationDefinitionNode $operation): bool => $operation->name?->value
+                    === $operationName
+            );
+
+        return array_values(array_filter(
+            $selected,
+            static fn (OperationDefinitionNode $operation): bool => $operation->operation
+                === 'mutation'
+        ));
+    }
+
+    /**
+     * @return list<OperationDefinitionNode>
+     */
+    private function operationsOf(DocumentNode $document): array
+    {
         $operations = [];
         foreach ($document->definitions as $definition) {
-            if (
-                $definition instanceof OperationDefinitionNode
-                && $definition->operation === 'mutation'
-                && ($operationName === null || $definition->name?->value === $operationName)
-            ) {
+            if ($definition instanceof OperationDefinitionNode) {
                 $operations[] = $definition;
             }
         }
 
         return $operations;
+    }
+
+    /**
+     * @param list<OperationDefinitionNode> $operations
+     *
+     * @return list<OperationDefinitionNode>
+     */
+    private function soleOperation(array $operations): array
+    {
+        return count($operations) === 1 ? $operations : [];
     }
 }
