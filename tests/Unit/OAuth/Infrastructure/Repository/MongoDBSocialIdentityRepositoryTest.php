@@ -7,30 +7,17 @@ namespace App\Tests\Unit\OAuth\Infrastructure\Repository;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Infrastructure\Repository\MongoDBSocialIdentityRepository;
-use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
-use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
-use Doctrine\ODM\MongoDB\DocumentManager;
-use PHPUnit\Framework\MockObject\MockObject;
 
-final class MongoDBSocialIdentityRepositoryTest extends UnitTestCase
+final class MongoDBSocialIdentityRepositoryTest extends
+    MongoDBSocialIdentityRepositoryTestCase
 {
-    private DocumentManager|MockObject $documentManager;
-    private ManagerRegistry|MockObject $registry;
     private MongoDBSocialIdentityRepository $repository;
 
     #[\Override]
     protected function setUp(): void
     {
         parent::setUp();
-
-        $this->documentManager = $this->createMock(DocumentManager::class);
-        $this->registry = $this->createMock(ManagerRegistry::class);
-        $this->registry
-            ->expects($this->atLeastOnce())
-            ->method('getManagerForClass')
-            ->with(SocialIdentity::class)
-            ->willReturn($this->documentManager);
 
         $this->repository = new MongoDBSocialIdentityRepository(
             $this->documentManager,
@@ -91,22 +78,30 @@ final class MongoDBSocialIdentityRepositoryTest extends UnitTestCase
         array $criteria,
         SocialIdentity $returnValue,
     ): MongoDBSocialIdentityRepository {
-        $repository = $this->getMockBuilder(
-            MongoDBSocialIdentityRepository::class
-        )
-            ->setConstructorArgs([
-                $this->documentManager,
-                $this->registry,
-            ])
-            ->onlyMethods(['findOneBy'])
-            ->getMock();
+        return $this->createRepositoryFindingOne(
+            MongoDBSocialIdentityRepository::class,
+            $criteria,
+            $returnValue,
+        );
+    }
 
-        $repository->expects($this->once())
-            ->method('findOneBy')
-            ->with($criteria)
-            ->willReturn($returnValue);
+    #[\Override]
+    protected function documentClass(): string
+    {
+        return SocialIdentity::class;
+    }
 
-        return $repository;
+    #[\Override]
+    protected function createEntity(): object
+    {
+        return $this->createSocialIdentity();
+    }
+
+    #[\Override]
+    protected function deleteWithRepository(object $entity): void
+    {
+        assert($entity instanceof SocialIdentity);
+        $this->repository->delete($entity);
     }
 
     private function createSocialIdentity(): SocialIdentity

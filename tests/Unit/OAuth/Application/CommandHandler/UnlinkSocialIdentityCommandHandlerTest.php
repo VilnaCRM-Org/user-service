@@ -9,6 +9,7 @@ use App\OAuth\Application\CommandHandler\UnlinkSocialIdentityCommandHandler;
 use App\OAuth\Application\Factory\OAuthProviderFactory;
 use App\OAuth\Application\Service\SocialIdentityUnlinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
+use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
 use App\OAuth\Domain\Exception\LastSignInMethodException;
 use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
@@ -56,7 +57,9 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $identity = $this->createIdentity();
         $this->users->method('findById')->with($this->userId)->willReturn($this->createUser(true));
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
-        $this->identities->expects($this->once())->method('delete')->with($identity);
+        $this->identities->expects($this->once())
+            ->method('removeAndRecordUnlink')
+            ->with($identity, $this->isInstanceOf(UnlinkedSocialIdentity::class));
         $this->publisher->expects($this->once())
             ->method('publishSocialIdentityUnlinked')
             ->with($this->userId, 'github', 'session-id');
@@ -70,7 +73,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->users->method('findById')->willReturn($this->createUser(false));
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->method('findByUserId')->willReturn([$identity]);
-        $this->identities->expects($this->never())->method('delete');
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
         $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
 
         $this->expectException(LastSignInMethodException::class);
@@ -89,10 +92,42 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->createHandler($this->recentSessions())->__invoke($this->createCommand());
     }
 
+    public function testARefusedUnlinkNeverConsumesTheSecondFactorCode(): void
+    {
+        $user = $this->createUser(true);
+        $user->setTwoFactorEnabled(true);
+        $this->users->method('findById')->willReturn($user);
+        $this->identities->method('findByUserIdAndProvider')->willReturn(null);
+        $this->twoFactor->expects($this->never())->method('verifyAndConsumeOrFail');
+
+        $this->expectException(SocialIdentityNotFoundException::class);
+
+        $this->createHandler($this->recentSessions())->__invoke(
+            new UnlinkSocialIdentityCommand('github', $this->userId, 'session-id', '123456')
+        );
+    }
+
+    public function testTheLastSignInGuardNeverConsumesTheSecondFactorCode(): void
+    {
+        $identity = $this->createIdentity();
+        $user = $this->createUser(false);
+        $user->setTwoFactorEnabled(true);
+        $this->users->method('findById')->willReturn($user);
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->method('findByUserId')->willReturn([$identity]);
+        $this->twoFactor->expects($this->never())->method('verifyAndConsumeOrFail');
+
+        $this->expectException(LastSignInMethodException::class);
+
+        $this->createHandler($this->recentSessions())->__invoke(
+            new UnlinkSocialIdentityCommand('github', $this->userId, 'session-id', '123456')
+        );
+    }
+
     public function testFailsWhenTheUserDoesNotExist(): void
     {
         $this->users->method('findById')->willReturn(null);
-        $this->identities->expects($this->never())->method('delete');
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
         $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
 
         $this->expectException(UserNotFoundException::class);
@@ -105,7 +140,9 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $sessions = $this->createMock(AuthSessionRepositoryInterface::class);
         $sessions->method('findById')->willReturn(null);
         $this->users->method('findById')->willReturn($this->createUser(true));
-        $this->identities->expects($this->never())->method('delete');
+        $this->identities->method('findByUserIdAndProvider')
+            ->willReturn($this->createIdentity());
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
 
         $this->expectException(AccessDeniedHttpException::class);
 
@@ -117,7 +154,9 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $user = $this->createUser(true);
         $user->setTwoFactorEnabled(true);
         $this->users->method('findById')->willReturn($user);
-        $this->identities->expects($this->never())->method('delete');
+        $this->identities->method('findByUserIdAndProvider')
+            ->willReturn($this->createIdentity());
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
         $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
 
         $this->expectException(AccessDeniedHttpException::class);

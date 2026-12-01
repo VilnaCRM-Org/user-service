@@ -29,31 +29,38 @@ final class MongoDBUnlinkedSocialIdentityRepositoryTest extends
     public function testSaveIsAnUpsertWhenTheTombstoneAlreadyExists(): void
     {
         $tombstone = $this->createTombstone();
-        $this->documentManager->method('flush')->willThrowException(
-            new RuntimeException('E11000 duplicate key error collection: social_identity_unlinks')
-        );
+        $this->documentManager->method('flush')->willThrowException(new RuntimeException(
+            'E11000 duplicate key error collection: social_identity_unlinks '
+            . 'index: user_id_1_provider_1_provider_id_1 dup key'
+        ));
         $this->documentManager->expects($this->once())->method('detach')->with($tombstone);
 
         $this->createRepository()->save($tombstone);
     }
 
-    public function testSaveTreatsTheMongoDuplicateKeyCodeAsAnUpsertToo(): void
+    public function testSaveRethrowsADuplicateKeyOfAnotherIndex(): void
     {
-        $this->documentManager->method('flush')
-            ->willThrowException(new RuntimeException('write failed', 11000));
-
-        $this->createRepository()->save($this->createTombstone());
-        $this->addToAssertionCount(1);
-    }
-
-    public function testSaveRethrowsOtherFailures(): void
-    {
-        $this->documentManager->method('flush')
-            ->willThrowException(new RuntimeException('connection lost'));
+        $tombstone = $this->createTombstone();
+        $this->documentManager->method('flush')->willThrowException(
+            new RuntimeException('E11000 duplicate key error index: _id_ dup key', 11000)
+        );
+        $this->documentManager->expects($this->once())->method('detach')->with($tombstone);
 
         $this->expectException(RuntimeException::class);
 
-        $this->createRepository()->save($this->createTombstone());
+        $this->createRepository()->save($tombstone);
+    }
+
+    public function testSaveRethrowsOtherFailuresAfterDetaching(): void
+    {
+        $tombstone = $this->createTombstone();
+        $this->documentManager->method('flush')
+            ->willThrowException(new RuntimeException('connection lost'));
+        $this->documentManager->expects($this->once())->method('detach')->with($tombstone);
+
+        $this->expectException(RuntimeException::class);
+
+        $this->createRepository()->save($tombstone);
     }
 
     public function testFindByUserAndProviderAccountQueriesAllThreeKeys(): void
@@ -78,6 +85,12 @@ final class MongoDBUnlinkedSocialIdentityRepositoryTest extends
     }
 
     #[\Override]
+    protected function documentClass(): string
+    {
+        return UnlinkedSocialIdentity::class;
+    }
+
+    #[\Override]
     protected function createEntity(): object
     {
         return $this->createTombstone();
@@ -97,18 +110,11 @@ final class MongoDBUnlinkedSocialIdentityRepositoryTest extends
         UnlinkedSocialIdentity $found,
         array $criteria,
     ): MongoDBUnlinkedSocialIdentityRepository {
-        $repository = $this->getMockBuilder(
-            MongoDBUnlinkedSocialIdentityRepository::class
-        )
-            ->setConstructorArgs([$this->documentManager, $this->registry])
-            ->onlyMethods(['findOneBy'])
-            ->getMock();
-        $repository->expects($this->once())
-            ->method('findOneBy')
-            ->with($criteria)
-            ->willReturn($found);
-
-        return $repository;
+        return $this->createRepositoryFindingOne(
+            MongoDBUnlinkedSocialIdentityRepository::class,
+            $criteria,
+            $found,
+        );
     }
 
     private function createRepository(): MongoDBUnlinkedSocialIdentityRepository

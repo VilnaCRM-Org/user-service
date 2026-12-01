@@ -9,7 +9,7 @@ use App\OAuth\Application\Service\SocialIdentityUnlinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
 use App\OAuth\Domain\Exception\LastSignInMethodException;
-use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
+use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
 use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
@@ -53,12 +53,73 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->identities->method('findByUserId')
             ->willReturn([$identity, $this->createIdentity('google', 'g-1')]);
 
-        $this->identities->expects($this->once())->method('delete')->with($identity);
         $this->unlinked->expects($this->once())
-            ->method('save')
-            ->with($this->callback($this->isTombstoneOf('gh-42')));
+            ->method('findByUserAndProviderAccount')
+            ->with($this->userId, new OAuthProvider('github'), 'gh-42')
+            ->willReturn(null);
+        $this->identities->expects($this->once())
+            ->method('removeAndRecordUnlink')
+            ->with($identity, $this->callback($this->isTombstoneOf('gh-42')));
+        $this->identities->expects($this->never())->method('delete');
 
         $this->assertSame('github', $this->unlinker->unlink($this->userId, 'github', false));
+    }
+
+    public function testUnlinkReusesTheRecordOfAnEarlierUnlink(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $earlier = new UnlinkedSocialIdentity(
+            'earlier-id',
+            new OAuthProvider('github'),
+            'gh-42',
+            $this->userId,
+            new DateTimeImmutable('-1 day'),
+        );
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->unlinked->method('findByUserAndProviderAccount')->willReturn($earlier);
+
+        $this->identities->expects($this->once())
+            ->method('removeAndRecordUnlink')
+            ->with($identity, $this->identicalTo($earlier));
+
+        $this->unlinker->unlink($this->userId, 'github', true);
+    }
+
+    public function testAssertUnlinkableReturnsTheIdentityWithoutChangingAnything(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->method('findByUserId')
+            ->willReturn([$identity, $this->createIdentity('google', 'g-1')]);
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+
+        $this->assertSame(
+            $identity,
+            $this->unlinker->assertUnlinkable($this->userId, 'github', false)
+        );
+    }
+
+    public function testAssertUnlinkableRefusesTheLastWayToSignIn(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->method('findByUserId')->willReturn([$identity]);
+
+        $this->expectException(LastSignInMethodException::class);
+
+        $this->unlinker->assertUnlinkable($this->userId, 'github', false);
+    }
+
+    public function testAssertUnlinkableAllowsTheOnlyIdentityWithAKnownPassword(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->expects($this->never())->method('findByUserId');
+
+        $this->assertSame(
+            $identity,
+            $this->unlinker->assertUnlinkable($this->userId, 'github', true)
+        );
     }
 
     public function testUnlinkNormalizesTheProviderName(): void
@@ -78,7 +139,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->method('findByUserId')->willReturn([$identity]);
 
-        $this->identities->expects($this->once())->method('delete');
+        $this->identities->expects($this->once())->method('removeAndRecordUnlink');
 
         $this->unlinker->unlink($this->userId, 'github', true);
     }
@@ -88,8 +149,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $identity = $this->createIdentity('github', 'gh-42');
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->method('findByUserId')->willReturn([$identity]);
-        $this->identities->expects($this->never())->method('delete');
-        $this->unlinked->expects($this->never())->method('save');
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
 
         $this->expectException(LastSignInMethodException::class);
 
@@ -107,23 +167,51 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
                 [$identity, $this->createIdentity('google', 'g-1')],
                 [],
             );
-        $this->identities->expects($this->once())->method('delete')->with($identity);
         $this->identities->expects($this->once())
-            ->method('save')
-            ->with($this->callback(
-                static fn (SocialIdentity $r): bool => $r->getId() === $identity->getId()
-                    && $r->getProviderId() === 'gh-42'
-                    && (string) $r->getProvider() === 'github'
-                    && $r->getCreatedAt() === $identity->getCreatedAt()
-            ));
-        $this->unlinked->expects($this->never())->method('save');
+            ->method('removeAndRecordUnlink')
+            ->with($identity, $this->isInstanceOf(UnlinkedSocialIdentity::class));
+        $this->identities->expects($this->once())
+            ->method('restoreAndForgetUnlink')
+            ->with(
+                $this->callback(
+                    static fn (SocialIdentity $r): bool => $r->getId() === $identity->getId()
+                        && $r->getProviderId() === 'gh-42'
+                        && (string) $r->getProvider() === 'github'
+                        && $r->getUserId() === $identity->getUserId()
+                        && $r->getCreatedAt() === $identity->getCreatedAt()
+                        && $r->getLastUsedAt() === $identity->getLastUsedAt()
+                ),
+                $this->isInstanceOf(UnlinkedSocialIdentity::class),
+            );
 
         $this->expectException(LastSignInMethodException::class);
 
         $this->unlinker->unlink($this->userId, 'github', false);
     }
 
-    public function testRaceRefusalStillHoldsWhenTheIdentityWasLinkedAgainMeanwhile(): void
+    public function testTheRestoredIdentityKeepsItsLastUsedTime(): void
+    {
+        $identity = $this->createIdentity('github', 'gh-42');
+        $lastUsed = new DateTimeImmutable('-3 days');
+        $identity->touchLastUsed($lastUsed);
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->method('findByUserId')->willReturnOnConsecutiveCalls(
+            [$identity, $this->createIdentity('google', 'g-1')],
+            [],
+        );
+        $this->identities->expects($this->once())
+            ->method('restoreAndForgetUnlink')
+            ->with($this->callback(
+                static fn (SocialIdentity $r): bool => $r->getLastUsedAt() == $lastUsed
+                    && $r->getLastUsedAt() != $r->getCreatedAt()
+            ));
+
+        $this->expectException(LastSignInMethodException::class);
+
+        $this->unlinker->unlink($this->userId, 'github', false);
+    }
+
+    public function testAProviderAccountTakenMeanwhileSurfacesInsteadOfBeingSwallowed(): void
     {
         $identity = $this->createIdentity('github', 'gh-42');
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
@@ -131,11 +219,10 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
             [$identity, $this->createIdentity('google', 'g-1')],
             [],
         );
-        $this->identities->method('save')
-            ->willThrowException(new ProviderAlreadyLinkedException());
-        $this->unlinked->expects($this->never())->method('save');
+        $this->identities->method('restoreAndForgetUnlink')
+            ->willThrowException(new ProviderAccountAlreadyLinkedException());
 
-        $this->expectException(LastSignInMethodException::class);
+        $this->expectException(ProviderAccountAlreadyLinkedException::class);
 
         $this->unlinker->unlink($this->userId, 'github', false);
     }
@@ -145,7 +232,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $identity = $this->createIdentity('github', 'gh-42');
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->expects($this->never())->method('findByUserId');
-        $this->identities->expects($this->never())->method('save');
+        $this->identities->expects($this->never())->method('restoreAndForgetUnlink');
 
         $this->unlinker->unlink($this->userId, 'github', true);
     }
@@ -153,7 +240,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
     public function testUnlinkOfAProviderThatIsNotLinkedIsRefused(): void
     {
         $this->identities->method('findByUserIdAndProvider')->willReturn(null);
-        $this->identities->expects($this->never())->method('delete');
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
 
         $this->expectException(SocialIdentityNotFoundException::class);
 

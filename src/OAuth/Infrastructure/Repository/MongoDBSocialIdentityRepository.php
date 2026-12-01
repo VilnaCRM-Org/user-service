@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\OAuth\Infrastructure\Repository;
 
 use App\OAuth\Domain\Entity\SocialIdentity;
+use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
 use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
+use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
@@ -35,16 +37,8 @@ final class MongoDBSocialIdentityRepository extends ServiceDocumentRepository im
     #[\Override]
     public function save(SocialIdentity $socialIdentity): void
     {
-        try {
-            $this->documentManager->persist($socialIdentity);
-            $this->documentManager->flush();
-        } catch (Throwable $error) {
-            $this->documentManager->detach($socialIdentity);
-
-            throw $this->isDuplicateKeyError($error)
-                ? $this->toLinkException($error)
-                : $error;
-        }
+        $this->documentManager->persist($socialIdentity);
+        $this->flushOrDetach([$socialIdentity], $this->toLinkException(...));
     }
 
     #[\Override]
@@ -86,6 +80,50 @@ final class MongoDBSocialIdentityRepository extends ServiceDocumentRepository im
     {
         $this->documentManager->remove($socialIdentity);
         $this->documentManager->flush();
+    }
+
+    #[\Override]
+    public function removeAndRecordUnlink(
+        SocialIdentity $socialIdentity,
+        UnlinkedSocialIdentity $unlinkRecord,
+    ): void {
+        $this->documentManager->persist($unlinkRecord);
+        $this->documentManager->remove($socialIdentity);
+        $this->flushOrDetach(
+            [$socialIdentity, $unlinkRecord],
+            static fn (): Throwable => new SocialIdentityNotFoundException(),
+        );
+    }
+
+    #[\Override]
+    public function restoreAndForgetUnlink(
+        SocialIdentity $socialIdentity,
+        UnlinkedSocialIdentity $unlinkRecord,
+    ): void {
+        $this->documentManager->persist($socialIdentity);
+        $this->documentManager->remove($unlinkRecord);
+        $this->flushOrDetach(
+            [$socialIdentity, $unlinkRecord],
+            $this->toLinkException(...),
+        );
+    }
+
+    /**
+     * One flush is one unit of work: the ODM runs its inserts before its
+     * removals, so a failure in the middle never loses the identity.
+     *
+     * @param list<object> $documents
+     * @param callable(Throwable): Throwable $onDuplicate
+     */
+    private function flushOrDetach(array $documents, callable $onDuplicate): void
+    {
+        try {
+            $this->documentManager->flush();
+        } catch (Throwable $error) {
+            array_map($this->documentManager->detach(...), $documents);
+
+            throw $this->isDuplicateKeyError($error) ? $onDuplicate($error) : $error;
+        }
     }
 
     private function isDuplicateKeyError(Throwable $error): bool

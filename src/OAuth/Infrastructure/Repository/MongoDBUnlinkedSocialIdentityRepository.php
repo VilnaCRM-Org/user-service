@@ -18,7 +18,7 @@ use Throwable;
 final class MongoDBUnlinkedSocialIdentityRepository extends ServiceDocumentRepository implements
     UnlinkedSocialIdentityRepositoryInterface
 {
-    private const DUPLICATE_KEY_ERROR_CODE = 11000;
+    private const TOMBSTONE_INDEX = 'user_id_1_provider_1_provider_id_1';
 
     public function __construct(
         private readonly DocumentManager $documentManager,
@@ -27,6 +27,11 @@ final class MongoDBUnlinkedSocialIdentityRepository extends ServiceDocumentRepos
         parent::__construct($registry, UnlinkedSocialIdentity::class);
     }
 
+    /**
+     * Upsert semantics: when a tombstone for the same user and provider
+     * account already exists, it is kept and the new record is discarded
+     * without error, so the stored `unlinkedAt` is the one of the first unlink.
+     */
     #[\Override]
     public function save(UnlinkedSocialIdentity $unlinkedSocialIdentity): void
     {
@@ -36,8 +41,7 @@ final class MongoDBUnlinkedSocialIdentityRepository extends ServiceDocumentRepos
         } catch (Throwable $error) {
             $this->documentManager->detach($unlinkedSocialIdentity);
 
-            // Upsert semantics: the tombstone of this provider account already exists.
-            if (!$this->isDuplicateKeyError($error)) {
+            if (!$this->isDuplicateTombstone($error)) {
                 throw $error;
             }
         }
@@ -63,9 +67,12 @@ final class MongoDBUnlinkedSocialIdentityRepository extends ServiceDocumentRepos
         $this->documentManager->flush();
     }
 
-    private function isDuplicateKeyError(Throwable $error): bool
+    /**
+     * Only the unique index of the tombstone itself counts: any other
+     * duplicate-key failure of the flush is a real error.
+     */
+    private function isDuplicateTombstone(Throwable $error): bool
     {
-        return $error->getCode() === self::DUPLICATE_KEY_ERROR_CODE
-            || str_contains($error->getMessage(), 'E11000');
+        return str_contains($error->getMessage(), self::TOMBSTONE_INDEX);
     }
 }

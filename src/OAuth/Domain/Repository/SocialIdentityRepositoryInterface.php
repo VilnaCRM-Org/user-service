@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace App\OAuth\Domain\Repository;
 
 use App\OAuth\Domain\Entity\SocialIdentity;
+use App\OAuth\Domain\Entity\UnlinkedSocialIdentity;
+use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
+use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
+use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 
 interface SocialIdentityRepositoryInterface
@@ -26,5 +30,33 @@ interface SocialIdentityRepositoryInterface
      */
     public function findByUserId(string $userId): array;
 
+    /**
+     * The removal must be persisted before this returns: the unlink guard
+     * counts the identities of the user right afterwards.
+     */
     public function delete(SocialIdentity $socialIdentity): void;
+
+    /**
+     * Removes the identity and stores the record of the unlink in one flush,
+     * so no sign-in can attach the provider account again between the two
+     * writes. The record is written before the identity is removed.
+     *
+     * @throws SocialIdentityNotFoundException when a concurrent unlink won
+     */
+    public function removeAndRecordUnlink(
+        SocialIdentity $socialIdentity,
+        UnlinkedSocialIdentity $unlinkRecord,
+    ): void;
+
+    /**
+     * Undoes removeAndRecordUnlink in one flush: stores the identity again and
+     * deletes the record of the unlink.
+     *
+     * @throws ProviderAlreadyLinkedException
+     * @throws ProviderAccountAlreadyLinkedException
+     */
+    public function restoreAndForgetUnlink(
+        SocialIdentity $socialIdentity,
+        UnlinkedSocialIdentity $unlinkRecord,
+    ): void;
 }
