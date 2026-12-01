@@ -20,16 +20,14 @@ use App\OAuth\Domain\ValueObject\OAuthStatePayload;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
-use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\IdFactoryInterface;
-use App\User\Domain\Entity\AuthSession;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
 
-final class OAuthLinkCallbackHandlerTest extends UnitTestCase
+final class OAuthLinkCallbackHandlerTest extends OAuthLinkFlowTestCase
 {
     private OAuthProviderInterface&MockObject $oAuthProvider;
     private SocialIdentityRepositoryInterface&MockObject $identities;
@@ -259,19 +257,6 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
     {
         $this->identities->expects($this->never())->method('save');
         $this->publisher->expects($this->never())->method('publishSocialIdentityLinked');
-    }
-
-    private function createSession(string $ownerId): AuthSession
-    {
-        return new AuthSession(
-            'session-id',
-            $ownerId,
-            '127.0.0.1',
-            'agent',
-            new DateTimeImmutable(),
-            new DateTimeImmutable('+1 day'),
-            false,
-        );
     }
 
     private function arrangeNoExistingIdentity(): void

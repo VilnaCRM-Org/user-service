@@ -21,18 +21,15 @@ use App\OAuth\Domain\ValueObject\OAuthStatePayload;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
-use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
-use App\User\Domain\Entity\AuthSession;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\PendingTwoFactorFactory;
-use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use DateTimeImmutable;
 
-final class HandleOAuthCallbackCommandHandlerLinkFlowTest extends UnitTestCase
+final class HandleOAuthCallbackCommandHandlerLinkFlowTest extends OAuthLinkFlowTestCase
 {
     public function testLinkStateLinksWithoutResolvingAUserOrIssuingASession(): void
     {
@@ -81,25 +78,9 @@ final class HandleOAuthCallbackCommandHandlerLinkFlowTest extends UnitTestCase
                 $registry,
                 $this->createLinker($userId, $idFactory),
                 $publisher,
-                $this->createSessions($userId),
+                $this->createLiveSessions($userId),
             ),
         );
-    }
-
-    private function createSessions(string $userId): AuthSessionRepositoryInterface
-    {
-        $sessions = $this->createMock(AuthSessionRepositoryInterface::class);
-        $sessions->method('findById')->willReturn(new AuthSession(
-            'session-id',
-            $userId,
-            '127.0.0.1',
-            'agent',
-            new DateTimeImmutable(),
-            new DateTimeImmutable('+1 day'),
-            false,
-        ));
-
-        return $sessions;
     }
 
     private function createPublisherExpectingOnlyLinked(string $userId): OAuthPublisherInterface

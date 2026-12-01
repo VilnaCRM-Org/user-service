@@ -18,11 +18,8 @@ use App\OAuth\Domain\ValueObject\OAuthStatePayload;
 use App\OAuth\Infrastructure\Publisher\OAuthPublisherInterface;
 use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
-use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\IdFactoryInterface;
-use App\User\Domain\Entity\AuthSession;
 use App\User\Domain\Entity\User;
-use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -32,7 +29,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  * e-mail (Facebook, X) or no verified e-mail (GitHub, Google) must still link:
  * the handler asks the provider for the id only, never for the profile.
  */
-final class OAuthLinkCallbackHandlerWithoutEmailTest extends UnitTestCase
+final class OAuthLinkCallbackHandlerWithoutEmailTest extends OAuthLinkFlowTestCase
 {
     /**
      * @return iterable<string, array{string}>
@@ -89,22 +86,6 @@ final class OAuthLinkCallbackHandlerWithoutEmailTest extends UnitTestCase
         return $identities;
     }
 
-    private function createSessions(string $userId): AuthSessionRepositoryInterface
-    {
-        $sessions = $this->createMock(AuthSessionRepositoryInterface::class);
-        $sessions->method('findById')->willReturn(new AuthSession(
-            'session-id',
-            $userId,
-            '127.0.0.1',
-            'agent',
-            new DateTimeImmutable(),
-            new DateTimeImmutable('+1 day'),
-            false,
-        ));
-
-        return $sessions;
-    }
-
     private function createUsers(string $userId): UserRepositoryInterface
     {
         $users = $this->createMock(UserRepositoryInterface::class);
@@ -143,7 +124,7 @@ final class OAuthLinkCallbackHandlerWithoutEmailTest extends UnitTestCase
             ),
             $linker,
             $this->createPublisher($userId, $name),
-            $this->createSessions($userId),
+            $this->createLiveSessions($userId),
         );
     }
 
