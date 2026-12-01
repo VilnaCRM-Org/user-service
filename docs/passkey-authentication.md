@@ -97,6 +97,11 @@ descriptors.
    record and counter, then either issues tokens/cookie or returns
    `2fa_enabled` with a `pending_session_id` when the user requires TOTP.
 
+A passkey-only account, one created by passkey sign-up, has no known password
+until the user sets one (`User.hasPassword` is `false`): the stored password is
+a random hash that is never disclosed. Such an account can use set-password,
+and the last-sign-in-method guard counts it as having no password.
+
 Users without a passkey should keep using the existing password sign-in and
 password reset flows. A failed passkey challenge does not remove password-based
 fallback.

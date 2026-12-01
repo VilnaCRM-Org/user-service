@@ -46,6 +46,7 @@ Acceptance:
 
 - The backend verifies the attestation response against the stored creation options.
 - A new user is created with a generated password hash that is not returned.
+- A passkey-only account has no known password until the user sets one (`User.hasPassword` is `false`).
 - The credential record is persisted and associated with the new user.
 - The user receives access and refresh tokens using existing session issuance.
 

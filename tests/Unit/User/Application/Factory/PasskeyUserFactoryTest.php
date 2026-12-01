@@ -55,11 +55,14 @@ final class PasskeyUserFactoryTest extends UnitTestCase
         $uuidTransformer = new UuidTransformer(new UuidFactory());
         $user = $this->createExpectedUser($uuidTransformer);
 
-        self::assertSame(
-            $user,
-            $this->createSuccessfulUserCreator($user, $uuidTransformer)
-                ->createFromSignupChallenge($challenge)
-        );
+        self::assertTrue($user->hasPassword());
+
+        $created = $this->createSuccessfulUserCreator($user, $uuidTransformer)
+            ->createFromSignupChallenge($challenge);
+
+        self::assertSame($user, $created);
+        self::assertFalse($created->hasPassword());
+        self::assertFalse($created->isPasswordKnown());
     }
 
     public function testCreateRegisteredEventCreatesUserRegisteredEvent(): void

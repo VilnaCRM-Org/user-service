@@ -51,6 +51,8 @@ final readonly class PasskeyUserFactory
             throw new UnauthorizedHttpException('Bearer', 'Invalid or expired passkey challenge.');
         }
 
+        $user->markPasswordAsUnknown();
+
         return $user;
     }
 }

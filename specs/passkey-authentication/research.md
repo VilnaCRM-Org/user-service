@@ -39,7 +39,7 @@ mutations use API Platform's `Iterable` scalar for nested WebAuthn browser JSON.
 
 - WebAuthn payloads contain binary values serialized as base64/base64url; the application must preserve raw credential records without lossy string manipulation.
 - Username-first sign-in can leak account existence if challenge responses differ for nonexistent users; the initial implementation should keep response shapes generic and document the remaining enumeration-hardening follow-up.
-- New passwordless sign-up still needs a `User.password` value for existing entity invariants; the backend should store a generated random hashed password and document password reset as the fallback credential enrollment path.
+- New passwordless sign-up still needs a `User.password` value for existing entity invariants; the backend should store a generated random hashed password and document password reset as the fallback credential enrollment path. A passkey-only account has no known password until the user sets one, so it is marked password-unknown like a social-only account.
 - CI includes Deptrac, PHP Insights, Psalm, Infection, Behat, K6, and memory soak checks; code must stay small and layer-compliant.
 
 ## Source References
