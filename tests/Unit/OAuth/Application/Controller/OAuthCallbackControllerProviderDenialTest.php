@@ -14,6 +14,8 @@ use Symfony\Component\HttpFoundation\Request;
 
 final class OAuthCallbackControllerProviderDenialTest extends OAuthCallbackControllerTestCase
 {
+    private const FRONTEND_URL = 'https://app.example.test/settings/social-networks';
+
     public function testADeniedLinkFlowRedirectsToTheFrontendAsCancelled(): void
     {
         $this->commandBus->expects($this->once())
@@ -31,14 +33,10 @@ final class OAuthCallbackControllerProviderDenialTest extends OAuthCallbackContr
 
         $this->assertInstanceOf(RedirectResponse::class, $response);
         $this->assertSame(
-            'https://app.example.test/settings/social-networks?social_link=cancelled&provider=github',
+            self::FRONTEND_URL . '?social_link=cancelled&provider=github',
             $response->getTargetUrl()
         );
-        $this->assertStringContainsString(
-            'no-store',
-            (string) $response->headers->get('Cache-Control')
-        );
-        $this->assertSame('no-cache', $response->headers->get('Pragma'));
+        $this->assertUncacheable($response);
     }
 
     public function testACallbackWithACodeIsNeverTreatedAsDenied(): void
@@ -82,6 +80,15 @@ final class OAuthCallbackControllerProviderDenialTest extends OAuthCallbackContr
     /**
      * @param array<string, string> $cookies
      */
+    private function assertUncacheable(RedirectResponse $response): void
+    {
+        $this->assertStringContainsString(
+            'no-store',
+            (string) $response->headers->get('Cache-Control')
+        );
+        $this->assertSame('no-cache', $response->headers->get('Pragma'));
+    }
+
     private function request(
         string $query,
         array $cookies = [OAuthFlowCookieFactory::COOKIE_NAME => 'binding']

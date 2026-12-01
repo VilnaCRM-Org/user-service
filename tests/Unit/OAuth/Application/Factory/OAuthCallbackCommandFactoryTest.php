@@ -62,9 +62,9 @@ final class OAuthCallbackCommandFactoryTest extends UnitTestCase
         $this->assertFalse($factory->isProviderDenial(
             $this->request('code=c&' . $denied, '', null)
         ));
-        $this->assertFalse($factory->isProviderDenial($this->request('error=server_error', '', null)));
-        $this->assertFalse($factory->isProviderDenial($this->request('error=invalid_scope', '', null)));
-        $this->assertFalse($factory->isProviderDenial($this->request('state=s', '', null)));
+        foreach (['error=server_error', 'error=invalid_scope', 'state=s'] as $query) {
+            $this->assertFalse($factory->isProviderDenial($this->request($query, '', null)));
+        }
     }
 
     private function request(string $query, string $userAgent, ?string $ip): Request

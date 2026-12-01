@@ -13,6 +13,8 @@ use RuntimeException;
 final class MongoDBUnlinkedSocialIdentityRepositoryTest extends
     MongoDBSocialIdentityRepositoryTestCase
 {
+    private const UNIQUE_INDEX = 'user_id_1_provider_1_provider_id_1';
+
     public function testSavePersistsAndFlushes(): void
     {
         $tombstone = $this->createTombstone();
@@ -30,8 +32,8 @@ final class MongoDBUnlinkedSocialIdentityRepositoryTest extends
     {
         $tombstone = $this->createTombstone();
         $this->documentManager->method('flush')->willThrowException(new RuntimeException(
-            'E11000 duplicate key error collection: social_identity_unlinks '
-            . 'index: user_id_1_provider_1_provider_id_1 dup key'
+            'E11000 duplicate key error collection: social_identity_unlinks index: '
+            . self::UNIQUE_INDEX . ' dup key'
         ));
         $this->documentManager->expects($this->once())->method('detach')->with($tombstone);
 

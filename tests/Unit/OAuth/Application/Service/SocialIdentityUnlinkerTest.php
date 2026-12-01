@@ -185,8 +185,9 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $this->identities->expects($this->once())
             ->method('saveAndForgetUnlink')
             ->with($this->callback(
-                static fn (SocialIdentity $r): bool => $r->getLastUsedAt() == $lastUsed
-                    && $r->getLastUsedAt() != $r->getCreatedAt()
+                static fn (SocialIdentity $r): bool => self::instant($r->getLastUsedAt())
+                    === self::instant($lastUsed)
+                    && self::instant($r->getLastUsedAt()) !== self::instant($r->getCreatedAt())
             ));
 
         $this->expectException(LastSignInMethodException::class);
@@ -270,6 +271,11 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
             'createdAt' => $identity->getCreatedAt(),
             'lastUsedAt' => $identity->getLastUsedAt(),
         ];
+    }
+
+    private static function instant(DateTimeImmutable $time): string
+    {
+        return $time->format('U.u');
     }
 
     private function createIdentity(string $provider, string $providerId): SocialIdentity
