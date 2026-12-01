@@ -102,12 +102,10 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
             new UserUpdate($user->getEmail(), 'NE', 'New1password', 'Old1password'),
             'current-sid'
         );
-        $this->passwordHasher->expects($this->once())
-            ->method('hash')
-            ->with('New1password')
-            ->willReturn('new-hash');
-        $this->eventFactory->method('createPasswordChanged')
-            ->willReturn(new PasswordChangedEvent($user->getEmail(), self::EVENT_ID));
+        $this->passwordHasher->expects($this->once())->method('hash')
+            ->with('New1password')->willReturn('new-hash');
+        $changed = new PasswordChangedEvent($user->getId(), $user->getEmail(), self::EVENT_ID);
+        $this->eventFactory->method('createPasswordChanged')->willReturn($changed);
         $revoked = $this->expectSessionsRevoked($user);
         $this->stubUserUpdated($user);
 
@@ -186,7 +184,13 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
     {
         $this->eventFactory->method('createUserUpdated')
             ->willReturn(
-                new UserUpdatedEvent($user->getId(), $user->getEmail(), null, self::EVENT_ID)
+                new UserUpdatedEvent(
+                    $user->getId(),
+                    $user->getEmail(),
+                    null,
+                    true,
+                    self::EVENT_ID
+                )
             );
     }
 
@@ -206,8 +210,10 @@ final class UpdateUserCommandHandlerTest extends UnitTestCase
             ->willReturn($requested);
         $this->eventFactory->expects($this->once())
             ->method('createUserUpdated')
-            ->with($user, null, self::EVENT_ID)
-            ->willReturn(new UserUpdatedEvent($user->getId(), $previous, null, self::EVENT_ID));
+            ->with($user, null, true, self::EVENT_ID)
+            ->willReturn(
+                new UserUpdatedEvent($user->getId(), $previous, null, true, self::EVENT_ID)
+            );
 
         return $requested;
     }

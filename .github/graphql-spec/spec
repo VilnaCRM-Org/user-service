@@ -83,6 +83,7 @@ type Query {
     "Returns the elements in the list that come after the specified cursor."
     after: String
   ): UserCursorConnection
+  meUser: User
 }
 
 "A node, according to the Relay specification."
@@ -203,11 +204,13 @@ type SocialIdentityPageInfo {
 type User implements Node {
   id: ID!
   confirmed: Boolean!
+  twoFactorEnabled: Boolean
 
   "Whether the account has a password set (false for social sign-in only accounts)."
   hasPassword: Boolean
 
   pendingEmail: String
+  avatarUrl: String
   email: String!
   initials: String!
 }
@@ -305,6 +308,9 @@ type Mutation {
 
   "ResendEmailTos a User."
   resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
+
+  "RemoveAvatars a User."
+  removeAvatarUser(input: removeAvatarUserInput!): removeAvatarUserPayload
 
   "RequestPasswordResets a User."
   requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
@@ -782,6 +788,18 @@ input resendEmailToUserInput {
 
 "ResendEmailTos a User."
 type resendEmailToUserPayload {
+  user: User
+  clientMutationId: String
+}
+
+"RemoveAvatars a User."
+input removeAvatarUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+"RemoveAvatars a User."
+type removeAvatarUserPayload {
   user: User
   clientMutationId: String
 }

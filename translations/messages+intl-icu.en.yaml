@@ -35,6 +35,7 @@ error:
   invalid-two-factor-code: 'Invalid two factor code'
   invalid-refresh-token: 'Invalid refresh token'
   token-not-found: 'Token not found'
+  invalid-avatar: 'Invalid avatar: { reason }'
   user-not-found: 'User not found'
   user-timed-out: 'Cannot send new email till { datetime }'
   password-already-set: 'A password is already set for this account'

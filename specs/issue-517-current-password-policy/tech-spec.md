@@ -30,7 +30,7 @@ future tightening) gets a rule message instead of a password check and cannot up
 
 | Acceptance criterion                                                             | Test                                                                                               |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Current password rules reduced on all three DTOs; `newPassword` keeps full rules | `tests/Integration/Shared/Application/Validator/CurrentPasswordValidationIntegrationTest.php`      |
+| Current password rules reduced on all three DTOs; `newPassword` keeps full rules | `tests/Integration/User/Application/Processor/CurrentPasswordValidationIntegrationTest.php`        |
 | Wrong current password (compliant or not) gives "Old password is invalid"        | Behat: `features/user_operations.feature` (PATCH, PUT), `features/user_graphql_operations.feature` |
 | Non-compliant stored password can update `initials`                              | Behat PATCH and GraphQL scenarios "whose stored password breaks the password rules"                |
 | Same user can set a compliant `newPassword`                                      | Behat PATCH, PUT and GraphQL scenarios                                                             |

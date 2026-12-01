@@ -186,7 +186,10 @@ final readonly class CompleteTwoFactorCommandHandler implements CommandHandlerIn
             || $pendingSession->isExpired()
             || $pendingSession->hasExhaustedAttempts()
         ) {
-            throw new UnauthorizedHttpException('Bearer', 'Invalid or expired two-factor session.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_SESSION_EXPIRED_MESSAGE
+            );
         }
 
         return $pendingSession;
@@ -196,7 +199,10 @@ final readonly class CompleteTwoFactorCommandHandler implements CommandHandlerIn
     {
         $user = $this->userRepository->findById($userId);
         if (!$user instanceof User || !$user->isTwoFactorEnabled()) {
-            throw new UnauthorizedHttpException('Bearer', 'Invalid or expired two-factor session.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_SESSION_EXPIRED_MESSAGE
+            );
         }
 
         return $user;
@@ -213,7 +219,10 @@ final readonly class CompleteTwoFactorCommandHandler implements CommandHandlerIn
             return;
         }
 
-        throw new UnauthorizedHttpException('Bearer', 'Invalid or expired two-factor session.');
+        throw new UnauthorizedHttpException(
+            'Bearer',
+            User::TWO_FACTOR_SESSION_EXPIRED_MESSAGE
+        );
     }
 
     private function handleTwoFactorFailure(
@@ -237,7 +246,10 @@ final readonly class CompleteTwoFactorCommandHandler implements CommandHandlerIn
             'invalid_code'
         );
 
-        throw new UnauthorizedHttpException('Bearer', 'Invalid two-factor code.');
+        throw new UnauthorizedHttpException(
+            'Bearer',
+            User::TWO_FACTOR_CODE_INVALID_MESSAGE
+        );
     }
 
     private function registerFailedAttempt(PendingTwoFactor $pendingSession): void

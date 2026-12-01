@@ -28,6 +28,7 @@ final class UserCreatedResponseFactoryTest extends UnitTestCase
                     $this->getEmailParam(),
                     $this->getInitialsParam(),
                     $this->getIdParam(),
+                    $this->getAvatarUrlParam(),
                 ],
                 []
             )
@@ -69,6 +70,15 @@ final class UserCreatedResponseFactoryTest extends UnitTestCase
             'id',
             'string',
             SchemathesisFixtures::CREATE_USER_ID
+        );
+    }
+
+    private function getAvatarUrlParam(): Parameter
+    {
+        return new Parameter(
+            'avatarUrl',
+            ['string', 'null'],
+            'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp'
         );
     }
 }

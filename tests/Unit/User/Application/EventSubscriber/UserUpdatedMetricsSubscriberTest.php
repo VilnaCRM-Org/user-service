@@ -64,6 +64,7 @@ final class UserUpdatedMetricsSubscriberTest extends UnitTestCase
     public function testInvokeEmitsMetricForPasswordChange(): void
     {
         ($this->subscriber)(new PasswordChangedEvent(
+            $this->faker->uuid(),
             $this->faker->email(),
             $this->faker->uuid()
         ));

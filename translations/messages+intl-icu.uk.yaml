@@ -35,6 +35,7 @@ error:
   invalid-two-factor-code: 'Невірний код двофакторної автентифікації'
   invalid-refresh-token: 'Невірний токен оновлення'
   token-not-found: 'Токен не знайдено'
+  invalid-avatar: 'Некоректне зображення профілю: { reason }'
   user-not-found: 'Користувача не знайдено'
   user-timed-out: 'Не можна надіслати новий лист до { datetime }'
   password-already-set: 'Пароль для цього облікового запису вже встановлено'

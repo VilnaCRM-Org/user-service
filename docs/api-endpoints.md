@@ -24,6 +24,14 @@ Here is how the form looks:
 
 <img src="https://github.com/VilnaCRM-Org/user-service/assets/81823080/214d50d6-61fc-4a43-a04e-c16b40a31581" alt="Description of the image" width="700" height="600">
 
+### Profile photo endpoints
+
+`POST /api/users/{id}/avatar` (multipart, file part `avatar`) uploads or replaces the profile photo
+of the authenticated owner and `DELETE /api/users/{id}/avatar` removes it. The photo is exposed as
+the nullable `avatarUrl` field of the user (REST and GraphQL); GraphQL also offers the
+`removeAvatarUser` mutation. Images are served publicly from `GET /api/avatars/{key}`. See
+[User profile photo](user-avatars.md).
+
 ### Social OAuth endpoints
 
 The REST API also exposes two public social sign-in endpoints:
@@ -114,6 +122,14 @@ sign-in with that provider account answers `409 social_identity_unlinked` instea
 silently re-attaching it by e-mail. Linking it again from settings clears that memory.
 Sign-in auto-linking by verified e-mail is unchanged otherwise (see #468).
 
+### Two-factor status on the User resource
+
+The `User` resource (REST `GET /api/users/{id}`, `GET /api/users`, and the GraphQL `user` and `users`
+queries) exposes `twoFactorEnabled` (`Boolean`, nullable in GraphQL). The field is readable by the owner only: it is
+resolved when the signed-in user reads their own record and is withheld for every other principal
+(omitted in REST, `null` in GraphQL, for example on the `create` mutation response). The owner also receives it in the REST `PUT`/`PATCH` responses and in the GraphQL `update` mutation response; non-owners get it omitted (REST) or `null` (GraphQL). A settings page can read it to choose between "set up 2FA"
+and "2FA is on" without calling `setupTwoFactorUser`.
+
 ## GraphQL specification
 
 You can go [here](https://github.com/VilnaCRM-Org/user-service/blob/main/.github/graphql-spec/spec), to get our GraphQL specification and then use [GraphQL Playground](https://graphql-kit.com/graphql-voyager/) to browse it.
@@ -141,6 +157,29 @@ Here is an example:
 <img src="https://github.com/VilnaCRM-Org/user-service/assets/81823080/b908d54d-e07e-4f90-9048-a0c4c661f974" alt="Description of the image" width="800" height="200">
 
 Learn more about [Developer Guide](developer-guide.md).
+
+### Error codes
+
+Every GraphQL domain, not-found, validation and HTTP-level error carries a stable `extensions.code`
+(for example `INVALID_PASSWORD` or `USER_NOT_FOUND`) next to the translated `message`. Branch on
+the code, not on the message. See [GraphQL Error Codes](graphql-error-codes.md) for the full list.
+
+### Reading the signed-in user
+
+The `meUser` query returns the user the access token belongs to, so a client does not need to decode the token or call `users(first: 1)`. It takes no arguments and requires a Bearer token or the `__Host-auth_token` cookie.
+
+```graphql
+query {
+  meUser {
+    id
+    email
+    initials
+    confirmed
+  }
+}
+```
+
+`id` is the same IRI (`/api/users/<uuid>`) that `user(id:)` returns. A request without any credentials (no `Authorization` header and no auth cookie) gets HTTP 200 with an authorization error and no user data. A request whose token is invalid or expired is rejected with HTTP 401 by the authenticator before GraphQL runs, and so is a token whose user no longer exists (`Authentication required.`); the resolver's `null` branch is only a defensive guard.
 
 ## GraphQL Password Reset Feature
 

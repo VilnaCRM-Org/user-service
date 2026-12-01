@@ -123,11 +123,17 @@ final class SetPasswordCommandHandlerTest extends UnitTestCase
     private function expectEventsAndRevocation(User $user): AllSessionsRevokedEvent
     {
         $this->eventFactory->method('createPasswordChanged')
-            ->willReturn(new PasswordChangedEvent($user->getEmail(), 'event-id'));
+            ->willReturn(new PasswordChangedEvent($user->getId(), $user->getEmail(), 'event-id'));
         $this->eventFactory->expects($this->once())
             ->method('createUserUpdated')
-            ->with($user, null, 'event-id')
-            ->willReturn(new UserUpdatedEvent($user->getId(), $user->getEmail(), null, 'event-id'));
+            ->with($user, null, false, 'event-id')
+            ->willReturn(new UserUpdatedEvent(
+                $user->getId(),
+                $user->getEmail(),
+                null,
+                false,
+                'event-id'
+            ));
         $revoked = new AllSessionsRevokedEvent($user->getId(), 'password_change', 1, 'event-id');
         $this->revoker->expects($this->once())
             ->method('revoke')

@@ -695,6 +695,7 @@ GRAPHQL;
             'HTTP_ACCEPT' => 'application/json',
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ACCEPT_LANGUAGE' => 'en',
+            'REMOTE_ADDR' => $this->faker->ipv4(),
         ];
 
         if ($accessToken !== null) {

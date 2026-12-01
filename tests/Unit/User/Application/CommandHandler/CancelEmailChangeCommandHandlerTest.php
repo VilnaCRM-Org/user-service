@@ -82,9 +82,9 @@ final class CancelEmailChangeCommandHandlerTest extends UnitTestCase
         $eventFactory = $this->createMock(UserUpdateEventFactoryInterface::class);
         $eventFactory->expects($this->once())
             ->method('createUserUpdated')
-            ->with($user, null, 'event-id')
+            ->with($user, null, false, 'event-id')
             ->willReturn(
-                new UserUpdatedEvent($user->getId(), 'old@example.com', null, 'event-id')
+                new UserUpdatedEvent($user->getId(), 'old@example.com', null, false, 'event-id')
             );
 
         return $eventFactory;

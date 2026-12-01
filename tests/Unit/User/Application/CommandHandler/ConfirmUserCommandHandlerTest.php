@@ -184,11 +184,12 @@ final class ConfirmUserCommandHandlerTest extends UnitTestCase
     {
         $this->mockUserUpdatedEventFactory->expects($this->once())
             ->method('create')
-            ->with($user, null, $this->anything())
+            ->with($user, null, false, $this->anything())
             ->willReturn(new UserUpdatedEvent(
                 $user->getId(),
                 $user->getEmail(),
                 null,
+                false,
                 $this->faker->uuid()
             ));
     }

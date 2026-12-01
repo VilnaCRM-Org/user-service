@@ -23,6 +23,13 @@ final class EmailChangeTokenNotFoundExceptionTest extends UnitTestCase
         $this->assertSame(0, $exception->getCode());
     }
 
+    public function testGetErrorCode(): void
+    {
+        $exception = new EmailChangeTokenNotFoundException();
+
+        $this->assertSame('EMAIL_CHANGE_TOKEN_NOT_FOUND', $exception->getErrorCode());
+    }
+
     public function testGetTranslationTemplate(): void
     {
         $exception = new EmailChangeTokenNotFoundException();

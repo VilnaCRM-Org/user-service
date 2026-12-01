@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Integration\User\Application\EventSubscriber;
 
 use App\Tests\Integration\TestEmailSendingUtils;
-use App\Tests\Integration\User\UserIntegrationTestCase;
 use App\User\Application\EventSubscriber\EmailChangedEventSubscriber;
 use App\User\Domain\Event\EmailChangedEvent;
 
-final class EmailChangedEventSubscriberTest extends UserIntegrationTestCase
+final class EmailChangedEventSubscriberTest extends UserEventSubscriberIntegrationTestCase
 {
     private EmailChangedEventSubscriber $subscriber;
     private TestEmailSendingUtils $emailUtils;

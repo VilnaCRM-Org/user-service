@@ -59,6 +59,30 @@ final class UserGraphQLResponseContext implements Context
     }
 
     /**
+     * @Then query response should be the user with id :id
+     */
+    public function queryResponseShouldBeUserWithId(string $id): void
+    {
+        $userData = $this->extractQueryUserData();
+
+        Assert::assertIsArray($userData);
+        Assert::assertSame('/api/users/' . $id, $userData['id'] ?? null);
+    }
+
+    /**
+     * @Then query response should contain the user's initials and confirmed status
+     */
+    public function queryResponseShouldContainInitialsAndConfirmed(): void
+    {
+        $userData = $this->extractQueryUserData();
+
+        Assert::assertIsArray($userData);
+        Assert::assertIsString($userData['initials'] ?? null);
+        Assert::assertNotSame('', $userData['initials']);
+        Assert::assertIsBool($userData['confirmed'] ?? null);
+    }
+
+    /**
      * @Then graphql response should be null
      */
     public function queryResponseShouldBeNull(): void
@@ -139,6 +163,22 @@ final class UserGraphQLResponseContext implements Context
                 'Expected authorization error, got: %s',
                 implode(', ', $errorMessages)
             )
+        );
+    }
+
+    /**
+     * @Then the GraphQL response should not contain user data
+     */
+    public function theGraphQLResponseShouldNotContainUserData(): void
+    {
+        $data = json_decode(
+            $this->state->getResponse()->getContent(),
+            true
+        );
+        Assert::assertIsArray($data);
+        $queryName = $this->state->getQueryName();
+        Assert::assertTrue(
+            !isset($data['data']) || ($data['data'][$queryName] ?? null) === null
         );
     }
 

@@ -21,6 +21,7 @@ final readonly class ApiRateLimitRequestResolver
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
         private ApiRateLimitAuthTargetResolver $authTargetResolver,
         private ApiRateLimitGraphQlResolver $graphQlResolver,
+        private ApiRateLimitUserAvatarResolver $avatarResolver,
         private ApiRateLimitPathResolver $pathResolver,
     ) {
     }
@@ -64,8 +65,20 @@ final readonly class ApiRateLimitRequestResolver
         );
         $this->appendTargets($targets, $this->authTargetResolver->resolve($request));
         $this->appendTargets($targets, $this->graphQlResolver->resolve($request));
+        $this->appendTargets($targets, $this->avatarResolver->resolve($request));
 
         return $targets;
+    }
+
+    /**
+     * Targets that need a repository read; consume them only after every target of
+     * resolveEndpointLimiters() was accepted.
+     *
+     * @return list<array{name: string, key: string}>
+     */
+    public function resolveDeferredEndpointLimiters(Request $request): array
+    {
+        return $this->graphQlResolver->resolveDeferred($request);
     }
 
     /**

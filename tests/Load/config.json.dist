@@ -8,6 +8,45 @@
   "usersFileLocation": "/loadTests/",
   "usersFileName": "users.json",
   "endpoints": {
+    "getAvatar": {
+      "setupTimeoutInMinutes": 30,
+      "teardownTimeoutInMinutes": 30,
+      "smoke": {
+        "threshold": 250,
+        "rps": 10,
+        "vus": 10,
+        "duration": 10
+      },
+      "average": {
+        "threshold": 200,
+        "rps": 50,
+        "vus": 50,
+        "duration": {
+          "rise": 5,
+          "plateau": 20,
+          "fall": 5
+        }
+      },
+      "stress": {
+        "threshold": 600,
+        "rps": 300,
+        "vus": 300,
+        "duration": {
+          "rise": 5,
+          "plateau": 20,
+          "fall": 5
+        }
+      },
+      "spike": {
+        "threshold": 8000,
+        "rps": 400,
+        "vus": 400,
+        "duration": {
+          "rise": 10,
+          "fall": 10
+        }
+      }
+    },
     "getUser": {
       "setupTimeoutInMinutes": 30,
       "teardownTimeoutInMinutes": 30,
@@ -834,6 +873,45 @@
       }
     },
     "graphQLGetUser": {
+      "setupTimeoutInMinutes": 30,
+      "teardownTimeoutInMinutes": 30,
+      "smoke": {
+        "threshold": 350,
+        "rps": 10,
+        "vus": 10,
+        "duration": 10
+      },
+      "average": {
+        "threshold": 200,
+        "rps": 50,
+        "vus": 50,
+        "duration": {
+          "rise": 5,
+          "plateau": 20,
+          "fall": 5
+        }
+      },
+      "stress": {
+        "threshold": 6000,
+        "rps": 300,
+        "vus": 300,
+        "duration": {
+          "rise": 5,
+          "plateau": 20,
+          "fall": 5
+        }
+      },
+      "spike": {
+        "threshold": 8000,
+        "rps": 400,
+        "vus": 400,
+        "duration": {
+          "rise": 10,
+          "fall": 10
+        }
+      }
+    },
+    "graphQLGetCurrentUser": {
       "setupTimeoutInMinutes": 30,
       "teardownTimeoutInMinutes": 30,
       "smoke": {

@@ -62,7 +62,8 @@ final class UpdateUserRequestFactory implements AbstractRequestFactory
             'Password1!',
             255,
             null,
-            Requirement::OPTIONAL
+            Requirement::OPTIONAL,
+            '\\S'
         );
     }
 

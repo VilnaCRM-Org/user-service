@@ -20,6 +20,7 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
         'graphQLConfirmUser',
         'graphQLCreateUser',
         'graphQLDeleteUser',
+        'graphQLGetCurrentUser',
         'graphQLGetSocialIdentities',
         'graphQLGetUser',
         'graphQLGetUsers',
@@ -82,6 +83,7 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
                 'graphQLCreateUser' => $this->exerciseCreateUser(...),
                 'graphQLUpdateUser' => $this->exerciseUpdateUser(...),
                 'graphQLDeleteUser' => $this->exerciseDeleteUser(...),
+                'graphQLGetCurrentUser' => $this->exerciseGetCurrentUser(...),
                 'graphQLGetUser' => $this->exerciseGetUser(...),
                 'graphQLGetUsers' => $this->exerciseGetUsers(...),
                 'graphQLGetSocialIdentities' => $this->exerciseGetSocialIdentities(...),
@@ -147,6 +149,27 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
         $this->assertSame(
             $this->buildGetUserId($fixture['user']->getId()),
             $payload['id'] ?? null,
+        );
+    }
+
+    private function exerciseGetCurrentUser(KernelBrowser $client, int $iteration): void
+    {
+        $fixture = $this->createUserFixture(
+            email: $this->uniqueEmail('memory-graphql-get-current-user', $iteration),
+        );
+        $payload = $this->extractGraphQlData(
+            $this->executeGraphQl(
+                $client,
+                'query { meUser { id email } }',
+                $this->issueAccessTokenForUser($fixture['user']),
+            ),
+            'meUser',
+        );
+
+        $this->assertReturnedUser(
+            $payload,
+            $fixture['user']->getId(),
+            $fixture['user']->getEmail(),
         );
     }
 

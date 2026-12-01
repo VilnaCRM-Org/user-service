@@ -12,6 +12,7 @@ final class UserUpdatedEvent extends AccountDomainEvent
         public readonly string $userId,
         public readonly string $email,
         public readonly ?string $previousEmail,
+        public readonly bool $fullNameChanged,
         string $eventId,
         ?string $occurredOn = null
     ) {
@@ -19,7 +20,7 @@ final class UserUpdatedEvent extends AccountDomainEvent
     }
 
     /**
-     * @param array<string, string|null> $body
+     * @param array<string, string|bool|null> $body
      *
      * @return self
      */
@@ -33,6 +34,7 @@ final class UserUpdatedEvent extends AccountDomainEvent
             $body['userId'],
             $body['email'],
             $body['previousEmail'] ?? null,
+            (bool) ($body['fullNameChanged'] ?? false),
             $eventId,
             $occurredOn
         );
@@ -48,9 +50,9 @@ final class UserUpdatedEvent extends AccountDomainEvent
     }
 
     /**
-     * @return array<string|null>
+     * @return array<bool|string|null>
      *
-     * @psalm-return array{userId: string, email: string, previousEmail: string|null}
+     * @psalm-return array{userId: string, email: string, previousEmail: string|null, fullNameChanged: bool}
      */
     #[\Override]
     public function toPrimitives(): array
@@ -59,6 +61,7 @@ final class UserUpdatedEvent extends AccountDomainEvent
             'userId' => $this->userId,
             'email' => $this->email,
             'previousEmail' => $this->previousEmail,
+            'fullNameChanged' => $this->fullNameChanged,
         ];
     }
 }

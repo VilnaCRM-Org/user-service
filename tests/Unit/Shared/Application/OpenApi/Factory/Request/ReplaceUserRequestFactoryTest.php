@@ -79,7 +79,8 @@ final class ReplaceUserRequestFactoryTest extends UnitTestCase
             'Password1!',
             255,
             null,
-            Requirement::REQUIRED
+            Requirement::REQUIRED,
+            '\\S'
         );
     }
 

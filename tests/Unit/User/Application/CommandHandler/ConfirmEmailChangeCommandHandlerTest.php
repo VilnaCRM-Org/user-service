@@ -155,17 +155,13 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
         $user->setPendingEmail('Old@Example.com');
         $this->userRepository->method('findByEmailCaseInsensitive')
             ->willReturn(new UserCollection([$user]));
-        $this->eventFactory->method('createEmailChanged')
-            ->willReturn(
-                new EmailChangedEvent(
-                    $user->getId(),
-                    'Old@Example.com',
-                    'old@example.com',
-                    'event-id'
-                )
-            );
-        $this->eventFactory->method('createUserUpdated')
-            ->willReturn(new UserUpdatedEvent($user->getId(), 'Old@Example.com', null, 'event-id'));
+        $id = $user->getId();
+        $this->eventFactory->method('createEmailChanged')->willReturn(
+            new EmailChangedEvent($id, 'Old@Example.com', 'old@example.com', 'event-id')
+        );
+        $this->eventFactory->method('createUserUpdated')->willReturn(
+            new UserUpdatedEvent($id, 'Old@Example.com', null, false, 'event-id')
+        );
 
         $request = $this->request($user, '+1 hour', 'Old@Example.com');
         $this->handler->__invoke(new ConfirmEmailChangeCommand($user, $request));
@@ -206,10 +202,16 @@ final class ConfirmEmailChangeCommandHandlerTest extends UnitTestCase
             ->method('createEmailChanged')
             ->with($user, 'old@example.com', 'event-id')
             ->willReturn($changed);
-        $updated = new UserUpdatedEvent($id, 'new@example.com', 'old@example.com', 'event-id');
+        $updated = new UserUpdatedEvent(
+            $id,
+            'new@example.com',
+            'old@example.com',
+            false,
+            'event-id'
+        );
         $this->eventFactory->expects($this->once())
             ->method('createUserUpdated')
-            ->with($user, 'old@example.com', 'event-id')
+            ->with($user, 'old@example.com', false, 'event-id')
             ->willReturn($updated);
 
         return [$changed, $updated];

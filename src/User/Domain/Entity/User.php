@@ -15,6 +15,14 @@ use App\User\Domain\ValueObject\UserUpdate;
 
 class User implements UserInterface
 {
+    public const TWO_FACTOR_CODE_INVALID_MESSAGE = 'Invalid two-factor code.';
+    public const TWO_FACTOR_SESSION_EXPIRED_MESSAGE = 'Invalid or expired two-factor session.';
+    public const TWO_FACTOR_SETUP_NOT_INITIATED_MESSAGE = 'Two-factor setup not initiated.';
+    public const TWO_FACTOR_NOT_ENABLED_MESSAGE = 'Two-factor authentication is not enabled.';
+    public const TWO_FACTOR_ALREADY_ENABLED_MESSAGE =
+        'Two-factor authentication is already enabled.';
+    public const TWO_FACTOR_REAUTH_REQUIRED_MESSAGE = 'Re-authentication required.';
+
     private bool $confirmed;
     private bool $twoFactorEnabled;
     private ?string $twoFactorSecret;
@@ -24,6 +32,8 @@ class User implements UserInterface
     // written back as true, so the backfill can still tell the account apart.
     private ?bool $hasPassword = null;
     private ?string $pendingEmail = null;
+    private ?string $avatarKey = null;
+    private ?string $avatarUrl = null;
 
     public function __construct(
         private string $email,
@@ -89,6 +99,7 @@ class User implements UserInterface
         $this->normalizedEmail = $normalizedEmail;
     }
 
+    #[\Override]
     public function getInitials(): string
     {
         return $this->initials;
@@ -232,7 +243,11 @@ class User implements UserInterface
         $this->hasPassword = true;
 
         return $events->add(
-            $userUpdateEventFactory->createPasswordChanged($this->email, $eventID)
+            $userUpdateEventFactory->createPasswordChanged(
+                (string) $this->id,
+                $this->email,
+                $eventID
+            )
         );
     }
 
@@ -250,7 +265,11 @@ class User implements UserInterface
         $this->hasPassword = true;
 
         return new DomainEventCollection(
-            $userUpdateEventFactory->createPasswordChanged($this->email, $eventID)
+            $userUpdateEventFactory->createPasswordChanged(
+                (string) $this->id,
+                $this->email,
+                $eventID
+            )
         );
     }
 
@@ -281,6 +300,42 @@ class User implements UserInterface
     public function cancelEmailChange(): void
     {
         $this->pendingEmail = null;
+    }
+
+    #[\Override]
+    public function getAvatarKey(): ?string
+    {
+        return $this->avatarKey;
+    }
+
+    #[\Override]
+    public function getAvatarUrl(): ?string
+    {
+        return $this->avatarUrl;
+    }
+
+    /**
+     * Sets the profile photo (null key and URL remove it) and returns the previous key.
+     */
+    #[\Override]
+    public function setAvatar(?string $key, ?string $url): ?string
+    {
+        $previousKey = $this->avatarKey;
+        $this->avatarKey = $key;
+        $this->avatarUrl = $url;
+
+        return $previousKey;
+    }
+
+    /**
+     * @psalm-api
+     *
+     * @internal For Doctrine ODM hydration only. The URL is derived, never persisted.
+     */
+    #[\Override]
+    public function setAvatarUrl(?string $url): void
+    {
+        $this->avatarUrl = $url;
     }
 
     public function isConfirmed(): bool

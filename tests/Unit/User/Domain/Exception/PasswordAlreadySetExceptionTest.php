@@ -23,6 +23,13 @@ final class PasswordAlreadySetExceptionTest extends UnitTestCase
         $this->assertSame(0, $exception->getCode());
     }
 
+    public function testGetErrorCode(): void
+    {
+        $exception = new PasswordAlreadySetException();
+
+        $this->assertSame('PASSWORD_ALREADY_SET', $exception->getErrorCode());
+    }
+
     public function testGetTranslationTemplate(): void
     {
         $exception = new PasswordAlreadySetException();

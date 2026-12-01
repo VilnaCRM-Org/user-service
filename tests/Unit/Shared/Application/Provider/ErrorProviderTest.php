@@ -370,19 +370,18 @@ final class ErrorProviderTest extends UnitTestCase
     /**
      * @param array<string> $args
      */
-    private function getDomainException(
-        string $template,
-        array $args
-    ): DomainException {
+    private function getDomainException(string $template, array $args): DomainException
+    {
         return new class($template, $args) extends DomainException {
-            /**
-             * @param array<string> $args
-             */
-            public function __construct(
-                private string $template,
-                private array $args
-            ) {
-                parent::__construct();
+            /** @param array<string> $args */
+            public function __construct(private string $template, private array $args)
+            {
+            }
+
+            #[\Override]
+            public function getErrorCode(): string
+            {
+                return 'TEST_DOMAIN_ERROR';
             }
 
             #[\Override]
@@ -391,9 +390,7 @@ final class ErrorProviderTest extends UnitTestCase
                 return $this->template;
             }
 
-            /**
-             * @return array<string>
-             */
+            /** @return array<string> */
             #[\Override]
             public function getTranslationArgs(): array
             {

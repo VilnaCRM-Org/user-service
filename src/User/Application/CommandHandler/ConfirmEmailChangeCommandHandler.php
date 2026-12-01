@@ -33,28 +33,33 @@ final readonly class ConfirmEmailChangeCommandHandler implements CommandHandlerI
 
     public function __invoke(ConfirmEmailChangeCommand $command): void
     {
-        $user = $command->user;
-        $request = $command->request;
-
         $this->rejectExpired($command);
-        $this->assertAddressIsFree($user, $request->getNewEmail());
+        $this->assertAddressIsFree($command->user, $command->request->getNewEmail());
 
+        $this->completeChange($command->user, $command->request->getNewEmail());
+    }
+
+    /**
+     * The confirm call is public and has no session of its own, so no session id
+     * can match and every session and refresh token of the user is revoked: the
+     * e-mail is a recovery identifier and an attacker may hold a session.
+     */
+    private function completeChange(UserInterface $user, string $newEmail): void
+    {
         $eventId = $this->eventIdFactory->generate();
         $previousEmail = $user->getEmail();
         $changed = $user->completeEmailChange(
-            $request->getNewEmail(),
+            $newEmail,
             $eventId,
             $this->userUpdateEventFactory
         );
         $this->userRepository->save($user);
         $this->requestRepository->deleteByUserId($user->getId());
 
-        // The confirm call is public and has no session of its own, so no session
-        // id can match and every session and refresh token of the user is revoked:
-        // the e-mail is a recovery identifier and an attacker may hold a session.
         $this->eventBus->publish(
             $changed,
-            $this->userUpdateEventFactory->createUserUpdated($user, $previousEmail, $eventId),
+            $this->userUpdateEventFactory
+                ->createUserUpdated($user, $previousEmail, false, $eventId),
             $this->sessionsRevoker->revoke($user->getId(), '', 'email_change', $eventId)
         );
     }

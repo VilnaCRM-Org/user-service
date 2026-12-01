@@ -25,6 +25,7 @@ interface UserUpdateEventFactoryInterface
     ): EmailChangeRequestedEvent;
 
     public function createPasswordChanged(
+        string $userId,
         string $email,
         string $eventId
     ): PasswordChangedEvent;
@@ -32,6 +33,7 @@ interface UserUpdateEventFactoryInterface
     public function createUserUpdated(
         UserInterface $user,
         ?string $previousEmail,
+        bool $fullNameChanged,
         string $eventId
     ): UserUpdatedEvent;
 }

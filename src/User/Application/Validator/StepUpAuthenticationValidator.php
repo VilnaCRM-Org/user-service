@@ -30,7 +30,9 @@ final readonly class StepUpAuthenticationValidator
     {
         $session = $this->authSessionRepository->findById($sessionId);
         if (!$session instanceof AuthSession || $this->isExpired($session)) {
-            throw new AccessDeniedHttpException('Re-authentication required.');
+            throw new AccessDeniedHttpException(
+                User::TWO_FACTOR_REAUTH_REQUIRED_MESSAGE
+            );
         }
     }
 

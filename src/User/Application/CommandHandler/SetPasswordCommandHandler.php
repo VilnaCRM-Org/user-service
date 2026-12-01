@@ -68,7 +68,7 @@ final readonly class SetPasswordCommandHandler implements CommandHandlerInterfac
         $user = $command->user;
 
         return $events
-            ->add($this->userUpdateEventFactory->createUserUpdated($user, null, $eventId))
+            ->add($this->userUpdateEventFactory->createUserUpdated($user, null, false, $eventId))
             ->add($this->otherSessionsRevoker->revoke(
                 $user->getId(),
                 $command->currentSessionId,

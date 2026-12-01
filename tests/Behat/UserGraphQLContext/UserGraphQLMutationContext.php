@@ -74,30 +74,6 @@ final class UserGraphQLMutationContext implements Context
     }
 
     /**
-     * @Given updating user with id :id and password :oldPassword to email :email and initials :initials
-     */
-    public function updatingUserWithInitials(
-        string $id,
-        string $oldPassword,
-        string $email,
-        string $initials
-    ): void {
-        $this->state->setQueryName('updateUser');
-        $this->state->setGraphQLInput(new UpdateUserGraphQLMutationInput(
-            self::GRAPHQL_ID_PREFIX . $id,
-            $email,
-            $oldPassword,
-            $initials
-        ));
-
-        $this->state->setQuery($this->createMutation(
-            $this->state->getQueryName(),
-            $this->state->getGraphQLInput(),
-            $this->state->getResponseContent()
-        ));
-    }
-
-    /**
      * @Given updating user with id :id and password :password to new initials :initials
      */
     public function updatingUserInitials(
@@ -130,6 +106,30 @@ final class UserGraphQLMutationContext implements Context
                 $newPassword
             )
         );
+    }
+
+    /**
+     * @Given updating user with id :id and password :oldPassword to email :email and initials :initials
+     */
+    public function updatingUserWithInitials(
+        string $id,
+        string $oldPassword,
+        string $email,
+        string $initials
+    ): void {
+        $this->state->setQueryName('updateUser');
+        $this->state->setGraphQLInput(new UpdateUserGraphQLMutationInput(
+            self::GRAPHQL_ID_PREFIX . $id,
+            $email,
+            $oldPassword,
+            $initials
+        ));
+
+        $this->state->setQuery($this->createMutation(
+            $this->state->getQueryName(),
+            $this->state->getGraphQLInput(),
+            $this->state->getResponseContent()
+        ));
     }
 
     /**

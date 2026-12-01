@@ -6,9 +6,12 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\User\Domain\Entity\PendingTwoFactor;
+use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
+use DateTimeImmutable;
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestCase
+final class ApiRateLimitRequestResolverLimitersTest extends ApiRateLimitRequestResolverTestCase
 {
     private ApiRateLimitRequestResolver $resolver;
 
@@ -284,7 +287,7 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
             [],
             ['REMOTE_ADDR' => '203.0.113.11', 'CONTENT_TYPE' => 'application/json'],
             json_encode([
-                'query' => 'mutation { signIn(input: $input) { id } }',
+                'query' => 'mutation { signInUser(input: $input) { id } }',
                 'variables' => ['input' => ['email' => $email, 'password' => 'secret']],
             ], JSON_THROW_ON_ERROR)
         );
@@ -309,7 +312,7 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
             [],
             ['REMOTE_ADDR' => '203.0.113.12', 'CONTENT_TYPE' => 'application/json'],
             json_encode([
-                'query' => 'mutation { refreshToken(input: {refreshToken: "x"}) { user { id } } }',
+                'query' => 'mutation { refreshTokenUser(input: {refreshToken: "x"}) { id } }',
             ], JSON_THROW_ON_ERROR)
         );
 
@@ -320,5 +323,30 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
         );
 
         self::assertSame('ip:203.0.113.12', $byName['refresh_token']);
+    }
+
+    public function testCompleteTwoFactorUserMutationConsumesEachLimiterExactlyOnce(): void
+    {
+        [$sessionId, $userId] = [$this->faker->uuid(), $this->faker->uuid()];
+        $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);
+        $repository->method('findById')->willReturn(
+            new PendingTwoFactor($sessionId, $userId, new DateTimeImmutable())
+        );
+        $request = $this->createGraphQlRequest(
+            'mutation($i: completeTwoFactorUserInput!) { completeTwoFactorUser(input: $i) { id } }',
+            ['i' => ['pendingSessionId' => $sessionId]],
+            '203.0.113.13'
+        );
+
+        $resolver = $this->createRequestResolver(null, $repository);
+
+        self::assertSame(
+            [['name' => 'twofa_verification_ip', 'key' => 'ip:203.0.113.13']],
+            $resolver->resolveEndpointLimiters($request)
+        );
+        self::assertSame(
+            [['name' => 'twofa_verification_user', 'key' => 'user:' . $userId]],
+            $resolver->resolveDeferredEndpointLimiters($request)
+        );
     }
 }

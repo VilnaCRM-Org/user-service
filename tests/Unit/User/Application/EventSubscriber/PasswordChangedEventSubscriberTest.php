@@ -45,6 +45,7 @@ final class PasswordChangedEventSubscriberTest extends UnitTestCase
     {
         $emailAddress = $this->faker->email();
         $event = $this->passwordChangedEventFactory->create(
+            $this->faker->uuid(),
             $emailAddress,
             $this->faker->uuid()
         );

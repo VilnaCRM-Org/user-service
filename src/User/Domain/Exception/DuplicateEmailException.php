@@ -10,6 +10,8 @@ use Throwable;
 
 final class DuplicateEmailException extends DomainException
 {
+    public const ERROR_CODE = 'EMAIL_ALREADY_REGISTERED';
+
     public function __construct(
         string $email,
         ?Throwable $previous = null,
@@ -19,6 +21,15 @@ final class DuplicateEmailException extends DomainException
             0,
             $previous
         );
+    }
+
+    /**
+     * @psalm-return 'EMAIL_ALREADY_REGISTERED'
+     */
+    #[\Override]
+    public function getErrorCode(): string
+    {
+        return self::ERROR_CODE;
     }
 
     /**
