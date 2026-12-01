@@ -1,35 +1,106 @@
+# [2.9.0](https://github.com/VilnaCRM-Org/user-service/compare/v0.8.0...v2.9.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **#513:** continue release versions after v2.8.0 so the next release can be tagged ([#557](https://github.com/VilnaCRM-Org/user-service/issues/557)) ([fa35270](https://github.com/VilnaCRM-Org/user-service/commit/fa35270eb8bf5e91be47ded823f1f37d64bf6d8f)), closes [#513](https://github.com/VilnaCRM-Org/user-service/issues/513)
+* **#514:** allow X-Request-Id and X-Correlation-Id in CORS ([#538](https://github.com/VilnaCRM-Org/user-service/issues/538)) ([196b9ef](https://github.com/VilnaCRM-Org/user-service/commit/196b9ef65aa6466355869edf56dd5024e795d1f4)), closes [#514](https://github.com/VilnaCRM-Org/user-service/issues/514)
+* **#516:** accept the caller's own e-mail in GraphQL updateUser ([#540](https://github.com/VilnaCRM-Org/user-service/issues/540)) ([707304d](https://github.com/VilnaCRM-Org/user-service/commit/707304db988efd012bc101b37e329dd6e2975df6)), closes [#516](https://github.com/VilnaCRM-Org/user-service/issues/516)
+* **#517:** stop validating the current password against the new-password policy ([#542](https://github.com/VilnaCRM-Org/user-service/issues/542)) ([ab39818](https://github.com/VilnaCRM-Org/user-service/commit/ab398189cf59887a095fbe826104ac262e5c0f23)), closes [#517](https://github.com/VilnaCRM-Org/user-service/issues/517)
+* **#523:** refuse confirmTwoFactorUser when 2FA is already enabled ([#539](https://github.com/VilnaCRM-Org/user-service/issues/539)) ([99808e1](https://github.com/VilnaCRM-Org/user-service/commit/99808e1e6735eb02f513e7adff077bcb6412bbf5)), closes [#523](https://github.com/VilnaCRM-Org/user-service/issues/523)
+* **#550:** normalise the request path before rate-limit matching ([#555](https://github.com/VilnaCRM-Org/user-service/issues/555)) ([c32ac14](https://github.com/VilnaCRM-Org/user-service/commit/c32ac147ab083fbabb100f4f37c775085090dbb5)), closes [#550](https://github.com/VilnaCRM-Org/user-service/issues/550)
+* **#550:** rate limit GraphQL auth mutations by their real field names ([#552](https://github.com/VilnaCRM-Org/user-service/issues/552)) ([35b4080](https://github.com/VilnaCRM-Org/user-service/commit/35b40803057d4b79f0a76a8bb436a1f4c58757c6)), closes [#550](https://github.com/VilnaCRM-Org/user-service/issues/550)
+* **ci:** restore GraphQL checks and patch the security baseline ([#493](https://github.com/VilnaCRM-Org/user-service/issues/493)) ([4d4fc56](https://github.com/VilnaCRM-Org/user-service/commit/4d4fc564579138f5ff6c5776ccbf9ace505fc6b8))
+* **security:** add 2FA brute-force counter and TOTP replay protection ([#314](https://github.com/VilnaCRM-Org/user-service/issues/314)) ([#334](https://github.com/VilnaCRM-Org/user-service/issues/334)) ([50bcb3b](https://github.com/VilnaCRM-Org/user-service/commit/50bcb3b24df71a9f639efd1900c388dda2fe07ab))
+* **security:** apply per-endpoint rate limiters to GraphQL auth mutations ([#315](https://github.com/VilnaCRM-Org/user-service/issues/315)) ([#329](https://github.com/VilnaCRM-Org/user-service/issues/329)) ([39d062c](https://github.com/VilnaCRM-Org/user-service/commit/39d062c0add0d4392d222d572fdfa9850806bdd3))
+* **security:** fail-closed CORS default for prod image ([#319](https://github.com/VilnaCRM-Org/user-service/issues/319)) ([#330](https://github.com/VilnaCRM-Org/user-service/issues/330)) ([f95c552](https://github.com/VilnaCRM-Org/user-service/commit/f95c552b65207ea8d12a6c4e0d810b46b26e4771))
+* **security:** harden password-reset request against enumeration & abuse ([#321](https://github.com/VilnaCRM-Org/user-service/issues/321)) ([#336](https://github.com/VilnaCRM-Org/user-service/issues/336)) ([5b2e755](https://github.com/VilnaCRM-Org/user-service/commit/5b2e75590a67f7f569d26538d3bc7a4fa89fdea8))
+* **security:** hash password-reset tokens at rest ([#313](https://github.com/VilnaCRM-Org/user-service/issues/313)) ([#331](https://github.com/VilnaCRM-Org/user-service/issues/331)) ([585d89e](https://github.com/VilnaCRM-Org/user-service/commit/585d89e10599b6b432c11418abdd66612912dc58))
+* **security:** make account-lockout failure counter atomic ([#324](https://github.com/VilnaCRM-Org/user-service/issues/324)) ([#337](https://github.com/VilnaCRM-Org/user-service/issues/337)) ([7a5322e](https://github.com/VilnaCRM-Org/user-service/commit/7a5322ed05e77f15f021f25a9a208efb415b6d80))
+* **security:** reject non-first-party tokens, stop ROLE_SERVICE inference ([#312](https://github.com/VilnaCRM-Org/user-service/issues/312)) ([#325](https://github.com/VilnaCRM-Org/user-service/issues/325)) ([d068c5e](https://github.com/VilnaCRM-Org/user-service/commit/d068c5eab89e4eca7362336aed7c0ed5cdbcaf51))
+* **security:** remove unsalted SHA-256 recovery-code fallback ([#322](https://github.com/VilnaCRM-Org/user-service/issues/322)) ([#332](https://github.com/VilnaCRM-Org/user-service/issues/332)) ([98a3d72](https://github.com/VilnaCRM-Org/user-service/commit/98a3d72dd3dce7099093dd573c37dd482238d83b))
+* **security:** scope user read operations to the owner ([#320](https://github.com/VilnaCRM-Org/user-service/issues/320)) ([#333](https://github.com/VilnaCRM-Org/user-service/issues/333)) ([9d0af15](https://github.com/VilnaCRM-Org/user-service/commit/9d0af15aecc1c7a6bcbcc3308a1e9a88f5808d34))
+* **security:** stop leaking OAuth provider exception messages ([#323](https://github.com/VilnaCRM-Org/user-service/issues/323)) ([#335](https://github.com/VilnaCRM-Org/user-service/issues/335)) ([a744853](https://github.com/VilnaCRM-Org/user-service/commit/a7448535703abc29e52c7f25532638c722fb2d30))
+* **security:** treat Facebook OAuth email as unverified ([#318](https://github.com/VilnaCRM-Org/user-service/issues/318)) ([#326](https://github.com/VilnaCRM-Org/user-service/issues/326)) ([e5b65ac](https://github.com/VilnaCRM-Org/user-service/commit/e5b65ac5d5d0c0939997ed275528b19999880063))
+* **security:** trust proxy hop so IP rate limits key on real client IP ([#316](https://github.com/VilnaCRM-Org/user-service/issues/316)) ([#328](https://github.com/VilnaCRM-Org/user-service/issues/328)) ([e01151e](https://github.com/VilnaCRM-Org/user-service/commit/e01151e1e6643a7db7aca6353b1a31b042d0d551))
+
+
+### Features
+
+* **#116:** publish protected TEST PoC web and worker images ([#117](https://github.com/VilnaCRM-Org/user-service/issues/117)) ([0190dd5](https://github.com/VilnaCRM-Org/user-service/commit/0190dd5cf96aa7d2db82e922f9a788c294cd34fb)), closes [#116](https://github.com/VilnaCRM-Org/user-service/issues/116) [#116](https://github.com/VilnaCRM-Org/user-service/issues/116)
+* **#231:** add defensive event subscriber decorator ([#281](https://github.com/VilnaCRM-Org/user-service/issues/281)) ([29e77c7](https://github.com/VilnaCRM-Org/user-service/commit/29e77c7d1fb18bfcdc9b6c0e73c74c3c75337562)), closes [#231](https://github.com/VilnaCRM-Org/user-service/issues/231) [#231](https://github.com/VilnaCRM-Org/user-service/issues/231)
+* **#257:** GitHub/Google OAuth adapters + HTTP resilience (Epic 2a) ([#265](https://github.com/VilnaCRM-Org/user-service/issues/265)) ([a4d2a14](https://github.com/VilnaCRM-Org/user-service/commit/a4d2a1421737c76a0f80c13cb23a2e5e725899f1)), closes [#257](https://github.com/VilnaCRM-Org/user-service/issues/257) [#256](https://github.com/VilnaCRM-Org/user-service/issues/256) [#257](https://github.com/VilnaCRM-Org/user-service/issues/257) [#257](https://github.com/VilnaCRM-Org/user-service/issues/257) [/github.com/VilnaCRM-Org/user-service/pull/265#discussion_r3063931966](https://github.com//github.com/VilnaCRM-Org/user-service/pull/265/issues/discussion_r3063931966)
+* **#258:** Facebook & Twitter/X OAuth adapters (Epic 2b) ([#266](https://github.com/VilnaCRM-Org/user-service/issues/266)) ([9239520](https://github.com/VilnaCRM-Org/user-service/commit/923952081f9b6564399218c01c4a1a74a2265dc3)), closes [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [#256](https://github.com/VilnaCRM-Org/user-service/issues/256) [#257](https://github.com/VilnaCRM-Org/user-service/issues/257) [#257](https://github.com/VilnaCRM-Org/user-service/issues/257) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [/github.com/VilnaCRM-Org/user-service/pull/266#discussion_r3017463635](https://github.com//github.com/VilnaCRM-Org/user-service/pull/266/issues/discussion_r3017463635) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [/github.com/VilnaCRM-Org/user-service/pull/266#discussion_r3017463648](https://github.com//github.com/VilnaCRM-Org/user-service/pull/266/issues/discussion_r3017463648) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258)
+* **#259:** add OAuth application logic (Epic 3) ([#267](https://github.com/VilnaCRM-Org/user-service/issues/267)) ([e27a6ae](https://github.com/VilnaCRM-Org/user-service/commit/e27a6ae87dca82e06d83a5efe2a36e8cc3e48ee8)), closes [#259](https://github.com/VilnaCRM-Org/user-service/issues/259) [#256](https://github.com/VilnaCRM-Org/user-service/issues/256) [#257](https://github.com/VilnaCRM-Org/user-service/issues/257) [#257](https://github.com/VilnaCRM-Org/user-service/issues/257) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [/github.com/VilnaCRM-Org/user-service/pull/266#discussion_r3017463635](https://github.com//github.com/VilnaCRM-Org/user-service/pull/266/issues/discussion_r3017463635) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [/github.com/VilnaCRM-Org/user-service/pull/266#discussion_r3017463648](https://github.com//github.com/VilnaCRM-Org/user-service/pull/266/issues/discussion_r3017463648) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [#259](https://github.com/VilnaCRM-Org/user-service/issues/259) [#259](https://github.com/VilnaCRM-Org/user-service/issues/259)
+* **#260:** add OAuth HTTP endpoints and rate limiting (Epic 4) ([#268](https://github.com/VilnaCRM-Org/user-service/issues/268)) ([9f3f13c](https://github.com/VilnaCRM-Org/user-service/commit/9f3f13ccca2647c55aa44f19f0ee25269c467d5e)), closes [#260](https://github.com/VilnaCRM-Org/user-service/issues/260) [#256](https://github.com/VilnaCRM-Org/user-service/issues/256) [#257](https://github.com/VilnaCRM-Org/user-service/issues/257) [#257](https://github.com/VilnaCRM-Org/user-service/issues/257) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [/github.com/VilnaCRM-Org/user-service/pull/266#discussion_r3017463635](https://github.com//github.com/VilnaCRM-Org/user-service/pull/266/issues/discussion_r3017463635) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [/github.com/VilnaCRM-Org/user-service/pull/266#discussion_r3017463648](https://github.com//github.com/VilnaCRM-Org/user-service/pull/266/issues/discussion_r3017463648) [#258](https://github.com/VilnaCRM-Org/user-service/issues/258) [#259](https://github.com/VilnaCRM-Org/user-service/issues/259) [#259](https://github.com/VilnaCRM-Org/user-service/issues/259) [#260](https://github.com/VilnaCRM-Org/user-service/issues/260) [#260](https://github.com/VilnaCRM-Org/user-service/issues/260)
+* **#272:** plan FrankenPHP worker-mode memory safety under specs ([#273](https://github.com/VilnaCRM-Org/user-service/issues/273)) ([99c305c](https://github.com/VilnaCRM-Org/user-service/commit/99c305c6111ad00f7b250bd283c8cf7a4bc180cc)), closes [#272](https://github.com/VilnaCRM-Org/user-service/issues/272) [#272](https://github.com/VilnaCRM-Org/user-service/issues/272)
+* **#515:** add a meUser GraphQL query for the signed-in user ([#543](https://github.com/VilnaCRM-Org/user-service/issues/543)) ([9d3b994](https://github.com/VilnaCRM-Org/user-service/commit/9d3b994a030044d1b36381e3b662b88aee3e7bbb)), closes [#515](https://github.com/VilnaCRM-Org/user-service/issues/515)
+* **#518:** allow profile changes without the current password and let social-only accounts set a password ([#547](https://github.com/VilnaCRM-Org/user-service/issues/547)) ([d149a77](https://github.com/VilnaCRM-Org/user-service/commit/d149a775680bc36a402655b801bf4ba3b5ef08b9)), closes [#518](https://github.com/VilnaCRM-Org/user-service/issues/518)
+* **#519:** store and serve a profile photo (avatar) for users ([#548](https://github.com/VilnaCRM-Org/user-service/issues/548)) ([4e0e822](https://github.com/VilnaCRM-Org/user-service/commit/4e0e822374db79b285011624e48ad6bbc68b6db0)), closes [#519](https://github.com/VilnaCRM-Org/user-service/issues/519)
+* **#520:** let a signed-in user link, list and unlink social sign-in providers ([#551](https://github.com/VilnaCRM-Org/user-service/issues/551)) ([fa3322f](https://github.com/VilnaCRM-Org/user-service/commit/fa3322f1011e5cb5ecc1aed53f23b62fe794560b)), closes [#520](https://github.com/VilnaCRM-Org/user-service/issues/520)
+* **#522:** add stable extensions.code to GraphQL domain and not-found errors ([#546](https://github.com/VilnaCRM-Org/user-service/issues/546)) ([ec5edea](https://github.com/VilnaCRM-Org/user-service/commit/ec5edeac7fbd8d0e4610e373837a99fe3d2262f4)), closes [#522](https://github.com/VilnaCRM-Org/user-service/issues/522)
+* **#525:** expose twoFactorEnabled on the User type for the signed-in owner ([#544](https://github.com/VilnaCRM-Org/user-service/issues/544)) ([2401215](https://github.com/VilnaCRM-Org/user-service/commit/24012159e825251e2f0eecc7e222324fc72f6730)), closes [#525](https://github.com/VilnaCRM-Org/user-service/issues/525)
+* **#526:** publish account notification events to Kafka for notification-service ([#549](https://github.com/VilnaCRM-Org/user-service/issues/549)) ([293ca7a](https://github.com/VilnaCRM-Org/user-service/commit/293ca7af4271c5c4ec981a6b29eff5aaebc05849)), closes [#526](https://github.com/VilnaCRM-Org/user-service/issues/526)
+* **#528:** put a confirmation link in the e-mail confirmation message ([#545](https://github.com/VilnaCRM-Org/user-service/issues/545)) ([7f7c608](https://github.com/VilnaCRM-Org/user-service/commit/7f7c608aa1e9d60fb452acf741402afd1fb500b6)), closes [#528](https://github.com/VilnaCRM-Org/user-service/issues/528)
+* add autonomous code review workflow implementation ([#246](https://github.com/VilnaCRM-Org/user-service/issues/246)) ([1f34479](https://github.com/VilnaCRM-Org/user-service/commit/1f344797cacf5d86a4aba8be1492ca6fd7ca322e))
+* add OAuth security foundations and persistence (Epic 1) ([#262](https://github.com/VilnaCRM-Org/user-service/issues/262)) ([21ec0e1](https://github.com/VilnaCRM-Org/user-service/commit/21ec0e110503365345889e29a9aa202d9957d769))
+* add passkey authentication ([#286](https://github.com/VilnaCRM-Org/user-service/issues/286)) ([b13baf6](https://github.com/VilnaCRM-Org/user-service/commit/b13baf66505879a51ddea61c26e1484015d881e7))
+* align local workspace bootstrap with Codex ([#264](https://github.com/VilnaCRM-Org/user-service/issues/264)) ([527042c](https://github.com/VilnaCRM-Org/user-service/commit/527042ca6fcaacd3191dc24eae0e189defec4830)), closes [#263](https://github.com/VilnaCRM-Org/user-service/issues/263)
+* **codespaces:** add Claude MiniMax M2.7 GitHub Codespaces bootstrap ([#255](https://github.com/VilnaCRM-Org/user-service/issues/255)) ([9fb6354](https://github.com/VilnaCRM-Org/user-service/commit/9fb635421dae8a8fce4b327de8bab680fc64b95e))
+* **deps:** bump symfony/cache from 7.4.8 to 7.4.12 ([#297](https://github.com/VilnaCRM-Org/user-service/issues/297)) ([f1e0953](https://github.com/VilnaCRM-Org/user-service/commit/f1e095388ee46d55ebb8f389f2a467dfbcbfc3b3))
+* **deps:** bump symfony/mime from 7.4.8 to 8.1.0 ([#306](https://github.com/VilnaCRM-Org/user-service/issues/306)) ([b688e31](https://github.com/VilnaCRM-Org/user-service/commit/b688e31bac1ddc888ab7c08433c90b23a376c298))
+* **deps:** bump symfony/polyfill-intl-idn from 1.33.0 to 1.38.1 ([#301](https://github.com/VilnaCRM-Org/user-service/issues/301)) ([ad18126](https://github.com/VilnaCRM-Org/user-service/commit/ad181266d299c18788054e7ec580611a82bddc73))
+* **deps:** bump symfony/routing from 7.4.8 to 8.1.0 ([#304](https://github.com/VilnaCRM-Org/user-service/issues/304)) ([9036f9e](https://github.com/VilnaCRM-Org/user-service/commit/9036f9ed3892e2f79d58f457c8fb141f69adcae4))
+* **deps:** bump symfony/yaml from 7.4.8 to 7.4.12 ([#300](https://github.com/VilnaCRM-Org/user-service/issues/300)) ([24dadee](https://github.com/VilnaCRM-Org/user-service/commit/24dadee832711da5cb2783722e55e77627390f08))
+* **deps:** bump the all-deps group across 1 directory with 36 updates ([#309](https://github.com/VilnaCRM-Org/user-service/issues/309)) ([d04faca](https://github.com/VilnaCRM-Org/user-service/commit/d04facae5a27b2b8e9ebb7477ad7b202180a5595))
+* **deps:** bump twig/twig from 3.24.0 to 3.27.1 ([#305](https://github.com/VilnaCRM-Org/user-service/issues/305)) ([135336b](https://github.com/VilnaCRM-Org/user-service/commit/135336b81c13a5254be96da5bab61855ff091d38))
+* implement OAuth social sign-in/sign-up architecture for GitHub … ([#253](https://github.com/VilnaCRM-Org/user-service/issues/253)) ([381c2a9](https://github.com/VilnaCRM-Org/user-service/commit/381c2a9ab3eadecf8df0cb6a4077ae102671fd91))
+* Implement Two-Factor Authentication (2FA) and Sign-in Flow ([#249](https://github.com/VilnaCRM-Org/user-service/issues/249)) ([f82bbef](https://github.com/VilnaCRM-Org/user-service/commit/f82bbef5b235c95528d736a4078a42070fcdcec7))
+* move script to track and guard configuration file changes ([#252](https://github.com/VilnaCRM-Org/user-service/issues/252)) ([b085eb4](https://github.com/VilnaCRM-Org/user-service/commit/b085eb46e4c97a150d6ddaf905206429e2294b84))
+* parallelize `make ci` with Taskfile and add preflight stage ([#245](https://github.com/VilnaCRM-Org/user-service/issues/245)) ([0f67191](https://github.com/VilnaCRM-Org/user-service/commit/0f67191630a4e792ea84070da4cc66f30c114ea3)), closes [/github.com/VilnaCRM-Org/user-service/pull/245#discussion_r2756603463](https://github.com//github.com/VilnaCRM-Org/user-service/pull/245/issues/discussion_r2756603463) [/github.com/VilnaCRM-Org/user-service/pull/245#discussion_r2756603477](https://github.com//github.com/VilnaCRM-Org/user-service/pull/245/issues/discussion_r2756603477) [/github.com/VilnaCRM-Org/user-service/pull/245#discussion_r2756603486](https://github.com//github.com/VilnaCRM-Org/user-service/pull/245/issues/discussion_r2756603486) [/github.com/VilnaCRM-Org/user-service/pull/245#discussion_r2756612777](https://github.com//github.com/VilnaCRM-Org/user-service/pull/245/issues/discussion_r2756612777) [/github.com/VilnaCRM-Org/user-service/pull/245#discussion_r2756603459](https://github.com//github.com/VilnaCRM-Org/user-service/pull/245/issues/discussion_r2756603459) [/github.com/VilnaCRM-Org/user-service/pull/245#discussion_r2756603471](https://github.com//github.com/VilnaCRM-Org/user-service/pull/245/issues/discussion_r2756603471) [/github.com/VilnaCRM-Org/user-service/pull/245#discussion_r2756603481](https://github.com//github.com/VilnaCRM-Org/user-service/pull/245/issues/discussion_r2756603481) [/github.com/VilnaCRM-Org/user-service/pull/245#discussion_r2756612774](https://github.com//github.com/VilnaCRM-Org/user-service/pull/245/issues/discussion_r2756612774) [/github.com/VilnaCRM-Org/user-service/pull/245#discussion_r2761224265](https://github.com//github.com/VilnaCRM-Org/user-service/pull/245/issues/discussion_r2761224265)
+* **poc:** prepare AWS runtime and protected TEST image publisher ([#492](https://github.com/VilnaCRM-Org/user-service/issues/492)) ([a95c1e8](https://github.com/VilnaCRM-Org/user-service/commit/a95c1e854bf21770b7fc630611a8257b0f9c600b)), closes [#116](https://github.com/VilnaCRM-Org/user-service/issues/116) [#18](https://github.com/VilnaCRM-Org/user-service/issues/18)
+
+
+### Performance Improvements
+
+* add memory-suite inventory and CI scaffold ([#275](https://github.com/VilnaCRM-Org/user-service/issues/275)) ([e8437d7](https://github.com/VilnaCRM-Org/user-service/commit/e8437d752b438e0a497739946513fb089579efd9)), closes [/github.com/VilnaCRM-Org/user-service/pull/275#pullrequestreview-4135177557](https://github.com//github.com/VilnaCRM-Org/user-service/pull/275/issues/pullrequestreview-4135177557) [/github.com/VilnaCRM-Org/user-service/pull/275#issuecomment-4274703537](https://github.com//github.com/VilnaCRM-Org/user-service/pull/275/issues/issuecomment-4274703537)
+* optimize user collections and batch registration ([#278](https://github.com/VilnaCRM-Org/user-service/issues/278)) ([202ec50](https://github.com/VilnaCRM-Org/user-service/commit/202ec504d7bb6e7ab666ae76be20d00096ac508d))
+
+
+
 # [0.8.0](https://github.com/VilnaCRM-Org/user-service/compare/v0.7.0...v0.8.0) (2026-02-04)
 
-## Features
 
-- migrate database from MariaDB to MongoDB with Doctrine ODM ([#242](https://github.com/VilnaCRM-Org/user-service/issues/242)) ([73d0012](https://github.com/VilnaCRM-Org/user-service/commit/73d0012dc155c7bc4a3fab03589b114ead61159b))
+### Features
+
+* migrate database from MariaDB to MongoDB with Doctrine ODM ([#242](https://github.com/VilnaCRM-Org/user-service/issues/242)) ([73d0012](https://github.com/VilnaCRM-Org/user-service/commit/73d0012dc155c7bc4a3fab03589b114ead61159b))
+
+
 
 # [0.7.0](https://github.com/VilnaCRM-Org/user-service/compare/v0.6.0...v0.7.0) (2026-01-24)
 
-## Features
 
-- add cache-management Skill Production-Grade Caching with Policies, Invalidation & Testing ([#236](https://github.com/VilnaCRM-Org/user-service/issues/236)) ([9cf4450](https://github.com/VilnaCRM-Org/user-service/commit/9cf445050f25a91ce62e3a306da8bc141e4cf05d))
+### Features
+
+* add cache-management Skill Production-Grade Caching with Policies, Invalidation & Testing ([#236](https://github.com/VilnaCRM-Org/user-service/issues/236)) ([9cf4450](https://github.com/VilnaCRM-Org/user-service/commit/9cf445050f25a91ce62e3a306da8bc141e4cf05d))
+
+
 
 # [0.6.0](https://github.com/VilnaCRM-Org/user-service/compare/v0.5.0...v0.6.0) (2026-01-22)
 
-## Features
 
-- add observability metrics and AWS EMF integration ([#240](https://github.com/VilnaCRM-Org/user-service/issues/240)) ([9a95f49](https://github.com/VilnaCRM-Org/user-service/commit/9a95f490380ad7d2f5d8bdfe4ebd6ae6a0505604))
+### Features
+
+* add observability metrics and AWS EMF integration ([#240](https://github.com/VilnaCRM-Org/user-service/issues/240)) ([9a95f49](https://github.com/VilnaCRM-Org/user-service/commit/9a95f490380ad7d2f5d8bdfe4ebd6ae6a0505604))
+
+
 
 # [0.5.0](https://github.com/VilnaCRM-Org/user-service/compare/v0.4.0...v0.5.0) (2026-01-18)
 
-## Features
 
-- add openapi development skill ([#235](https://github.com/VilnaCRM-Org/user-service/issues/235)) ([ec4c922](https://github.com/VilnaCRM-Org/user-service/commit/ec4c922f8adb72899a1c702455887e55ac40a6a7))
+### Features
 
-# [0.4.0](https://github.com/VilnaCRM-Org/user-service/compare/v0.3.0...v0.4.0) (2026-01-14)
+* add openapi development skill  ([#235](https://github.com/VilnaCRM-Org/user-service/issues/235)) ([ec4c922](https://github.com/VilnaCRM-Org/user-service/commit/ec4c922f8adb72899a1c702455887e55ac40a6a7))
 
-## Features
 
-- add Query Performance Analysis skill with examples and documentation updates ([#233](https://github.com/VilnaCRM-Org/user-service/issues/233)) ([4c6ab14](https://github.com/VilnaCRM-Org/user-service/commit/4c6ab144ee474f0a1cba59f2a2914752d44c6fa2))
 
-# [0.3.0](https://github.com/VilnaCRM-Org/user-service/compare/v0.2.0...v0.3.0) (2026-01-13)
-
-## Features
-
-- add structurizr-architecture-sync skill ([#234](https://github.com/VilnaCRM-Org/user-service/issues/234)) ([e16d043](https://github.com/VilnaCRM-Org/user-service/commit/e16d043ab98414aa89d97fb594662b519a6795e8))
