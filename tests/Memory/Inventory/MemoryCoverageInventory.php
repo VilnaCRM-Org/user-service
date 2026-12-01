@@ -10,6 +10,7 @@ use App\Tests\Memory\GraphQL\GraphQLUserOperationMemoryTest;
 use App\Tests\Memory\OAuth\OAuthSocialFlowMemoryTest;
 use App\Tests\Memory\Rest\AuthTokenMemoryTest;
 use App\Tests\Memory\Rest\OAuthClientCredentialsMemoryTest;
+use App\Tests\Memory\Rest\PasskeyOptionsMemoryTest;
 use App\Tests\Memory\Rest\PasswordResetMemoryTest;
 use App\Tests\Memory\Rest\PublicReadMemoryTest;
 use App\Tests\Memory\Rest\RestMemoryScenarioInventory;
@@ -98,6 +99,7 @@ final class MemoryCoverageInventory
         'jwt_validation',
         'oauth',
         'oauth_social',
+        'passkey_input_validation',
         'password_reset',
         'password_reset_auth_integration',
         'profile_changes_without_password',
@@ -421,6 +423,10 @@ final class MemoryCoverageInventory
             ],
             UserLifecycleMemoryTest::class,
             'testCreateUserScenarioReusesSameKernelAcrossRepeatedRequests',
+        ) + self::featureCoverage(
+            ['passkey_input_validation'],
+            PasskeyOptionsMemoryTest::class,
+            'testPasskeySignupOptionsScenarioReusesSameKernelAcrossRepeatedRequests',
         );
     }
 

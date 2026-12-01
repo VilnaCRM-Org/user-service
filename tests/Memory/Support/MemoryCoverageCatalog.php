@@ -99,6 +99,7 @@ final class MemoryCoverageCatalog
                 'passkeySignupOptions',
             ],
             'features' => [
+                'passkey_input_validation',
                 'rate_limiting',
                 'session_lifecycle',
                 'signin',
