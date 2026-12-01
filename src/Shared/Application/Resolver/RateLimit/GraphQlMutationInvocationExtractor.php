@@ -79,7 +79,23 @@ final readonly class GraphQlMutationInvocationExtractor
             return [];
         }
 
-        $variables = $this->inputResolver->applyDefaults($operation, $parameters->variables);
+        return $this->invocationsOf(
+            $document,
+            $operation,
+            $this->inputResolver->applyDefaults($operation, $parameters->variables)
+        );
+    }
+
+    /**
+     * @param array<array-key, array|bool|float|int|string|null> $variables
+     *
+     * @return list<GraphQlMutationInvocation>
+     */
+    private function invocationsOf(
+        DocumentNode $document,
+        OperationDefinitionNode $operation,
+        array $variables
+    ): array {
         $invocations = [];
         foreach ($this->fieldCollector->collect($document, $operation) as $field) {
             $invocations[] = new GraphQlMutationInvocation(
