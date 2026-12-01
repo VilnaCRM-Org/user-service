@@ -121,7 +121,9 @@ final class MongoDBSocialIdentityRepository extends ServiceDocumentRepository im
         try {
             $this->documentManager->flush();
         } catch (Throwable $error) {
-            array_map($this->documentManager->detach(...), $documents);
+            foreach ($documents as $document) {
+                $this->documentManager->detach($document);
+            }
 
             throw $this->isDuplicateKeyError($error) ? $onDuplicate($error) : $error;
         }
