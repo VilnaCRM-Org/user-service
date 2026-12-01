@@ -162,6 +162,5 @@
     "twentytwo-labs/behat-open-api": "^1.0.5",
     "vimeo/psalm": "^6.13",
     "zenstruck/messenger-test": "^1.9"
-  },
-  "version": "2.8.0"
+  }
 }

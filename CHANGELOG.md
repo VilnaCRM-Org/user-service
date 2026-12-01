@@ -1,3 +1,5 @@
+Releases from v2.9.0 on are documented in [GitHub Releases](https://github.com/VilnaCRM-Org/user-service/releases).
+
 # [0.8.0](https://github.com/VilnaCRM-Org/user-service/compare/v0.7.0...v0.8.0) (2026-02-04)
 
 ## Features
