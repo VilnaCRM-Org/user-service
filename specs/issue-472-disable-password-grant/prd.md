@@ -21,13 +21,13 @@ Predecessors: [research.md](research.md), [brief.md](brief.md)
 
 ## Non-functional requirements
 
-| Id    | Requirement                                                                                                                                |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| NFR-1 | Security: closes CWE-287, CWE-307 and CWE-308 on the token endpoint; no configuration block (`when@test` or other) re-enables the grant.   |
-| NFR-2 | Compatibility: clients of the password grant migrate to `POST /api/signin`; the break is intended and called out in the PR and docs.       |
-| NFR-3 | Contract: the OpenAPI factory and `.github/openapi-spec/spec.yaml` no longer list `password`, `username` or `password` for the token body. |
-| NFR-4 | Docs: `docs/user-guide.md`, `docs/security.md` and `docs/advanced-configuration.md` agree with the behaviour.                              |
-| NFR-5 | Quality: no orphaned public method (Psalm), PHP Insights and Deptrac unchanged, Infection MSI stays 100%.                                  |
+| Id    | Requirement                                                                                                                                                                            |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| NFR-1 | Security: closes CWE-287, CWE-307 and CWE-308 on the token endpoint; no configuration block (`when@test` or other) re-enables the grant.                                               |
+| NFR-2 | Compatibility: clients of the password grant migrate to `POST /api/signin`; the break is intended and called out in the PR and docs.                                                   |
+| NFR-3 | Contract: the OpenAPI factory and `.github/openapi-spec/spec.yaml` no longer list the `grant_type=password` value, nor the `username` and `password` request fields of the token body. |
+| NFR-4 | Docs: `docs/user-guide.md`, `docs/security.md` and `docs/advanced-configuration.md` agree with the behaviour.                                                                          |
+| NFR-5 | Quality: no orphaned public method (Psalm), PHP Insights and Deptrac unchanged, Infection MSI stays 100%.                                                                              |
 
 > Assumption: the 400 body is the stock league `unsupported_grant_type` response, already
 > documented by `UnsupportedTypeFactory`, so no new response factory is needed.
