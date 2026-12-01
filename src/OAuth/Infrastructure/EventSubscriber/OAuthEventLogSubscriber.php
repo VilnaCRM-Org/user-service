@@ -80,6 +80,7 @@ final readonly class OAuthEventLogSubscriber implements DomainEventSubscriberInt
             'event' => 'oauth.social_identity_linked',
             'userId' => $event->userId,
             'provider' => $event->provider,
+            'sessionId' => $event->sessionId,
             'timestamp' => $event->occurredOn(),
         ]);
     }

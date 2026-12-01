@@ -26,14 +26,15 @@ final class RecordingOAuthPublisherSocialIdentityTest extends UnitTestCase
     public function testLinkedIsRecordedAndDelegated(): void
     {
         $userId = $this->faker->uuid();
+        $sessionId = $this->faker->uuid();
         $this->inner->expects($this->once())
             ->method('publishSocialIdentityLinked')
-            ->with($userId, 'github');
+            ->with($userId, 'github', $sessionId);
 
-        $this->publisher->publishSocialIdentityLinked($userId, 'github');
+        $this->publisher->publishSocialIdentityLinked($userId, 'github', $sessionId);
 
         $this->assertSame(
-            [['userId' => $userId, 'provider' => 'github']],
+            [['userId' => $userId, 'provider' => 'github', 'sessionId' => $sessionId]],
             $this->publisher->linkedEvents()
         );
     }
@@ -56,7 +57,11 @@ final class RecordingOAuthPublisherSocialIdentityTest extends UnitTestCase
 
     public function testResetClearsLinkingEvents(): void
     {
-        $this->publisher->publishSocialIdentityLinked($this->faker->uuid(), 'github');
+        $this->publisher->publishSocialIdentityLinked(
+            $this->faker->uuid(),
+            'github',
+            $this->faker->uuid()
+        );
         $this->publisher->publishSocialIdentityUnlinked(
             $this->faker->uuid(),
             'github',

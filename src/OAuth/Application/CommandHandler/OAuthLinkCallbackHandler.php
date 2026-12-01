@@ -80,7 +80,7 @@ final readonly class OAuthLinkCallbackHandler
         OAuthStatePayload $statePayload,
         HandleOAuthCallbackCommand $command,
     ): void {
-        $this->assertStartingSessionIsAlive($userId, $statePayload);
+        $sessionId = $this->assertStartingSessionIsAlive($userId, $statePayload);
 
         $oAuthProvider = $this->providerRegistry->get($command->provider);
         $accessToken = $oAuthProvider->exchangeCode(
@@ -99,6 +99,7 @@ final readonly class OAuthLinkCallbackHandler
         $this->oAuthPublisher->publishSocialIdentityLinked(
             $userId,
             (string) $provider,
+            $sessionId,
         );
     }
 
@@ -109,7 +110,7 @@ final readonly class OAuthLinkCallbackHandler
     private function assertStartingSessionIsAlive(
         string $userId,
         OAuthStatePayload $statePayload,
-    ): void {
+    ): string {
         $sessionId = $statePayload->linkSessionId;
         $session = $sessionId === null
             ? null
@@ -123,5 +124,7 @@ final readonly class OAuthLinkCallbackHandler
         ) {
             throw new LinkSessionEndedException();
         }
+
+        return $session->getId();
     }
 }

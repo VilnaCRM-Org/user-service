@@ -14,9 +14,6 @@ abstract class SocialIdentityDomainEventTestCase extends UnitTestCase
 
     abstract protected function expectedEventName(): string;
 
-    /** @return array<string, string> the body fields beyond userId and provider */
-    abstract protected function extraBody(): array;
-
     final public function testEventNameReturnsExpectedValue(): void
     {
         $eventClass = $this->eventClass();
@@ -30,18 +27,19 @@ abstract class SocialIdentityDomainEventTestCase extends UnitTestCase
         $body = [
             'userId' => $this->faker->uuid(),
             'provider' => $this->faker->word(),
-            ...$this->extraBody(),
+            'sessionId' => $this->faker->uuid(),
         ];
+        $eventId = $this->faker->uuid();
+        $occurredOn = $this->faker->dateTimeThisYear()->format('Y-m-d H:i:s');
 
-        $event = $eventClass::fromPrimitives(
-            $body,
-            $this->faker->uuid(),
-            $this->faker->dateTimeThisYear()->format('Y-m-d H:i:s')
-        );
+        $event = $eventClass::fromPrimitives($body, $eventId, $occurredOn);
 
         $this->assertInstanceOf($eventClass, $event);
         $this->assertSame($body['userId'], $event->userId);
         $this->assertSame($body['provider'], $event->provider);
+        $this->assertSame($body['sessionId'], $event->sessionId);
+        $this->assertSame($eventId, $event->eventId());
+        $this->assertSame($occurredOn, $event->occurredOn());
         $this->assertSame($body, $event->toPrimitives());
     }
 }

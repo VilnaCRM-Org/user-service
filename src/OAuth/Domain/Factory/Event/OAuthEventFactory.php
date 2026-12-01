@@ -50,11 +50,13 @@ final class OAuthEventFactory implements OAuthEventFactoryInterface
     public function createSocialIdentityLinked(
         string $userId,
         string $provider,
+        string $sessionId,
         string $eventId
     ): SocialIdentityLinkedEvent {
         return new SocialIdentityLinkedEvent(
             $userId,
             $provider,
+            $sessionId,
             $eventId
         );
     }

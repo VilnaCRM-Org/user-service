@@ -81,6 +81,21 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->createHandler($this->recentSessions())->__invoke($this->createCommand());
     }
 
+    public function testAnAccountWithAnUnknownPasswordStateIsTreatedAsHavingNoPassword(): void
+    {
+        $identity = $this->createIdentity();
+        $user = $this->createUser(true);
+        (new \ReflectionProperty(User::class, 'hasPassword'))->setValue($user, null);
+        $this->users->method('findById')->willReturn($user);
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->method('findByUserId')->willReturn([$identity]);
+        $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+
+        $this->expectException(LastSignInMethodException::class);
+
+        $this->createHandler($this->recentSessions())->__invoke($this->createCommand());
+    }
+
     public function testRefusesAProviderThatIsNotLinked(): void
     {
         $this->users->method('findById')->willReturn($this->createUser(true));

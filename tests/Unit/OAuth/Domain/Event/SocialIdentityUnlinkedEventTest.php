@@ -41,10 +41,4 @@ final class SocialIdentityUnlinkedEventTest extends SocialIdentityDomainEventTes
     {
         return 'oauth.social_identity_unlinked';
     }
-
-    #[\Override]
-    protected function extraBody(): array
-    {
-        return ['sessionId' => $this->faker->uuid()];
-    }
 }

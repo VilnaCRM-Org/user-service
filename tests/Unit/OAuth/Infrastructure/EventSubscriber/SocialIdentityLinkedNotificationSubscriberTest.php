@@ -31,11 +31,12 @@ final class SocialIdentityLinkedNotificationSubscriberTest extends
     }
 
     #[\Override]
-    protected function createEvent(string $userId): object
+    protected function createEvent(string $userId, string $provider): object
     {
         return new SocialIdentityLinkedEvent(
             $userId,
-            'github',
+            $provider,
+            $this->faker->uuid(),
             $this->faker->uuid(),
         );
     }

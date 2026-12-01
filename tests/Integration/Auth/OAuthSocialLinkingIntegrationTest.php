@@ -120,10 +120,11 @@ final class OAuthSocialLinkingIntegrationTest extends IntegrationTestCase
             DeterministicOAuthProvider::providerIdFor('github', $providerAccount),
             $identity->getProviderId()
         );
-        $this->assertSame(
-            [['userId' => $user->getId(), 'provider' => 'github']],
-            $this->publisher->linkedEvents()
-        );
+        $events = $this->publisher->linkedEvents();
+        $this->assertCount(1, $events);
+        $this->assertSame($user->getId(), $events[0]['userId']);
+        $this->assertSame('github', $events[0]['provider']);
+        $this->assertNotSame('', $events[0]['sessionId']);
     }
 
     /**

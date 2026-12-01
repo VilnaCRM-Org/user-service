@@ -22,6 +22,7 @@ final class SocialIdentityLinkedEvent extends SocialIdentityDomainEvent
         return new self(
             $body['userId'],
             $body['provider'],
+            $body['sessionId'],
             $eventId,
             $occurredOn
         );

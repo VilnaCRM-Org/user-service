@@ -13,16 +13,19 @@ final class SocialIdentityLinkedEventTest extends SocialIdentityDomainEventTestC
     {
         $userId = $this->faker->uuid();
         $provider = $this->faker->word();
+        $sessionId = $this->faker->uuid();
         $eventId = $this->faker->uuid();
 
         $event = new SocialIdentityLinkedEvent(
             $userId,
             $provider,
+            $sessionId,
             $eventId
         );
 
         $this->assertSame($userId, $event->userId);
         $this->assertSame($provider, $event->provider);
+        $this->assertSame($sessionId, $event->sessionId);
         $this->assertSame($eventId, $event->eventId());
         $this->assertInstanceOf(OAuthDomainEvent::class, $event);
     }
@@ -37,11 +40,5 @@ final class SocialIdentityLinkedEventTest extends SocialIdentityDomainEventTestC
     protected function expectedEventName(): string
     {
         return 'oauth.social_identity_linked';
-    }
-
-    #[\Override]
-    protected function extraBody(): array
-    {
-        return [];
     }
 }

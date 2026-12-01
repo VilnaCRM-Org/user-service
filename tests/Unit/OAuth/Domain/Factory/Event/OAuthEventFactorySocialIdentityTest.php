@@ -13,16 +13,19 @@ final class OAuthEventFactorySocialIdentityTest extends UnitTestCase
     {
         $userId = $this->faker->uuid();
         $provider = $this->faker->word();
+        $sessionId = $this->faker->uuid();
         $eventId = $this->faker->uuid();
 
         $event = (new OAuthEventFactory())->createSocialIdentityLinked(
             $userId,
             $provider,
+            $sessionId,
             $eventId
         );
 
         $this->assertSame($userId, $event->userId);
         $this->assertSame($provider, $event->provider);
+        $this->assertSame($sessionId, $event->sessionId);
         $this->assertSame($eventId, $event->eventId());
     }
 

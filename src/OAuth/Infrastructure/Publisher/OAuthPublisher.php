@@ -53,12 +53,14 @@ final readonly class OAuthPublisher implements OAuthPublisherInterface
     #[\Override]
     public function publishSocialIdentityLinked(
         string $userId,
-        string $provider
+        string $provider,
+        string $sessionId
     ): void {
         $this->eventBus->publish(
             $this->oAuthEventFactory->createSocialIdentityLinked(
                 $userId,
                 $provider,
+                $sessionId,
                 $this->eventIdFactory->generate()
             )
         );

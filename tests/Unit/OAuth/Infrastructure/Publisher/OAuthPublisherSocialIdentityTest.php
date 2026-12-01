@@ -41,14 +41,15 @@ final class OAuthPublisherSocialIdentityTest extends UnitTestCase
     {
         $userId = $this->faker->uuid();
         $provider = $this->faker->word();
+        $sessionId = $this->faker->uuid();
         $eventId = $this->faker->uuid();
         $this->expectPublication(
             'createSocialIdentityLinked',
-            [$userId, $provider, $eventId],
-            new SocialIdentityLinkedEvent($userId, $provider, $eventId)
+            [$userId, $provider, $sessionId, $eventId],
+            new SocialIdentityLinkedEvent($userId, $provider, $sessionId, $eventId)
         );
 
-        $this->publisher->publishSocialIdentityLinked($userId, $provider);
+        $this->publisher->publishSocialIdentityLinked($userId, $provider, $sessionId);
     }
 
     public function testPublishSocialIdentityUnlinkedPublishesEvent(): void

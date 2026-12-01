@@ -17,6 +17,8 @@ use App\User\Domain\Repository\UserRepositoryInterface;
  * Removes a linked provider from the signed-in user, unless it is the last
  * way the user can sign in. The order is recent sign-in, unlink guards, second
  * factor, so a refused unlink never consumes a second-factor or recovery code.
+ * An account whose password state is still unknown (not yet backfilled) is
+ * treated as having no known password, so it can never lock itself out.
  *
  * @psalm-api
  */
@@ -41,14 +43,14 @@ final readonly class UnlinkSocialIdentityCommandHandler implements CommandHandle
         $this->socialIdentityUnlinker->assertUnlinkable(
             $command->userId,
             $command->provider,
-            $user->hasPassword(),
+            $user->isPasswordKnown(),
         );
         $this->stepUpValidator->assertSecondFactor($user, $command->twoFactorCode);
 
         $provider = $this->socialIdentityUnlinker->unlink(
             $command->userId,
             $command->provider,
-            $user->hasPassword(),
+            $user->isPasswordKnown(),
         );
 
         $this->oAuthPublisher->publishSocialIdentityUnlinked(

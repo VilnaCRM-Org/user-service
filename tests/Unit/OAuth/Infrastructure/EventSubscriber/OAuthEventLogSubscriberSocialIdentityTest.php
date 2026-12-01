@@ -26,11 +26,12 @@ final class OAuthEventLogSubscriberSocialIdentityTest extends UnitTestCase
         $this->subscriber = new OAuthEventLogSubscriber($this->logger);
     }
 
-    public function testInvokeLogsLinkedWithoutAnyProviderAccountData(): void
+    public function testInvokeLogsLinkedWithItsSessionButNoProviderAccountData(): void
     {
         $event = new SocialIdentityLinkedEvent(
             $this->faker->uuid(),
             'github',
+            $this->faker->uuid(),
             $this->faker->uuid(),
         );
 
@@ -40,7 +41,8 @@ final class OAuthEventLogSubscriberSocialIdentityTest extends UnitTestCase
             'oauth.social_identity_linked'
         );
 
-        $this->assertCount(4, $context);
+        $this->assertSame($event->sessionId, $context['sessionId']);
+        $this->assertCount(5, $context);
     }
 
     public function testInvokeLogsUnlinkedWithSession(): void

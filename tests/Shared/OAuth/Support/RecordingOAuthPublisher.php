@@ -14,7 +14,7 @@ final class RecordingOAuthPublisher implements OAuthPublisherInterface
     /** @var list<array{userId: string, email: string, provider: string, sessionId: string}> */
     private array $signedInEvents = [];
 
-    /** @var list<array{userId: string, provider: string}> */
+    /** @var list<array{userId: string, provider: string, sessionId: string}> */
     private array $linkedEvents = [];
 
     /** @var list<array{userId: string, provider: string, sessionId: string}> */
@@ -65,13 +65,15 @@ final class RecordingOAuthPublisher implements OAuthPublisherInterface
     public function publishSocialIdentityLinked(
         string $userId,
         string $provider,
+        string $sessionId,
     ): void {
         $this->linkedEvents[] = [
             'userId' => $userId,
             'provider' => $provider,
+            'sessionId' => $sessionId,
         ];
 
-        $this->inner->publishSocialIdentityLinked($userId, $provider);
+        $this->inner->publishSocialIdentityLinked($userId, $provider, $sessionId);
     }
 
     #[\Override]
@@ -90,7 +92,7 @@ final class RecordingOAuthPublisher implements OAuthPublisherInterface
     }
 
     /**
-     * @return list<array{userId: string, provider: string}>
+     * @return list<array{userId: string, provider: string, sessionId: string}>
      */
     public function linkedEvents(): array
     {

@@ -68,7 +68,7 @@ final class OAuthLinkCallbackHandlerUnverifiedEmailTest extends UnitTestCase
         $publisher = $this->createMock(OAuthPublisherInterface::class);
         $publisher->expects($this->once())
             ->method('publishSocialIdentityLinked')
-            ->with($userId, $name);
+            ->with($userId, $name, 'session-id');
         $sessions = $this->createMock(AuthSessionRepositoryInterface::class);
         $sessions->method('findById')->willReturn(new AuthSession(
             'session-id',

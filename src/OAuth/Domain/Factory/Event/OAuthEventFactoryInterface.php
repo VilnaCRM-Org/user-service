@@ -29,6 +29,7 @@ interface OAuthEventFactoryInterface
     public function createSocialIdentityLinked(
         string $userId,
         string $provider,
+        string $sessionId,
         string $eventId
     ): SocialIdentityLinkedEvent;
 

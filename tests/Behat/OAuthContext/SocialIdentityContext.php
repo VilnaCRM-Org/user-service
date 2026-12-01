@@ -93,10 +93,12 @@ final readonly class SocialIdentityContext implements Context
     }
 
     /**
-     * @Then the response should redirect to the frontend with social link result :result
+     * @Then /^the response should redirect to the frontend with social link result "([^"]+)"(?: for provider "([^"]+)")?$/
      */
-    public function theResponseShouldRedirectToTheFrontendWithResult(string $result): void
-    {
+    public function theResponseShouldRedirectToTheFrontendWithResult(
+        string $result,
+        string $provider = 'github'
+    ): void {
         $response = $this->requireResponse();
         Assert::assertSame(Response::HTTP_FOUND, $response->getStatusCode());
         $location = $response->headers->get('Location');
@@ -106,8 +108,11 @@ final readonly class SocialIdentityContext implements Context
             $location
         );
         parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
-        Assert::assertSame($result, $query['social_link'] ?? null);
-        Assert::assertSame('github', $query['provider'] ?? null);
+        Assert::assertSame(
+            ['social_link' => $result, 'provider' => $provider],
+            $query,
+            'The redirect carries only the result and the provider, never a token.'
+        );
     }
 
     /**
@@ -180,10 +185,11 @@ final readonly class SocialIdentityContext implements Context
      */
     public function aLinkedEventShouldHaveBeenPublished(string $email, string $provider): void
     {
-        Assert::assertSame(
-            [['userId' => $this->requireUser($email)->getId(), 'provider' => $provider]],
-            $this->publisher->linkedEvents()
-        );
+        $events = $this->publisher->linkedEvents();
+        Assert::assertCount(1, $events);
+        Assert::assertSame($this->requireUser($email)->getId(), $events[0]['userId']);
+        Assert::assertSame($provider, $events[0]['provider']);
+        Assert::assertNotSame('', $events[0]['sessionId']);
     }
 
     /**

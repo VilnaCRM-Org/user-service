@@ -38,7 +38,7 @@ abstract class SocialIdentityNotificationSubscriberTestCase extends UnitTestCase
         UserRepositoryInterface $users,
     ): SocialIdentityNotificationSubscriber;
 
-    abstract protected function createEvent(string $userId): object;
+    abstract protected function createEvent(string $userId, string $provider): object;
 
     /** @return class-string */
     abstract protected function eventClass(): string;
@@ -69,13 +69,13 @@ abstract class SocialIdentityNotificationSubscriberTestCase extends UnitTestCase
         $this->recordTranslations();
         $this->expectMailTo($address);
 
-        ($this->subscriber)($this->createEvent($userId));
+        ($this->subscriber)($this->createEvent($userId, 'facebook'));
 
         $prefix = $this->translationPrefix();
         $this->assertSame(
             [
                 [$prefix . '.subject', []],
-                [$prefix . '.text', ['provider' => 'github']],
+                [$prefix . '.text', ['provider' => 'facebook']],
             ],
             $this->translations
         );
@@ -86,7 +86,7 @@ abstract class SocialIdentityNotificationSubscriberTestCase extends UnitTestCase
         $this->users->method('findById')->willReturn(null);
         $this->mailer->expects($this->never())->method('send');
 
-        ($this->subscriber)($this->createEvent($this->faker->uuid()));
+        ($this->subscriber)($this->createEvent($this->faker->uuid(), 'github'));
     }
 
     final public function testSubscribesToItsEventOnly(): void

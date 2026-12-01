@@ -73,7 +73,7 @@ final class OAuthLinkCallbackHandlerTest extends UnitTestCase
             ->with($this->callback($this->isIdentityOfRecordedUser('gh-42')));
         $this->publisher->expects($this->once())
             ->method('publishSocialIdentityLinked')
-            ->with($this->userId, 'github');
+            ->with($this->userId, 'github', 'session-id');
 
         $command = $this->createCommand();
         $this->createHandler()->handle($this->userId, $this->createPayload(), $command);

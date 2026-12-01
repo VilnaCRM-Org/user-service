@@ -21,7 +21,8 @@ interface OAuthPublisherInterface
 
     public function publishSocialIdentityLinked(
         string $userId,
-        string $provider
+        string $provider,
+        string $sessionId
     ): void;
 
     public function publishSocialIdentityUnlinked(

@@ -110,7 +110,7 @@ final class HandleOAuthCallbackCommandHandlerLinkFlowTest extends UnitTestCase
         $publisher->expects($this->never())->method('publishUserCreated');
         $publisher->expects($this->once())
             ->method('publishSocialIdentityLinked')
-            ->with($userId, 'github');
+            ->with($userId, 'github', 'session-id');
 
         return $publisher;
     }
