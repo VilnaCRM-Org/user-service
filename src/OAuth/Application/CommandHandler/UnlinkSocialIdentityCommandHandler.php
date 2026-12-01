@@ -40,7 +40,7 @@ final readonly class UnlinkSocialIdentityCommandHandler implements CommandHandle
         }
 
         $this->stepUpValidator->assertRecentSignIn($command->sessionId);
-        $this->socialIdentityUnlinker->assertUnlinkable(
+        $identity = $this->socialIdentityUnlinker->assertUnlinkable(
             $command->userId,
             $command->provider,
             $user->isPasswordKnown(),
@@ -48,8 +48,7 @@ final readonly class UnlinkSocialIdentityCommandHandler implements CommandHandle
         $this->stepUpValidator->assertSecondFactor($user, $command->twoFactorCode);
 
         $provider = $this->socialIdentityUnlinker->unlink(
-            $command->userId,
-            $command->provider,
+            $identity,
             $user->isPasswordKnown(),
         );
 

@@ -701,7 +701,7 @@ paths:
                   title: { type: string }
                   detail: { type: string }
                   status: { type: integer }
-                  error_code: { type: string, enum: [duplicate_email, social_identity_unlinked, provider_account_already_linked] }
+                  error_code: { type: string, enum: [duplicate_email, social_identity_unlinked, provider_already_linked, provider_account_already_linked] }
                 required:
                   - type
                   - title

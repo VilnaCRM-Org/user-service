@@ -12,7 +12,7 @@ date: '2026-11-28'
 
 ```text
 signed-in client --POST /api/social-identities/{p}/link (Bearer)--> SocialLinkStartController
-  -> StartSocialLinkCommandHandler: step-up (recent sign-in + 2FA), provider supported, user lacks provider
+  -> StartSocialLinkCommandHandler: step-up (recent sign-in), provider supported, user lacks provider, then 2FA
   -> InitiateOAuthCommand(linkUserId)  -> OAuthStatePayload(linkUserId) in Redis
   <- 200 {authorization_url} + Set-Cookie oauth_flow_binding
 browser --provider--> GET /api/auth/social/{p}/callback (flow cookie, no Bearer)

@@ -58,7 +58,12 @@ final class OAuthSocialCallbackLinkRedirectDocumentationTest extends UnitTestCas
 
         $schema = $content['application/problem+json']->getSchema();
         $this->assertSame(
-            ['duplicate_email', 'social_identity_unlinked', 'provider_account_already_linked'],
+            [
+                'duplicate_email',
+                'social_identity_unlinked',
+                'provider_already_linked',
+                'provider_account_already_linked',
+            ],
             $schema['properties']['error_code']['enum']
         );
     }

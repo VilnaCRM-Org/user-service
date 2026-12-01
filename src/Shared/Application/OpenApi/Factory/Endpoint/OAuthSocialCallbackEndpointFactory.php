@@ -22,6 +22,7 @@ COOKIE;
     private const CONFLICT_ERROR_CODES = [
         'duplicate_email',
         'social_identity_unlinked',
+        'provider_already_linked',
         'provider_account_already_linked',
     ];
     private const UNPROCESSABLE_ENTITY_ERROR_CODES = [

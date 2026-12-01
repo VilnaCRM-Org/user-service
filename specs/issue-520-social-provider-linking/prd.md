@@ -22,10 +22,9 @@ date: '2026-11-28'
 | FR-8  | After an unlink, the next sign-in with that provider account does not re-attach it.                                                                                                                                                 | Unlink removes the link          |
 | FR-9  | Unlinking the last way to sign in (no other identity, no known password) is refused with a stable message; with a password or another identity it succeeds.                                                                         | Last sign-in method is protected |
 | FR-10 | Link and unlink emit domain events `oauth.social_identity_linked` and `oauth.social_identity_unlinked`, both carrying the session id.                                                                                               | Supporting work                  |
-
-| FR-11 | A successful link and a successful unlink e-mail the account owner a notice (English and Ukrainian). | Owner is notified |
-| FR-12 | A link callback without `code` and with `error=access_denied` ends in the frontend redirect with `social_link=cancelled` and changes nothing; any other `error` is a provider failure. | Consent refusal is a cancel |
-| FR-13 | Start and unlink check the recent sign-in, then the cheap guards, then the second factor, so a refused request never consumes a TOTP or recovery code. | Step-up order |
+| FR-11 | A successful link and a successful unlink e-mail the account owner a notice (English and Ukrainian).                                                                                                                                | Owner is notified                |
+| FR-12 | A link callback without `code` and with `error=access_denied` ends in the frontend redirect with `social_link=cancelled` and changes nothing; any other `error` is a provider failure.                                              | Consent refusal is a cancel      |
+| FR-13 | Start and unlink check the recent sign-in, then the cheap guards, then the second factor, so a refused request never consumes a TOTP or recovery code.                                                                              | Step-up order                    |
 
 ## Non-functional requirements
 

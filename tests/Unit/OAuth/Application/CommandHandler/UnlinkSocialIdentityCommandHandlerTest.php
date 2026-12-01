@@ -74,6 +74,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->method('findByUserId')->willReturn([$identity]);
         $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+        $this->identities->expects($this->never())->method('delete');
         $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
 
         $this->expectException(LastSignInMethodException::class);
@@ -90,6 +91,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->method('findByUserId')->willReturn([$identity]);
         $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+        $this->identities->expects($this->never())->method('delete');
 
         $this->expectException(LastSignInMethodException::class);
 
@@ -100,6 +102,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
     {
         $this->users->method('findById')->willReturn($this->createUser(true));
         $this->identities->method('findByUserIdAndProvider')->willReturn(null);
+        $this->identities->expects($this->never())->method('delete');
         $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
 
         $this->expectException(SocialIdentityNotFoundException::class);
@@ -114,6 +117,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->users->method('findById')->willReturn($user);
         $this->identities->method('findByUserIdAndProvider')->willReturn(null);
         $this->twoFactor->expects($this->never())->method('verifyAndConsumeOrFail');
+        $this->identities->expects($this->never())->method('delete');
 
         $this->expectException(SocialIdentityNotFoundException::class);
 
@@ -131,6 +135,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
         $this->identities->method('findByUserId')->willReturn([$identity]);
         $this->twoFactor->expects($this->never())->method('verifyAndConsumeOrFail');
+        $this->identities->expects($this->never())->method('delete');
 
         $this->expectException(LastSignInMethodException::class);
 
@@ -143,6 +148,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
     {
         $this->users->method('findById')->willReturn(null);
         $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+        $this->identities->expects($this->never())->method('delete');
         $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
 
         $this->expectException(UserNotFoundException::class);
@@ -158,6 +164,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->identities->method('findByUserIdAndProvider')
             ->willReturn($this->createIdentity());
         $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+        $this->identities->expects($this->never())->method('delete');
 
         $this->expectException(AccessDeniedHttpException::class);
 
@@ -172,6 +179,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->identities->method('findByUserIdAndProvider')
             ->willReturn($this->createIdentity());
         $this->identities->expects($this->never())->method('removeAndRecordUnlink');
+        $this->identities->expects($this->never())->method('delete');
         $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
 
         $this->expectException(AccessDeniedHttpException::class);

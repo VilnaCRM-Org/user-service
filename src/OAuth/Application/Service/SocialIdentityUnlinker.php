@@ -55,22 +55,20 @@ final readonly class SocialIdentityUnlinker
      * later sign-in does not silently attach it again. The identity and the
      * record of the unlink are written in one flush.
      *
-     * The count of `assertUnlinkable` is only a fast path; two concurrent
-     * unlinks can both pass it, so the guard is enforced again after the
-     * removal and the identity is put back when the user would be left with
-     * no way to sign in.
+     * The identity comes from `assertUnlinkable`, which the caller ran before
+     * any credential was consumed, so it is not checked again here. Its count
+     * is only a fast path; two concurrent unlinks can both pass it, so the
+     * guard is enforced after the removal and the identity is put back when
+     * the user would be left with no way to sign in. Only that recount can
+     * detect a true race, so the losing unlink can still be refused after its
+     * second-factor code was spent.
      *
      * @return string the unlinked provider name
      *
-     * @throws SocialIdentityNotFoundException
      * @throws LastSignInMethodException
      */
-    public function unlink(
-        string $userId,
-        string $providerName,
-        bool $userKnowsPassword,
-    ): string {
-        $identity = $this->assertUnlinkable($userId, $providerName, $userKnowsPassword);
+    public function unlink(SocialIdentity $identity, bool $userKnowsPassword): string
+    {
         $record = $this->recordOf($identity);
 
         $this->socialIdentityRepository->removeAndRecordUnlink($identity, $record);
