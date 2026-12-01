@@ -1,4 +1,4 @@
-name: Generate Changelog and Create Release
+name: Create Release
 
 on:
   push:
@@ -8,8 +8,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: autorelease
+  cancel-in-progress: false
+
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
 
     steps:
@@ -26,36 +30,29 @@ jobs:
         with:
           token: ${{ steps.generate_token.outputs.token }}
           persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
 
-      - name: Configure Git token auth
-        run: |
-          cat > "$RUNNER_TEMP/git-askpass.sh" <<'EOF'
-          #!/usr/bin/env bash
-          case "$1" in
-            *Username*) echo "x-access-token" ;;
-            *Password*) echo "$PUSH_TOKEN" ;;
-          esac
-          EOF
-          chmod 700 "$RUNNER_TEMP/git-askpass.sh"
-          echo "GIT_ASKPASS=$RUNNER_TEMP/git-askpass.sh" >> "$GITHUB_ENV"
-          echo "GIT_TERMINAL_PROMPT=0" >> "$GITHUB_ENV"
+      - name: Determine next version
+        id: version
+        run: scripts/release-next-version.sh >> "$GITHUB_OUTPUT"
 
-      - name: Conventional Changelog Action
-        id: changelog
-        uses: TriPSs/conventional-changelog-action@3c4970b6573374889b897403d2f1278c395ea0df
-        env:
-          PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
-        with:
-          github-token: ${{ steps.generate_token.outputs.token }}
-          output-file: 'CHANGELOG.md'
-          version-file: 'composer.json'
-
-      - name: Create Release
-        if: ${{ steps.changelog.outputs.skipped == 'false' }}
+      - name: Create release
+        if: ${{ steps.version.outputs.next != '' }}
         env:
           GH_TOKEN: ${{ steps.generate_token.outputs.token }}
-          RELEASE_BODY: ${{ steps.changelog.outputs.clean_changelog }}
-          RELEASE_TAG: ${{ steps.changelog.outputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          NEXT: ${{ steps.version.outputs.next }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
         run: |
-          printf '%s' "$RELEASE_BODY" > "$RUNNER_TEMP/release-notes.md"
-          gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+          if gh release view "$NEXT" >/dev/null 2>&1 || git rev-parse -q --verify "refs/tags/$NEXT" >/dev/null; then
+            echo "$NEXT already exists, nothing to do."
+            exit 0
+          fi
+
+          args=(--target "$GITHUB_SHA" --title "$NEXT" --generate-notes)
+          if [ "$PREVIOUS" != "none" ]; then
+            args+=(--notes-start-tag "$PREVIOUS")
+          fi
+
+          gh release create "$NEXT" "${args[@]}"

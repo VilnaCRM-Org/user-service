@@ -89,12 +89,6 @@ You will need both the private key and app ID as repository secrets.
 - `VILNACRM_APP_PRIVATE_KEY`: Add the private key you generated earlier.
 - `VILNACRM_APP_ID`: Add the app ID you copied.
 
-#### 3) Allow force push
+#### 3) How the release is created
 
-To ensure the GitHub App can perform necessary actions:
-
-1. Go to Settings > Branches.
-2. In the branch protection rules, check the option to "Allow force pushes".
-3. Specify that the only allowed actor is the GitHub app you installed.
-
-Note: Force pushing allows overwriting the Git history. It's restricted to the GitHub App to maintain security while allowing necessary operations for the auto-release workflow.
+The workflow never pushes to `main`. `scripts/release-next-version.sh` computes the next tag from the commits since the highest `vX.Y.Z` tag, and the workflow then runs `gh release create` with the GitHub App token, which creates the tag at the pushed commit and a GitHub Release with generated notes. The App only needs the Contents: Read and Write permission for this, so no branch protection bypass or force push is required.

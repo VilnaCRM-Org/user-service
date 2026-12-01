@@ -2,7 +2,7 @@ This page provides an overview of the release history and significant updates ma
 
 ## Changelog
 
-Check out [CHANGELOG.md](https://github.com/VilnaCRM-Org/user-service/blob/main/CHANGELOG.md) to see a detailed history of all changes, updates, and improvements made to the user service codebase.
+Releases from v2.9.0 on are documented in [GitHub Releases](https://github.com/VilnaCRM-Org/user-service/releases). [CHANGELOG.md](https://github.com/VilnaCRM-Org/user-service/blob/main/CHANGELOG.md) keeps the history of earlier releases.
 
 ## Milestones
 
@@ -10,7 +10,7 @@ Check out [Milestones](https://github.com/VilnaCRM-Org/user-service/milestones),
 
 ## Automatic Releases
 
-We have automated our release process using conventional commits and GitHub Actions. This integration helps maintain consistency in our commit messages, which in turn facilitates automatic versioning and changelog generation.
+We have automated our release process using conventional commits and GitHub Actions. This integration helps maintain consistency in our commit messages, which in turn facilitates automatic versioning and release notes generation.
 
 ### Conventional Commits
 
@@ -29,7 +29,7 @@ GitHub Actions is a powerful automation platform that allows us to create custom
 Release Workflow:
 
 1. **Commit Parsing**: Once the commit is validated and pushed, [CaptainHook](http://captainhook.info/) parses the commit messages according to the conventional commit specification.
-2. **Changelog Generation**: A new changelog entry is generated automatically from the commit messages via [this](https://github.com/VilnaCRM-Org/user-service/actions/workflows/autorelease.yml?query=branch%3Amain) GitHub action.
+2. **Release Creation**: On every push to `main`, [this](https://github.com/VilnaCRM-Org/user-service/actions/workflows/autorelease.yml?query=branch%3Amain) workflow runs `scripts/release-next-version.sh`, which picks the next semantic version from the commit messages since the highest `vX.Y.Z` tag. It then creates the tag and a GitHub Release with generated notes through the GitHub API. Nothing is pushed to `main`, so the branch ruleset that requires pull requests stays intact, and `composer.json` carries no `version` field.
 3. **Deployment to AWS**: The new version from the main branch is automatically deployed to our AWS services, ensuring that the latest updates are immediately available in our production environment.
 4. **Notification**: Notifications can be sent to the team or community about the new release.
 
