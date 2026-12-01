@@ -25,7 +25,8 @@ operators who rely on the lockout and 2FA guarantees.
 
 - Passwords authenticate only through `POST /api/signin`.
 - `client_credentials`, `authorization_code` and `refresh_token` keep working.
-- The API contract and the docs no longer mention the password grant.
+- The API contract and the docs no longer advertise or instruct use of the password grant; the
+  docs state that `grant_type=password` is rejected and point clients to `/api/signin`.
 
 ## Out of scope
 

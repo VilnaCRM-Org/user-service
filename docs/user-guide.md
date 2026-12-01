@@ -67,7 +67,7 @@ Learn more [here](https://oauth2.thephpleague.com/authorization-server/client-cr
 
 #### Signing in with a password
 
-The OAuth password grant is disabled: `POST /api/oauth/token` with `grant_type=password` returns `400` with `error: unsupported_grant_type`. A user's password authenticates only through `POST /api/signin`, which enforces account lockout, rate limits and two-factor authentication.
+The OAuth password grant is disabled: `POST /api/oauth/token` with `grant_type=password` returns `400` with `error: unsupported_grant_type`. A user's password authenticates only through the sign-in flow, `POST /api/signin` (REST) or the `signInUser` mutation (GraphQL), which enforce account lockout, rate limits and two-factor authentication.
 
 ```bash
 curl -X POST \

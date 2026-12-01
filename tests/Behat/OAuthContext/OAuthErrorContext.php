@@ -89,28 +89,6 @@ final class OAuthErrorContext implements Context
     }
 
     /**
-     * @Then invalid user credentials error should be returned
-     */
-    public function invalidUserCredentialsErrorShouldBeReturned(): void
-    {
-        $data = json_decode($this->state->response->getContent(), true);
-
-        Assert::assertSame(
-            Response::HTTP_BAD_REQUEST,
-            $this->state->response->getStatusCode()
-        );
-
-        Assert::assertArrayHasKey('error', $data);
-        Assert::assertEquals('invalid_grant', $data['error']);
-
-        Assert::assertArrayHasKey('error_description', $data);
-        Assert::assertEquals(
-            'The user credentials were incorrect.',
-            $data['error_description']
-        );
-    }
-
-    /**
      * @Then invalid refresh token error should be returned
      */
     public function invalidRefreshTokenErrorShouldBeReturned(): void

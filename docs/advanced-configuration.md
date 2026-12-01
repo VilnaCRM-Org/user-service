@@ -78,7 +78,7 @@ See [Account Notification Events](notification-events.md) for the contract, retr
 - `AUTH_CODE_TTL`: The TTL for authorization codes. Learn more [here](http://php.net/manual/en/dateinterval.construct.php#refsect1-dateinterval.construct-parameters).
 
 In production, the application throws an explicit runtime configuration error if `OAUTH_ENCRYPTION_KEY` is empty.
-Password grant is intentionally disabled (`enable_password_grant: false`, `grant_type=password` returns `400 unsupported_grant_type`); use `POST /api/signin` for passwords, and authorization code + PKCE or client credentials grants for OAuth clients.
+Password grant is intentionally disabled (`enable_password_grant: false`, `grant_type=password` returns `400 unsupported_grant_type`); use `POST /api/signin` or the GraphQL `signInUser` mutation for passwords, and authorization code + PKCE or client credentials grants for OAuth clients.
 
 #### Social sign-in
 

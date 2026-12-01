@@ -121,13 +121,6 @@ Feature: OAuth authorization
     When obtaining access token with "refresh_token" grant-type
     Then access token should be provided
 
-  Scenario: Obtaining access token with invalid user credentials
-    Given client with id "WrongPasswordId", secret "WrongPasswordSecret" and redirect uri "https://example.com" exists
-    And user with email "wrongpass@mail.com" and password "pass" exists
-    And passing client id "WrongPasswordId", client secret "WrongPasswordSecret", email "wrongpass@mail.com" and password "wrong"
-    When obtaining access token with "password" grant-type
-    Then invalid user credentials error should be returned
-
   Scenario: Obtaining access token with invalid authorization code
     Given client with id "BadCodeId", secret "BadCodeSecret" and redirect uri "https://example.com" exists
     And passing client id "BadCodeId", client secret "BadCodeSecret", redirect_uri "https://example.com" and auth code "invalid-code"
@@ -255,13 +248,6 @@ Feature: OAuth authorization
     And passing client id "RefreshId", client secret "RefreshSecret" and refresh token
     When obtaining access token with "refresh_token" grant-type
     Then access token should be provided
-
-  Scenario: Obtaining access token with invalid user credentials
-    Given client with id "WrongPasswordId", secret "WrongPasswordSecret" and redirect uri "https://example.com" exists
-    And user with email "wrongpass@mail.com" and password "pass" exists
-    And passing client id "WrongPasswordId", client secret "WrongPasswordSecret", email "wrongpass@mail.com" and password "wrong"
-    When obtaining access token with "password" grant-type
-    Then invalid user credentials error should be returned
 
   Scenario: Obtaining access token with invalid authorization code
     Given client with id "BadCodeId", secret "BadCodeSecret" and redirect uri "https://example.com" exists

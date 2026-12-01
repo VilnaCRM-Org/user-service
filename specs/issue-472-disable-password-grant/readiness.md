@@ -19,8 +19,9 @@ PASS - ready for implementation.
 - The decision matches `specs/auth-2fa-signin/` (ADR-07, NFR-41, Story 4.4) and the docs that
   already claim the grant is disabled; no artifact contradicts an upstream one.
 - The change adds no class and no directory, so Deptrac and code-organization rules hold.
-- Each security rule is testable: the 400 `unsupported_grant_type` response and the surviving
-  grants have integration and Behat coverage.
+- Each security rule is testable: the 400 `unsupported_grant_type` response has integration and
+  Behat coverage; `client_credentials` has integration and Behat coverage, and `authorization_code`
+  and `refresh_token` have Behat coverage.
 
 ## Known warnings
 

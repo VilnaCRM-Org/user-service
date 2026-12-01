@@ -1623,7 +1623,7 @@ paths:
                 status: 500
           headers: {  }
       summary: 'Exchange authorization data for tokens'
-      description: 'Exchanges an authorization code, client credentials, or refresh token for OAuth access and refresh tokens.'
+      description: 'Exchanges an authorization code, client credentials, or a refresh token for an OAuth access token; the authorization code and refresh token grants also return a refresh token.'
       requestBody:
         content:
           application/json:
@@ -1633,7 +1633,7 @@ paths:
                 grant_type:
                   type: string
                   pattern: ^(authorization_code|refresh_token|client_credentials)$
-                  enum: [client_credentials]
+                  enum: [authorization_code, refresh_token, client_credentials]
                 client_id:
                   type: string
                   pattern: ^.+$

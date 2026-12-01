@@ -83,7 +83,7 @@ final class OAuthTokenRequestFactory implements AbstractRequestFactory
             null,
             Requirement::REQUIRED,
             '^(authorization_code|refresh_token|client_credentials)$',
-            enum: ['client_credentials']
+            enum: ['authorization_code', 'refresh_token', 'client_credentials']
         );
     }
 
