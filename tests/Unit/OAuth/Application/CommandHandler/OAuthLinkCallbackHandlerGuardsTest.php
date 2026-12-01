@@ -43,8 +43,8 @@ final class OAuthLinkCallbackHandlerGuardsTest extends OAuthLinkFlowTestCase
         $this->oAuthProvider = $this->createMock(OAuthProviderInterface::class);
         $this->oAuthProvider->method('getProvider')
             ->willReturn(OAuthProvider::fromString('github'));
-        $this->oAuthProvider->method('supportsPkce')->willReturn(true);
-        $this->oAuthProvider->method('exchangeCode')->willReturn('token');
+        $this->oAuthProvider->expects($this->never())->method('exchangeCode');
+        $this->oAuthProvider->expects($this->never())->method('fetchProviderId');
         $this->identities = $this->createMock(SocialIdentityRepositoryInterface::class);
         $this->identities->expects($this->never())->method('save');
         $this->publisher = $this->createMock(OAuthPublisherInterface::class);
