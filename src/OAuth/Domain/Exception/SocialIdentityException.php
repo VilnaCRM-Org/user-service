@@ -12,5 +12,4 @@ use App\User\Domain\Exception\DomainException;
  */
 abstract class SocialIdentityException extends DomainException
 {
-    abstract public function getErrorCode(): string;
 }
