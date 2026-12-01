@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace App\OAuth\Domain\Event;
 
+use App\Shared\Domain\Bus\Event\DomainEvent;
+
 /**
  * What the events of a social identity change share: whose account, which provider
 and the session that made the change.
  */
 abstract class SocialIdentityDomainEvent extends OAuthDomainEvent
 {
-    public function __construct(
+    final public function __construct(
         public readonly string $userId,
         public readonly string $provider,
         public readonly string $sessionId,
@@ -18,6 +20,26 @@ abstract class SocialIdentityDomainEvent extends OAuthDomainEvent
         ?string $occurredOn = null
     ) {
         parent::__construct($eventId, $occurredOn);
+    }
+
+    /**
+     * @param array<string, string> $body
+     *
+     * @return static
+     */
+    #[\Override]
+    public static function fromPrimitives(
+        array $body,
+        string $eventId,
+        string $occurredOn
+    ): DomainEvent {
+        return new static(
+            $body['userId'],
+            $body['provider'],
+            $body['sessionId'],
+            $eventId,
+            $occurredOn
+        );
     }
 
     /**

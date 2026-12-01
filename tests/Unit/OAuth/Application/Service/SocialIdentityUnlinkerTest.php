@@ -175,12 +175,8 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
             ->method('restoreAndForgetUnlink')
             ->with(
                 $this->callback(
-                    static fn (SocialIdentity $r): bool => $r->getId() === $identity->getId()
-                        && $r->getProviderId() === 'gh-42'
-                        && (string) $r->getProvider() === 'github'
-                        && $r->getUserId() === $identity->getUserId()
-                        && $r->getCreatedAt() === $identity->getCreatedAt()
-                        && $r->getLastUsedAt() === $identity->getLastUsedAt()
+                    fn (SocialIdentity $restored): bool => $this->snapshot($restored)
+                        === $this->snapshot($identity)
                 ),
                 $this->isInstanceOf(UnlinkedSocialIdentity::class),
             );
@@ -285,6 +281,21 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
             && (string) $item->getProvider() === 'github'
             && $item->getProviderId() === $providerId
             && $item->getUserId() === $this->userId;
+    }
+
+    /**
+     * @return array<string, object|string>
+     */
+    private function snapshot(SocialIdentity $identity): array
+    {
+        return [
+            'id' => $identity->getId(),
+            'providerId' => $identity->getProviderId(),
+            'provider' => (string) $identity->getProvider(),
+            'userId' => $identity->getUserId(),
+            'createdAt' => $identity->getCreatedAt(),
+            'lastUsedAt' => $identity->getLastUsedAt(),
+        ];
     }
 
     private function createIdentity(string $provider, string $providerId): SocialIdentity
