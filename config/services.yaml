@@ -238,6 +238,17 @@ services:
       $jwtIssuer: '%env(string:JWT_ISSUER)%'
       $jwtAudience: '%env(string:JWT_AUDIENCE)%'
 
+  # webonyx exposes its parser only as a static method; injecting it as a closure
+  # keeps static access out of src while the rate limiter still parses the exact
+  # document the executor will run.
+  app.graphql.document_parser:
+    class: Closure
+    from_callable: ['GraphQL\Language\Parser', 'parse']
+
+  App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor:
+    arguments:
+      $documentParser: '@app.graphql.document_parser'
+
   App\Shared\Application\EventListener\GraphQLBatchRejectListener:
     tags:
       - { name: kernel.event_listener, event: kernel.request, priority: 130 }

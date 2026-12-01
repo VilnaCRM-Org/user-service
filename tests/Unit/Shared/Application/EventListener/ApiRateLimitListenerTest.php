@@ -13,8 +13,15 @@ use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitUserAvatarResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlFieldInputResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
+use App\Shared\Application\Resolver\RateLimit\PendingTwoFactorUserResolver;
 use App\Tests\Unit\UnitTestCase;
+use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
+use GraphQL\Language\Parser;
 use LogicException;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -327,10 +334,17 @@ final class ApiRateLimitListenerTest extends UnitTestCase
         ApiRateLimitClientIdentityResolver $clientIdentityResolver
     ): ApiRateLimitGraphQlResolver {
         return new ApiRateLimitGraphQlResolver(
-            $this->createJsonSerializer(),
+            new GraphQlMutationInvocationExtractor(
+                new GraphQlRequestParameterResolver($this->createJsonSerializer()),
+                new GraphQlRootFieldCollector(),
+                new GraphQlFieldInputResolver(),
+                Parser::parse(...),
+            ),
             $clientIdentityResolver,
             new ApiRateLimitPathResolver(),
-            null,
+            new PendingTwoFactorUserResolver(
+                $this->createStub(PendingTwoFactorRepositoryInterface::class)
+            ),
         );
     }
 

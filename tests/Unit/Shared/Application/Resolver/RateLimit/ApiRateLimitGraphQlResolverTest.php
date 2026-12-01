@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
+use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
-use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
-use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\User\Domain\Entity\PendingTwoFactor;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use DateTimeImmutable;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverTestCase
 {
@@ -17,7 +17,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
     {
         $email = $this->faker->email();
         $request = $this->createGraphQlRequest(
-            'mutation($input: signInInput!) { signIn(input: $input) { user { id } } }',
+            'mutation($input: signInUserInput!) { signInUser(input: $input) { user { id } } }',
             ['input' => ['email' => $email, 'password' => 'secret']],
             '198.51.100.5'
         );
@@ -31,7 +31,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
     public function testSignInMutationWithoutEmailStillThrottlesByIp(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation { signIn(input: {password: "x"}) { user { id } } }',
+            'mutation { signInUser(input: {password: "x"}) { user { id } } }',
             [],
             '198.51.100.9'
         );
@@ -45,7 +45,10 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
     public function testRefreshTokenMutationProducesRefreshLimiter(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation($input: refreshTokenInput!) { refreshToken(input: $input) { user { id } } }',
+            implode('', [
+                'mutation($input: refreshTokenUserInput!) {',
+                ' refreshTokenUser(input: $input) { user { id } } }',
+            ]),
             ['input' => ['refreshToken' => $this->faker->sha256()]],
             '198.51.100.20'
         );
@@ -58,7 +61,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
     public function testConfirmPasswordResetMutationProducesConfirmLimiter(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation { confirmPasswordReset(input: {token: "t", newPassword: "p"}) { id } }',
+            'mutation { confirmPasswordResetUser(input: {token: "t", newPassword: "p"}) { id } }',
             [],
             '198.51.100.30'
         );
@@ -68,13 +71,10 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         self::assertSame('ip:198.51.100.30', $byName['password_reset_confirm']);
     }
 
-    /**
-     * @dataProvider userUpdateMutationProvider
-     */
+    #[DataProvider('userUpdateMutationProvider')]
     public function testUserUpdateMutationsAreThrottledPerAuthenticatedCaller(
         string $mutation
-    ): void
-    {
+    ): void {
         $callerId = $this->faker->uuid();
         $victimId = $this->faker->uuid();
         $request = $this->createGraphQlRequest(
@@ -135,9 +135,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         self::assertSame([], $this->createGraphQlResolver()->resolve($request));
     }
 
-    /**
-     * @dataProvider emailChangeTokenMutationProvider
-     */
+    #[DataProvider('emailChangeTokenMutationProvider')]
     public function testEmailChangeTokenMutationsAreThrottledPerIp(string $mutation): void
     {
         $request = $this->createGraphQlRequest(
@@ -172,18 +170,16 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
 
         $request = $this->createGraphQlRequest(
-            'mutation { completeTwoFactor(input: $input) { id } }',
+            implode('', [
+                'mutation($input: completeTwoFactorUserInput!) {',
+                ' completeTwoFactorUser(input: $input) { id } }',
+            ]),
             ['input' => ['pendingSessionId' => $sessionId, 'twoFactorCode' => '123456']],
             '198.51.100.40'
         );
 
-        $resolver = new ApiRateLimitGraphQlResolver(
-            $this->createJsonSerializer(),
-            $this->createClientIdentityResolver(),
-            new ApiRateLimitPathResolver(),
-            $repository
-        );
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $resolver = $this->createGraphQlResolver(null, $repository);
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertSame('ip:198.51.100.40', $byName['twofa_verification_ip']);
         self::assertSame('user:' . $userId, $byName['twofa_verification_user']);
@@ -192,7 +188,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
     public function testCompleteTwoFactorWithoutPendingSessionOnlyThrottlesByIp(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation { completeTwoFactor(input: {twoFactorCode: "123456"}) { user { id } } }'
+            'mutation { completeTwoFactorUser(input: {twoFactorCode: "123456"}) { user { id } } }'
         );
 
         $byName = array_column($this->createGraphQlResolver()->resolve($request), 'key', 'name');
@@ -209,20 +205,20 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
         $jwtConverter->method('decode')->willReturn($this->buildValidPayload(['sub' => $userId]));
 
-        $request = $this->createGraphQlRequest('mutation { signOut(input: {}) { id } }');
+        $request = $this->createGraphQlRequest('mutation { signOutUser(input: {}) { id } }');
         $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
 
         $resolver = $this->createGraphQlResolver(
             $this->createClientIdentityResolver($jwtConverter)
         );
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertSame('user:' . $userId, $byName['signout']);
     }
 
     public function testSignOutAllMutationSkippedWhenUnauthenticated(): void
     {
-        $request = $this->createGraphQlRequest('mutation { signOutAll(input: {}) { id } }');
+        $request = $this->createGraphQlRequest('mutation { signOutAllUser(input: {}) { id } }');
 
         $names = array_column($this->createGraphQlResolver()->resolve($request), 'name');
 
@@ -237,13 +233,13 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
         $jwtConverter->method('decode')->willReturn($this->buildValidPayload(['sub' => $userId]));
 
-        $request = $this->createGraphQlRequest('mutation { signOutAll(input: {}) { id } }');
+        $request = $this->createGraphQlRequest('mutation { signOutAllUser(input: {}) { id } }');
         $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
 
         $resolver = $this->createGraphQlResolver(
             $this->createClientIdentityResolver($jwtConverter)
         );
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertSame('user:' . $userId, $byName['signout_all']);
         self::assertArrayNotHasKey('signout', $byName);
@@ -252,7 +248,10 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
     public function testMultipleSensitiveMutationsAreAllThrottled(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation { refreshToken(input: {}) { id } confirmPasswordReset(input: {}) { id } }'
+            implode('', [
+                'mutation { refreshTokenUser(input: {}) { id }',
+                ' confirmPasswordResetUser(input: {}) { id } }',
+            ])
         );
 
         $names = array_column($this->createGraphQlResolver()->resolve($request), 'name');
@@ -264,7 +263,10 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
     public function testDuplicateMutationOccurrencesEachConsumeALimiterHit(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation { a: refreshToken(input: {}) { id } b: refreshToken(input: {}) { id } }',
+            implode('', [
+                'mutation { a: refreshTokenUser(input: {}) { id }',
+                ' b: refreshTokenUser(input: {}) { id } }',
+            ]),
             [],
             '198.51.100.8'
         );
@@ -283,24 +285,6 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
     }
 
-    public function testCompleteTwoFactorWithoutRepositoryOnlyThrottlesByIp(): void
-    {
-        $request = $this->createGraphQlRequest(
-            'mutation { completeTwoFactor(input: {pendingSessionId: "s-1"}) { id } }',
-            [],
-            '198.51.100.41'
-        );
-
-        $byName = array_column(
-            $this->createGraphQlResolver(null, null)->resolve($request),
-            'key',
-            'name'
-        );
-
-        self::assertArrayHasKey('twofa_verification_ip', $byName);
-        self::assertArrayNotHasKey('twofa_verification_user', $byName);
-    }
-
     public function testCompleteTwoFactorWithUnknownPendingSessionOnlyThrottlesByIp(): void
     {
         $sessionId = $this->faker->uuid();
@@ -308,18 +292,16 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         $repository->method('findById')->with($sessionId)->willReturn(null);
 
         $request = $this->createGraphQlRequest(
-            'mutation { completeTwoFactor(input: $input) { id } }',
+            implode('', [
+                'mutation($input: completeTwoFactorUserInput!) {',
+                ' completeTwoFactorUser(input: $input) { id } }',
+            ]),
             ['input' => ['pendingSessionId' => $sessionId]],
             '198.51.100.42'
         );
 
-        $resolver = new ApiRateLimitGraphQlResolver(
-            $this->createJsonSerializer(),
-            $this->createClientIdentityResolver(),
-            new ApiRateLimitPathResolver(),
-            $repository
-        );
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $resolver = $this->createGraphQlResolver(null, $repository);
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertArrayHasKey('twofa_verification_ip', $byName);
         self::assertArrayNotHasKey('twofa_verification_user', $byName);
@@ -334,18 +316,16 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         );
 
         $request = $this->createGraphQlRequest(
-            'mutation { completeTwoFactor(input: $input) { id } }',
+            implode('', [
+                'mutation($input: completeTwoFactorUserInput!) {',
+                ' completeTwoFactorUser(input: $input) { id } }',
+            ]),
             ['input' => ['pendingSessionId' => $sessionId]],
             '198.51.100.43'
         );
 
-        $resolver = new ApiRateLimitGraphQlResolver(
-            $this->createJsonSerializer(),
-            $this->createClientIdentityResolver(),
-            new ApiRateLimitPathResolver(),
-            $repository
-        );
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $resolver = $this->createGraphQlResolver(null, $repository);
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertArrayHasKey('twofa_verification_ip', $byName);
         self::assertArrayNotHasKey('twofa_verification_user', $byName);
@@ -357,18 +337,13 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
         $repository->expects(self::never())->method('findById');
 
         $request = $this->createGraphQlRequest(
-            'mutation { completeTwoFactor(input: {twoFactorCode: "123456"}) { user { id } } }',
+            'mutation { completeTwoFactorUser(input: {twoFactorCode: "123456"}) { user { id } } }',
             [],
             '198.51.100.45'
         );
 
-        $resolver = new ApiRateLimitGraphQlResolver(
-            $this->createJsonSerializer(),
-            $this->createClientIdentityResolver(),
-            new ApiRateLimitPathResolver(),
-            $repository
-        );
-        $byName = array_column($resolver->resolve($request), 'key', 'name');
+        $resolver = $this->createGraphQlResolver(null, $repository);
+        $byName = array_column($this->resolveBothPhases($resolver, $request), 'key', 'name');
 
         self::assertArrayHasKey('twofa_verification_ip', $byName);
         self::assertArrayNotHasKey('twofa_verification_user', $byName);
@@ -377,9 +352,7 @@ final class ApiRateLimitGraphQlResolverTest extends ApiRateLimitGraphQlResolverT
     private function createCallerIdentityResolver(
         string $userId
     ): ApiRateLimitClientIdentityResolver {
-        $jwtConverter = $this->createMock(
-            \App\Shared\Application\Converter\JwtTokenConverterInterface::class
-        );
+        $jwtConverter = $this->createMock(JwtTokenConverterInterface::class);
         $jwtConverter->method('decode')
             ->willReturn($this->buildValidPayload(['sub' => $userId]));
 

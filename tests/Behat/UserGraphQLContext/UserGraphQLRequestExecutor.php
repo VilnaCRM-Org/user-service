@@ -35,15 +35,17 @@ final class UserGraphQLRequestExecutor
         $this->userOperationsState->response = $response;
     }
 
-    public function sendRawPayload(string $payload): void
-    {
+    public function sendRawPayload(
+        string $payload,
+        string $contentType = 'application/json'
+    ): void {
         $request = Request::create(
             self::GRAPHQL_ENDPOINT_URI,
             'POST',
             [],
             [],
             [],
-            $this->buildHeaders(),
+            ['CONTENT_TYPE' => $contentType] + $this->buildHeaders(),
             $payload
         );
         $response = $this->kernel->handle($request);

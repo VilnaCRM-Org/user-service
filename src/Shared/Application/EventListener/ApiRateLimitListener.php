@@ -36,14 +36,34 @@ final readonly class ApiRateLimitListener
             return;
         }
 
-        foreach ($this->requestMatcher->resolveEndpointLimiters($request) as $target) {
-            if (!$this->consumeLimiter($event, $target['name'], $target['key'])) {
-                return;
-            }
+        $immediateTargets = $this->requestMatcher->resolveEndpointLimiters($request);
+        if (!$this->consumeTargets($event, $immediateTargets)) {
+            return;
+        }
+
+        // Deferred targets need a pending-session read, which is only allowed once the
+        // IP-keyed tokens above were consumed: the read count is bounded by them.
+        $deferredTargets = $this->requestMatcher->resolveDeferredEndpointLimiters($request);
+        if (!$this->consumeTargets($event, $deferredTargets)) {
+            return;
         }
 
         $globalTarget = $this->requestMatcher->resolveGlobalLimiter($request);
         $this->consumeLimiter($event, $globalTarget['name'], $globalTarget['key']);
+    }
+
+    /**
+     * @param list<array{name: string, key: string}> $targets
+     */
+    private function consumeTargets(RequestEvent $event, array $targets): bool
+    {
+        foreach ($targets as $target) {
+            if (!$this->consumeLimiter($event, $target['name'], $target['key'])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function consumeLimiter(
