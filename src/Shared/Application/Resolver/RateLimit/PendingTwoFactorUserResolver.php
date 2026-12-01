@@ -30,10 +30,6 @@ final readonly class PendingTwoFactorUserResolver
      */
     public function resolve(array $pendingSessionIds): array
     {
-        if ($pendingSessionIds === []) {
-            return [];
-        }
-
         $userIds = [];
         foreach (array_unique($pendingSessionIds) as $pendingSessionId) {
             $userId = $this->pendingTwoFactorRepository->findById($pendingSessionId)?->getUserId();

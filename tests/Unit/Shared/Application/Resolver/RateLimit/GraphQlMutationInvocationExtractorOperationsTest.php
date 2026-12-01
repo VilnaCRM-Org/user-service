@@ -138,6 +138,25 @@ final class GraphQlMutationInvocationExtractorOperationsTest extends UnitTestCas
         );
     }
 
+    public function testOperationNameMatchingNoOperationYieldsNothing(): void
+    {
+        $request = $this->jsonRequest([
+            'query' => 'mutation A { signOutUser(input: {}) { id } }',
+            'operationName' => 'Missing',
+        ]);
+
+        self::assertSame([], $this->extractor->extract($request));
+    }
+
+    public function testDocumentWithoutOperationYieldsNothing(): void
+    {
+        $request = $this->jsonRequest([
+            'query' => 'fragment F on Mutation { signOutUser(input: {}) { id } }',
+        ]);
+
+        self::assertSame([], $this->extractor->extract($request));
+    }
+
     public function testMutuallyRecursiveFragmentsAreExpandedOnce(): void
     {
         $request = $this->jsonRequest([

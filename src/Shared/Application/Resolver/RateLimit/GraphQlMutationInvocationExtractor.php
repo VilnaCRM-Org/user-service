@@ -74,15 +74,18 @@ final readonly class GraphQlMutationInvocationExtractor
             return [];
         }
 
+        $operation = $this->selectOperation($document, $parameters->operationName);
+        if ($operation === null) {
+            return [];
+        }
+
+        $variables = $this->inputResolver->applyDefaults($operation, $parameters->variables);
         $invocations = [];
-        foreach ($this->selectOperations($document, $parameters->operationName) as $operation) {
-            $variables = $this->inputResolver->applyDefaults($operation, $parameters->variables);
-            foreach ($this->fieldCollector->collect($document, $operation) as $field) {
-                $invocations[] = new GraphQlMutationInvocation(
-                    $field->name->value,
-                    $this->inputResolver->resolveInput($field, $variables)
-                );
-            }
+        foreach ($this->fieldCollector->collect($document, $operation) as $field) {
+            $invocations[] = new GraphQlMutationInvocation(
+                $field->name->value,
+                $this->inputResolver->resolveInput($field, $variables)
+            );
         }
 
         return $invocations;
@@ -104,27 +107,18 @@ final readonly class GraphQlMutationInvocationExtractor
     /**
      * Mirrors the executor: without an operation name only a document holding exactly
      * one operation (of any kind) runs; otherwise the request is rejected unexecuted.
-     *
-     * @return list<OperationDefinitionNode>
+     * Only a mutation is rate limited.
      */
-    private function selectOperations(
+    private function selectOperation(
         DocumentNode $document,
         ?string $operationName
-    ): array {
+    ): ?OperationDefinitionNode {
         $operations = $this->operationsOf($document);
         $selected = $operationName === null
             ? $this->soleOperation($operations)
-            : array_filter(
-                $operations,
-                static fn (OperationDefinitionNode $operation): bool => $operation->name?->value
-                    === $operationName
-            );
+            : $this->namedOperation($operations, $operationName);
 
-        return array_values(array_filter(
-            $selected,
-            static fn (OperationDefinitionNode $operation): bool => $operation->operation
-                === 'mutation'
-        ));
+        return $selected?->operation === 'mutation' ? $selected : null;
     }
 
     /**
@@ -144,11 +138,25 @@ final readonly class GraphQlMutationInvocationExtractor
 
     /**
      * @param list<OperationDefinitionNode> $operations
-     *
-     * @return list<OperationDefinitionNode>
      */
-    private function soleOperation(array $operations): array
+    private function soleOperation(array $operations): ?OperationDefinitionNode
     {
-        return count($operations) === 1 ? $operations : [];
+        return count($operations) === 1 ? $operations[0] : null;
+    }
+
+    /**
+     * @param list<OperationDefinitionNode> $operations
+     */
+    private function namedOperation(
+        array $operations,
+        string $operationName
+    ): ?OperationDefinitionNode {
+        foreach ($operations as $operation) {
+            if ($operation->name?->value === $operationName) {
+                return $operation;
+            }
+        }
+
+        return null;
     }
 }
