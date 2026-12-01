@@ -16,7 +16,7 @@ final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlRes
         $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);
         $repository->expects(self::never())->method('findById');
 
-        $request = $this->createGraphQlRequest($this->buildQuery(['s-1', 's-2', 's-1']));
+        $request = $this->createGraphQlMutationRequest($this->buildQuery(['s-1', 's-2', 's-1']));
 
         $targets = $this->createGraphQlResolver(null, $repository)->resolve($request);
 
@@ -35,7 +35,9 @@ final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlRes
             new PendingTwoFactor('s-1', 'user-1', new DateTimeImmutable())
         );
 
-        $request = $this->createGraphQlRequest($this->buildQuery(['s-1', 's-1', 's-1', 's-1']));
+        $request = $this->createGraphQlMutationRequest(
+            $this->buildQuery(['s-1', 's-1', 's-1', 's-1'])
+        );
 
         $targets = $this->createGraphQlResolver(null, $repository)->resolveDeferred($request);
 
@@ -47,7 +49,7 @@ final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlRes
 
     public function testDistinctSessionsAreEachReadOnceInOccurrenceOrder(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             $this->buildQuery(['s-1', 's-2', 's-1', 's-3', 's-2'])
         );
 
@@ -65,7 +67,7 @@ final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlRes
         $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);
         $repository->expects(self::once())->method('findById')->with('missing')->willReturn(null);
 
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             $this->buildQuery(['missing', 'missing', 'missing'])
         );
 
@@ -81,10 +83,10 @@ final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlRes
         $repository->expects(self::never())->method('findById');
         $resolver = $this->createGraphQlResolver(null, $repository);
 
-        $signIn = $this->createGraphQlRequest(
+        $signIn = $this->createGraphQlMutationRequest(
             'mutation { signInUser(input: {email: "a@b.co"}) { user { id } } }'
         );
-        $noSession = $this->createGraphQlRequest(
+        $noSession = $this->createGraphQlMutationRequest(
             'mutation { completeTwoFactorUser(input: {twoFactorCode: "1"}) { user { id } } }'
         );
         $rest = Request::create('/api/signin/2fa', 'POST', [], [], [], [

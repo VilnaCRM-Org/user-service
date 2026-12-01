@@ -22,10 +22,13 @@ use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Validator\StepUpAuthenticationValidator;
 use App\User\Application\Validator\TwoFactorCodeValidatorInterface;
+use App\User\Domain\Collection\PasskeyCredentialCollection;
 use App\User\Domain\Entity\AuthSession;
+use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Exception\UserNotFoundException;
 use App\User\Domain\Repository\AuthSessionRepositoryInterface;
+use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -37,6 +40,8 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
     private UserRepositoryInterface&MockObject $users;
     private OAuthPublisherInterface&MockObject $publisher;
     private TwoFactorCodeValidatorInterface&MockObject $twoFactor;
+    private PasskeyCredentialRepositoryInterface&MockObject $passkeys;
+    private PasskeyCredentialCollection $userPasskeys;
     private string $userId;
 
     #[\Override]
@@ -49,6 +54,11 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->publisher = $this->createMock(OAuthPublisherInterface::class);
         $this->twoFactor = $this->createMock(TwoFactorCodeValidatorInterface::class);
         $this->userId = $this->faker->uuid();
+        $this->userPasskeys = new PasskeyCredentialCollection();
+        $this->passkeys = $this->createMock(PasskeyCredentialRepositoryInterface::class);
+        $this->passkeys->method('findByUserId')
+            ->willReturnCallback(fn (string $userId): PasskeyCredentialCollection => $userId
+                === $this->userId ? $this->userPasskeys : new PasskeyCredentialCollection());
     }
 
     public function testUnlinksAndPublishesTheEventForTheUnlinkedProvider(): void
@@ -97,6 +107,26 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
         $this->publisher->expects($this->never())->method('publishSocialIdentityUnlinked');
 
         $this->expectException(LastSignInMethodException::class);
+
+        $this->createHandler($this->recentSessions())->__invoke($this->createCommand());
+    }
+
+    public function testAPasskeyIsAnotherWayToSignInForAnAccountWithoutAPassword(): void
+    {
+        $identity = $this->createIdentity();
+        $this->userPasskeys = new PasskeyCredentialCollection(new PasskeyCredential(
+            $this->faker->uuid(),
+            $this->userId,
+            'credential-id',
+            'credential-record',
+            'Laptop',
+            new DateTimeImmutable(),
+        ));
+        $this->users->method('findById')->willReturn($this->createUser(false));
+        $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
+        $this->identities->expects($this->never())->method('findByUserId');
+        $this->identities->expects($this->once())->method('removeAndRecordUnlink');
+        $this->publisher->expects($this->once())->method('publishSocialIdentityUnlinked');
 
         $this->createHandler($this->recentSessions())->__invoke($this->createCommand());
     }
@@ -286,6 +316,7 @@ final class UnlinkSocialIdentityCommandHandlerTest extends UnitTestCase
             $this->users,
             new StepUpAuthenticationValidator($sessions, $clock, $this->twoFactor),
             $this->publisher,
+            $this->passkeys,
         );
     }
 }

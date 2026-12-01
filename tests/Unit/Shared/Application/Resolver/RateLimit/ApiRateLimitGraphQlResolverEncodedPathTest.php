@@ -13,7 +13,7 @@ final class ApiRateLimitGraphQlResolverEncodedPathTest extends ApiRateLimitEncod
         $resolver = $this->createGraphQlResolver();
         $query = 'mutation { refreshTokenUser(input: {}) { clientMutationId } }';
 
-        $plain = $this->createGraphQlRequest($query);
+        $plain = $this->createGraphQlMutationRequest($query);
         $encoded = $this->createEncodedGraphQlRequest('/api/graphq%6C', $query);
 
         self::assertNotSame([], $resolver->resolve($plain));

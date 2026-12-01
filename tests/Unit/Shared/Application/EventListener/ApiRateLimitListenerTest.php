@@ -8,7 +8,11 @@ use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\EventListener\ApiRateLimitListener;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitAuthTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlDocumentResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitOAuthSocialTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
@@ -310,10 +314,12 @@ final class ApiRateLimitListenerTest extends UnitTestCase
 
     private function createDefaultRequestMatcher(): ApiRateLimitRequestResolver
     {
-        $clientIdentityResolver = new ApiRateLimitClientIdentityResolver(
-            new ApiRateLimitPayloadValueResolver($this->createJsonSerializer()),
-        );
+        return $this->createRequestMatcher($this->createClientIdentityResolver());
+    }
 
+    private function createRequestMatcher(
+        ApiRateLimitClientIdentityResolver $clientIdentityResolver
+    ): ApiRateLimitRequestResolver {
         return new ApiRateLimitRequestResolver(
             $clientIdentityResolver,
             new ApiRateLimitAuthTargetResolver(
@@ -321,6 +327,7 @@ final class ApiRateLimitListenerTest extends UnitTestCase
                 $clientIdentityResolver,
                 new ApiRateLimitPathResolver(),
             ),
+            new ApiRateLimitOAuthSocialTargetResolver(new ApiRateLimitPathResolver()),
             $this->createGraphQlResolver($clientIdentityResolver),
             new ApiRateLimitUserAvatarResolver(
                 $clientIdentityResolver,
@@ -357,27 +364,28 @@ final class ApiRateLimitListenerTest extends UnitTestCase
         string $token,
         array $payload
     ): ApiRateLimitListener {
-        $clientIdentityResolver = new ApiRateLimitClientIdentityResolver(
-            new ApiRateLimitPayloadValueResolver($this->createJsonSerializer()),
-            $this->createJwtConverterFor($token, $payload),
-        );
-        $authTargetResolver = new ApiRateLimitAuthTargetResolver(
-            null,
-            $clientIdentityResolver,
-            new ApiRateLimitPathResolver(),
-        );
-        $requestMatcher = new ApiRateLimitRequestResolver(
-            $clientIdentityResolver,
-            $authTargetResolver,
-            $this->createGraphQlResolver($clientIdentityResolver),
-            new ApiRateLimitUserAvatarResolver(
-                $clientIdentityResolver,
-                new ApiRateLimitPathResolver(),
-            ),
-            new ApiRateLimitPathResolver(),
+        $clientIdentityResolver = $this->createClientIdentityResolver(
+            $this->createJwtConverterFor($token, $payload)
         );
 
-        return $this->createListener($limiterFactories, $requestMatcher);
+        return $this->createListener(
+            $limiterFactories,
+            $this->createRequestMatcher($clientIdentityResolver)
+        );
+    }
+
+    private function createClientIdentityResolver(
+        ?JwtTokenConverterInterface $jwtConverter = null
+    ): ApiRateLimitClientIdentityResolver {
+        return new ApiRateLimitClientIdentityResolver(
+            new ApiRateLimitPayloadValueResolver(
+                $this->createJsonSerializer(),
+                new ApiRateLimitGraphQlQueryValueResolver(
+                    new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver())
+                )
+            ),
+            $jwtConverter,
+        );
     }
 
     /**

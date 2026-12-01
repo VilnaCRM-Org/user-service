@@ -28,6 +28,13 @@ final readonly class ApiRateLimitGraphQlResolver
     public const MUTATION_CANCEL_EMAIL_CHANGE = 'cancelEmailChangeUser';
     public const MUTATION_REMOVE_AVATAR = 'removeAvatarUser';
     public const MUTATION_UNLINK_SOCIAL_IDENTITY = 'unlinkSocialIdentityUser';
+    public const MUTATION_CREATE_USER = 'createUser';
+    public const MUTATION_PASSKEY_SIGN_UP_OPTIONS = 'passkeySignUpOptionsUser';
+    public const MUTATION_PASSKEY_SIGN_UP_COMPLETE = 'passkeySignUpCompleteUser';
+    public const MUTATION_PASSKEY_SIGN_IN_OPTIONS = 'passkeySignInOptionsUser';
+    public const MUTATION_PASSKEY_SIGN_IN_COMPLETE = 'passkeySignInCompleteUser';
+    public const MUTATION_PASSKEY_REGISTRATION_OPTIONS = 'passkeyRegistrationOptionsUser';
+    public const MUTATION_PASSKEY_REGISTRATION_COMPLETE = 'passkeyRegistrationCompleteUser';
 
     /**
      * Every GraphQL mutation field this resolver throttles. Must stay equal to the
@@ -46,6 +53,25 @@ final readonly class ApiRateLimitGraphQlResolver
         self::MUTATION_CANCEL_EMAIL_CHANGE,
         self::MUTATION_REMOVE_AVATAR,
         self::MUTATION_UNLINK_SOCIAL_IDENTITY,
+        self::MUTATION_CREATE_USER,
+        self::MUTATION_PASSKEY_SIGN_UP_OPTIONS,
+        self::MUTATION_PASSKEY_SIGN_UP_COMPLETE,
+        self::MUTATION_PASSKEY_SIGN_IN_OPTIONS,
+        self::MUTATION_PASSKEY_SIGN_IN_COMPLETE,
+        self::MUTATION_PASSKEY_REGISTRATION_OPTIONS,
+        self::MUTATION_PASSKEY_REGISTRATION_COMPLETE,
+    ];
+
+    /**
+     * Mutations that create an account or a passkey, throttled per IP like the
+     * REST registration endpoints.
+     */
+    private const REGISTRATION_MUTATIONS = [
+        self::MUTATION_CREATE_USER,
+        self::MUTATION_PASSKEY_SIGN_UP_OPTIONS,
+        self::MUTATION_PASSKEY_SIGN_UP_COMPLETE,
+        self::MUTATION_PASSKEY_REGISTRATION_OPTIONS,
+        self::MUTATION_PASSKEY_REGISTRATION_COMPLETE,
     ];
 
     /**
@@ -159,7 +185,12 @@ final readonly class ApiRateLimitGraphQlResolver
         array $input
     ): array {
         return match ($mutation) {
-            self::MUTATION_SIGN_IN => $this->resolveSignInTargets($request, $input),
+            self::MUTATION_SIGN_IN,
+            self::MUTATION_PASSKEY_SIGN_IN_OPTIONS => $this->resolveSignInTargets(
+                $request,
+                $input
+            ),
+            self::MUTATION_PASSKEY_SIGN_IN_COMPLETE => $this->ipTarget($request, 'signin_ip'),
             self::MUTATION_REFRESH_TOKEN => $this->ipTarget($request, 'refresh_token'),
             self::MUTATION_COMPLETE_TWO_FACTOR => $this->ipTarget(
                 $request,
@@ -178,6 +209,10 @@ final readonly class ApiRateLimitGraphQlResolver
      */
     private function resolveAccountTargets(Request $request, string $mutation): array
     {
+        if (in_array($mutation, self::REGISTRATION_MUTATIONS, true)) {
+            return $this->ipTarget($request, 'registration');
+        }
+
         if (
             $mutation === self::MUTATION_CONFIRM_EMAIL_CHANGE
             || $mutation === self::MUTATION_CANCEL_EMAIL_CHANGE
@@ -207,12 +242,9 @@ final readonly class ApiRateLimitGraphQlResolver
     {
         $targets = [['name' => 'signin_ip', 'key' => $this->buildIpKey($request)]];
 
-        $email = $this->resolveInputString($input, 'email');
-        if ($email !== null) {
-            $targets[] = [
-                'name' => 'signin_email',
-                'key' => $this->buildEmailKey(strtolower(trim($email))),
-            ];
+        $email = strtolower(trim($this->resolveInputString($input, 'email') ?? ''));
+        if ($email !== '') {
+            $targets[] = ['name' => 'signin_email', 'key' => $this->buildEmailKey($email)];
         }
 
         return $targets;

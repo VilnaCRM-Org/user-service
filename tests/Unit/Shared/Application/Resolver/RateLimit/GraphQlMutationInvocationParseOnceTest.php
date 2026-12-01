@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlDocumentResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
@@ -89,7 +92,14 @@ final class GraphQlMutationInvocationParseOnceTest extends UnitTestCase
         return new ApiRateLimitGraphQlResolver(
             $extractor,
             new ApiRateLimitClientIdentityResolver(
-                new ApiRateLimitPayloadValueResolver($this->createJsonSerializer()),
+                new ApiRateLimitPayloadValueResolver(
+                    $this->createJsonSerializer(),
+                    new ApiRateLimitGraphQlQueryValueResolver(
+                        new ApiRateLimitGraphQlQueryInspector(
+                            new ApiRateLimitGraphQlDocumentResolver()
+                        )
+                    )
+                ),
                 null
             ),
             new ApiRateLimitPathResolver(),

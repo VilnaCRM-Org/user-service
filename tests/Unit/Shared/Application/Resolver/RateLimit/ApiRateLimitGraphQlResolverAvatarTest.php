@@ -13,7 +13,7 @@ final class ApiRateLimitGraphQlResolverAvatarTest extends ApiRateLimitGraphQlRes
         $userId = $this->faker->uuid();
         $this->jwtConverter->method('decode')
             ->willReturn($this->buildValidPayload(['sub' => $userId]));
-        $request = $this->createGraphQlRequest(self::MUTATION);
+        $request = $this->createGraphQlMutationRequest(self::MUTATION);
         $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
 
         $resolver = $this->createGraphQlResolver(
@@ -26,7 +26,7 @@ final class ApiRateLimitGraphQlResolverAvatarTest extends ApiRateLimitGraphQlRes
 
     public function testRemoveAvatarMutationWithoutAuthenticationHasNoUserBucket(): void
     {
-        $request = $this->createGraphQlRequest(self::MUTATION);
+        $request = $this->createGraphQlMutationRequest(self::MUTATION);
 
         $names = array_column($this->createGraphQlResolver()->resolve($request), 'name');
 

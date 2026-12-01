@@ -69,7 +69,7 @@ final class ApiRateLimitSocialIdentityLimitersTest extends RateLimitClientTestCa
         $userId = $this->faker->uuid();
         $jwtConverter = $this->createMock(JwtTokenConverterInterface::class);
         $jwtConverter->method('decode')->willReturn($this->buildValidPayload(['sub' => $userId]));
-        $request = $this->createGraphQlRequest($this->unlinkMutation(['github']));
+        $request = $this->createGraphQlMutationRequest($this->unlinkMutation(['github']));
         $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
 
         $identityResolver = $this->createClientIdentityResolver($jwtConverter);
@@ -85,7 +85,7 @@ final class ApiRateLimitSocialIdentityLimitersTest extends RateLimitClientTestCa
         $jwtConverter->method('decode')->willReturn(
             $this->buildValidPayload(['sub' => $this->faker->uuid()])
         );
-        $request = $this->createGraphQlRequest($this->unlinkMutation(['github', 'google']));
+        $request = $this->createGraphQlMutationRequest($this->unlinkMutation(['github', 'google']));
         $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
 
         $identityResolver = $this->createClientIdentityResolver($jwtConverter);
@@ -97,7 +97,7 @@ final class ApiRateLimitSocialIdentityLimitersTest extends RateLimitClientTestCa
 
     public function testUnlinkMutationIsSkippedWhenUnauthenticated(): void
     {
-        $request = $this->createGraphQlRequest($this->unlinkMutation(['github']));
+        $request = $this->createGraphQlMutationRequest($this->unlinkMutation(['github']));
 
         $names = array_column($this->createGraphQlResolver()->resolve($request), 'name');
 

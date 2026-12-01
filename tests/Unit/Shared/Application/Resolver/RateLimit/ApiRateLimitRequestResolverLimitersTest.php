@@ -69,6 +69,39 @@ final class ApiRateLimitRequestResolverLimitersTest extends ApiRateLimitRequestR
         self::assertSame('ip:' . $clientIp, $byName['registration']);
     }
 
+    /**
+     * @dataProvider passkeyRegistrationLimiterPathProvider
+     */
+    public function testResolveEndpointLimitersForPasskeyRegistrationPath(string $path): void
+    {
+        $clientIp = $this->faker->ipv4();
+        $request = Request::create(
+            $path,
+            'POST',
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => $clientIp]
+        );
+
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
+
+        self::assertArrayHasKey('registration', $byName);
+        self::assertSame('ip:' . $clientIp, $byName['registration']);
+    }
+
+    /**
+     * @psalm-return \Generator<string, list{string}, void, void>
+     */
+    public static function passkeyRegistrationLimiterPathProvider(): \Generator
+    {
+        yield 'signup options' => ['/api/passkeys/signup/options'];
+        yield 'signup complete' => ['/api/passkeys/signup/complete'];
+        yield 'authenticated registration options' => ['/api/passkeys/register/options'];
+        yield 'authenticated registration complete' => ['/api/passkeys/register/complete'];
+    }
+
     public function testResolveEndpointLimitersForUserCollectionGet(): void
     {
         $clientIp = $this->faker->ipv4();
@@ -332,7 +365,7 @@ final class ApiRateLimitRequestResolverLimitersTest extends ApiRateLimitRequestR
         $repository->method('findById')->willReturn(
             new PendingTwoFactor($sessionId, $userId, new DateTimeImmutable())
         );
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation($i: completeTwoFactorUserInput!) { completeTwoFactorUser(input: $i) { id } }',
             ['i' => ['pendingSessionId' => $sessionId]],
             '203.0.113.13'

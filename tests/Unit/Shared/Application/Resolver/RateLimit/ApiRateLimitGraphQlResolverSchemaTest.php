@@ -31,7 +31,7 @@ final class ApiRateLimitGraphQlResolverSchemaTest extends ApiRateLimitGraphQlRes
         );
 
         foreach (ApiRateLimitGraphQlResolver::THROTTLED_MUTATIONS as $mutation) {
-            $request = $this->createGraphQlRequest(
+            $request = $this->createGraphQlMutationRequest(
                 sprintf('mutation { %s(input: {}) { id } }', $mutation)
             );
             $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());

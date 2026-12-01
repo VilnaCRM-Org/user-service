@@ -10,7 +10,7 @@ final class ApiRateLimitGraphQlResolverTransportTest extends ApiRateLimitGraphQl
 {
     public function testInlineEmailArgumentIsThrottledPerEmail(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation { signInUser(input: {email: "Inline@Example.com", password: "x"}) { id } }',
             [],
             '198.51.100.60'
@@ -69,7 +69,7 @@ final class ApiRateLimitGraphQlResolverTransportTest extends ApiRateLimitGraphQl
 
     public function testExplicitNullVariableKeepsItsNullInsteadOfTheDefault(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             'mutation($e: String = "d@e.co") { signInUser(input: {email: $e}) { id } }',
             ['e' => null],
             '198.51.100.65'
@@ -102,7 +102,7 @@ final class ApiRateLimitGraphQlResolverTransportTest extends ApiRateLimitGraphQl
 
     public function testFragmentAndAliasedMutationIsThrottled(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             implode('', [
                 'mutation { ...F } ',
                 'fragment F on Mutation { x: confirmPasswordResetUser(input: {}) { id } }',
@@ -119,7 +119,7 @@ final class ApiRateLimitGraphQlResolverTransportTest extends ApiRateLimitGraphQl
 
     public function testTwoSignInsWithDifferentEmailsConsumeBothEmailLimiters(): void
     {
-        $request = $this->createGraphQlRequest(
+        $request = $this->createGraphQlMutationRequest(
             implode('', [
                 'mutation { a: signInUser(input: {email: "one@example.com"}) { id } ',
                 'b: signInUser(input: {email: "two@example.com"}) { id } }',
@@ -143,7 +143,7 @@ final class ApiRateLimitGraphQlResolverTransportTest extends ApiRateLimitGraphQl
 
     public function testSyntaxErrorReturnsNoTargets(): void
     {
-        $request = $this->createGraphQlRequest('mutation { signInUser(input: ');
+        $request = $this->createGraphQlMutationRequest('mutation { signInUser(input: ');
 
         self::assertSame([], $this->createGraphQlResolver()->resolve($request));
     }

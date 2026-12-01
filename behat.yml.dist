@@ -53,6 +53,7 @@ default:
         - App\Tests\Behat\UserContext\AuthenticationInputContext
         - App\Tests\Behat\UserContext\TokenRefreshRequestContext
         - App\Tests\Behat\UserContext\UserPasswordResetRequestContext
+        - App\Tests\Behat\UserContext\PasskeyPasswordResetContext
         - App\Tests\Behat\UserContext\SecurityHardeningContext
         - App\Tests\Behat\UserContext\TwoFactorRecoveryStateContext
         - App\Tests\Behat\UserContext\TwoFactorRecoveryResponseContext

@@ -128,6 +128,30 @@ final class ApiRateLimitRequestResolverEncodedPathTest extends ApiRateLimitEncod
         );
     }
 
+    public function testEncodedPasskeyPathsResolveLikeDecodedPaths(): void
+    {
+        $decoded = $this->limiterNames('/api/passkeys/signin/options', 'POST');
+
+        self::assertNotSame([], $decoded);
+        self::assertSame($decoded, $this->limiterNames('/api/passkeys/s%69gnin/%6Fptions', 'POST'));
+    }
+
+    public function testEncodedGraphQlPathResolvesViaGraphQlAuthTargetResolver(): void
+    {
+        $body = json_encode([
+            'query' => 'mutation { signInUser(input: {email: "a@b.c"}) { clientMutationId } }',
+        ], JSON_THROW_ON_ERROR);
+        $decoded = $this->resolver->resolveEndpointLimiters(
+            $this->createEncodedPathRequest('/api/graphql', 'POST', $body)
+        );
+        $encoded = $this->resolver->resolveEndpointLimiters(
+            $this->createEncodedPathRequest('/api/graphq%6C', 'POST', $body)
+        );
+
+        self::assertContains('signin_ip', array_column($decoded, 'name'));
+        self::assertSame($decoded, $encoded);
+    }
+
     /**
      * @return list<string>
      */

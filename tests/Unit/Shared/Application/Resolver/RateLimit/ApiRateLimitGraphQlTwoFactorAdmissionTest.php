@@ -113,7 +113,7 @@ final class ApiRateLimitGraphQlTwoFactorAdmissionTest extends ApiRateLimitGraphQ
     ): RequestEvent {
         $event = new RequestEvent(
             $this->createMock(HttpKernelInterface::class),
-            $this->createGraphQlRequest($query),
+            $this->createGraphQlMutationRequest($query),
             HttpKernelInterface::MAIN_REQUEST
         );
         $listener = new ApiRateLimitListener(

@@ -81,6 +81,7 @@ GRAPHQL;
     protected TokenRepositoryInterface $confirmationTokenRepository;
     protected PasswordResetTokenFactoryInterface $passwordResetTokenFactory;
     protected PasswordResetTokenRepositoryInterface $passwordResetTokenRepository;
+    private int $graphQlRequestIndex = 0;
 
     #[\Override]
     protected function setUp(): void
@@ -88,6 +89,7 @@ GRAPHQL;
         parent::setUp();
 
         $this->faker = Factory::create();
+        $this->graphQlRequestIndex = 0;
     }
 
     #[\Override]
@@ -176,6 +178,25 @@ GRAPHQL;
         ?string $accessToken = null,
     ): array {
         return $this->executeGraphQlRequestAllowingErrors($client, $query, $accessToken);
+    }
+
+    /**
+     * @param array<string, array|bool|float|int|string|null> $variables
+     *
+     * @return array{status: int, body: array<string, array|bool|float|int|string|null>}
+     */
+    protected function executeGraphQlWithVariables(
+        KernelBrowser $client,
+        string $query,
+        array $variables,
+    ): array {
+        return $this->executeGraphQlRequestWithDecoder(
+            $client,
+            $query,
+            null,
+            $this->decodeGraphQlResponse(...),
+            $variables,
+        );
     }
 
     /**
@@ -695,7 +716,7 @@ GRAPHQL;
             'HTTP_ACCEPT' => 'application/json',
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ACCEPT_LANGUAGE' => 'en',
-            'REMOTE_ADDR' => $this->faker->ipv4(),
+            'REMOTE_ADDR' => $this->nextGraphQlClientIp(),
         ];
 
         if ($accessToken !== null) {
@@ -703,6 +724,14 @@ GRAPHQL;
         }
 
         return $server;
+    }
+
+    private function nextGraphQlClientIp(): string
+    {
+        $requestIndex = $this->graphQlRequestIndex;
+        ++$this->graphQlRequestIndex;
+
+        return sprintf('10.254.%d.%d', intdiv($requestIndex, 250), ($requestIndex % 250) + 1);
     }
 
     /**
@@ -843,6 +872,7 @@ GRAPHQL;
 
     /**
      * @param callable(string|false): array<string, array|bool|float|int|string|null> $responseDecoder
+     * @param array<string, array|bool|float|int|string|null> $variables
      *
      * @return array{status: int, body: array<string, array|bool|float|int|string|null>}
      */
@@ -851,6 +881,7 @@ GRAPHQL;
         string $query,
         ?string $accessToken,
         callable $responseDecoder,
+        array $variables = [],
     ): array {
         $client->request(
             'POST',
@@ -858,7 +889,7 @@ GRAPHQL;
             [],
             [],
             $this->createGraphQlServerParameters($accessToken),
-            \Safe\json_encode(['query' => $query]),
+            \Safe\json_encode($this->buildGraphQlPayload($query, $variables)),
         );
 
         $response = $client->getResponse();
@@ -868,6 +899,19 @@ GRAPHQL;
         return [
             'status' => $response->getStatusCode(),
             'body' => $decoded,
+        ];
+    }
+
+    /**
+     * @param array<string, array|bool|float|int|string|null> $variables
+     *
+     * @return array<string, array|string|null>
+     */
+    private function buildGraphQlPayload(string $query, array $variables): array
+    {
+        return $variables === [] ? ['query' => $query] : [
+            'query' => $query,
+            'variables' => $variables,
         ];
     }
 

@@ -92,6 +92,26 @@ final class MemoryCoverageCatalog
             ],
         ],
         [
+            'id' => 'passkey_options_lifecycle',
+            'loadScripts' => [
+                'passkeyRegistrationOptions',
+                'passkeySigninOptions',
+                'passkeySignupOptions',
+            ],
+            'features' => [
+                'passkey_input_validation',
+                'rate_limiting',
+                'session_lifecycle',
+                'signin',
+                'user_operations',
+            ],
+        ],
+        [
+            'id' => 'passkey_completion_lifecycle',
+            'loadScripts' => [],
+            'features' => ['signin', 'user_operations'],
+        ],
+        [
             'id' => 'two_factor_lifecycle',
             'loadScripts' => [
                 'confirmTwoFactor',
@@ -178,6 +198,11 @@ final class MemoryCoverageCatalog
                 'graphQLRequestPasswordReset',
             ],
             'features' => ['account_notifications', 'graphql_password_reset'],
+        ],
+        [
+            'id' => 'passkey_completion_lifecycle',
+            'loadScripts' => [],
+            'features' => ['graphql_authentication'],
         ],
         [
             'id' => 'hardening',

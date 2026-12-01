@@ -297,6 +297,18 @@ services:
     tags:
       - { name: kernel.event_listener, event: kernel.request, priority: 120 }
 
+  App\User\Application\EventListener\PasskeyProductionReadinessListener:
+    arguments:
+      $appEnv: '%kernel.environment%'
+      $productionTrafficEnabled: '%env(bool:PASSKEY_PRODUCTION_TRAFFIC_ENABLED)%'
+      $productionMonitoringReady: '%env(bool:PASSKEY_PRODUCTION_MONITORING_READY)%'
+    tags:
+      - { name: kernel.event_listener, event: kernel.request, priority: 110 }
+
+  App\User\Application\Resolver\PasskeyGraphQlRequestResolver:
+    arguments:
+      $jsonEncoder: '@serializer.encoder.json'
+
   App\Shared\Application\EventListener\InvalidUuidRequestListener:
     tags:
       - { name: kernel.event_listener, event: kernel.request, priority: 10 }
@@ -406,6 +418,12 @@ services:
   App\User\Domain\Repository\RecoveryCodeRepositoryInterface:
     alias: App\User\Infrastructure\Repository\MongoDBRecoveryCodeRepository
 
+  App\User\Domain\Repository\PasskeyCredentialRepositoryInterface:
+    alias: App\User\Infrastructure\Repository\MongoDBPasskeyCredentialRepository
+
+  App\User\Domain\Repository\PasskeyChallengeRepositoryInterface:
+    alias: App\User\Infrastructure\Repository\MongoDBPasskeyChallengeRepository
+
   App\Shared\Application\Factory\FrontendUrlFactory:
     arguments:
       $frontendBaseUrl: '%env(FRONTEND_BASE_URL)%'
@@ -444,6 +462,26 @@ services:
   App\User\Infrastructure\Publisher\SignInPublisherInterface: '@App\User\Infrastructure\Publisher\SignInPublisher'
   App\User\Application\Validator\UserCredentialValidatorInterface: '@App\User\Application\Validator\UserCredentialValidator'
   App\User\Application\Validator\OwnershipValidatorInterface: '@App\User\Application\Validator\TokenOwnershipValidator'
+  App\User\Application\Validator\PasskeyCredentialValidatorInterface: '@App\User\Infrastructure\Validator\PasskeyCredentialValidator'
+  App\User\Application\Factory\PasskeyPublicKeyOptionsFactoryInterface: '@App\User\Infrastructure\Factory\PasskeyPublicKeyOptionsFactory'
+  App\User\Infrastructure\Factory\PasskeyWebauthnFactoryInterface: '@App\User\Infrastructure\Factory\PasskeyWebauthnFactory'
+  App\User\Infrastructure\Converter\PasskeyJsonConverterInterface: '@App\User\Infrastructure\Converter\PasskeyJsonConverter'
+
+  App\User\Infrastructure\Converter\PasskeyJsonConverter:
+    arguments:
+      $serializer: null
+      $jsonEncoder: null
+
+  App\User\Application\DTO\PasskeyConfiguration:
+    factory: ['@App\User\Application\Factory\PasskeyConfigurationFactory', 'create']
+    arguments:
+      $rpId: '%env(string:PASSKEY_RP_ID)%'
+      $rpName: '%env(string:PASSKEY_RP_NAME)%'
+      $allowedOrigins: '%env(string:PASSKEY_ALLOWED_ORIGINS)%'
+      $timeoutSeconds: '%env(int:PASSKEY_TIMEOUT_SECONDS)%'
+      $challengeTtlSeconds: '%env(int:PASSKEY_CHALLENGE_TTL_SECONDS)%'
+      $appEnv: '%kernel.environment%'
+      $publicSuffixListPath: '%kernel.project_dir%/config/passkey/public_suffix_list.dat'
 
   App\User\Application\Factory\AuthTokenFactory:
     arguments:
@@ -474,6 +512,8 @@ services:
         - { pattern: '#^/api/users/confirm$#', methods: ['PATCH'] }
         - { pattern: '#^/api/reset-password#' }
         - { pattern: '#^/api/signin#' }
+        - { pattern: '#^/api/passkeys/signup/(options|complete)$#', methods: ['POST'] }
+        - { pattern: '#^/api/passkeys/signin/(options|complete)$#', methods: ['POST'] }
         - { pattern: '#^/api/token$#', methods: ['POST'] }
         - { pattern: '#^/api/oauth/token$#', methods: ['POST'] }
         - { pattern: '#^/api/docs#' }
@@ -548,7 +588,7 @@ services:
       $driver: '%env(string:AVATAR_STORAGE_DRIVER)%'
     tags: ['controller.service_arguments']
 
-  App\User\Application\CommandHandler\SignInCommandHandler:
+  App\User\Application\Factory\ExpiringPendingTwoFactorFactory:
     arguments:
       $pendingTwoFactorTtlSeconds: '%env(int:PENDING_2FA_TTL_SECONDS)%'
 

@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Memory\Inventory;
 
 use App\Tests\Memory\GraphQL\GraphQLAuthMemoryTest;
+use App\Tests\Memory\GraphQL\GraphQLPasskeyMemoryTest;
 use App\Tests\Memory\GraphQL\GraphQLUserOperationMemoryTest;
 use App\Tests\Memory\OAuth\OAuthSocialFlowMemoryTest;
 use App\Tests\Memory\Rest\AuthTokenMemoryTest;
 use App\Tests\Memory\Rest\OAuthClientCredentialsMemoryTest;
+use App\Tests\Memory\Rest\PasskeyOptionsMemoryTest;
 use App\Tests\Memory\Rest\PasswordResetMemoryTest;
 use App\Tests\Memory\Rest\PublicReadMemoryTest;
 use App\Tests\Memory\Rest\RestMemoryScenarioInventory;
@@ -41,6 +43,9 @@ final class MemoryCoverageInventory
         'oauthAuthorize',
         'oauthSocialCallback',
         'oauthSocialInitiate',
+        'passkeyRegistrationOptions',
+        'passkeySigninOptions',
+        'passkeySignupOptions',
         'refreshToken',
         'regenerateRecoveryCodes',
         'replaceUser',
@@ -94,6 +99,7 @@ final class MemoryCoverageInventory
         'jwt_validation',
         'oauth',
         'oauth_social',
+        'passkey_input_validation',
         'password_reset',
         'password_reset_auth_integration',
         'profile_changes_without_password',
@@ -151,6 +157,31 @@ final class MemoryCoverageInventory
         'signin_story_2_2',
         'two_factor_auth',
     ];
+
+    /**
+     * @return array<string, array{class: class-string, method: string}>
+     */
+    public static function memoryOnlyTests(): array
+    {
+        $memoryOnly = [];
+
+        foreach (RestMemoryScenarioInventory::MEMORY_ONLY_SCENARIOS as $scenario => $coverage) {
+            $memoryOnly[sprintf('rest:%s', $scenario)] = $coverage;
+        }
+
+        $memoryOnly['graphql:graphQLPasskeySignInComplete'] = self::coverage(
+            GraphQLPasskeyMemoryTest::class,
+            'testPasskeySignInCompleteStaysStableAcrossRepeatedRequests',
+        );
+        $memoryOnly['graphql:graphQLPasskeySignUpComplete'] = self::coverage(
+            GraphQLPasskeyMemoryTest::class,
+            'testPasskeySignUpCompleteStaysStableAcrossRepeatedRequests',
+        );
+
+        ksort($memoryOnly);
+
+        return $memoryOnly;
+    }
 
     /**
      * @return list<string>
@@ -392,6 +423,10 @@ final class MemoryCoverageInventory
             ],
             UserLifecycleMemoryTest::class,
             'testCreateUserScenarioReusesSameKernelAcrossRepeatedRequests',
+        ) + self::featureCoverage(
+            ['passkey_input_validation'],
+            PasskeyOptionsMemoryTest::class,
+            'testPasskeySignupOptionsScenarioReusesSameKernelAcrossRepeatedRequests',
         );
     }
 

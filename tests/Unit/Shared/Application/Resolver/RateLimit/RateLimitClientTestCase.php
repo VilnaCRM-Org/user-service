@@ -7,7 +7,11 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitAuthTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlDocumentResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitOAuthSocialTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
@@ -61,7 +65,12 @@ abstract class RateLimitClientTestCase extends UnitTestCase
         ?JwtTokenConverterInterface $jwtConverter = null,
     ): ApiRateLimitClientIdentityResolver {
         return new ApiRateLimitClientIdentityResolver(
-            new ApiRateLimitPayloadValueResolver($this->createJsonSerializer()),
+            new ApiRateLimitPayloadValueResolver(
+                $this->createJsonSerializer(),
+                new ApiRateLimitGraphQlQueryValueResolver(
+                    new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver())
+                )
+            ),
             $jwtConverter,
         );
     }
@@ -113,6 +122,7 @@ abstract class RateLimitClientTestCase extends UnitTestCase
                 $pendingTwoFactorRepository,
                 $clientIdentityResolver,
             ),
+            new ApiRateLimitOAuthSocialTargetResolver(new ApiRateLimitPathResolver()),
             $this->createGraphQlResolver(
                 $clientIdentityResolver,
                 $pendingTwoFactorRepository,
@@ -128,7 +138,7 @@ abstract class RateLimitClientTestCase extends UnitTestCase
     /**
      * @param array<string, array<string, scalar|null>|scalar|null> $variables
      */
-    protected function createGraphQlRequest(
+    protected function createGraphQlMutationRequest(
         string $query,
         array $variables = [],
         string $clientIp = '203.0.113.7'

@@ -11,14 +11,16 @@ use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 use App\User\Application\Validator\StepUpAuthenticationValidator;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Exception\UserNotFoundException;
+use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 
 /**
  * Removes a linked provider from the signed-in user, unless it is the last
  * way the user can sign in. The order is recent sign-in, unlink guards, second
  * factor, so a refused unlink never consumes a second-factor or recovery code.
- * An account whose password state is still unknown (not yet backfilled) is
- * treated as having no known password, so it can never lock itself out.
+ * A known password or a registered passkey is another way to sign in; an account
+ * whose password state is still unknown (not yet backfilled) is treated as having
+ * no known password, so it can never lock itself out.
  *
  * @psalm-api
  */
@@ -29,6 +31,7 @@ final readonly class UnlinkSocialIdentityCommandHandler implements CommandHandle
         private UserRepositoryInterface $userRepository,
         private StepUpAuthenticationValidator $stepUpValidator,
         private OAuthPublisherInterface $oAuthPublisher,
+        private PasskeyCredentialRepositoryInterface $passkeyCredentials,
     ) {
     }
 
@@ -40,22 +43,26 @@ final readonly class UnlinkSocialIdentityCommandHandler implements CommandHandle
         }
 
         $this->stepUpValidator->assertRecentSignIn($command->sessionId);
+        $hasOtherSignIn = $this->hasNonSocialSignIn($user);
         $identity = $this->socialIdentityUnlinker->assertUnlinkable(
             $command->userId,
             $command->provider,
-            $user->isPasswordKnown(),
+            $hasOtherSignIn,
         );
         $this->stepUpValidator->assertSecondFactor($user, $command->twoFactorCode);
 
-        $provider = $this->socialIdentityUnlinker->unlink(
-            $identity,
-            $user->isPasswordKnown(),
-        );
+        $provider = $this->socialIdentityUnlinker->unlink($identity, $hasOtherSignIn);
 
         $this->oAuthPublisher->publishSocialIdentityUnlinked(
             $command->userId,
             $provider,
             $command->sessionId,
         );
+    }
+
+    private function hasNonSocialSignIn(User $user): bool
+    {
+        return $user->isPasswordKnown()
+            || count($this->passkeyCredentials->findByUserId($user->getId())) > 0;
     }
 }
