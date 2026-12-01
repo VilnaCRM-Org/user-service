@@ -6,6 +6,7 @@ namespace App\Shared\Application\OpenApi\Factory\Response;
 
 use ApiPlatform\OpenApi\Model\Response;
 use App\Shared\Application\OpenApi\Builder\ResponseBuilder;
+use App\Shared\Application\OpenApi\Enum\Requirement;
 use App\Shared\Application\OpenApi\ValueObject\Parameter;
 
 final class OAuthTokenResponseFactory implements AbstractResponseFactory
@@ -57,7 +58,8 @@ final class OAuthTokenResponseFactory implements AbstractResponseFactory
         return new Parameter(
             'refresh_token',
             'string',
-            'df9b4ae7ce2e1e8f2a3c1b4d'
+            'df9b4ae7ce2e1e8f2a3c1b4d',
+            requirement: Requirement::OPTIONAL
         );
     }
 }

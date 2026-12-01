@@ -1558,7 +1558,6 @@ paths:
                   - token_type
                   - expires_in
                   - access_token
-                  - refresh_token
               example:
                 token_type: Bearer
                 expires_in: 3600
