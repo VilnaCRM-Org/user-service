@@ -1,0 +1,24 @@
+resources:
+  App\OAuth\Application\DTO\SocialIdentityPayload:
+    shortName: 'SocialIdentity'
+    normalizationContext:
+      groups: ['social_identity:output']
+
+    properties:
+      id:
+        identifier: true
+
+    # Not exposed: gives the resource an IRI (404 over REST) so that GraphQL's
+    # item query can resolve `socialIdentity(id: ...)` through its own provider.
+    operations:
+      - class: 'ApiPlatform\Metadata\NotExposed'
+        uriTemplate: '/social_identities/{id}'
+
+    graphQlOperations:
+      - class: 'ApiPlatform\Metadata\GraphQl\Query'
+        provider: 'App\OAuth\Application\Provider\SocialIdentityItemProvider'
+        security: "is_granted('ROLE_USER')"
+      - class: 'ApiPlatform\Metadata\GraphQl\QueryCollection'
+        provider: 'App\OAuth\Application\Provider\SocialIdentityCollectionProvider'
+        security: "is_granted('ROLE_USER')"
+        paginationMaximumItemsPerPage: 100

@@ -47,6 +47,80 @@ state validation; invalid or mismatched state returns its validation error. Neit
 endpoint resolves provider credentials. Local
 registration, password sign-in, and token flows remain available.
 
+### Linking social providers to a signed-in account
+
+A signed-in user can attach a social provider to the account, even when the provider
+e-mail differs from the account e-mail, list the linked providers and detach one.
+
+1. `POST /api/social-identities/{provider}/link` (Bearer token required, recent sign-in
+   required, and a `twoFactorCode` in an optional JSON body when two-factor authentication
+   is enabled) returns `{"authorization_url": "..."}` and sets the `oauth_flow_binding`
+   cookie. The call is authenticated because a browser redirect cannot carry a Bearer
+   header. The user id is stored in the OAuth state, and the cookie binds that state to
+   the browser that started the flow. The client then sends the browser to
+   `authorization_url`. The session that started the flow is recorded too: if it is
+   signed out (or signed out everywhere) before the callback, the link is refused with
+   `link_session_ended`.
+
+   **Frontend requirements.** The CRM must call this endpoint with
+   `credentials: 'include'` (for `fetch`; `withCredentials: true` for XHR), or the browser
+   discards the `Set-Cookie` of the response and the callback fails with `invalid_state`.
+   The flow cookie is `SameSite=Lax`, so the CRM and the API must be **same-site** (for
+   example `crm.example.com` and `api.example.com`): the cookie then travels on the
+   top-level redirect from the provider back to the API callback. A CRM on a different
+   registrable domain cannot complete the flow.
+
+2. `GET /api/auth/social/{provider}/callback` finishes a link flow. It attaches the
+   provider account to the user recorded in the state, issues **no** tokens and no
+   cookie, and answers `302` to
+   `FRONTEND_BASE_URL` + `OAUTH_SOCIAL_LINK_REDIRECT_PATH` with
+   `?social_link=<result>&provider=<provider>`. `<result>` is `linked` or one of
+   `provider_account_already_linked` (the provider account belongs to another user),
+   `provider_already_linked` (the user already has that provider),
+   `provider_unavailable`,
+   `link_session_ended` (also when the user of the flow no longer exists) or `cancelled` (the
+   user refused the provider consent screen: the provider sent the browser back with
+   `?error=access_denied` and no `code`; any other `error` without a `code` is rejected as `missing_oauth_parameters`; the single-use state
+   is consumed and nothing is linked). A successful link also e-mails the account owner a
+   "new sign-in method linked" notice, and an unlink e-mails a "sign-in method removed" notice.
+   A provider refusal during a **sign-in** flow (no `code`) is still answered with the
+   missing-parameters problem response.
+   A callback whose state cannot be verified (replayed, expired or missing the flow
+   cookie) still answers with the `invalid_state` problem response.
+3. GraphQL, owner only:
+
+```graphql
+query {
+  socialIdentities {
+    edges {
+      node {
+        provider
+        createdAt
+        lastUsedAt
+      }
+    }
+  }
+}
+
+mutation {
+  unlinkSocialIdentityUser(input: { provider: "github", twoFactorCode: "123456" }) {
+    user {
+      success
+    }
+  }
+}
+```
+
+The list never exposes the provider account id or a token. Unlinking needs a recent
+sign-in and, when two-factor authentication is enabled, a valid `twoFactorCode` (the
+same step-up as an e-mail change), and is refused with the stable message "The last way to sign in cannot be
+removed. Set a password or link another provider first." when the account has no other
+linked provider and no password its owner knows (`User::hasPassword()`; accounts created
+by social sign-in start without one). An explicit unlink is remembered: the next
+sign-in with that provider account answers `409 social_identity_unlinked` instead of
+silently re-attaching it by e-mail. Linking it again from settings clears that memory.
+Sign-in auto-linking by verified e-mail is unchanged otherwise (see #468).
+
 ### Two-factor status on the User resource
 
 The `User` resource (REST `GET /api/users/{id}`, `GET /api/users`, and the GraphQL `user` and `users`

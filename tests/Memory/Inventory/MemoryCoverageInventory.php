@@ -64,6 +64,7 @@ final class MemoryCoverageInventory
         'graphQLDeleteUser',
         'graphQLDisableTwoFactor',
         'graphQLGetCurrentUser',
+        'graphQLGetSocialIdentities',
         'graphQLGetUser',
         'graphQLGetUsers',
         'graphQLRefreshToken',
@@ -104,6 +105,7 @@ final class MemoryCoverageInventory
         'signin_story_1_2',
         'signin_story_2_1',
         'signin_story_2_2',
+        'social_identity_linking',
         'token_refresh',
         'two_factor_auth',
         'user_avatar',
@@ -309,7 +311,10 @@ final class MemoryCoverageInventory
             OAuthClientCredentialsMemoryTest::class,
             'testOauthClientCredentialsScenarioReusesSameKernelAcrossRepeatedRequests',
         ) + self::featureCoverage(
-            ['oauth_social'],
+            [
+                'oauth_social',
+                'social_identity_linking',
+            ],
             OAuthSocialFlowMemoryTest::class,
             'testOAuthSocialFlowsStayStableAcrossRepeatedSameKernelRequests',
         );

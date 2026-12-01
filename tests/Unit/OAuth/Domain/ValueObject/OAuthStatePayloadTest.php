@@ -7,6 +7,13 @@ namespace App\Tests\Unit\OAuth\Domain\ValueObject;
 use App\OAuth\Domain\ValueObject\OAuthStatePayload;
 use App\Tests\Unit\UnitTestCase;
 use DateTimeImmutable;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactory;
+use Symfony\Component\Serializer\Mapping\Loader\YamlFileLoader;
+use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
+use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
+use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
+use Symfony\Component\Serializer\Serializer;
 
 final class OAuthStatePayloadTest extends UnitTestCase
 {
@@ -111,6 +118,21 @@ final class OAuthStatePayloadTest extends UnitTestCase
         $this->assertFalse($base->equals($other));
     }
 
+    public function testEqualsComparesTheCreationTimeByValue(): void
+    {
+        $base = $this->createPayload();
+        $sameMoment = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            DateTimeImmutable::createFromInterface($base->createdAt),
+        );
+
+        $this->assertNotSame($base->createdAt, $sameMoment->createdAt);
+        $this->assertTrue($base->equals($sameMoment));
+    }
+
     public function testEqualsReturnsFalseForDifferentCreatedAt(): void
     {
         $base = $this->createPayload();
@@ -124,6 +146,112 @@ final class OAuthStatePayloadTest extends UnitTestCase
         );
 
         $this->assertFalse($base->equals($other));
+    }
+
+    public function testLinkUserIdDefaultsToNull(): void
+    {
+        $this->assertNull($this->createPayload()->linkUserId);
+    }
+
+    public function testEqualsReturnsFalseForDifferentLinkUserId(): void
+    {
+        $base = $this->createPayload();
+        $linked = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            $this->faker->uuid(),
+        );
+
+        $this->assertFalse($base->equals($linked));
+        $this->assertFalse($linked->equals($base));
+    }
+
+    public function testEqualsReturnsTrueForSameLinkUserId(): void
+    {
+        $userId = $this->faker->uuid();
+        $base = $this->createPayload();
+        $first = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            $userId,
+        );
+        $second = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            $userId,
+        );
+
+        $this->assertTrue($first->equals($second));
+    }
+
+    public function testLinkSessionIdDefaultsToNull(): void
+    {
+        $this->assertNull($this->createPayload()->linkSessionId);
+    }
+
+    public function testEqualsComparesTheLinkSessionId(): void
+    {
+        $base = $this->createPayload();
+        $build = static fn (string $sessionId): OAuthStatePayload => new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            'user-id',
+            $sessionId,
+        );
+
+        $this->assertTrue($build('a')->equals($build('a')));
+        $this->assertFalse($build('a')->equals($build('b')));
+    }
+
+    public function testLinkBindingSurvivesTheJsonRoundTripOfTheStateStore(): void
+    {
+        $serializer = $this->createStateSerializer();
+        $base = $this->createPayload();
+        $payload = new OAuthStatePayload(
+            $base->provider,
+            $base->codeVerifier,
+            $base->flowBindingHash,
+            $base->redirectUri,
+            $base->createdAt,
+            'user-id',
+            'session-id',
+        );
+
+        $json = $serializer->serialize($payload, 'json');
+        $restored = $serializer->deserialize($json, OAuthStatePayload::class, 'json');
+
+        $this->assertStringContainsString('"link_user_id":"user-id"', $json);
+        $this->assertStringContainsString('"link_session_id":"session-id"', $json);
+
+        $this->assertSame('user-id', $restored->linkUserId);
+        $this->assertSame('session-id', $restored->linkSessionId);
+    }
+
+    private function createStateSerializer(): Serializer
+    {
+        $metadata = new ClassMetadataFactory(new YamlFileLoader(
+            dirname(__DIR__, 5) . '/config/serialization/OAuthStatePayload.yaml'
+        ));
+
+        return new Serializer(
+            [
+                new DateTimeNormalizer(),
+                new ObjectNormalizer($metadata, new MetadataAwareNameConverter($metadata)),
+            ],
+            [new JsonEncoder()]
+        );
     }
 
     private function createPayload(): OAuthStatePayload

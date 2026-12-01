@@ -35,22 +35,30 @@ situation gets a new code; an old code is never renamed or reused.
 
 ## Domain errors
 
-| Code                                | Status | Raised when                                      | Extra extensions             |
-| ----------------------------------- | ------ | ------------------------------------------------ | ---------------------------- |
-| `INVALID_PASSWORD`                  | 400    | The current password is wrong                    |                              |
-| `EMAIL_ALREADY_REGISTERED`          | 409    | The e-mail is taken (`DuplicateEmailException`)  |                              |
-| `USER_NOT_FOUND`                    | 404    | `UserNotFoundException`                          |                              |
-| `CONFIRMATION_TOKEN_NOT_FOUND`      | 404    | The confirmation token is unknown                |                              |
-| `CONFIRMATION_RESEND_TOO_SOON`      | 429    | A confirmation e-mail was sent too recently      | `retryAt` (ISO 8601, `ATOM`) |
-| `PASSWORD_RESET_TOKEN_NOT_FOUND`    | 404    | The password reset token is unknown              |                              |
-| `PASSWORD_RESET_TOKEN_EXPIRED`      | 400    | The password reset token has expired             |                              |
-| `PASSWORD_RESET_TOKEN_ALREADY_USED` | 400    | The password reset token was already used        |                              |
-| `PASSWORD_RESET_TOKEN_MISMATCH`     | 400    | The password reset token belongs to another user |                              |
-| `PASSWORD_RESET_RATE_LIMITED`       | 429    | Too many password reset requests                 |                              |
-| `EMAIL_CHANGE_TOKEN_NOT_FOUND`      | 404    | The e-mail change token is unknown               |                              |
-| `EMAIL_CHANGE_TOKEN_EXPIRED`        | 400    | The e-mail change token has expired              |                              |
-| `PASSWORD_ALREADY_SET`              | 409    | The account already has a known password         |                              |
-| `INVALID_AVATAR`                    | 422    | The uploaded profile photo is rejected           |                              |
+| Code                                | Status | Raised when                                                     | Extra extensions             |
+| ----------------------------------- | ------ | --------------------------------------------------------------- | ---------------------------- |
+| `INVALID_PASSWORD`                  | 400    | The current password is wrong                                   |                              |
+| `EMAIL_ALREADY_REGISTERED`          | 409    | The e-mail is taken (`DuplicateEmailException`)                 |                              |
+| `USER_NOT_FOUND`                    | 404    | `UserNotFoundException`                                         |                              |
+| `CONFIRMATION_TOKEN_NOT_FOUND`      | 404    | The confirmation token is unknown                               |                              |
+| `CONFIRMATION_RESEND_TOO_SOON`      | 429    | A confirmation e-mail was sent too recently                     | `retryAt` (ISO 8601, `ATOM`) |
+| `PASSWORD_RESET_TOKEN_NOT_FOUND`    | 404    | The password reset token is unknown                             |                              |
+| `PASSWORD_RESET_TOKEN_EXPIRED`      | 400    | The password reset token has expired                            |                              |
+| `PASSWORD_RESET_TOKEN_ALREADY_USED` | 400    | The password reset token was already used                       |                              |
+| `PASSWORD_RESET_TOKEN_MISMATCH`     | 400    | The password reset token belongs to another user                |                              |
+| `PASSWORD_RESET_RATE_LIMITED`       | 429    | Too many password reset requests                                |                              |
+| `EMAIL_CHANGE_TOKEN_NOT_FOUND`      | 404    | The e-mail change token is unknown                              |                              |
+| `EMAIL_CHANGE_TOKEN_EXPIRED`        | 400    | The e-mail change token has expired                             |                              |
+| `PASSWORD_ALREADY_SET`              | 409    | The account already has a known password                        |                              |
+| `INVALID_AVATAR`                    | 422    | The uploaded profile photo is rejected                          |                              |
+| `LAST_SIGN_IN_METHOD`               | 409    | `unlinkSocialIdentityUser` would remove the last sign-in method |                              |
+| `SOCIAL_IDENTITY_NOT_FOUND`         | 404    | `unlinkSocialIdentityUser` for a provider that is not linked    |                              |
+
+The other social sign-in refusals (`PROVIDER_ALREADY_LINKED`, `PROVIDER_ACCOUNT_ALREADY_LINKED`,
+`SOCIAL_IDENTITY_UNLINKED`, `LINK_SESSION_ENDED`) never reach GraphQL: they surface only on the REST
+and redirect flows, where the public value stays lowercase (for example `social_identity_unlinked`).
+`OAuthExceptionListener` maps each of them explicitly for REST and the link callback uses the lowercase
+code for the redirect; a unit test pins that both equal `strtolower()` of the code.
 
 Each domain exception declares its code in `getErrorCode()`. A unit test fails if a
 `DomainException` has no code, if two codes collide, if a released code changes, if its status is
@@ -125,7 +133,9 @@ edit the constant on `User`.
 1. Add the constant and `getErrorCode()` to the new `DomainException` subclass (or extend the
    resolver for an HTTP exception).
 2. Add its status to `exceptionToStatus` in both resource files and to `domain_exception_to_status`.
-3. Add it to this page and to a Behat scenario in `features/graphql_error_codes.feature`.
+3. Add it to this page and to a Behat scenario in `features/graphql_error_codes.feature`
+   (the social unlink codes `LAST_SIGN_IN_METHOD` and `SOCIAL_IDENTITY_NOT_FOUND` are asserted in
+   `features/social_identity_linking.feature`).
 4. For a new `DomainException` subclass only, add its code to
    `DomainExceptionCatalogueTest::RELEASED_CODES` (HTTP codes do not go there). Never change an
    existing entry: that test fails when a released code changes.

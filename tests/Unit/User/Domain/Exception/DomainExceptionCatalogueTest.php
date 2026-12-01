@@ -6,6 +6,8 @@ namespace App\Tests\Unit\User\Domain\Exception;
 
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Exception\DomainException;
+use App\User\Domain\Exception\PasswordResetException;
+use App\User\Domain\Exception\PasswordResetTokenExpiredException;
 use App\User\Domain\Exception\UserTimedOutException;
 use DateTimeImmutable;
 use ReflectionClass;
@@ -87,6 +89,17 @@ final class DomainExceptionCatalogueTest extends UnitTestCase
         }
     }
 
+    public function testAbstractBasesAreNotPartOfTheCatalogue(): void
+    {
+        $classes = $this->domainExceptionClasses();
+
+        $this->assertTrue(
+            (new ReflectionClass(PasswordResetException::class))->isAbstract()
+        );
+        $this->assertNotContains(PasswordResetException::class, $classes);
+        $this->assertContains(PasswordResetTokenExpiredException::class, $classes);
+    }
+
     public function testResendTooSoonExposesRetryAtAsIso8601(): void
     {
         $retryAt = new DateTimeImmutable('2026-01-02T14:05:00+00:00');
@@ -111,7 +124,10 @@ final class DomainExceptionCatalogueTest extends UnitTestCase
         );
         foreach ($files as $file) {
             $class = 'App\\User\\Domain\\Exception\\' . basename($file, '.php');
-            if (is_subclass_of($class, DomainException::class)) {
+            if (
+                is_subclass_of($class, DomainException::class)
+                && !(new ReflectionClass($class))->isAbstract()
+            ) {
                 $classes[] = $class;
             }
         }

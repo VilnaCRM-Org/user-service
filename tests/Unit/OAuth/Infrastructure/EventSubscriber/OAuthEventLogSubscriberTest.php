@@ -6,6 +6,8 @@ namespace App\Tests\Unit\OAuth\Infrastructure\EventSubscriber;
 
 use App\OAuth\Domain\Event\OAuthUserCreatedEvent;
 use App\OAuth\Domain\Event\OAuthUserSignedInEvent;
+use App\OAuth\Domain\Event\SocialIdentityLinkedEvent;
+use App\OAuth\Domain\Event\SocialIdentityUnlinkedEvent;
 use App\OAuth\Infrastructure\EventSubscriber\OAuthEventLogSubscriber;
 use App\Tests\Unit\UnitTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -82,6 +84,8 @@ final class OAuthEventLogSubscriberTest extends UnitTestCase
             [
                 OAuthUserCreatedEvent::class,
                 OAuthUserSignedInEvent::class,
+                SocialIdentityLinkedEvent::class,
+                SocialIdentityUnlinkedEvent::class,
             ],
             $this->subscriber->subscribedTo(),
         );

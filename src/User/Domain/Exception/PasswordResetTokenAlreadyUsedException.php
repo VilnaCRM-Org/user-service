@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Domain\Exception;
 
-final class PasswordResetTokenAlreadyUsedException extends DomainException
+final class PasswordResetTokenAlreadyUsedException extends PasswordResetException
 {
     public const ERROR_CODE = 'PASSWORD_RESET_TOKEN_ALREADY_USED';
 

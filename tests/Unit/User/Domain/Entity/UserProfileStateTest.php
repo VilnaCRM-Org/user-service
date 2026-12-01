@@ -184,7 +184,17 @@ final class UserProfileStateTest extends UserTestCase
         $property->setValue($user, null);
 
         $this->assertTrue($user->hasPassword());
+        $this->assertFalse($user->isPasswordKnown());
         $this->assertNull($property->getValue($user));
+    }
+
+    public function testThePasswordIsKnownOnlyWhenTheStateSaysSo(): void
+    {
+        $user = $this->createUser('known@example.com');
+        $this->assertTrue($user->isPasswordKnown());
+
+        $user->markPasswordAsUnknown();
+        $this->assertFalse($user->isPasswordKnown());
     }
 
     private function expectEmailChanged(User $user, string $eventID): EmailChangedEvent

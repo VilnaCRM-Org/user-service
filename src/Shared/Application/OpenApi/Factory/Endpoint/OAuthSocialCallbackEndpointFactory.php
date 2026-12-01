@@ -17,6 +17,14 @@ final class OAuthSocialCallbackEndpointFactory implements EndpointFactoryInterfa
     private const AUTH_COOKIE_EXAMPLE = <<<'COOKIE'
 __Host-auth_token=<ACCESS_TOKEN_PLACEHOLDER>; Path=/; Secure; HttpOnly; SameSite=Lax
 COOKIE;
+    private const LINK_REDIRECT_EXAMPLE
+        = 'https://app.example.com/settings/social-networks?social_link=linked&provider=github';
+    private const CONFLICT_ERROR_CODES = [
+        'duplicate_email',
+        'social_identity_unlinked',
+        'provider_already_linked',
+        'provider_account_already_linked',
+    ];
     private const UNPROCESSABLE_ENTITY_ERROR_CODES = [
         'invalid_state',
         'provider_email_unavailable',
@@ -33,7 +41,7 @@ COOKIE;
             'status' => HttpResponse::HTTP_CONFLICT,
             'detail' => 'Email address matches multiple local users; automatic linking is blocked.',
             'errorCode' => 'duplicate_email',
-            'supportedErrorCodes' => [],
+            'supportedErrorCodes' => self::CONFLICT_ERROR_CODES,
         ],
         HttpResponse::HTTP_UNPROCESSABLE_ENTITY => [
             'status' => HttpResponse::HTTP_UNPROCESSABLE_ENTITY,
@@ -46,6 +54,46 @@ COOKIE;
             'detail' => 'OAuth provider github error: Mock provider token exchange failed.',
             'errorCode' => 'provider_unavailable',
             'supportedErrorCodes' => [],
+        ],
+    ];
+
+    private const CALLBACK_PARAMETERS = [
+        [
+            'name' => 'code',
+            'in' => 'query',
+            'description' => [
+                'Authorization code received from the provider.',
+                'Absent when the user refused the consent screen.',
+            ],
+            'required' => false,
+            'example' => 'provider-code-123',
+        ],
+        [
+            'name' => 'error',
+            'in' => 'query',
+            'description' => [
+                'Sent by the provider instead of `code` when the user refuses the',
+                'consent screen (`access_denied`).',
+                'Any other value is rejected as missing parameters.',
+            ],
+            'required' => false,
+            'example' => 'access_denied',
+        ],
+        [
+            'name' => 'state',
+            'in' => 'query',
+            'description' => ['OAuth state value received from the provider.'],
+            'required' => true,
+            'example' => 'state-123',
+        ],
+        [
+            'name' => 'oauth_flow_binding',
+            'in' => 'cookie',
+            'description' => [
+                'Short-lived flow-binding cookie created by the initiate endpoint.',
+            ],
+            'required' => true,
+            'example' => 'abc123',
         ],
     ];
 
@@ -64,7 +112,14 @@ COOKIE;
     #[\Override]
     public function createEndpoint(OpenApi $openApi): void
     {
-        $openApi->getPaths()->addPath($this->endpointUri, $this->createPathItem());
+        $openApi->getPaths()->addPath(
+            $this->endpointUri,
+            new Model\PathItem(
+                summary: 'Handle social OAuth callback',
+                description: 'Completes the social OAuth sign-in flow.',
+                get: $this->createOperation(),
+            ),
+        );
     }
 
     private function createProviderParameter(): Model\Parameter
@@ -82,39 +137,24 @@ COOKIE;
         );
     }
 
-    private function createCodeParameter(): Model\Parameter
+    /**
+     * @param array{
+     *     name: string,
+     *     in: string,
+     *     description: list<string>,
+     *     required: bool,
+     *     example: string
+     * } $definition
+     */
+    private function createCallbackParameter(array $definition): Model\Parameter
     {
         return new Model\Parameter(
-            name: 'code',
-            in: 'query',
-            description: 'Authorization code received from the provider.',
-            required: true,
+            name: $definition['name'],
+            in: $definition['in'],
+            description: implode(' ', $definition['description']),
+            required: $definition['required'],
             schema: ['type' => 'string'],
-            example: 'provider-code-123',
-        );
-    }
-
-    private function createStateParameter(): Model\Parameter
-    {
-        return new Model\Parameter(
-            name: 'state',
-            in: 'query',
-            description: 'OAuth state value received from the provider.',
-            required: true,
-            schema: ['type' => 'string'],
-            example: 'state-123',
-        );
-    }
-
-    private function createFlowBindingCookieParameter(): Model\Parameter
-    {
-        return new Model\Parameter(
-            name: 'oauth_flow_binding',
-            in: 'cookie',
-            description: 'Short-lived flow-binding cookie created by the initiate endpoint.',
-            required: true,
-            schema: ['type' => 'string'],
-            example: 'abc123',
+            example: $definition['example'],
         );
     }
 
@@ -123,6 +163,7 @@ COOKIE;
      *
      * @psalm-return array{
      *     200: Model\Response,
+     *     302: Model\Response,
      *     400: Model\Response,
      *     409: Model\Response,
      *     422: Model\Response,
@@ -133,6 +174,7 @@ COOKIE;
     {
         $responses = [
             HttpResponse::HTTP_OK => $this->createSuccessResponse(),
+            HttpResponse::HTTP_FOUND => $this->createLinkRedirectResponse(),
         ];
 
         foreach (self::PROBLEM_RESPONSE_SPECS as $status => $responseSpec) {
@@ -153,6 +195,25 @@ COOKIE;
             description: 'Direct sign-in or pending 2FA response.',
             content: $this->createSuccessContent(),
             headers: $this->createSuccessHeaders(),
+        );
+    }
+
+    private function createLinkRedirectResponse(): Model\Response
+    {
+        return new Model\Response(
+            description: 'Link flow result: redirect to the frontend, no tokens are issued.',
+            headers: new ArrayObject([
+                'Location' => [
+                    'description' => 'Frontend URL carrying the social_link result code.',
+                    'schema' => [
+                        'type' => 'string',
+                        'format' => 'uri',
+                    ],
+                    'example' => self::LINK_REDIRECT_EXAMPLE,
+                ],
+                'Cache-Control' => $this->createCacheControlHeader(),
+                'Pragma' => $this->createPragmaHeader(),
+            ]),
         );
     }
 
@@ -178,15 +239,6 @@ COOKIE;
         );
     }
 
-    private function createPathItem(): Model\PathItem
-    {
-        return new Model\PathItem(
-            summary: 'Handle social OAuth callback',
-            description: 'Completes the social OAuth sign-in flow.',
-            get: $this->createOperation(),
-        );
-    }
-
     private function createOperation(): Model\Operation
     {
         return new Model\Operation(
@@ -208,6 +260,8 @@ COOKIE;
                 'Consumes the OAuth state, exchanges the provider code,',
                 'requires the flow-binding cookie from the initiate redirect,',
                 'and returns either tokens or a pending 2FA session.',
+                'A link flow started by a signed-in user redirects to the frontend',
+                'with a result code instead and issues no tokens.',
             ],
         );
     }
@@ -219,9 +273,7 @@ COOKIE;
     {
         return [
             $this->createProviderParameter(),
-            $this->createCodeParameter(),
-            $this->createStateParameter(),
-            $this->createFlowBindingCookieParameter(),
+            ...array_map($this->createCallbackParameter(...), self::CALLBACK_PARAMETERS),
         ];
     }
 

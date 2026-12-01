@@ -10,6 +10,7 @@ use App\OAuth\Application\Service\SocialIdentityLinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
+use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use App\Shared\Infrastructure\Factory\UuidFactory;
@@ -31,6 +32,7 @@ final class OAuthUserResolverTest extends UnitTestCase
     private const MULTIBYTE_PREFIX = "\u{0104}\u{017E}";
 
     private SocialIdentityRepositoryInterface&MockObject $socialIdentityRepo;
+    private UnlinkedSocialIdentityRepositoryInterface&MockObject $unlinkedRepo;
     private UserRepositoryInterface&MockObject $userRepo;
     private FindUserByEmailQueryHandlerInterface&MockObject $findUserByEmailQueryHandler;
     private PasswordHasherInterface&MockObject $passwordHasher;
@@ -46,6 +48,9 @@ final class OAuthUserResolverTest extends UnitTestCase
         parent::setUp();
 
         $this->socialIdentityRepo = $this->createMock(SocialIdentityRepositoryInterface::class);
+        $this->unlinkedRepo = $this->createMock(
+            UnlinkedSocialIdentityRepositoryInterface::class
+        );
         $this->userRepo = $this->createMock(UserRepositoryInterface::class);
         $this->findUserByEmailQueryHandler =
             $this->createMock(FindUserByEmailQueryHandlerInterface::class);
@@ -456,7 +461,12 @@ final class OAuthUserResolverTest extends UnitTestCase
             $this->userRepo,
             $this->findUserByEmailQueryHandler,
             $this->createOAuthUserFactory(),
-            new SocialIdentityLinker($this->socialIdentityRepo, $this->idFactory),
+            new SocialIdentityLinker(
+                $this->socialIdentityRepo,
+                $this->idFactory,
+                $this->unlinkedRepo,
+                $this->userRepo,
+            ),
         );
     }
 

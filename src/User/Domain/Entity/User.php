@@ -140,6 +140,17 @@ class User implements UserInterface
     }
 
     /**
+     * Whether the owner is known to have a password: false for social sign-in
+     * only accounts and also for an account whose state is still unknown (a
+     * document stored before the field existed and not yet backfilled). Guards
+     * that must never lock an account out use this instead of hasPassword().
+     */
+    public function isPasswordKnown(): bool
+    {
+        return $this->hasPassword === true;
+    }
+
+    /**
      * Whether the account has a password set (false for social sign-in only accounts).
      */
     public function getHasPassword(): bool

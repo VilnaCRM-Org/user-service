@@ -154,6 +154,7 @@ final class MemoryCoverageCatalog
                 'graphQLCreateUser',
                 'graphQLDeleteUser',
                 'graphQLGetCurrentUser',
+                'graphQLGetSocialIdentities',
                 'graphQLGetUser',
                 'graphQLGetUsers',
                 'graphQLResendEmailToUser',
@@ -194,7 +195,7 @@ final class MemoryCoverageCatalog
         [
             'id' => 'social_lifecycle',
             'loadScripts' => ['oauthSocialCallback', 'oauthSocialInitiate'],
-            'features' => ['oauth_social'],
+            'features' => ['oauth_social', 'social_identity_linking'],
         ],
     ];
 

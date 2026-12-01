@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Domain\Exception;
 
-final class PasswordResetRateLimitExceededException extends DomainException
+final class PasswordResetRateLimitExceededException extends PasswordResetException
 {
     public const ERROR_CODE = 'PASSWORD_RESET_RATE_LIMITED';
 

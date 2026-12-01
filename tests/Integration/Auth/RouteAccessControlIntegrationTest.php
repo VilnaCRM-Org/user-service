@@ -197,6 +197,10 @@ final class RouteAccessControlIntegrationTest extends AuthIntegrationTestCase
         yield 'POST /api/2fa/confirm' => ['/api/2fa/confirm', 'POST'];
         yield 'POST /api/2fa/disable' => ['/api/2fa/disable', 'POST'];
         yield 'POST /api/2fa/recovery-codes' => ['/api/2fa/recovery-codes', 'POST'];
+        yield 'POST /api/social-identities/{provider}/link' => [
+            '/api/social-identities/github/link',
+            'POST',
+        ];
     }
 
     private function getHttpKernel(): HttpKernelInterface

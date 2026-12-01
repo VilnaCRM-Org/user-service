@@ -26,6 +26,8 @@ parameters:
     'App\User\Domain\Exception\PasswordResetRateLimitExceededException': 429
     'App\User\Domain\Exception\InvalidAvatarException': 422
     'App\User\Domain\Exception\AvatarStorageException': 503
+    'App\OAuth\Domain\Exception\LastSignInMethodException': 409
+    'App\OAuth\Domain\Exception\SocialIdentityNotFoundException': 404
 
 services:
   # default configuration for services in *this* file
@@ -290,6 +292,8 @@ services:
         signout_all: '@limiter.signout_all'
         oauth_social_initiate: '@limiter.oauth_social_initiate'
         oauth_social_callback: '@limiter.oauth_social_callback'
+        social_link_start: '@limiter.social_link_start'
+        social_unlink: '@limiter.social_unlink'
     tags:
       - { name: kernel.event_listener, event: kernel.request, priority: 120 }
 
@@ -691,6 +695,10 @@ services:
   App\OAuth\Application\Factory\OAuthFlowCookieFactory:
     arguments:
       $ttlSeconds: '%env(int:OAUTH_STATE_TTL_SECONDS)%'
+
+  App\OAuth\Application\Factory\SocialLinkRedirectUrlFactory:
+    arguments:
+      $redirectPath: '%env(OAUTH_SOCIAL_LINK_REDIRECT_PATH)%'
 
   App\OAuth\Application\EventListener\OAuthExceptionListener:
     tags:

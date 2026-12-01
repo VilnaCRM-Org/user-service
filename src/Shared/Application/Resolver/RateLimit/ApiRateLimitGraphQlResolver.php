@@ -27,6 +27,7 @@ final readonly class ApiRateLimitGraphQlResolver
     public const MUTATION_CONFIRM_EMAIL_CHANGE = 'confirmEmailChangeUser';
     public const MUTATION_CANCEL_EMAIL_CHANGE = 'cancelEmailChangeUser';
     public const MUTATION_REMOVE_AVATAR = 'removeAvatarUser';
+    public const MUTATION_UNLINK_SOCIAL_IDENTITY = 'unlinkSocialIdentityUser';
 
     /**
      * Every GraphQL mutation field this resolver throttles. Must stay equal to the
@@ -44,6 +45,19 @@ final readonly class ApiRateLimitGraphQlResolver
         self::MUTATION_CONFIRM_EMAIL_CHANGE,
         self::MUTATION_CANCEL_EMAIL_CHANGE,
         self::MUTATION_REMOVE_AVATAR,
+        self::MUTATION_UNLINK_SOCIAL_IDENTITY,
+    ];
+
+    /**
+     * The limiter of each mutation that is throttled per signed-in user.
+     */
+    private const USER_LIMITERS = [
+        self::MUTATION_UPDATE_USER => 'user_update',
+        self::MUTATION_SET_PASSWORD => 'user_update',
+        self::MUTATION_SIGN_OUT => 'signout',
+        self::MUTATION_SIGN_OUT_ALL => 'signout_all',
+        self::MUTATION_REMOVE_AVATAR => 'user_avatar',
+        self::MUTATION_UNLINK_SOCIAL_IDENTITY => 'social_unlink',
     ];
 
     private const GRAPHQL_PATH = '/api/graphql';
@@ -164,22 +178,16 @@ final readonly class ApiRateLimitGraphQlResolver
      */
     private function resolveAccountTargets(Request $request, string $mutation): array
     {
-        return match ($mutation) {
-            self::MUTATION_UPDATE_USER, self::MUTATION_SET_PASSWORD => $this
-                ->resolveAuthenticatedTargets($request, 'user_update'),
-            self::MUTATION_CONFIRM_EMAIL_CHANGE, self::MUTATION_CANCEL_EMAIL_CHANGE => $this
-                ->ipTarget($request, 'email_confirmation'),
-            self::MUTATION_SIGN_OUT => $this->resolveAuthenticatedTargets($request, 'signout'),
-            self::MUTATION_SIGN_OUT_ALL => $this->resolveAuthenticatedTargets(
-                $request,
-                'signout_all'
-            ),
-            self::MUTATION_REMOVE_AVATAR => $this->resolveAuthenticatedTargets(
-                $request,
-                'user_avatar'
-            ),
-            default => [],
-        };
+        if (
+            $mutation === self::MUTATION_CONFIRM_EMAIL_CHANGE
+            || $mutation === self::MUTATION_CANCEL_EMAIL_CHANGE
+        ) {
+            return $this->ipTarget($request, 'email_confirmation');
+        }
+
+        $limiter = self::USER_LIMITERS[$mutation] ?? null;
+
+        return $limiter === null ? [] : $this->resolveAuthenticatedTargets($request, $limiter);
     }
 
     /**

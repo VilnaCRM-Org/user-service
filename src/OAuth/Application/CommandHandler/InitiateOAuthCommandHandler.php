@@ -62,6 +62,8 @@ final class InitiateOAuthCommandHandler implements CommandHandlerInterface
             hash('sha256', $flowBindingToken),
             $command->redirectUri,
             new DateTimeImmutable(),
+            $command->linkUserId,
+            $command->linkSessionId,
         );
     }
 

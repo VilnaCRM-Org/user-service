@@ -1,6 +1,13 @@
 email:
   not:
     unique: 'This email address is already registered'
+  social_identity:
+    linked:
+      subject: 'New sign-in method linked'
+      text: 'The {provider} account was linked to your account as a new way to sign in. If this was not you, sign in, remove it in your security settings and change your password, or contact our support team immediately.'
+    unlinked:
+      subject: 'Sign-in method removed'
+      text: 'The {provider} account was removed from your account and can no longer be used to sign in. If this was not you, sign in, review your security settings and change your password, or contact our support team immediately.'
   password:
     changed:
       subject: 'Password Change Notification'
@@ -39,6 +46,12 @@ error:
   password-reset-token-already-used: 'Password reset token has already been used'
   password-reset-token-mismatch: 'Password reset token does not belong to the specified user'
   password-reset-rate-limit-exceeded: 'Password reset rate limit exceeded. Please try again later.'
+  provider-account-already-linked: 'This provider account is already linked to another user'
+  provider-already-linked: 'This provider is already linked to your account'
+  last-sign-in-method: 'The last way to sign in cannot be removed. Set a password or link another provider first.'
+  social-identity-not-found: 'This provider is not linked to your account'
+  link-session-ended: 'The session that started linking this provider has ended. Sign in and try again.'
+  social-identity-unlinked: 'This provider account was unlinked from the matching account. Sign in another way and link it again from settings.'
 email_change:
   confirm:
     subject: 'Confirm your new VilnaCRM email address'

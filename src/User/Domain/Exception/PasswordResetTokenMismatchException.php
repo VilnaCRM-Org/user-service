@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\User\Domain\Exception;
 
-final class PasswordResetTokenMismatchException extends DomainException
+final class PasswordResetTokenMismatchException extends PasswordResetException
 {
     public const ERROR_CODE = 'PASSWORD_RESET_TOKEN_MISMATCH';
 
