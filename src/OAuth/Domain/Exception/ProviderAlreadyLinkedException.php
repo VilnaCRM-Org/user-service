@@ -6,18 +6,20 @@ namespace App\OAuth\Domain\Exception;
 
 final class ProviderAlreadyLinkedException extends SocialIdentityException
 {
+    public const ERROR_CODE = 'PROVIDER_ALREADY_LINKED';
+
     public function __construct()
     {
         parent::__construct('The user already has this provider linked');
     }
 
     /**
-     * @psalm-return 'provider_already_linked'
+     * @psalm-return 'PROVIDER_ALREADY_LINKED'
      */
     #[\Override]
     public function getErrorCode(): string
     {
-        return 'provider_already_linked';
+        return self::ERROR_CODE;
     }
 
     /**

@@ -6,18 +6,20 @@ namespace App\OAuth\Domain\Exception;
 
 final class LinkSessionEndedException extends SocialIdentityException
 {
+    public const ERROR_CODE = 'LINK_SESSION_ENDED';
+
     public function __construct()
     {
         parent::__construct('The session that started the link flow has ended');
     }
 
     /**
-     * @psalm-return 'link_session_ended'
+     * @psalm-return 'LINK_SESSION_ENDED'
      */
     #[\Override]
     public function getErrorCode(): string
     {
-        return 'link_session_ended';
+        return self::ERROR_CODE;
     }
 
     /**

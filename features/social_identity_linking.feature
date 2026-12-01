@@ -269,6 +269,8 @@ Feature: Social identity linking
     And user "unlink-last@test.com" has no known password
     When I unlink the "github" social identity through GraphQL
     Then graphql error message should be "The last way to sign in cannot be removed. Set a password or link another provider first."
+    And the graphql error code should be "LAST_SIGN_IN_METHOD"
+    And the graphql error status should be "409"
     And user "unlink-last@test.com" should have a linked "github" identity
     And no social identity unlinked event should have been published
 
@@ -296,6 +298,8 @@ Feature: Social identity linking
     And I am authenticated as user "unlink-missing@test.com"
     When I unlink the "github" social identity through GraphQL
     Then graphql error message should be "This provider is not linked to your account"
+    And the graphql error code should be "SOCIAL_IDENTITY_NOT_FOUND"
+    And the graphql error status should be "404"
 
   Scenario: A user cannot unlink another user's provider
     Given user with email "unlink-victim@test.com" and password "passWORD1" exists

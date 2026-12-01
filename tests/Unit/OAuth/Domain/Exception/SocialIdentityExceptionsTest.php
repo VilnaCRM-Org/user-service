@@ -19,37 +19,37 @@ final class SocialIdentityExceptionsTest extends UnitTestCase
     private const CONTRACTS = [
         'provider account linked elsewhere' => [
             ProviderAccountAlreadyLinkedException::class,
-            'provider_account_already_linked',
+            'PROVIDER_ACCOUNT_ALREADY_LINKED',
             'error.provider-account-already-linked',
             'The provider account is already linked to a user',
         ],
         'provider already linked' => [
             ProviderAlreadyLinkedException::class,
-            'provider_already_linked',
+            'PROVIDER_ALREADY_LINKED',
             'error.provider-already-linked',
             'The user already has this provider linked',
         ],
         'last sign-in method' => [
             LastSignInMethodException::class,
-            'last_sign_in_method',
+            'LAST_SIGN_IN_METHOD',
             'error.last-sign-in-method',
             'The last way to sign in cannot be removed',
         ],
         'identity not found' => [
             SocialIdentityNotFoundException::class,
-            'social_identity_not_found',
+            'SOCIAL_IDENTITY_NOT_FOUND',
             'error.social-identity-not-found',
             'The provider is not linked to the user',
         ],
         'identity unlinked' => [
             SocialIdentityUnlinkedException::class,
-            'social_identity_unlinked',
+            'SOCIAL_IDENTITY_UNLINKED',
             'error.social-identity-unlinked',
             'The provider account was unlinked from the matching user',
         ],
         'link session ended' => [
             LinkSessionEndedException::class,
-            'link_session_ended',
+            'LINK_SESSION_ENDED',
             'error.link-session-ended',
             'The session that started the link flow has ended',
         ],
@@ -76,8 +76,29 @@ final class SocialIdentityExceptionsTest extends UnitTestCase
         $exception = new $class();
 
         $this->assertSame($errorCode, $exception->getErrorCode());
+        $this->assertSame($errorCode, $class::ERROR_CODE);
+        $this->assertMatchesRegularExpression(
+            '/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/',
+            $exception->getErrorCode()
+        );
         $this->assertSame($translationTemplate, $exception->getTranslationTemplate());
         $this->assertSame($message, $exception->getMessage());
         $this->assertSame([], $exception->getTranslationArgs());
+    }
+
+    public function testPublicRestAndRedirectValuesAreTheLowercaseCodes(): void
+    {
+        $this->assertSame(
+            'social_identity_unlinked',
+            strtolower(SocialIdentityUnlinkedException::ERROR_CODE)
+        );
+        $this->assertSame(
+            'provider_already_linked',
+            strtolower(ProviderAlreadyLinkedException::ERROR_CODE)
+        );
+        $this->assertSame(
+            'link_session_ended',
+            strtolower(LinkSessionEndedException::ERROR_CODE)
+        );
     }
 }

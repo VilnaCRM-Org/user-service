@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Config;
 
+use App\OAuth\Domain\Exception\LastSignInMethodException;
+use App\OAuth\Domain\Exception\SocialIdentityNotFoundException;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Exception\DomainException;
 use ReflectionClass;
@@ -61,6 +63,25 @@ final class GraphQlErrorContractTest extends UnitTestCase
                 ->getErrorCode();
             $this->assertStringContainsString('`' . $code . '`', $docs);
         }
+    }
+
+    public function testUnlinkMutationRefusalsHaveAStatusAndADocsRow(): void
+    {
+        $statuses = $this->graphQlStatusMap();
+        $docs = (string) file_get_contents(
+            $this->projectDir() . '/docs/graphql-error-codes.md'
+        );
+
+        $this->assertSame(409, $statuses[LastSignInMethodException::class]);
+        $this->assertSame(404, $statuses[SocialIdentityNotFoundException::class]);
+        $this->assertStringContainsString(
+            '`' . LastSignInMethodException::ERROR_CODE . '`',
+            $docs
+        );
+        $this->assertStringContainsString(
+            '`' . SocialIdentityNotFoundException::ERROR_CODE . '`',
+            $docs
+        );
     }
 
     /**

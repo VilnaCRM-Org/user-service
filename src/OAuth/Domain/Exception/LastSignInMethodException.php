@@ -6,18 +6,20 @@ namespace App\OAuth\Domain\Exception;
 
 final class LastSignInMethodException extends SocialIdentityException
 {
+    public const ERROR_CODE = 'LAST_SIGN_IN_METHOD';
+
     public function __construct()
     {
         parent::__construct('The last way to sign in cannot be removed');
     }
 
     /**
-     * @psalm-return 'last_sign_in_method'
+     * @psalm-return 'LAST_SIGN_IN_METHOD'
      */
     #[\Override]
     public function getErrorCode(): string
     {
-        return 'last_sign_in_method';
+        return self::ERROR_CODE;
     }
 
     /**

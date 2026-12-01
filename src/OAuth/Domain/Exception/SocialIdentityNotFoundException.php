@@ -6,18 +6,20 @@ namespace App\OAuth\Domain\Exception;
 
 final class SocialIdentityNotFoundException extends SocialIdentityException
 {
+    public const ERROR_CODE = 'SOCIAL_IDENTITY_NOT_FOUND';
+
     public function __construct()
     {
         parent::__construct('The provider is not linked to the user');
     }
 
     /**
-     * @psalm-return 'social_identity_not_found'
+     * @psalm-return 'SOCIAL_IDENTITY_NOT_FOUND'
      */
     #[\Override]
     public function getErrorCode(): string
     {
-        return 'social_identity_not_found';
+        return self::ERROR_CODE;
     }
 
     /**

@@ -65,7 +65,7 @@ final readonly class OAuthLinkCallbackHandler
 
             return self::RESULT_LINKED;
         } catch (SocialIdentityException $e) {
-            return $e->getErrorCode();
+            return strtolower($e->getErrorCode());
         } catch (OAuthProviderException) {
             return 'provider_unavailable';
         } catch (OAuthEmailUnavailableException) {

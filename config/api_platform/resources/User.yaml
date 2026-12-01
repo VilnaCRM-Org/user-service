@@ -16,6 +16,8 @@ resources:
       'App\User\Domain\Exception\PasswordResetRateLimitExceededException': 429
       'App\User\Domain\Exception\InvalidAvatarException': 422
       'App\User\Domain\Exception\AvatarStorageException': 503
+      'App\OAuth\Domain\Exception\LastSignInMethodException': 409
+      'App\OAuth\Domain\Exception\SocialIdentityNotFoundException': 404
     normalizationContext:
       groups: ['output']
       # API Platform omits null properties by default; avatarUrl is documented as

@@ -26,6 +26,10 @@ final class OAuthExceptionListenerLinkingTest extends UnitTestCase
         $body = $this->assertConflict($event);
         $this->assertSame('social_identity_unlinked', $body['error_code']);
         $this->assertSame(
+            strtolower(SocialIdentityUnlinkedException::ERROR_CODE),
+            $body['error_code']
+        );
+        $this->assertSame(
             'This provider account was unlinked. Sign in another way to link it again.',
             $body['detail']
         );
@@ -40,6 +44,10 @@ final class OAuthExceptionListenerLinkingTest extends UnitTestCase
 
         $body = $this->assertConflict($event);
         $this->assertSame('provider_already_linked', $body['error_code']);
+        $this->assertSame(
+            strtolower(ProviderAlreadyLinkedException::ERROR_CODE),
+            $body['error_code']
+        );
         $this->assertSame('This provider is already linked to your account.', $body['detail']);
     }
 
