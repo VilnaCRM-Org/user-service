@@ -60,26 +60,7 @@ final class DeleteUserCommandHandlerTest extends UnitTestCase
         $eventId = Uuid::v4();
         $event = $this->createMock(UserDeletedEvent::class);
 
-        $this->userRepository->expects($this->once())
-            ->method('delete')
-            ->with($user);
-
-        $this->passkeyCredentialRepository->expects($this->once())
-            ->method('deleteByUserId')
-            ->with($userId);
-
-        $this->uuidFactory->expects($this->once())
-            ->method('create')
-            ->willReturn($eventId);
-
-        $this->eventFactory->expects($this->once())
-            ->method('create')
-            ->with($user, (string) $eventId)
-            ->willReturn($event);
-
-        $this->eventBus->expects($this->once())
-            ->method('publish')
-            ->with($event);
+        $this->expectDeletionAndPublication($user, $userId, $eventId, $event);
 
         $this->handler->__invoke($command);
     }
@@ -110,5 +91,33 @@ final class DeleteUserCommandHandlerTest extends UnitTestCase
         $this->avatarStorage->expects($this->never())->method('delete');
 
         $this->handler->__invoke(new DeleteUserCommand($user));
+    }
+
+    private function expectDeletionAndPublication(
+        UserInterface $user,
+        string $userId,
+        Uuid $eventId,
+        UserDeletedEvent $event
+    ): void {
+        $this->userRepository->expects($this->once())
+            ->method('delete')
+            ->with($user);
+
+        $this->passkeyCredentialRepository->expects($this->once())
+            ->method('deleteByUserId')
+            ->with($userId);
+
+        $this->uuidFactory->expects($this->once())
+            ->method('create')
+            ->willReturn($eventId);
+
+        $this->eventFactory->expects($this->once())
+            ->method('create')
+            ->with($user, (string) $eventId)
+            ->willReturn($event);
+
+        $this->eventBus->expects($this->once())
+            ->method('publish')
+            ->with($event);
     }
 }

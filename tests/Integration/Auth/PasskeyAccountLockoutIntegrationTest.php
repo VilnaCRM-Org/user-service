@@ -23,15 +23,7 @@ final class PasskeyAccountLockoutIntegrationTest extends PasskeyWebauthnRestTest
             $lockout->clearFailures($user->getEmail());
         }
 
-        $this->assertSame(
-            Response::HTTP_LOCKED,
-            $response['response']->getStatusCode(),
-            (string) $response['response']->getContent()
-        );
-        $this->assertSame(
-            (string) AccountLockoutProviderInterface::LOCKOUT_SECONDS,
-            $response['response']->headers->get('Retry-After')
-        );
+        $this->assertLockedOut($response);
         $this->assertNull(
             $this->requireStoredCredential($authenticator->credentialId())->getLastUsedAt()
         );
@@ -49,6 +41,22 @@ final class PasskeyAccountLockoutIntegrationTest extends PasskeyWebauthnRestTest
             Response::HTTP_OK,
             $response['response']->getStatusCode(),
             (string) $response['response']->getContent()
+        );
+    }
+
+    /**
+     * @param array{response: Response} $response
+     */
+    private function assertLockedOut(array $response): void
+    {
+        $this->assertSame(
+            Response::HTTP_LOCKED,
+            $response['response']->getStatusCode(),
+            (string) $response['response']->getContent()
+        );
+        $this->assertSame(
+            (string) AccountLockoutProviderInterface::LOCKOUT_SECONDS,
+            $response['response']->headers->get('Retry-After')
         );
     }
 

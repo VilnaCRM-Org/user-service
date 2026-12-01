@@ -36,35 +36,60 @@ final class GraphQLPasskeyMemoryTest extends GraphQLMemoryWebTestCase
         $this->runRepeatedGraphQlScenario(
             'graphQLPasskeySignInComplete',
             function (KernelBrowser $client, int $iteration): void {
-                $email = $this->uniqueEmail('memory-graphql-passkey-signin', $iteration);
-                $authenticator = new SoftwarePasskeyAuthenticator();
-                $this->completeSignUp($client, $email, $authenticator);
-                $user = $this->userRepository->findByEmail($email);
-                $this->assertNotNull($user);
-                $options = $this->startOptions(
-                    $client,
-                    'passkeySignInOptionsUser',
-                    'passkeySignInOptionsUserInput',
-                    ['email' => $email, 'rememberMe' => false]
-                );
-
-                $payload = $this->executePasskeyMutation(
-                    $client,
-                    'passkeySignInCompleteUser',
-                    'passkeySignInCompleteUserInput',
-                    self::AUTH_SELECTION,
-                    [
-                        'challengeId' => $options['challengeId'],
-                        'credential' => $authenticator->createAssertionCredential(
-                            $options['publicKey'],
-                            1,
-                            $user->getId()
-                        ),
-                    ]
-                );
+                $payload = $this->completeSignIn($client, $iteration);
 
                 $this->assertAuthenticationIssued($payload);
             },
+        );
+    }
+
+    /**
+     * @return array<string, array|bool|float|int|string|null>
+     */
+    private function completeSignIn(KernelBrowser $client, int $iteration): array
+    {
+        $email = $this->uniqueEmail('memory-graphql-passkey-signin', $iteration);
+        $authenticator = new SoftwarePasskeyAuthenticator();
+        $this->completeSignUp($client, $email, $authenticator);
+        $user = $this->userRepository->findByEmail($email);
+        $this->assertNotNull($user);
+        $options = $this->startOptions(
+            $client,
+            'passkeySignInOptionsUser',
+            'passkeySignInOptionsUserInput',
+            ['email' => $email, 'rememberMe' => false]
+        );
+
+        return $this->submitSignInAssertion($client, $options, $authenticator, $user->getId());
+    }
+
+    /**
+     * @param array{
+     *     challengeId: string,
+     *     publicKey: array<string, array|bool|float|int|string|null>
+     * } $options
+     *
+     * @return array<string, array|bool|float|int|string|null>
+     */
+    private function submitSignInAssertion(
+        KernelBrowser $client,
+        array $options,
+        SoftwarePasskeyAuthenticator $authenticator,
+        string $userId
+    ): array {
+        return $this->executePasskeyMutation(
+            $client,
+            'passkeySignInCompleteUser',
+            'passkeySignInCompleteUserInput',
+            self::AUTH_SELECTION,
+            [
+                'challengeId' => $options['challengeId'],
+                'credential' => $authenticator->createAssertionCredential(
+                    $options['publicKey'],
+                    1,
+                    $userId
+                ),
+            ]
         );
     }
 
@@ -76,16 +101,7 @@ final class GraphQLPasskeyMemoryTest extends GraphQLMemoryWebTestCase
         string $email,
         SoftwarePasskeyAuthenticator $authenticator
     ): array {
-        $options = $this->startOptions(
-            $client,
-            'passkeySignUpOptionsUser',
-            'passkeySignUpOptionsUserInput',
-            [
-                'email' => $email,
-                'initials' => strtoupper($this->faker->lexify('??')),
-                'displayName' => $this->faker->name(),
-            ]
-        );
+        $options = $this->startSignUpOptions($client, $email);
 
         return $this->executePasskeyMutation(
             $client,
@@ -99,6 +115,26 @@ final class GraphQLPasskeyMemoryTest extends GraphQLMemoryWebTestCase
                 ),
                 'label' => 'Memory authenticator',
                 'rememberMe' => false,
+            ]
+        );
+    }
+
+    /**
+     * @return array{
+     *     challengeId: string,
+     *     publicKey: array<string, array|bool|float|int|string|null>
+     * }
+     */
+    private function startSignUpOptions(KernelBrowser $client, string $email): array
+    {
+        return $this->startOptions(
+            $client,
+            'passkeySignUpOptionsUser',
+            'passkeySignUpOptionsUserInput',
+            [
+                'email' => $email,
+                'initials' => strtoupper($this->faker->lexify('??')),
+                'displayName' => $this->faker->name(),
             ]
         );
     }

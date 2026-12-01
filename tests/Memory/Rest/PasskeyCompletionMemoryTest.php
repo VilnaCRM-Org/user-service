@@ -27,33 +27,60 @@ final class PasskeyCompletionMemoryTest extends RestMemoryWebTestCase
     public function testPasskeySigninCompleteScenarioReusesSameKernelAcrossRepeatedRequests(): void
     {
         $this->runRepeatedRestScenario('passkeySigninComplete', function (): void {
-            $email = $this->uniqueEmail('memory-rest-passkey-signin-complete');
-            $authenticator = new SoftwarePasskeyAuthenticator();
-            $this->completeSignup($email, $authenticator);
-            $user = $this->userRepository()->findByEmail($email);
-            self::assertNotNull($user);
-            $options = $this->requestOptions('/api/passkeys/signin/options', [
-                'email' => $email,
-                'rememberMe' => false,
-            ]);
+            $body = $this->completeSignin();
 
-            ['response' => $response, 'body' => $body] = $this->requestJson(
-                'POST',
-                '/api/passkeys/signin/complete',
-                [
-                    'challengeId' => $options['challengeId'],
-                    'credential' => $authenticator->createAssertionCredential(
-                        $options['publicKey'],
-                        1,
-                        $user->getId()
-                    ),
-                ]
-            );
-
-            self::assertSame(Response::HTTP_OK, $response->getStatusCode());
             self::assertIsString($body['access_token'] ?? null);
             self::assertIsString($body['refresh_token'] ?? null);
         });
+    }
+
+    /**
+     * @return array<string, array|bool|float|int|string|null>
+     */
+    private function completeSignin(): array
+    {
+        $email = $this->uniqueEmail('memory-rest-passkey-signin-complete');
+        $authenticator = new SoftwarePasskeyAuthenticator();
+        $this->completeSignup($email, $authenticator);
+        $user = $this->userRepository()->findByEmail($email);
+        self::assertNotNull($user);
+        $options = $this->requestOptions('/api/passkeys/signin/options', [
+            'email' => $email,
+            'rememberMe' => false,
+        ]);
+
+        return $this->submitSigninAssertion($options, $authenticator, $user->getId());
+    }
+
+    /**
+     * @param array{
+     *     challengeId: string,
+     *     publicKey: array<string, array|bool|float|int|string|null>
+     * } $options
+     *
+     * @return array<string, array|bool|float|int|string|null>
+     */
+    private function submitSigninAssertion(
+        array $options,
+        SoftwarePasskeyAuthenticator $authenticator,
+        string $userId
+    ): array {
+        ['response' => $response, 'body' => $body] = $this->requestJson(
+            'POST',
+            '/api/passkeys/signin/complete',
+            [
+                'challengeId' => $options['challengeId'],
+                'credential' => $authenticator->createAssertionCredential(
+                    $options['publicKey'],
+                    1,
+                    $userId
+                ),
+            ]
+        );
+
+        self::assertSame(Response::HTTP_OK, $response->getStatusCode());
+
+        return $body;
     }
 
     /**

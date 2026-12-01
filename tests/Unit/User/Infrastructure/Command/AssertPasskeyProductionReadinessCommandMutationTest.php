@@ -10,7 +10,8 @@ use ReflectionMethod;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
-final class AssertPasskeyProductionReadinessCommandMutationTest extends AssertPasskeyProductionReadinessCommandTestCase
+final class AssertPasskeyProductionReadinessCommandMutationTest extends
+    AssertPasskeyProductionReadinessCommandTestCase
 {
     public function testExecuteReportsEveryMissingCredentialIndex(): void
     {

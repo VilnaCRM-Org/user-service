@@ -9,7 +9,8 @@ use stdClass;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
-final class AssertPasskeyProductionReadinessCommandTest extends AssertPasskeyProductionReadinessCommandTestCase
+final class AssertPasskeyProductionReadinessCommandTest extends
+    AssertPasskeyProductionReadinessCommandTestCase
 {
     public function testExecuteSucceedsWhenConfigurationAndIndexesAreReady(): void
     {

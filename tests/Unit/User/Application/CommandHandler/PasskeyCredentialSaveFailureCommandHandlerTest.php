@@ -10,7 +10,8 @@ use App\User\Domain\Entity\PasskeyCredential;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
-final class PasskeyCredentialSaveFailureCommandHandlerTest extends PasskeySignUpCommandHandlerTestCase
+final class PasskeyCredentialSaveFailureCommandHandlerTest extends
+    PasskeySignUpCommandHandlerTestCase
 {
 
     public function testCompleteSignupRejectsDuplicateCredentialId(): void

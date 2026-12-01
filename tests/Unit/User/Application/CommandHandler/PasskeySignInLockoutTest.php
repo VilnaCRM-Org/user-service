@@ -51,25 +51,13 @@ final class PasskeySignInLockoutTest extends UnitTestCase
         $this->givenStoredCredentialOwnedBy($email);
         $this->credentialValidator->expects($this->never())->method('verifyAssertion');
         $this->credentialRepository->expects($this->never())->method('recordUsage');
-        $this->signInPublisher->expects($this->once())
-            ->method('publishLockedOut')
-            ->with(
-                strtolower($email),
-                AccountLockoutProviderInterface::MAX_ATTEMPTS,
-                AccountLockoutProviderInterface::LOCKOUT_SECONDS
-            );
-        $this->signInPublisher->expects($this->never())->method('publishFailed');
-        $this->signInPublisher->expects($this->never())->method('publishSignedIn');
+        $this->expectOnlyLockedOutPublication($email);
 
         try {
             $this->createSupport($lockout)->complete($this->credentialPayload());
             self::fail('Expected the locked account to be rejected.');
         } catch (LockedHttpException $exception) {
-            self::assertSame('Account temporarily locked', $exception->getMessage());
-            self::assertSame(
-                ['Retry-After' => (string) AccountLockoutProviderInterface::LOCKOUT_SECONDS],
-                $exception->getHeaders()
-            );
+            $this->assertLockedResponse($exception);
         }
 
         self::assertSame([strtolower($email)], $lockout->checkedEmails());
@@ -87,6 +75,28 @@ final class PasskeySignInLockoutTest extends UnitTestCase
         $this->expectException(RuntimeException::class);
 
         $this->createSupport($lockout)->complete($this->credentialPayload());
+    }
+
+    private function expectOnlyLockedOutPublication(string $email): void
+    {
+        $this->signInPublisher->expects($this->once())
+            ->method('publishLockedOut')
+            ->with(
+                strtolower($email),
+                AccountLockoutProviderInterface::MAX_ATTEMPTS,
+                AccountLockoutProviderInterface::LOCKOUT_SECONDS
+            );
+        $this->signInPublisher->expects($this->never())->method('publishFailed');
+        $this->signInPublisher->expects($this->never())->method('publishSignedIn');
+    }
+
+    private function assertLockedResponse(LockedHttpException $exception): void
+    {
+        self::assertSame('Account temporarily locked', $exception->getMessage());
+        self::assertSame(
+            ['Retry-After' => (string) AccountLockoutProviderInterface::LOCKOUT_SECONDS],
+            $exception->getHeaders()
+        );
     }
 
     /**
