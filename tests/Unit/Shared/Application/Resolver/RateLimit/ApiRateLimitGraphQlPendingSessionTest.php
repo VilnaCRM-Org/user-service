@@ -87,15 +87,9 @@ final class ApiRateLimitGraphQlPendingSessionTest extends ApiRateLimitGraphQlRes
         $noSession = $this->createGraphQlRequest(
             'mutation { completeTwoFactorUser(input: {twoFactorCode: "1"}) { user { id } } }'
         );
-        $rest = Request::create(
-            '/api/signin/2fa',
-            'POST',
-            [],
-            [],
-            [],
-            ['CONTENT_TYPE' => 'application/json'],
-            '{"pending_session_id":"s-1"}'
-        );
+        $rest = Request::create('/api/signin/2fa', 'POST', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+        ], '{"pending_session_id":"s-1"}');
 
         self::assertSame([], $resolver->resolveDeferred($signIn));
         self::assertSame([], $resolver->resolveDeferred($noSession));

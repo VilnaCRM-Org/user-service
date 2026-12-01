@@ -70,8 +70,7 @@ final class ApiRateLimitGraphQlResolverTransportTest extends ApiRateLimitGraphQl
     public function testExplicitNullVariableKeepsItsNullInsteadOfTheDefault(): void
     {
         $request = $this->createGraphQlRequest(
-            'mutation($e: String = "default@example.com") '
-            . '{ signInUser(input: {email: $e, password: "x"}) { id } }',
+            'mutation($e: String = "d@e.co") { signInUser(input: {email: $e}) { id } }',
             ['e' => null],
             '198.51.100.65'
         );
