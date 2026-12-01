@@ -138,13 +138,10 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
     {
         $identity = $this->createIdentity('github', 'gh-42');
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
-        // Both unlinks counted two identities before deleting; the other one is gone now.
-        $this->identities->expects($this->exactly(2))
+        // Both unlinks passed the pre-step-up guard; after the removals none is left.
+        $this->identities->expects($this->once())
             ->method('findByUserId')
-            ->willReturnOnConsecutiveCalls(
-                [$identity, $this->createIdentity('google', 'g-1')],
-                [],
-            );
+            ->willReturn([]);
         $this->identities->expects($this->once())
             ->method('removeAndRecordUnlink')
             ->with($identity, $this->isInstanceOf(UnlinkedSocialIdentity::class));
@@ -167,16 +164,9 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
     {
         $identity = $this->createIdentity('github', 'gh-42');
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
-        $this->identities->expects($this->exactly(2))
+        $this->identities->expects($this->once())
             ->method('findByUserId')
-            ->willReturnCallback(function () use ($identity): array {
-                static $calls = 0;
-                if (++$calls === 2) {
-                    throw new RuntimeException('connection lost');
-                }
-
-                return [$identity, $this->createIdentity('google', 'g-1')];
-            });
+            ->willThrowException(new RuntimeException('connection lost'));
         $this->identities->expects($this->once())->method('restoreAndForgetUnlink');
 
         $this->expectException(RuntimeException::class);
@@ -191,10 +181,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
         $lastUsed = new DateTimeImmutable('-3 days');
         $identity->touchLastUsed($lastUsed);
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
-        $this->identities->method('findByUserId')->willReturnOnConsecutiveCalls(
-            [$identity, $this->createIdentity('google', 'g-1')],
-            [],
-        );
+        $this->identities->method('findByUserId')->willReturn([]);
         $this->identities->expects($this->once())
             ->method('restoreAndForgetUnlink')
             ->with($this->callback(
@@ -211,10 +198,7 @@ final class SocialIdentityUnlinkerTest extends UnitTestCase
     {
         $identity = $this->createIdentity('github', 'gh-42');
         $this->identities->method('findByUserIdAndProvider')->willReturn($identity);
-        $this->identities->method('findByUserId')->willReturnOnConsecutiveCalls(
-            [$identity, $this->createIdentity('google', 'g-1')],
-            [],
-        );
+        $this->identities->method('findByUserId')->willReturn([]);
         $this->identities->method('restoreAndForgetUnlink')
             ->willThrowException(new ProviderAccountAlreadyLinkedException());
 

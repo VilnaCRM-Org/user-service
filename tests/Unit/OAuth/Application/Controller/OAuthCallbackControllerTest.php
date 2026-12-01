@@ -9,6 +9,7 @@ use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -142,25 +143,27 @@ final class OAuthCallbackControllerTest extends OAuthCallbackControllerTestCase
         );
     }
 
-    public function testInvokeThrowsOnMissingCode(): void
+    /**
+     * @param array<string, string> $missing
+     */
+    #[DataProvider('missingParameters')]
+    public function testInvokeThrowsOnMissingParameter(array $missing): void
     {
         $this->expectException(MissingOAuthParametersException::class);
 
-        $this->invokeController(code: '');
+        $this->invokeController(...$missing);
     }
 
-    public function testInvokeThrowsOnMissingState(): void
+    /**
+     * @return array<string, array{array<string, string>}>
+     */
+    public static function missingParameters(): array
     {
-        $this->expectException(MissingOAuthParametersException::class);
-
-        $this->invokeController(state: '');
-    }
-
-    public function testInvokeThrowsOnMissingCookie(): void
-    {
-        $this->expectException(MissingOAuthParametersException::class);
-
-        $this->invokeController(flowBindingToken: '');
+        return [
+            'code' => [['code' => '']],
+            'state' => [['state' => '']],
+            'flow binding cookie' => [['flowBindingToken' => '']],
+        ];
     }
 
     public function testInvokeDispatchesCommandWithCorrectProvider(): void
