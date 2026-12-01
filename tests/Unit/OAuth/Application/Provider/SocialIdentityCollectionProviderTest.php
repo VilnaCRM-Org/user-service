@@ -58,7 +58,7 @@ final class SocialIdentityCollectionProviderTest extends SocialIdentityProviderT
             ['filters' => ['page' => 2]],
         );
 
-        $items = iterator_to_array($result);
+        $items = iterator_to_array($result, false);
         $this->assertSame(
             ['facebook'],
             array_map(

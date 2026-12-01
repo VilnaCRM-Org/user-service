@@ -38,11 +38,7 @@ final class GraphQlErrorContractTest extends UnitTestCase
     {
         $statuses = $this->graphQlStatusMap();
 
-        foreach ($this->exceptionFiles() as $file) {
-            $class = self::EXCEPTION_NAMESPACE . basename($file, '.php');
-            if (!is_subclass_of($class, DomainException::class)) {
-                continue;
-            }
+        foreach ($this->concreteDomainExceptions() as $class) {
             $this->assertArrayHasKey($class, $statuses);
         }
     }
@@ -53,11 +49,7 @@ final class GraphQlErrorContractTest extends UnitTestCase
             $this->projectDir() . '/docs/graphql-error-codes.md'
         );
 
-        foreach ($this->exceptionFiles() as $file) {
-            $class = self::EXCEPTION_NAMESPACE . basename($file, '.php');
-            if (!is_subclass_of($class, DomainException::class)) {
-                continue;
-            }
+        foreach ($this->concreteDomainExceptions() as $class) {
             $code = (new ReflectionClass($class))
                 ->newInstanceWithoutConstructor()
                 ->getErrorCode();
@@ -129,6 +121,28 @@ final class GraphQlErrorContractTest extends UnitTestCase
         return glob(
             $this->projectDir() . '/src/User/Domain/Exception/*Exception.php'
         );
+    }
+
+    /**
+     * The domain exceptions that can be thrown: abstract bases carry no code
+     * or status of their own.
+     *
+     * @return list<class-string<DomainException>>
+     */
+    private function concreteDomainExceptions(): array
+    {
+        $classes = [];
+        foreach ($this->exceptionFiles() as $file) {
+            $class = self::EXCEPTION_NAMESPACE . basename($file, '.php');
+            if (
+                is_subclass_of($class, DomainException::class)
+                && !(new ReflectionClass($class))->isAbstract()
+            ) {
+                $classes[] = $class;
+            }
+        }
+
+        return $classes;
     }
 
     private function projectDir(): string
