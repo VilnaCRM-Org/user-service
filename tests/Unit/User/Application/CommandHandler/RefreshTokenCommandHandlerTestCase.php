@@ -133,7 +133,7 @@ abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
         string $accessToken,
         array &$capturedPayload
     ): void {
-        $this->expectSupersedeThenSave($session);
+        $this->expectSaveThenSupersede($session);
         $this->refreshTokenRepository->expects($this->once())
             ->method('markAsRotatedIfActive')->willReturn(true);
         $this->configureTokenRotationFactories();
@@ -173,7 +173,7 @@ abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
         User $user,
         string $accessToken
     ): void {
-        $this->expectSupersedeThenSave($session);
+        $this->expectSaveThenSupersede($session);
         $this->expectGraceEligibilityCheck(true);
         $this->configureTokenRotationFactories();
         $this->accessTokenFactory
@@ -184,39 +184,39 @@ abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
     }
 
     /**
-     * Asserts the single-active-token invariant: the session's active tokens are
-     * superseded (with the issue time of the new token) strictly before the new
-     * token is saved.
+     * Asserts the single-active-token invariant: the new token is saved first,
+     * then every other active token of the session is superseded, excluding the
+     * saved token's id, with the issue time of the new token.
      */
-    protected function expectSupersedeThenSave(AuthSession $session): void
+    protected function expectSaveThenSupersede(AuthSession $session): void
     {
         $calls = [];
-        $supersededAt = null;
-        $this->refreshTokenRepository
-            ->expects($this->once())
-            ->method('supersedeActiveBySessionId')
-            ->with($session->getId(), $this->isInstanceOf(DateTimeImmutable::class))
-            ->willReturnCallback(
-                static function (
-                    string $id,
-                    DateTimeImmutable $at
-                ) use (&$calls, &$supersededAt): void {
-                    $calls[] = 'supersede';
-                    $supersededAt = $at;
-                }
-            );
+        $savedToken = null;
         $this->refreshTokenRepository
             ->expects($this->once())
             ->method('save')
             ->willReturnCallback(
-                function (
-                    AuthRefreshToken $token
-                ) use (&$calls, &$supersededAt, $session): void {
-                    $this->assertSame(['supersede'], $calls);
+                function (AuthRefreshToken $token) use (&$calls, &$savedToken, $session): void {
+                    $calls[] = 'save';
+                    $savedToken = $token;
                     $this->assertSame($session->getId(), $token->getSessionId());
+                }
+            );
+        $this->refreshTokenRepository
+            ->expects($this->once())
+            ->method('supersedeActiveBySessionId')
+            ->willReturnCallback(
+                function (
+                    string $sessionId,
+                    string $exceptTokenId,
+                    DateTimeImmutable $supersededAt
+                ) use (&$calls, &$savedToken, $session): void {
+                    $this->assertSame(['save'], $calls);
+                    $this->assertSame($session->getId(), $sessionId);
+                    $this->assertSame($savedToken->getId(), $exceptTokenId);
                     $this->assertEquals(
                         $supersededAt->modify('+1 month'),
-                        $token->getExpiresAt()
+                        $savedToken->getExpiresAt()
                     );
                 }
             );

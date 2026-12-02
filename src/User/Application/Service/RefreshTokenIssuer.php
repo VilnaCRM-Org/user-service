@@ -24,21 +24,21 @@ final readonly class RefreshTokenIssuer
     ) {
     }
 
+    /**
+     * Inserts the new token first, then supersedes every other active token of
+     * the session. The last supersede to run leaves only its own token active
+     * and any token inserted before it is superseded, so at most one active
+     * token remains in every interleaving of concurrent issuances. Under true
+     * concurrency both may end up superseded, which fails closed (theft
+     * detection on the next refresh) rather than forking the session.
+     */
     public function issueRotatedTokens(
         User $user,
         AuthSession $session
     ): RefreshTokenCommandResponse {
         $issuedAt = new DateTimeImmutable();
 
-        $this->refreshTokenRepository->supersedeActiveBySessionId(
-            $session->getId(),
-            $issuedAt
-        );
-
-        $newRefreshPlain = $this->authTokenFactory->generateOpaqueToken();
-        $this->refreshTokenRepository->save(
-            $this->createRefreshToken($session, $newRefreshPlain, $issuedAt)
-        );
+        $newRefreshPlain = $this->storeSoleActiveToken($session, $issuedAt);
 
         $accessToken = $this->accessTokenFactory->create(
             $this->authTokenFactory->buildJwtPayload(
@@ -54,6 +54,22 @@ final readonly class RefreshTokenIssuer
         );
 
         return new RefreshTokenCommandResponse($accessToken, $newRefreshPlain);
+    }
+
+    private function storeSoleActiveToken(
+        AuthSession $session,
+        DateTimeImmutable $issuedAt
+    ): string {
+        $plainToken = $this->authTokenFactory->generateOpaqueToken();
+        $newToken = $this->createRefreshToken($session, $plainToken, $issuedAt);
+        $this->refreshTokenRepository->save($newToken);
+        $this->refreshTokenRepository->supersedeActiveBySessionId(
+            $session->getId(),
+            $newToken->getId(),
+            $issuedAt
+        );
+
+        return $plainToken;
     }
 
     private function createRefreshToken(

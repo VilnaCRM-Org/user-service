@@ -85,6 +85,7 @@ final class MongoDBAuthRefreshTokenRepository extends ServiceDocumentRepository 
     #[\Override]
     public function supersedeActiveBySessionId(
         string $sessionId,
+        string $exceptTokenId,
         DateTimeImmutable $supersededAt
     ): void {
         $result = $this->createQueryBuilder()
@@ -92,6 +93,7 @@ final class MongoDBAuthRefreshTokenRepository extends ServiceDocumentRepository 
             ->field('sessionId')->equals($sessionId)
             ->field('rotatedAt')->equals(null)
             ->field('revokedAt')->equals(null)
+            ->field('id')->notEqual($exceptTokenId)
             ->field('rotatedAt')->set($supersededAt)
             ->field('graceUsed')->set(true)
             ->getQuery()

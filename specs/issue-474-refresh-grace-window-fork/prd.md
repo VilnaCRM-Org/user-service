@@ -23,7 +23,7 @@ Predecessors: [research.md](research.md), [brief.md](brief.md)
 
 | Id    | Requirement                                                                                                                                  |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| NFR-1 | Atomicity: the supersede step is one MongoDB `updateMany` filtered on `rotatedAt` and `revokedAt` being null, so concurrent requests cannot interleave a read-modify-write. |
+| NFR-1 | Atomicity and ordering: every document update is atomic and no step is a read-modify-write. Issuance saves the new token first, then supersedes every other active token of the session (`updateMany` filtered on `rotatedAt` and `revokedAt` being null and `id` not equal to the new token). The last supersede to run leaves only its own token active and any token inserted before it is superseded, so at most one active token remains in every interleaving; under true concurrency both may end up superseded, which fails closed (theft detection) instead of forking. |
 | NFR-2 | Performance: one extra `updateMany` per rotation, on the indexed `sessionId` field, and no extra read.                                        |
 | NFR-3 | Consistency: stale managed documents are cleared (`documentManager->clear`) only when a document was updated, so they are never flushed back. |
 | NFR-4 | Security: closes the session fork; revocation, audit log and error codes of theft detection are unchanged.                                    |

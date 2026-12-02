@@ -14,7 +14,7 @@ Predecessor: [research.md](research.md)
 
 Re-presenting a rotated refresh token inside the grace window issues a new token without retiring
 the one issued earlier. Two unrotated chains then live on one session, so a stolen token yields a
-permanent parallel session that reuse detection cannot see (CWE-613, CWE-384).
+permanent parallel session that reuse detection cannot see (CWE-613, Insufficient Session Expiration).
 
 ## Users
 

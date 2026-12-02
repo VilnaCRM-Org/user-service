@@ -47,6 +47,7 @@ final class MongoDBAuthRefreshTokenSupersedeIntegrationTest extends UserIntegrat
         $alreadyRotated = $this->persistToken($sessionId);
         $revoked = $this->persistToken($sessionId);
         $otherSessionActive = $this->persistToken($otherSessionId);
+        $excepted = $this->persistToken($sessionId);
         $rotatedAt = new DateTimeImmutable('-30 seconds');
         $this->assertTrue(
             $this->repository->markAsRotatedIfActive($alreadyRotated->getTokenHash(), $rotatedAt)
@@ -56,7 +57,11 @@ final class MongoDBAuthRefreshTokenSupersedeIntegrationTest extends UserIntegrat
         $this->documentManager->clear();
 
         $supersededAt = new DateTimeImmutable();
-        $this->repository->supersedeActiveBySessionId($sessionId, $supersededAt);
+        $this->repository->supersedeActiveBySessionId(
+            $sessionId,
+            $excepted->getId(),
+            $supersededAt
+        );
 
         $superseded = $this->reload($active);
         $this->assertSame(
@@ -64,6 +69,10 @@ final class MongoDBAuthRefreshTokenSupersedeIntegrationTest extends UserIntegrat
             $superseded->getRotatedAt()?->getTimestamp()
         );
         $this->assertTrue($superseded->isGraceUsed());
+
+        $stillActive = $this->reload($excepted);
+        $this->assertNull($stillActive->getRotatedAt());
+        $this->assertFalse($stillActive->isGraceUsed());
 
         $untouchedRotated = $this->reload($alreadyRotated);
         $this->assertSame(
@@ -85,11 +94,16 @@ final class MongoDBAuthRefreshTokenSupersedeIntegrationTest extends UserIntegrat
     {
         $sessionId = $this->newSessionId();
         $token = $this->persistToken($sessionId);
+        $exceptTokenId = $this->faker->uuid();
         $rotatedAt = new DateTimeImmutable('-10 seconds');
         $this->repository->markAsRotatedIfActive($token->getTokenHash(), $rotatedAt);
         $this->documentManager->clear();
 
-        $this->repository->supersedeActiveBySessionId($sessionId, new DateTimeImmutable());
+        $this->repository->supersedeActiveBySessionId(
+            $sessionId,
+            $exceptTokenId,
+            new DateTimeImmutable()
+        );
 
         $reloaded = $this->reload($token);
         $this->assertSame($rotatedAt->getTimestamp(), $reloaded->getRotatedAt()?->getTimestamp());

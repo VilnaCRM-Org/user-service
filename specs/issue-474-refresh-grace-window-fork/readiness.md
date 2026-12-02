@@ -19,7 +19,7 @@ PASS - ready for implementation.
   regression test (FR-4).
 - The decision keeps the grace window semantics of Story 3.2 and changes no error code or audit
   event of theft detection.
-- The change adds no class and no directory, so Deptrac and code-organization rules hold.
+- The change adds no production class and no directory, so Deptrac and code-organization rules hold.
 - Each rule is testable: unit tests pin the call arguments and order, the integration test pins the
   update filter, and Behat pins the end-to-end exploit.
 
