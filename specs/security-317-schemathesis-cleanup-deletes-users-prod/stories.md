@@ -15,9 +15,9 @@
 **Test mapping**
 
 - Positive: with `appEnv = schemathesis` the listener deletes — covered by the existing
-  `SchemathesisCleanupListenerCleanupTest` cases, which construct the listener directly. Its
-  wiring in the `schemathesis` container is exercised end to end by the Schemathesis CI job
-  (`make schemathesis-validate`), not by a PHPUnit test.
+  `SchemathesisCleanupListenerCleanupTest` cases, which construct the listener directly. No
+  test asserts its wiring in the `schemathesis` container: the Schemathesis CI job
+  (`make schemathesis-validate`) sends the cleanup header but does not check that cleanup ran.
 - Negative: the container must not define the listener outside `schemathesis`, and the
   `event_dispatcher` must hold no `kernel.terminate` listener of that class — covered by the
   integration test `SchemathesisCleanupListenerRegistrationTest`.
