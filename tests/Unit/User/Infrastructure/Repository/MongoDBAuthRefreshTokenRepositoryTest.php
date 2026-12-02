@@ -7,6 +7,7 @@ namespace App\Tests\Unit\User\Infrastructure\Repository;
 use App\User\Domain\Entity\AuthRefreshToken;
 use App\User\Infrastructure\Repository\MongoDBAuthRefreshTokenRepository;
 use App\User\Infrastructure\Repository\MongoDBWriteResultCounter;
+use ArrayObject;
 use DateTimeImmutable;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
@@ -53,28 +54,6 @@ final class MongoDBAuthRefreshTokenRepositoryTest extends MongoDBRepositoryTestC
             ->method('flush');
 
         $this->repository->save($token);
-    }
-
-    public function testFindById(): void
-    {
-        $id = $this->faker->uuid();
-        $expectedToken = $this->createAuthRefreshToken();
-        $repositoryClass = MongoDBAuthRefreshTokenRepository::class;
-        $repository = $this->getMockBuilder($repositoryClass)
-            ->setConstructorArgs([
-                $this->documentManager,
-                $this->registry,
-                $this->writeResultCounter,
-            ])
-            ->onlyMethods(['find'])
-            ->getMock();
-
-        $repository->expects($this->once())
-            ->method('find')
-            ->with($id)
-            ->willReturn($expectedToken);
-
-        $this->assertSame($expectedToken, $repository->findById($id));
     }
 
     public function testFindByTokenHash(): void
@@ -182,6 +161,41 @@ final class MongoDBAuthRefreshTokenRepositoryTest extends MongoDBRepositoryTestC
 
         $this->documentManager->expects($this->never())->method('clear');
         $repository->revokeBySessionId($sessionId);
+    }
+
+    public function testSupersedeActiveBySessionIdUpdatesActiveTokensAndClears(): void
+    {
+        $sessionId = $this->faker->uuid();
+        $exceptTokenId = $this->faker->uuid();
+        $supersededAt = new DateTimeImmutable();
+        $recorded = $this->newSupersedeRecorder();
+        $repository = $this->createRepositoryWithSupersedeResult($recorded, 1);
+
+        $this->documentManager->expects($this->never())->method('persist');
+        $this->documentManager->expects($this->never())->method('flush');
+        $this->documentManager
+            ->expects($this->once())
+            ->method('clear')
+            ->with(AuthRefreshToken::class);
+
+        $repository->supersedeActiveBySessionId($sessionId, $exceptTokenId, $supersededAt);
+
+        $this->assertSupersedeQueryShape($recorded, $sessionId, $exceptTokenId, $supersededAt);
+    }
+
+    public function testSupersedeActiveBySessionIdDoesNotClearWhenNothingWasModified(): void
+    {
+        $sessionId = $this->faker->uuid();
+        $exceptTokenId = $this->faker->uuid();
+        $supersededAt = new DateTimeImmutable();
+        $recorded = $this->newSupersedeRecorder();
+        $repository = $this->createRepositoryWithSupersedeResult($recorded, 0);
+
+        $this->documentManager->expects($this->never())->method('clear');
+
+        $repository->supersedeActiveBySessionId($sessionId, $exceptTokenId, $supersededAt);
+
+        $this->assertSupersedeQueryShape($recorded, $sessionId, $exceptTokenId, $supersededAt);
     }
 
     public function testMarkAsRotatedIfActiveReturnsTrueWhenUpdateReturnsPositiveInt(): void
@@ -347,5 +361,64 @@ final class MongoDBAuthRefreshTokenRepositoryTest extends MongoDBRepositoryTestC
     {
         $queryBuilder->expects($this->once())->method('getQuery')->willReturn($query);
         $query->expects($this->once())->method('execute')->willReturn($result);
+    }
+
+    private function createRepositoryWithSupersedeResult(
+        ArrayObject $recorded,
+        mixed $updateResult
+    ): MongoDBAuthRefreshTokenRepository {
+        $queryBuilder = $this->createMock(Builder::class);
+        $query = $this->createMock(Query::class);
+        $repository = $this->createRepositoryMockWithQueryBuilder(
+            MongoDBAuthRefreshTokenRepository::class,
+            [$this->documentManager, $this->registry, $this->writeResultCounter],
+            $queryBuilder
+        );
+
+        $queryBuilder->expects($this->once())->method('updateMany')->willReturnSelf();
+        $this->recordBuilderCalls($queryBuilder, $recorded, 6, 'field', 'fields');
+        $this->recordBuilderCalls($queryBuilder, $recorded, 3, 'equals', 'equals');
+        $this->recordBuilderCalls($queryBuilder, $recorded, 1, 'notEqual', 'notEqual');
+        $this->recordBuilderCalls($queryBuilder, $recorded, 2, 'set', 'sets');
+        $this->expectQueryResult($queryBuilder, $query, $updateResult);
+
+        return $repository;
+    }
+
+    private function newSupersedeRecorder(): ArrayObject
+    {
+        return new ArrayObject(['fields' => [], 'equals' => [], 'notEqual' => [], 'sets' => []]);
+    }
+
+    private function recordBuilderCalls(
+        Builder $queryBuilder,
+        ArrayObject $recorded,
+        int $times,
+        string $method,
+        string $key
+    ): void {
+        $queryBuilder->expects($this->exactly($times))->method($method)
+            ->willReturnCallback(
+                static function (mixed $value) use ($queryBuilder, $recorded, $key): Builder {
+                    $recorded[$key] = [...$recorded[$key], $value];
+
+                    return $queryBuilder;
+                }
+            );
+    }
+
+    private function assertSupersedeQueryShape(
+        ArrayObject $recorded,
+        string $expectedSessionId,
+        string $exceptTokenId,
+        DateTimeImmutable $supersededAt
+    ): void {
+        $this->assertSame(
+            ['sessionId', 'rotatedAt', 'revokedAt', 'id', 'rotatedAt', 'graceUsed'],
+            $recorded['fields']
+        );
+        $this->assertSame([$expectedSessionId, null, null], $recorded['equals']);
+        $this->assertSame([$exceptTokenId], $recorded['notEqual']);
+        $this->assertSame([$supersededAt, true], $recorded['sets']);
     }
 }

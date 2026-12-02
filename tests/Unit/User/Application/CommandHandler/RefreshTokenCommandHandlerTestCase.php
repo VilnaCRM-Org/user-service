@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\CommandHandler;
 
-use App\Shared\Infrastructure\Factory\UuidFactory as SharedUuidFactory;
-use App\Shared\Infrastructure\Transformer\UuidTransformer;
-use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Command\RefreshTokenCommand;
 use App\User\Application\CommandHandler\RefreshTokenCommandHandler;
 use App\User\Application\DTO\RefreshTokenCommandResponse;
@@ -18,17 +15,17 @@ use App\User\Application\Service\RefreshTokenTheftDetector;
 use App\User\Domain\Entity\AuthRefreshToken;
 use App\User\Domain\Entity\AuthSession;
 use App\User\Domain\Entity\User;
-use App\User\Domain\Factory\UserFactory;
 use App\User\Domain\Repository\AuthRefreshTokenRepositoryInterface;
 use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Infrastructure\Publisher\RefreshTokenPublisherInterface;
+use ArrayObject;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 use Symfony\Component\Uid\Ulid;
 
-abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
+abstract class RefreshTokenCommandHandlerTestCase extends RefreshTokenFixturesTestCase
 {
     protected AuthRefreshTokenRepositoryInterface&MockObject $refreshTokenRepository;
     protected AuthSessionRepositoryInterface&MockObject $authSessionRepository;
@@ -36,8 +33,6 @@ abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
     protected AccessTokenFactoryInterface&MockObject $accessTokenFactory;
     protected RefreshTokenPublisherInterface&MockObject $publisher;
     protected AuthTokenFactoryInterface&MockObject $authTokenFactory;
-    protected UserFactory $userFactory;
-    protected UuidTransformer $uuidTransformer;
     protected string $generatedRefreshToken;
 
     #[\Override]
@@ -52,8 +47,6 @@ abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
         $this->accessTokenFactory = $this->createMock(AccessTokenFactoryInterface::class);
         $this->publisher = $this->createMock(RefreshTokenPublisherInterface::class);
         $this->authTokenFactory = $this->createMock(AuthTokenFactoryInterface::class);
-        $this->userFactory = new UserFactory();
-        $this->uuidTransformer = new UuidTransformer(new SharedUuidFactory());
         $this->generatedRefreshToken = $this->faker->regexify('[A-Za-z0-9_-]{43}');
     }
 
@@ -133,7 +126,7 @@ abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
         string $accessToken,
         array &$capturedPayload
     ): void {
-        $this->refreshTokenRepository->expects($this->once())->method('save');
+        $this->expectSaveThenSupersede($session);
         $this->refreshTokenRepository->expects($this->once())
             ->method('markAsRotatedIfActive')->willReturn(true);
         $this->configureTokenRotationFactories();
@@ -173,9 +166,7 @@ abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
         User $user,
         string $accessToken
     ): void {
-        $this->refreshTokenRepository
-            ->expects($this->once())
-            ->method('save');
+        $this->expectSaveThenSupersede($session);
         $this->expectGraceEligibilityCheck(true);
         $this->configureTokenRotationFactories();
         $this->accessTokenFactory
@@ -183,6 +174,26 @@ abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
             ->method('create')
             ->willReturn($accessToken);
         $this->expectRotatedEventPublished($session, $user);
+    }
+
+    /**
+     * Asserts the single-active-token invariant: the new token is saved first,
+     * then every other active token of the session is superseded, excluding the
+     * saved token's id, with the issue time of the new token.
+     */
+    protected function expectSaveThenSupersede(AuthSession $session): void
+    {
+        $saved = new ArrayObject();
+        $this->expectSaveRecordedIn($saved, $session);
+        $this->expectSupersedeOfOtherThanSaved($saved, $session);
+    }
+
+    protected function expectNoTokenIssued(): void
+    {
+        $this->refreshTokenRepository->expects($this->never())->method('save');
+        $this->refreshTokenRepository
+            ->expects($this->never())
+            ->method('supersedeActiveBySessionId');
     }
 
     protected function expectFailedAtomicRotation(): void
@@ -318,57 +329,46 @@ abstract class RefreshTokenCommandHandlerTestCase extends UnitTestCase
             ->with($session->getId(), $user->getId());
     }
 
-    protected function createValidRefreshToken(
-        string $plainToken
-    ): AuthRefreshToken {
-        return new AuthRefreshToken(
-            (string) new Ulid(),
-            (string) new Ulid(),
-            $plainToken,
-            new DateTimeImmutable('+1 month')
-        );
-    }
-
-    protected function createValidSession(
-        string $sessionId
-    ): AuthSession {
-        $createdAt = new DateTimeImmutable('-5 minutes');
-
-        return new AuthSession(
-            $sessionId,
-            $this->faker->uuid(),
-            '127.0.0.1',
-            'Test Agent',
-            $createdAt,
-            $createdAt->modify('+15 minutes'),
-            false
-        );
-    }
-
-    protected function createExpiredSession(
-        string $sessionId
-    ): AuthSession {
-        return new AuthSession(
-            $sessionId,
-            $this->faker->uuid(),
-            '127.0.0.1',
-            'Expired Agent',
-            new DateTimeImmutable('-2 hours'),
-            new DateTimeImmutable('-1 hour'),
-            false
-        );
-    }
-
-    protected function createUser(): User
+    /**
+     * @param ArrayObject<string, AuthRefreshToken> $saved
+     */
+    private function expectSaveRecordedIn(ArrayObject $saved, AuthSession $session): void
     {
-        return $this->userFactory->create(
-            $this->faker->email(),
-            $this->faker->firstName(),
-            $this->faker->password(),
-            $this->uuidTransformer->transformFromString(
-                $this->faker->uuid()
-            )
-        );
+        $this->refreshTokenRepository
+            ->expects($this->once())
+            ->method('save')
+            ->willReturnCallback(
+                function (AuthRefreshToken $token) use ($saved, $session): void {
+                    $this->assertSame($session->getId(), $token->getSessionId());
+                    $saved['token'] = $token;
+                }
+            );
+    }
+
+    /**
+     * The supersede must run after the save (the saved token is recorded), skip
+     * the saved token's id and use its issue time.
+     *
+     * @param ArrayObject<string, AuthRefreshToken> $saved
+     */
+    private function expectSupersedeOfOtherThanSaved(
+        ArrayObject $saved,
+        AuthSession $session
+    ): void {
+        $this->refreshTokenRepository
+            ->expects($this->once())
+            ->method('supersedeActiveBySessionId')
+            ->willReturnCallback(
+                function (string $sessionId, string $exceptId, DateTimeImmutable $at) use (
+                    $saved,
+                    $session
+                ): void {
+                    $this->assertArrayHasKey('token', $saved);
+                    $this->assertSame($session->getId(), $sessionId);
+                    $this->assertSame($saved['token']->getId(), $exceptId);
+                    $this->assertEquals($at->modify('+1 month'), $saved['token']->getExpiresAt());
+                }
+            );
     }
 
     private function createTokenIssuer(): RefreshTokenIssuer

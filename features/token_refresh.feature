@@ -81,6 +81,25 @@ Feature: Token Refresh and Rotation
     And the entire session should be revoked
     And a CRITICAL-level audit log should be emitted for refresh token theft
 
+  # Issue #474: a grace-window reuse must not fork the session into two live chains
+
+  Scenario: Grace reuse supersedes the successor token so using it triggers theft detection
+    Given user with email "grace-fork@test.com" and password "passWORD1" exists
+    And user "grace-fork@test.com" has signed in and received tokens
+    And the refresh token has been rotated within the grace window
+    And submitting the rotated refresh token to exchange
+    And POST request is send to "/api/token"
+    And the response status code should be 200
+    And I store the refresh token as "tokenC"
+    And submitting the refresh token stored as "tokenB" to exchange
+    When POST request is send to "/api/token"
+    Then the response status code should be 401
+    And the entire session should be revoked
+    And a CRITICAL-level audit log should be emitted for refresh token theft
+    When submitting the refresh token stored as "tokenC" to exchange
+    And POST request is send to "/api/token"
+    Then the response status code should be 401
+
   Scenario: Token refresh preserves JWT claims
     Given user with email "refresh-claims@test.com" and password "passWORD1" exists
     And user "refresh-claims@test.com" has signed in and received tokens
