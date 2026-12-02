@@ -29,11 +29,11 @@ date: '2026-12-02'
 
 ## Options
 
-| Option                                         | Result                                                                    |
-| ---------------------------------------------- | ------------------------------------------------------------------------- |
-| Compare rotation chains in the handler         | Complex, racy across requests, and needs reads of every token per refresh. |
+| Option                                         | Result                                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| Compare rotation chains in the handler         | Complex, racy across requests, and needs reads of every token per refresh.     |
 | Supersede active siblings on issue (chosen)    | Save first, then one `updateMany` of the others; holds for every issuing path. |
-| Refuse the grace reuse when a successor exists | Breaks the legitimate lost-response retry that the grace window is for.   |
+| Refuse the grace reuse when a successor exists | Breaks the legitimate lost-response retry that the grace window is for.        |
 
 ## Findings
 
