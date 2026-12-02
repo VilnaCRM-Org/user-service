@@ -19,6 +19,7 @@ use App\User\Domain\Repository\AuthRefreshTokenRepositoryInterface;
 use App\User\Domain\Repository\AuthSessionRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Infrastructure\Publisher\RefreshTokenPublisherInterface;
+use ArrayObject;
 use DateTimeImmutable;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
@@ -182,40 +183,14 @@ abstract class RefreshTokenCommandHandlerTestCase extends RefreshTokenFixturesTe
      */
     protected function expectSaveThenSupersede(AuthSession $session): void
     {
-        $calls = [];
-        $savedToken = null;
-        $this->refreshTokenRepository
-            ->expects($this->once())
-            ->method('save')
-            ->willReturnCallback(
-                function (AuthRefreshToken $token) use (&$calls, &$savedToken, $session): void {
-                    $calls[] = 'save';
-                    $savedToken = $token;
-                    $this->assertSame($session->getId(), $token->getSessionId());
-                }
-            );
-        $this->refreshTokenRepository
-            ->expects($this->once())
-            ->method('supersedeActiveBySessionId')
-            ->willReturnCallback(
-                function (
-                    string $sessionId,
-                    string $exceptTokenId,
-                    DateTimeImmutable $supersededAt
-                ) use (&$calls, &$savedToken, $session): void {
-                    $this->assertSame(['save'], $calls);
-                    $this->assertSame($session->getId(), $sessionId);
-                    $this->assertSame($savedToken->getId(), $exceptTokenId);
-                    $this->assertEquals(
-                        $supersededAt->modify('+1 month'),
-                        $savedToken->getExpiresAt()
-                    );
-                }
-            );
+        $saved = new ArrayObject();
+        $this->expectSaveRecordedIn($saved, $session);
+        $this->expectSupersedeOfOtherThanSaved($saved, $session);
     }
 
-    protected function expectNeverSupersede(): void
+    protected function expectNoTokenIssued(): void
     {
+        $this->refreshTokenRepository->expects($this->never())->method('save');
         $this->refreshTokenRepository
             ->expects($this->never())
             ->method('supersedeActiveBySessionId');
@@ -352,6 +327,48 @@ abstract class RefreshTokenCommandHandlerTestCase extends RefreshTokenFixturesTe
             ->expects($this->once())
             ->method('publishTokenRotated')
             ->with($session->getId(), $user->getId());
+    }
+
+    /**
+     * @param ArrayObject<string, AuthRefreshToken> $saved
+     */
+    private function expectSaveRecordedIn(ArrayObject $saved, AuthSession $session): void
+    {
+        $this->refreshTokenRepository
+            ->expects($this->once())
+            ->method('save')
+            ->willReturnCallback(
+                function (AuthRefreshToken $token) use ($saved, $session): void {
+                    $this->assertSame($session->getId(), $token->getSessionId());
+                    $saved['token'] = $token;
+                }
+            );
+    }
+
+    /**
+     * The supersede must run after the save (the saved token is recorded), skip
+     * the saved token's id and use its issue time.
+     *
+     * @param ArrayObject<string, AuthRefreshToken> $saved
+     */
+    private function expectSupersedeOfOtherThanSaved(
+        ArrayObject $saved,
+        AuthSession $session
+    ): void {
+        $this->refreshTokenRepository
+            ->expects($this->once())
+            ->method('supersedeActiveBySessionId')
+            ->willReturnCallback(
+                function (string $sessionId, string $exceptId, DateTimeImmutable $at) use (
+                    $saved,
+                    $session
+                ): void {
+                    $this->assertArrayHasKey('token', $saved);
+                    $this->assertSame($session->getId(), $sessionId);
+                    $this->assertSame($saved['token']->getId(), $exceptId);
+                    $this->assertEquals($at->modify('+1 month'), $saved['token']->getExpiresAt());
+                }
+            );
     }
 
     private function createTokenIssuer(): RefreshTokenIssuer

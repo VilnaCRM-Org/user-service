@@ -42,52 +42,21 @@ final class MongoDBAuthRefreshTokenSupersedeIntegrationTest extends UserIntegrat
     public function testSupersedeOnlyChangesActiveTokensOfTheSession(): void
     {
         $sessionId = $this->newSessionId();
-        $otherSessionId = $this->newSessionId();
-        $active = $this->persistToken($sessionId);
-        $alreadyRotated = $this->persistToken($sessionId);
-        $revoked = $this->persistToken($sessionId);
-        $otherSessionActive = $this->persistToken($otherSessionId);
-        $excepted = $this->persistToken($sessionId);
         $rotatedAt = new DateTimeImmutable('-30 seconds');
-        $this->assertTrue(
-            $this->repository->markAsRotatedIfActive($alreadyRotated->getTokenHash(), $rotatedAt)
-        );
-        $revoked->revoke();
-        $this->repository->save($revoked);
-        $this->documentManager->clear();
-
+        $tokens = $this->arrangeSessionTokens($sessionId, $rotatedAt);
         $supersededAt = new DateTimeImmutable();
+
         $this->repository->supersedeActiveBySessionId(
             $sessionId,
-            $excepted->getId(),
+            $tokens['excepted']->getId(),
             $supersededAt
         );
 
-        $superseded = $this->reload($active);
-        $this->assertSame(
-            $supersededAt->getTimestamp(),
-            $superseded->getRotatedAt()?->getTimestamp()
-        );
-        $this->assertTrue($superseded->isGraceUsed());
-
-        $stillActive = $this->reload($excepted);
-        $this->assertNull($stillActive->getRotatedAt());
-        $this->assertFalse($stillActive->isGraceUsed());
-
-        $untouchedRotated = $this->reload($alreadyRotated);
-        $this->assertSame(
-            $rotatedAt->getTimestamp(),
-            $untouchedRotated->getRotatedAt()?->getTimestamp()
-        );
-        $this->assertFalse($untouchedRotated->isGraceUsed());
-
-        $untouchedRevoked = $this->reload($revoked);
-        $this->assertFalse($untouchedRevoked->isRotated());
-        $this->assertFalse($untouchedRevoked->isGraceUsed());
-
-        $otherSession = $this->reload($otherSessionActive);
-        $this->assertFalse($otherSession->isRotated());
-        $this->assertFalse($otherSession->isGraceUsed());
+        $this->assertRotatedAt($tokens['active'], $supersededAt, true);
+        $this->assertNeverRotated($tokens['excepted']);
+        $this->assertRotatedAt($tokens['alreadyRotated'], $rotatedAt, false);
+        $this->assertNeverRotated($tokens['revoked']);
+        $this->assertNeverRotated($tokens['otherSession']);
     }
 
     public function testSupersedeIsNoOpWhenSessionHasNoActiveToken(): void
@@ -107,6 +76,51 @@ final class MongoDBAuthRefreshTokenSupersedeIntegrationTest extends UserIntegrat
 
         $reloaded = $this->reload($token);
         $this->assertSame($rotatedAt->getTimestamp(), $reloaded->getRotatedAt()?->getTimestamp());
+        $this->assertFalse($reloaded->isGraceUsed());
+    }
+
+    /**
+     * @return array<string, AuthRefreshToken>
+     */
+    private function arrangeSessionTokens(
+        string $sessionId,
+        DateTimeImmutable $rotatedAt
+    ): array {
+        $tokens = [
+            'active' => $this->persistToken($sessionId),
+            'alreadyRotated' => $this->persistToken($sessionId),
+            'revoked' => $this->persistToken($sessionId),
+            'otherSession' => $this->persistToken($this->newSessionId()),
+            'excepted' => $this->persistToken($sessionId),
+        ];
+        $this->assertTrue($this->repository->markAsRotatedIfActive(
+            $tokens['alreadyRotated']->getTokenHash(),
+            $rotatedAt
+        ));
+        $tokens['revoked']->revoke();
+        $this->repository->save($tokens['revoked']);
+        $this->documentManager->clear();
+
+        return $tokens;
+    }
+
+    private function assertRotatedAt(
+        AuthRefreshToken $token,
+        DateTimeImmutable $expectedRotatedAt,
+        bool $expectedGraceUsed
+    ): void {
+        $reloaded = $this->reload($token);
+        $this->assertSame(
+            $expectedRotatedAt->getTimestamp(),
+            $reloaded->getRotatedAt()?->getTimestamp()
+        );
+        $this->assertSame($expectedGraceUsed, $reloaded->isGraceUsed());
+    }
+
+    private function assertNeverRotated(AuthRefreshToken $token): void
+    {
+        $reloaded = $this->reload($token);
+        $this->assertNull($reloaded->getRotatedAt());
         $this->assertFalse($reloaded->isGraceUsed());
     }
 
