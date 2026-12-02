@@ -33,12 +33,6 @@ final class MongoDBAuthRefreshTokenRepository extends ServiceDocumentRepository 
     }
 
     #[\Override]
-    public function findById(string $id): ?AuthRefreshToken
-    {
-        return $this->find($id);
-    }
-
-    #[\Override]
     public function findByTokenHash(string $tokenHash): ?AuthRefreshToken
     {
         return $this->findOneBy(['tokenHash' => $tokenHash]);

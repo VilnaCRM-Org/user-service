@@ -56,28 +56,6 @@ final class MongoDBAuthRefreshTokenRepositoryTest extends MongoDBRepositoryTestC
         $this->repository->save($token);
     }
 
-    public function testFindById(): void
-    {
-        $id = $this->faker->uuid();
-        $expectedToken = $this->createAuthRefreshToken();
-        $repositoryClass = MongoDBAuthRefreshTokenRepository::class;
-        $repository = $this->getMockBuilder($repositoryClass)
-            ->setConstructorArgs([
-                $this->documentManager,
-                $this->registry,
-                $this->writeResultCounter,
-            ])
-            ->onlyMethods(['find'])
-            ->getMock();
-
-        $repository->expects($this->once())
-            ->method('find')
-            ->with($id)
-            ->willReturn($expectedToken);
-
-        $this->assertSame($expectedToken, $repository->findById($id));
-    }
-
     public function testFindByTokenHash(): void
     {
         $tokenHash = $this->faker->sha256();

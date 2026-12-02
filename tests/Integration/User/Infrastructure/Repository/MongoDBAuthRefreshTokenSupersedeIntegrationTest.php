@@ -134,7 +134,7 @@ final class MongoDBAuthRefreshTokenSupersedeIntegrationTest extends UserIntegrat
     private function reload(AuthRefreshToken $token): AuthRefreshToken
     {
         $this->documentManager->clear();
-        $reloaded = $this->repository->findById($token->getId());
+        $reloaded = $this->repository->findByTokenHash($token->getTokenHash());
         $this->assertInstanceOf(AuthRefreshToken::class, $reloaded);
 
         return $reloaded;
