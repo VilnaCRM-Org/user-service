@@ -86,10 +86,11 @@ abstract class SchemathesisCleanupListenerTestCase extends UnitTestCase
         );
     }
 
-    protected function createListener(): SchemathesisCleanupListener
-    {
-        $cache = $this->createMock(TagAwareCacheInterface::class);
-        $cache->method('invalidateTags')->willReturn(true);
+    protected function createListener(
+        string $appEnv = SchemathesisCleanupListener::ENVIRONMENT,
+        ?TagAwareCacheInterface $cache = null
+    ): SchemathesisCleanupListener {
+        $cache ??= $this->createMock(TagAwareCacheInterface::class);
 
         $cacheKeyBuilder = $this->createMock(CacheKeyBuilder::class);
         $cacheKeyBuilder
@@ -106,7 +107,8 @@ abstract class SchemathesisCleanupListenerTestCase extends UnitTestCase
             $this->schemathesisCleanupMatcher,
             $this->emailExtractor,
             $cache,
-            $cacheKeyBuilder
+            $cacheKeyBuilder,
+            $appEnv
         );
     }
 
