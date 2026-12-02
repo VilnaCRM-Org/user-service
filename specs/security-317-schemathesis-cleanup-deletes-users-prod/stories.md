@@ -19,8 +19,10 @@
 - Negative: the container must not define the listener outside `schemathesis`, and the
   `event_dispatcher` must hold no `kernel.terminate` listener of that class — covered by the
   integration test `SchemathesisCleanupListenerRegistrationTest`.
-- Edge: load_test env (which also relaxes rate limiting) must not pick up the listener — covered
-  by the `load_test` data-provider case in the guard test.
+- Edge: the `load_test` env (which also relaxes rate limiting) has no `services_load_test.yaml`
+  entry for the listener, so it is never registered there; the `load_test` data-provider case in
+  the guard test covers the runtime guard only (no cleanup side effects), not container
+  registration.
 
 **Verify**
 
