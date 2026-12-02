@@ -28,8 +28,8 @@ final readonly class RefreshTokenIssuer
      * Inserts the new token first, then supersedes every other active token of
      * the session. The last supersede to run leaves only its own token active
      * and any token inserted before it is superseded, so at most one active
-     * token remains once the issuances complete (two are briefly active
-     * between the save and the supersede). Under true
+     * token remains once every overlapping issuance has finished its
+     * supersede (two are briefly active in between). Under true
      * concurrency both may end up superseded, which fails closed (theft
      * detection on the next refresh) rather than forking the session.
      */
