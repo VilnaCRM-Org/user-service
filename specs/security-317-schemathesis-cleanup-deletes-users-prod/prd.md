@@ -7,7 +7,7 @@ Schemathesis CI fuzzing harness: after a successful create on `/api/users` or
 `/api/users/batch` carrying the header `X-Schemathesis-Test: cleanup-users`, it decodes the
 raw request body, extracts every `email`, looks each up via
 `UserRepositoryInterface::findByEmail()`, and `deleteBatch()`-deletes the matched accounts
-(plus fires `UserDeleted` events and invalidates cache).
+(then publishes `UserDeleted` events through the event bus and invalidates the user cache tags).
 
 The listener was registered in the **base** `config/services.yaml` with **no environment
 guard** (no `when@` block, no env-specific file, no runtime `APP_ENV` check anywhere in the
@@ -33,14 +33,15 @@ invisible from the operation contract. (CWE-285 — Improper Authorization. HIGH
   request header.
 - **FR-3**: In the `schemathesis` environment the listener MUST retain its existing cleanup
   behavior unchanged (delete the users named in the request body after a successful create on a
-  handled path with the cleanup header).
+  handled path with the cleanup header), including publishing `UserDeleted` events through the
+  event bus and invalidating the user cache tags.
 
 ## Non-Functional Requirements
 
 - **NFR-Security**: Destructive user-deletion machinery MUST be unreachable from any
   production-facing request path. The fix applies defense in depth: (1) the listener is excluded
   from base autowiring and only declared in `config/services_schemathesis.yaml`; (2) a hard
-  runtime `appEnv === 'schemathesis'` guard. Neither layer alone is relied upon. No new secrets,
+  runtime `appEnv === 'schemathesis'` guard (`SchemathesisCleanupListener::ENVIRONMENT`). Neither layer alone is relied upon. No new secrets,
   routes, or auth scopes are introduced.
 - **NFR-Compatibility**: No public API contract, route, request/response shape, security policy,
   or database schema changes. CI Schemathesis runs in the `schemathesis` environment, so cleanup
