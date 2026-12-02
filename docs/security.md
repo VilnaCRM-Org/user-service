@@ -54,8 +54,9 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
 ### Test-only hooks
 
 The Schemathesis cleanup listener (`SchemathesisCleanupListener`) deletes users named in
-the request body after a successful create that carries the `X-Schemathesis-Test:
-cleanup-users` header. It exists only for the CI fuzzing harness. It is registered solely
+the request body when a request to `/api/users` or `/api/users/batch` carries the
+`X-Schemathesis-Test: cleanup-users` header and gets a 200 or 201 response; the HTTP method is
+not checked. It exists only for the CI fuzzing harness. It is registered solely
 in `config/services_schemathesis.yaml`, which is loaded only when `APP_ENV=schemathesis`, and
 it is excluded from the `App\` autowiring in `config/services.yaml`. It also fails closed:
 outside the `schemathesis` environment `SchemathesisCleanupResolver::matches()` returns false,
