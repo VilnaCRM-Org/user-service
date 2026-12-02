@@ -39,6 +39,14 @@ Feature: GraphQL Authentication and Hardening
     Then the response status code should be 200
     And the GraphQL auth response should contain setup details
 
+  Scenario: Confirm 2FA mutation is refused when 2FA is already enabled
+    Given I am authenticated as user "gql-confirm-enabled@test.com"
+    And user "gql-confirm-enabled@test.com" has 2FA enabled
+    When I send a GraphQL mutation "confirmTwoFactor" with code "123456"
+    Then the response status code should be 200
+    And graphql error message should be "Two-factor authentication is already enabled."
+    And the response should not contain "recoveryCodes"
+
   Scenario: Sign-out mutation succeeds
     Given I am authenticated as user "gql-signout@test.com"
     When I send a GraphQL mutation "signOut"
@@ -129,6 +137,12 @@ Feature: GraphQL Authentication and Hardening
     When I send a GraphQL query for user collection
     Then the response status code should be 200
     And the GraphQL response should contain an authorization error
+
+  Scenario: Unauthenticated GraphQL current user query returns authorization error
+    When I send a GraphQL query for the current user
+    Then the response status code should be 200
+    And the GraphQL response should contain an authorization error
+    And the GraphQL response should not contain user data
 
   # NFR-24: GraphQL introspection control
 

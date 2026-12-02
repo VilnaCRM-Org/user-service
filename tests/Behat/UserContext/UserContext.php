@@ -118,6 +118,20 @@ final class UserContext implements Context
     }
 
     /**
+     * @Given user with id :id is confirmed
+     */
+    public function userWithIdIsConfirmed(string $id): void
+    {
+        $user = $this->userManagement->userRepository->find($id);
+        if ($user === null) {
+            throw new \RuntimeException("User with id {$id} not found");
+        }
+
+        $user->setConfirmed(true);
+        $this->userManagement->userRepository->save($user);
+    }
+
+    /**
      * @Given user with id :id exists
      */
     public function userWithIdExists(string $id): void
@@ -130,6 +144,17 @@ final class UserContext implements Context
                 $this->userManagement->transformer->transformFromString($id)
             );
         $this->userManagement->userRepository->save($user);
+    }
+
+    /**
+     * @Given user with id :id no longer exists
+     */
+    public function userWithIdNoLongerExists(string $id): void
+    {
+        $user = $this->userManagement->userRepository->find($id);
+        if ($user !== null) {
+            $this->userManagement->userRepository->delete($user);
+        }
     }
 
     /**

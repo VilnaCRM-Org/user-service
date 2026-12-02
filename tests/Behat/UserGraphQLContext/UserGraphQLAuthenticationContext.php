@@ -8,6 +8,9 @@ use Behat\Behat\Context\Context;
 
 final class UserGraphQLAuthenticationContext implements Context
 {
+    private const COMPLETE_TWO_FACTOR_FIELDS =
+        'success twoFactorEnabled accessToken refreshToken recoveryCodesRemaining warning';
+
     public function __construct(
         private readonly UserGraphQLState $state,
         private readonly UserGraphQLRequestExecutor $requestExecutor,
@@ -24,6 +27,54 @@ final class UserGraphQLAuthenticationContext implements Context
         $this->sendAuthMutationWithArgs(
             'signIn',
             sprintf('email: "%s", password: "%s"', $email, $password)
+        );
+    }
+
+    /**
+     * @When /^I send an application\/graphql "signIn" mutation with email "([^"]*)" and password "([^"]*)"$/
+     */
+    public function iSendRawGraphqlBodySignInMutation(
+        string $email,
+        string $password
+    ): void {
+        $this->requestExecutor->sendRawPayload(
+            sprintf(
+                'mutation { signInUser(input: { email: "%s", password: "%s" }) { %s } }',
+                $email,
+                $password,
+                'user { success }'
+            ),
+            'application/graphql'
+        );
+    }
+
+    /**
+     * @When /^I send one GraphQL request with (\d+) aliased "signIn" mutations for email "([^"]*)" and password "([^"]*)"$/
+     */
+    public function iSendAliasedSignInMutations(
+        int $count,
+        string $email,
+        string $password
+    ): void {
+        $this->sendAliasedMutations(
+            $count,
+            'signInUser',
+            sprintf('email: "%s", password: "%s"', $email, $password)
+        );
+    }
+
+    /**
+     * @When /^I send one GraphQL request with (\d+) aliased "completeTwoFactor" mutations for pending_session_id "([^"]*)" and code "([^"]*)"$/
+     */
+    public function iSendAliasedCompleteTwoFactorMutations(
+        int $count,
+        string $sessionId,
+        string $code
+    ): void {
+        $this->sendAliasedMutations(
+            $count,
+            'completeTwoFactorUser',
+            sprintf('pendingSessionId: "%s", twoFactorCode: "%s"', $sessionId, $code)
         );
     }
 
@@ -122,6 +173,19 @@ final class UserGraphQLAuthenticationContext implements Context
         );
     }
 
+    /**
+     * @When /^I send a GraphQL mutation "confirmPasswordReset" with token "([^"]*)" and password "([^"]*)"$/
+     */
+    public function iSendConfirmPasswordResetMutation(
+        string $token,
+        string $password
+    ): void {
+        $this->sendAuthMutationWithArgs(
+            'confirmPasswordReset',
+            sprintf('token: "%s", newPassword: "%s"', $token, $password)
+        );
+    }
+
     private function sendAuthMutationWithArgs(
         string $name,
         string $args
@@ -135,6 +199,24 @@ final class UserGraphQLAuthenticationContext implements Context
             $this->resolveSelectionSet($name)
         ));
         $this->requestExecutor->sendCurrentQuery();
+    }
+
+    private function sendAliasedMutations(int $count, string $field, string $args): void
+    {
+        $fields = [];
+        for ($index = 0; $index < $count; ++$index) {
+            $fields[] = sprintf(
+                'alias%d: %s(input: { %s }) { user { id } }',
+                $index,
+                $field,
+                $args
+            );
+        }
+
+        $this->requestExecutor->sendRawPayload(
+            'mutation { ' . implode(' ', $fields) . ' }',
+            'application/graphql'
+        );
     }
 
     private function sendAuthMutationNoArgs(string $name): void
@@ -162,6 +244,7 @@ final class UserGraphQLAuthenticationContext implements Context
             'signOutAll' => 'signOutAllUser',
             'regenerateRecoveryCodes' => 'regenerateRecoveryCodesUser',
             'resetPassword' => 'requestPasswordResetUser',
+            'confirmPasswordReset' => 'confirmPasswordResetUser',
             default => $name,
         };
     }
@@ -170,22 +253,13 @@ final class UserGraphQLAuthenticationContext implements Context
     {
         return match ($name) {
             'signIn' => 'success twoFactorEnabled accessToken refreshToken pendingSessionId',
-            'completeTwoFactor' => implode(
-                ' ',
-                [
-                    'success',
-                    'twoFactorEnabled',
-                    'accessToken',
-                    'refreshToken',
-                    'recoveryCodesRemaining',
-                    'warning',
-                ]
-            ),
+            'completeTwoFactor' => self::COMPLETE_TWO_FACTOR_FIELDS,
             'refreshToken' => 'success accessToken refreshToken',
             'setupTwoFactor' => 'success otpauthUri secret',
             'confirmTwoFactor' => 'success recoveryCodes',
             'disableTwoFactor', 'signOut', 'signOutAll', 'resetPassword' => 'success',
             'regenerateRecoveryCodes' => 'success recoveryCodes',
+            'confirmPasswordReset' => 'id',
             default => 'success',
         };
     }

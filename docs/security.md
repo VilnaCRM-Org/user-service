@@ -34,7 +34,7 @@ We regularly update project dependencies to mitigate vulnerabilities in third-pa
 
 ### OAuth Grant Policy
 
-- Password grant is disabled by design (`enable_password_grant: false`) to avoid sending user credentials to OAuth clients.
+- Password grant is disabled by design (`enable_password_grant: false`): `grant_type=password` returns `400 unsupported_grant_type`. Passwords authenticate only through the sign-in flow (`POST /api/signin` or the GraphQL `signInUser` mutation), which enforces account lockout and two-factor authentication; the token endpoint has no password path that could bypass them.
 - Supported interactive flow is authorization code with PKCE; machine-to-machine uses client credentials grant.
 
 ### OAuth Encryption Key Policy
@@ -42,6 +42,14 @@ We regularly update project dependencies to mitigate vulnerabilities in third-pa
 - Root `.env` keeps `OAUTH_ENCRYPTION_KEY` empty.
 - Non-production environments must define the key in environment-specific files.
 - Production must define `OAUTH_ENCRYPTION_KEY` via deployment secrets; runtime validation fails fast when it is empty.
+
+### Refresh Token Rotation and Reuse Detection
+
+Refresh tokens rotate on every use (`POST /api/token`): the presented token is marked rotated and a new one is issued.
+
+- **One active token per session.** Once every overlapping issuance has finished its supersede step, the session holds at most one refresh token that is neither rotated nor revoked. `RefreshTokenIssuer` saves the new token first, then calls `AuthRefreshTokenRepositoryInterface::supersedeActiveBySessionId` with the new token's id. That `updateMany` marks every other still-active token of the session as rotated and grace-used. Each document update is atomic and there is no read-modify-write. Between the save and the supersede the session briefly holds two active tokens (for example the grace-retry successor and the token being replaced); the supersede closes that window. Because every issuance inserts first and supersedes the others after, at most one active token remains once every overlapping issuance has finished its supersede step; under true concurrency both tokens can end up superseded, so concurrent issuance fails closed (the next refresh of either trips theft detection and revokes the session) instead of forking.
+- **Grace window.** A rotated token may be presented once more within `REFRESH_TOKEN_GRACE_WINDOW_SECONDS` (default 60), so a client that lost the response of a rotation can retry. The retry issues a new token and supersedes the successor that the first rotation issued, so the session still has exactly one live chain.
+- **Reuse is theft.** A superseded token is rotated and grace-used. Presenting it after the grace window is `grace_period_expired`; inside the window, it is `superseded_rotation` if a later token has rotated, otherwise `double_grace_use`. Either way the whole session and all its refresh tokens are revoked and a CRITICAL audit log is emitted. An attacker who replays a rotated token inside the grace window therefore cannot keep a second, independent chain alive: the victim's next refresh revokes both.
 
 ### GitHub CI Security Checks
 
@@ -91,3 +99,62 @@ Multiple validators ensure token integrity:
 TBD
 
 Learn more about [Performance and Optimization](performance.md).
+
+### AWS SQS workload identity
+
+Production health checks use the ECS task role through the AWS SDK credential
+provider chain. They require only `sqs:GetQueueUrl` on the preprovisioned
+health-check queue and never create infrastructure. Static LocalStack credentials
+are restricted to development and test configurations. See
+[SQS deployment configuration](advanced-configuration.md#sqs-credentials-in-aws)
+for the coordinated migration and local setup requirements.
+
+## Social provider linking
+
+Linking a provider to a signed-in account is an account-takeover surface, so the flow is built around these rules:
+
+- **Bound to the signed-in user.** `POST /api/social-identities/{provider}/link` requires a Bearer token, a recent sign-in (the same five-minute window as recovery-code regeneration) and, when two-factor authentication is on, a valid second-factor code (`StepUpAuthenticationValidator`, the same step-up as an e-mail change). The user id and the id of the starting session are stored in the single-use OAuth state, and the state is bound by hash to the `oauth_flow_binding` cookie of the browser that started the flow. A state started by one user cannot be completed in another browser, and the callback never trusts a user id taken from the request.
+- **Bound to the starting session.** The callback refuses the link (`link_session_ended`) when the session that started it was signed out, signed out everywhere, expired or no longer exists, so a stolen flow cannot outlive the sign-in that began it.
+- **Provider e-mail is not the proof of ownership.** The link attaches by provider account id, and ownership is already proven by the single-use state, the session binding and the step-up. The callback therefore fetches only the provider account id: it neither reads nor requires an e-mail, so a Facebook or X account without an e-mail and a GitHub account without a verified e-mail link like any other. The sign-in flow that attaches to an existing account **by e-mail** keeps requiring a verified e-mail.
+- **The owner is told.** A successful link e-mails the account owner a "new sign-in method linked" notice (`oauth.social_identity_linked`), and a successful unlink e-mails a "sign-in method removed" notice (`oauth.social_identity_unlinked`), both in English and Ukrainian.
+- **Only the owner reads a linked provider.** The GraphQL `socialIdentity(id)` item query and the `socialIdentities` list both require a token and resolve against the user of the access token, so another user's provider resolves to `null`.
+- **A refused consent screen is a cancel, not an error.** A link callback without a `code` but with the provider's `error` ends in the frontend redirect with `social_link=cancelled` and `Cache-Control: no-store`.
+- **No session from a link.** The callback of a link flow issues no access or refresh token and no cookie. It only redirects to the frontend with a result code.
+- **No double binding.** A provider account already linked to another user, or a provider the user already has, is refused and changes nothing (backed by the unique indexes on `(provider, provider_id)` and `(user_id, provider)`). A concurrent link that loses the race on those indexes is mapped to the same refusal, never to a 500.
+- **Last sign-in method is protected.** Unlinking is refused for an account that has no other linked provider, no registered passkey and no password its owner knows (`User::isPasswordKnown()`, which treats a not yet backfilled `hasPassword` as unknown, so it fails safe). The guard is re-checked after the delete and the identity is restored when two concurrent unlinks would leave no way to sign in.
+- **Unlink sticks.** An explicit unlink is remembered in `social_identity_unlinks`. A later sign-in with the same provider account does not re-attach it by e-mail (`409 social_identity_unlinked`); only the signed-in user can link it again. The e-mail auto-link of sign-in itself is unchanged and tracked in #468.
+- **Rate limited per user.** `social_link_start` (REST) and `social_unlink` (GraphQL `unlinkSocialIdentityUser`) are keyed by the authenticated user id.
+- **Audited.** Link and unlink publish `oauth.social_identity_linked` and `oauth.social_identity_unlinked` domain events; the log subscriber records them without any provider account id.
+- **Private.** The listing exposes only `provider`, `createdAt` and `lastUsedAt` of the caller's own identities.
+
+## Profile Changes and Re-authentication
+
+Which proof a profile change needs (`updateUser`, `PATCH`/`PUT /api/users/{id}`, `setPasswordUser`):
+
+- `initials`: the authenticated owner session only.
+- `email`: a sign-in no older than 300 seconds (the sudo-mode window of recovery-code regeneration) and a valid
+  second factor when 2FA is enabled; no password. The change is only _requested_. The account keeps the old address
+  (sign-in and password reset keep using it) until a single-use token mailed to the **new** address is presented.
+  The **old** address gets a notice with a cancel token and a second notice when the switch completes. Completing the
+  switch revokes **all** sessions and refresh tokens of the account (the confirm call is public and has no session of
+  its own) and publishes `AllSessionsRevoked` with reason `email_change`: the e-mail is a recovery identifier and an
+  attacker may hold a session. Tokens are
+  stored as SHA-256 hashes and expire after 24 hours.
+- `newPassword`: the current password, as before. An account whose password its owner does not know
+  (`hasPassword: false`, created by social sign-in) is rejected here.
+- first password (`setPasswordUser`): allowed only while `hasPassword` is `false`, with a recent sign-in and the second
+  factor when enabled. It sends the "password changed" e-mail and revokes the other sessions.
+- A current password that is sent is always verified.
+
+GraphQL `updateUser` and `setPasswordUser` are covered by the `user_update` rate limiter (per user), and the token
+operations by `email_confirmation` (per IP).
+
+### Confirming and cancelling an e-mail change are public, token-only operations
+
+`confirmEmailChangeUser` and `cancelEmailChangeUser` need no bearer token on purpose. The links are opened from a
+mailbox, often on another device or in a browser that holds no session, and the cancel link exists precisely for the
+legitimate owner of the **old** address when the account itself may be in the hands of someone else. The 256-bit random
+token is the proof: it is mailed to the address it concerns, stored only as a SHA-256 hash, expires after 24 hours and is
+consumed atomically (find-and-delete), so it works once even under concurrent calls. Requesting a new change replaces
+the pending one, and the confirm and cancel tokens belong to the same request, so using either invalidates both. Both
+operations are throttled per IP by the `email_confirmation` limiter.

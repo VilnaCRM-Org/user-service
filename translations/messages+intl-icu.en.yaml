@@ -1,6 +1,13 @@
 email:
   not:
     unique: 'This email address is already registered'
+  social_identity:
+    linked:
+      subject: 'New sign-in method linked'
+      text: 'The {provider} account was linked to your account as a new way to sign in. If this was not you, sign in, remove it in your security settings and change your password, or contact our support team immediately.'
+    unlinked:
+      subject: 'Sign-in method removed'
+      text: 'The {provider} account was removed from your account and can no longer be used to sign in. If this was not you, sign in, review your security settings and change your password, or contact our support team immediately.'
   password:
     changed:
       subject: 'Password Change Notification'
@@ -13,7 +20,7 @@ email:
         text: 'Your password has been successfully reset. If you did not make this change, please contact our support team immediately.'
   confirm:
     subject: 'VilnaCRM email confirmation'
-    text: 'Your email confirmation token - { tokenValue }'
+    text: 'Confirm your email address using this link - { confirmationUrl }'
   password_reset:
     subject: 'VilnaCRM Password Reset'
     text: 'Your password reset token - { tokenValue }'
@@ -28,16 +35,42 @@ error:
   invalid-two-factor-code: 'Invalid two factor code'
   invalid-refresh-token: 'Invalid refresh token'
   token-not-found: 'Token not found'
+  invalid-avatar: 'Invalid avatar: { reason }'
   user-not-found: 'User not found'
   user-timed-out: 'Cannot send new email till { datetime }'
+  password-already-set: 'A password is already set for this account'
+  email-change-token-not-found: 'Email change token not found'
+  email-change-token-expired: 'Email change token has expired'
   password-reset-token-not-found: 'Password reset token not found'
   password-reset-token-expired: 'Password reset token has expired'
   password-reset-token-already-used: 'Password reset token has already been used'
   password-reset-token-mismatch: 'Password reset token does not belong to the specified user'
   password-reset-rate-limit-exceeded: 'Password reset rate limit exceeded. Please try again later.'
+  provider-account-already-linked: 'This provider account is already linked to another user'
+  provider-already-linked: 'This provider is already linked to your account'
+  last-sign-in-method: 'The last way to sign in cannot be removed. Set a password or link another provider first.'
+  social-identity-not-found: 'This provider is not linked to your account'
+  link-session-ended: 'The session that started linking this provider has ended. Sign in and try again.'
+  social-identity-unlinked: 'This provider account was unlinked from the matching account. Sign in another way and link it again from settings.'
+email_change:
+  confirm:
+    subject: 'Confirm your new VilnaCRM email address'
+    text: 'Confirm that this address should replace {oldEmail} on your account: {confirmUrl} . The link expires in 24 hours. Token - {tokenValue}'
+  requested:
+    subject: 'Email change requested'
+    text: 'A change of your account email to {newEmail} was requested. Nothing changes until the new address is confirmed. If this was not you, cancel it now: {cancelUrl} . Token - {tokenValue}'
+  completed:
+    subject: 'Email address changed'
+    text: 'Your account email was changed to {newEmail}. This address no longer signs in to the account. If this was not you, contact our support team immediately.'
 password_reset:
   title: 'Password Reset Request'
   message: 'You have requested a password reset. Click the button below to reset your password.'
   button: 'Reset Password'
   token_info: 'Token'
   expires_info: 'This link will expire in 1 hour.'
+email_confirmation:
+  title: 'Confirm Your Email'
+  message: 'Click the button below to confirm your email address.'
+  button: 'Confirm Email'
+  link_info: 'If the button does not work, open this link'
+  expires_info: 'This link will expire in 24 hours.'

@@ -30,6 +30,8 @@ final readonly class OAuthUserFactory
             ),
         );
 
+        $user->markPasswordAsUnknown();
+
         if ($profile->emailVerified) {
             $user->setConfirmed(true);
         }

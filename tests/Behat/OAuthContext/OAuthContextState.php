@@ -34,7 +34,6 @@ final class OAuthContextState
             'clientId' => null,
             'clientSecret' => null,
             'refreshToken' => '',
-            'username' => null,
             'codeVerifier' => null,
             'authCookieToken' => '',
         ];

@@ -25,3 +25,12 @@ Feature: Password Reset Operations
     Given confirming password reset with token "invalid-token" and password "newPassWORD1"
     When POST request is send to "/api/reset-password/confirm"
     Then the response status code should be 404
+
+  Scenario: Confirming a password reset removes passkeys registered before the reset
+    Given a visitor completed passkey sign-up with email "passkey-reset@test.com"
+    And password reset token exists for user "passkey-reset@test.com"
+    And confirming password reset with valid token and password "newPassWORD1"
+    When POST request is send to "/api/reset-password/confirm"
+    Then the response status code should be 204
+    When the visitor signs in with the passkey registered for "passkey-reset@test.com"
+    Then the response status code should be 401

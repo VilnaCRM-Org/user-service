@@ -7,7 +7,8 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimitClientTestCase
+final class ApiRateLimitRequestResolverUserMutationLimitersTest extends
+    ApiRateLimitRequestResolverTestCase
 {
     private ApiRateLimitRequestResolver $resolver;
 
@@ -24,7 +25,8 @@ final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimi
         $userId = $this->faker->uuid();
         $request = Request::create('/api/users/' . $userId, 'PATCH');
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('user_update', $byName);
         self::assertSame('user:' . $userId, $byName['user_update']);
@@ -35,7 +37,8 @@ final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimi
         $userId = $this->faker->uuid();
         $request = Request::create('/api/users/' . $userId, 'PUT');
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('user_update', $byName);
         self::assertSame('user:' . $userId, $byName['user_update']);
@@ -46,7 +49,8 @@ final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimi
         $userId = $this->faker->uuid();
         $request = Request::create('/api/users/' . $userId, 'DELETE');
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('user_delete', $byName);
         self::assertSame('user:' . $userId, $byName['user_delete']);
@@ -56,7 +60,8 @@ final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimi
     {
         $request = Request::create('/api/users/batch', 'PATCH');
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertNotContains('user_update', $names);
     }
@@ -65,7 +70,8 @@ final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimi
     {
         $request = Request::create('/api/users/confirm', 'PATCH');
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertNotContains('user_update', $names);
     }
@@ -75,7 +81,8 @@ final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimi
         $userId = $this->faker->uuid();
         $request = Request::create('/api/users/' . $userId, 'GET');
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertNotContains('user_update', $names);
         self::assertNotContains('user_delete', $names);
@@ -85,13 +92,17 @@ final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimi
     {
         $userId = $this->faker->uuid();
         $clientIp = $this->faker->ipv4();
-        $request = $this->createRequestWithIp(
+        $request = Request::create(
             '/api/users/' . $userId . '/resend-confirmation-email',
             'POST',
-            $clientIp
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => $clientIp]
         );
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('resend_confirmation', $byName);
         self::assertArrayHasKey('resend_confirmation_target', $byName);
@@ -104,7 +115,8 @@ final class ApiRateLimitRequestResolverUserMutationLimitersTest extends RateLimi
         $userId = $this->faker->uuid();
         $request = Request::create('/api/users/' . $userId . '/resend-confirmation-email', 'GET');
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertNotContains('resend_confirmation', $names);
     }

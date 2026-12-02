@@ -37,7 +37,7 @@ final class PasswordGrantIntegrationTest extends AuthIntegrationTestCase
         parent::tearDown();
     }
 
-    public function testPasswordGrantReturnsAccessTokenWhenEnabled(): void
+    public function testPasswordGrantIsRejectedEvenWithValidCredentials(): void
     {
         $kernel = $this->resolveKernel();
         [$clientId, $clientSecret] = $this->createOAuthClient();
@@ -50,29 +50,23 @@ final class PasswordGrantIntegrationTest extends AuthIntegrationTestCase
             $clientId,
             $clientSecret
         );
-        $this->assertAccessTokenResponse($response);
+        $this->assertUnsupportedGrantTypeResponse($response);
     }
 
-    public function testPasswordGrantReturnsInvalidGrantForAmbiguousDuplicateEmail(): void
+    public function testPasswordGrantIsRejectedWithoutUserCredentials(): void
     {
         $kernel = $this->resolveKernel();
         [$clientId, $clientSecret] = $this->createOAuthClient();
-        $email = $this->faker->unique()->safeEmail();
-        $password = $this->faker->password();
-        $this->createUser($email, $password);
-        $this->insertLegacyUserDocument(mb_strtoupper($email, 'UTF-8'));
-
         $response = $this->sendTokenRequest(
             $kernel,
-            ['grant_type' => 'password', 'username' => $email, 'password' => $password],
+            ['grant_type' => 'password'],
             $clientId,
             $clientSecret
         );
-
-        $this->assertInvalidUserCredentialsResponse($response);
+        $this->assertUnsupportedGrantTypeResponse($response);
     }
 
-    public function testClientCredentialsGrantStillWorksWhenPasswordGrantIsEnabled(): void
+    public function testClientCredentialsGrantStillWorksWhenPasswordGrantIsDisabled(): void
     {
         $kernel = $this->resolveKernel();
         [$clientId, $clientSecret] = $this->createOAuthClient();
@@ -191,22 +185,6 @@ final class PasswordGrantIntegrationTest extends AuthIntegrationTestCase
         $userRepository->save($user);
     }
 
-    private function insertLegacyUserDocument(string $email): void
-    {
-        $this->emailsForCleanup[] = $email;
-        $documentManager = $this->container->get(DocumentManager::class);
-        $documentManager->getDocumentCollection(User::class)->insertOne([
-            '_id' => $this->faker->uuid(),
-            'email' => $email,
-            'initials' => $this->faker->name(),
-            'password' => $this->faker->sha256(),
-            'confirmed' => false,
-            'twoFactorEnabled' => false,
-            'twoFactorSecret' => null,
-        ]);
-        $documentManager->clear();
-    }
-
     /**
      * @param array<string, string> $payload
      */
@@ -244,16 +222,13 @@ final class PasswordGrantIntegrationTest extends AuthIntegrationTestCase
         $this->assertNotSame('', $responseData['access_token'] ?? null);
     }
 
-    private function assertInvalidUserCredentialsResponse(Response $response): void
+    private function assertUnsupportedGrantTypeResponse(Response $response): void
     {
         $responseData = json_decode((string) $response->getContent(), true);
         $this->assertSame(Response::HTTP_BAD_REQUEST, $response->getStatusCode());
         $this->assertIsArray($responseData);
-        $this->assertSame('invalid_grant', $responseData['error'] ?? null);
-        $this->assertSame(
-            'The user credentials were incorrect.',
-            $responseData['error_description'] ?? null
-        );
-        $this->assertArrayNotHasKey('error_code', $responseData);
+        $this->assertSame('unsupported_grant_type', $responseData['error'] ?? null);
+        $this->assertArrayNotHasKey('access_token', $responseData);
+        $this->assertArrayNotHasKey('refresh_token', $responseData);
     }
 }

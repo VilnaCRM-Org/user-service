@@ -96,10 +96,10 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
         );
     }
 
-    public function testInvokeWithoutNewPasswordFallsBackToPassword(): void
+    public function testInvokeWithoutNewPasswordLeavesThePasswordUntouched(): void
     {
         [$user, $email, $initials, $password] = $this->createTestUserData();
-        $this->prepareExpectations($user, $email, $initials, $password);
+        $this->prepareExpectationsWithoutNewPassword($user, $email, $initials, $password);
 
         $input = [
             'email' => $email,
@@ -111,6 +111,35 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
             $user,
             $this->resolver->__invoke($user, ['args' => ['input' => $input]]),
         );
+    }
+
+    public function testInvokeWithoutPasswordForwardsAnInitialsOnlyUpdate(): void
+    {
+        [$user, $email] = $this->createTestUserData();
+        $this->prepareSecurityTokenExpectation('sid');
+        $this->transformer->expects($this->once())->method('transform');
+        $this->validator->expects($this->once())->method('validate');
+        $updateData = new UserUpdate($email, 'NE', null, null, null);
+        $this->prepareCommandExpectations($user, $updateData, 'sid');
+
+        $this->assertSame(
+            $user,
+            $this->resolver->__invoke($user, ['args' => ['input' => ['initials' => 'NE']]])
+        );
+    }
+
+    public function testInvokeForwardsTheTwoFactorCode(): void
+    {
+        [$user, , $initials] = $this->createTestUserData();
+        $this->prepareSecurityTokenExpectation('sid');
+        $this->transformer->expects($this->once())->method('transform');
+        $this->validator->expects($this->once())->method('validate');
+        $updateData = new UserUpdate('new@example.com', $initials, null, null, '123456');
+        $this->prepareCommandExpectations($user, $updateData, 'sid');
+
+        $input = ['email' => 'new@example.com', 'twoFactorCode' => '123456'];
+
+        $this->resolver->__invoke($user, ['args' => ['input' => $input]]);
     }
 
     public function testInvokeWithNullSecurityToken(): void
@@ -192,10 +221,25 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
         string $initials,
         string $password
     ): void {
+        $this->expectUpdate($user, new UserUpdate($email, $initials, $password, $password));
+    }
+
+    private function prepareExpectationsWithoutNewPassword(
+        UserInterface $user,
+        string $email,
+        string $initials,
+        string $password
+    ): void {
+        $this->expectUpdate($user, new UserUpdate($email, $initials, null, $password));
+    }
+
+    private function expectUpdate(UserInterface $user, UserUpdate $updateData): void
+    {
         $currentSessionId = $this->faker->uuid();
         $this->prepareSecurityTokenExpectation($currentSessionId);
-        $updateData = new UserUpdate($email, $initials, $password, $password);
-        $this->transformer->expects($this->once())->method('transform');
+        $this->transformer->expects($this->once())
+            ->method('transform')
+            ->with($this->anything(), $user->getId());
         $this->validator->expects($this->once())->method('validate');
         $this->prepareCommandExpectations($user, $updateData, $currentSessionId);
     }
@@ -233,8 +277,10 @@ final class UserUpdateMutationResolverTest extends UnitTestCase
         string $initials,
         string $password
     ): void {
-        $updateData = new UserUpdate($email, $initials, $password, $password);
-        $this->transformer->expects($this->once())->method('transform');
+        $updateData = new UserUpdate($email, $initials, $password, $password, null);
+        $this->transformer->expects($this->once())
+            ->method('transform')
+            ->with($this->anything(), $user->getId());
         $this->validator->expects($this->once())->method('validate');
         $this->prepareCommandExpectations($user, $updateData, '');
     }

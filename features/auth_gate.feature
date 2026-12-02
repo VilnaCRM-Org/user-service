@@ -177,16 +177,16 @@ Feature: Authentication Gate and Access Control
     When I execute GraphQL mutation resendEmailTo for user "8be90127-9840-4235-a6da-39b8debfb243"
     Then the GraphQL response should contain an authorization error
 
-  # Story 4.4: OAuth password grant remains available for first-party clients
+  # Story 4.4: OAuth password grant is disabled; passwords authenticate only through /api/signin
 
-  Scenario: Password grant type is accepted
+  Scenario: Password grant type is rejected
     Given client with id "PwGrantId", secret "PwGrantSecret" and redirect uri "https://example.com" exists
     And user with email "pwgrant@mail.com" and password "pass" exists
     And passing client id "PwGrantId", client secret "PwGrantSecret", email "pwgrant@mail.com" and password "pass"
     When obtaining access token with "password" grant-type
-    Then access token should be provided
+    Then unsupported grant type error should be returned
 
-  Scenario: Client credentials grant still works with password grant enabled
+  Scenario: Client credentials grant still works with password grant disabled
     Given client with id "StillWorksId", secret "StillWorksSecret" and redirect uri "https://example.com" exists
     And passing client id "StillWorksId" and client secret "StillWorksSecret"
     When obtaining access token with "client_credentials" grant-type

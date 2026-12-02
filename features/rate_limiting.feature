@@ -244,6 +244,94 @@ Feature: Rate Limiting
     When I send a GraphQL query for user collection
     Then the response status code should be 429
 
+  Scenario: GraphQL signInUser follows the sign-in IP rate limit
+    Given 10 sign-in requests from the same IP have been sent within 1 minute
+    When I send a GraphQL mutation "signIn" with email "gql-rate-ip@test.com" and password "passWORD1"
+    Then the response status code should be 429
+    And the response should have header "Retry-After"
+
+  Scenario: GraphQL signInUser with inline arguments follows the per-email sign-in limit
+    Given 5 sign-in requests for email "gql-inline-email@test.com" have been sent within 1 minute
+    When I send a GraphQL mutation "signIn" with email "gql-inline-email@test.com" and password "passWORD1"
+    Then the response status code should be 429
+
+  Scenario: GraphQL signInUser sent as an application/graphql body follows the per-email sign-in limit
+    Given 5 sign-in requests for email "gql-raw-email@test.com" have been sent within 1 minute
+    When I send an application/graphql "signIn" mutation with email "gql-raw-email@test.com" and password "passWORD1"
+    Then the response status code should be 429
+
+  Scenario: GraphQL alone exhausts the sign-in limiters through aliased signInUser calls
+    When I send one GraphQL request with 11 aliased "signIn" mutations for email "gql-alias-signin@test.com" and password "passWORD1"
+    Then the response status code should be 429
+    And the response should have header "Retry-After"
+
+  Scenario: GraphQL aliased completeTwoFactorUser calls are each counted against the 2FA limiters
+    Given user with email "gql-alias-2fa@test.com" and password "passWORD1" exists
+    And user with email "gql-alias-2fa@test.com" has 2FA enabled
+    And 0 two-factor verification requests for user "gql-alias-2fa@test.com" have been sent within 1 minute
+    When I send one GraphQL request with 6 aliased "completeTwoFactor" mutations for pending_session_id "some-session" and code "123456"
+    Then the response status code should be 429
+
+  Scenario: GraphQL completeTwoFactorUser follows the 2FA verification per-user rate limit
+    Given user with email "gql-user-2fa@test.com" and password "passWORD1" exists
+    And user with email "gql-user-2fa@test.com" has 2FA enabled
+    And 5 two-factor verification requests for user "gql-user-2fa@test.com" have been sent within 1 minute
+    When I send a GraphQL mutation "completeTwoFactor" with pending_session_id "some-session" and code "123456"
+    Then the response status code should be 429
+
+  Scenario: GraphQL refreshTokenUser follows the refresh token rate limit
+    Given 10 refresh token exchange requests from the same IP have been sent within 1 minute
+    When I send a GraphQL mutation "refreshToken" with refresh_token "some-token"
+    Then the response status code should be 429
+
+  Scenario: GraphQL completeTwoFactorUser follows the 2FA verification IP rate limit
+    Given 5 two-factor verification requests from the same IP have been sent within 1 minute
+    When I send a GraphQL mutation "completeTwoFactor" with pending_session_id "some-session" and code "123456"
+    Then the response status code should be 429
+
+  Scenario: GraphQL confirmPasswordResetUser follows the password reset confirm rate limit
+    Given 10 password reset confirm requests from the same IP have been sent within 1 minute
+    When I send a GraphQL mutation "confirmPasswordReset" with token "some-token" and password "passWORD1"
+    Then the response status code should be 429
+
+  Scenario: GraphQL signOutUser follows the signout rate limit
+    Given I am authenticated as user "gql-signout-rate@test.com"
+    And 10 signout requests have been sent within 1 minute
+    When I send a GraphQL mutation "signOut"
+    Then the response status code should be 429
+
+  Scenario: GraphQL signOutAllUser follows the signout all rate limit
+    Given I am authenticated as user "gql-signout-all-rate@test.com"
+    And 5 signout-all requests have been sent within 1 minute
+    When I send a GraphQL mutation "signOutAll"
+    Then the response status code should be 429
+
+  # Rate limits are matched on the decoded request path, consistent with routing
+
+  Scenario: Global anonymous rate limit applies to a percent-encoded API prefix
+    Given 100 anonymous requests have been sent within 1 minute
+    When GET request is send to "/%61pi/health"
+    Then the response status code should be 429
+    And the response should have header "Retry-After"
+
+  Scenario: Registration rate limit applies to a percent-encoded path
+    Given 5 registration requests have been sent from the same IP within 1 minute
+    And creating user with email "rate-reg-enc@test.com", initials "name surname", password "passWORD1"
+    When POST request is send to "/api/%75sers"
+    Then the response status code should be 429
+
+  Scenario: Email confirmation rate limit applies to a percent-encoded path
+    Given 10 email confirmation requests from the same IP have been sent within 1 minute
+    And confirming user with token "some-token"
+    When PATCH request is send to "/api/users/c%6Fnfirm"
+    Then the response status code should be 429
+
+  Scenario: Sign-in rate limit applies to a percent-encoded path
+    Given 10 sign-in requests from the same IP have been sent within 1 minute
+    And signing in with email "rate-ip-enc@test.com" and password "passWORD1"
+    When POST request is send to "/api/sign%69n"
+    Then the response status code should be 429
+
   # Rate limit does not block different resources
 
   Scenario: Rate limit on one user's update does not affect another user

@@ -25,9 +25,11 @@ final class UserUpdatedResponseFactory implements AbstractResponseFactory
             'User updated',
             [
                 $this->getConfirmedParam(),
+                $this->getTwoFactorEnabledParam(),
                 $this->getEmailParam(),
                 $this->getInitialsParam(),
                 $this->getIdParam(),
+                $this->getAvatarUrlParam(),
             ],
             []
         );
@@ -37,6 +39,15 @@ final class UserUpdatedResponseFactory implements AbstractResponseFactory
     {
         return new Parameter(
             'confirmed',
+            'boolean',
+            false
+        );
+    }
+
+    private function getTwoFactorEnabledParam(): Parameter
+    {
+        return new Parameter(
+            'twoFactorEnabled',
             'boolean',
             false
         );
@@ -66,6 +77,15 @@ final class UserUpdatedResponseFactory implements AbstractResponseFactory
             'id',
             'string',
             SchemathesisFixtures::UPDATE_USER_ID
+        );
+    }
+
+    private function getAvatarUrlParam(): Parameter
+    {
+        return new Parameter(
+            'avatarUrl',
+            ['string', 'null'],
+            'https://localhost/api/avatars/0123456789abcdef0123456789abcdef.webp'
         );
     }
 }

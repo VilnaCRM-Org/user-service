@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Memory\GraphQL;
 
+use App\OAuth\Domain\Entity\SocialIdentity;
+use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
+use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\Tests\Behat\UserGraphQLContext\Input\CreateUserGraphQLMutationInput;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -17,6 +20,8 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
         'graphQLConfirmUser',
         'graphQLCreateUser',
         'graphQLDeleteUser',
+        'graphQLGetCurrentUser',
+        'graphQLGetSocialIdentities',
         'graphQLGetUser',
         'graphQLGetUsers',
         'graphQLResendEmailToUser',
@@ -78,8 +83,10 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
                 'graphQLCreateUser' => $this->exerciseCreateUser(...),
                 'graphQLUpdateUser' => $this->exerciseUpdateUser(...),
                 'graphQLDeleteUser' => $this->exerciseDeleteUser(...),
+                'graphQLGetCurrentUser' => $this->exerciseGetCurrentUser(...),
                 'graphQLGetUser' => $this->exerciseGetUser(...),
                 'graphQLGetUsers' => $this->exerciseGetUsers(...),
+                'graphQLGetSocialIdentities' => $this->exerciseGetSocialIdentities(...),
                 'graphQLConfirmUser' => $this->exerciseConfirmUser(...),
                 'graphQLResendEmailToUser' => $this->exerciseResendEmailToUser(...),
             },
@@ -118,7 +125,10 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
         $updatedEmail = $this->uniqueEmail('memory-graphql-updated', $iteration);
         $payload = $this->updateUserPayload($client, $fixture, $updatedEmail);
 
-        $this->assertReturnedUser($payload, $fixture['user']->getId(), $updatedEmail);
+        // The e-mail change is only requested: the account keeps its address
+        // until the new one is confirmed.
+        $user = $fixture['user'];
+        $this->assertReturnedUser($payload, $user->getId(), $user->getEmail());
     }
 
     private function exerciseDeleteUser(KernelBrowser $client, int $iteration): void
@@ -139,6 +149,27 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
         $this->assertSame(
             $this->buildGetUserId($fixture['user']->getId()),
             $payload['id'] ?? null,
+        );
+    }
+
+    private function exerciseGetCurrentUser(KernelBrowser $client, int $iteration): void
+    {
+        $fixture = $this->createUserFixture(
+            email: $this->uniqueEmail('memory-graphql-get-current-user', $iteration),
+        );
+        $payload = $this->extractGraphQlData(
+            $this->executeGraphQl(
+                $client,
+                'query { meUser { id email } }',
+                $this->issueAccessTokenForUser($fixture['user']),
+            ),
+            'meUser',
+        );
+
+        $this->assertReturnedUser(
+            $payload,
+            $fixture['user']->getId(),
+            $fixture['user']->getEmail(),
         );
     }
 
@@ -171,6 +202,45 @@ final class GraphQLUserOperationMemoryTest extends GraphQLMemoryWebTestCase
 
         $this->assertReturnedUsersAreWellFormed($returnedUsers);
         $this->assertReturnedCollectionIsScopedToOwner($returnedUsers, $owner, $peer);
+    }
+
+    private function exerciseGetSocialIdentities(KernelBrowser $client, int $iteration): void
+    {
+        $owner = $this->createUserFixture(
+            email: $this->uniqueEmail('memory-graphql-social-identities', $iteration),
+        );
+        $peer = $this->createUserFixture(
+            email: $this->uniqueEmail('memory-graphql-social-identities-peer', $iteration),
+        );
+        $this->linkSocialIdentity($owner['user']->getId(), 'github');
+        $this->linkSocialIdentity($peer['user']->getId(), 'google');
+
+        $payload = $this->extractGraphQlData(
+            $this->executeGraphQl(
+                $client,
+                '{ socialIdentities { edges { node { provider } } } }',
+                $this->issueAccessTokenForUser($owner['user']),
+            ),
+            'socialIdentities',
+        );
+
+        $this->assertSame(
+            [['node' => ['provider' => 'github']]],
+            $payload['edges'] ?? null,
+        );
+    }
+
+    private function linkSocialIdentity(string $userId, string $provider): void
+    {
+        $this->container->get(SocialIdentityRepositoryInterface::class)->save(
+            new SocialIdentity(
+                $this->faker->uuid(),
+                OAuthProvider::fromString($provider),
+                'memory-provider-account-' . $userId,
+                $userId,
+                new \DateTimeImmutable(),
+            )
+        );
     }
 
     private function exerciseConfirmUser(KernelBrowser $client, int $iteration): void

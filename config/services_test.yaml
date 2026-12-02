@@ -21,8 +21,29 @@ services:
   App\Tests\Unit\Shared\Infrastructure\Observability\BusinessMetricsEmitterSpy:
     public: true
 
+  test.account_lockout_provider:
+    alias: App\User\Application\Provider\AccountLockoutProviderInterface
+    public: true
+
   App\Tests\Shared\Auth\Factory\TestAccessTokenFactory:
     public: true
+
+  App\Tests\Shared\Auth\Support\ControllableCommandBus:
+    decorates: App\Shared\Infrastructure\Bus\Command\InMemorySymfonyCommandBus
+    arguments:
+      $inner: '@App\Tests\Shared\Auth\Support\ControllableCommandBus.inner'
+    public: true
+
+  App\Shared\Domain\Bus\Command\CommandBusInterface:
+    alias: App\Tests\Shared\Auth\Support\ControllableCommandBus
+
+  App\Tests\Shared\Auth\Support\RecordingSignInPublisher:
+    decorates: App\User\Infrastructure\Publisher\SignInPublisher
+    arguments:
+      $inner: '@App\Tests\Shared\Auth\Support\RecordingSignInPublisher.inner'
+    public: true
+
+  App\User\Infrastructure\Publisher\SignInPublisherInterface: '@App\Tests\Shared\Auth\Support\RecordingSignInPublisher'
 
   App\Tests\Shared\OAuth\Support\RecordingOAuthPublisher:
     decorates: App\OAuth\Infrastructure\Publisher\OAuthPublisher
@@ -38,13 +59,37 @@ services:
       $innerLogger: '@App\Tests\Behat\Support\RecordingLogger.inner'
     public: true
 
+  App\Tests\Behat\Support\TestClientIpHttpRequestContextResolver:
+    decorates: App\User\Application\Resolver\HttpRequestContextResolver
+    arguments:
+      $inner: '@App\Tests\Behat\Support\TestClientIpHttpRequestContextResolver.inner'
+
+  App\User\Application\Resolver\HttpRequestContextResolverInterface: '@App\Tests\Behat\Support\TestClientIpHttpRequestContextResolver'
+
   App\Tests\Behat\Support\PasswordResetTokenRecorder:
     public: true
     tags: ['app.event_subscriber']
 
+  # The Kafka publisher is replaced by a recording double: tests assert the
+  # envelopes without a broker.
+  App\Tests\Shared\Bus\Support\RecordingBusEnvelopePublisher:
+    public: true
+
+  App\Shared\Application\Bus\Event\BusEnvelopePublisherInterface:
+    alias: App\Tests\Shared\Bus\Support\RecordingBusEnvelopePublisher
+    public: true
+
+  test.messenger.transport.notification-events:
+    alias: messenger.transport.notification-events
+    public: true
+
   App\Tests\Behat\:
     resource: '../tests/Behat/*'
     exclude: '../tests/Behat/Support/*'
+
+  App\Tests\Behat\AvatarContext\AvatarStorageDirectory:
+    arguments:
+      $directory: '%env(string:AVATAR_STORAGE_PATH)%'
 
   App\Tests\Behat\UserContext\UserContext:
     arguments:

@@ -63,6 +63,16 @@ final class UserGraphQLSecurityContext implements Context
     }
 
     /**
+     * @When I send a GraphQL query for the current user
+     */
+    public function iSendGraphQlQueryForCurrentUser(): void
+    {
+        $this->state->setQueryName('meUser');
+        $this->state->setQuery('{ meUser { id email initials confirmed } }');
+        $this->requestExecutor->sendCurrentQuery();
+    }
+
+    /**
      * @When I send a GraphQL query with depth exactly 20
      */
     public function iSendGraphQlQueryWithDepthExactlyTwenty(): void

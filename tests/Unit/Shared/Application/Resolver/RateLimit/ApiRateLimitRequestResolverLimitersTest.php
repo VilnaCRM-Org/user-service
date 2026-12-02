@@ -6,9 +6,12 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
 use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\User\Domain\Entity\PendingTwoFactor;
+use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
+use DateTimeImmutable;
 use Symfony\Component\HttpFoundation\Request;
 
-final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestCase
+final class ApiRateLimitRequestResolverLimitersTest extends ApiRateLimitRequestResolverTestCase
 {
     private ApiRateLimitRequestResolver $resolver;
 
@@ -23,7 +26,7 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     public function testResolveGlobalLimiterReturnsAnonymousWhenNoAuth(): void
     {
         $clientIp = $this->faker->ipv4();
-        $request = $this->createRequestWithIp('/api/users', 'GET', $clientIp);
+        $request = Request::create('/api/users', 'GET', [], [], [], ['REMOTE_ADDR' => $clientIp]);
 
         $result = $this->resolver->resolveGlobalLimiter($request);
 
@@ -45,7 +48,7 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
 
         $clientIp = $this->faker->ipv4();
         $resolver = $this->createRequestResolver($jwtConverter);
-        $request = $this->createRequestWithIp('/api/users', 'GET', $clientIp);
+        $request = Request::create('/api/users', 'GET', [], [], [], ['REMOTE_ADDR' => $clientIp]);
         $request->headers->set('Authorization', 'Bearer ' . $this->faker->sha256());
 
         $result = $resolver->resolveGlobalLimiter($request);
@@ -57,20 +60,55 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     public function testResolveEndpointLimitersForRegistrationPost(): void
     {
         $clientIp = $this->faker->ipv4();
-        $request = $this->createRequestWithIp('/api/users', 'POST', $clientIp);
+        $request = Request::create('/api/users', 'POST', [], [], [], ['REMOTE_ADDR' => $clientIp]);
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('registration', $byName);
         self::assertSame('ip:' . $clientIp, $byName['registration']);
     }
 
+    /**
+     * @dataProvider passkeyRegistrationLimiterPathProvider
+     */
+    public function testResolveEndpointLimitersForPasskeyRegistrationPath(string $path): void
+    {
+        $clientIp = $this->faker->ipv4();
+        $request = Request::create(
+            $path,
+            'POST',
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => $clientIp]
+        );
+
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
+
+        self::assertArrayHasKey('registration', $byName);
+        self::assertSame('ip:' . $clientIp, $byName['registration']);
+    }
+
+    /**
+     * @psalm-return \Generator<string, list{string}, void, void>
+     */
+    public static function passkeyRegistrationLimiterPathProvider(): \Generator
+    {
+        yield 'signup options' => ['/api/passkeys/signup/options'];
+        yield 'signup complete' => ['/api/passkeys/signup/complete'];
+        yield 'authenticated registration options' => ['/api/passkeys/register/options'];
+        yield 'authenticated registration complete' => ['/api/passkeys/register/complete'];
+    }
+
     public function testResolveEndpointLimitersForUserCollectionGet(): void
     {
         $clientIp = $this->faker->ipv4();
-        $request = $this->createRequestWithIp('/api/users', 'GET', $clientIp);
+        $request = Request::create('/api/users', 'GET', [], [], [], ['REMOTE_ADDR' => $clientIp]);
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('user_collection', $byName);
         self::assertSame('ip:' . $clientIp, $byName['user_collection']);
@@ -78,9 +116,12 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
 
     public function testResolveEndpointLimitersForOauthTokenPath(): void
     {
-        $request = $this->createRequestWithIp('/api/token', 'POST', '127.0.0.1');
+        $request = Request::create('/api/token', 'POST', [], [], [], [
+            'REMOTE_ADDR' => '127.0.0.1',
+        ]);
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('refresh_token', $byName);
         self::assertSame('ip:127.0.0.1', $byName['refresh_token']);
@@ -88,9 +129,17 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
 
     public function testResolveEndpointLimitersForOauthAlternatePath(): void
     {
-        $request = $this->createRequestWithIp('/api/oauth/token', 'POST', '127.0.0.1');
+        $request = Request::create(
+            '/api/oauth/token',
+            'POST',
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => '127.0.0.1']
+        );
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertContains('oauth_token', $names);
     }
@@ -98,13 +147,13 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     public function testResolveEndpointLimitersOauthTokenUsesClientIdFromBasicAuth(): void
     {
         $clientId = $this->faker->lexify('client???');
-        $request = $this->createRequestWithIp('/api/token', 'POST', '127.0.0.1');
-        $request->headers->set(
-            'Authorization',
-            'Basic ' . base64_encode($clientId . ':' . $this->faker->password())
-        );
+        $request = Request::create('/api/token', 'POST', [], [], [], [
+            'REMOTE_ADDR' => '127.0.0.1',
+        ]);
+        $request->headers->set('Authorization', 'Basic ' . base64_encode($clientId . ':secret'));
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertSame('ip:127.0.0.1', $byName['refresh_token']);
     }
@@ -112,13 +161,18 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     public function testResolveEndpointLimitersOauthAlternatePathUsesClientIdFromBasicAuth(): void
     {
         $clientId = $this->faker->lexify('client???');
-        $request = $this->createRequestWithIp('/api/oauth/token', 'POST', '127.0.0.1');
-        $request->headers->set(
-            'Authorization',
-            'Basic ' . base64_encode($clientId . ':' . $this->faker->password())
+        $request = Request::create(
+            '/api/oauth/token',
+            'POST',
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => '127.0.0.1']
         );
+        $request->headers->set('Authorization', 'Basic ' . base64_encode($clientId . ':secret'));
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertSame('client:' . $clientId, $byName['oauth_token']);
     }
@@ -126,9 +180,17 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     public function testResolveEndpointLimitersForEmailConfirmation(): void
     {
         $clientIp = $this->faker->ipv4();
-        $request = $this->createRequestWithIp('/api/users/confirm', 'PATCH', $clientIp);
+        $request = Request::create(
+            '/api/users/confirm',
+            'PATCH',
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => $clientIp]
+        );
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('email_confirmation', $byName);
         self::assertSame('ip:' . $clientIp, $byName['email_confirmation']);
@@ -137,9 +199,17 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     public function testResolveEndpointLimitersForPasswordResetRequest(): void
     {
         $clientIp = $this->faker->ipv4();
-        $request = $this->createRequestWithIp('/api/reset-password', 'POST', $clientIp);
+        $request = Request::create(
+            '/api/reset-password',
+            'POST',
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => $clientIp]
+        );
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('password_reset_ip', $byName);
         self::assertSame('ip:' . $clientIp, $byName['password_reset_ip']);
@@ -147,9 +217,12 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
 
     public function testResolveEndpointLimitersSkipsPasswordResetIpForConfirmPath(): void
     {
-        $request = $this->createRequestWithIp('/api/reset-password/confirm', 'POST', '127.0.0.1');
+        $request = Request::create('/api/reset-password/confirm', 'POST', [], [], [], [
+            'REMOTE_ADDR' => '127.0.0.1',
+        ]);
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertNotContains('password_reset_ip', $names);
         self::assertContains('password_reset_confirm', $names);
@@ -159,7 +232,8 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     {
         $request = Request::create('/api/reset-password', 'GET');
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertNotContains('password_reset_ip', $names);
     }
@@ -167,9 +241,10 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     public function testResolveEndpointLimitersForSignIn(): void
     {
         $clientIp = $this->faker->ipv4();
-        $request = $this->createRequestWithIp('/api/signin', 'POST', $clientIp);
+        $request = Request::create('/api/signin', 'POST', [], [], [], ['REMOTE_ADDR' => $clientIp]);
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('signin_ip', $byName);
         self::assertSame('ip:' . $clientIp, $byName['signin_ip']);
@@ -178,12 +253,18 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     public function testResolveEndpointLimitersForSignInWithEmailInBody(): void
     {
         $email = $this->faker->email();
-        $request = $this->createJsonPostRequest(
+        $request = Request::create(
             '/api/signin',
+            'POST',
+            [],
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json'],
             json_encode(['email' => $email], JSON_THROW_ON_ERROR)
         );
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $byName = array_column($limiters, 'key', 'name');
 
         self::assertArrayHasKey('signin_email', $byName);
         self::assertSame('email:' . strtolower(trim($email)), $byName['signin_email']);
@@ -193,7 +274,8 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     {
         $request = Request::create('/api/signin/2fa', 'POST');
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertContains('twofa_verification_ip', $names);
     }
@@ -211,7 +293,8 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     {
         $request = Request::create('/api/users.json', 'POST');
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertContains('registration', $names);
     }
@@ -220,7 +303,8 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     {
         $request = Request::create('/api/users.jsonld', 'GET');
 
-        $names = $this->resolveEndpointLimiterNames($this->resolver, $request);
+        $limiters = $this->resolver->resolveEndpointLimiters($request);
+        $names = array_column($limiters, 'name');
 
         self::assertContains('user_collection', $names);
     }
@@ -228,13 +312,24 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
     public function testResolveEndpointLimitersForGraphQlSignInMutation(): void
     {
         $email = $this->faker->email();
-        $request = $this->createGraphQlRequest(
-            'mutation { signIn(input: $input) { id } }',
-            ['input' => ['email' => $email, 'password' => $this->faker->password()]],
-            '203.0.113.11'
+        $request = Request::create(
+            '/api/graphql',
+            'POST',
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => '203.0.113.11', 'CONTENT_TYPE' => 'application/json'],
+            json_encode([
+                'query' => 'mutation { signInUser(input: $input) { id } }',
+                'variables' => ['input' => ['email' => $email, 'password' => 'secret']],
+            ], JSON_THROW_ON_ERROR)
         );
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $byName = array_column(
+            $this->resolver->resolveEndpointLimiters($request),
+            'key',
+            'name'
+        );
 
         self::assertSame('ip:203.0.113.11', $byName['signin_ip']);
         self::assertSame('email:' . strtolower(trim($email)), $byName['signin_email']);
@@ -242,15 +337,49 @@ final class ApiRateLimitRequestResolverLimitersTest extends RateLimitClientTestC
 
     public function testResolveEndpointLimitersForGraphQlRefreshTokenMutation(): void
     {
-        $refreshToken = $this->faker->sha256();
-        $mutation = sprintf(
-            'mutation { refreshToken(input: {refreshToken: "%s"}) { user { id } } }',
-            $refreshToken
+        $request = Request::create(
+            '/api/graphql',
+            'POST',
+            [],
+            [],
+            [],
+            ['REMOTE_ADDR' => '203.0.113.12', 'CONTENT_TYPE' => 'application/json'],
+            json_encode([
+                'query' => 'mutation { refreshTokenUser(input: {refreshToken: "x"}) { id } }',
+            ], JSON_THROW_ON_ERROR)
         );
-        $request = $this->createGraphQlRequest($mutation, [], '203.0.113.12');
 
-        $byName = $this->resolveEndpointLimiterKeysByName($this->resolver, $request);
+        $byName = array_column(
+            $this->resolver->resolveEndpointLimiters($request),
+            'key',
+            'name'
+        );
 
         self::assertSame('ip:203.0.113.12', $byName['refresh_token']);
+    }
+
+    public function testCompleteTwoFactorUserMutationConsumesEachLimiterExactlyOnce(): void
+    {
+        [$sessionId, $userId] = [$this->faker->uuid(), $this->faker->uuid()];
+        $repository = $this->createMock(PendingTwoFactorRepositoryInterface::class);
+        $repository->method('findById')->willReturn(
+            new PendingTwoFactor($sessionId, $userId, new DateTimeImmutable())
+        );
+        $request = $this->createGraphQlMutationRequest(
+            'mutation($i: completeTwoFactorUserInput!) { completeTwoFactorUser(input: $i) { id } }',
+            ['i' => ['pendingSessionId' => $sessionId]],
+            '203.0.113.13'
+        );
+
+        $resolver = $this->createRequestResolver(null, $repository);
+
+        self::assertSame(
+            [['name' => 'twofa_verification_ip', 'key' => 'ip:203.0.113.13']],
+            $resolver->resolveEndpointLimiters($request)
+        );
+        self::assertSame(
+            [['name' => 'twofa_verification_user', 'key' => 'user:' . $userId]],
+            $resolver->resolveDeferredEndpointLimiters($request)
+        );
     }
 }

@@ -123,6 +123,25 @@ final class CurrentUserIdentityResolverTest extends UnitTestCase
         $resolver->resolveUserId();
     }
 
+    public function testFindUserIdReturnsAuthenticatedAuthorizationUserId(): void
+    {
+        $userId = $this->faker->uuid();
+        $resolver = new CurrentUserIdentityResolver(
+            $this->createSecurityWithUser($this->createAuthorizationUser($userId))
+        );
+
+        $this->assertSame($userId, $resolver->findUserId());
+    }
+
+    public function testFindUserIdReturnsNullForUnsupportedUserType(): void
+    {
+        $resolver = new CurrentUserIdentityResolver(
+            $this->createSecurityWithUser($this->createSecurityUser($this->faker->email()))
+        );
+
+        $this->assertNull($resolver->findUserId());
+    }
+
     private function createSecurityWithUser(UserInterface $user): Security
     {
         $security = $this->createMock(Security::class);

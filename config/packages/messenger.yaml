@@ -3,6 +3,8 @@ framework:
     transports:
       send-email:
         dsn: '%env(SEND_EMAIL_TRANSPORT_DSN)%'
+        options:
+          auto_setup: false
 
         retry_strategy:
           max_retries: 3
@@ -15,19 +17,23 @@ framework:
 
       failed-send-email:
         dsn: '%env(FAILED_EMAIL_TRANSPORT_DSN)%'
+        options:
+          auto_setup: false
 
         retry_strategy:
           service: 'App\Shared\Infrastructure\RetryStrategy\InfiniteRetryStrategy'
 
       insert-user-batch:
         dsn: '%env(INSERT_USER_BATCH_TRANSPORT_DSN)%'
+        options:
+          auto_setup: false
 
       # Main transport for async domain events (AP from CAP - resilient dispatch)
       domain-events:
         dsn: '%env(DOMAIN_EVENTS_TRANSPORT_DSN)%'
         serializer: messenger.transport.symfony_serializer
         options:
-          auto_setup: true
+          auto_setup: false
 
         retry_strategy:
           max_retries: 3
@@ -41,14 +47,43 @@ framework:
       # Infinite retry transport for failed domain events (AP theorem - eventual delivery)
       failed-domain-events:
         dsn: '%env(FAILED_DOMAIN_EVENTS_TRANSPORT_DSN)%'
+        options:
+          auto_setup: false
         retry_strategy:
           service: 'App\Shared\Infrastructure\RetryStrategy\InfiniteRetryStrategy'
+
+      # Account notification events for notification-service. The queue only
+      # relays them to the company Kafka bus, so a broker outage never fails the
+      # request that caused the event. Retries back off from 1 s up to 5 min
+      # (about 20 min in total) before the message waits in the failure
+      # transport for a manual redrive (messenger:failed:retry).
+      notification-events:
+        dsn: '%env(NOTIFICATION_EVENTS_TRANSPORT_DSN)%'
+        options:
+          auto_setup: true
+          consumer: '%env(MESSENGER_CONSUMER_NAME)%'
+
+        retry_strategy:
+          max_retries: 8
+          # milliseconds delay
+          delay: 1000
+          multiplier: 4
+          max_delay: 300000
+
+        failure_transport: failed-notification-events
+
+      failed-notification-events:
+        dsn: '%env(FAILED_NOTIFICATION_EVENTS_TRANSPORT_DSN)%'
+        options:
+          auto_setup: true
+          consumer: '%env(MESSENGER_CONSUMER_NAME)%'
 
     routing:
       # Route your messages to the transports
       'Symfony\Component\Mailer\Messenger\SendEmailMessage': send-email
       'App\User\Application\Message\UserRegisteredMessage': insert-user-batch
       'App\Shared\Infrastructure\Bus\Event\Async\DomainEventEnvelope': domain-events
+      'App\User\Application\Message\PublishAccountNotificationMessage': notification-events
 
 when@test:
   framework:
@@ -57,6 +92,7 @@ when@test:
         send-email:
           dsn: '%env(REDIS_URL)%'
           options:
+            auto_setup: true
             consumer: '%env(MESSENGER_CONSUMER_NAME)%'
         domain-events: 'in-memory://'
         failed-domain-events: 'in-memory://'
@@ -74,3 +110,7 @@ when@schemathesis:
         # loop resets in-flight connections ("Connection reset by peer").
         domain-events: 'in-memory://'
         failed-domain-events: 'in-memory://'
+        # No consumer and no Kafka broker here: keep the account notification
+        # events in memory, where they are dropped after every request.
+        notification-events: 'in-memory://'
+        failed-notification-events: 'in-memory://'

@@ -91,6 +91,22 @@ final class TokenRefreshRequestContext implements Context
     }
 
     /**
+     * @Given submitting the refresh token stored as :key to exchange
+     */
+    public function submittingTheRefreshTokenStoredAsToExchange(string $key): void
+    {
+        $storedTokens = $this->state->storedRefreshTokens;
+        Assert::assertIsArray($storedTokens);
+        Assert::assertArrayHasKey($key, $storedTokens);
+
+        $refreshToken = $storedTokens[$key];
+        Assert::assertIsString($refreshToken);
+        Assert::assertNotSame('', $refreshToken);
+
+        $this->workflow->submitRefreshToken($refreshToken);
+    }
+
+    /**
      * @Given user :email has an expired refresh token
      */
     public function userHasAnExpiredRefreshToken(string $email): void

@@ -29,6 +29,12 @@ services:
       - target: 8081
         published: ${PHP_DEV_PORT:-8081}
         protocol: tcp
+      - target: 443
+        published: ${HTTPS_PORT:-443}
+        protocol: tcp
+      - target: 443
+        published: ${HTTP3_PORT:-443}
+        protocol: udp
 
   app-prod:
     networks:
@@ -66,6 +72,11 @@ services:
     volumes:
       - localstack_data:/var/lib/localstack
       - ./infrastructure/docker/php/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh
+    networks:
+      - user-service
+
+  # The broker itself is defined in docker-compose.yml; dev joins it to the dev network.
+  kafka:
     networks:
       - user-service
 

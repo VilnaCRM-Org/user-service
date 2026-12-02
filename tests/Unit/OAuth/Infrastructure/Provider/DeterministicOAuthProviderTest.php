@@ -133,4 +133,33 @@ final class DeterministicOAuthProviderTest extends UnitTestCase
             $this->provider->exchangeCode('unverified-email', null),
         );
     }
+
+    public function testFetchProviderIdReturnsTheScenarioId(): void
+    {
+        $id = $this->provider->fetchProviderId(
+            $this->provider->exchangeCode('new-user', null),
+        );
+
+        $this->assertSame('github-new-user-id', $id);
+    }
+
+    public function testFetchProviderIdFallsBackToProviderSlugWithoutDelimiter(): void
+    {
+        $this->assertSame(
+            'github-github-id',
+            $this->provider->fetchProviderId('github'),
+        );
+    }
+
+    public function testFetchProviderIdWorksForScenariosWithoutAVerifiedEmail(): void
+    {
+        $this->assertSame(
+            'github-no-email-id',
+            $this->provider->fetchProviderId('github:no-email'),
+        );
+        $this->assertSame(
+            'github-unverified-email-id',
+            $this->provider->fetchProviderId('github:unverified-email'),
+        );
+    }
 }

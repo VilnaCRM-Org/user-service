@@ -78,8 +78,9 @@ final class OAuthTokenEndpointFactory implements EndpointFactoryInterface
         return implode(
             ' ',
             [
-                'Exchanges an authorization code, password credentials,',
-                'or refresh token for OAuth access and refresh tokens.',
+                'Exchanges an authorization code, client credentials, or a refresh token',
+                'for an OAuth access token; the authorization code and refresh token',
+                'grants also return a refresh token.',
             ]
         );
     }

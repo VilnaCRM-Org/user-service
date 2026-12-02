@@ -28,7 +28,7 @@ final readonly class PasswordResetConfirmationPublisher implements
 
         $this->eventBus->publish(
             $this->eventFactory->create($user->getId(), $eventId),
-            $this->userUpdatedEventFactory->create($user, null, $eventId)
+            $this->userUpdatedEventFactory->create($user, null, false, $eventId)
         );
     }
 }

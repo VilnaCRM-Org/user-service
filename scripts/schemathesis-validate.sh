@@ -40,11 +40,6 @@ cleanup() {
     fi
 
     echo "Schemathesis reports preserved at: $SCHEMATHESIS_REPORT_DIR" >&2
-
-    echo "===== FrankenPHP (php) container logs (tail) =====" >&2
-    compose_schemathesis logs --tail=250 --no-color php >&2 2>&1 || true
-    echo "===== php container state =====" >&2
-    compose_schemathesis ps php >&2 2>&1 || true
 }
 
 trap cleanup EXIT
@@ -163,6 +158,7 @@ compose_schemathesis up --detach --wait php redis mailer localstack >/dev/null
 compose_schemathesis restart php >/dev/null
 compose_schemathesis up --detach --wait php >/dev/null
 php_schemathesis bin/console cache:clear >/dev/null
+php_schemathesis bin/console app:passkey:assert-production-readiness >/dev/null
 
 refresh_seed_data
 run_schemathesis \
@@ -171,7 +167,9 @@ run_schemathesis \
     --include-operation-id create_http \
     --include-operation-id confirm_http \
     --include-operation-id request_password_reset \
-    --include-operation-id confirm_password_reset
+    --include-operation-id confirm_password_reset \
+    --include-operation-id passkey_signup_options_http \
+    --include-operation-id passkey_signin_options_http
 
 refresh_seed_data
 user_token=$(sign_in_access_token 'user@example.com' 'Password1!')
@@ -180,6 +178,7 @@ run_schemathesis \
     examples-user-self \
     --phases=examples \
     --include-operation-id api_users_id_get \
+    --include-operation-id passkey_register_options_http \
     --include-path '/api/users/{id}/resend-confirmation-email' \
     --header "Authorization: Bearer ${user_token}"
 
@@ -218,7 +217,19 @@ run_schemathesis \
     -n 1 \
     --include-operation-id create_http \
     --include-operation-id request_password_reset \
+    --include-operation-id passkey_signup_options_http \
+    --include-operation-id passkey_signin_options_http \
     --include-operation-id api_health_get
+
+refresh_seed_data
+run_schemathesis \
+    coverage-public-passkey-complete \
+    --phases=coverage \
+    --mode=positive \
+    -n 1 \
+    --warnings=off \
+    --include-operation-id passkey_signup_complete_http \
+    --include-operation-id passkey_signin_complete_http
 
 refresh_seed_data
 user_token=$(sign_in_access_token 'user@example.com' 'Password1!')
@@ -231,6 +242,16 @@ run_schemathesis \
     --include-operation-id api_users_id_get \
     --include-path '/api/users/{id}/resend-confirmation-email' \
     --include-operation-id setup_2fa_http \
+    --include-operation-id passkey_register_options_http \
+    --header "Authorization: Bearer ${user_token}"
+
+run_schemathesis \
+    coverage-user-passkey-complete \
+    --phases=coverage \
+    --mode=positive \
+    -n 1 \
+    --warnings=off \
+    --include-operation-id passkey_register_complete_http \
     --header "Authorization: Bearer ${user_token}"
 
 refresh_seed_data
@@ -240,7 +261,19 @@ run_schemathesis \
     -n 1 \
     --include-operation-id create_http \
     --include-operation-id request_password_reset \
+    --include-operation-id passkey_signup_options_http \
+    --include-operation-id passkey_signin_options_http \
     --include-operation-id api_health_get
+
+refresh_seed_data
+run_schemathesis \
+    fuzzing-public-passkey-complete \
+    --phases=fuzzing \
+    --mode=positive \
+    -n 1 \
+    --warnings=off \
+    --include-operation-id passkey_signup_complete_http \
+    --include-operation-id passkey_signin_complete_http
 
 refresh_seed_data
 user_token=$(sign_in_access_token 'user@example.com' 'Password1!')
@@ -252,4 +285,14 @@ run_schemathesis \
     --include-operation-id api_users_get_collection \
     --include-operation-id api_users_id_get \
     --include-operation-id setup_2fa_http \
+    --include-operation-id passkey_register_options_http \
+    --header "Authorization: Bearer ${user_token}"
+
+run_schemathesis \
+    fuzzing-user-passkey-complete \
+    --phases=fuzzing \
+    --mode=positive \
+    -n 1 \
+    --warnings=off \
+    --include-operation-id passkey_register_complete_http \
     --header "Authorization: Bearer ${user_token}"

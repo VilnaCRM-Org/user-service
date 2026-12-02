@@ -20,6 +20,7 @@ use App\User\Domain\Exception\PasswordResetTokenAlreadyUsedException;
 use App\User\Domain\Exception\PasswordResetTokenExpiredException;
 use App\User\Domain\Exception\PasswordResetTokenNotFoundException;
 use App\User\Domain\Exception\UserNotFoundException;
+use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use App\User\Domain\Repository\PasswordResetTokenRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Infrastructure\Publisher\PasswordResetConfirmationPublisherInterface;
@@ -31,6 +32,7 @@ final class ConfirmPasswordResetCommandHandlerTest extends UnitTestCase
     private PasswordResetTokenRepositoryInterface&MockObject $tokenRepository;
     private PasswordHasherInterface&MockObject $passwordHasher;
     private PasswordResetTokenValidatorInterface&MockObject $tokenValidator;
+    private PasskeyCredentialRepositoryInterface&MockObject $passkeyCredentialRepository;
     private AccountLockoutProviderInterface&MockObject $accountLockoutGuard;
     private CommandBusInterface&MockObject $commandBus;
     private PasswordResetConfirmationPublisherInterface&MockObject $publisher;
@@ -45,17 +47,27 @@ final class ConfirmPasswordResetCommandHandlerTest extends UnitTestCase
         $this->tokenRepository = $this->createMock(PasswordResetTokenRepositoryInterface::class);
         $this->passwordHasher = $this->createMock(PasswordHasherInterface::class);
         $this->tokenValidator = $this->createMock(PasswordResetTokenValidatorInterface::class);
+        $this->passkeyCredentialRepository = $this->createMock(
+            PasskeyCredentialRepositoryInterface::class
+        );
         $this->accountLockoutGuard = $this->createMock(AccountLockoutProviderInterface::class);
         $this->commandBus = $this->createMock(CommandBusInterface::class);
         $this->publisher = $this->createMock(PasswordResetConfirmationPublisherInterface::class);
 
+        $this->handler = $this->createHandler();
+    }
+
+    private function createHandler(): ConfirmPasswordResetCommandHandler
+    {
         $confirmationService = new PasswordResetConfirmationService(
             $this->tokenRepository,
             $this->userRepository,
             $this->passwordHasher,
             $this->tokenValidator,
+            $this->passkeyCredentialRepository,
         );
-        $this->handler = new ConfirmPasswordResetCommandHandler(
+
+        return new ConfirmPasswordResetCommandHandler(
             $confirmationService,
             $this->accountLockoutGuard,
             $this->commandBus,
@@ -265,6 +277,7 @@ final class ConfirmPasswordResetCommandHandlerTest extends UnitTestCase
             ->method('findById')
             ->with($userId)
             ->willReturn(null);
+        $this->passkeyCredentialRepository->expects($this->never())->method('deleteByUserId');
     }
 
     /**
@@ -355,6 +368,9 @@ final class ConfirmPasswordResetCommandHandlerTest extends UnitTestCase
             ->willReturn($testData['hashedPassword']);
 
         $user->expects($this->once())->method('setPassword')->with($testData['hashedPassword']);
+        $this->passkeyCredentialRepository->expects($this->once())
+            ->method('deleteByUserId')
+            ->with($testData['userId']);
         $this->userRepository->expects($this->once())->method('save')->with($user);
     }
 

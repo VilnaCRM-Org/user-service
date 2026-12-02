@@ -75,21 +75,6 @@ final class OAuthTokenContext implements Context
     }
 
     /**
-     * @When obtaining access token with password grant without password
-     */
-    public function obtainingAccessTokenWithPasswordGrantWithoutPassword(): void
-    {
-        $this->state->response = $this->requestHelper->sendTokenRequestWithPayload(
-            [
-                'grant_type' => 'password',
-                'username' => $this->state->username,
-            ],
-            $this->state->clientId,
-            $this->state->clientSecret
-        );
-    }
-
-    /**
      * @Then access token should be provided
      */
     public function accessTokenShouldBeProvided(): void

@@ -321,6 +321,25 @@ Feature: Two-Factor Authentication Management
     When POST request is send to "/api/2fa/confirm"
     Then the response status code should be 401
 
+  Scenario: 2FA confirm when 2FA is already enabled is refused
+    Given I am authenticated as user "2fa-confirm-already@test.com"
+    And user "2fa-confirm-already@test.com" has 2FA enabled
+    And confirming 2FA with code "123456"
+    When POST request is send to "/api/2fa/confirm"
+    Then the response status code should be 409
+    And the error message should be "Two-factor authentication is already enabled."
+
+  Scenario: Second 2FA confirm after a successful confirm is refused
+    Given I am authenticated as user "2fa-confirm-twice@test.com"
+    And I have completed 2FA setup
+    And confirming 2FA with a valid TOTP code
+    And POST request is send to "/api/2fa/confirm"
+    And the response status code should be 200
+    And confirming 2FA with a valid TOTP code
+    When POST request is send to "/api/2fa/confirm"
+    Then the response status code should be 409
+    And the error message should be "Two-factor authentication is already enabled."
+
   Scenario: 2FA confirm with empty code
     Given I am authenticated as user "2fa-confirm-empty@test.com"
     And I have completed 2FA setup

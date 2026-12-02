@@ -7,12 +7,10 @@ namespace App\User\Application\CommandHandler;
 use App\Shared\Domain\Bus\Command\CommandHandlerInterface;
 use App\User\Application\Command\SignInCommand;
 use App\User\Application\DTO\SignInCommandResponse;
-use App\User\Application\Factory\IdFactoryInterface;
+use App\User\Application\Factory\ExpiringPendingTwoFactorFactory;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Application\Validator\UserCredentialValidatorInterface;
-use App\User\Domain\Entity\PendingTwoFactor;
 use App\User\Domain\Entity\User;
-use App\User\Domain\Factory\PendingTwoFactorFactoryInterface;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
 use App\User\Infrastructure\Publisher\SignInPublisherInterface;
 use DateTimeImmutable;
@@ -22,18 +20,12 @@ use DateTimeImmutable;
  */
 final class SignInCommandHandler implements CommandHandlerInterface
 {
-    private const DEFAULT_PENDING_TWO_FACTOR_TTL_SECONDS =
-        PendingTwoFactor::DEFAULT_TTL_MINUTES * 60;
-
     public function __construct(
         private readonly UserCredentialValidatorInterface $credentialValidator,
         private readonly IssuedSessionFactoryInterface $issuedSessionFactory,
         private readonly SignInPublisherInterface $signInPublisher,
         private readonly PendingTwoFactorRepositoryInterface $pendingTwoFactorRepository,
-        private readonly PendingTwoFactorFactoryInterface $pendingTwoFactorFactory,
-        private readonly IdFactoryInterface $idFactory,
-        private readonly int $pendingTwoFactorTtlSeconds =
-            self::DEFAULT_PENDING_TWO_FACTOR_TTL_SECONDS,
+        private readonly ExpiringPendingTwoFactorFactory $pendingTwoFactorFactory,
     ) {
     }
 
@@ -60,7 +52,11 @@ final class SignInCommandHandler implements CommandHandlerInterface
         SignInCommand $command,
         DateTimeImmutable $now
     ): SignInCommandResponse {
-        $pending = $this->createPendingTwoFactor($user->getId(), $now, $command->rememberMe);
+        $pending = $this->pendingTwoFactorFactory->create(
+            $user->getId(),
+            $now,
+            $command->rememberMe
+        );
         $this->pendingTwoFactorRepository->save($pending);
 
         return new SignInCommandResponse(true, null, null, $pending->getId());
@@ -93,20 +89,5 @@ final class SignInCommandHandler implements CommandHandlerInterface
             $issued->accessToken,
             $issued->refreshToken
         );
-    }
-
-    private function createPendingTwoFactor(
-        string $userId,
-        DateTimeImmutable $createdAt,
-        bool $rememberMe
-    ): PendingTwoFactor {
-        $pending = $this->pendingTwoFactorFactory->create(
-            $this->idFactory->create(),
-            $userId,
-            $createdAt,
-            $createdAt->modify(sprintf('+%d seconds', $this->pendingTwoFactorTtlSeconds))
-        );
-
-        return $rememberMe ? $pending->withRememberMe() : $pending;
     }
 }

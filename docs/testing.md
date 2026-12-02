@@ -97,7 +97,7 @@ Load testing is a critical aspect of our application's development lifecycle, de
 
 We test each available endpoint of our service with multiple loads. For each endpoint, we have **Smoke**, **Average**, **Stress**, and **Spike** load tests. You can check [this link](https://grafana.com/docs/k6/latest/testing-guides/test-types/) for more information about them.
 
-Also, you can check [this](https://github.com/VilnaCRM-Org/user-service/actions/workflows/load-tests.yml?query=branch%3Amain) GitHub CI workflow to see the results of the latest Load test execution.
+Pull requests run the smoke load tests (`make smoke-load-tests`) in CI. The full suite (`make load-tests`) runs nightly and can be started manually with `workflow_dispatch`. You can check [this](https://github.com/VilnaCRM-Org/user-service/actions/workflows/load-tests.yml?query=branch%3Amain) GitHub CI workflow to see the results of the latest Load test execution.
 
 For the endpoint-by-endpoint FrankenPHP worker-mode comparison generated during the rollout, see [FrankenPHP Worker Mode Vs Non-Worker Mode](./frankenphp-worker-mode-comparison.md). That report keeps the same fixed-VU benchmark profile for both runtime modes and compares every configured load-test scenario.
 

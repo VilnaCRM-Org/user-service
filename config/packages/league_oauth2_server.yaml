@@ -29,8 +29,9 @@ league_oauth2_server:
     # Whether to enable the client credentials grant
     enable_client_credentials_grant: true
 
-    # Whether to enable the password grant
-    enable_password_grant: true
+    # Whether to enable the password grant — disabled (#472): passwords authenticate only
+    # through POST /api/signin, which enforces account lockout and 2FA
+    enable_password_grant: false
 
     # Whether to enable the refresh token grant
     enable_refresh_token_grant: true

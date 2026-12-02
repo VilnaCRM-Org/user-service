@@ -4,14 +4,16 @@ declare(strict_types=1);
 
 namespace App\OAuth\Application\Controller;
 
-use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
+use App\OAuth\Application\Factory\OAuthCallbackCommandFactory;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
+use App\OAuth\Application\Factory\SocialLinkRedirectUrlFactory;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
 use App\Shared\Domain\Bus\Command\CommandBusInterface;
 use App\User\Application\Factory\AuthCookieFactoryInterface;
 use LogicException;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
@@ -25,6 +27,8 @@ final readonly class OAuthCallbackController
     public function __construct(
         private CommandBusInterface $commandBus,
         private AuthCookieFactoryInterface $authCookieFactory,
+        private SocialLinkRedirectUrlFactory $linkRedirectUrlFactory,
+        private OAuthCallbackCommandFactory $commandFactory,
     ) {
     }
 
@@ -33,6 +37,10 @@ final readonly class OAuthCallbackController
         $this->validateParameters($request);
 
         $commandResponse = $this->dispatchCommand($provider, $request);
+
+        if ($commandResponse->isLinkFlow()) {
+            return $this->buildLinkRedirect($provider, $commandResponse);
+        }
 
         $response = new JsonResponse(
             $this->buildResponseBody($commandResponse),
@@ -45,6 +53,23 @@ final readonly class OAuthCallbackController
         return $response;
     }
 
+    private function buildLinkRedirect(
+        string $provider,
+        HandleOAuthCallbackResponse $commandResponse,
+    ): Response {
+        $response = new RedirectResponse(
+            $this->linkRedirectUrlFactory->create(
+                $provider,
+                (string) $commandResponse->getLinkResult(),
+            ),
+            Response::HTTP_FOUND,
+        );
+        $response->headers->set('Cache-Control', 'no-store');
+        $response->headers->set('Pragma', 'no-cache');
+
+        return $response;
+    }
+
     private function validateParameters(Request $request): void
     {
         $code = $request->query->getString('code');
@@ -53,7 +78,11 @@ final readonly class OAuthCallbackController
             OAuthFlowCookieFactory::COOKIE_NAME
         );
 
-        if ($code === '' || $state === '' || $flowBindingToken === '') {
+        if (
+            ($code === '' && !$this->commandFactory->isProviderDenial($request))
+            || $state === ''
+            || $flowBindingToken === ''
+        ) {
             throw new MissingOAuthParametersException();
         }
     }
@@ -62,14 +91,7 @@ final readonly class OAuthCallbackController
         string $provider,
         Request $request,
     ): HandleOAuthCallbackResponse {
-        $command = new HandleOAuthCallbackCommand(
-            $provider,
-            $request->query->getString('code'),
-            $request->query->getString('state'),
-            $request->cookies->getString(OAuthFlowCookieFactory::COOKIE_NAME),
-            $request->getClientIp() ?? '0.0.0.0',
-            $request->headers->get('User-Agent', ''),
-        );
+        $command = $this->commandFactory->create($provider, $request);
 
         $this->commandBus->dispatch($command);
 

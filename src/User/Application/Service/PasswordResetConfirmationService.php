@@ -9,6 +9,7 @@ use App\User\Domain\Contract\PasswordHasherInterface;
 use App\User\Domain\Entity\PasswordResetTokenInterface;
 use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Exception\UserNotFoundException;
+use App\User\Domain\Repository\PasskeyCredentialRepositoryInterface;
 use App\User\Domain\Repository\PasswordResetTokenRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
 
@@ -19,6 +20,7 @@ final readonly class PasswordResetConfirmationService
         private UserRepositoryInterface $userRepository,
         private PasswordHasherInterface $passwordHasher,
         private PasswordResetTokenValidatorInterface $tokenValidator,
+        private PasskeyCredentialRepositoryInterface $passkeyCredentialRepository,
     ) {
     }
 
@@ -28,6 +30,7 @@ final readonly class PasswordResetConfirmationService
         $user = $this->getUserFromToken($passwordResetToken);
 
         $this->updateUserPassword($user, $newPassword);
+        $this->passkeyCredentialRepository->deleteByUserId($user->getId());
         $this->markTokenAsUsed($passwordResetToken);
 
         return $user;

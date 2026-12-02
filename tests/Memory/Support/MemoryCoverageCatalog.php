@@ -58,8 +58,13 @@ final class MemoryCoverageCatalog
         ],
         [
             'id' => 'user_query_and_cache',
-            'loadScripts' => ['cachePerformance', 'getUser', 'getUsers'],
-            'features' => ['user_localization', 'user_operations'],
+            'loadScripts' => ['cachePerformance', 'getAvatar', 'getUser', 'getUsers'],
+            'features' => [
+                'user_avatar',
+                'user_localization',
+                'user_operations',
+                'user_two_factor_enabled',
+            ],
         ],
         [
             'id' => 'user_mutation_and_resend',
@@ -69,7 +74,13 @@ final class MemoryCoverageCatalog
                 'resendEmailToUser',
                 'updateUser',
             ],
-            'features' => ['user_localization', 'user_operations'],
+            'features' => [
+                'account_notifications',
+                'profile_changes_without_password',
+                'user_avatar',
+                'user_localization',
+                'user_operations',
+            ],
         ],
         [
             'id' => 'session_lifecycle',
@@ -79,6 +90,26 @@ final class MemoryCoverageCatalog
                 'session_lifecycle',
                 'token_refresh',
             ],
+        ],
+        [
+            'id' => 'passkey_options_lifecycle',
+            'loadScripts' => [
+                'passkeyRegistrationOptions',
+                'passkeySigninOptions',
+                'passkeySignupOptions',
+            ],
+            'features' => [
+                'passkey_input_validation',
+                'rate_limiting',
+                'session_lifecycle',
+                'signin',
+                'user_operations',
+            ],
+        ],
+        [
+            'id' => 'passkey_completion_lifecycle',
+            'loadScripts' => [],
+            'features' => ['signin', 'user_operations'],
         ],
         [
             'id' => 'two_factor_lifecycle',
@@ -98,7 +129,11 @@ final class MemoryCoverageCatalog
         [
             'id' => 'password_reset_lifecycle',
             'loadScripts' => ['resetPassword', 'resetPasswordConfirm'],
-            'features' => ['password_reset', 'password_reset_auth_integration'],
+            'features' => [
+                'account_notifications',
+                'password_reset',
+                'password_reset_auth_integration',
+            ],
         ],
     ];
 
@@ -126,7 +161,11 @@ final class MemoryCoverageCatalog
                 'graphQLRegenerateRecoveryCodes',
                 'graphQLSetupTwoFactor',
             ],
-            'features' => ['graphql_authentication', 'two_factor_auth'],
+            'features' => [
+                'graphql_authentication',
+                'graphql_error_codes',
+                'two_factor_auth',
+            ],
         ],
         [
             'id' => 'user_lifecycle',
@@ -134,15 +173,22 @@ final class MemoryCoverageCatalog
                 'graphQLConfirmUser',
                 'graphQLCreateUser',
                 'graphQLDeleteUser',
+                'graphQLGetCurrentUser',
+                'graphQLGetSocialIdentities',
                 'graphQLGetUser',
                 'graphQLGetUsers',
                 'graphQLResendEmailToUser',
                 'graphQLUpdateUser',
             ],
             'features' => [
+                'account_notifications',
                 'graphql_authentication',
+                'graphql_error_codes',
+                'profile_changes_without_password',
+                'user_avatar',
                 'user_graphql_localization',
                 'user_graphql_operations',
+                'user_two_factor_enabled',
             ],
         ],
         [
@@ -151,7 +197,12 @@ final class MemoryCoverageCatalog
                 'graphQLConfirmPasswordReset',
                 'graphQLRequestPasswordReset',
             ],
-            'features' => ['graphql_password_reset'],
+            'features' => ['account_notifications', 'graphql_password_reset'],
+        ],
+        [
+            'id' => 'passkey_completion_lifecycle',
+            'loadScripts' => [],
+            'features' => ['graphql_authentication'],
         ],
         [
             'id' => 'hardening',
@@ -169,7 +220,7 @@ final class MemoryCoverageCatalog
         [
             'id' => 'social_lifecycle',
             'loadScripts' => ['oauthSocialCallback', 'oauthSocialInitiate'],
-            'features' => ['oauth_social'],
+            'features' => ['oauth_social', 'social_identity_linking'],
         ],
     ];
 

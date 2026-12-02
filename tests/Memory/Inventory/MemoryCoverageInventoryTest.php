@@ -74,6 +74,24 @@ final class MemoryCoverageInventoryTest extends TestCase
         }
     }
 
+    public function testMemoryOnlyCoveragePointsToRealTestsOutsideLoadInventory(): void
+    {
+        $baseline = MemoryCoverageInventory::baselineMemoryTests();
+
+        foreach (MemoryCoverageInventory::memoryOnlyTests() as $key => $coverage) {
+            self::assertNotContains($key, $baseline);
+            self::assertTrue(
+                method_exists($coverage['class'], $coverage['method']),
+                sprintf(
+                    'Memory-only entry "%s" expects %s::%s to exist.',
+                    $key,
+                    $coverage['class'],
+                    $coverage['method']
+                )
+            );
+        }
+    }
+
     public function testInvalidGlobResultFallsBackToEmptyInventory(): void
     {
         $normalizeGlobResult = new ReflectionMethod(

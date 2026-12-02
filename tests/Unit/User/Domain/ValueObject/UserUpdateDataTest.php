@@ -28,4 +28,23 @@ final class UserUpdateDataTest extends UnitTestCase
         $this->assertEquals($newPassword, $updateData->newPassword);
         $this->assertEquals($oldPassword, $updateData->oldPassword);
     }
+
+    public function testChangesPassword(): void
+    {
+        $this->assertFalse((new UserUpdate('a@b.co', 'AB'))->changesPassword());
+        $same = new UserUpdate('a@b.co', 'AB', 'Same1pass', 'Same1pass');
+        $this->assertFalse($same->changesPassword());
+        $changed = new UserUpdate('a@b.co', 'AB', 'New1pass', 'Old1pass');
+        $this->assertTrue($changed->changesPassword());
+        $this->assertTrue((new UserUpdate('a@b.co', 'AB', 'New1pass'))->changesPassword());
+    }
+
+    public function testOptionalFieldsDefaultToNull(): void
+    {
+        $update = new UserUpdate('a@b.co', 'AB', null, null, '123456');
+
+        $this->assertNull($update->newPassword);
+        $this->assertNull($update->oldPassword);
+        $this->assertSame('123456', $update->twoFactorCode);
+    }
 }

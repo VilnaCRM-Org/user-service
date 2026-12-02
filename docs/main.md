@@ -9,6 +9,7 @@ User Service is a fully functional microservice designed to manage user registra
 This service is particularly beneficial for applications that need to:
 
 - **Register new users**: Offering a streamlined and customizable registration process.
+- **Use passkeys**: Supporting WebAuthn passkey sign-up, authenticated passkey enrollment, and passkey sign-in.
 - **Authenticate users**: Securely managing user logins with multiple OAuth grants.
 - **Integrate with other services**: Easily connecting with other microservices or external systems for a cohesive ecosystem.
 
@@ -36,6 +37,7 @@ UserService is built on several key design principles:
 - **Authentication**: Provides robust mechanisms for user authentication, ensuring secure access control.
 - **Flexibility**: User Service functionality implemented with REST API and GraphQL to provide a versatile platform for interacting with it.
 - **Localization**: User Service supports both English and Ukrainian languages.
+- **Profile photo**: Users can upload, replace and remove a profile photo (`avatarUrl`); see [User profile photo](user-avatars.md).
 
 ## Code Quality
 

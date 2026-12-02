@@ -94,7 +94,23 @@ final class UserResponseContext implements Context
      */
     public function theResponseBodyShouldContain(string $text): void
     {
-        Assert::assertStringContainsString($text, $this->getResponseContent());
+        Assert::assertTrue(
+            str_contains($this->getResponseContent(), $text),
+            'The response does not contain the expected text.'
+        );
+    }
+
+    /**
+     * @Then the first listed user's twoFactorEnabled should be :expected
+     */
+    public function theFirstListedUserTwoFactorEnabledShouldBe(string $expected): void
+    {
+        $data = $this->parseJsonResponse();
+        Assert::assertNotEmpty($data);
+        Assert::assertSame(
+            filter_var($expected, FILTER_VALIDATE_BOOLEAN),
+            $data[0]['twoFactorEnabled'] ?? null
+        );
     }
 
     /**
@@ -154,10 +170,9 @@ final class UserResponseContext implements Context
      */
     public function theResponseShouldContain(string $text): void
     {
-        Assert::assertStringContainsString(
-            $text,
-            $this->getResponseContent(),
-            "The response does not contain the expected text: '{$text}'."
+        Assert::assertTrue(
+            str_contains($this->getResponseContent(), $text),
+            'The response does not contain the expected text.'
         );
     }
 
@@ -193,10 +208,9 @@ final class UserResponseContext implements Context
             return;
         }
 
-        Assert::assertStringNotContainsString(
-            $normalizedText,
-            $responseContent,
-            "The response unexpectedly contains text: '{$normalizedText}'."
+        Assert::assertFalse(
+            str_contains($responseContent, $normalizedText),
+            'The response contains forbidden text.'
         );
     }
 

@@ -27,7 +27,10 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
     public function verifyTotpOrFail(User $user, string $code): void
     {
         if ($this->consumeTotp($user, $code) === null) {
-            throw new UnauthorizedHttpException('Bearer', 'Invalid two-factor code.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_CODE_INVALID_MESSAGE
+            );
         }
     }
 
@@ -35,7 +38,10 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
     public function verifyTotpForSetupOrFail(User $user, string $code): void
     {
         if (!$this->isTotpCode($code) || !$this->verifyTotpWithoutConsuming($user, $code)) {
-            throw new UnauthorizedHttpException('Bearer', 'Invalid two-factor code.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_CODE_INVALID_MESSAGE
+            );
         }
     }
 
@@ -54,7 +60,10 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
             return;
         }
 
-        throw new UnauthorizedHttpException('Bearer', 'Invalid two-factor code.');
+        throw new UnauthorizedHttpException(
+            'Bearer',
+            User::TWO_FACTOR_CODE_INVALID_MESSAGE
+        );
     }
 
     #[\Override]
@@ -140,7 +149,10 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
     private function consumeRecoveryCodeOrFailByUserId(string $userId, string $code): void
     {
         if (!$this->tryConsumeRecoveryCode($userId, $code)) {
-            throw new UnauthorizedHttpException('Bearer', 'Invalid two-factor code.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_CODE_INVALID_MESSAGE
+            );
         }
     }
 

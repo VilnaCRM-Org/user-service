@@ -7,11 +7,23 @@ namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 use App\Shared\Application\Converter\JwtTokenConverterInterface;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitAuthTargetResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlDocumentResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitOAuthSocialTargetResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPathResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitPayloadValueResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitRequestResolver;
+use App\Shared\Application\Resolver\RateLimit\ApiRateLimitUserAvatarResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlFieldInputResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlMutationInvocationExtractor;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRequestParameterResolver;
+use App\Shared\Application\Resolver\RateLimit\GraphQlRootFieldCollector;
+use App\Shared\Application\Resolver\RateLimit\PendingTwoFactorUserResolver;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Repository\PendingTwoFactorRepositoryInterface;
+use GraphQL\Language\Parser;
 use Symfony\Component\HttpFoundation\Request;
 
 abstract class RateLimitClientTestCase extends UnitTestCase
@@ -53,7 +65,12 @@ abstract class RateLimitClientTestCase extends UnitTestCase
         ?JwtTokenConverterInterface $jwtConverter = null,
     ): ApiRateLimitClientIdentityResolver {
         return new ApiRateLimitClientIdentityResolver(
-            new ApiRateLimitPayloadValueResolver($this->createJsonSerializer()),
+            new ApiRateLimitPayloadValueResolver(
+                $this->createJsonSerializer(),
+                new ApiRateLimitGraphQlQueryValueResolver(
+                    new ApiRateLimitGraphQlQueryInspector(new ApiRateLimitGraphQlDocumentResolver())
+                )
+            ),
             $jwtConverter,
         );
     }
@@ -67,6 +84,7 @@ abstract class RateLimitClientTestCase extends UnitTestCase
         return new ApiRateLimitAuthTargetResolver(
             $pendingTwoFactorRepository,
             $resolver,
+            new ApiRateLimitPathResolver(),
         );
     }
 
@@ -77,9 +95,18 @@ abstract class RateLimitClientTestCase extends UnitTestCase
         $resolver = $clientIdentityResolver ?? $this->createClientIdentityResolver();
 
         return new ApiRateLimitGraphQlResolver(
-            $this->createJsonSerializer(),
+            new GraphQlMutationInvocationExtractor(
+                new GraphQlRequestParameterResolver($this->createJsonSerializer()),
+                new GraphQlRootFieldCollector(),
+                new GraphQlFieldInputResolver(),
+                Parser::parse(...),
+            ),
             $resolver,
-            $pendingTwoFactorRepository,
+            new ApiRateLimitPathResolver(),
+            new PendingTwoFactorUserResolver(
+                $pendingTwoFactorRepository
+                    ?? $this->createStub(PendingTwoFactorRepositoryInterface::class)
+            ),
         );
     }
 
@@ -95,61 +122,23 @@ abstract class RateLimitClientTestCase extends UnitTestCase
                 $pendingTwoFactorRepository,
                 $clientIdentityResolver,
             ),
+            new ApiRateLimitOAuthSocialTargetResolver(new ApiRateLimitPathResolver()),
             $this->createGraphQlResolver(
                 $clientIdentityResolver,
                 $pendingTwoFactorRepository,
             ),
-        );
-    }
-
-    protected function createRequestWithIp(
-        string $path,
-        string $method,
-        string $clientIp
-    ): Request {
-        return Request::create($path, $method, [], [], [], ['REMOTE_ADDR' => $clientIp]);
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    protected function resolveEndpointLimiterKeysByName(
-        ApiRateLimitRequestResolver $resolver,
-        Request $request
-    ): array {
-        return array_column($resolver->resolveEndpointLimiters($request), 'key', 'name');
-    }
-
-    /**
-     * @return list<string>
-     */
-    protected function resolveEndpointLimiterNames(
-        ApiRateLimitRequestResolver $resolver,
-        Request $request
-    ): array {
-        return array_column($resolver->resolveEndpointLimiters($request), 'name');
-    }
-
-    protected function createJsonPostRequest(
-        string $path,
-        string $body,
-        string $clientIp = '127.0.0.1'
-    ): Request {
-        return Request::create(
-            $path,
-            'POST',
-            [],
-            [],
-            [],
-            ['REMOTE_ADDR' => $clientIp, 'CONTENT_TYPE' => 'application/json'],
-            $body
+            new ApiRateLimitUserAvatarResolver(
+                $clientIdentityResolver,
+                new ApiRateLimitPathResolver(),
+            ),
+            new ApiRateLimitPathResolver(),
         );
     }
 
     /**
      * @param array<string, array<string, scalar|null>|scalar|null> $variables
      */
-    protected function createGraphQlRequest(
+    protected function createGraphQlMutationRequest(
         string $query,
         array $variables = [],
         string $clientIp = '203.0.113.7'

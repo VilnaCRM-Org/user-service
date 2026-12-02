@@ -21,11 +21,13 @@ export default function updateUser(data) {
   utils.checkUserIsDefined(user);
 
   const id = user.id;
+  // Keep the stored address: an e-mail change now needs a sign-in no older than five
+  // minutes and is confirmed through a link, which a long load run cannot satisfy.
   const generatedUser = utils.generateUser();
   const password = user.password;
 
   const payload = JSON.stringify({
-    email: generatedUser.email,
+    email: user.email,
     newPassword: password,
     initials: generatedUser.initials,
     oldPassword: password,

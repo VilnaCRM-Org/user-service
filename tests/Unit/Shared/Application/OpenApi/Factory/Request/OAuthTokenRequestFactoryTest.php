@@ -35,7 +35,7 @@ final class OAuthTokenRequestFactoryTest extends UnitTestCase
     /**
      * @return array<Parameter>
      *
-     * @psalm-return list{Parameter, Parameter, Parameter, Parameter, Parameter, Parameter, Parameter, Parameter, Parameter}
+     * @psalm-return list{Parameter, Parameter, Parameter, Parameter, Parameter, Parameter, Parameter}
      */
     private function getParams(): array
     {
@@ -46,8 +46,6 @@ final class OAuthTokenRequestFactoryTest extends UnitTestCase
             $this->getRedirectUriParam(),
             $this->getCodeParam(),
             $this->getRefreshTokenParam(),
-            $this->getUsernameParam(),
-            $this->getPasswordParam(),
             $this->getScopeParam(),
         ];
     }
@@ -57,12 +55,12 @@ final class OAuthTokenRequestFactoryTest extends UnitTestCase
         return new Parameter(
             'grant_type',
             'string',
-            'password',
+            'client_credentials',
             null,
             null,
             Requirement::REQUIRED,
-            '^(authorization_code|refresh_token|password)$',
-            enum: ['password']
+            '^(authorization_code|refresh_token|client_credentials)$',
+            enum: ['authorization_code', 'refresh_token', 'client_credentials']
         );
     }
 
@@ -132,34 +130,6 @@ final class OAuthTokenRequestFactoryTest extends UnitTestCase
             null,
             Requirement::OPTIONAL,
             '^.+$'
-        );
-    }
-
-    private function getUsernameParam(): Parameter
-    {
-        return new Parameter(
-            'username',
-            'string',
-            SchemathesisFixtures::PASSWORD_RESET_CONFIRM_EMAIL,
-            null,
-            null,
-            Requirement::REQUIRED,
-            '^.+$',
-            enum: [SchemathesisFixtures::PASSWORD_RESET_CONFIRM_EMAIL]
-        );
-    }
-
-    private function getPasswordParam(): Parameter
-    {
-        return new Parameter(
-            'password',
-            'string',
-            SchemathesisFixtures::USER_PASSWORD,
-            null,
-            null,
-            Requirement::REQUIRED,
-            '^.+$',
-            enum: [SchemathesisFixtures::USER_PASSWORD]
         );
     }
 

@@ -10,8 +10,11 @@ final class PasswordChangedEventFactory implements
     PasswordChangedEventFactoryInterface
 {
     #[\Override]
-    public function create(string $email, string $eventId): PasswordChangedEvent
-    {
-        return new PasswordChangedEvent($email, $eventId);
+    public function create(
+        string $userId,
+        string $email,
+        string $eventId
+    ): PasswordChangedEvent {
+        return new PasswordChangedEvent($userId, $email, $eventId);
     }
 }
