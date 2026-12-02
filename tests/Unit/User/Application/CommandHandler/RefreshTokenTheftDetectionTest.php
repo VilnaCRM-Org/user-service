@@ -128,6 +128,7 @@ final class RefreshTokenTheftDetectionTest extends RefreshTokenCommandHandlerTes
         $this->expectUserLookup($user);
         $this->expectNeverGraceEligibilityCheck();
         $this->refreshTokenRepository->expects($this->never())->method('save');
+        $this->expectNeverSupersede();
         $this->expectTheftDetectionResponse(
             $session,
             $user,
@@ -268,7 +269,7 @@ final class RefreshTokenTheftDetectionTest extends RefreshTokenCommandHandlerTes
         $this->refreshTokenRepository->expects($this->once())
             ->method('findBySessionId')->with($session->getId())
             ->willReturn($sessionTokens);
-        $this->refreshTokenRepository->expects($this->once())->method('save');
+        $this->expectSupersedeThenSave($session);
         $this->configureTokenRotationFactories();
         $this->accessTokenFactory->expects($this->once())
             ->method('create')->willReturn('test-access-token');

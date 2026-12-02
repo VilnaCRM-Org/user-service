@@ -83,6 +83,26 @@ final class MongoDBAuthRefreshTokenRepository extends ServiceDocumentRepository 
     }
 
     #[\Override]
+    public function supersedeActiveBySessionId(
+        string $sessionId,
+        DateTimeImmutable $supersededAt
+    ): void {
+        $result = $this->createQueryBuilder()
+            ->updateMany()
+            ->field('sessionId')->equals($sessionId)
+            ->field('rotatedAt')->equals(null)
+            ->field('revokedAt')->equals(null)
+            ->field('rotatedAt')->set($supersededAt)
+            ->field('graceUsed')->set(true)
+            ->getQuery()
+            ->execute();
+
+        if ($this->writeResultCounter->wasDocumentUpdated($result)) {
+            $this->documentManager->clear(AuthRefreshToken::class);
+        }
+    }
+
+    #[\Override]
     public function markAsRotatedIfActive(
         string $tokenHash,
         DateTimeImmutable $rotatedAt

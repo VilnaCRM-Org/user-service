@@ -43,6 +43,14 @@ We regularly update project dependencies to mitigate vulnerabilities in third-pa
 - Non-production environments must define the key in environment-specific files.
 - Production must define `OAUTH_ENCRYPTION_KEY` via deployment secrets; runtime validation fails fast when it is empty.
 
+### Refresh Token Rotation and Reuse Detection
+
+Refresh tokens rotate on every use (`POST /api/token`): the presented token is marked rotated and a new one is issued.
+
+- **One active token per session.** A session never holds more than one refresh token that is neither rotated nor revoked. `RefreshTokenIssuer` calls `AuthRefreshTokenRepositoryInterface::supersedeActiveBySessionId` before it saves the new token. In one atomic `updateMany`, that call marks every still-active token of the session as rotated and grace-used.
+- **Grace window.** A rotated token may be presented once more within `REFRESH_TOKEN_GRACE_WINDOW_SECONDS` (default 60), so a client that lost the response of a rotation can retry. The retry issues a new token and supersedes the successor that the first rotation issued, so the session still has exactly one live chain.
+- **Reuse is theft.** A superseded token is rotated and grace-used. Presenting it inside the grace window is `double_grace_use`, and after it is `grace_period_expired`. Either way the whole session and all its refresh tokens are revoked and a CRITICAL audit log is emitted. An attacker who replays a rotated token inside the grace window therefore cannot keep a second, independent chain alive: the victim's next refresh revokes both.
+
 ### GitHub CI Security Checks
 
 Our CI pipeline incorporates security checks to ensure the ongoing security of the application:

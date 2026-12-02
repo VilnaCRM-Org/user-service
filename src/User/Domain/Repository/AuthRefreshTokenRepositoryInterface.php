@@ -30,6 +30,16 @@ interface AuthRefreshTokenRepositoryInterface
      */
     public function revokeBySessionId(string $sessionId): void;
 
+    /**
+     * Enforce "at most one active refresh token per session".
+     * Marks every still-active token of the session (not rotated, not revoked)
+     * as rotated and grace-used, so any later presentation of it is theft.
+     */
+    public function supersedeActiveBySessionId(
+        string $sessionId,
+        DateTimeImmutable $supersededAt
+    ): void;
+
     public function markAsRotatedIfActive(
         string $tokenHash,
         DateTimeImmutable $rotatedAt

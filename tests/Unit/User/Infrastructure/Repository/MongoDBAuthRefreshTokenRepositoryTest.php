@@ -184,6 +184,33 @@ final class MongoDBAuthRefreshTokenRepositoryTest extends MongoDBRepositoryTestC
         $repository->revokeBySessionId($sessionId);
     }
 
+    public function testSupersedeActiveBySessionIdUpdatesActiveTokensAndClears(): void
+    {
+        $sessionId = $this->faker->uuid();
+        $supersededAt = new DateTimeImmutable();
+        $repository = $this->createRepositoryWithSupersedeResult($sessionId, $supersededAt, 1);
+
+        $this->documentManager->expects($this->never())->method('persist');
+        $this->documentManager->expects($this->never())->method('flush');
+        $this->documentManager
+            ->expects($this->once())
+            ->method('clear')
+            ->with(AuthRefreshToken::class);
+
+        $repository->supersedeActiveBySessionId($sessionId, $supersededAt);
+    }
+
+    public function testSupersedeActiveBySessionIdDoesNotClearWhenNothingWasModified(): void
+    {
+        $sessionId = $this->faker->uuid();
+        $supersededAt = new DateTimeImmutable();
+        $repository = $this->createRepositoryWithSupersedeResult($sessionId, $supersededAt, 0);
+
+        $this->documentManager->expects($this->never())->method('clear');
+
+        $repository->supersedeActiveBySessionId($sessionId, $supersededAt);
+    }
+
     public function testMarkAsRotatedIfActiveReturnsTrueWhenUpdateReturnsPositiveInt(): void
     {
         $repository = $this->createRepositoryWithUpdateResult(1);
@@ -347,5 +374,68 @@ final class MongoDBAuthRefreshTokenRepositoryTest extends MongoDBRepositoryTestC
     {
         $queryBuilder->expects($this->once())->method('getQuery')->willReturn($query);
         $query->expects($this->once())->method('execute')->willReturn($result);
+    }
+
+    private function createRepositoryWithSupersedeResult(
+        string $expectedSessionId,
+        DateTimeImmutable $supersededAt,
+        mixed $updateResult
+    ): MongoDBAuthRefreshTokenRepository {
+        $queryBuilder = $this->createMock(Builder::class);
+        $query = $this->createMock(Query::class);
+        $repository = $this->createRepositoryMockWithQueryBuilder(
+            MongoDBAuthRefreshTokenRepository::class,
+            [$this->documentManager, $this->registry, $this->writeResultCounter],
+            $queryBuilder
+        );
+
+        $queryBuilder->expects($this->once())->method('updateMany')->willReturnSelf();
+        $this->expectSupersedeQueryShape($queryBuilder, $expectedSessionId, $supersededAt);
+        $this->expectQueryResult($queryBuilder, $query, $updateResult);
+
+        return $repository;
+    }
+
+    private function expectSupersedeQueryShape(
+        Builder $queryBuilder,
+        string $expectedSessionId,
+        DateTimeImmutable $supersededAt
+    ): void {
+        $fields = [];
+        $queryBuilder->expects($this->exactly(5))->method('field')
+            ->willReturnCallback(
+                static function (string $field) use (&$fields, $queryBuilder): Builder {
+                    $fields[] = $field;
+
+                    return $queryBuilder;
+                }
+            );
+        $equals = [];
+        $queryBuilder->expects($this->exactly(3))->method('equals')
+            ->willReturnCallback(
+                static function (mixed $value) use (&$equals, $queryBuilder): Builder {
+                    $equals[] = $value;
+
+                    return $queryBuilder;
+                }
+            );
+        $sets = [];
+        $queryBuilder->expects($this->exactly(2))->method('set')
+            ->willReturnCallback(
+                function (mixed $value) use (&$sets, $queryBuilder, &$fields, &$equals,
+                    $expectedSessionId, $supersededAt): Builder {
+                    $sets[] = $value;
+                    if (count($sets) === 2) {
+                        $this->assertSame(
+                            ['sessionId', 'rotatedAt', 'revokedAt', 'rotatedAt', 'graceUsed'],
+                            $fields
+                        );
+                        $this->assertSame([$expectedSessionId, null, null], $equals);
+                        $this->assertSame([$supersededAt, true], $sets);
+                    }
+
+                    return $queryBuilder;
+                }
+            );
     }
 }

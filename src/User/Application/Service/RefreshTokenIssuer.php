@@ -30,6 +30,11 @@ final readonly class RefreshTokenIssuer
     ): RefreshTokenCommandResponse {
         $issuedAt = new DateTimeImmutable();
 
+        $this->refreshTokenRepository->supersedeActiveBySessionId(
+            $session->getId(),
+            $issuedAt
+        );
+
         $newRefreshPlain = $this->authTokenFactory->generateOpaqueToken();
         $this->refreshTokenRepository->save(
             $this->createRefreshToken($session, $newRefreshPlain, $issuedAt)
