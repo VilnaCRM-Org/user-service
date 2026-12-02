@@ -18,7 +18,8 @@ the session after the new token is saved (insert first, then supersede the other
 
 Correctness: every issuance inserts its token first and supersedes all others afterwards. The last
 supersede to run leaves only its own token active, and any token inserted before it is superseded,
-so at most one active token remains in every interleaving. Under true concurrency both tokens can
+so at most one active token remains once the issuances complete (between one issuance's save and
+its supersede two tokens are briefly active). Under true concurrency both tokens can
 end up superseded; that fails closed (the next refresh of either trips theft detection and revokes
 the session) rather than forking.
 

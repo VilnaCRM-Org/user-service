@@ -22,7 +22,7 @@ Signed-in users whose refresh token leaks, and operators who rely on rotation wi
 
 ## Outcome
 
-- A session has at most one active refresh token at any time.
+- Once each successful issuance completes, a session has at most one active refresh token (zero is possible after concurrent issuance, which fails closed). Between the save and the supersede of a single issuance two tokens are briefly active.
 - A token that a grace reuse superseded trips theft detection on its next use and revokes the
   whole session.
 - A client that retries after a lost rotation response still succeeds.

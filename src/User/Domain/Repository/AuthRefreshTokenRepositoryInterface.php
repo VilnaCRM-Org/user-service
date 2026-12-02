@@ -36,8 +36,9 @@ interface AuthRefreshTokenRepositoryInterface
      *
      * Callers must save the new token first and supersede the others after:
      * the last supersede to run leaves only its own token active and any token
-     * inserted before it is superseded, so at most one active token remains in
-     * every interleaving. Under true concurrency both tokens may end up
+     * inserted before it is superseded, so at most one active token remains
+     * once the issuances complete (two are briefly active between the save and
+     * the supersede). Under true concurrency both tokens may end up
      * superseded, which fails closed (theft detection) instead of forking.
      */
     public function supersedeActiveBySessionId(
