@@ -41,17 +41,18 @@ invisible from the operation contract. (CWE-285 — Improper Authorization. HIGH
 - **NFR-Security**: Destructive user-deletion machinery MUST be unreachable from any
   production-facing request path. The fix applies defense in depth: (1) the listener is excluded
   from base autowiring and only declared in `config/services_schemathesis.yaml`; (2) a hard
-  runtime `appEnv === 'schemathesis'` guard (`SchemathesisCleanupListener::ENVIRONMENT`). Neither layer alone is relied upon. No new secrets,
+  runtime `appEnv === 'schemathesis'` guard in the cleanup matcher
+  (`SchemathesisCleanupResolver::ENVIRONMENT`). Neither layer alone is relied upon. No new secrets,
   routes, or auth scopes are introduced.
 - **NFR-Compatibility**: No public API contract, route, request/response shape, security policy,
   or database schema changes. CI Schemathesis runs in the `schemathesis` environment, so cleanup
-  continues to work there. Constructor signature change is internal-only (DI-wired service).
+  continues to work there. The matcher's constructor change is internal-only (DI-wired service).
 - **NFR-Maintainability**: Changes follow existing repository conventions — the `$appEnv:
 '%kernel.environment%'` injection idiom already used by
   `TwoFactorEncryptionKeyConfigurationListener` / `OAuthEncryptionKeyConfigurationListener`, and
   the env-specific `services_<env>.yaml` loading convention of `MicroKernelTrait`. No new
   directories, no `*Service` suffixes, no Deptrac/threshold config edits, hexagonal boundaries
-  preserved (guard lives in the Infrastructure listener).
+  preserved (guard lives in the Infrastructure cleanup matcher).
 
 ## Out of Scope
 

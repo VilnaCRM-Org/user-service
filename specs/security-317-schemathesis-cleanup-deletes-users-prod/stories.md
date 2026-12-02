@@ -9,15 +9,13 @@
   it is never auto-defined in `dev`/`test`/`load_test`/`prod`.
 - `config/services_schemathesis.yaml`: declare the listener here (loaded only in the
   `schemathesis` env by `MicroKernelTrait`) with `autowire: true`, `$cache: '@cache.user'`,
-  `$appEnv: '%kernel.environment%'` and the `kernel.event_listener` tag for `kernel.terminate`.
+  and the `kernel.event_listener` tag for `kernel.terminate`.
 - The cleanup behavior (user-deleted events and cache tag invalidation) is kept as on main.
 
 **Test mapping**
 
 - Positive: in the `schemathesis` env the listener is wired and deletes — covered by
-  `SchemathesisCleanupListenerEnvironmentGuardTest::testListenerDeletesWhenEnvironmentIsSchemathesis`
-  and the existing `SchemathesisCleanupListenerCleanupTest` suite (built with the default
-  `schemathesis` env).
+  the existing `SchemathesisCleanupListenerCleanupTest` cases (default env `schemathesis`).
 - Negative: the container must not define the listener outside `schemathesis`, and the
   `event_dispatcher` must hold no `kernel.terminate` listener of that class — covered by the
   integration test `SchemathesisCleanupListenerRegistrationTest`.
@@ -34,22 +32,23 @@ make deptrac
 make phpinsights
 ```
 
-## Story 2 — Hard runtime environment guard in the listener (FR-2, FR-3)
+## Story 2 — Hard runtime environment guard in the cleanup matcher (FR-2, FR-3)
 
 **Change**
 
-- `src/User/Infrastructure/EventListener/SchemathesisCleanupListener.php`: add
+- `src/User/Infrastructure/Resolver/SchemathesisCleanupResolver.php`: add
   `public const ENVIRONMENT = 'schemathesis'` and a `private readonly string $appEnv`
-  constructor argument (last parameter). `__invoke` returns early when
-  `$this->appEnv !== self::ENVIRONMENT`, before any matcher/extractor/repository work.
+  constructor argument (`$appEnv: '%kernel.environment%'` in `config/services.yaml`).
+  `matches()` is false unless `$this->appEnv === self::ENVIRONMENT`, so the listener returns
+  before any extractor/repository work. The listener itself is unchanged from main.
 
 **Test mapping**
 
 - Positive: deletion still happens when `appEnv === 'schemathesis'` —
-  `testListenerDeletesWhenEnvironmentIsSchemathesis`.
+  the existing `SchemathesisCleanupListenerCleanupTest` cases.
 - Negative: a fully matching malicious batch request (cleanup header, 201, `/api/users/batch`,
   victim emails) triggers ZERO repository/delete/event/cache calls when `appEnv` is
-  `prod`/`dev`/`test`/`load_test` — `testListenerNeverDeletesOutsideSchemathesisEnvironment`
+  `prod`/`dev`/`test`/`load_test` — `testListenerDoesNothingOutsideSchemathesisEnvironment`
   (data provider). This FAILS without the guard and PASSES with it.
 - Edge: existing matcher skip cases (missing header, non-2xx status, unhandled path, malformed
   payload) remain green in the `schemathesis` env — existing

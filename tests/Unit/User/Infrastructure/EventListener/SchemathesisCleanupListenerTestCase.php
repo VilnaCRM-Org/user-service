@@ -41,7 +41,9 @@ abstract class SchemathesisCleanupListenerTestCase extends UnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->schemathesisCleanupMatcher = new SchemathesisCleanupResolver();
+        $this->schemathesisCleanupMatcher = new SchemathesisCleanupResolver(
+            SchemathesisCleanupResolver::ENVIRONMENT
+        );
         $this->emailExtractor = $this->createEmailExtractor();
         $this->repository = $this->createMock(UserRepositoryInterface::class);
         $this->eventBus = $this->createMock(EventBusInterface::class);
@@ -87,7 +89,7 @@ abstract class SchemathesisCleanupListenerTestCase extends UnitTestCase
     }
 
     protected function createListener(
-        string $appEnv = SchemathesisCleanupListener::ENVIRONMENT,
+        string $appEnv = SchemathesisCleanupResolver::ENVIRONMENT,
         ?TagAwareCacheInterface $cache = null
     ): SchemathesisCleanupListener {
         $cache ??= $this->createMock(TagAwareCacheInterface::class);
@@ -104,11 +106,10 @@ abstract class SchemathesisCleanupListenerTestCase extends UnitTestCase
             $this->eventBus,
             $this->uuidFactory,
             $this->eventFactory,
-            $this->schemathesisCleanupMatcher,
+            new SchemathesisCleanupResolver($appEnv),
             $this->emailExtractor,
             $cache,
-            $cacheKeyBuilder,
-            $appEnv
+            $cacheKeyBuilder
         );
     }
 

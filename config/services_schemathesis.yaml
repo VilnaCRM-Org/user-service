@@ -9,6 +9,5 @@ services:
     autowire: true
     arguments:
       $cache: '@cache.user'
-      $appEnv: '%kernel.environment%'
     tags:
       - { name: kernel.event_listener, event: kernel.terminate }

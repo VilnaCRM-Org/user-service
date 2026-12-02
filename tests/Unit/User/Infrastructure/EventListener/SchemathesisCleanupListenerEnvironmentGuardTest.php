@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Infrastructure\EventListener;
 
-use App\User\Infrastructure\EventListener\SchemathesisCleanupListener;
+use App\User\Infrastructure\Resolver\SchemathesisCleanupResolver;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Contracts\Cache\TagAwareCacheInterface;
@@ -41,6 +41,6 @@ final class SchemathesisCleanupListenerEnvironmentGuardTest extends
 
     public function testEnvironmentConstantIsSchemathesis(): void
     {
-        $this->assertSame('schemathesis', SchemathesisCleanupListener::ENVIRONMENT);
+        $this->assertSame('schemathesis', SchemathesisCleanupResolver::ENVIRONMENT);
     }
 }

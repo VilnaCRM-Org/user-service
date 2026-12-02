@@ -378,6 +378,11 @@ services:
     arguments:
       $batchSize: '%env(int:USER_INSERT_BATCH_SIZE)%'
 
+  # Fails closed outside APP_ENV=schemathesis (issue #317)
+  App\User\Infrastructure\Resolver\SchemathesisCleanupResolver:
+    arguments:
+      $appEnv: '%kernel.environment%'
+
   # Cached User Repository (decorator with Redis caching)
   App\User\Infrastructure\Repository\CachedUserRepository:
     arguments:

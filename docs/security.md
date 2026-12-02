@@ -58,7 +58,8 @@ the request body after a successful create that carries the `X-Schemathesis-Test
 cleanup-users` header. It exists only for the CI fuzzing harness. It is registered solely
 in `config/services_schemathesis.yaml`, which is loaded only when `APP_ENV=schemathesis`, and
 it is excluded from the `App\` autowiring in `config/services.yaml`. It also fails closed:
-outside the `schemathesis` environment its `__invoke` returns before inspecting the request.
+outside the `schemathesis` environment `SchemathesisCleanupResolver::matches()` returns false,
+so the listener stops before reading the request body.
 
 ### GitHub CI Security Checks
 

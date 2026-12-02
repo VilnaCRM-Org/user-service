@@ -6,6 +6,7 @@ namespace App\Tests\Integration\User\Infrastructure;
 
 use App\Tests\Integration\IntegrationTestCase;
 use App\User\Infrastructure\EventListener\SchemathesisCleanupListener;
+use App\User\Infrastructure\Resolver\SchemathesisCleanupResolver;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 final class SchemathesisCleanupListenerRegistrationTest extends IntegrationTestCase
@@ -14,7 +15,7 @@ final class SchemathesisCleanupListenerRegistrationTest extends IntegrationTestC
     {
         $environment = self::$kernel->getEnvironment();
 
-        self::assertNotSame(SchemathesisCleanupListener::ENVIRONMENT, $environment);
+        self::assertNotSame(SchemathesisCleanupResolver::ENVIRONMENT, $environment);
         self::assertFalse($this->container->has(SchemathesisCleanupListener::class));
     }
 
