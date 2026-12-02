@@ -3,3 +3,12 @@ services:
     class: App\Shared\Application\EventListener\UnlimitedApiRateLimitListener
     tags:
       - { name: kernel.event_listener, event: kernel.request, priority: 120 }
+
+  # Test-only cleanup hook; excluded from the App\ resource in services.yaml
+  App\User\Infrastructure\EventListener\SchemathesisCleanupListener:
+    autowire: true
+    arguments:
+      $cache: '@cache.user'
+      $appEnv: '%kernel.environment%'
+    tags:
+      - { name: kernel.event_listener, event: kernel.terminate }
