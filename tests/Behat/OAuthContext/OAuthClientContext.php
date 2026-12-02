@@ -72,19 +72,6 @@ final class OAuthClientContext implements Context
     }
 
     /**
-     * @Given passing client id :id, client secret :secret and email :email
-     */
-    public function passingIdSecretAndEmail(
-        string $id,
-        string $secret,
-        string $email
-    ): void {
-        $this->state->clientId = $id;
-        $this->state->clientSecret = $secret;
-        $this->state->username = $email;
-    }
-
-    /**
      * @Given passing client id :id, client secret :secret, redirect_uri :uri and auth code :code
      */
     public function passingIdSecretUriAndCustomAuthCode(

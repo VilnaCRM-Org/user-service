@@ -27,8 +27,6 @@ final class OAuthTokenRequestFactory implements AbstractRequestFactory
                 $this->getRedirectUriParam(),
                 $this->getCodeParam(),
                 $this->getRefreshTokenParam(),
-                $this->getUsernameParam(),
-                $this->getPasswordParam(),
                 $this->getScopeParam(),
             ]
         );
@@ -80,12 +78,12 @@ final class OAuthTokenRequestFactory implements AbstractRequestFactory
         return new Parameter(
             'grant_type',
             'string',
-            'password',
+            'client_credentials',
             null,
             null,
             Requirement::REQUIRED,
-            '^(authorization_code|refresh_token|password)$',
-            enum: ['password']
+            '^(authorization_code|refresh_token|client_credentials)$',
+            enum: ['authorization_code', 'refresh_token', 'client_credentials']
         );
     }
 
@@ -114,34 +112,6 @@ final class OAuthTokenRequestFactory implements AbstractRequestFactory
             Requirement::OPTIONAL,
             '^.+$',
             enum: [SchemathesisFixtures::OAUTH_CLIENT_SECRET]
-        );
-    }
-
-    private function getUsernameParam(): Parameter
-    {
-        return new Parameter(
-            'username',
-            'string',
-            SchemathesisFixtures::PASSWORD_RESET_CONFIRM_EMAIL,
-            null,
-            null,
-            Requirement::REQUIRED,
-            '^.+$',
-            enum: [SchemathesisFixtures::PASSWORD_RESET_CONFIRM_EMAIL]
-        );
-    }
-
-    private function getPasswordParam(): Parameter
-    {
-        return new Parameter(
-            'password',
-            'string',
-            SchemathesisFixtures::USER_PASSWORD,
-            null,
-            null,
-            Requirement::REQUIRED,
-            '^.+$',
-            enum: [SchemathesisFixtures::USER_PASSWORD]
         );
     }
 
