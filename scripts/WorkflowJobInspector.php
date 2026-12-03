@@ -67,10 +67,11 @@ final class WorkflowJobInspector
     private const STABLE_CONTEXTS = ['github', 'vars', 'inputs', 'steps'];
     /**
      * Pure expression functions. Any other function, such as hashFiles() (reads the work tree)
-     * or a status function, can change its value between steps.
+     * or a status function (`!success()` turns true after a failure), can change its value
+     * between steps.
      */
     private const STABLE_FUNCTIONS = [
-        'contains', 'startsWith', 'endsWith', 'format', 'join', 'toJSON', 'fromJSON', 'success',
+        'contains', 'startsWith', 'endsWith', 'format', 'join', 'toJSON', 'fromJSON',
     ];
 
     /**
