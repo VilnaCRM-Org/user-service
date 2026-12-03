@@ -68,6 +68,223 @@ Our CI pipeline incorporates security checks to ensure the ongoing security of t
 
 - **Symfony Security Check:** The Symfony security check is part of our CI pipeline, ensuring that our Symfony application does not have known vulnerabilities. This check is performed by the Symfony CLI tool, which scans the project's dependencies against the Symfony security advisories database. You can check the last execution result [here](https://github.com/VilnaCRM-Org/user-service/actions/workflows/symfony.yml?query=branch%3Amain).
 
+## CI credential isolation
+
+A workflow that runs pull-request code must never hold a write-capable credential (the
+VilnaCRM GitHub App token, the GPG signing key or its passphrase, a `contents: write` token).
+The workflow file of a `pull_request` run comes from the pull request itself, so a job inside
+such a workflow can never be made safe by its own steps: the PR can edit the job to print the
+secret. The design therefore has two kinds of workflow.
+
+**Read-only pull_request workflows.** `graphql-diff.yml`, `code-lint-and-prettify.yml` and
+`openapi-diff.yml` run the PR's code (`composer`, `make`, `docker`, super-linter, `bin/console`).
+They have no secret, no token-minting action, no `contents: write` (at workflow or job level) and
+every `actions/checkout` sets `persist-credentials: false`. They only upload data as artifacts
+(the spec files and the lint patch). Narrow scopes such as `checks: write` for GraphQL Inspector
+are allowed.
+
+**Privileged workflow_run workflows.** `graphql-spec-commit.yml`, `lint-fixes-commit.yml` and
+`openapi-spec-commit.yml` start when the matching pull_request workflow completes. GitHub runs
+the definition from the default branch, so a pull request cannot change them. They run only for
+successful, same-repository, non-Dependabot pull request runs on a branch other than the default
+branch. They never execute PR files (they check them out as data). They check out the PR branch, download the artifact into
+`$RUNNER_TEMP` and stage only the validated data: one file for the spec workflows, the validated
+patch for the lint workflow (`git apply --index`, no `git add .`; the `trusted/` checkout is
+deleted first). The App token is repository-scoped and is used for every push so CI re-runs on the
+bot commit.
+
+- **Stale runs.** After the checkout the job compares `git rev-parse HEAD` with
+  `workflow_run.head_sha` and skips everything when the branch has moved. The push uses
+  `git push --force-with-lease=refs/heads/$BRANCH:$TESTED_SHA origin HEAD:refs/heads/$BRANCH`, so it
+  succeeds only while the remote branch still equals the tested commit; a branch that moves after
+  the check rejects the push and a newer run handles the new tip.
+- **Symlink guard.** The PR checkout is attacker controlled, so a committed symlink such as
+  `.github/graphql-spec/spec -> ../.git/config` would turn a plain `cp` into a write outside the
+  intended file. Before copying, the job requires the artifact to be a regular non-symlink file,
+  every path component of the destination (`.github`, `.github/graphql-spec`, the file itself) to
+  be a non-symlink, the destination not to be a directory, and `realpath -m` of the destination to
+  equal the fixed path inside the workspace. The same guard runs in `graphql-diff.yml` before
+  GraphQL Inspector reads the spec.
+- **Lint patch validator.** `scripts/validate-lint-patch.sh <patch> <repo-dir>` accepts only a git
+  diff that modifies the content of existing regular files. It rejects mode changes, symlink
+  modes, renames, copies, new and deleted files, paths under `.git` or `.github/workflows/`,
+  absolute paths and `..`, and targets that are symlinks or have a symlinked parent directory,
+  and finally runs `git apply --check`. `lint-fixes-commit.yml` runs the default branch's copy of
+  the script from a second checkout in `trusted/` (never the PR's `scripts/`). The checkout of the
+  PR branch must not contain a `trusted` path. The validator also rejects a patch that touches `trusted` or a path below it. The validator splits paths NUL-safely (a newline in
+  a file name cannot hide a component), and a path such as `docs/dev/null` is a normal file name:
+  only `/dev/null` file headers are rejected.
+- A step that changes directory (`cd`, `pushd`, `popd`, `shopt -s autocd`, also through quoted
+  spellings such as `c''d`), uses ANSI-C or locale quoting (`$'...'`, `$"..."`), or sets `PWD`,
+  `OLDPWD`, `GITHUB_WORKSPACE`, `HOME` or `CDPATH` (by assignment, `read`, `printf -v`, `for`,
+  `export` or any other bare use of the name) in its run block or its `env` gets no
+  trusted-path exemption.
+- **GPG passphrase.** It is passed only in two ways: `with.passphrase` of the import action and
+  the `env` of the steps that sign. It is never written to `$GITHUB_ENV`.
+- **First run after merge.** `workflow_run` workflows only take effect from the default branch, so
+  their first real run happens after this change is merged. Until then the pull_request workflows
+  produce artifacts but nothing commits them.
+
+### What the checker enforces
+
+**The primary guarantee is not the checker.** A `workflow_run` workflow always comes from the
+default branch, so it is reviewed like any other change to that branch (CODEOWNERS and the
+approved-config-change label). The checker is a defence-in-depth denylist that catches common
+mistakes in such a review. It cannot prove that a run block is safe: indirect execution, for
+example a command that spawns a shell through another tool, can slip past a denylist. Reviewers of
+`workflow_run` changes must still read the run blocks.
+
+`scripts/check-workflow-secret-isolation.php` (`make check-workflow-secret-isolation`, part of
+`make ci`) fails when:
+
+- a `pull_request` or `pull_request_target` workflow has no top-level `permissions:` block,
+  grants `contents: write` or `write-all`, references a privileged secret (`secrets.NAME` or
+  `secrets['NAME']`, case-insensitive, also in workflow-level `env`) or a token-minting action,
+  or has an `actions/checkout` (matched case-insensitively, so `Actions/Checkout@v4` counts) without
+  `persist-credentials: false`. Any other access to
+  `secrets` is rejected too, because the checker cannot see which secret it reads
+  (`toJSON(secrets)`, `secrets[matrix.x]`, `secrets: inherit`), also when the expression hides
+  it behind a quoted `}}` (`${{ format('}}{0}', toJSON(secrets)) }}`); the word inside a single-quoted
+  string literal (`github.ref_name == 'secrets'`) is not an access. Explicit non-privileged literal
+  names such as `secrets.CODECOV_TOKEN` and `secrets.GITHUB_TOKEN` stay allowed;
+- a `workflow_run` workflow has a checkout without `persist-credentials: false` or a job that
+  runs untrusted code: super-linter, setup-node, setup-php, `make`, `composer`, `npm`, `docker`,
+  `php`, an interpreter or launcher (`bash`, `sh`, `python`, `node`, `xargs`, `awk`, `env`,
+  `eval`, `exec`, `find -exec`, ...) on anything, a `./` path, `scripts/`, `bin/`, `vendor/`, any
+  path with `..`, a local action (`uses: ./...`), an absolute interpreter path such as
+  `/bin/bash ci.sh` or `/usr/bin/env python x` (the basename counts), or a `shell:` (step level or
+  inherited from `defaults.run.shell` at job or workflow level) that is not one of the built-in
+  names `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd` (`bash ci.sh {0}` is rejected).
+  Quoting is removed as the shell removes it, in two separate ways. An opening quote is removed
+  only at a command position (line start or after `;`, `&`, `|`, `(`, `)` or a backtick) or before an
+  absolute path (`sudo "/bin/bash" ci.sh` still counts), and a whole quoted interpreter or
+  untrusted command name is unquoted only in an executable position: at a command position, after
+  a shell keyword there (`then`, `else`, `elif`, `do`, `if`, `while`, `until`, `!`, `{`)
+  or after a launcher there (`sudo`, `env`, `exec`, `command`, `nohup`, `time`, `xargs`, `nice`,
+  `timeout`, `stdbuf`). Of a launcher's arguments only options (`-E`, `-n`, `--signal=KILL`)
+  with at most one unquoted value each (`-u root`, `-n 5`), numbers (`10s`) and `NAME=value`
+  assignments are skipped; the first other unquoted word is the command itself, so a later
+  quoted word is only its argument. An option without a value that is followed by the command
+  (`sudo -E grep 'bash' f`) is read as taking it as its value, so that case is rejected.
+  `sudo "bash" ci.sh`, `sudo -u root "bash" ci.sh`, `timeout -s KILL 10 "bash" ci.sh`,
+  `env "sh" x.sh`, `nice -n 5 "bash" ci.sh` and
+  `if true; then "bash" ci.sh; fi` and a case arm (`y) "bash" ci.sh;;`) count, while `echo "make a backup"`, `grep 'bash' README.md`
+  and `nice -n 5 grep 'bash' README.md` are not commands. Quotes and backslashes inside a word are always removed, so `/bin/ba"sh" ci.sh` and
+  `ba\sh ci.sh` count as `bash ci.sh`. The launcher pattern is atomic and unambiguous, so a long run of options cannot exhaust the PCRE backtracking limit; should any regular expression of the checker still fail, it throws and the file is reported as `check failed: ...` (non-zero exit), never as an empty text that passes. Text printed by `echo` or `printf` is also checked for
+  `..` and `find -exec` only after the printed argument is masked, so `echo "parent path: ../"`
+  is not a traversal, while a substitution inside it (`echo "$(cat ../x)"`) still is. A quoted argument of `echo` or `printf` is only
+  printed (`echo "please make a backup"`), unless it holds `$(` or a backtick; an `echo` inside
+  another quoted string (`echo "echo '$(make build)'"`) is not a printing command. A
+  checkout whose `path` is `trusted` or below it must use no `repository` (or
+  `${{ github.repository }}`) and no `ref` (or exactly
+  `${{ github.event.repository.default_branch }}`), so `trusted/` can only hold the default branch;
+- any run block of any workflow mentions `$GITHUB_ENV` and also references a secret expression
+  (`secrets.`, `secrets[`, a bare `secrets` context such as `toJSON(secrets)`, a whole `github`, `steps` or `needs` context such as `toJSON(github)` (it holds `github.token`), a whole `env` context such as `toJSON(env)` while an env alias holds a secret, `github.token`, `github['token']`, `outputs.token`) or an alias: an env
+  variable bound at workflow, job or step level to such an expression and used as `$NAME`,
+  `${NAME}` or `env.NAME`; inside an `env:` value only `${{ env.NAME }}` is an alias, because
+  GitHub does not expand a literal `$NAME` there, and only the `${{ }}` expressions of an env
+  value are scanned for secrets, so a literal `secrets.example` is not a secret. A string literal
+inside an expression is blanked before the secret expression and the `env.NAME` references are
+matched, so `${{ 'secrets.example' }}` and `${{ 'env.NAME' }}` are no reference while
+`secrets['EXAMPLE']` and `env['NAME']` still are. In a run block a secret expression and an
+`env.NAME` alias also count only inside `${{ }}`, so `echo STATUS=docs.secrets.example >> "$GITHUB_ENV"`
+is not a leak, while the shell aliases (`$NAME`, `${NAME}`) are matched in the whole run block,
+since a literal such as `${{ '$NAME' }}` is rendered into the shell text. Aliases are resolved across scopes until nothing changes (a variable
+  defined from `env.X` where X is an alias is an alias too), and a non-secret value in an inner
+  scope overrides an outer alias of the same name. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
+  groups are covered;
+- a workflow file parses to no mapping (comments only, empty or a scalar): it is reported as
+  `<file>: check failed: workflow does not contain a mapping` with a non-zero exit, and the other
+  files are still checked;
+- the workflows directory is missing or has no workflow files (fail closed).
+
+Rule notes (#478):
+
+- A privileged secret name counts only inside a parsed `${{ }}` body (any field: `with`, `env`,
+  `run`, `if`), so a step `name:` that mentions `secrets.GPG_PASSPHRASE` is no read; a token
+  action is matched separately against the `uses` values.
+- `bash "$PWD/trusted/ci.sh"` is trusted after a verified checkout exactly as `bash trusted/ci.sh`:
+  both use the one workspace-root spelling list (`WorkflowTrustedPathInspector::WORKSPACE_ROOT`),
+  and a `..` component or missing proof still fails.
+- Any secret alias named in run text counts as a possible expansion, including inside single
+  quotes, because heredocs, `eval` and `sh -c` re-evaluate quoted text.
+
+The only path a `workflow_run` job may execute is inside `trusted/` (for example
+`bash trusted/scripts/validate-lint-patch.sh` or `bash ./trusted/scripts/...`). That directory holds the default branch's copy,
+not the PR's files. The trusted token ends at whitespace, quotes and the shell separators ; & | ( ) and the backtick, so chaining
+another command after it is still checked. A path containing `..` is never accepted.
+
+A `trusted/` path (a run step or a `uses: ./trusted/...` action) is accepted only when the same job
+proves that `trusted/` holds the default branch: an earlier `actions/checkout` (the action identity
+before `@` must equal `actions/checkout`, compared case-insensitively, so `evil/actions/checkout-lookalike` is just another action) with `path: trusted`
+and the default-branch origin above; the checkout `path` must be exactly the trusted root (a
+checkout into `trusted/sub` gives no proof). When another checkout ran before it (the PR head at the
+workspace root can ship its own `trusted/`), a step between them must fail on an existing path
+(`if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`). A later checkout or action that
+writes to `trusted/` (for example `download-artifact` with `path: trusted`) removes the proof, and
+so does a run step that names the trusted path other than as the argument of an interpreter
+(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` and `bash -e trusted/scripts/x.sh` are fine; only the value-less flags `-e`, `-u`, `-x` and `-v`, also combined, may come before the script, so `node -r trusted/x.js evil.js` and `node --require trusted/x.js evil.js` are untrusted). The workspace root before `trusted` may be spelled `./`, `$PWD/`, `${PWD}/`, `~+/`, `$GITHUB_WORKSPACE/`, `${GITHUB_WORKSPACE}/` or `${{ github.workspace }}/`, also inside quotes, and every spelling counts as a reference to the trusted path (`cp evil.sh "$PWD/trusted/ci.sh"`). The step
+that writes into `trusted/` gets no proof for itself either, so `cp evil.sh trusted/ci.sh; bash
+trusted/ci.sh` in one step is rejected. The
+reservation step must start (comments aside) with the fixed guard
+`if [ -e trusted ] || [ -L trusted ]; then [echo "..."]; exit 1; fi`; the guard text inside a
+comment, an `echo` or a quoted string does not count, and the guard must be the whole script:
+only an optional final `;`, white space or comments may follow `fi`, so `fi &`, `fi || true`
+or a later command such as `mkdir trusted` gives no evidence (the step is then an ordinary step
+that touches `trusted`). Its optional `echo` message may hold no backslash,
+`$` or backtick, so an escaped quote cannot move `exit 1; fi` into the string, and a `;` or a
+newline must separate the message, `exit 1` and `fi` (`echo "guard" exit 1` only prints).
+Within each command only spaces and tabs may separate words, so a newline cannot split `exit`
+from `1`.
+The reservation step must run in the workspace root: a `working-directory` on the step or in
+`defaults.run` of its job or workflow makes it check another directory (a job's
+`defaults.run.working-directory` applies to `run` steps only, not to `uses` steps), so it gives no evidence,
+unless the effective value is exactly `.` or `./`. The same holds for the step that executes from
+`trusted/`: a relative `trusted/...` path resolves below another `working-directory` (`sub/trusted`),
+so such a step gets no trusted proof. A checkout whose `path` is provably disjoint from `trusted/`
+(a relative path such as `other`, with no `..`, `$` or `${{`, not the workspace root and not
+starting with `trusted`) keeps the proof, but only while nothing untrusted can be in the workspace: after
+a root checkout, an earlier disjoint checkout or any other step except the app-token action (a run
+step, the reservation step included, may create `ln -s "$GITHUB_WORKSPACE" other`), the path could be a symlink to `trusted/`,
+which actions/checkout follows, so that checkout removes the proof. Any other
+checkout (the workspace root, `trusted/sub` or a path the checker cannot resolve) removes it too. A run step that only mentions a name starting with
+`trusted` (`touch trusted-status.txt`, `trusted!x`, `trusted,x}.txt`, `{trusted}`) does not remove the proof. The proof is removed
+when `trusted` is followed by `/`, the end of the script, white space, a shell operator or quote, a
+glob (`trusted*`) or the start of a brace or `$` expansion, and also when `trusted` or
+`trusted/...` is a member of a brace expansion with a comma (`{trusted,x}`, `{x,./trusted}`). A `#` inside a quoted string is not a comment, so the guard
+`echo "Reserved path #1"; exit 1` still counts, while a commented-out guard does not.
+The reservation and the trusted checkout count only under their own `if:` condition and
+without `continue-on-error`: a step that executes from `trusted/` must have exactly the same
+`if:` as the trusted checkout (and the reservation, when one is needed), and must not use
+`always()`, `failure()` or `cancelled()`, so it never runs when either was skipped or failed. That condition may read only contexts
+that cannot change between steps (`vars`, `inputs`, job-invariant `github` properties such as
+`github.event.*`, `github.event_name`, `github.ref`, `github.sha`, `github.repository` and
+`github.actor`, and `steps.<id>` of a step that ran before the evidence). The per-step properties
+`github.action`, `github.action_path`, `github.action_ref`, `github.action_repository` and
+`github.action_status` are not stable, and `github['...']` bracket access, an object filter
+directly on the context (`steps.*.outputs.x`, `github.*`), and a whole context
+such as `toJSON(github)` or `toJSON(steps)` are rejected (a filter below a stable property, such as
+`github.event.workflow_run.pull_requests.*.number`, is allowed); a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
+later step can change, gives no proof. Only pure functions are allowed (`contains`, `startsWith`,
+`endsWith`, `format`, `join`, `toJSON`, `fromJSON`); `hashFiles()` reads the work
+tree and status functions such as `success()` change after a failure, so they give no proof. Conditions are compared as text with white space removed outside string
+literals only.
+Without the proof, `trusted/` is treated like any other PR path.
+
+The privileged names are the `PRIVILEGED_SECRETS` constant plus the token actions. A new
+write-capable secret must be added to that constant, or the checker will not know it is
+privileged.
+
+The lint patch validator also rejects `/dev/null` headers and any file header whose old and new
+paths differ.
+
+### Accepted residual risk: CODECOV_TOKEN
+
+`CODECOV_TOKEN` is deliberately not in `PRIVILEGED_SECRETS`. It is upload-only and is used in the
+same job as the PR tests in `tests.yml` and `codecov.yml`, so PR code could misuse it only to
+upload fake coverage reports. It cannot write to the repository. This is an accepted residual
+risk.
+
 ## Reporting Security Vulnerabilities
 
 - Please disclose any security issues or vulnerabilities found to the maintainers privately through the [GitHub security system](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing/privately-reporting-a-security-vulnerability) and do not disclose them publicly until they have been addressed.
