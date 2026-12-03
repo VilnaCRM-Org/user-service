@@ -163,7 +163,7 @@ final class WorkflowJobInspector
             return [...$evidence, 'reserved' => $this->guard($step, $earlier)];
         }
         if (!$this->usesAny($step, ['actions/checkout'])) {
-            return $this->writesTrusted($step) ? [...$evidence, 'verified' => null] : $evidence;
+            return $this->writesTrusted($step) ? ['root' => true] + self::NO_EVIDENCE : $evidence;
         }
         if (!$this->writesTrusted($step)) {
             return ['root' => true, 'reserved' => null, 'verified' => null];
