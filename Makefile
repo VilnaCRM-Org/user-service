@@ -517,6 +517,9 @@ validate-openapi-spec: generate-openapi-spec build-spectral-docker ## Generate a
 validate-configuration: ## Validate configuration structure and detect locked file modifications
 	./scripts/validate-configuration.sh
 
+check-workflow-secret-isolation: ## Fail when a pull_request workflow mixes privileged credentials with untrusted code (optional: WORKFLOWS_DIR=<dir>)
+	php scripts/check-workflow-secret-isolation.php $(WORKFLOWS_DIR)
+
 openapi-diff: generate-openapi-spec ## Compare the generated OpenAPI spec against the base reference using OpenAPI Diff
 	./scripts/openapi-diff.sh $(or $(base_ref),origin/main)
 
@@ -552,6 +555,7 @@ ci-static-analysis:
 	@$(MAKE) check-requirements
 	@$(MAKE) check-security
 	@$(MAKE) validate-configuration
+	@$(MAKE) check-workflow-secret-isolation
 	@$(MAKE) check-jwt-key-permissions
 	@$(MAKE) psalm
 	@$(MAKE) psalm-security
@@ -585,6 +589,7 @@ ci-sequential: ## Run CI checks sequentially (fallback if parallel execution has
 	if ! make check-security; then failed_checks="$$failed_checks\n❌ security analysis"; fi; \
 	echo "4️⃣  Validating locked configuration files..."; \
 	if ! make validate-configuration; then failed_checks="$$failed_checks\n❌ configuration validation"; fi; \
+	if ! make check-workflow-secret-isolation; then failed_checks="$$failed_checks\n❌ workflow secret isolation"; fi; \
 	echo "5️⃣  Fixing code style with PHP CS Fixer..."; \
 	if ! make phpcsfixer; then failed_checks="$$failed_checks\n❌ PHP CS Fixer"; fi; \
 	echo "6️⃣  Running static analysis with Psalm..."; \

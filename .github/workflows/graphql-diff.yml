@@ -4,22 +4,60 @@ on:
   pull_request:
 
 permissions:
-  contents: write
-  pull-requests: write
-  checks: write
-  statuses: write
+  contents: read
 
 jobs:
-  graphql-diff:
-    name: Openapi-diff
+  # Untrusted job: runs PR-controlled code (composer, make, docker). It holds no secrets,
+  # no App token and no persisted git credentials, and it only produces data.
+  generate-spec:
+    name: GraphQL spec generation
     runs-on: ubuntu-latest
+    if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
+    permissions:
+      contents: read
     steps:
-      - name: Dependabot skip
-        if: github.event.pull_request.user.login == 'dependabot[bot]'
-        run: echo "Skipping GraphQL diff checks for Dependabot PR"
+      - uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc
+        with:
+          php-version: ${{ vars.PHP_VERSION }}
 
+      - name: Checkout Repository
+        uses: actions/checkout@eef61447b9ff4aafe5dcd4e0bbf5d482be7e7871
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Dependencies
+        run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
+
+      - name: Start application
+        run: make start
+
+      - name: Generate GraphQL spec
+        run: make generate-graphql-spec
+
+      - name: Copy graphql spec to host
+        run: docker cp user-service-php-1:/srv/app/.github/graphql-spec/spec .github/graphql-spec/spec
+
+      - name: Upload GraphQL spec
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: graphql-spec
+          path: .github/graphql-spec/spec
+          if-no-files-found: error
+          retention-days: 1
+
+  # Privileged job: mints the App token and pushes. It never runs PR-controlled code;
+  # it only copies one data file produced by the untrusted job.
+  commit-spec:
+    name: Commit GraphQL spec
+    runs-on: ubuntu-latest
+    needs: generate-spec
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    permissions:
+      contents: read
+    steps:
       - name: Generate token with necessary permissions
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         id: generate_token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
         with:
@@ -27,13 +65,7 @@ jobs:
           private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
           permission-contents: write
 
-      - uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        with:
-          php-version: ${{ vars.PHP_VERSION }}
-
       - name: Checkout Repository
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         uses: actions/checkout@eef61447b9ff4aafe5dcd4e0bbf5d482be7e7871
         with:
           token: ${{ steps.generate_token.outputs.token }}
@@ -41,8 +73,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Download GraphQL spec
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: graphql-spec
+          path: ${{ runner.temp }}/graphql-spec
+
+      - name: Install generated spec
+        run: |
+          test -f "$RUNNER_TEMP/graphql-spec/spec"
+          test ! -L "$RUNNER_TEMP/graphql-spec/spec"
+          mkdir -p .github/graphql-spec
+          cp "$RUNNER_TEMP/graphql-spec/spec" .github/graphql-spec/spec
+
       - name: Configure Git token auth
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: |
           cat > "$RUNNER_TEMP/git-askpass.sh" <<'EOF'
           #!/usr/bin/env bash
@@ -55,24 +99,7 @@ jobs:
           echo "GIT_ASKPASS=$RUNNER_TEMP/git-askpass.sh" >> "$GITHUB_ENV"
           echo "GIT_TERMINAL_PROMPT=0" >> "$GITHUB_ENV"
 
-      - name: Install Dependencies
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
-
-      - name: Start application
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        run: make start
-
-      - name: Generate GraphQL spec
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        run: make generate-graphql-spec
-
-      - name: Copy openapi spec to host
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        run: docker cp user-service-php-1:/srv/app/.github/graphql-spec/spec .github/graphql-spec/spec
-
       - name: Commit changes
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         env:
           PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
         uses: EndBug/add-and-commit@a94899bca583c204427a224a7af87c02f9b325d5
@@ -81,8 +108,35 @@ jobs:
           github_token: ${{ steps.generate_token.outputs.token }}
           message: 'feat(#${{ github.event.number }}): generate graphql spec'
 
+  # Runs no PR-controlled code and uses only the repository-scoped github.token.
+  graphql-inspector:
+    name: GraphQL Inspector
+    runs-on: ubuntu-latest
+    needs: generate-spec
+    if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@eef61447b9ff4aafe5dcd4e0bbf5d482be7e7871
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download GraphQL spec
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: graphql-spec
+          path: ${{ runner.temp }}/graphql-spec
+
+      - name: Install generated spec
+        run: |
+          mkdir -p .github/graphql-spec
+          cp "$RUNNER_TEMP/graphql-spec/spec" .github/graphql-spec/spec
+
       - name: GraphQL Inspector
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         uses: graphql-hive/graphql-inspector@7180fcae8260a734d526d66157c1a361c00f04d6 # release-1787234790800
         with:
           schema: '${{ github.event.pull_request.base.ref }}:.github/graphql-spec/spec'

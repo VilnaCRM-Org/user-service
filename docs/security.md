@@ -68,6 +68,28 @@ Our CI pipeline incorporates security checks to ensure the ongoing security of t
 
 - **Symfony Security Check:** The Symfony security check is part of our CI pipeline, ensuring that our Symfony application does not have known vulnerabilities. This check is performed by the Symfony CLI tool, which scans the project's dependencies against the Symfony security advisories database. You can check the last execution result [here](https://github.com/VilnaCRM-Org/user-service/actions/workflows/symfony.yml?query=branch%3Amain).
 
+## CI credential isolation
+
+Workflows triggered by `pull_request` must never run pull-request code in a job that holds a
+write-capable credential (the VilnaCRM GitHub App token, the GPG signing key or its
+passphrase). Pull-request code can plant git hooks, rewrite `.git/config` or overwrite cached
+action code, and anything that runs later in the same job inherits the credential.
+
+- The untrusted job runs the PR code (`composer`, `make`, `docker`, super-linter). It has
+  `contents: read`, no `secrets.*`, `persist-credentials: false`, and only uploads data
+  (the generated GraphQL spec, or a lint fix patch) as an artifact.
+- The privileged job (`needs:` the untrusted job, same-repository non-Dependabot PRs only)
+  mints the App token and pushes. It runs no PR code. It downloads the artifact into
+  `$RUNNER_TEMP`, installs the single spec file or validates the patch (no `.github/workflows/`,
+  `.git`, symlinks or mode changes) and commits. The GPG passphrase is passed only through the
+  `env` of the steps that need it, never through `$GITHUB_ENV`.
+- `scripts/check-workflow-secret-isolation.php` (`make check-workflow-secret-isolation`, part
+  of `make ci`) enforces this statically: in a `pull_request` workflow a privileged job must not
+  run `make`, `composer`, `npm`, `docker`, `php` and similar commands, super-linter, setup-node
+  or setup-php, or write a secret to `$GITHUB_ENV`, and every `actions/checkout` must set
+  `persist-credentials: false`. `CODECOV_TOKEN` is not treated as privileged because it can
+  only upload coverage reports.
+
 ## Reporting Security Vulnerabilities
 
 - Please disclose any security issues or vulnerabilities found to the maintainers privately through the [GitHub security system](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing/privately-reporting-a-security-vulnerability) and do not disclose them publicly until they have been addressed.
