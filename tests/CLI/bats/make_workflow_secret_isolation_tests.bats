@@ -1818,6 +1818,8 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+      - id: fresh
+        run: echo "current=true" >> "$GITHUB_OUTPUT"
       - name: reserve
         if: ${{ steps.fresh.outputs.current == 'true' }}
         run: |
@@ -2018,4 +2020,79 @@ YAML
   run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
+}
+
+@test "workflow secret isolation check fails when a shared condition reads env that a later step can change" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - if: ${{ env.READY == 'true' }}
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - if: ${{ env.READY == 'true' }}
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - run: echo "READY=true" >> "$GITHUB_ENV"
+      - if: ${{ env.READY == 'true' }}
+        run: bash trusted/ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when a shared condition reads the output of a step after the trusted checkout" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - if: ${{ steps.later.outputs.ready == 'true' }}
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - if: ${{ steps.later.outputs.ready == 'true' }}
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - id: later
+        run: echo "ready=true" >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.later.outputs.ready == 'true' }}
+        run: bash trusted/ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
 }

@@ -173,7 +173,10 @@ writes to `trusted/` (for example `download-artifact` with `path: trusted`) remo
 The reservation and the trusted checkout count only under their own `if:` condition and
 without `continue-on-error`: a step that executes from `trusted/` must have exactly the same
 `if:` as the trusted checkout (and the reservation, when one is needed), and must not use
-`always()`, `failure()` or `cancelled()`, so it never runs when either was skipped or failed.
+`always()`, `failure()` or `cancelled()`, so it never runs when either was skipped or failed. That condition may read only contexts
+that cannot change between steps (`github`, `vars`, `inputs`, and `steps.<id>` of a step that
+ran before the evidence); a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
+later step can change, gives no proof.
 Without the proof, `trusted/` is treated like any other PR path.
 
 The privileged names are the `PRIVILEGED_SECRETS` constant plus the token actions. A new

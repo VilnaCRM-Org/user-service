@@ -59,6 +59,12 @@ final class WorkflowJobInspector
      * would not stop it.
      */
     private const STATUS_FUNCTIONS = '/\b(?:always|failure|cancelled)\s*\(/';
+    /**
+     * Contexts whose value cannot change between the steps of a job. `steps.<id>` is stable
+     * only for a step that finished before the evidence; `env`, `job` and `runner` can change
+     * (for example through $GITHUB_ENV).
+     */
+    private const STABLE_CONTEXTS = ['github', 'vars', 'inputs', 'steps'];
 
     /**
      * Problems of a job or workflow fragment of a pull_request workflow: it must be read-only,
@@ -101,11 +107,13 @@ final class WorkflowJobInspector
         $shell = $shell === '' ? $workflowShell : $shell;
         $problems = [];
         $evidence = self::NO_EVIDENCE;
+        $earlier = [];
         foreach ($this->steps($job) as $step) {
             $trusted = $this->trustedApplies($step, $evidence);
             $stepProblems = $this->stepProblems($step, $shell, $trusted);
             $problems = [...$problems, ...$stepProblems];
-            $evidence = $this->trustedEvidence($step, $evidence);
+            $evidence = $this->trustedEvidence($step, $evidence, $earlier);
+            $earlier[] = is_string($step['id'] ?? null) ? $step['id'] : '';
         }
 
         return array_values(array_unique($problems));
@@ -137,13 +145,14 @@ final class WorkflowJobInspector
      *
      * @param array<array-key, array|scalar|null> $step
      * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
+     * @param list<string> $earlier the ids of the steps before this one
      *
      * @return array{root: bool, reserved: ?string, verified: ?string}
      */
-    private function trustedEvidence(array $step, array $evidence): array
+    private function trustedEvidence(array $step, array $evidence, array $earlier): array
     {
         if (preg_match(self::RESERVATION, $this->run($step)) === 1) {
-            return [...$evidence, 'reserved' => $this->guard($step)];
+            return [...$evidence, 'reserved' => $this->guard($step, $earlier)];
         }
         if (!$this->usesAny($step, ['actions/checkout'])) {
             return $this->writesTrusted($step) ? [...$evidence, 'verified' => null] : $evidence;
@@ -151,7 +160,7 @@ final class WorkflowJobInspector
         if (!$this->writesTrusted($step)) {
             return ['root' => true, 'reserved' => null, 'verified' => null];
         }
-        $guard = $this->trustedCheckoutIsForeign($step) ? null : $this->guard($step);
+        $guard = $this->trustedCheckoutIsForeign($step) ? null : $this->guard($step, $earlier);
         $reserved = !$evidence['root'] || $evidence['reserved'] === $guard;
 
         return [...$evidence, 'verified' => $reserved ? $guard : null];
@@ -176,15 +185,35 @@ final class WorkflowJobInspector
 
     /**
      * The condition a step's evidence holds under, or null when the step can fail without
-     * stopping the job.
+     * stopping the job or its condition could have another value at a later step.
      *
      * @param array<array-key, array|scalar|null> $step
+     * @param list<string> $earlier
      */
-    private function guard(array $step): ?string
+    private function guard(array $step, array $earlier): ?string
     {
         $continue = $step['continue-on-error'] ?? false;
+        $condition = $this->condition($step);
+        $fails = $continue === false || $continue === 'false';
 
-        return $continue === false || $continue === 'false' ? $this->condition($step) : null;
+        return $fails && $this->stableCondition($condition, $earlier) ? $condition : null;
+    }
+
+    /**
+     * True when the condition reads only stable contexts, and `steps.<id>` only of earlier
+     * steps, so it has the same value at every later step.
+     *
+     * @param list<string> $earlier
+     */
+    private function stableCondition(string $condition, array $earlier): bool
+    {
+        $code = (string) preg_replace("/'(?:[^']|'')*'/", "''", $condition);
+        preg_match_all('/(?<![\w.-])([A-Za-z_][\w-]*)(?=[.\[])/', $code, $contexts);
+        preg_match_all('/(?<![\w.-])steps\.([\w-]+)/', $code, $steps);
+
+        return array_diff($contexts[1], self::STABLE_CONTEXTS) === []
+            && array_diff($steps[1], array_filter($earlier)) === []
+            && !str_contains($code, 'steps[');
     }
 
     /**
