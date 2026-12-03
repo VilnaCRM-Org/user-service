@@ -137,7 +137,8 @@ example a command that spawns a shell through another tool, can slip past a deny
   `secrets['NAME']`, case-insensitive, also in workflow-level `env`) or a token-minting action,
   or has an `actions/checkout` without `persist-credentials: false`. Any other access to
   `secrets` is rejected too, because the checker cannot see which secret it reads
-  (`toJSON(secrets)`, `secrets[matrix.x]`, `secrets: inherit`). Explicit non-privileged literal
+  (`toJSON(secrets)`, `secrets[matrix.x]`, `secrets: inherit`); the word inside a single-quoted
+  string literal (`github.ref_name == 'secrets'`) is not an access. Explicit non-privileged literal
   names such as `secrets.CODECOV_TOKEN` and `secrets.GITHUB_TOKEN` stay allowed;
 - a `workflow_run` workflow has a checkout without `persist-credentials: false` or a job that
   runs untrusted code: super-linter, setup-node, setup-php, `make`, `composer`, `npm`, `docker`,
@@ -147,13 +148,17 @@ example a command that spawns a shell through another tool, can slip past a deny
   `/bin/bash ci.sh` or `/usr/bin/env python x` (the basename counts; quotes and backslashes are removed as the shell removes them, so `"/bin/bash" ci.sh`, `/bin/ba"sh" ci.sh` and `ba\sh ci.sh` count as `bash ci.sh`), or a `shell:` (step level or
   inherited from `defaults.run.shell` at job or workflow level) that is not one of the built-in
   names `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd` (`bash ci.sh {0}` is rejected). A
+  quote is removed only at a command position (line start or after `;`, `&`, `|`, `(` or a
+  backtick) or before an absolute path (`sudo "/bin/bash" ci.sh` still counts), so
+  `echo "make a backup"` is not a command. A
   checkout whose `path` is `trusted` or below it must use no `repository` (or
   `${{ github.repository }}`) and no `ref` (or exactly
   `${{ github.event.repository.default_branch }}`), so `trusted/` can only hold the default branch;
 - any run block of any workflow mentions `$GITHUB_ENV` and also references a secret expression
   (`secrets.`, `secrets[`, `github.token`, `github['token']`, `outputs.token`) or an alias: an env
   variable bound at workflow, job or step level to such an expression and used as `$NAME`,
-  `${NAME}` or `env.NAME`. Aliases are resolved across scopes until nothing changes (a variable
+  `${NAME}` or `env.NAME`; inside an `env:` value only `${{ env.NAME }}` is an alias, because
+  GitHub does not expand a literal `$NAME` there. Aliases are resolved across scopes until nothing changes (a variable
   defined from `env.X` where X is an alias is an alias too), and a non-secret value in an inner
   scope overrides an outer alias of the same name. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
   groups are covered;
@@ -166,10 +171,14 @@ another command after it is still checked. A path containing `..` is never accep
 
 A `trusted/` path (a run step or a `uses: ./trusted/...` action) is accepted only when the same job
 proves that `trusted/` holds the default branch: an earlier `actions/checkout` with `path: trusted`
-and the default-branch origin above. When another checkout ran before it (the PR head at the
+and the default-branch origin above; the checkout `path` must be exactly the trusted root (a
+checkout into `trusted/sub` gives no proof). When another checkout ran before it (the PR head at the
 workspace root can ship its own `trusted/`), a step between them must fail on an existing path
 (`if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`). A later checkout or action that
-writes to `trusted/` (for example `download-artifact` with `path: trusted`) removes the proof.
+writes to `trusted/` (for example `download-artifact` with `path: trusted`) removes the proof, and
+so does a run step that names the trusted path other than as the argument of an interpreter
+(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` is fine). The
+reservation must be an executable line: text inside a shell comment does not count.
 The reservation and the trusted checkout count only under their own `if:` condition and
 without `continue-on-error`: a step that executes from `trusted/` must have exactly the same
 `if:` as the trusted checkout (and the reservation, when one is needed), and must not use

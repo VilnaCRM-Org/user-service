@@ -47,6 +47,8 @@ final class WorkflowJobInspector
         . '|GITHUB_WORKSPACE\}?/' . self::PR_SCRIPT_DIRECTORIES . '#';
     private const PR_SCRIPT_DIRECTORIES = '(?:scripts|bin|vendor)/';
     private const TRUSTED_PATH = '#^(?:\./)?trusted(?:/|$)#';
+    private const TRUSTED_ROOT_PATH = '#^(?:\./)?trusted/?$#';
+    private const TRUSTED_RUN_INTERPRETERS = 'bash|sh|zsh|python3?|node|perl|ruby|source|\.';
     /**
      * A step that fails when the pull request already ships the trusted path, for example
      * `if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`.
@@ -54,6 +56,7 @@ final class WorkflowJobInspector
     private const RESERVATION
         = '#\[\s+-[eL]\s+["\']?(?:\./)?trusted["\']?\s+\][^\n]*\n?[^\n]*\bexit\s+1\b#';
     private const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
+    private const ROOT_WRITTEN = ['root' => true, 'reserved' => null, 'verified' => null];
     /**
      * Status functions let a step run after an earlier step failed, so a failed reservation
      * would not stop it.
@@ -159,19 +162,66 @@ final class WorkflowJobInspector
      */
     private function trustedEvidence(array $step, array $evidence, array $earlier): array
     {
-        if (preg_match(self::RESERVATION, $this->run($step)) === 1) {
+        if ($this->isReservation($step)) {
             return [...$evidence, 'reserved' => $this->guard($step, $earlier)];
         }
         if (!$this->usesAny($step, ['actions/checkout'])) {
-            return $this->writesTrusted($step) ? ['root' => true] + self::NO_EVIDENCE : $evidence;
+            return $this->invalidatesTrusted($step) ? self::ROOT_WRITTEN : $evidence;
         }
-        if (!$this->writesTrusted($step)) {
-            return ['root' => true, 'reserved' => null, 'verified' => null];
+        if (!$this->writesTrustedRoot($step)) {
+            return self::ROOT_WRITTEN;
         }
         $guard = $this->trustedCheckoutIsForeign($step) ? null : $this->guard($step, $earlier);
         $reserved = !$evidence['root'] || $evidence['reserved'] === $guard;
 
         return [...$evidence, 'verified' => $reserved ? $guard : null];
+    }
+
+    /**
+     * True when an executable line of the run block rejects a trusted path that the pull request
+     * ships. A guard that only appears in a shell comment does not count.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function isReservation(array $step): bool
+    {
+        return preg_match(self::RESERVATION, $this->withoutComments($this->run($step))) === 1;
+    }
+
+    /**
+     * Removes comment lines and trailing ` # ...` comments of a shell script.
+     */
+    private function withoutComments(string $run): string
+    {
+        return (string) preg_replace('/(^|[ \t])#[^\n]*/m', '$1', $run);
+    }
+
+    /**
+     * A non-checkout step invalidates the evidence when it writes into trusted/ through
+     * `with.path` or when its run block names the trusted path other than as the argument of
+     * an interpreter (`cp evil.sh trusted/ci.sh`, `rm -rf trusted`).
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function invalidatesTrusted(array $step): bool
+    {
+        return $this->writesTrusted($step) || $this->runTouchesTrusted($this->run($step));
+    }
+
+    private function runTouchesTrusted(string $run): bool
+    {
+        $reference = sprintf(
+            '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%s(?:/|\b)',
+            preg_quote(self::TRUSTED_DIRECTORY, '#'),
+        );
+        $argument = sprintf(
+            '#(?<![\w.-])(?:%s)[ \t]+["\']?%s#',
+            self::TRUSTED_RUN_INTERPRETERS,
+            $reference,
+        );
+        $code = (string) preg_replace($argument, '', $this->withoutComments($run));
+
+        return preg_match(sprintf('#%s#', $reference), $code) === 1;
     }
 
     /**
@@ -246,10 +296,29 @@ final class WorkflowJobInspector
      */
     private function writesTrusted(array $step): bool
     {
+        return $this->pathMatches($step, self::TRUSTED_PATH);
+    }
+
+    /**
+     * Only a checkout into exactly the trusted root can provide the evidence; a checkout into a
+     * descendant (`trusted/sub`) leaves the rest of trusted/ as it was.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function writesTrustedRoot(array $step): bool
+    {
+        return $this->pathMatches($step, self::TRUSTED_ROOT_PATH);
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function pathMatches(array $step, string $pattern): bool
+    {
         $with = $step['with'] ?? null;
         $path = is_array($with) ? ($with['path'] ?? '') : '';
 
-        return is_string($path) && preg_match(self::TRUSTED_PATH, $path) === 1;
+        return is_string($path) && preg_match($pattern, $path) === 1;
     }
 
     /**
@@ -365,6 +434,7 @@ final class WorkflowJobInspector
         preg_match_all('/\$\{\{(.*?)\}\}/s', $this->text($node), $matches);
         foreach ($matches[1] as $expression) {
             $rest = (string) preg_replace(self::LITERAL_SECRET_ACCESS, '', $expression);
+            $rest = (string) preg_replace("/'(?:[^']|'')*'/", "''", $rest);
             if (preg_match('/\bsecrets\b/i', $rest) === 1) {
                 return true;
             }
@@ -462,14 +532,17 @@ final class WorkflowJobInspector
      * `/bin/bash ci.sh` and `/usr/bin/env python x` run the command named by the basename.
      * Quotes and backslashes are removed as the shell removes them, so `"/bin/bash" ci.sh`,
      * `/bin/ba"sh" ci.sh` and `ba\sh ci.sh` are matched as `bash ci.sh`. A quote that opens a
-     * word is removed only before a command name, so a quoted argument is not taken for one.
+     * word is removed only at a command position (line start or after `;`, `&`, `|`, `(` or a
+     * backtick), so a quoted argument such as `echo "make a backup"` is not taken for a command.
+     * A quote that opens an absolute path is removed too, so `sudo "/bin/bash" ci.sh` still matches.
      */
     private function normalizeAbsoluteCommands(string $run): string
     {
+        $run = (string) preg_replace('/(?:^|(?<=[;&|(`]))([ \t]*)["\']+/m', '$1', $run);
         $run = (string) preg_replace('/(?<=[^\s;&|(`])["\'\\\\]+/', '', $run);
         $names = array_filter(self::INTERPRETERS, static fn (string $name): bool => $name !== '\.');
         $pattern = sprintf(
-            '#(?<![\w.}\)~-])["\']?(?:(?:/[\w.+-]+)+/)?(%s)(?![\w-])#',
+            '#(?<![\w.}\)~-])(?:["\']?(?:/[\w.+-]+)+/)?(%s)(?![\w-])#',
             implode('|', [...$names, ...self::UNTRUSTED_COMMANDS]),
         );
 

@@ -42,28 +42,40 @@ final class WorkflowEnvLeakInspector
     {
         return is_string($run)
             && str_contains($run, 'GITHUB_ENV')
-            && $this->referencesSecret($run, $names);
+            && $this->referencesSecret($run, $names, true);
     }
 
     /**
+     * A run block expands shell variables (`$A`, `${A}`). An env value does not: GitHub passes
+     * `$A` through literally, so only the aliases inside `${{ }}` expressions are resolved.
+     *
      * @param list<string> $names
      */
-    private function referencesSecret(string $text, array $names): bool
+    private function referencesSecret(string $text, array $names, bool $shell = false): bool
     {
         return preg_match(self::SECRET_EXPRESSION, $text) === 1
-            || $this->referencesAny($text, $names);
+            || $this->referencesAny($shell ? $text : $this->expressions($text), $names, $shell);
+    }
+
+    private function expressions(string $text): string
+    {
+        preg_match_all('/\$\{\{(.*?)\}\}/s', $text, $matches);
+
+        return implode("\n", $matches[1]);
     }
 
     /**
      * @param list<string> $names
      */
-    private function referencesAny(string $text, array $names): bool
+    private function referencesAny(string $text, array $names, bool $shell): bool
     {
+        $variable = $shell ? '\$\{?%1$s\b|' : '';
         foreach ($names as $name) {
             $quoted = preg_quote($name, '/');
             $pattern = sprintf(
-                '/\$\{?%1$s\b|env\.%1$s\b|env\[\s*[\'"]%1$s[\'"]/',
+                '/%2$senv\.%1$s\b|env\[\s*[\'"]%1$s[\'"]/',
                 $quoted,
+                sprintf($variable, $quoted),
             );
             if (preg_match($pattern, $text) === 1) {
                 return true;
