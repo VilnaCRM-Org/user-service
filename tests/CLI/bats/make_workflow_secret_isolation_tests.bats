@@ -2421,6 +2421,43 @@ YAML
   assert_output --partial "privileged job runs untrusted code"
 }
 
+@test "workflow secret isolation check fails when the reservation guard exit is inside an echoed string" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then
+            echo "guard \"; exit 1; fi
+          "
+          fi
+          echo checking
+      - uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - run: bash trusted/ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
 @test "workflow secret isolation check fails when a run step writes into the trusted path" {
   write_workflow <<'YAML'
 name: fixture

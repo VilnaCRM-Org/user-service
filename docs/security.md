@@ -183,7 +183,8 @@ so does a run step that names the trusted path other than as the argument of an 
 reservation step must start (comments aside) with the fixed guard
 `if [ -e trusted ] || [ -L trusted ]; then [echo "..."]; exit 1; fi`; the guard text inside a
 comment, an `echo` or a quoted string does not count, and nothing may follow `fi` on its line
-(`fi &` or `fi || true` gives no evidence).
+(`fi &` or `fi || true` gives no evidence). Its optional `echo` message may hold no backslash,
+`$` or backtick, so an escaped quote cannot move `exit 1; fi` into the string.
 The reservation and the trusted checkout count only under their own `if:` condition and
 without `continue-on-error`: a step that executes from `trusted/` must have exactly the same
 `if:` as the trusted checkout (and the reservation, when one is needed), and must not use

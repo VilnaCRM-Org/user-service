@@ -64,10 +64,11 @@ final class WorkflowJobInspector
      * pull request already ships the trusted path or a symlink there. Text that only prints or
      * quotes the guard is not at the start of the script and does not count, and nothing may
      * follow `fi` on its line, so `fi &` (a background job) or `fi || true` gives no evidence.
+     * The optional message holds no backslash, `$` or backtick, so it cannot hide the guard.
      */
     private const RESERVATION = '#\A\s*
         if\s+\[\s+-e\s+trusted\s+\]\s+\|\|\s+\[\s+-L\s+trusted\s+\];\s*then\s+
-        (?:echo\s+"[^"\n]*";?\s+)?exit\s+1;?\s+fi[ \t]*;?[ \t]*(?:\n|\z)#x';
+        (?:echo\s+"[^"\n\\\\$`]*";?\s+)?exit\s+1;?\s+fi[ \t]*;?[ \t]*(?:\n|\z)#x';
     private const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
     private const ROOT_WRITTEN = ['root' => true, 'reserved' => null, 'verified' => null];
     /**
