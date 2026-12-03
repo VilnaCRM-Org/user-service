@@ -187,7 +187,7 @@ final class WorkflowJobInspector
             return $this->invalidatesTrusted($step) ? self::ROOT_WRITTEN : $evidence;
         }
         if (!$this->writesTrustedRoot($step)) {
-            return self::ROOT_WRITTEN;
+            return $this->checksOutDisjoint($step) ? $evidence : self::ROOT_WRITTEN;
         }
         $guard = $this->trustedCheckoutIsForeign($step) ? null : $this->guard($step, $earlier);
         $reserved = !$evidence['root'] || $evidence['reserved'] === $guard;
@@ -203,16 +203,33 @@ final class WorkflowJobInspector
      */
     private function isReservation(array $step): bool
     {
-        return !array_key_exists('working-directory', $step)
+        return $this->runsInRoot($step)
             && preg_match(self::RESERVATION, $this->withoutComments($this->run($step))) === 1;
     }
 
     /**
-     * Removes comment lines and trailing ` # ...` comments of a shell script.
+     * True when the step runs in the workspace root: it has no `working-directory` (job and
+     * workflow defaults are merged into the step beforehand) or sets exactly `.` or `./`.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function runsInRoot(array $step): bool
+    {
+        return !array_key_exists('working-directory', $step)
+            || in_array($step['working-directory'], ['.', './'], true);
+    }
+
+    /**
+     * Removes comment lines and trailing ` # ...` comments of a shell script. A `#` inside a
+     * single or double quoted string is text, not a comment, and is kept.
      */
     private function withoutComments(string $run): string
     {
-        return (string) preg_replace('/(^|[ \t])#[^\n]*/m', '$1', $run);
+        return (string) preg_replace_callback(
+            '/\'[^\']*\'|"(?:[^"\\\\]|\\\\.)*"|(^|[ \t])#[^\n]*/m',
+            static fn (array $match): string => $match[1] ?? $match[0],
+            $run,
+        );
     }
 
     /**
@@ -230,7 +247,7 @@ final class WorkflowJobInspector
     private function runTouchesTrusted(string $run): bool
     {
         $reference = sprintf(
-            '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%s(?:/|\b)',
+            '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%s(?:/|(?![\w.-]))',
             preg_quote(self::TRUSTED_DIRECTORY, '#'),
         );
         $argument = sprintf(
@@ -255,7 +272,8 @@ final class WorkflowJobInspector
     {
         $condition = $this->condition($step);
 
-        return $evidence['verified'] !== null
+        return $this->runsInRoot($step)
+            && $evidence['verified'] !== null
             && $evidence['verified'] === $condition
             && preg_match(self::STATUS_FUNCTIONS, $condition) !== 1;
     }
@@ -327,6 +345,26 @@ final class WorkflowJobInspector
     private function writesTrustedRoot(array $step): bool
     {
         return $this->pathMatches($step, self::TRUSTED_ROOT_PATH);
+    }
+
+    /**
+     * True when the checkout path provably cannot touch trusted/: a relative path that is not
+     * the workspace root, has no `..` component, no expression or variable and does not start
+     * in trusted/. The evidence then stays as it was.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function checksOutDisjoint(array $step): bool
+    {
+        $with = $step['with'] ?? null;
+        $path = is_array($with) ? ($with['path'] ?? '') : '';
+        if (!is_string($path) || $path === '' || preg_match('#^/|\$#', $path) === 1) {
+            return false;
+        }
+        $parts = explode('/', trim((string) preg_replace('#^\./#', '', $path), '/'));
+
+        return !in_array($parts[0], ['', '.', self::TRUSTED_DIRECTORY], true)
+            && !in_array('..', $parts, true);
     }
 
     /**
@@ -515,10 +553,11 @@ final class WorkflowJobInspector
 
     private function runsUntrustedCommand(string $run, bool $trusted): bool
     {
+        $run = $this->maskPrinted($run);
         if ($this->hasTraversalOrFindExec($run)) {
             return true;
         }
-        $run = $this->normalizeAbsoluteCommands($this->maskPrinted($run));
+        $run = $this->normalizeAbsoluteCommands($run);
         $run = $this->maskTrusted($run, $trusted);
         $commands = sprintf(
             '/%s(?:%s)\b/m',

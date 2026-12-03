@@ -145,12 +145,16 @@ example a command that spawns a shell through another tool, can slip past a deny
   `php`, an interpreter or launcher (`bash`, `sh`, `python`, `node`, `xargs`, `awk`, `env`,
   `eval`, `exec`, `find -exec`, ...) on anything, a `./` path, `scripts/`, `bin/`, `vendor/`, any
   path with `..`, a local action (`uses: ./...`), an absolute interpreter path such as
-  `/bin/bash ci.sh` or `/usr/bin/env python x` (the basename counts; quotes and backslashes are removed as the shell removes them, so `"/bin/bash" ci.sh`, `/bin/ba"sh" ci.sh` and `ba\sh ci.sh` count as `bash ci.sh`), or a `shell:` (step level or
+  `/bin/bash ci.sh` or `/usr/bin/env python x` (the basename counts), or a `shell:` (step level or
   inherited from `defaults.run.shell` at job or workflow level) that is not one of the built-in
-  names `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd` (`bash ci.sh {0}` is rejected). A
-  quote is removed only at a command position (line start or after `;`, `&`, `|`, `(` or a
-  backtick) or before an absolute path (`sudo "/bin/bash" ci.sh` still counts), so
-  `echo "make a backup"` is not a command. A quoted argument of `echo` or `printf` is only
+  names `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd` (`bash ci.sh {0}` is rejected).
+  Quoting is removed as the shell removes it, in two separate ways. An opening quote is removed
+  only at a command position (line start or after `;`, `&`, `|`, `(` or a backtick) or before an
+  absolute path (`sudo "/bin/bash" ci.sh` still counts), so `echo "make a backup"` is not a
+  command. Quotes and backslashes inside a word are always removed, so `/bin/ba"sh" ci.sh` and
+  `ba\sh ci.sh` count as `bash ci.sh`. Text printed by `echo` or `printf` is also checked for
+  `..` and `find -exec` only after the printed argument is masked, so `echo "parent path: ../"`
+  is not a traversal, while a substitution inside it (`echo "$(cat ../x)"`) still is. A quoted argument of `echo` or `printf` is only
   printed (`echo "please make a backup"`), unless it holds `$(` or a backtick; an `echo` inside
   another quoted string (`echo "echo '$(make build)'"`) is not a printing command. A
   checkout whose `path` is `trusted` or below it must use no `repository` (or
@@ -160,7 +164,8 @@ example a command that spawns a shell through another tool, can slip past a deny
   (`secrets.`, `secrets[`, `github.token`, `github['token']`, `outputs.token`) or an alias: an env
   variable bound at workflow, job or step level to such an expression and used as `$NAME`,
   `${NAME}` or `env.NAME`; inside an `env:` value only `${{ env.NAME }}` is an alias, because
-  GitHub does not expand a literal `$NAME` there. Aliases are resolved across scopes until nothing changes (a variable
+  GitHub does not expand a literal `$NAME` there, and only the `${{ }}` expressions of an env
+  value are scanned for secrets, so a literal `secrets.example` is not a secret. Aliases are resolved across scopes until nothing changes (a variable
   defined from `env.X` where X is an alias is an alias too), and a non-secret value in an inner
   scope overrides an outer alias of the same name. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
   groups are covered;
@@ -189,7 +194,16 @@ newline must separate the message, `exit 1` and `fi` (`echo "guard" exit 1` only
 Within each command only spaces and tabs may separate words, so a newline cannot split `exit`
 from `1`.
 The reservation step must run in the workspace root: a `working-directory` on the step or in
-`defaults.run` of its job or workflow makes it check another directory, so it gives no evidence.
+`defaults.run` of its job or workflow makes it check another directory, so it gives no evidence,
+unless the effective value is exactly `.` or `./`. The same holds for the step that executes from
+`trusted/`: a relative `trusted/...` path resolves below another `working-directory` (`sub/trusted`),
+so such a step gets no trusted proof. A checkout whose `path` is provably disjoint from `trusted/`
+(a relative path such as `other`, with no `..`, `$` or `${{`, not the workspace root and not
+starting with `trusted`) keeps the proof; any other checkout (the workspace root, `trusted/sub` or
+a path the checker cannot resolve) removes it. A run step that only mentions a name starting with
+`trusted` (`touch trusted-status.txt`) does not remove the proof; the path must be `trusted` itself
+or `trusted/...`. A `#` inside a quoted string is not a comment, so the guard
+`echo "Reserved path #1"; exit 1` still counts, while a commented-out guard does not.
 The reservation and the trusted checkout count only under their own `if:` condition and
 without `continue-on-error`: a step that executes from `trusted/` must have exactly the same
 `if:` as the trusted checkout (and the reservation, when one is needed), and must not use
