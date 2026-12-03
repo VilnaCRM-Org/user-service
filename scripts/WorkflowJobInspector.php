@@ -65,12 +65,14 @@ final class WorkflowJobInspector
      * quotes the guard is not at the start of the script and does not count, and nothing may
      * follow `fi` on its line, so `fi &` (a background job) or `fi || true` gives no evidence.
      * The optional message holds no backslash, `$` or backtick, so it cannot hide the guard, and
-     * a `;` or a newline must separate it from `exit 1` (`echo "x" exit 1` only prints).
+     * a `;` or a newline must separate it from `exit 1` (`echo "x" exit 1` only prints). Inside
+     * a command only spaces and tabs count, so a newline cannot split `exit` from `1`.
      */
     private const RESERVATION = '#\A\s*
-        if\s+\[\s+-e\s+trusted\s+\]\s+\|\|\s+\[\s+-L\s+trusted\s+\];\s*then\s+
-        (?:echo\s+"[^"\n\\\\$`]*"(?:[ \t]*;\s*|[ \t]*\n\s*))?
-        exit\s+1(?:[ \t]*;\s*|[ \t]*\n\s*)fi[ \t]*;?[ \t]*(?:\n|\z)#x';
+        if[ \t]+\[[ \t]+-e[ \t]+trusted[ \t]+\][ \t]+\|\|[ \t]+\[[ \t]+-L[ \t]+trusted[ \t]+\]
+        [ \t]*;[ \t]*then(?:[ \t]+|[ \t]*\n\s*)
+        (?:echo[ \t]+"[^"\n\\\\$`]*"(?:[ \t]*;\s*|[ \t]*\n\s*))?
+        exit[ \t]+1(?:[ \t]*;\s*|[ \t]*\n\s*)fi[ \t]*;?[ \t]*(?:\n|\z)#x';
     private const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
     private const ROOT_WRITTEN = ['root' => true, 'reserved' => null, 'verified' => null];
     /**

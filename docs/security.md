@@ -186,6 +186,8 @@ comment, an `echo` or a quoted string does not count, and nothing may follow `fi
 (`fi &` or `fi || true` gives no evidence). Its optional `echo` message may hold no backslash,
 `$` or backtick, so an escaped quote cannot move `exit 1; fi` into the string, and a `;` or a
 newline must separate the message, `exit 1` and `fi` (`echo "guard" exit 1` only prints).
+Within each command only spaces and tabs may separate words, so a newline cannot split `exit`
+from `1`.
 The reservation step must run in the workspace root: a `working-directory` on the step or in
 `defaults.run` of its job or workflow makes it check another directory, so it gives no evidence.
 The reservation and the trusted checkout count only under their own `if:` condition and
