@@ -68,6 +68,7 @@ check_path() {
     /*) fail "The patch uses the absolute path $path" ;;
     .git | .git/* | */.git | */.git/*) fail "The patch touches $path inside .git" ;;
     .github/workflows | .github/workflows/*) fail "The patch touches the workflow file $path" ;;
+    trusted | trusted/*) fail "The patch touches the reserved path $path" ;;
   esac
   current="$repo"
   local -a parts

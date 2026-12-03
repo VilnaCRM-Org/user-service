@@ -111,7 +111,7 @@ bot commit.
   absolute paths and `..`, and targets that are symlinks or have a symlinked parent directory,
   and finally runs `git apply --check`. `lint-fixes-commit.yml` runs the default branch's copy of
   the script from a second checkout in `trusted/` (never the PR's `scripts/`). The checkout of the
-  PR branch must not contain a `trusted` path. The validator splits paths NUL-safely (a newline in
+  PR branch must not contain a `trusted` path. The validator also rejects a patch that touches `trusted` or a path below it. The validator splits paths NUL-safely (a newline in
   a file name cannot hide a component), and a path such as `docs/dev/null` is a normal file name:
   only `/dev/null` file headers are rejected.
 - **GPG passphrase.** It is passed only in two ways: `with.passphrase` of the import action and

@@ -159,3 +159,15 @@ PATCH
   assert_success
   assert_output "ok"
 }
+
+@test "validate-lint-patch rejects a change under the reserved trusted path" {
+  mkdir -p "$repo/trusted"
+  printf 'one\n' > "$repo/trusted/a.sh"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "trusted"
+  printf 'two\n' >> "$repo/trusted/a.sh"
+  make_patch
+  validate
+  assert_failure
+  assert_output --partial "::error::The patch touches the reserved path trusted/a.sh"
+}
