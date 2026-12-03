@@ -811,3 +811,113 @@ YAML
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
+
+@test "workflow secret isolation check fails when a workflow_run job runs awk calling a shell" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: awk 'BEGIN { system("sh x") }' /dev/null
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
+}
+
+@test "workflow secret isolation check fails when a workflow_run job runs env with a command" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: env FOO=1 tool
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
+}
+
+@test "workflow secret isolation check fails when a workflow_run job runs eval" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: eval "$CMD"
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
+}
+
+@test "workflow secret isolation check fails when a workflow_run job runs exec" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: exec tool
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
+}
+
+@test "workflow secret isolation check fails when a workflow_run job runs find -exec" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: find . -name '*.sh' -exec {} \;
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
+}

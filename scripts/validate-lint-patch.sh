@@ -43,12 +43,19 @@ if grep -Eq '^(---|\+\+\+) /dev/null' "$patch"; then
   fail "The patch adds or deletes files through /dev/null"
 fi
 # In every file header the old and the new path must be the same file.
+# Git C-quotes a path with special characters ("a/x\ty") the same way on both sides, so the
+# prefix is removed inside the quotes and the still-quoted paths are compared.
 mismatch="$(awk '
+  function strip(path, side) {
+    if (substr(path, 1, 3) == "\"" side "/") { return "\"" substr(path, 4) }
+    if (substr(path, 1, 2) == side "/") { return substr(path, 3) }
+    return path
+  }
   /^diff --git / { header = 1; old = ""; next }
   /^@@ |^GIT binary patch/ { header = 0 }
-  header && /^--- / { old = substr($0, 5); sub(/^a\//, "", old) }
+  header && /^--- / { old = strip(substr($0, 5), "a") }
   header && /^\+\+\+ / {
-    new = substr($0, 5); sub(/^b\//, "", new)
+    new = strip(substr($0, 5), "b")
     if (old != new) { print new; exit }
   }
 ' "$patch")"

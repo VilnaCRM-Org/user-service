@@ -137,3 +137,14 @@ PATCH
   assert_failure
   assert_output --partial "::error::The patch header paths differ"
 }
+
+@test "validate-lint-patch accepts a modification of a file with a Git-quoted name" {
+  printf 'one\n' > "$repo/docs/é.md"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "quoted"
+  printf 'two\n' >> "$repo/docs/é.md"
+  make_patch
+  validate
+  assert_success
+  assert_output "ok"
+}
