@@ -25,6 +25,11 @@ final class WorkflowDirectoryChangeInspector
      * an argument is a false positive, which removes the exemption and never grants one.
      */
     private const COMMAND = '/(?<![\w.-])(?:cd|pushd|popd)(?![\w.-])/';
+    /**
+     * Quotes and backslashes the shell removes before it runs a word (`c''d`, `"cd"`, `c\d`
+     * are all `cd`), so a word is matched as the shell reads it.
+     */
+    private const QUOTING = '/[\'"\\\\]/';
     private const AUTOCD = '/(?<![\w.-])shopt\b[^\n;&|]*\bautocd\b/';
 
     public function __construct(
@@ -33,12 +38,15 @@ final class WorkflowDirectoryChangeInspector
     }
 
     /**
-     * True when the script (comments already removed) changes the directory with `cd`, `pushd`,
+     * Quotes and backslashes are removed first, as the shell does. True when the script
+     * (comments already removed) changes the directory with `cd`, `pushd`,
      * `popd` or `shopt -s autocd`, or assigns a root variable (`PWD=`, `export HOME=`,
      * `declare GITHUB_WORKSPACE=`), or when the step's `env` map defines one of them.
      */
     public function changes(string $script, array|string|int|float|bool|null $env): bool
     {
+        $script = $this->regex->replace(self::QUOTING, '', $script);
+
         return $this->regex->matches(self::COMMAND, $script)
             || $this->regex->matches(self::AUTOCD, $script)
             || $this->assignsRootVariable($script)
