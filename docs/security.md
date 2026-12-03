@@ -192,9 +192,9 @@ so does a run step that names the trusted path other than as the argument of an 
 reservation step must start (comments aside) with the fixed guard
 `if [ -e trusted ] || [ -L trusted ]; then [echo "..."]; exit 1; fi`; the guard text inside a
 comment, an `echo` or a quoted string does not count, and the guard must be the whole script:
-only white space or comments may follow `fi`, so `fi &`, `fi || true` or a later command such as
-`mkdir trusted` gives no evidence (the step is then an ordinary step that touches `trusted`).
-Its optional `echo` message may hold no backslash,
+only an optional final `;`, white space or comments may follow `fi`, so `fi &`, `fi || true`
+or a later command such as `mkdir trusted` gives no evidence (the step is then an ordinary step
+that touches `trusted`). Its optional `echo` message may hold no backslash,
 `$` or backtick, so an escaped quote cannot move `exit 1; fi` into the string, and a `;` or a
 newline must separate the message, `exit 1` and `fi` (`echo "guard" exit 1` only prints).
 Within each command only spaces and tabs may separate words, so a newline cannot split `exit`

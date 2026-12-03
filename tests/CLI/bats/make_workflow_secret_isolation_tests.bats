@@ -329,6 +329,28 @@ YAML
   assert_output --partial "writes a secret to \$GITHUB_ENV"
 }
 
+@test "workflow secret isolation check fails when a secret follows a quoted closing brace pair in an expression" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=${{ format('}}', secrets.FOO) }}" >> "$GITHUB_ENV"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}
+
 @test "workflow secret isolation check passes when a workflow_run job runs the default branch scripts" {
   write_workflow <<'YAML'
 name: fixture

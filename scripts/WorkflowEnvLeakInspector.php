@@ -62,9 +62,13 @@ final class WorkflowEnvLeakInspector
             || $this->referencesAny($shell ? $text : $expressions, $names, $shell);
     }
 
+    /**
+     * The bodies of the `${{ }}` expressions. A quoted string inside an expression is skipped
+     * whole, so a `}}` in it (`format('}}', secrets.X)`) does not end the expression early.
+     */
     private function expressions(string $text): string
     {
-        preg_match_all('/\$\{\{(.*?)\}\}/s', $text, $matches);
+        preg_match_all("/\\$\\{\\{((?:'(?:[^']|'')*'|[^'}]|\\}(?!\\}))*)\\}\\}/s", $text, $matches);
 
         return implode("\n", $matches[1]);
     }
