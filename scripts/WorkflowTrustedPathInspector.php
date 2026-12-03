@@ -16,6 +16,7 @@ final class WorkflowTrustedPathInspector
      * accepted, and a pull request that ships this path is rejected by the workflow.
      */
     public const TRUSTED_DIRECTORY = 'trusted';
+    public const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
     private const TRUSTED_PATH = '#^(?:\./)?trusted(?:/|$)#';
     private const TRUSTED_ROOT_PATH = '#^(?:\./)?trusted/?$#';
     /**
@@ -48,7 +49,6 @@ final class WorkflowTrustedPathInspector
         [ \t]*;[ \t]*then(?:[ \t]+|[ \t]*\n\s*)
         (?:echo[ \t]+"[^"\n\\\\$`]*"(?:[ \t]*;\s*|[ \t]*\n\s*))?
         exit[ \t]+1(?:[ \t]*;\s*|[ \t]*\n\s*)fi[ \t]*;?[ \t]*(?:\n|\z)#x';
-    public const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
     private const ROOT_WRITTEN = ['root' => true, 'reserved' => null, 'verified' => null];
     /**
      * Status functions let a step run after an earlier step failed, so a failed reservation
@@ -100,6 +100,43 @@ final class WorkflowTrustedPathInspector
         $reserved = !$evidence['root'] || $evidence['reserved'] === $guard;
 
         return [...$evidence, 'verified' => $reserved ? $guard : null];
+    }
+
+    /**
+     * A step may execute from trusted/ only under exactly the condition of the verified
+     * checkout (so it never runs when the checkout or reservation was skipped), and never
+     * after a failure.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
+     */
+    public function trustedApplies(array $step, array $evidence): bool
+    {
+        $condition = $this->condition($step);
+
+        return $this->runsInRoot($step)
+            && $evidence['verified'] !== null
+            && $evidence['verified'] === $condition
+            && preg_match(self::STATUS_FUNCTIONS, $condition) !== 1;
+    }
+
+    /**
+     * A checkout into trusted/ must be the default branch of this repository.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    public function trustedCheckoutIsForeign(array $step): bool
+    {
+        $with = $step['with'] ?? null;
+        if (!$this->usesAny($step, ['actions/checkout']) || !is_array($with)) {
+            return false;
+        }
+        if (!$this->writesTrusted($step)) {
+            return false;
+        }
+
+        return !$this->isExpression($with['repository'] ?? null, 'github.repository')
+            || !$this->isExpression($with['ref'] ?? null, 'github.event.repository.default_branch');
     }
 
     /**
@@ -167,24 +204,6 @@ final class WorkflowTrustedPathInspector
         $code = (string) preg_replace($argument, '', $this->withoutComments($run));
 
         return preg_match(sprintf('#%s#', $reference), $code) === 1;
-    }
-
-    /**
-     * A step may execute from trusted/ only under exactly the condition of the verified
-     * checkout (so it never runs when the checkout or reservation was skipped), and never
-     * after a failure.
-     *
-     * @param array<array-key, array|scalar|null> $step
-     * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
-     */
-    public function trustedApplies(array $step, array $evidence): bool
-    {
-        $condition = $this->condition($step);
-
-        return $this->runsInRoot($step)
-            && $evidence['verified'] !== null
-            && $evidence['verified'] === $condition
-            && preg_match(self::STATUS_FUNCTIONS, $condition) !== 1;
     }
 
     /**
@@ -321,25 +340,6 @@ final class WorkflowTrustedPathInspector
         $path = is_array($with) ? ($with['path'] ?? '') : '';
 
         return is_string($path) && preg_match($pattern, $path) === 1;
-    }
-
-    /**
-     * A checkout into trusted/ must be the default branch of this repository.
-     *
-     * @param array<array-key, array|scalar|null> $step
-     */
-    public function trustedCheckoutIsForeign(array $step): bool
-    {
-        $with = $step['with'] ?? null;
-        if (!$this->usesAny($step, ['actions/checkout']) || !is_array($with)) {
-            return false;
-        }
-        if (!$this->writesTrusted($step)) {
-            return false;
-        }
-
-        return !$this->isExpression($with['repository'] ?? null, 'github.repository')
-            || !$this->isExpression($with['ref'] ?? null, 'github.event.repository.default_branch');
     }
 
     /**

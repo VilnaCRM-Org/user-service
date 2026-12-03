@@ -274,8 +274,14 @@ final class WorkflowJobInspector
         if ($this->hasTraversalOrFindExec($run)) {
             return true;
         }
-        $run = $this->normalizeAbsoluteCommands($run);
-        $run = $this->maskTrusted($run, $trusted);
+
+        return $this->namesUntrustedCommand(
+            $this->maskTrusted($this->normalizeAbsoluteCommands($run), $trusted),
+        );
+    }
+
+    private function namesUntrustedCommand(string $run): bool
+    {
         $commands = sprintf(
             '/%s(?:%s)\b/m',
             self::COMMAND_START,
