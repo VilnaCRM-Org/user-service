@@ -53,7 +53,12 @@ final class WorkflowJobInspector
      */
     private const RESERVATION
         = '#\[\s+-[eL]\s+["\']?(?:\./)?trusted["\']?\s+\][^\n]*\n?[^\n]*\bexit\s+1\b#';
-    private const NO_EVIDENCE = ['root' => false, 'reserved' => false, 'verified' => false];
+    private const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
+    /**
+     * Status functions let a step run after an earlier step failed, so a failed reservation
+     * would not stop it.
+     */
+    private const STATUS_FUNCTIONS = '/\b(?:always|failure|cancelled)\s*\(/';
 
     /**
      * Problems of a job or workflow fragment of a pull_request workflow: it must be read-only,
@@ -97,7 +102,8 @@ final class WorkflowJobInspector
         $problems = [];
         $evidence = self::NO_EVIDENCE;
         foreach ($this->steps($job) as $step) {
-            $stepProblems = $this->stepProblems($step, $shell, $evidence['verified']);
+            $trusted = $this->trustedApplies($step, $evidence);
+            $stepProblems = $this->stepProblems($step, $shell, $trusted);
             $problems = [...$problems, ...$stepProblems];
             $evidence = $this->trustedEvidence($step, $evidence);
         }
@@ -126,29 +132,73 @@ final class WorkflowJobInspector
      * Tracks whether trusted/ provably holds the default branch. It does only after a verified
      * checkout into trusted/; when another checkout ran before it, a reservation step must have
      * rejected a trusted path shipped by the pull request. Any later write to trusted/ by
-     * another checkout or action removes the evidence.
+     * another checkout or action removes the evidence. A reservation or checkout counts with
+     * the `if:` condition it ran under (null: no evidence); one with continue-on-error does not.
      *
      * @param array<array-key, array|scalar|null> $step
-     * @param array{root: bool, reserved: bool, verified: bool} $evidence
+     * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
      *
-     * @return array{root: bool, reserved: bool, verified: bool}
+     * @return array{root: bool, reserved: ?string, verified: ?string}
      */
     private function trustedEvidence(array $step, array $evidence): array
     {
         if (preg_match(self::RESERVATION, $this->run($step)) === 1) {
-            return [...$evidence, 'reserved' => true];
+            return [...$evidence, 'reserved' => $this->guard($step)];
         }
         if (!$this->usesAny($step, ['actions/checkout'])) {
-            return $this->writesTrusted($step) ? [...$evidence, 'verified' => false] : $evidence;
+            return $this->writesTrusted($step) ? [...$evidence, 'verified' => null] : $evidence;
         }
         if (!$this->writesTrusted($step)) {
-            return ['root' => true, 'reserved' => false, 'verified' => false];
+            return ['root' => true, 'reserved' => null, 'verified' => null];
         }
-        $origin = !$this->trustedCheckoutIsForeign($step);
+        $guard = $this->trustedCheckoutIsForeign($step) ? null : $this->guard($step);
+        $reserved = !$evidence['root'] || $evidence['reserved'] === $guard;
 
-        $reserved = !$evidence['root'] || $evidence['reserved'];
+        return [...$evidence, 'verified' => $reserved ? $guard : null];
+    }
 
-        return [...$evidence, 'verified' => $origin && $reserved];
+    /**
+     * A step may execute from trusted/ only under exactly the condition of the verified
+     * checkout (so it never runs when the checkout or reservation was skipped), and never
+     * after a failure.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
+     */
+    private function trustedApplies(array $step, array $evidence): bool
+    {
+        $condition = $this->condition($step);
+
+        return $evidence['verified'] !== null
+            && $evidence['verified'] === $condition
+            && preg_match(self::STATUS_FUNCTIONS, $condition) !== 1;
+    }
+
+    /**
+     * The condition a step's evidence holds under, or null when the step can fail without
+     * stopping the job.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function guard(array $step): ?string
+    {
+        $continue = $step['continue-on-error'] ?? false;
+
+        return $continue === false || $continue === 'false' ? $this->condition($step) : null;
+    }
+
+    /**
+     * The normalised `if:` of a step: '' when absent, without `${{ }}` and white space.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function condition(array $step): string
+    {
+        $if = $step['if'] ?? '';
+        $text = is_string($if) ? $if : var_export($if, true);
+        $text = (string) preg_replace('/\s+/', '', $text);
+
+        return (string) preg_replace('/^\$\{\{(.*)\}\}$/', '$1', $text);
     }
 
     /**

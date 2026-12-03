@@ -1610,3 +1610,230 @@ YAML
   assert_success
   assert_output --partial "[OK]"
 }
+
+@test "workflow secret isolation check fails when the reservation and trusted checkout are skipped" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: reserve
+        if: ${{ false }}
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - name: trusted
+        if: ${{ false }}
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: use
+        run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when only the trusted checkout is skipped" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: reserve
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - name: trusted
+        if: ${{ false }}
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: use
+        run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when the reservation runs under another condition" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: reserve
+        if: ${{ false }}
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - name: trusted
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: use
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when the reservation may fail without stopping the job" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: reserve
+        continue-on-error: true
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - name: trusted
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: use
+        run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when the trusted step runs after a failure" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: reserve
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - name: trusted
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: use
+        if: ${{ always() }}
+        run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check passes when the reservation, checkout and trusted step share one condition" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: reserve
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - name: trusted
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: use
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}

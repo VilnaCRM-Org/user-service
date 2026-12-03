@@ -170,6 +170,10 @@ and the default-branch origin above. When another checkout ran before it (the PR
 workspace root can ship its own `trusted/`), a step between them must fail on an existing path
 (`if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`). A later checkout or action that
 writes to `trusted/` (for example `download-artifact` with `path: trusted`) removes the proof.
+The reservation and the trusted checkout count only under their own `if:` condition and
+without `continue-on-error`: a step that executes from `trusted/` must have exactly the same
+`if:` as the trusted checkout (and the reservation, when one is needed), and must not use
+`always()`, `failure()` or `cancelled()`, so it never runs when either was skipped or failed.
 Without the proof, `trusted/` is treated like any other PR path.
 
 The privileged names are the `PRIVILEGED_SECRETS` constant plus the token actions. A new
