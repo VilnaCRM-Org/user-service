@@ -92,7 +92,9 @@ final class WorkflowTrustedPathInspector
             return $this->invalidatesTrusted($step) ? self::ROOT_WRITTEN : $evidence;
         }
         if (!$this->writesTrustedRoot($step)) {
-            return $this->checksOutDisjoint($step) ? $evidence : self::ROOT_WRITTEN;
+            return $this->keepsEvidence($step, $evidence)
+                ? [...$evidence, 'root' => true]
+                : self::ROOT_WRITTEN;
         }
         $guard = $this->trustedCheckoutIsForeign($step) ? null : $this->guard($step, $earlier);
         $reserved = !$evidence['root'] || $evidence['reserved'] === $guard;
@@ -252,6 +254,20 @@ final class WorkflowTrustedPathInspector
     private function writesTrustedRoot(array $step): bool
     {
         return $this->pathMatches($step, self::TRUSTED_ROOT_PATH);
+    }
+
+    /**
+     * A checkout into a disjoint path keeps the evidence only while nothing untrusted is in the
+     * workspace yet: after a root checkout (or an earlier disjoint one) the path could be a
+     * symlink the pull request ships (`other -> trusted`), which actions/checkout follows. The
+     * kept evidence then marks the workspace as written, so a second such checkout resets it.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
+     */
+    private function keepsEvidence(array $step, array $evidence): bool
+    {
+        return !$evidence['root'] && $this->checksOutDisjoint($step);
     }
 
     /**

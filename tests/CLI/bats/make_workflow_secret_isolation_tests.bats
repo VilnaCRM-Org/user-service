@@ -2969,6 +2969,37 @@ jobs:
           private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
       - uses: actions/checkout@abc
         with:
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@abc
+        with:
+          path: other
+          persist-credentials: false
+      - run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}
+
+@test "workflow secret isolation check fails when a disjoint checkout follows a root checkout that may ship a symlink to trusted" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - run: |
@@ -2985,8 +3016,44 @@ jobs:
 YAML
 
   run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
-  assert_success
-  assert_output --partial "[OK]"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when a second checkout may follow a symlink inside an earlier disjoint checkout" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          path: other
+          persist-credentials: false
+      - uses: actions/checkout@abc
+        with:
+          path: other/link
+          persist-credentials: false
+      - run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
 }
 
 @test "workflow secret isolation check passes when the reservation message contains a hash character" {

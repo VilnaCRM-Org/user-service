@@ -199,8 +199,10 @@ unless the effective value is exactly `.` or `./`. The same holds for the step t
 `trusted/`: a relative `trusted/...` path resolves below another `working-directory` (`sub/trusted`),
 so such a step gets no trusted proof. A checkout whose `path` is provably disjoint from `trusted/`
 (a relative path such as `other`, with no `..`, `$` or `${{`, not the workspace root and not
-starting with `trusted`) keeps the proof; any other checkout (the workspace root, `trusted/sub` or
-a path the checker cannot resolve) removes it. A run step that only mentions a name starting with
+starting with `trusted`) keeps the proof, but only while nothing untrusted is in the workspace: after
+a root checkout or an earlier disjoint checkout the path could be a symlink the pull request ships
+(`other -> trusted`), which actions/checkout follows, so that checkout removes the proof. Any other
+checkout (the workspace root, `trusted/sub` or a path the checker cannot resolve) removes it too. A run step that only mentions a name starting with
 `trusted` (`touch trusted-status.txt`, `trusted!x`, `trusted,x}.txt`, `{trusted}`) does not remove the proof. The proof is removed
 when `trusted` is followed by `/`, the end of the script, white space, a shell operator or quote, a
 glob (`trusted*`) or the start of a brace or `$` expansion, and also when `trusted` or
