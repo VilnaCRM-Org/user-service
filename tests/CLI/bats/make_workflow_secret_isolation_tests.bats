@@ -3047,7 +3047,7 @@ jobs:
         with:
           path: trusted
           persist-credentials: false
-      - run: touch trusted-status.txt trusted+status.txt trusted.log
+      - run: touch trusted-status.txt trusted+status.txt 'trusted!status.txt' trusted.log trusted#1
       - run: bash trusted/scripts/x.sh
 YAML
 
@@ -3082,6 +3082,39 @@ jobs:
           path: trusted
           persist-credentials: false
       - run: rm -rf trusted*
+      - run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+}
+
+@test "workflow secret isolation check fails when a step copies into trusted through a brace expansion after the trusted checkout" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - run: cp evil.sh {trusted,x}/scripts/x.sh
       - run: bash trusted/scripts/x.sh
 YAML
 

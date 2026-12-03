@@ -18,6 +18,13 @@ final class WorkflowTrustedPathInspector
     public const TRUSTED_DIRECTORY = 'trusted';
     private const TRUSTED_PATH = '#^(?:\./)?trusted(?:/|$)#';
     private const TRUSTED_ROOT_PATH = '#^(?:\./)?trusted/?$#';
+    /**
+     * What may follow `trusted` for a run step to touch the directory itself: the end of the
+     * script, white space, a shell operator or quote, a glob (`trusted*`) or a brace, comma or
+     * `$` expansion (`{trusted,x}`, `trusted$x`). Any other character continues a different
+     * file name (`trusted-status.txt`, `trusted!x`), which leaves trusted/ alone.
+     */
+    private const TOKEN_END = '(?=[\s;&|()<>`"\'*?[{},$]|\z)';
     private const TRUSTED_RUN_INTERPRETERS = 'bash|sh|zsh|python3?|node|perl|ruby|source|\.';
     /**
      * A run block that starts with the guard
@@ -138,8 +145,9 @@ final class WorkflowTrustedPathInspector
     private function runTouchesTrusted(string $run): bool
     {
         $reference = sprintf(
-            '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%s(?:/|(?![\w.+@%%,:=~^-]))',
+            '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%s(?:/|%s)',
             preg_quote(self::TRUSTED_DIRECTORY, '#'),
+            self::TOKEN_END,
         );
         $argument = sprintf(
             '#(?<![\w.-])(?:%s)[ \t]+["\']?%s#',
