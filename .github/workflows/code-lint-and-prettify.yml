@@ -90,6 +90,9 @@ jobs:
         run: |
           patch="$RUNNER_TEMP/lint-patch/lint-fixes.patch"
           test -f "$patch" && test ! -L "$patch"
+          if [ ! -s "$patch" ]; then
+            echo "No lint fixes to apply"; exit 0
+          fi
           if grep -Eq '^(old mode|new mode|new file mode 12|deleted file mode 12|rename |copy |similarity )' "$patch"; then
             echo "::error::Patch changes file modes, symlinks or renames"; exit 1
           fi
