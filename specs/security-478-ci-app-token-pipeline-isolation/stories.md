@@ -55,7 +55,7 @@ make check-workflow-secret-isolation
 
 **Change**
 
-- `scripts/check-workflow-secret-isolation.php` with the `PRIVILEGED_SECRETS` constant.
+- `scripts/check-workflow-secret-isolation.php` (entry point), `scripts/WorkflowSecretIsolationChecker.php` and `scripts/WorkflowJobInspector.php` (with the `PRIVILEGED_SECRETS` constant).
 - Makefile target `check-workflow-secret-isolation` (optional `WORKFLOWS_DIR`), added to
   `ci-static-analysis` and `ci-sequential`.
 - `tests/CLI/bats/make_workflow_secret_isolation_tests.bats` and the "CI credential isolation"
