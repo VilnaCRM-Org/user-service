@@ -57,7 +57,10 @@ jobs:
           if [ -e trusted ] || [ -L trusted ]; then
             echo "::error::The pull request contains the reserved path trusted"; exit 1
           fi
-          echo "/trusted/" >> .git/info/exclude
+
+      - name: Exclude the trusted path from the commit
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        run: echo "/trusted/" >> .git/info/exclude
 
       - name: Checkout default branch scripts
         if: ${{ steps.fresh.outputs.current == 'true' }}

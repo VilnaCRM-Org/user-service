@@ -35,11 +35,12 @@ final class WorkflowTrustedPathInspector
     private const BRACE_MEMBER = '\{(?=[^\s{}]*,[^\s{}]*\})(?:[^\s{},]*,)*%s(?:/[^\s{},]*)?[,}]';
     private const TRUSTED_RUN_INTERPRETERS = 'bash|sh|zsh|python3?|node|perl|ruby|source|\.';
     /**
-     * A run block that starts with the guard
+     * A run block that consists only of the guard
      * `if [ -e trusted ] || [ -L trusted ]; then [echo "..."]; exit 1; fi`, so it fails when the
      * pull request already ships the trusted path or a symlink there. Text that only prints or
-     * quotes the guard is not at the start of the script and does not count, and nothing may
-     * follow `fi` on its line, so `fi &` (a background job) or `fi || true` gives no evidence.
+     * quotes the guard is not at the start of the script and does not count, and nothing but
+     * white space (comments are removed beforehand) may follow `fi`, so `fi &` (a background
+     * job), `fi || true` or a later command such as `mkdir trusted` gives no evidence.
      * The optional message holds no backslash, `$` or backtick, so it cannot hide the guard, and
      * a `;` or a newline must separate it from `exit 1` (`echo "x" exit 1` only prints). Inside
      * a command only spaces and tabs count, so a newline cannot split `exit` from `1`.
@@ -48,7 +49,7 @@ final class WorkflowTrustedPathInspector
         if[ \t]+\[[ \t]+-e[ \t]+trusted[ \t]+\][ \t]+\|\|[ \t]+\[[ \t]+-L[ \t]+trusted[ \t]+\]
         [ \t]*;[ \t]*then(?:[ \t]+|[ \t]*\n\s*)
         (?:echo[ \t]+"[^"\n\\\\$`]*"(?:[ \t]*;\s*|[ \t]*\n\s*))?
-        exit[ \t]+1(?:[ \t]*;\s*|[ \t]*\n\s*)fi[ \t]*;?[ \t]*(?:\n|\z)#x';
+        exit[ \t]+1(?:[ \t]*;\s*|[ \t]*\n\s*)fi[ \t]*;?\s*\z#x';
     private const ROOT_WRITTEN = ['root' => true, 'reserved' => null, 'verified' => null];
     /**
      * Status functions let a step run after an earlier step failed, so a failed reservation
@@ -61,6 +62,18 @@ final class WorkflowTrustedPathInspector
      * (for example through $GITHUB_ENV).
      */
     private const STABLE_CONTEXTS = ['github', 'vars', 'inputs', 'steps'];
+    /**
+     * The `github` properties that keep their value for the whole job. `github.action`,
+     * `github.action_path`, `github.action_ref`, `github.action_repository` and
+     * `github.action_status` change from step to step, so they are not listed.
+     */
+    private const STABLE_GITHUB_PROPERTIES = [
+        'event', 'event_name', 'event_path', 'ref', 'ref_name', 'ref_type', 'ref_protected', 'sha',
+        'repository', 'repository_id', 'repository_owner', 'repository_owner_id', 'repositoryUrl',
+        'run_id', 'run_number', 'run_attempt', 'actor', 'actor_id', 'triggering_actor',
+        'workflow', 'workflow_ref', 'workflow_sha', 'head_ref', 'base_ref', 'job', 'server_url',
+        'api_url', 'graphql_url', 'retention_days', 'secret_source', 'token', 'workspace',
+    ];
     /**
      * Pure expression functions. Any other function, such as hashFiles() (reads the work tree)
      * or a status function (`!success()` turns true after a failure), can change its value
@@ -223,8 +236,9 @@ final class WorkflowTrustedPathInspector
     }
 
     /**
-     * True when the condition reads only stable contexts, `steps.<id>` only of earlier steps,
-     * and calls only pure functions, so it has the same value at every later step.
+     * True when the condition reads only stable contexts and job-invariant `github` properties,
+     * `steps.<id>` only of earlier steps, and calls only pure functions, so it has the same
+     * value at every later step.
      *
      * @param list<string> $earlier
      */
@@ -238,7 +252,20 @@ final class WorkflowTrustedPathInspector
         return array_diff($contexts[1], self::STABLE_CONTEXTS) === []
             && array_diff($functions[1], self::STABLE_FUNCTIONS) === []
             && array_diff($steps[1], array_filter($earlier)) === []
-            && !str_contains($code, 'steps[');
+            && $this->githubIsStable($code)
+            && preg_match('/(?<![\w.-])steps\[/', $code) !== 1;
+    }
+
+    /**
+     * True when the condition reads only job-invariant `github` properties; bracket access
+     * (`github['action']`) hides the property name and is rejected.
+     */
+    private function githubIsStable(string $code): bool
+    {
+        preg_match_all('/(?<![\w.-])github\.([A-Za-z_][\w-]*)/i', $code, $properties);
+
+        return array_udiff($properties[1], self::STABLE_GITHUB_PROPERTIES, 'strcasecmp') === []
+            && preg_match('/(?<![\w.-])github\[/i', $code) !== 1;
     }
 
     /**
@@ -278,8 +305,8 @@ final class WorkflowTrustedPathInspector
     /**
      * A step that names trusted/ resets the evidence. Any other step but the app-token action
      * may still have written the workspace, a symlink included (`ln -s "$GITHUB_WORKSPACE"
-     * other`), so it marks the workspace as written; so does a reservation step, whose commands
-     * after the guard may do the same.
+     * other`), so it marks the workspace as written; so does a guard step with commands after
+     * the guard, which is not a reservation.
      *
      * @param array<array-key, array|scalar|null> $step
      * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
@@ -356,18 +383,17 @@ final class WorkflowTrustedPathInspector
     }
 
     /**
+     * True when the action named before `@` is exactly one of the given identities, compared
+     * case-insensitively, so `evil/actions/checkout-lookalike` is not `actions/checkout`.
+     *
      * @param array<array-key, array|scalar|null> $step
      * @param list<string> $needles
      */
     private function usesAny(array $step, array $needles): bool
     {
-        foreach ($needles as $needle) {
-            if (str_contains($this->uses($step), $needle)) {
-                return true;
-            }
-        }
+        $identity = strtolower(explode('@', $this->uses($step), 2)[0]);
 
-        return false;
+        return in_array($identity, $needles, true);
     }
 
     /**

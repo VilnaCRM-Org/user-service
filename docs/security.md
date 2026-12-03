@@ -150,8 +150,9 @@ example a command that spawns a shell through another tool, can slip past a deny
   names `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd` (`bash ci.sh {0}` is rejected).
   Quoting is removed as the shell removes it, in two separate ways. An opening quote is removed
   only at a command position (line start or after `;`, `&`, `|`, `(` or a backtick) or before an
-  absolute path (`sudo "/bin/bash" ci.sh` still counts), so `echo "make a backup"` is not a
-  command. Quotes and backslashes inside a word are always removed, so `/bin/ba"sh" ci.sh` and
+  absolute path (`sudo "/bin/bash" ci.sh` still counts), and a whole quoted word after a launcher
+  is unquoted (`sudo "bash" ci.sh`, `sudo 'bash' ci.sh`, `env "sh" x.sh` count), so
+  `echo "make a backup"` is not a command. Quotes and backslashes inside a word are always removed, so `/bin/ba"sh" ci.sh` and
   `ba\sh ci.sh` count as `bash ci.sh`. Text printed by `echo` or `printf` is also checked for
   `..` and `find -exec` only after the printed argument is masked, so `echo "parent path: ../"`
   is not a traversal, while a substitution inside it (`echo "$(cat ../x)"`) still is. A quoted argument of `echo` or `printf` is only
@@ -165,7 +166,9 @@ example a command that spawns a shell through another tool, can slip past a deny
   variable bound at workflow, job or step level to such an expression and used as `$NAME`,
   `${NAME}` or `env.NAME`; inside an `env:` value only `${{ env.NAME }}` is an alias, because
   GitHub does not expand a literal `$NAME` there, and only the `${{ }}` expressions of an env
-  value are scanned for secrets, so a literal `secrets.example` is not a secret. Aliases are resolved across scopes until nothing changes (a variable
+  value are scanned for secrets, so a literal `secrets.example` is not a secret. In a run block a
+secret expression also counts only inside `${{ }}`, so `echo STATUS=docs.secrets.example >> "$GITHUB_ENV"`
+is not a leak, while aliases (`$NAME`, `${NAME}`, `env.NAME`) are still matched in the shell text. Aliases are resolved across scopes until nothing changes (a variable
   defined from `env.X` where X is an alias is an alias too), and a non-secret value in an inner
   scope overrides an outer alias of the same name. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
   groups are covered;
@@ -177,7 +180,8 @@ not the PR's files. The trusted token ends at whitespace, quotes and the shell s
 another command after it is still checked. A path containing `..` is never accepted.
 
 A `trusted/` path (a run step or a `uses: ./trusted/...` action) is accepted only when the same job
-proves that `trusted/` holds the default branch: an earlier `actions/checkout` with `path: trusted`
+proves that `trusted/` holds the default branch: an earlier `actions/checkout` (the action identity before `@` must be exactly `actions/checkout`,
+so `evil/actions/checkout-lookalike` is just another action) with `path: trusted`
 and the default-branch origin above; the checkout `path` must be exactly the trusted root (a
 checkout into `trusted/sub` gives no proof). When another checkout ran before it (the PR head at the
 workspace root can ship its own `trusted/`), a step between them must fail on an existing path
@@ -187,14 +191,17 @@ so does a run step that names the trusted path other than as the argument of an 
 (`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` is fine). The
 reservation step must start (comments aside) with the fixed guard
 `if [ -e trusted ] || [ -L trusted ]; then [echo "..."]; exit 1; fi`; the guard text inside a
-comment, an `echo` or a quoted string does not count, and nothing may follow `fi` on its line
-(`fi &` or `fi || true` gives no evidence). Its optional `echo` message may hold no backslash,
+comment, an `echo` or a quoted string does not count, and the guard must be the whole script:
+only white space or comments may follow `fi`, so `fi &`, `fi || true` or a later command such as
+`mkdir trusted` gives no evidence (the step is then an ordinary step that touches `trusted`).
+Its optional `echo` message may hold no backslash,
 `$` or backtick, so an escaped quote cannot move `exit 1; fi` into the string, and a `;` or a
 newline must separate the message, `exit 1` and `fi` (`echo "guard" exit 1` only prints).
 Within each command only spaces and tabs may separate words, so a newline cannot split `exit`
 from `1`.
 The reservation step must run in the workspace root: a `working-directory` on the step or in
-`defaults.run` of its job or workflow makes it check another directory, so it gives no evidence,
+`defaults.run` of its job or workflow makes it check another directory (a job's
+`defaults.run.working-directory` applies to `run` steps only, not to `uses` steps), so it gives no evidence,
 unless the effective value is exactly `.` or `./`. The same holds for the step that executes from
 `trusted/`: a relative `trusted/...` path resolves below another `working-directory` (`sub/trusted`),
 so such a step gets no trusted proof. A checkout whose `path` is provably disjoint from `trusted/`
@@ -213,8 +220,11 @@ The reservation and the trusted checkout count only under their own `if:` condit
 without `continue-on-error`: a step that executes from `trusted/` must have exactly the same
 `if:` as the trusted checkout (and the reservation, when one is needed), and must not use
 `always()`, `failure()` or `cancelled()`, so it never runs when either was skipped or failed. That condition may read only contexts
-that cannot change between steps (`github`, `vars`, `inputs`, and `steps.<id>` of a step that
-ran before the evidence); a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
+that cannot change between steps (`vars`, `inputs`, job-invariant `github` properties such as
+`github.event.*`, `github.event_name`, `github.ref`, `github.sha`, `github.repository` and
+`github.actor`, and `steps.<id>` of a step that ran before the evidence). The per-step properties
+`github.action`, `github.action_path`, `github.action_ref`, `github.action_repository` and
+`github.action_status` are not stable, and `github['...']` bracket access is rejected; a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
 later step can change, gives no proof. Only pure functions are allowed (`contains`, `startsWith`,
 `endsWith`, `format`, `join`, `toJSON`, `fromJSON`); `hashFiles()` reads the work
 tree and status functions such as `success()` change after a failure, so they give no proof. Conditions are compared as text with white space removed outside string

@@ -52,7 +52,7 @@ final class WorkflowJobInspector
     private const PR_SCRIPT_DIRECTORIES = '(?:scripts|bin|vendor)/';
 
     public function __construct(
-        private readonly WorkflowTrustedPathInspector $trusted = new WorkflowTrustedPathInspector(),
+        private readonly WorkflowTrustedPathInspector $trusted,
     ) {
     }
 
@@ -338,16 +338,21 @@ final class WorkflowJobInspector
      * `/bin/ba"sh" ci.sh` and `ba\sh ci.sh` are matched as `bash ci.sh`. A quote that opens a
      * word is removed only at a command position (line start or after `;`, `&`, `|`, `(` or a
      * backtick), so a quoted argument such as `echo "make a backup"` is not taken for a command.
-     * A quote that opens an absolute path is removed too, so `sudo "/bin/bash" ci.sh` matches.
+     * A quote that opens an absolute path is removed too, so `sudo "/bin/bash" ci.sh` matches, and
+     * a whole quoted word after a launcher is unquoted, so `sudo "bash" ci.sh` and
+     * `env 'sh' x.sh` match as well.
      */
     private function normalizeAbsoluteCommands(string $run): string
     {
+        $names = array_filter(self::INTERPRETERS, static fn (string $name): bool => $name !== '\.');
+        $names = [...$names, ...self::UNTRUSTED_COMMANDS];
+        $quoted = sprintf('/(?<=[\s;&|(`])(["\'])(%s)\1(?=[\s;&|)`]|$)/m', implode('|', $names));
+        $run = (string) preg_replace($quoted, '$2', $run);
         $run = (string) preg_replace('/(?:^|(?<=[;&|(`]))([ \t]*)["\']+/m', '$1', $run);
         $run = (string) preg_replace('/(?<=[^\s;&|(`])["\'\\\\]+/', '', $run);
-        $names = array_filter(self::INTERPRETERS, static fn (string $name): bool => $name !== '\.');
         $pattern = sprintf(
             '#(?<![\w.}\)~-])(?:["\']?(?:/[\w.+-]+)+/)?(%s)(?![\w-])#',
-            implode('|', [...$names, ...self::UNTRUSTED_COMMANDS]),
+            implode('|', $names),
         );
 
         return (string) preg_replace($pattern, '$1', $run);
@@ -429,9 +434,10 @@ final class WorkflowJobInspector
     }
 
     /**
-     * The steps of a job, each with the job's `defaults.run.working-directory` unless it sets
-     * its own, so a reservation that checks `trusted` from another directory is recognised as
-     * one that does not guard the workspace's trusted/.
+     * The steps of a job, each `run` step with the job's `defaults.run.working-directory` unless
+     * it sets its own (a `uses` step ignores the default), so a reservation that checks
+     * `trusted` from another directory is recognised as one that does not guard the workspace's
+     * trusted/.
      *
      * @param array<array-key, array|scalar|null> $job
      *
@@ -447,7 +453,12 @@ final class WorkflowJobInspector
 
         $directory = ['working-directory' => $run['working-directory']];
 
-        return array_map(static fn (array $step): array => $step + $directory, $this->steps($job));
+        return array_map(
+            static fn (array $step): array => array_key_exists('run', $step)
+                ? $step + $directory
+                : $step,
+            $this->steps($job),
+        );
     }
 
     /**

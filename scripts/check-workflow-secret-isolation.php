@@ -10,6 +10,7 @@ use App\Tools\WorkflowEnvLeakInspector;
 use App\Tools\WorkflowJobInspector;
 use App\Tools\WorkflowPermissionInspector;
 use App\Tools\WorkflowSecretIsolationChecker;
+use App\Tools\WorkflowTrustedPathInspector;
 
 require __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/WorkflowEnvLeakInspector.php';
@@ -19,7 +20,7 @@ require_once __DIR__ . '/WorkflowTrustedPathInspector.php';
 require_once __DIR__ . '/WorkflowSecretIsolationChecker.php';
 
 $checker = new WorkflowSecretIsolationChecker(
-    new WorkflowJobInspector(),
+    new WorkflowJobInspector(new WorkflowTrustedPathInspector()),
     new WorkflowPermissionInspector(),
     new WorkflowEnvLeakInspector(),
 );

@@ -10,7 +10,10 @@
   artifact guard before running GraphQL Inspector.
 - `graphql-spec-commit.yml` (`workflow_run`): mints the App token, checks out the PR branch with
   `persist-credentials: false`, verifies `HEAD == head_sha`, downloads the artifact by run id,
-  applies the artifact guard, copies the file and commits with a normal push.
+  applies the artifact guard, copies the file, stages only that file and commits. The push uses
+  `--force-with-lease=refs/heads/$BRANCH:$TESTED_SHA`, pinned to the tested `head_sha`, so it is
+  refused when the branch moved after the `HEAD == head_sha` check (the same lease is used by
+  `lint-fixes-commit.yml` and `openapi-spec-commit.yml`).
 
 **Artifact guard**
 

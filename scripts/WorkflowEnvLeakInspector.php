@@ -48,16 +48,18 @@ final class WorkflowEnvLeakInspector
     /**
      * A run block expands shell variables (`$A`, `${A}`). An env value does not: GitHub passes
      * `$A` through literally, so only the `${{ }}` expressions are scanned, and a literal value
-     * such as `secrets.example` is no secret.
+     * such as `secrets.example` is no secret. A secret expression counts only inside `${{ }}`
+     * in both kinds of text, so a run line such as `echo STATUS=docs.secrets.example` is no leak;
+     * the shell variable aliases are matched against the whole run block.
      *
      * @param list<string> $names
      */
     private function referencesSecret(string $text, array $names, bool $shell = false): bool
     {
-        $scanned = $shell ? $text : $this->expressions($text);
+        $expressions = $this->expressions($text);
 
-        return preg_match(self::SECRET_EXPRESSION, $scanned) === 1
-            || $this->referencesAny($scanned, $names, $shell);
+        return preg_match(self::SECRET_EXPRESSION, $expressions) === 1
+            || $this->referencesAny($shell ? $text : $expressions, $names, $shell);
     }
 
     private function expressions(string $text): string
