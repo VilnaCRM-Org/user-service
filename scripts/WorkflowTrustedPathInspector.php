@@ -246,13 +246,24 @@ final class WorkflowTrustedPathInspector
     {
         $code = (string) preg_replace("/'(?:[^']|'')*'/", "''", $condition);
         preg_match_all('/(?<![\w.-])([A-Za-z_][\w-]*)(?=[.\[])/', $code, $contexts);
-        preg_match_all('/(?<![\w.-])steps\.([\w-]+)/', $code, $steps);
         preg_match_all('/([A-Za-z_][\w-]*)\(/', $code, $functions);
+        $pure = array_diff($functions[1], self::STABLE_FUNCTIONS) === [];
 
-        return array_diff($contexts[1], self::STABLE_CONTEXTS) === []
-            && array_diff($functions[1], self::STABLE_FUNCTIONS) === []
-            && array_diff($steps[1], array_filter($earlier)) === []
-            && $this->githubIsStable($code)
+        return array_diff($contexts[1], self::STABLE_CONTEXTS) === [] && $pure
+            && $this->stepsAreEarlier($code, $earlier) && $this->githubIsStable($code);
+    }
+
+    /**
+     * True when the condition reads `steps.<id>` only of earlier steps; bracket access
+     * (`steps['id']`) hides the step id and is rejected.
+     *
+     * @param list<string> $earlier
+     */
+    private function stepsAreEarlier(string $code, array $earlier): bool
+    {
+        preg_match_all('/(?<![\w.-])steps\.([\w-]+)/', $code, $steps);
+
+        return array_diff($steps[1], array_filter($earlier)) === []
             && preg_match('/(?<![\w.-])steps\[/', $code) !== 1;
     }
 
