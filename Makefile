@@ -518,7 +518,7 @@ validate-configuration: ## Validate configuration structure and detect locked fi
 	./scripts/validate-configuration.sh
 
 check-workflow-secret-isolation: ## Fail when a pull_request workflow mixes privileged credentials with untrusted code (optional: WORKFLOWS_DIR=<dir>)
-	php scripts/check-workflow-secret-isolation.php $(WORKFLOWS_DIR)
+	$(EXEC_ENV) php scripts/check-workflow-secret-isolation.php $(WORKFLOWS_DIR)
 
 openapi-diff: generate-openapi-spec ## Compare the generated OpenAPI spec against the base reference using OpenAPI Diff
 	./scripts/openapi-diff.sh $(or $(base_ref),origin/main)

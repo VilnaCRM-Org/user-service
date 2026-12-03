@@ -4,7 +4,8 @@ load 'bats-support/load'
 load 'bats-assert/load'
 
 setup() {
-  fixture_dir="$(mktemp -d)"
+  mkdir -p var
+  fixture_dir="$(mktemp -d var/bats-workflows.XXXXXX)"
 }
 
 teardown() {
