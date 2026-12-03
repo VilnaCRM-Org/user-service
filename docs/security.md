@@ -138,7 +138,8 @@ example a command that spawns a shell through another tool, can slip past a deny
   or has an `actions/checkout` (matched case-insensitively, so `Actions/Checkout@v4` counts) without
   `persist-credentials: false`. Any other access to
   `secrets` is rejected too, because the checker cannot see which secret it reads
-  (`toJSON(secrets)`, `secrets[matrix.x]`, `secrets: inherit`); the word inside a single-quoted
+  (`toJSON(secrets)`, `secrets[matrix.x]`, `secrets: inherit`), also when the expression hides
+  it behind a quoted `}}` (`${{ format('}}{0}', toJSON(secrets)) }}`); the word inside a single-quoted
   string literal (`github.ref_name == 'secrets'`) is not an access. Explicit non-privileged literal
   names such as `secrets.CODECOV_TOKEN` and `secrets.GITHUB_TOKEN` stay allowed;
 - a `workflow_run` workflow has a checkout without `persist-credentials: false` or a job that
@@ -152,10 +153,18 @@ example a command that spawns a shell through another tool, can slip past a deny
   Quoting is removed as the shell removes it, in two separate ways. An opening quote is removed
   only at a command position (line start or after `;`, `&`, `|`, `(` or a backtick) or before an
   absolute path (`sudo "/bin/bash" ci.sh` still counts), and a whole quoted interpreter or
-  untrusted command name is unquoted only in an executable position: at a command position or after
-  a launcher there (`sudo`, `env`, `exec`, `command`, `nohup`, `time`, `xargs`, `nice`, `timeout`,
-  `stdbuf`, with flags such as `sudo -E`). `sudo "bash" ci.sh`, `sudo 'bash' ci.sh` and
-  `env "sh" x.sh` count, while `echo "make a backup"` and `grep 'bash' README.md` are not commands. Quotes and backslashes inside a word are always removed, so `/bin/ba"sh" ci.sh` and
+  untrusted command name is unquoted only in an executable position: at a command position, after
+  a shell keyword there (`then`, `else`, `elif`, `do`, `if`, `while`, `until`, `time`, `!`, `{`)
+  or after a launcher there (`sudo`, `env`, `exec`, `command`, `nohup`, `time`, `xargs`, `nice`,
+  `timeout`, `stdbuf`). Of a launcher's arguments only options (`-E`, `-n`, `--signal=KILL`)
+  with at most one unquoted value each (`-u root`, `-n 5`), numbers (`10s`) and `NAME=value`
+  assignments are skipped; the first other unquoted word is the command itself, so a later
+  quoted word is only its argument. An option without a value that is followed by the command
+  (`sudo -E grep 'bash' f`) is read as taking it as its value, so that case is rejected.
+  `sudo "bash" ci.sh`, `sudo -u root "bash" ci.sh`, `timeout -s KILL 10 "bash" ci.sh`,
+  `env "sh" x.sh`, `nice -n 5 "bash" ci.sh` and
+  `if true; then "bash" ci.sh; fi` count, while `echo "make a backup"`, `grep 'bash' README.md`
+  and `nice -n 5 grep 'bash' README.md` are not commands. Quotes and backslashes inside a word are always removed, so `/bin/ba"sh" ci.sh` and
   `ba\sh ci.sh` count as `bash ci.sh`. Text printed by `echo` or `printf` is also checked for
   `..` and `find -exec` only after the printed argument is masked, so `echo "parent path: ../"`
   is not a traversal, while a substitution inside it (`echo "$(cat ../x)"`) still is. A quoted argument of `echo` or `printf` is only
@@ -165,7 +174,7 @@ example a command that spawns a shell through another tool, can slip past a deny
   `${{ github.repository }}`) and no `ref` (or exactly
   `${{ github.event.repository.default_branch }}`), so `trusted/` can only hold the default branch;
 - any run block of any workflow mentions `$GITHUB_ENV` and also references a secret expression
-  (`secrets.`, `secrets[`, `github.token`, `github['token']`, `outputs.token`) or an alias: an env
+  (`secrets.`, `secrets[`, a bare `secrets` context such as `toJSON(secrets)`, `github.token`, `github['token']`, `outputs.token`) or an alias: an env
   variable bound at workflow, job or step level to such an expression and used as `$NAME`,
   `${NAME}` or `env.NAME`; inside an `env:` value only `${{ env.NAME }}` is an alias, because
   GitHub does not expand a literal `$NAME` there, and only the `${{ }}` expressions of an env
@@ -195,7 +204,9 @@ workspace root can ship its own `trusted/`), a step between them must fail on an
 (`if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`). A later checkout or action that
 writes to `trusted/` (for example `download-artifact` with `path: trusted`) removes the proof, and
 so does a run step that names the trusted path other than as the argument of an interpreter
-(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` is fine). The
+(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` is fine). The step
+that writes into `trusted/` gets no proof for itself either, so `cp evil.sh trusted/ci.sh; bash
+trusted/ci.sh` in one step is rejected. The
 reservation step must start (comments aside) with the fixed guard
 `if [ -e trusted ] || [ -L trusted ]; then [echo "..."]; exit 1; fi`; the guard text inside a
 comment, an `echo` or a quoted string does not count, and the guard must be the whole script:
@@ -234,7 +245,7 @@ that cannot change between steps (`vars`, `inputs`, job-invariant `github` prope
 `github.action_status` are not stable, and `github['...']` bracket access, an object filter
 directly on the context (`steps.*.outputs.x`, `github.*`), and a whole context
 such as `toJSON(github)` or `toJSON(steps)` are rejected (a filter below a stable property, such as
-`github.event.commits.*.id`, is allowed); a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
+`github.event.workflow_run.pull_requests.*.number`, is allowed); a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
 later step can change, gives no proof. Only pure functions are allowed (`contains`, `startsWith`,
 `endsWith`, `format`, `join`, `toJSON`, `fromJSON`); `hashFiles()` reads the work
 tree and status functions such as `success()` change after a failure, so they give no proof. Conditions are compared as text with white space removed outside string

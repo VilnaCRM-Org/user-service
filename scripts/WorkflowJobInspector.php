@@ -33,6 +33,20 @@ final class WorkflowJobInspector
     private const BUILTIN_SHELLS = ['bash', 'sh', 'pwsh', 'powershell', 'python', 'cmd'];
     private const LITERAL_SECRET_ACCESS
         = '/\bsecrets\s*(?:\.\s*[A-Za-z_][\w-]*|\[\s*([\'"])[\w-]+\1\s*\])/i';
+    /**
+     * A position where the shell reads a command word (group 1 is everything before it): a line
+     * start or the character after `;`, `&`, `|`, `(` or a backtick, then the shell keywords
+     * that are followed by a command (`then`, `else`, `elif`, `do`, `if`, `while`, `until`,
+     * `time`, `!` and `{`), then the launchers with their arguments. Of a launcher's arguments
+     * only options (`-n`, `--signal=KILL`), numeric option values (`5`, `10s`) and `NAME=value`
+     * assignments are skipped; the first other unquoted word is the command itself, so a later
+     * quoted word is its argument.
+     */
+    private const EXECUTABLE_POSITION = '(?:^|(?<=[;&|(`]))(
+        [ \t]*(?:(?:then|else|elif|do|if|while|until|time|!|\{)[ \t]+)*
+        (?:(?:%s)[ \t]+(?:(?:-[^\s\'"]*(?:[ \t]+[^\s\'"-][^\s\'"]*)?|\d[^\s\'"]*
+        |[A-Za-z_]\w*=[^\s\'"]*)[ \t]+)*)*
+    )';
     private const COMMAND_START = '(?:^|[\s;&|(`])';
 
     /**
@@ -56,6 +70,7 @@ final class WorkflowJobInspector
 
     public function __construct(
         private readonly WorkflowTrustedPathInspector $trusted,
+        private readonly WorkflowExpressionExtractor $expressions,
     ) {
     }
 
@@ -207,8 +222,7 @@ final class WorkflowJobInspector
         if (($node['secrets'] ?? null) === 'inherit') {
             return true;
         }
-        preg_match_all('/\$\{\{(.*?)\}\}/s', $this->text($node), $matches);
-        foreach ($matches[1] as $expression) {
+        foreach ($this->expressions->bodies($this->text($node)) as $expression) {
             $rest = (string) preg_replace(self::LITERAL_SECRET_ACCESS, '', $expression);
             $rest = (string) preg_replace("/'(?:[^']|'')*'/", "''", $rest);
             if (preg_match('/\bsecrets\b/i', $rest) === 1) {
@@ -342,19 +356,21 @@ final class WorkflowJobInspector
      * word is removed only at a command position (line start or after `;`, `&`, `|`, `(` or a
      * backtick), so a quoted argument such as `echo "make a backup"` is not taken for a command.
      * A quote that opens an absolute path is removed too, so `sudo "/bin/bash" ci.sh` matches, and
-     * a whole quoted interpreter name is unquoted only in an executable position, at a command
-     * position or after a launcher there (LAUNCHERS, with any unquoted arguments such as
-     * `sudo -E`, `nice -n 5` or `env A=1`), so `sudo "bash" ci.sh` and `env 'sh' x.sh` match
-     * while `grep 'bash' README.md` does not.
+     * a whole quoted interpreter name is unquoted only in an executable position
+     * (EXECUTABLE_POSITION: a command position, after shell keywords such as `then` or `do`, or
+     * after a launcher there with its options, assignments such as `env A=1` and numbers, where an
+     * option may take one unquoted value such as `sudo -u root` or `nice -n 5`), so
+     * `sudo "bash" ci.sh`, `sudo -u root "bash" ci.sh`, `env 'sh' x.sh` and
+     * `if true; then "bash" ci.sh; fi` match while `grep 'bash' README.md` and
+     * `nice -n 5 grep 'bash' README.md` do not.
      */
     private function normalizeAbsoluteCommands(string $run): string
     {
         $names = array_filter(self::INTERPRETERS, static fn (string $name): bool => $name !== '\.');
         $names = [...$names, ...self::UNTRUSTED_COMMANDS];
-        $position = '(?:^|(?<=[;&|(`]))([ \t]*(?:(?:%s)[ \t]+(?:[^\s\'"]+[ \t]+)*)*)';
         $quoted = sprintf(
-            '/' . $position . '(["\'])(%s)\2(?=[\s;&|)`]|$)/m',
-            implode('|', self::LAUNCHERS),
+            '/%s(["\'])(%s)\2(?=[\s;&|)`]|$)/mx',
+            sprintf(self::EXECUTABLE_POSITION, implode('|', self::LAUNCHERS)),
             implode('|', $names),
         );
         $run = (string) preg_replace($quoted, '$1$3', $run);

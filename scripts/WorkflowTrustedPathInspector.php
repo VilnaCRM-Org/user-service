@@ -118,19 +118,17 @@ final class WorkflowTrustedPathInspector
     /**
      * A step may execute from trusted/ only under exactly the condition of the verified
      * checkout (so it never runs when the checkout or reservation was skipped), and never
-     * after a failure.
+     * after a failure. A step that itself writes into trusted/ (`cp evil.sh trusted/ci.sh;
+     * bash trusted/ci.sh`) gets no exemption either.
      *
      * @param array<array-key, array|scalar|null> $step
      * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
      */
     public function trustedApplies(array $step, array $evidence): bool
     {
-        $condition = $this->condition($step);
-
         return $this->runsInRoot($step)
-            && $evidence['verified'] !== null
-            && $evidence['verified'] === $condition
-            && preg_match(self::STATUS_FUNCTIONS, $condition) !== 1;
+            && !$this->invalidatesTrusted($step)
+            && $this->verifiedUnderCondition($step, $evidence);
     }
 
     /**
@@ -150,6 +148,19 @@ final class WorkflowTrustedPathInspector
 
         return !$this->isExpression($with['repository'] ?? null, 'github.repository')
             || !$this->isExpression($with['ref'] ?? null, 'github.event.repository.default_branch');
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null> $step
+     * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
+     */
+    private function verifiedUnderCondition(array $step, array $evidence): bool
+    {
+        $condition = $this->condition($step);
+
+        return $evidence['verified'] !== null
+            && $evidence['verified'] === $condition
+            && preg_match(self::STATUS_FUNCTIONS, $condition) !== 1;
     }
 
     /**

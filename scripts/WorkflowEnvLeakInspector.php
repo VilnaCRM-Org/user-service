@@ -11,8 +11,14 @@ final class WorkflowEnvLeakInspector
 {
     private const SECRET_EXPRESSION
         = '/secrets\s*[.\[]|(?:github|outputs)\s*(?:\.\s*|\[\s*[\'"])token\b/i';
+    private const BARE_SECRETS_CONTEXT = '/(?<![\w.\'"-])secrets(?![\w-])/i';
     private const CONTEXT_REFERENCE = '/env\.%1$s\b|env\[\s*[\'"]%1$s[\'"]/';
     private const SHELL_REFERENCE = '/\$\{?%1$s\b/';
+
+    public function __construct(
+        private readonly WorkflowExpressionExtractor $expressions,
+    ) {
+    }
 
     /**
      * @param array<array-key, array|scalar|null> $job
@@ -54,30 +60,20 @@ final class WorkflowEnvLeakInspector
      * in both kinds of text, so a run line such as `echo STATUS=docs.secrets.example` is no leak;
      * the shell variable aliases are matched against the whole run block. A string literal inside
      * an expression is blanked before the secret expression and the `env` context references are
-     * matched, so `${{ 'secrets.x' }}` and `${{ 'env.ALIAS' }}` are no reference; a shell variable
-     * is matched against the whole run block, since a literal such as `'$ALIAS'` is rendered
-     * into it.
+     * matched, so `${{ 'secrets.x' }}` and `${{ 'env.ALIAS' }}` are no reference. A bare
+     * `secrets` context (`toJSON(secrets)`) counts as a secret. A shell variable is matched
+     * against the whole run block, since a literal such as `'$ALIAS'` is rendered into it.
      *
      * @param list<string> $names
      */
     private function referencesSecret(string $text, array $names, bool $shell = false): bool
     {
-        $expressions = $this->withoutLiterals($this->expressions($text));
+        $expressions = $this->withoutLiterals(implode("\n", $this->expressions->bodies($text)));
 
         return preg_match(self::SECRET_EXPRESSION, $expressions) === 1
+            || preg_match(self::BARE_SECRETS_CONTEXT, $expressions) === 1
             || $this->referencesAny($expressions, $names, self::CONTEXT_REFERENCE)
             || ($shell && $this->referencesAny($text, $names, self::SHELL_REFERENCE));
-    }
-
-    /**
-     * The bodies of the `${{ }}` expressions. A quoted string inside an expression is skipped
-     * whole, so a `}}` in it (`format('}}', secrets.X)`) does not end the expression early.
-     */
-    private function expressions(string $text): string
-    {
-        preg_match_all("/\\$\\{\\{((?:'(?:[^']|'')*'|[^'}]|\\}(?!\\}))*)\\}\\}/s", $text, $matches);
-
-        return implode("\n", $matches[1]);
     }
 
     /**
