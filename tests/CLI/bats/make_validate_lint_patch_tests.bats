@@ -4,8 +4,7 @@ load 'bats-support/load'
 load 'bats-assert/load'
 
 setup() {
-  mkdir -p var
-  work="$(mktemp -d var/bats-lint-patch.XXXXXX)"
+  work="$BATS_TEST_TMPDIR/lint-patch"
   repo="$work/repo"
   patch_file="$work/lint-fixes.patch"
   mkdir -p "$repo/docs" "$repo/.github/workflows"

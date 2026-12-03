@@ -3,9 +3,11 @@
 load 'bats-support/load'
 load 'bats-assert/load'
 
+# The check runs in the php container, which mounts only the repository, so the fixtures live in
+# a git-ignored directory of the checkout. var/ is not used: the container owns it in CI.
 setup() {
-  mkdir -p var
-  fixture_dir="$(mktemp -d var/bats-workflows.XXXXXX)"
+  mkdir -p tests/CLI/bats/tmp
+  fixture_dir="$(mktemp -d tests/CLI/bats/tmp/workflows.XXXXXX)"
 }
 
 teardown() {
