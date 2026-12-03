@@ -4033,3 +4033,75 @@ YAML
   assert_failure
   assert_output --partial "writes a secret to \$GITHUB_ENV"
 }
+
+@test "workflow secret isolation check passes when a string literal inside an expression only names an env alias" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    env:
+      SECRET_ALIAS: ${{ secrets.EXAMPLE }}
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=${{ 'env.SECRET_ALIAS' }}" >> "$GITHUB_ENV"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}
+
+@test "workflow secret isolation check fails when an indexed env alias is read in an expression" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    env:
+      SECRET_ALIAS: ${{ secrets.EXAMPLE }}
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=${{ env['SECRET_ALIAS'] }}" >> "$GITHUB_ENV"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}
+
+@test "workflow secret isolation check fails when an expression literal renders a shell alias" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    env:
+      SECRET_ALIAS: ${{ secrets.EXAMPLE }}
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=${{ '$SECRET_ALIAS' }}" >> "$GITHUB_ENV"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}

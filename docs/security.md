@@ -170,10 +170,12 @@ example a command that spawns a shell through another tool, can slip past a deny
   `${NAME}` or `env.NAME`; inside an `env:` value only `${{ env.NAME }}` is an alias, because
   GitHub does not expand a literal `$NAME` there, and only the `${{ }}` expressions of an env
   value are scanned for secrets, so a literal `secrets.example` is not a secret. A string literal
-inside an expression is blanked before the secret expression is matched, so `${{ 'secrets.example' }}`
-is no reference while `secrets['EXAMPLE']` still is. In a run block a
-secret expression also counts only inside `${{ }}`, so `echo STATUS=docs.secrets.example >> "$GITHUB_ENV"`
-is not a leak, while aliases (`$NAME`, `${NAME}`, `env.NAME`) are still matched in the shell text. Aliases are resolved across scopes until nothing changes (a variable
+inside an expression is blanked before the secret expression and the `env.NAME` references are
+matched, so `${{ 'secrets.example' }}` and `${{ 'env.NAME' }}` are no reference while
+`secrets['EXAMPLE']` and `env['NAME']` still are. In a run block a secret expression and an
+`env.NAME` alias also count only inside `${{ }}`, so `echo STATUS=docs.secrets.example >> "$GITHUB_ENV"`
+is not a leak, while the shell aliases (`$NAME`, `${NAME}`) are matched in the whole run block,
+since a literal such as `${{ '$NAME' }}` is rendered into the shell text. Aliases are resolved across scopes until nothing changes (a variable
   defined from `env.X` where X is an alias is an alias too), and a non-secret value in an inner
   scope overrides an outer alias of the same name. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
   groups are covered;

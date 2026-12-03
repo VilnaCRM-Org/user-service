@@ -11,6 +11,8 @@ final class WorkflowEnvLeakInspector
 {
     private const SECRET_EXPRESSION
         = '/secrets\s*[.\[]|(?:github|outputs)\s*(?:\.\s*|\[\s*[\'"])token\b/i';
+    private const CONTEXT_REFERENCE = '/env\.%1$s\b|env\[\s*[\'"]%1$s[\'"]/';
+    private const SHELL_REFERENCE = '/\$\{?%1$s\b/';
 
     /**
      * @param array<array-key, array|scalar|null> $job
@@ -51,17 +53,20 @@ final class WorkflowEnvLeakInspector
      * such as `secrets.example` is no secret. A secret expression counts only inside `${{ }}`
      * in both kinds of text, so a run line such as `echo STATUS=docs.secrets.example` is no leak;
      * the shell variable aliases are matched against the whole run block. A string literal inside
-     * an expression is blanked before the secret expression is matched, so `${{ 'secrets.x' }}`
-     * is no reference; the aliases are matched against the unblanked expressions.
+     * an expression is blanked before the secret expression and the `env` context references are
+     * matched, so `${{ 'secrets.x' }}` and `${{ 'env.ALIAS' }}` are no reference; a shell variable
+     * is matched against the whole run block, since a literal such as `'$ALIAS'` is rendered
+     * into it.
      *
      * @param list<string> $names
      */
     private function referencesSecret(string $text, array $names, bool $shell = false): bool
     {
-        $expressions = $this->expressions($text);
+        $expressions = $this->withoutLiterals($this->expressions($text));
 
-        return preg_match(self::SECRET_EXPRESSION, $this->withoutLiterals($expressions)) === 1
-            || $this->referencesAny($shell ? $text : $expressions, $names, $shell);
+        return preg_match(self::SECRET_EXPRESSION, $expressions) === 1
+            || $this->referencesAny($expressions, $names, self::CONTEXT_REFERENCE)
+            || ($shell && $this->referencesAny($text, $names, self::SHELL_REFERENCE));
     }
 
     /**
@@ -92,17 +97,10 @@ final class WorkflowEnvLeakInspector
     /**
      * @param list<string> $names
      */
-    private function referencesAny(string $text, array $names, bool $shell): bool
+    private function referencesAny(string $text, array $names, string $format): bool
     {
-        $variable = $shell ? '\$\{?%1$s\b|' : '';
         foreach ($names as $name) {
-            $quoted = preg_quote($name, '/');
-            $pattern = sprintf(
-                '/%2$senv\.%1$s\b|env\[\s*[\'"]%1$s[\'"]/',
-                $quoted,
-                sprintf($variable, $quoted),
-            );
-            if (preg_match($pattern, $text) === 1) {
+            if (preg_match(sprintf($format, preg_quote($name, '/')), $text) === 1) {
                 return true;
             }
         }
