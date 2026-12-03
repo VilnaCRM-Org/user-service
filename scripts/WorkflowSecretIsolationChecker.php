@@ -145,6 +145,7 @@ final class WorkflowSecretIsolationChecker
         $problems = [];
         $shell = $this->inspector->defaultShell($workflow);
         foreach ($this->jobs($workflow) as $name => $job) {
+            $job = $this->withDefaults($job, $workflow);
             $problems = [
                 ...$problems,
                 ...$this->scoped($name, $this->inspector->privilegedProblems($job, $shell)),
@@ -152,6 +153,26 @@ final class WorkflowSecretIsolationChecker
         }
 
         return $problems;
+    }
+
+    /**
+     * Applies the workflow's `defaults.run` keys that the job does not set itself, as GitHub
+     * does, so a workflow-level `working-directory` reaches the job's steps.
+     *
+     * @param array<array-key, array|scalar|null> $job
+     * @param array<array-key, array|scalar|null> $workflow
+     *
+     * @return array<array-key, array|scalar|null>
+     */
+    private function withDefaults(array $job, array $workflow): array
+    {
+        $workflowDefaults = $workflow['defaults'] ?? null;
+        $workflowRun = is_array($workflowDefaults) ? ($workflowDefaults['run'] ?? null) : null;
+        if (!is_array($workflowRun)) {
+            return $job;
+        }
+
+        return array_replace_recursive(['defaults' => ['run' => $workflowRun]], $job);
     }
 
     /**

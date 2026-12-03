@@ -64,11 +64,13 @@ final class WorkflowJobInspector
      * pull request already ships the trusted path or a symlink there. Text that only prints or
      * quotes the guard is not at the start of the script and does not count, and nothing may
      * follow `fi` on its line, so `fi &` (a background job) or `fi || true` gives no evidence.
-     * The optional message holds no backslash, `$` or backtick, so it cannot hide the guard.
+     * The optional message holds no backslash, `$` or backtick, so it cannot hide the guard, and
+     * a `;` or a newline must separate it from `exit 1` (`echo "x" exit 1` only prints).
      */
     private const RESERVATION = '#\A\s*
         if\s+\[\s+-e\s+trusted\s+\]\s+\|\|\s+\[\s+-L\s+trusted\s+\];\s*then\s+
-        (?:echo\s+"[^"\n\\\\$`]*";?\s+)?exit\s+1;?\s+fi[ \t]*;?[ \t]*(?:\n|\z)#x';
+        (?:echo\s+"[^"\n\\\\$`]*"(?:[ \t]*;\s*|[ \t]*\n\s*))?
+        exit\s+1(?:[ \t]*;\s*|[ \t]*\n\s*)fi[ \t]*;?[ \t]*(?:\n|\z)#x';
     private const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
     private const ROOT_WRITTEN = ['root' => true, 'reserved' => null, 'verified' => null];
     /**
@@ -133,7 +135,7 @@ final class WorkflowJobInspector
         $problems = [];
         $evidence = self::NO_EVIDENCE;
         $earlier = [];
-        foreach ($this->steps($job) as $step) {
+        foreach ($this->stepsInDirectory($job) as $step) {
             $trusted = $this->trustedApplies($step, $evidence);
             $stepProblems = $this->stepProblems($step, $shell, $trusted);
             $problems = [...$problems, ...$stepProblems];
@@ -199,7 +201,8 @@ final class WorkflowJobInspector
      */
     private function isReservation(array $step): bool
     {
-        return preg_match(self::RESERVATION, $this->withoutComments($this->run($step))) === 1;
+        return !array_key_exists('working-directory', $step)
+            && preg_match(self::RESERVATION, $this->withoutComments($this->run($step))) === 1;
     }
 
     /**
@@ -658,6 +661,28 @@ final class WorkflowJobInspector
         $run = $step['run'] ?? '';
 
         return is_string($run) ? $run : '';
+    }
+
+    /**
+     * The steps of a job, each with the job's `defaults.run.working-directory` unless it sets
+     * its own, so a reservation that checks `trusted` from another directory is recognised as
+     * one that does not guard the workspace's trusted/.
+     *
+     * @param array<array-key, array|scalar|null> $job
+     *
+     * @return list<array<array-key, array|scalar|null>>
+     */
+    private function stepsInDirectory(array $job): array
+    {
+        $defaults = $job['defaults'] ?? null;
+        $run = is_array($defaults) ? ($defaults['run'] ?? null) : null;
+        if (!is_array($run) || !array_key_exists('working-directory', $run)) {
+            return $this->steps($job);
+        }
+
+        $directory = ['working-directory' => $run['working-directory']];
+
+        return array_map(static fn (array $step): array => $step + $directory, $this->steps($job));
     }
 
     /**
