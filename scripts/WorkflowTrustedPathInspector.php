@@ -249,8 +249,24 @@ final class WorkflowTrustedPathInspector
         preg_match_all('/([A-Za-z_][\w-]*)\(/', $code, $functions);
         $pure = array_diff($functions[1], self::STABLE_FUNCTIONS) === [];
 
-        return array_diff($contexts[1], self::STABLE_CONTEXTS) === [] && $pure
+        return $this->contextsAreStable($contexts[1], $code) && $pure
             && $this->stepsAreEarlier($code, $earlier) && $this->githubIsStable($code);
+    }
+
+    /**
+     * True when every context read is a stable one and is read through a property. A whole
+     * context (`toJSON(github)`, `toJSON(steps)`) also holds the values that change between
+     * steps, such as `github.action`, so a bare context name is rejected; only the literals
+     * `true`, `false` and `null` may stand alone.
+     *
+     * @param list<string> $contexts
+     */
+    private function contextsAreStable(array $contexts, string $code): bool
+    {
+        $bare = '/(?<![\w.-])(?!(?:true|false|null)(?![\w-]))[A-Za-z_][\w-]*(?![\w.\[(-])/i';
+
+        return array_diff($contexts, self::STABLE_CONTEXTS) === []
+            && preg_match($bare, $code) !== 1;
     }
 
     /**

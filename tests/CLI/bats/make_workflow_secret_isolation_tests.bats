@@ -3508,6 +3508,70 @@ YAML
   assert_output --partial "privileged job runs untrusted code"
 }
 
+@test "workflow secret isolation check fails when the evidence depends on the whole github context" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - if: ${{ contains(toJSON(github), '__run_2') }}
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - if: ${{ contains(toJSON(github), '__run_2') }}
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - if: ${{ contains(toJSON(github), '__run_2') }}
+        run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when the evidence depends on the whole steps context" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - if: ${{ contains(toJSON(steps), 'x') }}
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - if: ${{ contains(toJSON(steps), 'x') }}
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - if: ${{ contains(toJSON(steps), 'x') }}
+        run: bash trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
 @test "workflow secret isolation check fails when the evidence depends on a github bracket property" {
   write_workflow <<'YAML'
 name: fixture

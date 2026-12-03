@@ -224,7 +224,8 @@ that cannot change between steps (`vars`, `inputs`, job-invariant `github` prope
 `github.event.*`, `github.event_name`, `github.ref`, `github.sha`, `github.repository` and
 `github.actor`, and `steps.<id>` of a step that ran before the evidence). The per-step properties
 `github.action`, `github.action_path`, `github.action_ref`, `github.action_repository` and
-`github.action_status` are not stable, and `github['...']` bracket access is rejected; a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
+`github.action_status` are not stable, and `github['...']` bracket access and a whole context
+such as `toJSON(github)` or `toJSON(steps)` are rejected; a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
 later step can change, gives no proof. Only pure functions are allowed (`contains`, `startsWith`,
 `endsWith`, `format`, `join`, `toJSON`, `fromJSON`); `hashFiles()` reads the work
 tree and status functions such as `success()` change after a failure, so they give no proof. Conditions are compared as text with white space removed outside string
