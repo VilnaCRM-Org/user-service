@@ -89,7 +89,7 @@ final class WorkflowTrustedPathInspector
             return [...$evidence, 'reserved' => $this->guard($step, $earlier)];
         }
         if (!$this->usesAny($step, ['actions/checkout'])) {
-            return $this->invalidatesTrusted($step) ? self::ROOT_WRITTEN : $evidence;
+            return $this->afterOtherStep($step, $evidence);
         }
         if (!$this->writesTrustedRoot($step)) {
             return $this->keepsEvidence($step, $evidence)
@@ -257,10 +257,31 @@ final class WorkflowTrustedPathInspector
     }
 
     /**
-     * A checkout into a disjoint path keeps the evidence only while nothing untrusted is in the
-     * workspace yet: after a root checkout (or an earlier disjoint one) the path could be a
-     * symlink the pull request ships (`other -> trusted`), which actions/checkout follows. The
-     * kept evidence then marks the workspace as written, so a second such checkout resets it.
+     * A step that names trusted/ resets the evidence. Any other step but the app-token action
+     * may still have written the workspace, a symlink included (`ln -s "$GITHUB_WORKSPACE"
+     * other`), so it marks the workspace as written.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
+     *
+     * @return array{root: bool, reserved: ?string, verified: ?string}
+     */
+    private function afterOtherStep(array $step, array $evidence): array
+    {
+        if ($this->invalidatesTrusted($step)) {
+            return self::ROOT_WRITTEN;
+        }
+
+        return $this->usesAny($step, ['actions/create-github-app-token'])
+            ? $evidence
+            : [...$evidence, 'root' => true];
+    }
+
+    /**
+     * A checkout into a disjoint path keeps the evidence only while nothing untrusted can be in
+     * the workspace: after a root checkout, an earlier disjoint checkout or any other step that
+     * may write files, the path could be a symlink to trusted/ (`other -> trusted`), which
+     * actions/checkout follows. The kept evidence then marks the workspace as written.
      *
      * @param array<array-key, array|scalar|null> $step
      * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
