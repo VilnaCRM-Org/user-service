@@ -50,11 +50,14 @@ final class WorkflowJobInspector
     private const TRUSTED_ROOT_PATH = '#^(?:\./)?trusted/?$#';
     private const TRUSTED_RUN_INTERPRETERS = 'bash|sh|zsh|python3?|node|perl|ruby|source|\.';
     /**
-     * A step that fails when the pull request already ships the trusted path, for example
-     * `if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`.
+     * A run block that starts with the guard
+     * `if [ -e trusted ] || [ -L trusted ]; then [echo "..."]; exit 1; fi`, so it fails when the
+     * pull request already ships the trusted path or a symlink there. Text that only prints or
+     * quotes the guard is not at the start of the script and does not count.
      */
-    private const RESERVATION
-        = '#\[\s+-[eL]\s+["\']?(?:\./)?trusted["\']?\s+\][^\n]*\n?[^\n]*\bexit\s+1\b#';
+    private const RESERVATION = '#\A\s*
+        if\s+\[\s+-e\s+trusted\s+\]\s+\|\|\s+\[\s+-L\s+trusted\s+\];\s*then\s+
+        (?:echo\s+"[^"\n]*";?\s+)?exit\s+1;?\s+fi\b#x';
     private const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
     private const ROOT_WRITTEN = ['root' => true, 'reserved' => null, 'verified' => null];
     /**
@@ -178,8 +181,8 @@ final class WorkflowJobInspector
     }
 
     /**
-     * True when an executable line of the run block rejects a trusted path that the pull request
-     * ships. A guard that only appears in a shell comment does not count.
+     * True when the run block, comments aside, starts with the fixed reservation guard. A guard
+     * in a comment, an echo or a quoted string does not count.
      *
      * @param array<array-key, array|scalar|null> $step
      */
@@ -534,7 +537,7 @@ final class WorkflowJobInspector
      * `/bin/ba"sh" ci.sh` and `ba\sh ci.sh` are matched as `bash ci.sh`. A quote that opens a
      * word is removed only at a command position (line start or after `;`, `&`, `|`, `(` or a
      * backtick), so a quoted argument such as `echo "make a backup"` is not taken for a command.
-     * A quote that opens an absolute path is removed too, so `sudo "/bin/bash" ci.sh` still matches.
+     * A quote that opens an absolute path is removed too, so `sudo "/bin/bash" ci.sh` matches.
      */
     private function normalizeAbsoluteCommands(string $run): string
     {
