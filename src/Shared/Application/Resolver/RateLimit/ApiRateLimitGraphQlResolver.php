@@ -244,7 +244,8 @@ final readonly class ApiRateLimitGraphQlResolver
 
     /**
      * Mirrors POST /api/users/{id}/resend-confirmation-email: always the IP limiter, plus the
-     * per-target limiter when the input names the user (IRI or bare id).
+     * per-target limiter when the input names the user (IRI or bare id). A query string or
+     * fragment is dropped so that it cannot spread one user over several limiter keys.
      *
      * @param array<array-key, array|bool|float|int|string|null> $input
      *
@@ -254,7 +255,8 @@ final readonly class ApiRateLimitGraphQlResolver
     {
         $targets = $this->ipTarget($request, 'resend_confirmation');
 
-        $segments = explode('/', $this->resolveInputString($input, 'id') ?? '');
+        $id = $this->resolveInputString($input, 'id') ?? '';
+        $segments = explode('/', substr($id, 0, strcspn($id, '?#')));
         $targetId = end($segments);
         if ($targetId !== '') {
             $targets[] = [

@@ -138,6 +138,29 @@ final class ApiRateLimitGraphQlResolverAccountLimitersTest extends
         );
     }
 
+    #[DataProvider('decoratedIriProvider')]
+    public function testResendEmailIgnoresQueryAndFragmentOfIri(string $suffix): void
+    {
+        $clientIp = $this->faker->ipv4();
+        $userId = $this->faker->uuid();
+
+        self::assertSame(
+            $this->resendTargets($clientIp, $userId),
+            $this->resolveResend(['id' => '/api/users/' . $userId . $suffix], $clientIp)
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function decoratedIriProvider(): iterable
+    {
+        yield 'query string' => ['?a=1'];
+        yield 'fragment' => ['#x'];
+        yield 'query string and fragment' => ['?a=1#x'];
+        yield 'fragment with slash' => ['#/api/users/other'];
+    }
+
     #[DataProvider('missingIdProvider')]
     public function testResendEmailWithoutUsableIdOnlyThrottlesByIp(string|int|null $id): void
     {
