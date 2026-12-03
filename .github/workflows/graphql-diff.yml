@@ -1,8 +1,9 @@
 name: GraphQL spec backward comparability
 
-# Read-only: this workflow runs the pull request's code, so it never holds a write token,
-# a secret or persisted git credentials. The spec is committed by graphql-spec-commit.yml,
-# a workflow_run workflow that only copies the validated artifact (#478).
+# Read-only. The `Openapi-diff` job runs the pull request's code with `contents: read` only. The
+# `GraphQL Inspector` job runs no PR code and holds only `checks: write` and `github.token`.
+# Neither has a secret or persisted git credentials. The spec is committed by
+# graphql-spec-commit.yml, a workflow_run workflow that only copies the validated artifact (#478).
 on:
   pull_request:
 

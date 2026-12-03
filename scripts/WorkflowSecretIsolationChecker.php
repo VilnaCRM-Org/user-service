@@ -110,6 +110,9 @@ final class WorkflowSecretIsolationChecker
     {
         $top = array_diff_key($workflow, ['jobs' => true]);
         $problems = $this->scoped(self::WORKFLOW, $this->nodeProblems($top));
+        if (!array_key_exists('permissions', $workflow)) {
+            $problems[] = self::WORKFLOW . ': pull_request workflow must declare permissions';
+        }
         foreach ($this->jobs($workflow) as $name => $job) {
             $problems = [...$problems, ...$this->scoped($name, $this->nodeProblems($job))];
         }

@@ -48,8 +48,7 @@ path inside the workspace.
 **Change**
 
 - `openapi-diff.yml` is read-only, uploads the `openapi-spec` artifact and diffs the generated
-  spec against the `base` checkout. `openapi-spec-commit.yml` (`workflow_run`, `contents: write`
-  with `github.token`) applies the same artifact guard and stale check and commits.
+  spec against the `base` checkout. `openapi-spec-commit.yml` (`workflow_run`, App token) applies the same artifact guard and stale check and commits.
 - `scripts/check-workflow-secret-isolation.php`, `WorkflowSecretIsolationChecker`,
   `WorkflowJobInspector` (`PRIVILEGED_SECRETS`, `TRUSTED_DIRECTORY`), `WorkflowPermissionInspector`
   and `WorkflowEnvLeakInspector`; the Makefile target `check-workflow-secret-isolation`; the

@@ -39,11 +39,27 @@ if grep -E '^index [0-9a-f]+\.\.[0-9a-f]+ [0-9]+$' "$patch" | grep -Evq ' 100(64
   fail "The patch touches a symlink or another special file mode"
 fi
 
+if grep -Eq '^(---|\+\+\+) /dev/null' "$patch"; then
+  fail "The patch adds or deletes files through /dev/null"
+fi
+# In every file header the old and the new path must be the same file.
+mismatch="$(awk '
+  /^diff --git / { header = 1; old = ""; next }
+  /^@@ |^GIT binary patch/ { header = 0 }
+  header && /^--- / { old = substr($0, 5); sub(/^a\//, "", old) }
+  header && /^\+\+\+ / {
+    new = substr($0, 5); sub(/^b\//, "", new)
+    if (old != new) { print new; exit }
+  }
+' "$patch")"
+[ -z "$mismatch" ] || fail "The patch header paths differ for $mismatch (rename or copy)"
+
 check_path() {
   local path="$1" lower current part
   lower="${path,,}"
   case "$lower" in
     /*) fail "The patch uses the absolute path $path" ;;
+    dev/null | */dev/null) fail "The patch targets $path" ;;
     .git | .git/* | */.git | */.git/*) fail "The patch touches $path inside .git" ;;
     .github/workflows | .github/workflows/*) fail "The patch touches the workflow file $path" ;;
   esac

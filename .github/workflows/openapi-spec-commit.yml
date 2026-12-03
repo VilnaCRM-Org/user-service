@@ -2,7 +2,8 @@ name: openapi-spec commit
 
 # Privileged: workflow_run workflows run the default branch's definition, so this one never
 # runs code from the pull request. It copies one validated data file produced by the
-# "openapi-diff" workflow and pushes it with the repository-scoped github.token (#478).
+# "openapi-diff" workflow and pushes it with the repository-scoped GitHub App token, so the
+# pull_request workflows run again on the bot commit (a github.token push would not) (#478).
 on:
   workflow_run:
     workflows: ['openapi-diff']
@@ -17,12 +18,21 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.actor.login != 'dependabot[bot]' && github.event.workflow_run.head_branch != github.event.repository.default_branch }}
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
+      - name: Generate token with necessary permissions
+        id: generate_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Checkout Repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
+          token: ${{ steps.generate_token.outputs.token }}
           ref: ${{ github.event.workflow_run.head_branch }}
           fetch-depth: 0
           persist-credentials: false
@@ -88,9 +98,9 @@ jobs:
       - name: Commit changes
         if: ${{ steps.fresh.outputs.current == 'true' }}
         env:
-          PUSH_TOKEN: ${{ github.token }}
+          PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
         uses: EndBug/add-and-commit@a94899bca583c204427a224a7af87c02f9b325d5
         with:
           add: '.github/openapi-spec/spec.yaml'
-          github_token: ${{ github.token }}
+          github_token: ${{ steps.generate_token.outputs.token }}
           message: 'feat(#${{ github.event.workflow_run.pull_requests[0].number }}): generate openapi spec'

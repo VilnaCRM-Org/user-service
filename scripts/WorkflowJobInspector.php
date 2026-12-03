@@ -25,6 +25,7 @@ final class WorkflowJobInspector
     private const UNTRUSTED_COMMANDS = ['make', 'composer', 'npm', 'npx', 'yarn', 'docker', 'php'];
     private const INTERPRETERS = [
         'bash', 'sh', 'zsh', 'python', 'python3', 'node', 'perl', 'ruby', 'source', '\.',
+        'xargs', 'awk', 'env', 'eval', 'exec',
     ];
     private const COMMAND_START = '(?:^|[\s;&|(`])';
     /**
@@ -108,7 +109,7 @@ final class WorkflowJobInspector
     {
         $text = $this->text($node);
         $secrets = sprintf(
-            '/secrets\s*(?:\.\s*|\[\s*[\'"])(?:%s)\b/',
+            '/secrets\s*(?:\.\s*|\[\s*[\'"])(?:%s)\b/i',
             implode('|', self::PRIVILEGED_SECRETS),
         );
         if (preg_match($secrets, $text) === 1) {
@@ -169,6 +170,9 @@ final class WorkflowJobInspector
 
     private function runsUntrustedCommand(string $run): bool
     {
+        if ($this->hasTraversalOrFindExec($run)) {
+            return true;
+        }
         $run = $this->maskTrusted($run);
         $commands = sprintf(
             '/%s(?:%s)\b/m',
@@ -188,10 +192,20 @@ final class WorkflowJobInspector
             || preg_match(self::UNTRUSTED_PATHS, $run) === 1;
     }
 
+    /**
+     * A `..` path component is untrusted even below the trusted directory, and `find -exec`
+     * spawns commands the denylist cannot see.
+     */
+    private function hasTraversalOrFindExec(string $run): bool
+    {
+        return preg_match('#(?:^|[/\s"\'=:])\.\.(?=/|[\s"\';&|)]|$)#m', $run) === 1
+            || preg_match('/\bfind\b[^\n]*\s-exec(?:dir)?\b/', $run) === 1;
+    }
+
     private function maskTrusted(string $run): string
     {
         $pattern = sprintf(
-            '#(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-]))%s/(?![^\s"\']*\.\.)[^\s"\']*#',
+            '#(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-]))%s/(?![^\s"\'`;&|()]*\.\.)[^\s"\'`;&|()]*#',
             preg_quote(self::TRUSTED_DIRECTORY, '#'),
         );
 

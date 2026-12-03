@@ -26,7 +26,8 @@ would write outside the intended file.
   `code-lint-and-prettify.yml`, `openapi-diff.yml`) MUST be read-only: no secret, no App token,
   no `contents: write`, `persist-credentials: false`, and they hand data on only as artifacts.
 - **FR-2**: Commits are made by separate `workflow_run` workflows (`graphql-spec-commit.yml`,
-  `lint-fixes-commit.yml`, `openapi-spec-commit.yml`) that run the default branch's definition,
+  `lint-fixes-commit.yml`, `openapi-spec-commit.yml`, all pushing with the repository-scoped App token so CI re-runs) that
+  run the default branch's definition,
   only for successful same-repository non-Dependabot pull request runs, never run PR code, and
   check out the PR branch with `persist-credentials: false`.
 - **FR-3**: Every artifact MUST be validated before it is installed: a regular non-symlink file,
@@ -41,7 +42,7 @@ would write outside the intended file.
   `workflow_run.head_sha` and skip otherwise, and MUST push with a normal non-force push.
 - **FR-6**: A static checker (`scripts/check-workflow-secret-isolation.php`, run by
   `make check-workflow-secret-isolation` and `make ci`) MUST enforce, for `pull_request` and
-  `pull_request_target` workflows: no `contents: write` or `write-all`, no privileged secret or
+  `pull_request_target` workflows: a declared top-level `permissions:` block, no `contents: write` or `write-all`, no privileged secret or
   token action, every checkout with `persist-credentials: false`. For `workflow_run` workflows:
   no untrusted code (the `trusted/` default-branch checkout is the only executable path) and every
   checkout with `persist-credentials: false`. For every workflow: no secret written to
@@ -50,8 +51,11 @@ would write outside the intended file.
 
 ## Non-Functional Requirements
 
-- **NFR-Security**: A privileged credential and PR-controlled code never share a workflow. The
-  upload-only `CODECOV_TOKEN` is an accepted residual risk and is not treated as privileged.
+- **NFR-Security**: Privileged credentials are never used in a job that executes PR-controlled
+  code. A privileged `workflow_run` job checks out PR files as data but never executes them. The
+  primary guarantee is that `workflow_run` files come from the default branch and are reviewed
+  (CODEOWNERS, approved-config-change); the checker is a defence-in-depth denylist, not a proof.
+  The upload-only `CODECOV_TOKEN` is an accepted residual risk and is not treated as privileged.
 - **NFR-Compatibility**: The required check names (`Openapi-diff`, `GraphQL Inspector`, `lint`,
   `openapi-diff`) are kept. Commits pushed with the App token still re-trigger CI. Pinned action
   SHAs and the Dependabot skip are kept. `workflow_run` workflows only take effect from the

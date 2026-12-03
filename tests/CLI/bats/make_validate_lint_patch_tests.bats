@@ -110,3 +110,30 @@ validate() {
   assert_failure
   assert_output --partial "::error::The patch touches docs/a.md through the symlink docs"
 }
+
+@test "validate-lint-patch rejects a hand-written deletion through /dev/null" {
+  cat > "$patch_file" <<'PATCH'
+diff --git a/README.md b/README.md
+--- a/README.md
++++ /dev/null
+@@ -1 +0,0 @@
+-one
+PATCH
+  validate
+  assert_failure
+  assert_output --partial "::error::The patch adds or deletes files through /dev/null"
+}
+
+@test "validate-lint-patch rejects a hand-written rename without mode lines" {
+  cat > "$patch_file" <<'PATCH'
+diff --git a/README.md b/docs/a.md
+--- a/README.md
++++ b/docs/a.md
+@@ -1 +1 @@
+-one
++two
+PATCH
+  validate
+  assert_failure
+  assert_output --partial "::error::The patch header paths differ"
+}

@@ -178,6 +178,8 @@ YAML
 name: fixture
 on:
   pull_request:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -604,4 +606,208 @@ YAML
   run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "No workflow files found"
+}
+
+@test "workflow secret isolation check fails when a trusted path is followed by a traversal" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: bash trusted/../scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
+}
+
+@test "workflow secret isolation check fails when a trusted script is chained with make" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: bash trusted/scripts/a.sh && make start
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
+}
+
+@test "workflow secret isolation check fails when a trusted script is chained with a relative script" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: bash trusted/x.sh;./evil
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
+}
+
+@test "workflow secret isolation check matches privileged secret names case-insensitively" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo hello
+        env:
+          K: ${{ secrets.gpg_passphrase }}
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "pull_request workflow references a privileged secret"
+}
+
+@test "workflow secret isolation check fails when github index notation token is written to GITHUB_ENV" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "T=${{ github[ 'token' ] }}" >> "$GITHUB_ENV"
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}
+
+@test "workflow secret isolation check fails when outputs index notation token is written to GITHUB_ENV" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "T=${{ steps.t.outputs["token"] }}" >> "$GITHUB_ENV"
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}
+
+@test "workflow secret isolation check fails when a pull_request workflow declares no permissions" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo hello
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "workflow.yml:(workflow): pull_request workflow must declare permissions"
+}
+
+@test "workflow secret isolation check fails when a secret alias is written to GITHUB_ENV from a heredoc block" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - env:
+          PUSH_TOKEN: ${{ steps.t.outputs.token }}
+        run: |
+          cat > "$RUNNER_TEMP/askpass.sh" <<'EOF'
+          echo "$PUSH_TOKEN"
+          EOF
+          echo "GIT_ASKPASS=$RUNNER_TEMP/askpass.sh" >> "$GITHUB_ENV"
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}
+
+@test "workflow secret isolation check fails when a workflow_run job pipes into xargs bash" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo x | xargs bash
+YAML
+
+  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
 }

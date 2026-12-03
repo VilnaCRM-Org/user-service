@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Tools;
 
 /**
- * Detects steps that write a secret to $GITHUB_ENV, directly or through an env alias (#478).
+ * Detects run blocks that write a secret to $GITHUB_ENV, directly or through an env alias (#478).
  */
 final class WorkflowEnvLeakInspector
 {
-    private const SECRET_EXPRESSION = '/secrets\s*[.\[]|github\.token|outputs\.token/';
+    private const SECRET_EXPRESSION
+        = '/secrets\s*[.\[]|(?:github|outputs)\s*(?:\.\s*|\[\s*[\'"])token\b/i';
 
     /**
      * @param array<array-key, mixed> $job
@@ -32,33 +33,29 @@ final class WorkflowEnvLeakInspector
     }
 
     /**
+     * The whole run block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"` groups
+     * cannot hide a secret on another line.
+     *
      * @param list<string> $names
      */
     private function runLeaks(mixed $run, array $names): bool
     {
-        if (!is_string($run)) {
-            return false;
-        }
-        foreach (explode("\n", $run) as $line) {
-            if (str_contains($line, 'GITHUB_ENV') && $this->referencesSecret($line, $names)) {
-                return true;
-            }
-        }
-
-        return false;
+        return is_string($run)
+            && str_contains($run, 'GITHUB_ENV')
+            && $this->referencesSecret($run, $names);
     }
 
     /**
      * @param list<string> $names
      */
-    private function referencesSecret(string $line, array $names): bool
+    private function referencesSecret(string $text, array $names): bool
     {
-        if (preg_match(self::SECRET_EXPRESSION, $line) === 1) {
+        if (preg_match(self::SECRET_EXPRESSION, $text) === 1) {
             return true;
         }
         foreach ($names as $name) {
             $quoted = preg_quote($name, '/');
-            if (preg_match(sprintf('/\$\{?%s\b|env\.%s\b/', $quoted, $quoted), $line) === 1) {
+            if (preg_match(sprintf('/\$\{?%s\b|env\.%s\b/', $quoted, $quoted), $text) === 1) {
                 return true;
             }
         }

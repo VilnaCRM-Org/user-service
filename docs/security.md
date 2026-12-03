@@ -87,7 +87,7 @@ are allowed.
 `openapi-spec-commit.yml` start when the matching pull_request workflow completes. GitHub runs
 the definition from the default branch, so a pull request cannot change them. They run only for
 successful, same-repository, non-Dependabot pull request runs on a branch other than the default
-branch. They never run PR code. They check out the PR branch, download the artifact into
+branch. They never execute PR files (they check them out as data). They check out the PR branch, download the artifact into
 `$RUNNER_TEMP` and commit with a normal (non-force) push.
 
 - **Stale runs.** After the checkout the job compares `git rev-parse HEAD` with
@@ -115,29 +115,43 @@ branch. They never run PR code. They check out the PR branch, download the artif
 
 ### What the checker enforces
 
+**The primary guarantee is not the checker.** A `workflow_run` workflow always comes from the
+default branch, so it is reviewed like any other change to that branch (CODEOWNERS and the
+approved-config-change label). The checker is a defence-in-depth denylist that catches common
+mistakes in such a review. It cannot prove that a run block is safe: indirect execution, for
+example a command that spawns a shell through another tool, can slip past a denylist. Reviewers of
+`workflow_run` changes must still read the run blocks.
+
 `scripts/check-workflow-secret-isolation.php` (`make check-workflow-secret-isolation`, part of
 `make ci`) fails when:
 
-- a `pull_request` or `pull_request_target` workflow grants `contents: write` or `write-all`,
-  references a privileged secret (`secrets.NAME`, `secrets['NAME']`, also in workflow-level `env`)
-  or a token-minting action, or has an `actions/checkout` without `persist-credentials: false`;
+- a `pull_request` or `pull_request_target` workflow has no top-level `permissions:` block,
+  grants `contents: write` or `write-all`, references a privileged secret (`secrets.NAME` or
+  `secrets['NAME']`, case-insensitive, also in workflow-level `env`) or a token-minting action,
+  or has an `actions/checkout` without `persist-credentials: false`;
 - a `workflow_run` workflow has a checkout without `persist-credentials: false` or a job that
   runs untrusted code: super-linter, setup-node, setup-php, `make`, `composer`, `npm`, `docker`,
-  `php`, an interpreter (`bash`, `sh`, `python`, `node`, ...) on a file, a `./` path, `scripts/`,
-  `bin/`, `vendor/`, or a local action (`uses: ./...`);
-- any job of any workflow writes a secret to `$GITHUB_ENV`, either directly or through an alias:
-  the checker collects env variables bound at workflow, job or step level whose value is a
-  `secrets.` expression (or the App token or `github.token`) and flags a `$GITHUB_ENV` line that
-  uses `$NAME`, `${NAME}` or `env.NAME`;
+  `php`, an interpreter or launcher (`bash`, `sh`, `python`, `node`, `xargs`, `awk`, `env`,
+  `eval`, `exec`, `find -exec`, ...) on anything, a `./` path, `scripts/`, `bin/`, `vendor/`, any
+  path with `..`, or a local action (`uses: ./...`);
+- any run block of any workflow mentions `$GITHUB_ENV` and also references a secret expression
+  (`secrets.`, `secrets[`, `github.token`, `github['token']`, `outputs.token`) or an alias: an env
+  variable bound at workflow, job or step level to such an expression and used as `$NAME`,
+  `${NAME}` or `env.NAME`. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
+  groups are covered;
 - the workflows directory is missing or has no workflow files (fail closed).
 
 The only path a `workflow_run` job may execute is inside `trusted/` (for example
 `bash trusted/scripts/validate-lint-patch.sh`). That directory holds the default branch's copy,
-not the PR's files. A path containing `..` is never accepted.
+not the PR's files. The trusted token ends at whitespace, quotes and the shell separators ; & | ( ) and the backtick, so chaining
+another command after it is still checked. A path containing `..` is never accepted.
 
 The privileged names are the `PRIVILEGED_SECRETS` constant plus the token actions. A new
 write-capable secret must be added to that constant, or the checker will not know it is
 privileged.
+
+The lint patch validator also rejects `/dev/null` headers and any file header whose old and new
+paths differ.
 
 ### Accepted residual risk: CODECOV_TOKEN
 
