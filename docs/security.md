@@ -306,21 +306,6 @@ Password reset requests are rate-limited using Symfony's Rate Limiter component 
 
 Rate limiting is implemented via a decorator pattern (`RateLimitedRequestPasswordResetHandler`) in the Infrastructure layer.
 
-GraphQL mutations use the same limiter names and key styles as their REST counterparts, so `POST /api/graphql`
-cannot bypass an endpoint throttle (CWE-799, #315, #550, #553). Every field occurrence, aliases included, consumes its
-own limiter token.
-
-| GraphQL mutation | REST counterpart | Limiter (key) |
-| --- | --- | --- |
-| `confirmUser` | `PATCH /api/users/confirm` | `email_confirmation` (`ip:<client IP>`) |
-| `requestPasswordResetUser` | `POST /api/reset-password` | `password_reset_ip` (`ip:<client IP>`); the per-email `password_reset` limiter is applied by the handler decorator for both transports |
-| `resendEmailToUser` | `POST /api/users/{id}/resend-confirmation-email` | `resend_confirmation` (`ip:<client IP>`) and `resend_confirmation_target` (`user:<id>` taken from the IRI or bare `id`; omitted when `id` is missing) |
-| `deleteUser` | `DELETE /api/users/{id}` | `user_delete` (`user:<token subject>`) |
-| `setupTwoFactorUser` | `POST /api/2fa/setup` | `twofa_setup` (`user:<token subject>`) |
-| `confirmTwoFactorUser` | `POST /api/2fa/confirm` | `twofa_confirm` (`user:<token subject>`) |
-| `disableTwoFactorUser` | `POST /api/2fa/disable` | `twofa_disable` (`user:<token subject>`) |
-| `regenerateRecoveryCodesUser` | `POST /api/2fa/recovery-codes` | `recovery_codes` (`user:<token subject>`) |
-
 ### Token Security
 
 - **Secure Generation**: Tokens are generated using `random_bytes()` for cryptographic security
@@ -336,6 +321,35 @@ Multiple validators ensure token integrity:
 - `TokenExpirationValidator`: Checks if the token has expired
 - `TokenUsageValidator`: Verifies the token hasn't been used
 - `UserTokenMatchValidator`: Confirms the token belongs to the correct user
+
+## GraphQL Rate Limiting
+
+`POST /api/graphql` cannot bypass an endpoint throttle (CWE-799, #315, #550, #553): every throttled mutation
+consumes the same limiter, with the same key style, as its REST counterpart. Each distinct response name (an
+alias, or the field name when unaliased) consumes its own limiter token; fields that the executor merges under
+one response name are charged once. The table lists every mutation in
+`ApiRateLimitGraphQlResolver::THROTTLED_MUTATIONS`; a unit test keeps that list equal to the GraphQL schema names.
+
+| GraphQL mutation | Limiter (key) |
+| --- | --- |
+| `signInUser`, `passkeySignInOptionsUser` | `signin_ip` (`ip:<client IP>`) and `signin_email` (`email:<lower-cased email>`) |
+| `passkeySignInCompleteUser` | `signin_ip` (`ip:<client IP>`) |
+| `refreshTokenUser` | `refresh_token` (`ip:<client IP>`) |
+| `completeTwoFactorUser` | `twofa_verification_ip` (`ip:<client IP>`) and `twofa_verification_user` (`user:<id of the pending session's user>`) |
+| `confirmPasswordResetUser` | `password_reset_confirm` (`ip:<client IP>`) |
+| `requestPasswordResetUser` | `password_reset_ip` (`ip:<client IP>`); the per-email `password_reset` limiter is applied by the handler decorator for both transports |
+| `confirmUser`, `confirmEmailChangeUser`, `cancelEmailChangeUser` | `email_confirmation` (`ip:<client IP>`) |
+| `resendEmailToUser` | `resend_confirmation` (`ip:<client IP>`) and `resend_confirmation_target` (`user:<id>` taken from the IRI or bare `id`; omitted when `id` is missing) |
+| `createUser`, `passkeySignUpOptionsUser`, `passkeySignUpCompleteUser`, `passkeyRegistrationOptionsUser`, `passkeyRegistrationCompleteUser` | `registration` (`ip:<client IP>`) |
+| `updateUser`, `setPasswordUser` | `user_update` (`user:<token subject>`) |
+| `deleteUser` | `user_delete` (`user:<token subject>`) |
+| `signOutUser` / `signOutAllUser` | `signout` / `signout_all` (`user:<token subject>`) |
+| `removeAvatarUser` | `user_avatar` (`user:<token subject>`) |
+| `unlinkSocialIdentityUser` | `social_unlink` (`user:<token subject>`) |
+| `setupTwoFactorUser` / `confirmTwoFactorUser` / `disableTwoFactorUser` | `twofa_setup` / `twofa_confirm` / `twofa_disable` (`user:<token subject>`) |
+| `regenerateRecoveryCodesUser` | `recovery_codes` (`user:<token subject>`) |
+
+Per-user limiters apply only when the request carries a bearer token with a subject.
 
 ## Known Vulnerabilities
 
