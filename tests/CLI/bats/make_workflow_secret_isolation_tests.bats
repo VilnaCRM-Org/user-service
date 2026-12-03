@@ -2170,3 +2170,39 @@ YAML
   assert_failure
   assert_output --partial "privileged job runs untrusted code"
 }
+
+@test "workflow secret isolation check fails when a shared condition differs only in white space inside a string literal" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - if: ${{ 'a b' == 'ab' }}
+        run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - if: ${{ 'a b' == 'ab' }}
+        uses: actions/checkout@abc
+        with:
+          path: trusted
+          persist-credentials: false
+      - if: ${{ 'ab' == 'ab' }}
+        run: bash trusted/ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}

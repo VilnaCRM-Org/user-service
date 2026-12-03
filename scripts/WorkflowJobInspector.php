@@ -227,7 +227,8 @@ final class WorkflowJobInspector
     }
 
     /**
-     * The normalised `if:` of a step: '' when absent, without `${{ }}` and white space.
+     * The normalised `if:` of a step: '' when absent, without `${{ }}` and without white space
+     * outside string literals (a literal keeps its spaces, so 'a b' and 'ab' stay different).
      *
      * @param array<array-key, array|scalar|null> $step
      */
@@ -235,7 +236,7 @@ final class WorkflowJobInspector
     {
         $if = $step['if'] ?? '';
         $text = is_string($if) ? $if : var_export($if, true);
-        $text = (string) preg_replace('/\s+/', '', $text);
+        $text = (string) preg_replace('/(\'(?:[^\']|\'\')*\')|\s+/', '$1', $text);
 
         return (string) preg_replace('/^\$\{\{(.*)\}\}$/', '$1', $text);
     }

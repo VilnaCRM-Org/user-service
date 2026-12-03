@@ -178,7 +178,8 @@ that cannot change between steps (`github`, `vars`, `inputs`, and `steps.<id>` o
 ran before the evidence); a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
 later step can change, gives no proof. Only pure functions are allowed (`contains`, `startsWith`,
 `endsWith`, `format`, `join`, `toJSON`, `fromJSON`); `hashFiles()` reads the work
-tree and status functions such as `success()` change after a failure, so they give no proof.
+tree and status functions such as `success()` change after a failure, so they give no proof. Conditions are compared as text with white space removed outside string
+literals only.
 Without the proof, `trusted/` is treated like any other PR path.
 
 The privileged names are the `PRIVILEGED_SECRETS` constant plus the token actions. A new
