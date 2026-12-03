@@ -2542,3 +2542,29 @@ YAML
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
+
+@test "workflow secret isolation check fails when a workflow_run job runs a command substitution inside a nested quoted echo" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "echo '$(make build)'"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code: run step"
+}

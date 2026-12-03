@@ -151,7 +151,8 @@ example a command that spawns a shell through another tool, can slip past a deny
   quote is removed only at a command position (line start or after `;`, `&`, `|`, `(` or a
   backtick) or before an absolute path (`sudo "/bin/bash" ci.sh` still counts), so
   `echo "make a backup"` is not a command. A quoted argument of `echo` or `printf` is only
-  printed (`echo "please make a backup"`), unless it holds `$(` or a backtick. A
+  printed (`echo "please make a backup"`), unless it holds `$(` or a backtick; an `echo` inside
+  another quoted string (`echo "echo '$(make build)'"`) is not a printing command. A
   checkout whose `path` is `trusted` or below it must use no `repository` (or
   `${{ github.repository }}`) and no `ref` (or exactly
   `${{ github.event.repository.default_branch }}`), so `trusted/` can only hold the default branch;

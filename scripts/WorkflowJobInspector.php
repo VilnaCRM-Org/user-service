@@ -32,11 +32,14 @@ final class WorkflowJobInspector
         = '/\bsecrets\s*(?:\.\s*[A-Za-z_][\w-]*|\[\s*([\'"])[\w-]+\1\s*\])/i';
     private const COMMAND_START = '(?:^|[\s;&|(`])';
     /**
-     * A quoted argument of `echo` or `printf` that the shell prints without running: single
-     * quotes, or double quotes without `$(` or a backtick (command substitution runs).
+     * A quoted argument of `echo` or `printf` that the shell prints without running (group 1 is
+     * the command and its earlier arguments): single quotes, or double quotes without `$(` or a
+     * backtick, since command substitution runs. The other alternatives match an escaped
+     * character or any other quoted string, which is kept as it is.
      */
     private const PRINTED_ARGUMENT = '/((?<![\w.\/-])(?:echo|printf)(?:[ \t]+(?:-\w+|""))*[ \t]+)
-        (?:\'[^\'\n]*\'|"(?:[^"\\\\\n$`]|\\\\.|\$(?!\())*")/x';
+        (?:\'[^\'\n]*\'|"(?:[^"\\\\\n$`]|\\\\.|\$(?!\())*")
+        |\\\\.|\'[^\']*\'|"(?:[^"\\\\]|\\\\.)*"/x';
     /**
      * The only directory whose files a privileged workflow_run job may execute. It holds a
      * separate checkout of the default branch (path: trusted), not the pull request's files, so
@@ -539,6 +542,28 @@ final class WorkflowJobInspector
     }
 
     /**
+     * Replaces every printed argument with `""`, so a message such as
+     * `echo "please make a backup"` is not taken for a `make` command. The run block is scanned
+     * left to right and every other quoted string is kept as a whole, so an `echo` inside a
+     * quoted string (`echo "echo '$(make build)'"`) is never taken for a top-level one.
+     */
+    private function maskPrinted(string $run): string
+    {
+        do {
+            $previous = $run;
+            $run = (string) preg_replace_callback(
+                self::PRINTED_ARGUMENT,
+                static fn (array $match): string => ($match[1] ?? '') === ''
+                    ? $match[0]
+                    : $match[1] . '""',
+                $run,
+            );
+        } while ($run !== $previous);
+
+        return $run;
+    }
+
+    /**
      * `/bin/bash ci.sh` and `/usr/bin/env python x` run the command named by the basename.
      * Quotes and backslashes are removed as the shell removes them, so `"/bin/bash" ci.sh`,
      * `/bin/ba"sh" ci.sh` and `ba\sh ci.sh` are matched as `bash ci.sh`. A quote that opens a
@@ -546,20 +571,6 @@ final class WorkflowJobInspector
      * backtick), so a quoted argument such as `echo "make a backup"` is not taken for a command.
      * A quote that opens an absolute path is removed too, so `sudo "/bin/bash" ci.sh` matches.
      */
-    /**
-     * Replaces every printed argument with `""`, so a message such as
-     * `echo "please make a backup"` is not taken for a `make` command.
-     */
-    private function maskPrinted(string $run): string
-    {
-        do {
-            $previous = $run;
-            $run = (string) preg_replace(self::PRINTED_ARGUMENT, '$1""', $run);
-        } while ($run !== $previous);
-
-        return $run;
-    }
-
     private function normalizeAbsoluteCommands(string $run): string
     {
         $run = (string) preg_replace('/(?:^|(?<=[;&|(`]))([ \t]*)["\']+/m', '$1', $run);
