@@ -20,11 +20,12 @@ final class WorkflowTrustedPathInspector
     private const TRUSTED_ROOT_PATH = '#^(?:\./)?trusted/?$#';
     /**
      * What may follow `trusted` for a run step to touch the directory itself: the end of the
-     * script, white space, a shell operator or quote, a glob (`trusted*`) or a brace, comma or
-     * `$` expansion (`{trusted,x}`, `trusted$x`). Any other character continues a different
-     * file name (`trusted-status.txt`, `trusted!x`), which leaves trusted/ alone.
+     * script, white space, a shell operator or quote, a glob (`trusted*`), a brace or `$`
+     * expansion (`trusted$x`) or a comma inside a brace expansion (`{trusted,x}`, the word
+     * closes with `}`). Any other character, a plain comma included, continues a different
+     * file name (`trusted-status.txt`, `trusted!x`, `trusted,x`), which leaves trusted/ alone.
      */
-    private const TOKEN_END = '(?=[\s;&|()<>`"\'*?[{},$]|\z)';
+    private const TOKEN_END = '(?=[\s;&|()<>`"\'*?[{}$]|,[^\s;&|<>{}]*\}|\z)';
     private const TRUSTED_RUN_INTERPRETERS = 'bash|sh|zsh|python3?|node|perl|ruby|source|\.';
     /**
      * A run block that starts with the guard
