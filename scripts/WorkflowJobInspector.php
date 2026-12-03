@@ -420,18 +420,20 @@ final class WorkflowJobInspector
 
     /**
      * `/bin/bash ci.sh` and `/usr/bin/env python x` run the command named by the basename.
-     * Quotes around the command, with or without a path (`"/bin/bash" ci.sh`, `'bash' ci.sh`),
-     * are dropped as the shell drops them.
+     * Quotes and backslashes are removed as the shell removes them, so `"/bin/bash" ci.sh`,
+     * `/bin/ba"sh" ci.sh` and `ba\sh ci.sh` are matched as `bash ci.sh`. A quote that opens a
+     * word is removed only before a command name, so a quoted argument is not taken for one.
      */
     private function normalizeAbsoluteCommands(string $run): string
     {
+        $run = (string) preg_replace('/(?<=[^\s;&|(`])["\'\\\\]+/', '', $run);
         $names = array_filter(self::INTERPRETERS, static fn (string $name): bool => $name !== '\.');
         $pattern = sprintf(
-            '#(?<![\w.}\)~-])(["\']?)(?:(?:/[\w.+-]+)+/)?(%s)\1(?![\w-])#',
+            '#(?<![\w.}\)~-])["\']?(?:(?:/[\w.+-]+)+/)?(%s)(?![\w-])#',
             implode('|', [...$names, ...self::UNTRUSTED_COMMANDS]),
         );
 
-        return (string) preg_replace($pattern, '$2', $run);
+        return (string) preg_replace($pattern, '$1', $run);
     }
 
     /**

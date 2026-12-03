@@ -144,7 +144,7 @@ example a command that spawns a shell through another tool, can slip past a deny
   `php`, an interpreter or launcher (`bash`, `sh`, `python`, `node`, `xargs`, `awk`, `env`,
   `eval`, `exec`, `find -exec`, ...) on anything, a `./` path, `scripts/`, `bin/`, `vendor/`, any
   path with `..`, a local action (`uses: ./...`), an absolute interpreter path such as
-  `/bin/bash ci.sh` or `/usr/bin/env python x` (the basename counts, also when the command is quoted, as in `"/bin/bash" ci.sh`), or a `shell:` (step level or
+  `/bin/bash ci.sh` or `/usr/bin/env python x` (the basename counts; quotes and backslashes are removed as the shell removes them, so `"/bin/bash" ci.sh`, `/bin/ba"sh" ci.sh` and `ba\sh ci.sh` count as `bash ci.sh`), or a `shell:` (step level or
   inherited from `defaults.run.shell` at job or workflow level) that is not one of the built-in
   names `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd` (`bash ci.sh {0}` is rejected). A
   checkout whose `path` is `trusted` or below it must use no `repository` (or
