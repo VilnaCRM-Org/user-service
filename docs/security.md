@@ -204,7 +204,7 @@ workspace root can ship its own `trusted/`), a step between them must fail on an
 (`if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`). A later checkout or action that
 writes to `trusted/` (for example `download-artifact` with `path: trusted`) removes the proof, and
 so does a run step that names the trusted path other than as the argument of an interpreter
-(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` and `bash -e trusted/scripts/x.sh` are fine). The workspace root before `trusted` may be spelled `./`, `$PWD/`, `${PWD}/`, `~+/`, `$GITHUB_WORKSPACE/`, `${GITHUB_WORKSPACE}/` or `${{ github.workspace }}/`, also inside quotes, and every spelling counts as a reference to the trusted path (`cp evil.sh "$PWD/trusted/ci.sh"`). The step
+(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` and `bash -e trusted/scripts/x.sh` are fine; only the value-less flags `-e`, `-u`, `-x` and `-v`, also combined, may come before the script, so `node -r trusted/x.js evil.js` and `node --require trusted/x.js evil.js` are untrusted). The workspace root before `trusted` may be spelled `./`, `$PWD/`, `${PWD}/`, `~+/`, `$GITHUB_WORKSPACE/`, `${GITHUB_WORKSPACE}/` or `${{ github.workspace }}/`, also inside quotes, and every spelling counts as a reference to the trusted path (`cp evil.sh "$PWD/trusted/ci.sh"`). The step
 that writes into `trusted/` gets no proof for itself either, so `cp evil.sh trusted/ci.sh; bash
 trusted/ci.sh` in one step is rejected. The
 reservation step must start (comments aside) with the fixed guard

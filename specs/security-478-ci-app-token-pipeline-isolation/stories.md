@@ -72,7 +72,7 @@ directly, by index notation and through an env alias (fail); `toJSON(github)`, `
 and `toJSON(env)` without a secret alias (pass); a quoted interpreter in a case arm
 (`y) "bash" ci.sh;;`, fails) and a quoted argument there (passes); `cp evil.sh "$PWD/trusted/ci.sh"` or
 `"${{ github.workspace }}/trusted/ci.sh"` followed by `bash trusted/ci.sh` in one step or a later step
-(fail); `bash -eu trusted/scripts/x.sh` (passes) with a write into `trusted/` in the same step (fails);
+(fail); `bash -eu trusted/scripts/x.sh` (passes) with a write into `trusted/` in the same step (fails); `node -r trusted/x.js evil.js` and `node --require trusted/x.js evil.js` after a trusted checkout (fail);
 a launcher followed by 40 repeated options and a quoted argument (passes) with a command on the next
 line (fails, so the pathological line cannot hide it); a nonexistent or empty workflows
 directory (fails closed).

@@ -232,8 +232,9 @@ final class WorkflowTrustedPathInspector
      * True when the run block names the trusted path other than as the script of an
      * interpreter. The workspace root may be spelled `./`, `$PWD/`, `${PWD}/`, `~+/`,
      * `$GITHUB_WORKSPACE/`, `${GITHUB_WORKSPACE}/` or `${{ github.workspace }}/` (also inside
-     * quotes), so every spelling is one reference. An interpreter may take options before its
-     * script (`bash -e trusted/x.sh`).
+     * quotes), so every spelling is one reference. Only the value-less shell flags `-e`, `-u`,
+     * `-x` and `-v` (also combined, `bash -eu trusted/x.sh`) may come before the script, since
+     * an option with a value (`node -r trusted/x.js evil.js`) would hide the script it runs.
      */
     private function runTouchesTrusted(string $run): bool
     {
@@ -245,7 +246,7 @@ final class WorkflowTrustedPathInspector
             sprintf(self::BRACE_MEMBER, '(?:\./)?' . preg_quote(self::TRUSTED_DIRECTORY, '#')),
         );
         $argument = sprintf(
-            '#(?<![\w.-])(?:%s)[ \t]++(?:-\S++[ \t]++)*+["\']?%s#',
+            '#(?<![\w.-])(?:%s)[ \t]++(?:-[euxv]++[ \t]++)*+["\']?%s#',
             self::TRUSTED_RUN_INTERPRETERS,
             $reference,
         );

@@ -308,7 +308,7 @@ final class WorkflowJobInspector
             implode('|', self::UNTRUSTED_COMMANDS),
         );
         $interpreters = sprintf(
-            '/%s(?:%s)[ \t]++(?:-\S++[ \t]++)*+(?!["\']?%s)\S/m',
+            '/%s(?:%s)[ \t]++(?:-[euxv]++[ \t]++)*+(?!["\']?%s)\S/m',
             self::COMMAND_START,
             implode('|', self::INTERPRETERS),
             self::TRUSTED_PLACEHOLDER,
