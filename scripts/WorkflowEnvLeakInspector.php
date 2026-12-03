@@ -17,13 +17,13 @@ final class WorkflowEnvLeakInspector
      */
     public function leaks(array|string|int|float|bool|null $workflowEnv, array $job): bool
     {
-        $jobAliases = [...$this->aliases($workflowEnv), ...$this->aliases($job['env'] ?? null)];
+        $aliases = $this->scope($this->scope([], $workflowEnv), $job['env'] ?? null);
         $steps = $job['steps'] ?? [];
         foreach (is_array($steps) ? $steps : [] as $step) {
             if (!is_array($step)) {
                 continue;
             }
-            $names = [...$jobAliases, ...$this->aliases($step['env'] ?? null)];
+            $names = array_keys(array_filter($this->scope($aliases, $step['env'] ?? null)));
             if ($this->runLeaks($step['run'] ?? null, $names)) {
                 return true;
             }
@@ -50,12 +50,22 @@ final class WorkflowEnvLeakInspector
      */
     private function referencesSecret(string $text, array $names): bool
     {
-        if (preg_match(self::SECRET_EXPRESSION, $text) === 1) {
-            return true;
-        }
+        return preg_match(self::SECRET_EXPRESSION, $text) === 1
+            || $this->referencesAny($text, $names);
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    private function referencesAny(string $text, array $names): bool
+    {
         foreach ($names as $name) {
             $quoted = preg_quote($name, '/');
-            if (preg_match(sprintf('/\$\{?%s\b|env\.%s\b/', $quoted, $quoted), $text) === 1) {
+            $pattern = sprintf(
+                '/\$\{?%1$s\b|env\.%1$s\b|env\[\s*[\'"]%1$s[\'"]/',
+                $quoted,
+            );
+            if (preg_match($pattern, $text) === 1) {
                 return true;
             }
         }
@@ -64,19 +74,41 @@ final class WorkflowEnvLeakInspector
     }
 
     /**
-     * Names of the env variables whose value is a secret expression.
+     * Adds the variables of one env scope to the aliases it inherits. A value is a secret when
+     * it is a secret expression or references an alias, which is resolved until nothing
+     * changes. A variable with a non-secret value overrides an alias of the same name.
      *
-     * @return list<string>
+     * @param array<string, bool> $inherited
+     * @param array<array-key, array|scalar|null>|scalar|null $env
+     *
+     * @return array<string, bool>
      */
-    private function aliases(array|string|int|float|bool|null $env): array
+    private function scope(array $inherited, array|string|int|float|bool|null $env): array
     {
-        $names = [];
-        foreach (is_array($env) ? $env : [] as $name => $value) {
-            if (is_string($value) && preg_match(self::SECRET_EXPRESSION, $value) === 1) {
-                $names[] = (string) $name;
+        $known = array_keys(array_filter($inherited));
+        $scoped = [];
+        do {
+            $changed = false;
+            foreach (is_array($env) ? $env : [] as $name => $value) {
+                if (!($scoped[(string) $name] ?? false) && $this->isSecretValue($value, $known)) {
+                    $scoped[(string) $name] = true;
+                    $known[] = (string) $name;
+                    $changed = true;
+                }
             }
+        } while ($changed);
+        foreach (is_array($env) ? array_keys($env) : [] as $name) {
+            $inherited[(string) $name] = $scoped[(string) $name] ?? false;
         }
 
-        return $names;
+        return $inherited;
+    }
+
+    /**
+     * @param list<string> $known
+     */
+    private function isSecretValue(array|string|int|float|bool|null $value, array $known): bool
+    {
+        return is_string($value) && $this->referencesSecret($value, $known);
     }
 }

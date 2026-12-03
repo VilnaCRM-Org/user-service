@@ -147,3 +147,15 @@ PATCH
   assert_success
   assert_output "ok"
 }
+
+@test "validate-lint-patch accepts an existing file named docs/dev/null" {
+  mkdir -p "$repo/docs/dev"
+  printf 'one\n' > "$repo/docs/dev/null"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "add docs/dev/null"
+  printf 'two\n' >> "$repo/docs/dev/null"
+  make_patch
+  validate
+  assert_success
+  assert_output "ok"
+}

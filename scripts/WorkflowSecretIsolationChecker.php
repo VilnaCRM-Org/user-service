@@ -143,10 +143,11 @@ final class WorkflowSecretIsolationChecker
     private function privilegedProblems(array $workflow): array
     {
         $problems = [];
+        $shell = $this->inspector->defaultShell($workflow);
         foreach ($this->jobs($workflow) as $name => $job) {
             $problems = [
                 ...$problems,
-                ...$this->scoped($name, $this->inspector->privilegedProblems($job)),
+                ...$this->scoped($name, $this->inspector->privilegedProblems($job, $shell)),
             ];
         }
 

@@ -95,12 +95,22 @@ jobs:
           echo "GIT_ASKPASS=$RUNNER_TEMP/git-askpass.sh" >> "$GITHUB_ENV"
           echo "GIT_TERMINAL_PROMPT=0" >> "$GITHUB_ENV"
 
-      - name: Commit changes
+      # Stage the one validated file and push with a lease on the tested commit: the push is
+      # refused when the branch moved after the stale check.
+      - name: Commit and push
         if: ${{ steps.fresh.outputs.current == 'true' }}
         env:
           PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
-        uses: EndBug/add-and-commit@a94899bca583c204427a224a7af87c02f9b325d5
-        with:
-          add: '.github/openapi-spec/spec.yaml'
-          github_token: ${{ steps.generate_token.outputs.token }}
-          message: 'feat(#${{ github.event.workflow_run.pull_requests[0].number }}): generate openapi spec'
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          git add -- .github/openapi-spec/spec.yaml
+          if git diff --cached --quiet; then
+            echo "No spec changes to commit"; exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "feat(#$PR_NUMBER): generate openapi spec"
+          git push --force-with-lease="refs/heads/$BRANCH:$TESTED_SHA" \
+            origin "HEAD:refs/heads/$BRANCH"

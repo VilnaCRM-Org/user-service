@@ -84,9 +84,15 @@ jobs:
           bash trusted/scripts/validate-lint-patch.sh "$RUNNER_TEMP/lint-fixes-patch/lint-fixes.patch" "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/validate.out"
           echo "result=$(tail -n 1 "$RUNNER_TEMP/validate.out")" >> "$GITHUB_OUTPUT"
 
+      # The trusted checkout is no longer needed. Removing it keeps the work tree equal to the
+      # pull request plus the validated patch, and only that is staged and pushed.
+      - name: Remove the trusted checkout
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        run: rm -rf trusted
+
       - name: Apply fix patch
         if: ${{ steps.validate.outputs.result == 'ok' }}
-        run: git apply --whitespace=nowarn "$RUNNER_TEMP/lint-fixes-patch/lint-fixes.patch"
+        run: git apply --index --whitespace=nowarn "$RUNNER_TEMP/lint-fixes-patch/lint-fixes.patch"
 
       - name: Configure Git token auth
         if: ${{ steps.validate.outputs.result == 'ok' }}
@@ -154,16 +160,23 @@ jobs:
           echo "Testing GPG signing..."
           echo "test message" | ~/.gnupg/gpg-wrapper.sh --armor --detach-sign > /dev/null 2>&1 && echo "✅ GPG signing works" || echo "❌ GPG signing failed"
 
+      # Commit exactly what the validated patch staged (no `git add .`) and push with a lease on
+      # the tested commit: the push is refused when the branch moved after the stale check.
       - name: Commit and push linting fixes
         if: ${{ steps.validate.outputs.result == 'ok' }}
         env:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
-        uses: stefanzweifel/git-auto-commit-action@b863ae1933cb653a53c021fe36dbb774e1fb9403
-        with:
-          branch: ${{ github.event.workflow_run.head_branch }}
-          commit_message: 'chore(#${{ github.event.workflow_run.pull_requests[0].number }}): fix linting issues'
-          commit_author: '${{ steps.import-gpg.outputs.name }} <${{ steps.import-gpg.outputs.email }}>'
-          commit_user_name: ${{ steps.import-gpg.outputs.name }}
-          commit_user_email: ${{ steps.import-gpg.outputs.email }}
-          commit_options: '--signoff --gpg-sign'
+          GIT_NAME: ${{ steps.import-gpg.outputs.name }}
+          GIT_EMAIL: ${{ steps.import-gpg.outputs.email }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          if git diff --cached --quiet; then
+            echo "No linting fixes to commit"; exit 0
+          fi
+          git -c user.name="$GIT_NAME" -c user.email="$GIT_EMAIL" \
+            commit --signoff -S -m "chore(#$PR_NUMBER): fix linting issues"
+          git push --force-with-lease="refs/heads/$BRANCH:$TESTED_SHA" \
+            origin "HEAD:refs/heads/$BRANCH"

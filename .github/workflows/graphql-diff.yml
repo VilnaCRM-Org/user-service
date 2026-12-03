@@ -97,5 +97,6 @@ jobs:
         uses: graphql-hive/graphql-inspector@7180fcae8260a734d526d66157c1a361c00f04d6 # release-1787234790800
         with:
           schema: '${{ github.event.pull_request.base.ref }}:.github/graphql-spec/spec'
+          experimental_merge: false
         env:
           GITHUB_TOKEN: ${{ github.token }}

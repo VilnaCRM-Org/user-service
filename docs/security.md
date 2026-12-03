@@ -88,11 +88,16 @@ are allowed.
 the definition from the default branch, so a pull request cannot change them. They run only for
 successful, same-repository, non-Dependabot pull request runs on a branch other than the default
 branch. They never execute PR files (they check them out as data). They check out the PR branch, download the artifact into
-`$RUNNER_TEMP` and commit with a normal (non-force) push.
+`$RUNNER_TEMP` and stage only the validated data: one file for the spec workflows, the validated
+patch for the lint workflow (`git apply --index`, no `git add .`; the `trusted/` checkout is
+deleted first). The App token is repository-scoped and is used for every push so CI re-runs on the
+bot commit.
 
 - **Stale runs.** After the checkout the job compares `git rev-parse HEAD` with
-  `workflow_run.head_sha` and skips everything when the branch has moved. The push is not forced,
-  so a branch that moves after the check rejects the push; a newer run handles the new tip.
+  `workflow_run.head_sha` and skips everything when the branch has moved. The push uses
+  `git push --force-with-lease=refs/heads/$BRANCH:$TESTED_SHA origin HEAD:refs/heads/$BRANCH`, so it
+  succeeds only while the remote branch still equals the tested commit; a branch that moves after
+  the check rejects the push and a newer run handles the new tip.
 - **Symlink guard.** The PR checkout is attacker controlled, so a committed symlink such as
   `.github/graphql-spec/spec -> ../.git/config` would turn a plain `cp` into a write outside the
   intended file. Before copying, the job requires the artifact to be a regular non-symlink file,
@@ -106,7 +111,9 @@ branch. They never execute PR files (they check them out as data). They check ou
   absolute paths and `..`, and targets that are symlinks or have a symlinked parent directory,
   and finally runs `git apply --check`. `lint-fixes-commit.yml` runs the default branch's copy of
   the script from a second checkout in `trusted/` (never the PR's `scripts/`). The checkout of the
-  PR branch must not contain a `trusted` path, and `trusted/` is excluded from the commit.
+  PR branch must not contain a `trusted` path. The validator splits paths NUL-safely (a newline in
+  a file name cannot hide a component), and a path such as `docs/dev/null` is a normal file name:
+  only `/dev/null` file headers are rejected.
 - **GPG passphrase.** It is passed only in two ways: `with.passphrase` of the import action and
   the `env` of the steps that sign. It is never written to `$GITHUB_ENV`.
 - **First run after merge.** `workflow_run` workflows only take effect from the default branch, so
@@ -128,21 +135,32 @@ example a command that spawns a shell through another tool, can slip past a deny
 - a `pull_request` or `pull_request_target` workflow has no top-level `permissions:` block,
   grants `contents: write` or `write-all`, references a privileged secret (`secrets.NAME` or
   `secrets['NAME']`, case-insensitive, also in workflow-level `env`) or a token-minting action,
-  or has an `actions/checkout` without `persist-credentials: false`;
+  or has an `actions/checkout` without `persist-credentials: false`. Any other access to
+  `secrets` is rejected too, because the checker cannot see which secret it reads
+  (`toJSON(secrets)`, `secrets[matrix.x]`, `secrets: inherit`). Explicit non-privileged literal
+  names such as `secrets.CODECOV_TOKEN` and `secrets.GITHUB_TOKEN` stay allowed;
 - a `workflow_run` workflow has a checkout without `persist-credentials: false` or a job that
   runs untrusted code: super-linter, setup-node, setup-php, `make`, `composer`, `npm`, `docker`,
   `php`, an interpreter or launcher (`bash`, `sh`, `python`, `node`, `xargs`, `awk`, `env`,
   `eval`, `exec`, `find -exec`, ...) on anything, a `./` path, `scripts/`, `bin/`, `vendor/`, any
-  path with `..`, or a local action (`uses: ./...`);
+  path with `..`, a local action (`uses: ./...`), an absolute interpreter path such as
+  `/bin/bash ci.sh` or `/usr/bin/env python x` (the basename counts), or a `shell:` (step level or
+  inherited from `defaults.run.shell` at job or workflow level) that is not one of the built-in
+  names `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd` (`bash ci.sh {0}` is rejected). A
+  checkout whose `path` is `trusted` or below it must use no `repository` (or
+  `${{ github.repository }}`) and no `ref` (or exactly
+  `${{ github.event.repository.default_branch }}`), so `trusted/` can only hold the default branch;
 - any run block of any workflow mentions `$GITHUB_ENV` and also references a secret expression
   (`secrets.`, `secrets[`, `github.token`, `github['token']`, `outputs.token`) or an alias: an env
   variable bound at workflow, job or step level to such an expression and used as `$NAME`,
-  `${NAME}` or `env.NAME`. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
+  `${NAME}` or `env.NAME`. Aliases are resolved across scopes until nothing changes (a variable
+  defined from `env.X` where X is an alias is an alias too), and a non-secret value in an inner
+  scope overrides an outer alias of the same name. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
   groups are covered;
 - the workflows directory is missing or has no workflow files (fail closed).
 
 The only path a `workflow_run` job may execute is inside `trusted/` (for example
-`bash trusted/scripts/validate-lint-patch.sh`). That directory holds the default branch's copy,
+`bash trusted/scripts/validate-lint-patch.sh` or `bash ./trusted/scripts/...`). That directory holds the default branch's copy,
 not the PR's files. The trusted token ends at whitespace, quotes and the shell separators ; & | ( ) and the backtick, so chaining
 another command after it is still checked. A path containing `..` is never accepted.
 

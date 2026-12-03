@@ -39,14 +39,19 @@ would write outside the intended file.
   `.github/workflows/`, absolute paths, `..` and symlinked targets or parents are rejected. The
   GPG passphrase MUST NOT be written to `$GITHUB_ENV`.
 - **FR-5**: Each `workflow_run` commit workflow MUST verify that the checked-out `HEAD` equals
-  `workflow_run.head_sha` and skip otherwise, and MUST push with a normal non-force push.
+  `workflow_run.head_sha` and skip otherwise, and MUST push with `--force-with-lease` on the tested SHA so the push succeeds only while the
+  remote branch still equals it. Commits stage only the validated data (one spec file, or the
+  validated patch applied with `git apply --index`).
 - **FR-6**: A static checker (`scripts/check-workflow-secret-isolation.php`, run by
   `make check-workflow-secret-isolation` and `make ci`) MUST enforce, for `pull_request` and
-  `pull_request_target` workflows: a declared top-level `permissions:` block, no `contents: write` or `write-all`, no privileged secret or
+  `pull_request_target` workflows: a declared top-level `permissions:` block, no access to `secrets` other than literal
+  `secrets.NAME` (no `toJSON(secrets)`, dynamic index or `secrets: inherit`), no `contents: write` or `write-all`, no privileged secret or
   token action, every checkout with `persist-credentials: false`. For `workflow_run` workflows:
-  no untrusted code (the `trusted/` default-branch checkout is the only executable path) and every
+  no untrusted code (the `trusted/` default-branch checkout is the only executable path, and it
+  may only be checked out from the default branch of this repository; custom shells and absolute
+  interpreter paths count as untrusted code) and every
   checkout with `persist-credentials: false`. For every workflow: no secret written to
-  `$GITHUB_ENV`, directly or through an env alias. It MUST fail when the workflows directory is
+  `$GITHUB_ENV`, directly or through an env alias resolved across scopes. It MUST fail when the workflows directory is
   missing or empty.
 
 ## Non-Functional Requirements

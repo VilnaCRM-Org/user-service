@@ -66,17 +66,17 @@ check_path() {
   lower="${path,,}"
   case "$lower" in
     /*) fail "The patch uses the absolute path $path" ;;
-    dev/null | */dev/null) fail "The patch targets $path" ;;
     .git | .git/* | */.git | */.git/*) fail "The patch touches $path inside .git" ;;
     .github/workflows | .github/workflows/*) fail "The patch touches the workflow file $path" ;;
   esac
-  if printf '%s' "$path" | grep -Eq '(^|/)(\.\.?)?(/|$)'; then
-    fail "The patch uses the unsafe path $path"
-  fi
   current="$repo"
   local -a parts
-  IFS=/ read -r -a parts <<< "$path"
+  # NUL-terminated so that a newline inside a file name survives the split.
+  IFS=/ read -r -d '' -a parts < <(printf '%s\0' "$path")
   for part in "${parts[@]}"; do
+    case "$part" in
+      '' | . | ..) fail "The patch uses the unsafe path $path" ;;
+    esac
     current="$current/$part"
     [ ! -L "$current" ] || fail "The patch touches $path through the symlink $part"
   done

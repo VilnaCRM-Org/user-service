@@ -27,6 +27,9 @@ final class WorkflowJobInspector
         'bash', 'sh', 'zsh', 'python', 'python3', 'node', 'perl', 'ruby', 'source', '\.',
         'xargs', 'awk', 'env', 'eval', 'exec',
     ];
+    private const BUILTIN_SHELLS = ['bash', 'sh', 'pwsh', 'powershell', 'python', 'cmd'];
+    private const LITERAL_SECRET_ACCESS
+        = '/\bsecrets\s*(?:\.\s*[A-Za-z_][\w-]*|\[\s*([\'"])[\w-]+\1\s*\])/i';
     private const COMMAND_START = '(?:^|[\s;&|(`])';
     /**
      * The only directory whose files a privileged workflow_run job may execute. It holds a
@@ -58,6 +61,9 @@ final class WorkflowJobInspector
         if ($this->referencesPrivilegedCredential($node)) {
             $problems[] = 'pull_request workflow references a privileged secret or token action';
         }
+        if ($this->accessesSecretsAggregate($node)) {
+            $problems[] = 'pull_request workflow accesses secrets other than as secrets.NAME';
+        }
         foreach ($this->steps($node) as $step) {
             if ($this->checkoutKeepsCredentials($step)) {
                 $problems[] = 'actions/checkout without persist-credentials: false';
@@ -72,17 +78,37 @@ final class WorkflowJobInspector
      * code that comes from the pull request.
      *
      * @param array<array-key, array|scalar|null> $job
+     * @param string $workflowShell the shell of the workflow level `defaults.run.shell`, or ''
      *
      * @return list<string>
      */
-    public function privilegedProblems(array $job): array
+    public function privilegedProblems(array $job, string $workflowShell = ''): array
     {
+        $shell = $this->defaultShell($job);
+        $shell = $shell === '' ? $workflowShell : $shell;
         $problems = [];
         foreach ($this->steps($job) as $step) {
-            $problems = [...$problems, ...$this->stepProblems($step)];
+            $problems = [...$problems, ...$this->stepProblems($step, $shell)];
         }
 
         return array_values(array_unique($problems));
+    }
+
+    /**
+     * The `defaults.run.shell` of a workflow or job, or '' when it has none.
+     *
+     * @param array<array-key, array|scalar|null> $node
+     */
+    public function defaultShell(array $node): string
+    {
+        $defaults = $node['defaults'] ?? null;
+        $run = is_array($defaults) ? ($defaults['run'] ?? null) : null;
+        $shell = is_array($run) ? ($run['shell'] ?? null) : null;
+        if ($shell === null) {
+            return '';
+        }
+
+        return is_string($shell) ? $shell : '(not a string)';
     }
 
     /**
@@ -90,17 +116,78 @@ final class WorkflowJobInspector
      *
      * @return list<string>
      */
-    private function stepProblems(array $step): array
+    private function stepProblems(array $step, string $defaultShell): array
     {
         $problems = [];
         if ($this->checkoutKeepsCredentials($step)) {
             $problems[] = 'actions/checkout without persist-credentials: false';
         }
+        if ($this->trustedCheckoutIsForeign($step)) {
+            $problems[] = 'checkout into trusted/ is not the default branch of this repository';
+        }
         if ($this->runsUntrustedCode($step)) {
             $problems[] = 'privileged job runs untrusted code: ' . $this->describe($step);
         }
+        $shell = $this->customShell($step, $defaultShell);
+        if ($shell !== '') {
+            $problems[] = 'privileged job runs untrusted code: custom shell ' . $shell;
+        }
 
         return $problems;
+    }
+
+    /**
+     * Only the built-in shell names are accepted: anything else (`bash ci.sh {0}`) runs a
+     * command line that may point into the pull request.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function customShell(array $step, string $defaultShell): string
+    {
+        if (!isset($step['run'])) {
+            return '';
+        }
+        $shell = $defaultShell;
+        if (array_key_exists('shell', $step)) {
+            $declared = $step['shell'];
+            $shell = is_string($declared) ? $declared : '(not a string)';
+        }
+
+        return in_array($shell, self::BUILTIN_SHELLS, true) ? '' : $shell;
+    }
+
+    /**
+     * A checkout into trusted/ must be the default branch of this repository.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function trustedCheckoutIsForeign(array $step): bool
+    {
+        $with = $step['with'] ?? null;
+        if (!$this->usesAny($step, ['actions/checkout']) || !is_array($with)) {
+            return false;
+        }
+        $path = $with['path'] ?? '';
+        $trusted = '#^(?:\./)?' . preg_quote(self::TRUSTED_DIRECTORY, '#') . '(?:/|$)#';
+        if (!is_string($path) || preg_match($trusted, $path) !== 1) {
+            return false;
+        }
+
+        return !$this->isExpression($with['repository'] ?? null, 'github.repository')
+            || !$this->isExpression($with['ref'] ?? null, 'github.event.repository.default_branch');
+    }
+
+    /**
+     * True when the value is absent or is exactly the given expression.
+     */
+    private function isExpression(array|string|int|float|bool|null $value, string $expected): bool
+    {
+        if ($value === null) {
+            return true;
+        }
+        $normalized = is_string($value) ? preg_replace('/\s+/', '', $value) : '';
+
+        return $normalized === '${{' . $expected . '}}';
     }
 
     /**
@@ -118,6 +205,28 @@ final class WorkflowJobInspector
         }
         foreach (self::TOKEN_ACTIONS as $action) {
             if (str_contains($text, $action)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * `toJSON(secrets)`, `secrets[matrix.x]` and `secrets: inherit` expose secrets by name the
+     * checker cannot see.
+     *
+     * @param array<array-key, array|scalar|null> $node
+     */
+    private function accessesSecretsAggregate(array $node): bool
+    {
+        if (($node['secrets'] ?? null) === 'inherit') {
+            return true;
+        }
+        preg_match_all('/\$\{\{(.*?)\}\}/s', $this->text($node), $matches);
+        foreach ($matches[1] as $expression) {
+            $rest = (string) preg_replace(self::LITERAL_SECRET_ACCESS, '', $expression);
+            if (preg_match('/\bsecrets\b/i', $rest) === 1) {
                 return true;
             }
         }
@@ -175,7 +284,7 @@ final class WorkflowJobInspector
         if ($this->hasTraversalOrFindExec($run)) {
             return true;
         }
-        $run = $this->maskTrusted($run);
+        $run = $this->maskTrusted($this->normalizeAbsoluteCommands($run));
         $commands = sprintf(
             '/%s(?:%s)\b/m',
             self::COMMAND_START,
@@ -204,12 +313,25 @@ final class WorkflowJobInspector
             || preg_match('/\bfind\b[^\n]*\s-exec(?:dir)?\b/', $run) === 1;
     }
 
+    /**
+     * `/bin/bash ci.sh` and `/usr/bin/env python x` run the command named by the basename.
+     */
+    private function normalizeAbsoluteCommands(string $run): string
+    {
+        $names = array_filter(self::INTERPRETERS, static fn (string $name): bool => $name !== '\.');
+        $pattern = sprintf(
+            '#(?<![\w.}\)~-])(?:/[\w.+-]+)+/(%s)(?![\w-])#',
+            implode('|', [...$names, ...self::UNTRUSTED_COMMANDS]),
+        );
+
+        return (string) preg_replace($pattern, '$1', $run);
+    }
+
     private function maskTrusted(string $run): string
     {
-        $pattern = sprintf(
-            '#(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-]))%s/(?![^\s"\'`;&|()]*\.\.)[^\s"\'`;&|()]*#',
-            preg_quote(self::TRUSTED_DIRECTORY, '#'),
-        );
+        $prefix = '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)';
+        $rest = '(?![^\s"\'`;&|()]*\.\.)[^\s"\'`;&|()]*';
+        $pattern = sprintf('#%s%s/%s#', $prefix, preg_quote(self::TRUSTED_DIRECTORY, '#'), $rest);
 
         return (string) preg_replace($pattern, self::TRUSTED_PLACEHOLDER, $run);
     }

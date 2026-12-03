@@ -63,7 +63,7 @@ a pull_request workflow with a privileged secret, an index-notation secret, a wo
 workflow_run jobs using super-linter, setup-node, `make`, `bash ./ci.sh`, `bash scripts/x.sh`,
 `vendor/bin/phpunit`, python on a file, a `trusted/../` escape, a local action, a checkout without
 `persist-credentials: false` (all fail); a workflow_run job running
-`bash trusted/scripts/validate-lint-patch.sh` (passes); a secret written to `$GITHUB_ENV`
+`bash trusted/scripts/validate-lint-patch.sh`, `bash ./trusted/...` and a default-branch trusted checkout (pass); a trusted checkout of `head_sha` or another repository, a custom shell (step, job and workflow level), `/bin/bash ci.sh` and `/usr/bin/env python x` (fail); `toJSON(secrets)`, `secrets[matrix.name]`, `secrets: inherit` (fail) and explicit non-privileged secrets (pass); an alias forwarded through two env scopes (fails) and an inner override (passes); a secret written to `$GITHUB_ENV`
 directly, by index notation and through an env alias (fail); a nonexistent or empty workflows
 directory (fails closed).
 
