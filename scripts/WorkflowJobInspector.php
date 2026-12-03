@@ -420,16 +420,18 @@ final class WorkflowJobInspector
 
     /**
      * `/bin/bash ci.sh` and `/usr/bin/env python x` run the command named by the basename.
+     * Quotes around the command, with or without a path (`"/bin/bash" ci.sh`, `'bash' ci.sh`),
+     * are dropped as the shell drops them.
      */
     private function normalizeAbsoluteCommands(string $run): string
     {
         $names = array_filter(self::INTERPRETERS, static fn (string $name): bool => $name !== '\.');
         $pattern = sprintf(
-            '#(?<![\w.}\)~-])(?:/[\w.+-]+)+/(%s)(?![\w-])#',
+            '#(?<![\w.}\)~-])(["\']?)(?:(?:/[\w.+-]+)+/)?(%s)\1(?![\w-])#',
             implode('|', [...$names, ...self::UNTRUSTED_COMMANDS]),
         );
 
-        return (string) preg_replace($pattern, '$1', $run);
+        return (string) preg_replace($pattern, '$2', $run);
     }
 
     /**
