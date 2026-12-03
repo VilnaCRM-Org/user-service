@@ -3,11 +3,11 @@
 load 'bats-support/load'
 load 'bats-assert/load'
 
-# The check runs in the php container, which mounts only the repository, so the fixtures live in
-# a git-ignored directory of the checkout. var/ is not used: the container owns it in CI.
+# The check runs on the host (CI=1), as the CI pipeline runs it: earlier bats tests stop the
+# containers, and the host has the composer dependencies.
 setup() {
-  mkdir -p tests/CLI/bats/tmp
-  fixture_dir="$(mktemp -d tests/CLI/bats/tmp/workflows.XXXXXX)"
+  fixture_dir="$BATS_TEST_TMPDIR/workflows"
+  mkdir -p "$fixture_dir"
 }
 
 teardown() {
@@ -25,7 +25,7 @@ write_workflow() {
 }
 
 @test "workflow secret isolation check passes on the repository workflows" {
-  run make check-workflow-secret-isolation
+  run make check-workflow-secret-isolation CI=1
   assert_success
   assert_output --partial "[OK]"
 }
@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:push: pull_request workflow references a privileged secret"
 }
@@ -71,7 +71,7 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:sign: pull_request workflow references a privileged secret"
 }
@@ -92,7 +92,7 @@ jobs:
           persist-credentials: false
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:push: pull_request workflow grants contents: write"
 }
@@ -112,7 +112,7 @@ jobs:
           persist-credentials: false
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:(workflow): pull_request workflow grants contents: write"
 }
@@ -134,7 +134,7 @@ jobs:
           persist-credentials: false
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "pull_request workflow references a privileged secret"
 }
@@ -151,7 +151,7 @@ jobs:
       - uses: actions/checkout@abc
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "actions/checkout without persist-credentials: false"
 }
@@ -170,7 +170,7 @@ jobs:
           persist-credentials: true
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "actions/checkout without persist-credentials: false"
 }
@@ -195,7 +195,7 @@ jobs:
       - run: make start
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_success
   assert_output --partial "[OK]"
 }
@@ -217,7 +217,7 @@ jobs:
       - uses: super-linter/super-linter@abc
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:push: privileged job runs untrusted code: super-linter/super-linter@abc"
 }
@@ -239,7 +239,7 @@ jobs:
       - uses: actions/setup-node@abc
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: actions/setup-node@abc"
 }
@@ -261,7 +261,7 @@ jobs:
       - run: make start
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:push: privileged job runs untrusted code: run step"
 }
@@ -283,7 +283,7 @@ jobs:
       - run: bash ./scripts/fix.sh
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -302,7 +302,7 @@ jobs:
       - uses: actions/checkout@abc
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "actions/checkout without persist-credentials: false"
 }
@@ -324,7 +324,7 @@ jobs:
       - run: echo "GPG_PASSPHRASE=${{ secrets.GPG_PASSPHRASE }}" >> "$GITHUB_ENV"
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "writes a secret to \$GITHUB_ENV"
 }
@@ -351,7 +351,7 @@ jobs:
       - run: git apply "$RUNNER_TEMP/p"
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_success
   assert_output --partial "[OK]"
 }
@@ -373,7 +373,7 @@ jobs:
       - run: bash ./ci.sh
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -395,7 +395,7 @@ jobs:
       - run: bash scripts/x.sh
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -417,7 +417,7 @@ jobs:
       - run: vendor/bin/phpunit
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -439,7 +439,7 @@ jobs:
       - run: python3 tool.py
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -461,7 +461,7 @@ jobs:
       - run: bash trusted/../scripts/x.sh
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -483,7 +483,7 @@ jobs:
       - uses: ./.github/actions/setup
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: ./.github/actions/setup"
 }
@@ -505,7 +505,7 @@ jobs:
       - run: bash "$GITHUB_WORKSPACE/trusted/scripts/validate-lint-patch.sh" "$RUNNER_TEMP/p" "$GITHUB_WORKSPACE"
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_success
   assert_output --partial "[OK]"
 }
@@ -527,7 +527,7 @@ jobs:
         run: echo "X=$FOO" >> "$GITHUB_ENV"
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:build: writes a secret to \$GITHUB_ENV"
 }
@@ -549,7 +549,7 @@ jobs:
       - run: echo "X=${{ secrets['SOME_KEY'] }}" >> "$GITHUB_ENV"
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:push: writes a secret to \$GITHUB_ENV"
 }
@@ -571,7 +571,7 @@ jobs:
           K: ${{ secrets[ "GPG_PRIVATE_KEY" ] }}
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "pull_request workflow references a privileged secret"
 }
@@ -593,19 +593,19 @@ jobs:
       - run: echo hello
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:(workflow): pull_request workflow references a privileged secret"
 }
 
 @test "workflow secret isolation check fails closed on a nonexistent directory" {
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir/missing"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir/missing"
   assert_failure
   assert_output --partial "No workflow files found"
 }
 
 @test "workflow secret isolation check fails closed on a directory without workflows" {
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "No workflow files found"
 }
@@ -627,7 +627,7 @@ jobs:
       - run: bash trusted/../scripts/x.sh
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -649,7 +649,7 @@ jobs:
       - run: bash trusted/scripts/a.sh && make start
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -671,7 +671,7 @@ jobs:
       - run: bash trusted/x.sh;./evil
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -695,7 +695,7 @@ jobs:
           K: ${{ secrets.gpg_passphrase }}
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "pull_request workflow references a privileged secret"
 }
@@ -717,7 +717,7 @@ jobs:
       - run: echo "T=${{ github[ 'token' ] }}" >> "$GITHUB_ENV"
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "writes a secret to \$GITHUB_ENV"
 }
@@ -739,7 +739,7 @@ jobs:
       - run: echo "T=${{ steps.t.outputs["token"] }}" >> "$GITHUB_ENV"
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "writes a secret to \$GITHUB_ENV"
 }
@@ -759,7 +759,7 @@ jobs:
       - run: echo hello
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:(workflow): pull_request workflow must declare permissions"
 }
@@ -787,7 +787,7 @@ jobs:
           echo "GIT_ASKPASS=$RUNNER_TEMP/askpass.sh" >> "$GITHUB_ENV"
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "writes a secret to \$GITHUB_ENV"
 }
@@ -809,7 +809,7 @@ jobs:
       - run: echo x | xargs bash
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -831,7 +831,7 @@ jobs:
       - run: awk 'BEGIN { system("sh x") }' /dev/null
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -853,7 +853,7 @@ jobs:
       - run: env FOO=1 tool
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -875,7 +875,7 @@ jobs:
       - run: eval "$CMD"
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -897,7 +897,7 @@ jobs:
       - run: exec tool
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }
@@ -919,7 +919,7 @@ jobs:
       - run: find . -name '*.sh' -exec {} \;
 YAML
 
-  run make check-workflow-secret-isolation WORKFLOWS_DIR="$fixture_dir"
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "privileged job runs untrusted code: run step"
 }

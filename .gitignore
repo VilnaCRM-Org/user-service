@@ -57,7 +57,6 @@ coverage-html/
 /tests/CLI/bats/bats-support/
 /tests/CLI/bats/bats-assert
 /tests/CLI/bats/bats-assert/
-/tests/CLI/bats/tmp/
 ###< bats-core ###
 
 .phpunit.cache
