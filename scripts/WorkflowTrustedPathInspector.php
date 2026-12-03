@@ -138,7 +138,7 @@ final class WorkflowTrustedPathInspector
     private function runTouchesTrusted(string $run): bool
     {
         $reference = sprintf(
-            '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%s(?:/|(?![\w.-]))',
+            '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%s(?:/|(?![\w.+@%%,:=~^-]))',
             preg_quote(self::TRUSTED_DIRECTORY, '#'),
         );
         $argument = sprintf(
