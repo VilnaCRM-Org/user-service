@@ -76,8 +76,8 @@ final class WorkflowSecretIsolationChecker
     private function inspectedProblems(string $file): array
     {
         $workflow = Yaml::parseFile($file);
-        if (!is_array($workflow)) {
-            return [];
+        if (!is_array($workflow) || array_is_list($workflow)) {
+            throw new \RuntimeException('workflow does not contain a mapping');
         }
         $events = $this->events($workflow);
         $problems = $this->envProblems($workflow);

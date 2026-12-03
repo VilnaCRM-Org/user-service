@@ -57,6 +57,16 @@ path inside the workspace.
   and `WorkflowEnvLeakInspector`; the Makefile target `check-workflow-secret-isolation`; the
   "CI credential isolation" section of `docs/security.md`.
 
+**Rule notes**
+
+- A workflow file that parses to no mapping is reported as `check failed: workflow does not contain a mapping`
+  (non-zero exit) and the other files are still checked.
+- `$PWD/trusted/...` (and the other workspace-root spellings) is trusted after a verified checkout
+  exactly as `trusted/...`, through the shared `WORKSPACE_ROOT`; `..` and missing proof still fail.
+- Privileged secret names are matched only inside `${{ }}` bodies, token actions only in `uses`.
+- Any secret alias named in run text counts as a possible expansion, including inside single quotes,
+  because heredocs, `eval` and `sh -c` re-evaluate quoted text.
+
 **Test mapping**
 
 `tests/CLI/bats/make_workflow_secret_isolation_tests.bats` covers: the repository passes;
@@ -75,7 +85,7 @@ and `toJSON(env)` without a secret alias (pass); a quoted interpreter in a case 
 (fail); `bash -eu trusted/scripts/x.sh` (passes) with a write into `trusted/` in the same step (fails); `node -r trusted/x.js evil.js` and `node --require trusted/x.js evil.js` after a trusted checkout (fail);
 a launcher followed by 40 repeated options and a quoted argument (passes) with a command on the next
 line (fails, so the pathological line cannot hide it); a nonexistent or empty workflows
-directory (fails closed).
+directory (fails closed); a comments-only file next to a failing file (both reported); `bash "$PWD/trusted/ci.sh"` after a verified checkout (passes), without one or with `..` (fails); a step `name` that mentions a privileged secret (passes) against a real `${{ secrets.X }}` or token `uses` (fails); `echo 'X=$ALIAS'`, an unquoted heredoc and `bash -c '...$ALIAS...'`, `"$ALIAS"`, `'a'"$ALIAS"` and `"it's $ALIAS"` (all fail).
 
 **Verify**
 

@@ -188,7 +188,21 @@ since a literal such as `${{ '$NAME' }}` is rendered into the shell text. Aliase
   defined from `env.X` where X is an alias is an alias too), and a non-secret value in an inner
   scope overrides an outer alias of the same name. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
   groups are covered;
+- a workflow file parses to no mapping (comments only, empty or a scalar): it is reported as
+  `<file>: check failed: workflow does not contain a mapping` with a non-zero exit, and the other
+  files are still checked;
 - the workflows directory is missing or has no workflow files (fail closed).
+
+Rule notes (#478):
+
+- A privileged secret name counts only inside a parsed `${{ }}` body (any field: `with`, `env`,
+  `run`, `if`), so a step `name:` that mentions `secrets.GPG_PASSPHRASE` is no read; a token
+  action is matched separately against the `uses` values.
+- `bash "$PWD/trusted/ci.sh"` is trusted after a verified checkout exactly as `bash trusted/ci.sh`:
+  both use the one workspace-root spelling list (`WorkflowTrustedPathInspector::WORKSPACE_ROOT`),
+  and a `..` component or missing proof still fails.
+- Any secret alias named in run text counts as a possible expansion, including inside single
+  quotes, because heredocs, `eval` and `sh -c` re-evaluate quoted text.
 
 The only path a `workflow_run` job may execute is inside `trusted/` (for example
 `bash trusted/scripts/validate-lint-patch.sh` or `bash ./trusted/scripts/...`). That directory holds the default branch's copy,

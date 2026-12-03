@@ -193,20 +193,32 @@ final class WorkflowJobInspector
     }
 
     /**
+     * A privileged secret counts only when an expression reads it (`${{ secrets.NAME }}` in any
+     * field: `with`, `env`, `run`, `if`), so display text such as a step `name:` that merely
+     * mentions it is no reference. A token action is matched against the `uses` values.
+     *
      * @param array<array-key, array|scalar|null> $node
      */
     private function referencesPrivilegedCredential(array $node): bool
     {
-        $text = $this->text($node);
         $secrets = sprintf(
             '/secrets\s*(?:\.\s*|\[\s*[\'"])(?:%s)\b/i',
             implode('|', self::PRIVILEGED_SECRETS),
         );
-        if ($this->regex->matches($secrets, $text)) {
-            return true;
-        }
-        foreach (self::TOKEN_ACTIONS as $action) {
-            if (str_contains($text, $action)) {
+        $expressions = implode("\n", $this->expressions->bodies($this->text($node)));
+
+        return $this->regex->matches($secrets, $expressions)
+            || $this->usesTokenAction($node);
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null> $node
+     */
+    private function usesTokenAction(array $node): bool
+    {
+        $nodeUses = is_string($node['uses'] ?? null) ? [$node] : [];
+        foreach ([...$nodeUses, ...$this->steps($node)] as $step) {
+            if ($this->usesAny($step, self::TOKEN_ACTIONS)) {
                 return true;
             }
         }
@@ -395,7 +407,7 @@ final class WorkflowJobInspector
         if (!$trusted) {
             return $run;
         }
-        $prefix = '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)';
+        $prefix = WorkflowTrustedPathInspector::WORKSPACE_ROOT;
         $rest = '(?![^\s"\'`;&|()]*\.\.)[^\s"\'`;&|()]*';
         $directory = preg_quote(WorkflowTrustedPathInspector::TRUSTED_DIRECTORY, '#');
         $pattern = sprintf('#%s%s/%s#', $prefix, $directory, $rest);

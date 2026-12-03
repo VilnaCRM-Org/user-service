@@ -17,6 +17,12 @@ final class WorkflowTrustedPathInspector
      */
     public const TRUSTED_DIRECTORY = 'trusted';
     public const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
+    /**
+     * The spellings of the workspace root before a path: a shell variable or expression that
+     * expands to it, then `/`, or a bare or `./` start of a word.
+     */
+    public const WORKSPACE_ROOT
+        = '(?:' . self::WORKSPACE_EXPANSION . '["\']?/+(?:\./+)*|(?<![\w./-])(?:\./+)*)';
     private const TRUSTED_PATH = '#^(?:\./)?trusted(?:/|$)#';
     private const TRUSTED_ROOT_PATH = '#^(?:\./)?trusted/?$#';
     /**
@@ -35,12 +41,6 @@ final class WorkflowTrustedPathInspector
     private const BRACE_MEMBER = '\{(?=[^\s{}]*,[^\s{}]*\})(?:[^\s{},]*,)*%s(?:/[^\s{},]*)?[,}]';
     private const WORKSPACE_EXPANSION
         = '(?:\$\{?(?:PWD|GITHUB_WORKSPACE)\}?|\$\{\{\s*github\.workspace\s*\}\}|~\+)';
-    /**
-     * The spellings of the workspace root before a path: a shell variable or expression that
-     * expands to it, then `/`, or a bare or `./` start of a word.
-     */
-    private const WORKSPACE_ROOT
-        = '(?:' . self::WORKSPACE_EXPANSION . '["\']?/+(?:\./+)*|(?<![\w./-])(?:\./+)*)';
     private const TRUSTED_RUN_INTERPRETERS = 'bash|sh|zsh|python3?|node|perl|ruby|source|\.';
     /**
      * A run block that consists only of the guard
