@@ -176,7 +176,9 @@ without `continue-on-error`: a step that executes from `trusted/` must have exac
 `always()`, `failure()` or `cancelled()`, so it never runs when either was skipped or failed. That condition may read only contexts
 that cannot change between steps (`github`, `vars`, `inputs`, and `steps.<id>` of a step that
 ran before the evidence); a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
-later step can change, gives no proof.
+later step can change, gives no proof. Only pure functions are allowed (`contains`, `startsWith`,
+`endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `success`); `hashFiles()` reads the work
+tree and gives no proof.
 Without the proof, `trusted/` is treated like any other PR path.
 
 The privileged names are the `PRIVILEGED_SECRETS` constant plus the token actions. A new

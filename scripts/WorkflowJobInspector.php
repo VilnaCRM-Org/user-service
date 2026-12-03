@@ -65,6 +65,13 @@ final class WorkflowJobInspector
      * (for example through $GITHUB_ENV).
      */
     private const STABLE_CONTEXTS = ['github', 'vars', 'inputs', 'steps'];
+    /**
+     * Pure expression functions. Any other function, such as hashFiles() (reads the work tree)
+     * or a status function, can change its value between steps.
+     */
+    private const STABLE_FUNCTIONS = [
+        'contains', 'startsWith', 'endsWith', 'format', 'join', 'toJSON', 'fromJSON', 'success',
+    ];
 
     /**
      * Problems of a job or workflow fragment of a pull_request workflow: it must be read-only,
@@ -200,8 +207,8 @@ final class WorkflowJobInspector
     }
 
     /**
-     * True when the condition reads only stable contexts, and `steps.<id>` only of earlier
-     * steps, so it has the same value at every later step.
+     * True when the condition reads only stable contexts, `steps.<id>` only of earlier steps,
+     * and calls only pure functions, so it has the same value at every later step.
      *
      * @param list<string> $earlier
      */
@@ -210,8 +217,10 @@ final class WorkflowJobInspector
         $code = (string) preg_replace("/'(?:[^']|'')*'/", "''", $condition);
         preg_match_all('/(?<![\w.-])([A-Za-z_][\w-]*)(?=[.\[])/', $code, $contexts);
         preg_match_all('/(?<![\w.-])steps\.([\w-]+)/', $code, $steps);
+        preg_match_all('/([A-Za-z_][\w-]*)\(/', $code, $functions);
 
         return array_diff($contexts[1], self::STABLE_CONTEXTS) === []
+            && array_diff($functions[1], self::STABLE_FUNCTIONS) === []
             && array_diff($steps[1], array_filter($earlier)) === []
             && !str_contains($code, 'steps[');
     }
