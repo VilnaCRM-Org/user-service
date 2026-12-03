@@ -44,8 +44,9 @@ final class WorkflowDirectoryChangeInspector
     /**
      * Quotes and backslashes are removed first, as the shell does. True when the script
      * (comments already removed) changes the directory with `cd`, `pushd`, `popd` or
-     * `shopt -s autocd`, uses ANSI-C or locale quoting, or assigns a root variable (`PWD=`,
-     * `export HOME=`, `declare GITHUB_WORKSPACE=`), or when the step's `env` map defines one.
+     * `shopt -s autocd`, uses ANSI-C or locale quoting, or names a root variable as a
+     * target (`PWD=`, `read PWD`, `printf -v HOME`, `for PWD in`), or when the step's `env`
+     * map defines one.
      */
     public function changes(string $script, array|string|int|float|bool|null $env): bool
     {
@@ -60,9 +61,13 @@ final class WorkflowDirectoryChangeInspector
             || $this->envDefinesRoot($env);
     }
 
+    /**
+     * A root variable named as a bare word, not read as `$NAME` or `${NAME}`, can be a target:
+     * `NAME=`, `read NAME`, `printf -v NAME`, `for NAME in`, `export NAME`, `unset NAME`.
+     */
     private function assignsRootVariable(string $script): bool
     {
-        $pattern = sprintf('/(?<![\w.-])(?:%s)\+?=/', self::ROOT_VARIABLES);
+        $pattern = sprintf('/(?<![\w$.{-])(?:%s)(?![\w-])/', self::ROOT_VARIABLES);
 
         return $this->regex->matches($pattern, $script);
     }

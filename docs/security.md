@@ -116,7 +116,8 @@ bot commit.
   only `/dev/null` file headers are rejected.
 - A step that changes directory (`cd`, `pushd`, `popd`, `shopt -s autocd`, also through quoted
   spellings such as `c''d`), uses ANSI-C or locale quoting (`$'...'`, `$"..."`), or sets `PWD`,
-  `OLDPWD`, `GITHUB_WORKSPACE`, `HOME` or `CDPATH` in its run block or its `env` gets no
+  `OLDPWD`, `GITHUB_WORKSPACE`, `HOME` or `CDPATH` (by assignment, `read`, `printf -v`, `for`,
+  `export` or any other bare use of the name) in its run block or its `env` gets no
   trusted-path exemption.
 - **GPG passphrase.** It is passed only in two ways: `with.passphrase` of the import action and
   the `env` of the steps that sign. It is never written to `$GITHUB_ENV`.

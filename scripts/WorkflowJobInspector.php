@@ -393,6 +393,7 @@ final class WorkflowJobInspector
         $run = $this->regex->replace($quoted, '$1$3', $run);
         $run = $this->regex->replace('/(?:^|(?<=[;&|()`]))([ \t]*)["\']+/m', '$1', $run);
         $run = $this->regex->replace('/(?<=[^\s;&|()`])["\'\\\\]+/', '', $run);
+        $run = $this->regex->replace('/\\\\(?=[A-Za-z_])/', '', $run);
         $pattern = sprintf(
             '#(?<![\w.}\)~-])(?:["\']?(?:/[\w.+-]+)+/)?(%s)(?![\w-])#',
             implode('|', $names),
