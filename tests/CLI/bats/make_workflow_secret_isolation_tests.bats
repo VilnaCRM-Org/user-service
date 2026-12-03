@@ -5157,6 +5157,78 @@ YAML
   assert_output --partial "pull_request workflow references a privileged secret"
 }
 
+@test "workflow secret isolation check passes when a privileged secret name appears only in an expression string literal" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo ok
+        env:
+          LABEL: "${{ 'secrets.GPG_PASSPHRASE' }}"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}
+
+@test "workflow secret isolation check fails when a pull_request step reads a privileged secret with bracket notation" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo ok
+        env:
+          LABEL: "${{ secrets['GPG_PASSPHRASE'] }}"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "pull_request workflow references a privileged secret"
+}
+
+@test "workflow secret isolation check fails when a pull_request step reads a privileged secret beside a string literal" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo ok
+        env:
+          LABEL: "${{ format('{0}', secrets.GPG_PASSPHRASE) }}"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "pull_request workflow references a privileged secret"
+}
+
 @test "workflow secret isolation check fails when a pull_request step uses a token action next to a documented secret name" {
   write_workflow <<'YAML'
 name: fixture

@@ -205,7 +205,9 @@ final class WorkflowJobInspector
             '/secrets\s*(?:\.\s*|\[\s*[\'"])(?:%s)\b/i',
             implode('|', self::PRIVILEGED_SECRETS),
         );
-        $expressions = implode("\n", $this->expressions->bodies($this->text($node)));
+        $expressions = $this->expressions->withoutLiterals(
+            implode("\n", $this->expressions->bodies($this->text($node))),
+        );
 
         return $this->regex->matches($secrets, $expressions)
             || $this->usesTokenAction($node);

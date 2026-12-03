@@ -26,4 +26,18 @@ final class WorkflowExpressionExtractor
     {
         return $this->regex->groups(self::EXPRESSION, $text)[1] ?? [];
     }
+
+    /**
+     * Replaces every string literal (`''` is the escaped quote) with `''`. A word-only literal
+     * inside brackets stays, since it names the property of `secrets['NAME']` or
+     * `github['token']`.
+     */
+    public function withoutLiterals(string $expressions): string
+    {
+        return $this->regex->replace(
+            "/(\\[\\s*)'([\\w-]+)'|'(?:[^']|'')*'/",
+            "$1'$2'",
+            $expressions,
+        );
+    }
 }

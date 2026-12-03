@@ -74,7 +74,9 @@ final class WorkflowEnvLeakInspector
      */
     private function referencesSecret(string $text, array $names, bool $shell = false): bool
     {
-        $expressions = $this->withoutLiterals(implode("\n", $this->expressions->bodies($text)));
+        $expressions = $this->expressions->withoutLiterals(
+            implode("\n", $this->expressions->bodies($text)),
+        );
 
         return $this->readsSecretContext($expressions, $names)
             || $this->referencesAny($expressions, $names, self::CONTEXT_REFERENCE)
@@ -99,20 +101,6 @@ final class WorkflowEnvLeakInspector
         $contexts = self::SECRET_CONTEXTS . ($names === [] ? '' : '|env');
 
         return $this->regex->matches(sprintf(self::WHOLE_CONTEXT, $contexts), $expressions);
-    }
-
-    /**
-     * Replaces every string literal (`''` is the escaped quote) with `''`. A word-only literal
-     * inside brackets stays, since it names the property of `secrets['NAME']` or
-     * `github['token']`.
-     */
-    private function withoutLiterals(string $expressions): string
-    {
-        return $this->regex->replace(
-            "/(\\[\\s*)'([\\w-]+)'|'(?:[^']|'')*'/",
-            "$1'$2'",
-            $expressions,
-        );
     }
 
     /**
