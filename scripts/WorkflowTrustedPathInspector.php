@@ -271,27 +271,34 @@ final class WorkflowTrustedPathInspector
 
     /**
      * True when the condition reads `steps.<id>` only of earlier steps; bracket access
-     * (`steps['id']`) hides the step id and is rejected.
+     * (`steps['id']`) hides the step id and an object filter (`steps.*`) reads every step, so both
+     * are rejected.
      *
      * @param list<string> $earlier
      */
     private function stepsAreEarlier(string $code, array $earlier): bool
     {
         preg_match_all('/(?<![\w.-])steps\.([\w-]+)/', $code, $steps);
+        preg_match_all('/(?<![\w.-])steps\./', $code, $accesses);
 
         return array_diff($steps[1], array_filter($earlier)) === []
+            && count($steps[1]) === count($accesses[0])
             && preg_match('/(?<![\w.-])steps\[/', $code) !== 1;
     }
 
     /**
      * True when the condition reads only job-invariant `github` properties; bracket access
-     * (`github['action']`) hides the property name and is rejected.
+     * (`github['action']`) hides the property name and an object filter (`github.*`) reads every
+     * property, so both are rejected. A filter below a stable property
+     * (`github.event.commits.*.id`) stays allowed.
      */
     private function githubIsStable(string $code): bool
     {
         preg_match_all('/(?<![\w.-])github\.([A-Za-z_][\w-]*)/i', $code, $properties);
+        preg_match_all('/(?<![\w.-])github\./i', $code, $accesses);
 
-        return array_udiff($properties[1], self::STABLE_GITHUB_PROPERTIES, 'strcasecmp') === []
+        return count($properties[1]) === count($accesses[0])
+            && array_udiff($properties[1], self::STABLE_GITHUB_PROPERTIES, 'strcasecmp') === []
             && preg_match('/(?<![\w.-])github\[/i', $code) !== 1;
     }
 

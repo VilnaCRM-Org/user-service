@@ -27,6 +27,9 @@ final class WorkflowJobInspector
         'bash', 'sh', 'zsh', 'python', 'python3', 'node', 'perl', 'ruby', 'source', '\.',
         'xargs', 'awk', 'env', 'eval', 'exec',
     ];
+    private const LAUNCHERS = [
+        'sudo', 'env', 'exec', 'command', 'nohup', 'time', 'xargs', 'nice', 'timeout', 'stdbuf',
+    ];
     private const BUILTIN_SHELLS = ['bash', 'sh', 'pwsh', 'powershell', 'python', 'cmd'];
     private const LITERAL_SECRET_ACCESS
         = '/\bsecrets\s*(?:\.\s*[A-Za-z_][\w-]*|\[\s*([\'"])[\w-]+\1\s*\])/i';
@@ -339,15 +342,22 @@ final class WorkflowJobInspector
      * word is removed only at a command position (line start or after `;`, `&`, `|`, `(` or a
      * backtick), so a quoted argument such as `echo "make a backup"` is not taken for a command.
      * A quote that opens an absolute path is removed too, so `sudo "/bin/bash" ci.sh` matches, and
-     * a whole quoted word after a launcher is unquoted, so `sudo "bash" ci.sh` and
-     * `env 'sh' x.sh` match as well.
+     * a whole quoted interpreter name is unquoted only in an executable position, at a command
+     * position or after a launcher there (LAUNCHERS, with any unquoted arguments such as
+     * `sudo -E`, `nice -n 5` or `env A=1`), so `sudo "bash" ci.sh` and `env 'sh' x.sh` match
+     * while `grep 'bash' README.md` does not.
      */
     private function normalizeAbsoluteCommands(string $run): string
     {
         $names = array_filter(self::INTERPRETERS, static fn (string $name): bool => $name !== '\.');
         $names = [...$names, ...self::UNTRUSTED_COMMANDS];
-        $quoted = sprintf('/(?<=[\s;&|(`])(["\'])(%s)\1(?=[\s;&|)`]|$)/m', implode('|', $names));
-        $run = (string) preg_replace($quoted, '$2', $run);
+        $position = '(?:^|(?<=[;&|(`]))([ \t]*(?:(?:%s)[ \t]+(?:[^\s\'"]+[ \t]+)*)*)';
+        $quoted = sprintf(
+            '/' . $position . '(["\'])(%s)\2(?=[\s;&|)`]|$)/m',
+            implode('|', self::LAUNCHERS),
+            implode('|', $names),
+        );
+        $run = (string) preg_replace($quoted, '$1$3', $run);
         $run = (string) preg_replace('/(?:^|(?<=[;&|(`]))([ \t]*)["\']+/m', '$1', $run);
         $run = (string) preg_replace('/(?<=[^\s;&|(`])["\'\\\\]+/', '', $run);
         $pattern = sprintf(
@@ -389,13 +399,15 @@ final class WorkflowJobInspector
     }
 
     /**
+     * Case-insensitive substring match: GitHub resolves `Actions/Checkout@v4` to the same action.
+     *
      * @param array<array-key, array|scalar|null> $step
      * @param list<string> $needles
      */
     private function usesAny(array $step, array $needles): bool
     {
         foreach ($needles as $needle) {
-            if (str_contains($this->uses($step), $needle)) {
+            if (stripos($this->uses($step), $needle) !== false) {
                 return true;
             }
         }

@@ -135,7 +135,8 @@ example a command that spawns a shell through another tool, can slip past a deny
 - a `pull_request` or `pull_request_target` workflow has no top-level `permissions:` block,
   grants `contents: write` or `write-all`, references a privileged secret (`secrets.NAME` or
   `secrets['NAME']`, case-insensitive, also in workflow-level `env`) or a token-minting action,
-  or has an `actions/checkout` without `persist-credentials: false`. Any other access to
+  or has an `actions/checkout` (matched case-insensitively, so `Actions/Checkout@v4` counts) without
+  `persist-credentials: false`. Any other access to
   `secrets` is rejected too, because the checker cannot see which secret it reads
   (`toJSON(secrets)`, `secrets[matrix.x]`, `secrets: inherit`); the word inside a single-quoted
   string literal (`github.ref_name == 'secrets'`) is not an access. Explicit non-privileged literal
@@ -150,9 +151,11 @@ example a command that spawns a shell through another tool, can slip past a deny
   names `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd` (`bash ci.sh {0}` is rejected).
   Quoting is removed as the shell removes it, in two separate ways. An opening quote is removed
   only at a command position (line start or after `;`, `&`, `|`, `(` or a backtick) or before an
-  absolute path (`sudo "/bin/bash" ci.sh` still counts), and a whole quoted word after a launcher
-  is unquoted (`sudo "bash" ci.sh`, `sudo 'bash' ci.sh`, `env "sh" x.sh` count), so
-  `echo "make a backup"` is not a command. Quotes and backslashes inside a word are always removed, so `/bin/ba"sh" ci.sh` and
+  absolute path (`sudo "/bin/bash" ci.sh` still counts), and a whole quoted interpreter or
+  untrusted command name is unquoted only in an executable position: at a command position or after
+  a launcher there (`sudo`, `env`, `exec`, `command`, `nohup`, `time`, `xargs`, `nice`, `timeout`,
+  `stdbuf`, with flags such as `sudo -E`). `sudo "bash" ci.sh`, `sudo 'bash' ci.sh` and
+  `env "sh" x.sh` count, while `echo "make a backup"` and `grep 'bash' README.md` are not commands. Quotes and backslashes inside a word are always removed, so `/bin/ba"sh" ci.sh` and
   `ba\sh ci.sh` count as `bash ci.sh`. Text printed by `echo` or `printf` is also checked for
   `..` and `find -exec` only after the printed argument is masked, so `echo "parent path: ../"`
   is not a traversal, while a substitution inside it (`echo "$(cat ../x)"`) still is. A quoted argument of `echo` or `printf` is only
@@ -166,7 +169,9 @@ example a command that spawns a shell through another tool, can slip past a deny
   variable bound at workflow, job or step level to such an expression and used as `$NAME`,
   `${NAME}` or `env.NAME`; inside an `env:` value only `${{ env.NAME }}` is an alias, because
   GitHub does not expand a literal `$NAME` there, and only the `${{ }}` expressions of an env
-  value are scanned for secrets, so a literal `secrets.example` is not a secret. In a run block a
+  value are scanned for secrets, so a literal `secrets.example` is not a secret. A string literal
+inside an expression is blanked before the secret expression is matched, so `${{ 'secrets.example' }}`
+is no reference while `secrets['EXAMPLE']` still is. In a run block a
 secret expression also counts only inside `${{ }}`, so `echo STATUS=docs.secrets.example >> "$GITHUB_ENV"`
 is not a leak, while aliases (`$NAME`, `${NAME}`, `env.NAME`) are still matched in the shell text. Aliases are resolved across scopes until nothing changes (a variable
   defined from `env.X` where X is an alias is an alias too), and a non-secret value in an inner
@@ -224,8 +229,10 @@ that cannot change between steps (`vars`, `inputs`, job-invariant `github` prope
 `github.event.*`, `github.event_name`, `github.ref`, `github.sha`, `github.repository` and
 `github.actor`, and `steps.<id>` of a step that ran before the evidence). The per-step properties
 `github.action`, `github.action_path`, `github.action_ref`, `github.action_repository` and
-`github.action_status` are not stable, and `github['...']` bracket access and a whole context
-such as `toJSON(github)` or `toJSON(steps)` are rejected; a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
+`github.action_status` are not stable, and `github['...']` bracket access an object filter
+directly on the context (`steps.*.outputs.x`, `github.*`) and a whole context
+such as `toJSON(github)` or `toJSON(steps)` are rejected (a filter below a stable property, such as
+`github.event.commits.*.id`, is allowed); a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
 later step can change, gives no proof. Only pure functions are allowed (`contains`, `startsWith`,
 `endsWith`, `format`, `join`, `toJSON`, `fromJSON`); `hashFiles()` reads the work
 tree and status functions such as `success()` change after a failure, so they give no proof. Conditions are compared as text with white space removed outside string

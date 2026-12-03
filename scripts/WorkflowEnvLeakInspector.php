@@ -50,7 +50,9 @@ final class WorkflowEnvLeakInspector
      * `$A` through literally, so only the `${{ }}` expressions are scanned, and a literal value
      * such as `secrets.example` is no secret. A secret expression counts only inside `${{ }}`
      * in both kinds of text, so a run line such as `echo STATUS=docs.secrets.example` is no leak;
-     * the shell variable aliases are matched against the whole run block.
+     * the shell variable aliases are matched against the whole run block. A string literal inside
+     * an expression is blanked before the secret expression is matched, so `${{ 'secrets.x' }}`
+     * is no reference; the aliases are matched against the unblanked expressions.
      *
      * @param list<string> $names
      */
@@ -58,7 +60,7 @@ final class WorkflowEnvLeakInspector
     {
         $expressions = $this->expressions($text);
 
-        return preg_match(self::SECRET_EXPRESSION, $expressions) === 1
+        return preg_match(self::SECRET_EXPRESSION, $this->withoutLiterals($expressions)) === 1
             || $this->referencesAny($shell ? $text : $expressions, $names, $shell);
     }
 
@@ -71,6 +73,20 @@ final class WorkflowEnvLeakInspector
         preg_match_all("/\\$\\{\\{((?:'(?:[^']|'')*'|[^'}]|\\}(?!\\}))*)\\}\\}/s", $text, $matches);
 
         return implode("\n", $matches[1]);
+    }
+
+    /**
+     * Replaces every string literal (`''` is the escaped quote) with `''`. A word-only literal
+     * inside brackets stays, since it names the property of `secrets['NAME']` or
+     * `github['token']`.
+     */
+    private function withoutLiterals(string $expressions): string
+    {
+        return (string) preg_replace(
+            "/(\\[\\s*)'([\\w-]+)'|'(?:[^']|'')*'/",
+            "$1'$2'",
+            $expressions,
+        );
     }
 
     /**
