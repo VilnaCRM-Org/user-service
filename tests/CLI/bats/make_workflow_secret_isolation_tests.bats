@@ -5076,6 +5076,178 @@ YAML
   assert_output --partial "privileged job runs untrusted code"
 }
 
+@test "workflow secret isolation check fails when a trusted script runs after cd subdir then a PWD trusted path" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: |
+          cd subdir
+          bash "$PWD/trusted/ci.sh"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when a trusted script runs after cd subdir && a relative trusted path" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: |
+          cd subdir && bash trusted/ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when a trusted script runs after pushd subdir before a relative trusted path" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: |
+          pushd subdir; bash trusted/ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when a trusted script runs after PWD is redefined before a PWD trusted path" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: |
+          PWD=/tmp/x bash "$PWD/trusted/ci.sh"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when a trusted script runs after GITHUB_WORKSPACE is exported before a workspace trusted path" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: |
+          export GITHUB_WORKSPACE=/tmp/x
+          bash "$GITHUB_WORKSPACE/trusted/ci.sh"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
 @test "workflow secret isolation check fails when a PWD trusted path contains a parent directory component" {
   write_workflow <<'YAML'
 name: fixture

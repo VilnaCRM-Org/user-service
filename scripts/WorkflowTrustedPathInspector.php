@@ -93,6 +93,7 @@ final class WorkflowTrustedPathInspector
 
     public function __construct(
         private readonly WorkflowRegex $regex,
+        private readonly WorkflowDirectoryChangeInspector $directories,
     ) {
     }
 
@@ -132,7 +133,8 @@ final class WorkflowTrustedPathInspector
      * A step may execute from trusted/ only under exactly the condition of the verified
      * checkout (so it never runs when the checkout or reservation was skipped), and never
      * after a failure. A step that itself writes into trusted/ (`cp evil.sh trusted/ci.sh;
-     * bash trusted/ci.sh`) gets no exemption either.
+     * bash trusted/ci.sh`) gets no exemption either, nor does a step that changes directory or
+     * redefines the workspace root (`cd subdir; bash trusted/ci.sh`).
      *
      * @param array<array-key, array|scalar|null> $step
      * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
@@ -141,6 +143,7 @@ final class WorkflowTrustedPathInspector
     {
         return $this->runsInRoot($step)
             && !$this->invalidatesTrusted($step)
+            && !$this->changesDirectory($step)
             && $this->verifiedUnderCondition($step, $evidence);
     }
 
@@ -201,6 +204,22 @@ final class WorkflowTrustedPathInspector
     {
         return !array_key_exists('working-directory', $step)
             || in_array($step['working-directory'], ['.', './'], true);
+    }
+
+    /**
+     * True when the run block, comments aside, can change the working directory (`cd`, `pushd`,
+     * `popd`, `shopt -s autocd`) or redefine the root (`PWD`, `OLDPWD`, `GITHUB_WORKSPACE`,
+     * `HOME`, `CDPATH` assignments, or such a key in the step's `env`). `working-directory`
+     * only sets where the block starts, so such a step gets no trusted-path exemption.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function changesDirectory(array $step): bool
+    {
+        return $this->directories->changes(
+            $this->withoutComments($this->run($step)),
+            $step['env'] ?? null,
+        );
     }
 
     /**

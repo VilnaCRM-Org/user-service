@@ -114,6 +114,7 @@ bot commit.
   PR branch must not contain a `trusted` path. The validator also rejects a patch that touches `trusted` or a path below it. The validator splits paths NUL-safely (a newline in
   a file name cannot hide a component), and a path such as `docs/dev/null` is a normal file name:
   only `/dev/null` file headers are rejected.
+- A step that changes directory (`cd`, `pushd`, `popd`, `autocd`) or redefines `PWD`, `GITHUB_WORKSPACE`, `HOME` or `CDPATH` (in its run block or its `env`) gets no trusted-path exemption.
 - **GPG passphrase.** It is passed only in two ways: `with.passphrase` of the import action and
   the `env` of the steps that sign. It is never written to `$GITHUB_ENV`.
 - **First run after merge.** `workflow_run` workflows only take effect from the default branch, so

@@ -63,6 +63,7 @@ path inside the workspace.
   (non-zero exit) and the other files are still checked.
 - `$PWD/trusted/...` (and the other workspace-root spellings) is trusted after a verified checkout
   exactly as `trusted/...`, through the shared `WORKSPACE_ROOT`; `..` and missing proof still fail.
+- A step that changes directory (`cd`, `pushd`, `popd`, `autocd`) or redefines `PWD`, `GITHUB_WORKSPACE`, `HOME` or `CDPATH` (in its run block or its `env`) gets no trusted-path exemption.
 - Privileged secret names are matched only inside `${{ }}` bodies, token actions only in `uses`.
 - Any secret alias named in run text counts as a possible expansion, including inside single quotes,
   because heredocs, `eval` and `sh -c` re-evaluate quoted text.
