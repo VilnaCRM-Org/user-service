@@ -16,10 +16,9 @@ final class WorkflowDirectoryChangeInspector
      */
     private const ROOT_VARIABLES = 'PWD|OLDPWD|GITHUB_WORKSPACE|HOME|CDPATH';
     /**
-     * The variables a step's own `env` map may not define, as they move `$PWD`, the workspace
-     * or `~` before the script starts.
+     * The same root variables, which a step's own `env` map may not define either.
      */
-    private const ENV_VARIABLES = ['PWD', 'GITHUB_WORKSPACE', 'HOME'];
+    private const ENV_VARIABLES = ['PWD', 'OLDPWD', 'GITHUB_WORKSPACE', 'HOME', 'CDPATH'];
     /**
      * A directory-changing command word. The match is conservative: a `cd` that only appears as
      * an argument is a false positive, which removes the exemption and never grants one.
@@ -30,6 +29,11 @@ final class WorkflowDirectoryChangeInspector
      * are all `cd`), so a word is matched as the shell reads it.
      */
     private const QUOTING = '/[\'"\\\\]/';
+    /**
+     * ANSI-C (`$'\x63\x64'`) and locale (`$"cd"`) quoting can spell any command, so a script
+     * that uses either is treated as changing the directory (fail closed).
+     */
+    private const ESCAPED_QUOTING = '/\$[\'"]/';
     private const AUTOCD = '/(?<![\w.-])shopt\b[^\n;&|]*\bautocd\b/';
 
     public function __construct(
@@ -39,12 +43,15 @@ final class WorkflowDirectoryChangeInspector
 
     /**
      * Quotes and backslashes are removed first, as the shell does. True when the script
-     * (comments already removed) changes the directory with `cd`, `pushd`,
-     * `popd` or `shopt -s autocd`, or assigns a root variable (`PWD=`, `export HOME=`,
-     * `declare GITHUB_WORKSPACE=`), or when the step's `env` map defines one of them.
+     * (comments already removed) changes the directory with `cd`, `pushd`, `popd` or
+     * `shopt -s autocd`, uses ANSI-C or locale quoting, or assigns a root variable (`PWD=`,
+     * `export HOME=`, `declare GITHUB_WORKSPACE=`), or when the step's `env` map defines one.
      */
     public function changes(string $script, array|string|int|float|bool|null $env): bool
     {
+        if ($this->regex->matches(self::ESCAPED_QUOTING, $script)) {
+            return true;
+        }
         $script = $this->regex->replace(self::QUOTING, '', $script);
 
         return $this->regex->matches(self::COMMAND, $script)
