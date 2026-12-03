@@ -185,8 +185,8 @@ not the PR's files. The trusted token ends at whitespace, quotes and the shell s
 another command after it is still checked. A path containing `..` is never accepted.
 
 A `trusted/` path (a run step or a `uses: ./trusted/...` action) is accepted only when the same job
-proves that `trusted/` holds the default branch: an earlier `actions/checkout` (the action identity before `@` must be exactly `actions/checkout`,
-so `evil/actions/checkout-lookalike` is just another action) with `path: trusted`
+proves that `trusted/` holds the default branch: an earlier `actions/checkout` (the action identity
+before `@` must equal `actions/checkout`, compared case-insensitively, so `evil/actions/checkout-lookalike` is just another action) with `path: trusted`
 and the default-branch origin above; the checkout `path` must be exactly the trusted root (a
 checkout into `trusted/sub` gives no proof). When another checkout ran before it (the PR head at the
 workspace root can ship its own `trusted/`), a step between them must fail on an existing path
@@ -229,8 +229,8 @@ that cannot change between steps (`vars`, `inputs`, job-invariant `github` prope
 `github.event.*`, `github.event_name`, `github.ref`, `github.sha`, `github.repository` and
 `github.actor`, and `steps.<id>` of a step that ran before the evidence). The per-step properties
 `github.action`, `github.action_path`, `github.action_ref`, `github.action_repository` and
-`github.action_status` are not stable, and `github['...']` bracket access an object filter
-directly on the context (`steps.*.outputs.x`, `github.*`) and a whole context
+`github.action_status` are not stable, and `github['...']` bracket access, an object filter
+directly on the context (`steps.*.outputs.x`, `github.*`), and a whole context
 such as `toJSON(github)` or `toJSON(steps)` are rejected (a filter below a stable property, such as
 `github.event.commits.*.id`, is allowed); a condition on `env`, `job` or `runner`, which `$GITHUB_ENV` or a
 later step can change, gives no proof. Only pure functions are allowed (`contains`, `startsWith`,
