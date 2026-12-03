@@ -11,13 +11,19 @@ final class SchemathesisCleanupResolver
 {
     public const HEADER_NAME = 'X-Schemathesis-Test';
     public const HEADER_VALUE = 'cleanup-users';
+    public const ENVIRONMENT = 'schemathesis';
     private const HANDLED_PATHS = ['/api/users', '/api/users/batch'];
+
+    public function __construct(private readonly string $appEnv)
+    {
+    }
 
     public function matches(Request $request, Response $response): bool
     {
         return !in_array(
             false,
             [
+                $this->isSchemathesisEnvironment(),
                 $this->hasCleanupHeader($request),
                 $this->isSuccessfulResponse($response),
                 $this->isHandledPath($request),
@@ -29,6 +35,11 @@ final class SchemathesisCleanupResolver
     public function isSingleUserPath(Request $request): bool
     {
         return $request->getPathInfo() === self::HANDLED_PATHS[0];
+    }
+
+    private function isSchemathesisEnvironment(): bool
+    {
+        return $this->appEnv === self::ENVIRONMENT;
     }
 
     private function hasCleanupHeader(Request $request): bool

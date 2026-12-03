@@ -43,6 +43,8 @@ services:
       - '../src/Shared/Kernel.php'
       - '../src/OAuth/Infrastructure/Provider/DeterministicOAuthProvider.php'
       - '../src/Shared/Infrastructure/Bus/Event/DefensiveEventSubscriberDecorator.php'
+      # Test-only destructive hook: registered in config/services_schemathesis.yaml only
+      - '../src/User/Infrastructure/EventListener/SchemathesisCleanupListener.php'
 
   # add more service definitions when explicit configuration is needed
   # please note that last definitions always *replace* previous ones
@@ -376,11 +378,10 @@ services:
     arguments:
       $batchSize: '%env(int:USER_INSERT_BATCH_SIZE)%'
 
-  App\User\Infrastructure\EventListener\SchemathesisCleanupListener:
+  # Fails closed outside APP_ENV=schemathesis (issue #317)
+  App\User\Infrastructure\Resolver\SchemathesisCleanupResolver:
     arguments:
-      $cache: '@cache.user'
-    tags:
-      - { name: kernel.event_listener, event: kernel.terminate }
+      $appEnv: '%kernel.environment%'
 
   # Cached User Repository (decorator with Redis caching)
   App\User\Infrastructure\Repository\CachedUserRepository:

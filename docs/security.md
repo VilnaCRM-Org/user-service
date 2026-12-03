@@ -51,6 +51,17 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
 - **Grace window.** A rotated token may be presented once more within `REFRESH_TOKEN_GRACE_WINDOW_SECONDS` (default 60), so a client that lost the response of a rotation can retry. The retry issues a new token and supersedes the successor that the first rotation issued, so the session still has exactly one live chain.
 - **Reuse is theft.** A superseded token is rotated and grace-used. Presenting it after the grace window is `grace_period_expired`; inside the window, it is `superseded_rotation` if a later token has rotated, otherwise `double_grace_use`. Either way the whole session and all its refresh tokens are revoked and a CRITICAL audit log is emitted. An attacker who replays a rotated token inside the grace window therefore cannot keep a second, independent chain alive: the victim's next refresh revokes both.
 
+### Test-only hooks
+
+The Schemathesis cleanup listener (`SchemathesisCleanupListener`) deletes users named in
+the request body when a request to `/api/users` or `/api/users/batch` carries the
+`X-Schemathesis-Test: cleanup-users` header and gets a 200 or 201 response; the HTTP method is
+not checked. It exists only for the CI fuzzing harness. It is registered solely
+in `config/services_schemathesis.yaml`, which is loaded only when `APP_ENV=schemathesis`, and
+it is excluded from the `App\` autowiring in `config/services.yaml`. It also fails closed:
+outside the `schemathesis` environment `SchemathesisCleanupResolver::matches()` returns false,
+so the listener stops before reading the request body.
+
 ### GitHub CI Security Checks
 
 Our CI pipeline incorporates security checks to ensure the ongoing security of the application:
