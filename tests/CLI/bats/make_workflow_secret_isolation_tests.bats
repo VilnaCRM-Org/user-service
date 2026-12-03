@@ -3222,6 +3222,7 @@ YAML
 
   run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
+  assert_output --partial "privileged job runs untrusted code"
 }
 
 @test "workflow secret isolation check fails when a step copies into trusted through a brace expansion after the trusted checkout" {
@@ -3255,6 +3256,7 @@ YAML
 
   run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
+  assert_output --partial "privileged job runs untrusted code"
 }
 
 @test "workflow secret isolation check passes when a workflow_run job only echoes a quoted parent path" {
