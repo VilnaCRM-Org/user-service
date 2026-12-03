@@ -1,5 +1,8 @@
 name: GraphQL spec backward comparability
 
+# Read-only: this workflow runs the pull request's code, so it never holds a write token,
+# a secret or persisted git credentials. The spec is committed by graphql-spec-commit.yml,
+# a workflow_run workflow that only copies the validated artifact (#478).
 on:
   pull_request:
 
@@ -7,10 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  # Untrusted job: runs PR-controlled code (composer, make, docker). It holds no secrets,
-  # no App token and no persisted git credentials, and it only produces data.
-  generate-spec:
-    name: GraphQL spec generation
+  graphql-diff:
+    name: Openapi-diff
     runs-on: ubuntu-latest
     if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
     permissions:
@@ -47,72 +48,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Privileged job: mints the App token and pushes. It never runs PR-controlled code;
-  # it only copies one data file produced by the untrusted job.
-  commit-spec:
-    name: Commit GraphQL spec
-    runs-on: ubuntu-latest
-    needs: generate-spec
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
-    permissions:
-      contents: read
-    steps:
-      - name: Generate token with necessary permissions
-        id: generate_token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
-        with:
-          app-id: ${{ secrets.VILNACRM_APP_ID }}
-          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
-          permission-contents: write
-
-      - name: Checkout Repository
-        uses: actions/checkout@eef61447b9ff4aafe5dcd4e0bbf5d482be7e7871
-        with:
-          token: ${{ steps.generate_token.outputs.token }}
-          ref: ${{ github.event.pull_request.head.ref }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Download GraphQL spec
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: graphql-spec
-          path: ${{ runner.temp }}/graphql-spec
-
-      - name: Install generated spec
-        run: |
-          test -f "$RUNNER_TEMP/graphql-spec/spec"
-          test ! -L "$RUNNER_TEMP/graphql-spec/spec"
-          mkdir -p .github/graphql-spec
-          cp "$RUNNER_TEMP/graphql-spec/spec" .github/graphql-spec/spec
-
-      - name: Configure Git token auth
-        run: |
-          cat > "$RUNNER_TEMP/git-askpass.sh" <<'EOF'
-          #!/usr/bin/env bash
-          case "$1" in
-            *Username*) echo "x-access-token" ;;
-            *Password*) echo "$PUSH_TOKEN" ;;
-          esac
-          EOF
-          chmod 700 "$RUNNER_TEMP/git-askpass.sh"
-          echo "GIT_ASKPASS=$RUNNER_TEMP/git-askpass.sh" >> "$GITHUB_ENV"
-          echo "GIT_TERMINAL_PROMPT=0" >> "$GITHUB_ENV"
-
-      - name: Commit changes
-        env:
-          PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
-        uses: EndBug/add-and-commit@a94899bca583c204427a224a7af87c02f9b325d5
-        with:
-          add: '.github/graphql-spec/spec'
-          github_token: ${{ steps.generate_token.outputs.token }}
-          message: 'feat(#${{ github.event.number }}): generate graphql spec'
-
-  # Runs no PR-controlled code and uses only the repository-scoped github.token.
   graphql-inspector:
     name: GraphQL Inspector
     runs-on: ubuntu-latest
-    needs: generate-spec
+    needs: graphql-diff
     if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
     permissions:
       contents: read
@@ -131,10 +70,27 @@ jobs:
           name: graphql-spec
           path: ${{ runner.temp }}/graphql-spec
 
-      - name: Install generated spec
+      - name: Install the generated spec with a symlink-safe guard
         run: |
-          mkdir -p .github/graphql-spec
-          cp "$RUNNER_TEMP/graphql-spec/spec" .github/graphql-spec/spec
+          set -euo pipefail
+          src="$RUNNER_TEMP/graphql-spec/spec"
+          rel=".github/graphql-spec/spec"
+          if [ ! -f "$src" ] || [ -L "$src" ]; then
+            echo "::error::The artifact is not a regular file"; exit 1
+          fi
+          workspace="$(realpath "$GITHUB_WORKSPACE")"
+          for part in .github .github/graphql-spec .github/graphql-spec/spec; do
+            if [ -L "$workspace/$part" ]; then
+              echo "::error::$part is a symlink"; exit 1
+            fi
+          done
+          dest="$workspace/$rel"
+          if [ -d "$dest" ]; then echo "::error::$rel is a directory"; exit 1; fi
+          mkdir -p "$(dirname "$dest")"
+          if [ "$(realpath -m "$dest")" != "$dest" ]; then
+            echo "::error::$rel does not resolve to its fixed destination"; exit 1
+          fi
+          cp -- "$src" "$dest"
 
       - name: GraphQL Inspector
         uses: graphql-hive/graphql-inspector@7180fcae8260a734d526d66157c1a361c00f04d6 # release-1787234790800

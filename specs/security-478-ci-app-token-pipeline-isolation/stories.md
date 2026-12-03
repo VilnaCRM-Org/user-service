@@ -1,74 +1,77 @@
 # Stories — Security #478
 
-## Story 1 — Split graphql-diff.yml into untrusted and privileged jobs (FR-1, FR-2, FR-3, FR-5)
+## Story 1 — Read-only GraphQL workflow and a privileged commit workflow (FR-1, FR-2, FR-3, FR-5)
 
 **Change**
 
-- `generate-spec` (no secrets): setup-php, checkout with `persist-credentials: false`,
-  `composer install`, `make start`, `make generate-graphql-spec`, `docker cp`, then uploads
-  `.github/graphql-spec/spec` as the `graphql-spec` artifact.
-- `commit-spec` (`needs: generate-spec`, same-repo non-Dependabot only): mints the App token,
-  checks out with `persist-credentials: false`, downloads the artifact into `$RUNNER_TEMP`,
-  copies the single spec file in place and commits it with `EndBug/add-and-commit`.
-- `graphql-inspector` (`needs: generate-spec`, `checks: write`, `github.token` only): downloads
-  the artifact and runs GraphQL Inspector.
+- `graphql-diff.yml` (`pull_request`, `contents: read`): job `graphql-diff` (name `Openapi-diff`)
+  generates the spec and uploads the `graphql-spec` artifact. Job `graphql-inspector`
+  (`GraphQL Inspector`, `contents: read`, `checks: write`) downloads it and installs it with the
+  artifact guard before running GraphQL Inspector.
+- `graphql-spec-commit.yml` (`workflow_run`): mints the App token, checks out the PR branch with
+  `persist-credentials: false`, verifies `HEAD == head_sha`, downloads the artifact by run id,
+  applies the artifact guard, copies the file and commits with a normal push.
 
-**Test mapping**
+**Artifact guard**
 
-- Positive: the checker passes on the repository workflows; a correctly split fixture passes.
-- Negative: a fixture with an App-token job running `make start` fails; an App-token job whose
-  checkout lacks `persist-credentials: false` fails.
-- Not covered by an automated test: the runtime behaviour of the workflow on GitHub (pushing the
-  spec commit, the inspector check). It needs a real pull request to confirm.
-
-**Verify**
-
-```bash
-make check-workflow-secret-isolation
-```
-
-## Story 2 — Split code-lint-and-prettify.yml and validate the patch (FR-1, FR-2, FR-4, FR-5)
-
-**Change**
-
-- `lint` (no secrets): checkout with `persist-credentials: false`, super-linter in fix mode
-  with `github.token`, then uploads `git diff --binary` as the `lint-fixes-patch` artifact.
-- `commit-fixes` (`needs: lint`, same-repo non-Dependabot only): mints the App token, checks
-  out, downloads the patch into `$RUNNER_TEMP`, rejects forbidden paths, symlinks, renames and
-  mode changes, applies it, imports the GPG key and commits with `git-auto-commit-action`.
-  `GPG_PASSPHRASE` is passed only through the `env` of the steps that need it.
+The artifact must be a regular, non-symlink file. No component of the destination
+(`.github`, `.github/graphql-spec`, `.github/graphql-spec/spec`) may be a symlink, the
+destination must not be a directory, and `realpath -m` of the destination must equal the fixed
+path inside the workspace.
 
 **Test mapping**
 
 - Positive: the checker passes on the repository workflows.
-- Negative: a fixture that echoes a secret to `$GITHUB_ENV` fails.
-- Not covered by an automated test: the patch validation shell script inside the workflow. It
-  needs a real pull request, or a hand-built patch, to confirm.
+- Negative: the bats fixtures for the read-only and workflow_run rules (see Story 3).
+- Not covered by an automated test: the runtime behaviour on GitHub (artifact hand-off, the
+  commit, the guard step) and the first run after merge.
 
-**Verify**
-
-```bash
-make check-workflow-secret-isolation
-```
-
-## Story 3 — Regression checker wired into CI (FR-6)
+## Story 2 — Read-only lint workflow and a privileged fix commit workflow (FR-1, FR-2, FR-4, FR-5)
 
 **Change**
 
-- `scripts/check-workflow-secret-isolation.php` (entry point), `scripts/WorkflowSecretIsolationChecker.php` and `scripts/WorkflowJobInspector.php` (with the `PRIVILEGED_SECRETS` constant).
-- Makefile target `check-workflow-secret-isolation` (optional `WORKFLOWS_DIR`), added to
-  `ci-static-analysis` and `ci-sequential`.
-- `tests/CLI/bats/make_workflow_secret_isolation_tests.bats` and the "CI credential isolation"
-  section of `docs/security.md`.
+- `code-lint-and-prettify.yml`: only the read-only `lint` job, which uploads the patch.
+- `lint-fixes-commit.yml` (`workflow_run`): mints the App token, checks out the PR branch and the
+  default branch into `trusted/`, verifies `HEAD == head_sha`, runs
+  `bash trusted/scripts/validate-lint-patch.sh`, applies the patch, imports the GPG key and
+  commits. `GPG_PASSPHRASE` only goes through `with.passphrase` and step `env`.
+- `scripts/validate-lint-patch.sh` accepts only modifications of existing regular files.
 
 **Test mapping**
 
-- The bats file covers the repository, a privileged job running `make`, a checkout without
-  `persist-credentials: false`, a secret written to `$GITHUB_ENV`, and a correct split.
+- `tests/CLI/bats/make_validate_lint_patch_tests.bats` builds a temporary git repository under
+  `var/` and real patches: empty, valid modification, workflow path, mode change, symlink,
+  rename, new file and a symlinked parent directory.
+
+## Story 3 — openapi-diff and the regression checker (FR-1, FR-2, FR-3, FR-6)
+
+**Change**
+
+- `openapi-diff.yml` is read-only, uploads the `openapi-spec` artifact and diffs the generated
+  spec against the `base` checkout. `openapi-spec-commit.yml` (`workflow_run`, `contents: write`
+  with `github.token`) applies the same artifact guard and stale check and commits.
+- `scripts/check-workflow-secret-isolation.php`, `WorkflowSecretIsolationChecker`,
+  `WorkflowJobInspector` (`PRIVILEGED_SECRETS`, `TRUSTED_DIRECTORY`), `WorkflowPermissionInspector`
+  and `WorkflowEnvLeakInspector`; the Makefile target `check-workflow-secret-isolation`; the
+  "CI credential isolation" section of `docs/security.md`.
+
+**Test mapping**
+
+`tests/CLI/bats/make_workflow_secret_isolation_tests.bats` covers: the repository passes;
+a pull_request workflow with a privileged secret, an index-notation secret, a workflow-level
+`env` secret, `contents: write`, `write-all`, a `pull_request_target` workflow, a checkout with
+`persist-credentials: true` or none (all fail); a read-only job with `checks: write` (passes);
+workflow_run jobs using super-linter, setup-node, `make`, `bash ./ci.sh`, `bash scripts/x.sh`,
+`vendor/bin/phpunit`, python on a file, a `trusted/../` escape, a local action, a checkout without
+`persist-credentials: false` (all fail); a workflow_run job running
+`bash trusted/scripts/validate-lint-patch.sh` (passes); a secret written to `$GITHUB_ENV`
+directly, by index notation and through an env alias (fail); a nonexistent or empty workflows
+directory (fails closed).
 
 **Verify**
 
 ```bash
 make check-workflow-secret-isolation
 bats tests/CLI/bats/make_workflow_secret_isolation_tests.bats
+bats tests/CLI/bats/make_validate_lint_patch_tests.bats
 ```

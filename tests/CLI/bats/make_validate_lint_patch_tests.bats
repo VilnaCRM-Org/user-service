@@ -1,0 +1,112 @@
+#!/usr/bin/env bats
+
+load 'bats-support/load'
+load 'bats-assert/load'
+
+setup() {
+  mkdir -p var
+  work="$(mktemp -d var/bats-lint-patch.XXXXXX)"
+  repo="$work/repo"
+  patch_file="$work/lint-fixes.patch"
+  mkdir -p "$repo/docs" "$repo/.github/workflows"
+  git -C "$repo" init -q
+  git -C "$repo" config user.email "bats@example.com"
+  git -C "$repo" config user.name "Bats"
+  git -C "$repo" config core.fileMode true
+  printf 'one\n' > "$repo/README.md"
+  printf 'one\n' > "$repo/docs/a.md"
+  printf 'one\n' > "$repo/.github/workflows/ci.yml"
+  ln -s README.md "$repo/link.md"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "init"
+}
+
+teardown() {
+  rm -rf "$work"
+}
+
+make_patch() {
+  git -C "$repo" diff --binary "$@" > "$patch_file"
+  git -C "$repo" reset -q --hard
+  git -C "$repo" clean -fdq
+}
+
+validate() {
+  run bash scripts/validate-lint-patch.sh "$patch_file" "$repo"
+}
+
+@test "validate-lint-patch reports an empty patch" {
+  : > "$patch_file"
+  validate
+  assert_success
+  assert_output "empty"
+}
+
+@test "validate-lint-patch accepts a modification of an existing file" {
+  printf 'two\n' >> "$repo/README.md"
+  make_patch
+  validate
+  assert_success
+  assert_output "ok"
+}
+
+@test "validate-lint-patch rejects a change under .github/workflows" {
+  printf 'two\n' >> "$repo/.github/workflows/ci.yml"
+  make_patch
+  validate
+  assert_failure
+  assert_output --partial "::error::The patch touches the workflow file .github/workflows/ci.yml"
+}
+
+@test "validate-lint-patch rejects a mode change" {
+  chmod +x "$repo/README.md"
+  make_patch
+  validate
+  assert_failure
+  assert_output --partial "::error::The patch changes file modes"
+}
+
+@test "validate-lint-patch rejects a change that turns a file into a symlink" {
+  rm "$repo/docs/a.md"
+  ln -s README.md "$repo/docs/a.md"
+  make_patch
+  validate
+  assert_failure
+  assert_output --partial "::error::The patch adds or deletes files"
+}
+
+@test "validate-lint-patch rejects a change to a symlink" {
+  rm "$repo/link.md"
+  ln -s docs/a.md "$repo/link.md"
+  make_patch
+  validate
+  assert_failure
+  assert_output --partial "::error::"
+}
+
+@test "validate-lint-patch rejects a rename" {
+  git -C "$repo" mv docs/a.md docs/b.md
+  make_patch --cached -M
+  validate
+  assert_failure
+  assert_output --partial "::error::The patch renames or copies files"
+}
+
+@test "validate-lint-patch rejects a new file" {
+  printf 'new\n' > "$repo/new.md"
+  git -C "$repo" add -N new.md
+  make_patch
+  validate
+  assert_failure
+  assert_output --partial "::error::The patch adds or deletes files"
+}
+
+@test "validate-lint-patch rejects a target below a symlinked directory" {
+  printf 'two\n' >> "$repo/docs/a.md"
+  make_patch
+  mv "$repo/docs" "$repo/realdocs"
+  ln -s realdocs "$repo/docs"
+  validate
+  assert_failure
+  assert_output --partial "::error::The patch touches docs/a.md through the symlink docs"
+}

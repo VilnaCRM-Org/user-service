@@ -70,25 +70,81 @@ Our CI pipeline incorporates security checks to ensure the ongoing security of t
 
 ## CI credential isolation
 
-Workflows triggered by `pull_request` must never run pull-request code in a job that holds a
-write-capable credential (the VilnaCRM GitHub App token, the GPG signing key or its
-passphrase). Pull-request code can plant git hooks, rewrite `.git/config` or overwrite cached
-action code, and anything that runs later in the same job inherits the credential.
+A workflow that runs pull-request code must never hold a write-capable credential (the
+VilnaCRM GitHub App token, the GPG signing key or its passphrase, a `contents: write` token).
+The workflow file of a `pull_request` run comes from the pull request itself, so a job inside
+such a workflow can never be made safe by its own steps: the PR can edit the job to print the
+secret. The design therefore has two kinds of workflow.
 
-- The untrusted job runs the PR code (`composer`, `make`, `docker`, super-linter). It has
-  `contents: read`, no `secrets.*`, `persist-credentials: false`, and only uploads data
-  (the generated GraphQL spec, or a lint fix patch) as an artifact.
-- The privileged job (`needs:` the untrusted job, same-repository non-Dependabot PRs only)
-  mints the App token and pushes. It runs no PR code. It downloads the artifact into
-  `$RUNNER_TEMP`, installs the single spec file or validates the patch (no `.github/workflows/`,
-  `.git`, symlinks or mode changes) and commits. The GPG passphrase is passed only through the
-  `env` of the steps that need it, never through `$GITHUB_ENV`.
-- `scripts/check-workflow-secret-isolation.php` (`make check-workflow-secret-isolation`, part
-  of `make ci`) enforces this statically: in a `pull_request` workflow a privileged job must not
-  run `make`, `composer`, `npm`, `docker`, `php` and similar commands, super-linter, setup-node
-  or setup-php, or write a secret to `$GITHUB_ENV`, and every `actions/checkout` must set
-  `persist-credentials: false`. `CODECOV_TOKEN` is not treated as privileged because it can
-  only upload coverage reports.
+**Read-only pull_request workflows.** `graphql-diff.yml`, `code-lint-and-prettify.yml` and
+`openapi-diff.yml` run the PR's code (`composer`, `make`, `docker`, super-linter, `bin/console`).
+They have no secret, no token-minting action, no `contents: write` (at workflow or job level) and
+every `actions/checkout` sets `persist-credentials: false`. They only upload data as artifacts
+(the spec files and the lint patch). Narrow scopes such as `checks: write` for GraphQL Inspector
+are allowed.
+
+**Privileged workflow_run workflows.** `graphql-spec-commit.yml`, `lint-fixes-commit.yml` and
+`openapi-spec-commit.yml` start when the matching pull_request workflow completes. GitHub runs
+the definition from the default branch, so a pull request cannot change them. They run only for
+successful, same-repository, non-Dependabot pull request runs on a branch other than the default
+branch. They never run PR code. They check out the PR branch, download the artifact into
+`$RUNNER_TEMP` and commit with a normal (non-force) push.
+
+- **Stale runs.** After the checkout the job compares `git rev-parse HEAD` with
+  `workflow_run.head_sha` and skips everything when the branch has moved. The push is not forced,
+  so a branch that moves after the check rejects the push; a newer run handles the new tip.
+- **Symlink guard.** The PR checkout is attacker controlled, so a committed symlink such as
+  `.github/graphql-spec/spec -> ../.git/config` would turn a plain `cp` into a write outside the
+  intended file. Before copying, the job requires the artifact to be a regular non-symlink file,
+  every path component of the destination (`.github`, `.github/graphql-spec`, the file itself) to
+  be a non-symlink, the destination not to be a directory, and `realpath -m` of the destination to
+  equal the fixed path inside the workspace. The same guard runs in `graphql-diff.yml` before
+  GraphQL Inspector reads the spec.
+- **Lint patch validator.** `scripts/validate-lint-patch.sh <patch> <repo-dir>` accepts only a git
+  diff that modifies the content of existing regular files. It rejects mode changes, symlink
+  modes, renames, copies, new and deleted files, paths under `.git` or `.github/workflows/`,
+  absolute paths and `..`, and targets that are symlinks or have a symlinked parent directory,
+  and finally runs `git apply --check`. `lint-fixes-commit.yml` runs the default branch's copy of
+  the script from a second checkout in `trusted/` (never the PR's `scripts/`). The checkout of the
+  PR branch must not contain a `trusted` path, and `trusted/` is excluded from the commit.
+- **GPG passphrase.** It is passed only in two ways: `with.passphrase` of the import action and
+  the `env` of the steps that sign. It is never written to `$GITHUB_ENV`.
+- **First run after merge.** `workflow_run` workflows only take effect from the default branch, so
+  their first real run happens after this change is merged. Until then the pull_request workflows
+  produce artifacts but nothing commits them.
+
+### What the checker enforces
+
+`scripts/check-workflow-secret-isolation.php` (`make check-workflow-secret-isolation`, part of
+`make ci`) fails when:
+
+- a `pull_request` or `pull_request_target` workflow grants `contents: write` or `write-all`,
+  references a privileged secret (`secrets.NAME`, `secrets['NAME']`, also in workflow-level `env`)
+  or a token-minting action, or has an `actions/checkout` without `persist-credentials: false`;
+- a `workflow_run` workflow has a checkout without `persist-credentials: false` or a job that
+  runs untrusted code: super-linter, setup-node, setup-php, `make`, `composer`, `npm`, `docker`,
+  `php`, an interpreter (`bash`, `sh`, `python`, `node`, ...) on a file, a `./` path, `scripts/`,
+  `bin/`, `vendor/`, or a local action (`uses: ./...`);
+- any job of any workflow writes a secret to `$GITHUB_ENV`, either directly or through an alias:
+  the checker collects env variables bound at workflow, job or step level whose value is a
+  `secrets.` expression (or the App token or `github.token`) and flags a `$GITHUB_ENV` line that
+  uses `$NAME`, `${NAME}` or `env.NAME`;
+- the workflows directory is missing or has no workflow files (fail closed).
+
+The only path a `workflow_run` job may execute is inside `trusted/` (for example
+`bash trusted/scripts/validate-lint-patch.sh`). That directory holds the default branch's copy,
+not the PR's files. A path containing `..` is never accepted.
+
+The privileged names are the `PRIVILEGED_SECRETS` constant plus the token actions. A new
+write-capable secret must be added to that constant, or the checker will not know it is
+privileged.
+
+### Accepted residual risk: CODECOV_TOKEN
+
+`CODECOV_TOKEN` is deliberately not in `PRIVILEGED_SECRETS`. It is upload-only and is used in the
+same job as the PR tests in `tests.yml` and `codecov.yml`, so PR code could misuse it only to
+upload fake coverage reports. It cannot write to the repository. This is an accepted residual
+risk.
 
 ## Reporting Security Vulnerabilities
 

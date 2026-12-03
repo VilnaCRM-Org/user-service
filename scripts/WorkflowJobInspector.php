@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tools;
 
 /**
- * Reports the credential-isolation problems of one job of a pull_request workflow (#478).
+ * Reports the credential-isolation problems of workflow jobs (#478).
  */
 final class WorkflowJobInspector
 {
@@ -23,20 +23,61 @@ final class WorkflowJobInspector
     private const TOKEN_ACTIONS = ['actions/create-github-app-token', 'tibdex/github-app-token'];
     private const UNTRUSTED_USES = ['super-linter', 'setup-node', 'shivammathur/setup-php'];
     private const UNTRUSTED_COMMANDS = ['make', 'composer', 'npm', 'npx', 'yarn', 'docker', 'php'];
-    private const UNTRUSTED_PATHS = ['bin/console', './scripts'];
-    private const SECRET_WORDS = '/secrets\.|PASSPHRASE|TOKEN|SECRET|PASSWORD|PRIVATE_KEY/i';
+    private const INTERPRETERS = [
+        'bash', 'sh', 'zsh', 'python', 'python3', 'node', 'perl', 'ruby', 'source', '\.',
+    ];
+    private const COMMAND_START = '(?:^|[\s;&|(`])';
+    /**
+     * The only directory whose files a privileged workflow_run job may execute. It holds a
+     * separate checkout of the default branch (path: trusted), not the pull request's files, so
+     * its scripts are as trusted as the workflow definition itself. A path with `..` is never
+     * accepted, and a pull request that ships this path is rejected by the workflow.
+     */
+    private const TRUSTED_DIRECTORY = 'trusted';
+    private const TRUSTED_PLACEHOLDER = 'TRUSTEDPATH';
+    /**
+     * PR-controlled paths: a bare or ./-prefixed scripts/, bin/ or vendor/ path, also below
+     * $GITHUB_WORKSPACE. Paths inside TRUSTED_DIRECTORY are masked before this is applied.
+     */
+    private const UNTRUSTED_PATHS = '#(?<![\w./-])(?:\./)?(?:scripts|bin|vendor)/'
+        . '|GITHUB_WORKSPACE\}?/(?:scripts|bin|vendor)/#';
 
     /**
+     * Problems of a job or workflow fragment of a pull_request workflow: it must be read-only,
+     * so it may not reference a write-capable credential.
+     *
+     * @param array<array-key, mixed> $node
+     *
+     * @return list<string>
+     */
+    public function readOnlyProblems(array $node): array
+    {
+        $problems = [];
+        if ($this->referencesPrivilegedCredential($node)) {
+            $problems[] = 'pull_request workflow references a privileged secret or token action';
+        }
+        foreach ($this->steps($node) as $step) {
+            if ($this->checkoutKeepsCredentials($step)) {
+                $problems[] = 'actions/checkout without persist-credentials: false';
+            }
+        }
+
+        return array_values(array_unique($problems));
+    }
+
+    /**
+     * Problems of a job of a workflow_run workflow: it is privileged, so it may not run
+     * code that comes from the pull request.
+     *
      * @param array<array-key, mixed> $job
      *
      * @return list<string>
      */
-    public function problems(array $job): array
+    public function privilegedProblems(array $job): array
     {
-        $privileged = $this->isPrivileged($job);
         $problems = [];
         foreach ($this->steps($job) as $step) {
-            $problems = [...$problems, ...$this->stepProblems($step, $privileged)];
+            $problems = [...$problems, ...$this->stepProblems($step)];
         }
 
         return array_values(array_unique($problems));
@@ -47,35 +88,54 @@ final class WorkflowJobInspector
      *
      * @return list<string>
      */
-    private function stepProblems(array $step, bool $privileged): array
+    private function stepProblems(array $step): array
     {
         $problems = [];
         if ($this->checkoutKeepsCredentials($step)) {
             $problems[] = 'actions/checkout without persist-credentials: false';
         }
-        if ($privileged && $this->runsUntrustedCode($step)) {
+        if ($this->runsUntrustedCode($step)) {
             $problems[] = 'privileged job runs untrusted code: ' . $this->describe($step);
-        }
-        if ($privileged && $this->writesSecretToEnv($step)) {
-            $problems[] = 'privileged job writes a secret to $GITHUB_ENV';
         }
 
         return $problems;
     }
 
     /**
-     * @param array<array-key, mixed> $job
+     * @param array<array-key, mixed> $node
      */
-    private function isPrivileged(array $job): bool
+    private function referencesPrivilegedCredential(array $node): bool
     {
-        foreach ($this->steps($job) as $step) {
-            if ($this->usesAny($step, self::TOKEN_ACTIONS)) {
+        $text = $this->text($node);
+        $secrets = sprintf(
+            '/secrets\s*(?:\.\s*|\[\s*[\'"])(?:%s)\b/',
+            implode('|', self::PRIVILEGED_SECRETS),
+        );
+        if (preg_match($secrets, $text) === 1) {
+            return true;
+        }
+        foreach (self::TOKEN_ACTIONS as $action) {
+            if (str_contains($text, $action)) {
                 return true;
             }
         }
-        $pattern = sprintf('/secrets\.(%s)\b/', implode('|', self::PRIVILEGED_SECRETS));
 
-        return preg_match($pattern, var_export($job, true)) === 1;
+        return false;
+    }
+
+    /**
+     * @param array<array-key, mixed> $node
+     */
+    private function text(array $node): string
+    {
+        $parts = [];
+        array_walk_recursive($node, static function (mixed $value) use (&$parts): void {
+            if (is_scalar($value)) {
+                $parts[] = (string) $value;
+            }
+        });
+
+        return implode("\n", $parts);
     }
 
     /**
@@ -83,40 +143,59 @@ final class WorkflowJobInspector
      */
     private function runsUntrustedCode(array $step): bool
     {
-        if ($this->usesAny($step, self::UNTRUSTED_USES)) {
+        if ($this->usesAny($step, self::UNTRUSTED_USES) || $this->usesUntrustedLocalAction($step)) {
             return true;
         }
 
         return $this->runsUntrustedCommand($this->run($step));
     }
 
-    private function runsUntrustedCommand(string $run): bool
-    {
-        $commands = implode('|', self::UNTRUSTED_COMMANDS);
-        if (preg_match(sprintf('/(?:^|[\s;&|(`])(?:%s)\b/m', $commands), $run) === 1) {
-            return true;
-        }
-        foreach (self::UNTRUSTED_PATHS as $path) {
-            if (str_contains($run, $path)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /**
+     * A local action (`uses: ./...`) runs code from the checkout. Only the default branch copy
+     * in TRUSTED_DIRECTORY is accepted.
+     *
      * @param array<array-key, mixed> $step
      */
-    private function writesSecretToEnv(array $step): bool
+    private function usesUntrustedLocalAction(array $step): bool
     {
-        foreach (explode("\n", $this->run($step)) as $line) {
-            if (str_contains($line, 'GITHUB_ENV') && preg_match(self::SECRET_WORDS, $line) === 1) {
-                return true;
-            }
+        $uses = $this->uses($step);
+        if (!str_starts_with($uses, './')) {
+            return false;
         }
+        $trusted = sprintf('#^\./%s/(?!.*\.\.)#', preg_quote(self::TRUSTED_DIRECTORY, '#'));
 
-        return false;
+        return preg_match($trusted, $uses) !== 1;
+    }
+
+    private function runsUntrustedCommand(string $run): bool
+    {
+        $run = $this->maskTrusted($run);
+        $commands = sprintf(
+            '/%s(?:%s)\b/m',
+            self::COMMAND_START,
+            implode('|', self::UNTRUSTED_COMMANDS),
+        );
+        $interpreters = sprintf(
+            '/%s(?:%s)[ \t]+(?!["\']?%s)\S/m',
+            self::COMMAND_START,
+            implode('|', self::INTERPRETERS),
+            self::TRUSTED_PLACEHOLDER,
+        );
+
+        return preg_match($commands, $run) === 1
+            || preg_match($interpreters, $run) === 1
+            || preg_match('#(?:^|[\s;&|(`"\'])\./\S#m', $run) === 1
+            || preg_match(self::UNTRUSTED_PATHS, $run) === 1;
+    }
+
+    private function maskTrusted(string $run): string
+    {
+        $pattern = sprintf(
+            '#(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-]))%s/(?![^\s"\']*\.\.)[^\s"\']*#',
+            preg_quote(self::TRUSTED_DIRECTORY, '#'),
+        );
+
+        return (string) preg_replace($pattern, self::TRUSTED_PLACEHOLDER, $run);
     }
 
     /**

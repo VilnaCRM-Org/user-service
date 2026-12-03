@@ -2,54 +2,69 @@
 
 ## Problem
 
-Two `pull_request` workflows mixed a write-capable credential with attacker-controlled code
-in a single job (Poisoned Pipeline Execution, CWE-94 / CWE-522):
+Pull_request workflows mixed a write-capable credential with attacker-controlled code
+(Poisoned Pipeline Execution, CWE-94 / CWE-522):
 
-- `graphql-diff.yml` minted the org-wide GitHub App token, then ran `composer install`,
-  `make start` (the PR's Makefile and Dockerfiles) and `make generate-graphql-spec`, and then
-  pushed with that token.
-- `code-lint-and-prettify.yml` minted the App token, imported the org GPG signing key, wrote
-  `GPG_PASSPHRASE` into `$GITHUB_ENV` (visible to every later step) and then ran super-linter,
-  which loads linter configuration (executable JavaScript) from the PR, with the App token as
-  `GITHUB_TOKEN`.
+- `graphql-diff.yml` minted the GitHub App token (repository-scoped, created without `owner` or
+  `repositories`), then ran `composer install`, `make start` and `make generate-graphql-spec`
+  from the PR, and pushed with that token.
+- `code-lint-and-prettify.yml` minted the App token, imported the GPG signing key, wrote
+  `GPG_PASSPHRASE` into `$GITHUB_ENV` and then ran super-linter, which loads linter configuration
+  (executable JavaScript) from the PR, with the App token as `GITHUB_TOKEN`.
+- `openapi-diff.yml` ran `bin/console` from the PR with `contents: write` and pushed with
+  `github.token`.
 
-`persist-credentials: false` and the `GIT_ASKPASS` helper already keep the token out of
-`.git/config`, but they do not fix the root cause: PR code running on the runner host can plant
-`.git/hooks/*`, change `.git/config` or overwrite cached action code, and that code then runs
-with the token in a later step.
+Splitting the job is not enough: the workflow file of a `pull_request` run comes from the PR, so
+a same-repository PR can edit a privileged job to print the App token or the GPG key. A privileged
+job inside a `pull_request` workflow can never be safe. A copied artifact is also attacker
+influenced: a PR can commit the destination path as a symlink to `.git/config`, so a plain `cp`
+would write outside the intended file.
 
 ## Functional Requirements
 
-- **FR-1**: In `graphql-diff.yml` and `code-lint-and-prettify.yml`, the job that runs PR code
-  MUST NOT reference `secrets.*` or mint an App token, MUST check out with
-  `persist-credentials: false`, and MUST only hand data to the next job as an artifact.
-- **FR-2**: The job that mints the App token (and imports the GPG key) MUST run only for
-  same-repository, non-Dependabot pull requests, MUST NOT run PR-controlled code (no make,
-  composer, npm, docker, php, super-linter or repo scripts), and MUST download the artifact into
-  `$RUNNER_TEMP`.
-- **FR-3**: The GraphQL privileged job MUST install only the single spec file and commit it.
-- **FR-4**: The lint privileged job MUST reject a patch that touches `.github/workflows/`,
-  `.git`, symlinks, renames or file modes, before applying it, and MUST NOT write the GPG
-  passphrase to `$GITHUB_ENV`.
-- **FR-5**: Both workflows declare top-level `permissions: contents: read` and each job
-  declares its own minimal `permissions`.
+- **FR-1**: `pull_request` workflows that run PR code (`graphql-diff.yml`,
+  `code-lint-and-prettify.yml`, `openapi-diff.yml`) MUST be read-only: no secret, no App token,
+  no `contents: write`, `persist-credentials: false`, and they hand data on only as artifacts.
+- **FR-2**: Commits are made by separate `workflow_run` workflows (`graphql-spec-commit.yml`,
+  `lint-fixes-commit.yml`, `openapi-spec-commit.yml`) that run the default branch's definition,
+  only for successful same-repository non-Dependabot pull request runs, never run PR code, and
+  check out the PR branch with `persist-credentials: false`.
+- **FR-3**: Every artifact MUST be validated before it is installed: a regular non-symlink file,
+  no symlink in any component of the fixed destination, the destination not a directory, and
+  `realpath -m` of the destination equal to the fixed path in the workspace.
+- **FR-4**: The lint patch MUST be validated by the default branch's copy of
+  `scripts/validate-lint-patch.sh` before it is applied. Only modifications of existing regular
+  files are accepted; modes, symlinks, renames, copies, new and deleted files, `.git`,
+  `.github/workflows/`, absolute paths, `..` and symlinked targets or parents are rejected. The
+  GPG passphrase MUST NOT be written to `$GITHUB_ENV`.
+- **FR-5**: Each `workflow_run` commit workflow MUST verify that the checked-out `HEAD` equals
+  `workflow_run.head_sha` and skip otherwise, and MUST push with a normal non-force push.
 - **FR-6**: A static checker (`scripts/check-workflow-secret-isolation.php`, run by
-  `make check-workflow-secret-isolation` and `make ci`) MUST fail when a privileged job in a
-  `pull_request` workflow runs untrusted code or writes a secret to `$GITHUB_ENV`, or when any
-  `actions/checkout` in such a workflow lacks `persist-credentials: false`.
+  `make check-workflow-secret-isolation` and `make ci`) MUST enforce, for `pull_request` and
+  `pull_request_target` workflows: no `contents: write` or `write-all`, no privileged secret or
+  token action, every checkout with `persist-credentials: false`. For `workflow_run` workflows:
+  no untrusted code (the `trusted/` default-branch checkout is the only executable path) and every
+  checkout with `persist-credentials: false`. For every workflow: no secret written to
+  `$GITHUB_ENV`, directly or through an env alias. It MUST fail when the workflows directory is
+  missing or empty.
 
 ## Non-Functional Requirements
 
-- **NFR-Security**: A privileged credential and PR-controlled code never share a job. The
-  upload-only `CODECOV_TOKEN` is not treated as privileged.
-- **NFR-Compatibility**: Commits pushed with the App token still re-trigger CI as before. The
-  GraphQL Inspector step keeps working with `github.token` and `checks: write`. Existing pinned
-  action SHAs and the Dependabot skip are kept.
-- **NFR-Maintainability**: The checker is a small PHP script using `symfony/yaml` from
-  `vendor/`, with functions of at most 20 lines.
+- **NFR-Security**: A privileged credential and PR-controlled code never share a workflow. The
+  upload-only `CODECOV_TOKEN` is an accepted residual risk and is not treated as privileged.
+- **NFR-Compatibility**: The required check names (`Openapi-diff`, `GraphQL Inspector`, `lint`,
+  `openapi-diff`) are kept. Commits pushed with the App token still re-trigger CI. Pinned action
+  SHAs and the Dependabot skip are kept. `workflow_run` workflows only take effect from the
+  default branch, so they run for the first time after merge.
+- **NFR-Maintainability**: The checker is a set of small final PHP classes using `symfony/yaml`
+  from `vendor/`, with methods of at most 20 lines.
+
+## In Scope
+
+- `graphql-diff.yml`, `code-lint-and-prettify.yml` and `openapi-diff.yml` and their new
+  `workflow_run` companions.
 
 ## Out of Scope
 
-- `openapi-diff.yml`, which uses only the repository-scoped `github.token`.
-- Workflows that are not triggered by `pull_request` or `pull_request_target`.
+- Workflows that are not triggered by `pull_request`, `pull_request_target` or `workflow_run`.
 - Rotating the App key or GPG key.
