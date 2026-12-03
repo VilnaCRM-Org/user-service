@@ -328,7 +328,8 @@ Multiple validators ensure token integrity:
 consumes the same limiter, with the same key style, as its REST counterpart. Each distinct response name (an
 alias, or the field name when unaliased) consumes its own limiter token; fields that the executor merges under
 one response name are charged once. The table lists every mutation in
-`ApiRateLimitGraphQlResolver::THROTTLED_MUTATIONS`; a unit test keeps that list equal to the GraphQL schema names.
+`ApiRateLimitGraphQlResolver::THROTTLED_MUTATIONS`; a unit test checks that each listed mutation exists in the
+GraphQL schema and resolves to at least one limiter target.
 
 | GraphQL mutation | Limiter (key) |
 | --- | --- |
