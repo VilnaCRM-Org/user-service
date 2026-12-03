@@ -138,6 +138,18 @@ final class ApiRateLimitGraphQlResolverAccountLimitersTest extends
         );
     }
 
+    public function testResendEmailDecodesPercentEncodedIri(): void
+    {
+        $clientIp = $this->faker->ipv4();
+        $userId = $this->faker->uuid();
+        $encodedId = '%' . bin2hex($userId[0]) . substr($userId, 1);
+
+        self::assertSame(
+            $this->resendTargets($clientIp, $userId),
+            $this->resolveResend(['id' => '/api/users/' . $encodedId], $clientIp)
+        );
+    }
+
     #[DataProvider('decoratedIriProvider')]
     public function testResendEmailIgnoresQueryAndFragmentOfIri(string $suffix): void
     {
