@@ -201,9 +201,10 @@ so such a step gets no trusted proof. A checkout whose `path` is provably disjoi
 (a relative path such as `other`, with no `..`, `$` or `${{`, not the workspace root and not
 starting with `trusted`) keeps the proof; any other checkout (the workspace root, `trusted/sub` or
 a path the checker cannot resolve) removes it. A run step that only mentions a name starting with
-`trusted` (`touch trusted-status.txt`, `trusted!x`, `trusted,x`) does not remove the proof. The proof is removed
+`trusted` (`touch trusted-status.txt`, `trusted!x`, `trusted,x}.txt`, `{trusted}`) does not remove the proof. The proof is removed
 when `trusted` is followed by `/`, the end of the script, white space, a shell operator or quote, a
-glob (`trusted*`), a brace or `$` expansion, or a comma inside a brace expansion (`{trusted,x}`). A `#` inside a quoted string is not a comment, so the guard
+glob (`trusted*`) or the start of a brace or `$` expansion, and also when `trusted` or
+`trusted/...` is a member of a brace expansion with a comma (`{trusted,x}`, `{x,./trusted}`). A `#` inside a quoted string is not a comment, so the guard
 `echo "Reserved path #1"; exit 1` still counts, while a commented-out guard does not.
 The reservation and the trusted checkout count only under their own `if:` condition and
 without `continue-on-error`: a step that executes from `trusted/` must have exactly the same

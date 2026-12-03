@@ -3047,7 +3047,7 @@ jobs:
         with:
           path: trusted
           persist-credentials: false
-      - run: touch trusted-status.txt trusted+status.txt 'trusted!status.txt' trusted,status.txt trusted.log trusted#1
+      - run: touch trusted-status.txt trusted+status.txt 'trusted!status.txt' trusted,status.txt 'trusted,status}.txt' {trusted} trusted.log trusted#1
       - run: bash trusted/scripts/x.sh
 YAML
 
@@ -3114,7 +3114,7 @@ jobs:
         with:
           path: trusted
           persist-credentials: false
-      - run: cp evil.sh {trusted,x}/scripts/x.sh
+      - run: cp evil.sh {x,./trusted}/scripts/x.sh
       - run: bash trusted/scripts/x.sh
 YAML
 

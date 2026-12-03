@@ -20,12 +20,18 @@ final class WorkflowTrustedPathInspector
     private const TRUSTED_ROOT_PATH = '#^(?:\./)?trusted/?$#';
     /**
      * What may follow `trusted` for a run step to touch the directory itself: the end of the
-     * script, white space, a shell operator or quote, a glob (`trusted*`), a brace or `$`
-     * expansion (`trusted$x`) or a comma inside a brace expansion (`{trusted,x}`, the word
-     * closes with `}`). Any other character, a plain comma included, continues a different
-     * file name (`trusted-status.txt`, `trusted!x`, `trusted,x`), which leaves trusted/ alone.
+     * script, white space, a shell operator or quote, a glob (`trusted*`) or the start of a
+     * brace or `$` expansion (`trusted{,x}`, `trusted$x`). Any other character, a comma or `}`
+     * included, continues a different file name (`trusted-status.txt`, `trusted,x}.txt`),
+     * which leaves trusted/ alone.
      */
-    private const TOKEN_END = '(?=[\s;&|()<>`"\'*?[{}$]|,[^\s;&|<>{}]*\}|\z)';
+    private const TOKEN_END = '(?=[\s;&|()<>`"\'*?[{$]|\z)';
+    /**
+     * A brace expansion with `trusted` or `trusted/...` as one of its comma-separated members
+     * (`{trusted,x}`, `{x,trusted}/ci.sh`). Bash expands braces only with a comma inside, so
+     * `{trusted}` stays a literal name.
+     */
+    private const BRACE_MEMBER = '\{(?=[^\s{}]*,[^\s{}]*\})(?:[^\s{},]*,)*%s(?:/[^\s{},]*)?[,}]';
     private const TRUSTED_RUN_INTERPRETERS = 'bash|sh|zsh|python3?|node|perl|ruby|source|\.';
     /**
      * A run block that starts with the guard
@@ -146,9 +152,10 @@ final class WorkflowTrustedPathInspector
     private function runTouchesTrusted(string $run): bool
     {
         $reference = sprintf(
-            '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%s(?:/|%s)',
+            '(?:(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%1$s(?:/|%2$s)|%3$s)',
             preg_quote(self::TRUSTED_DIRECTORY, '#'),
             self::TOKEN_END,
+            sprintf(self::BRACE_MEMBER, '(?:\./)?' . preg_quote(self::TRUSTED_DIRECTORY, '#')),
         );
         $argument = sprintf(
             '#(?<![\w.-])(?:%s)[ \t]+["\']?%s#',
