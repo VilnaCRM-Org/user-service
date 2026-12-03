@@ -164,6 +164,14 @@ The only path a `workflow_run` job may execute is inside `trusted/` (for example
 not the PR's files. The trusted token ends at whitespace, quotes and the shell separators ; & | ( ) and the backtick, so chaining
 another command after it is still checked. A path containing `..` is never accepted.
 
+A `trusted/` path (a run step or a `uses: ./trusted/...` action) is accepted only when the same job
+proves that `trusted/` holds the default branch: an earlier `actions/checkout` with `path: trusted`
+and the default-branch origin above. When another checkout ran before it (the PR head at the
+workspace root can ship its own `trusted/`), a step between them must fail on an existing path
+(`if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`). A later checkout or action that
+writes to `trusted/` (for example `download-artifact` with `path: trusted`) removes the proof.
+Without the proof, `trusted/` is treated like any other PR path.
+
 The privileged names are the `PRIVILEGED_SECRETS` constant plus the token actions. A new
 write-capable secret must be added to that constant, or the checker will not know it is
 privileged.

@@ -46,6 +46,14 @@ final class WorkflowJobInspector
     private const UNTRUSTED_PATHS = '#(?<![\w./-])(?:\./)?' . self::PR_SCRIPT_DIRECTORIES
         . '|GITHUB_WORKSPACE\}?/' . self::PR_SCRIPT_DIRECTORIES . '#';
     private const PR_SCRIPT_DIRECTORIES = '(?:scripts|bin|vendor)/';
+    private const TRUSTED_PATH = '#^(?:\./)?trusted(?:/|$)#';
+    /**
+     * A step that fails when the pull request already ships the trusted path, for example
+     * `if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`.
+     */
+    private const RESERVATION
+        = '#\[\s+-[eL]\s+["\']?(?:\./)?trusted["\']?\s+\][^\n]*\n?[^\n]*\bexit\s+1\b#';
+    private const NO_EVIDENCE = ['root' => false, 'reserved' => false, 'verified' => false];
 
     /**
      * Problems of a job or workflow fragment of a pull_request workflow: it must be read-only,
@@ -87,8 +95,11 @@ final class WorkflowJobInspector
         $shell = $this->defaultShell($job);
         $shell = $shell === '' ? $workflowShell : $shell;
         $problems = [];
+        $evidence = self::NO_EVIDENCE;
         foreach ($this->steps($job) as $step) {
-            $problems = [...$problems, ...$this->stepProblems($step, $shell)];
+            $stepProblems = $this->stepProblems($step, $shell, $evidence['verified']);
+            $problems = [...$problems, ...$stepProblems];
+            $evidence = $this->trustedEvidence($step, $evidence);
         }
 
         return array_values(array_unique($problems));
@@ -112,11 +123,51 @@ final class WorkflowJobInspector
     }
 
     /**
+     * Tracks whether trusted/ provably holds the default branch. It does only after a verified
+     * checkout into trusted/; when another checkout ran before it, a reservation step must have
+     * rejected a trusted path shipped by the pull request. Any later write to trusted/ by
+     * another checkout or action removes the evidence.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     * @param array{root: bool, reserved: bool, verified: bool} $evidence
+     *
+     * @return array{root: bool, reserved: bool, verified: bool}
+     */
+    private function trustedEvidence(array $step, array $evidence): array
+    {
+        if (preg_match(self::RESERVATION, $this->run($step)) === 1) {
+            return [...$evidence, 'reserved' => true];
+        }
+        if (!$this->usesAny($step, ['actions/checkout'])) {
+            return $this->writesTrusted($step) ? [...$evidence, 'verified' => false] : $evidence;
+        }
+        if (!$this->writesTrusted($step)) {
+            return ['root' => true, 'reserved' => false, 'verified' => false];
+        }
+        $origin = !$this->trustedCheckoutIsForeign($step);
+
+        $reserved = !$evidence['root'] || $evidence['reserved'];
+
+        return [...$evidence, 'verified' => $origin && $reserved];
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function writesTrusted(array $step): bool
+    {
+        $with = $step['with'] ?? null;
+        $path = is_array($with) ? ($with['path'] ?? '') : '';
+
+        return is_string($path) && preg_match(self::TRUSTED_PATH, $path) === 1;
+    }
+
+    /**
      * @param array<array-key, array|scalar|null> $step
      *
      * @return list<string>
      */
-    private function stepProblems(array $step, string $defaultShell): array
+    private function stepProblems(array $step, string $defaultShell, bool $trusted): array
     {
         $problems = [];
         if ($this->checkoutKeepsCredentials($step)) {
@@ -125,7 +176,7 @@ final class WorkflowJobInspector
         if ($this->trustedCheckoutIsForeign($step)) {
             $problems[] = 'checkout into trusted/ is not the default branch of this repository';
         }
-        if ($this->runsUntrustedCode($step)) {
+        if ($this->runsUntrustedCode($step, $trusted)) {
             $problems[] = 'privileged job runs untrusted code: ' . $this->describe($step);
         }
         $shell = $this->customShell($step, $defaultShell);
@@ -167,9 +218,7 @@ final class WorkflowJobInspector
         if (!$this->usesAny($step, ['actions/checkout']) || !is_array($with)) {
             return false;
         }
-        $path = $with['path'] ?? '';
-        $trusted = '#^(?:\./)?' . preg_quote(self::TRUSTED_DIRECTORY, '#') . '(?:/|$)#';
-        if (!is_string($path) || preg_match($trusted, $path) !== 1) {
+        if (!$this->writesTrusted($step)) {
             return false;
         }
 
@@ -253,13 +302,16 @@ final class WorkflowJobInspector
     /**
      * @param array<array-key, array|scalar|null> $step
      */
-    private function runsUntrustedCode(array $step): bool
+    private function runsUntrustedCode(array $step, bool $trusted): bool
     {
-        if ($this->usesAny($step, self::UNTRUSTED_USES) || $this->usesUntrustedLocalAction($step)) {
+        if ($this->usesAny($step, self::UNTRUSTED_USES)) {
+            return true;
+        }
+        if ($this->usesUntrustedLocalAction($step, $trusted)) {
             return true;
         }
 
-        return $this->runsUntrustedCommand($this->run($step));
+        return $this->runsUntrustedCommand($this->run($step), $trusted);
     }
 
     /**
@@ -268,23 +320,26 @@ final class WorkflowJobInspector
      *
      * @param array<array-key, array|scalar|null> $step
      */
-    private function usesUntrustedLocalAction(array $step): bool
+    private function usesUntrustedLocalAction(array $step, bool $trusted): bool
     {
         $uses = $this->uses($step);
         if (!str_starts_with($uses, './')) {
             return false;
+        }
+        if (!$trusted) {
+            return true;
         }
         $trusted = sprintf('#^\./%s/(?!.*\.\.)#', preg_quote(self::TRUSTED_DIRECTORY, '#'));
 
         return preg_match($trusted, $uses) !== 1;
     }
 
-    private function runsUntrustedCommand(string $run): bool
+    private function runsUntrustedCommand(string $run, bool $trusted): bool
     {
         if ($this->hasTraversalOrFindExec($run)) {
             return true;
         }
-        $run = $this->maskTrusted($this->normalizeAbsoluteCommands($run));
+        $run = $this->maskTrusted($this->normalizeAbsoluteCommands($run), $trusted);
         $commands = sprintf(
             '/%s(?:%s)\b/m',
             self::COMMAND_START,
@@ -327,8 +382,14 @@ final class WorkflowJobInspector
         return (string) preg_replace($pattern, '$1', $run);
     }
 
-    private function maskTrusted(string $run): string
+    /**
+     * Masks trusted/ paths only when the job proved that trusted/ holds the default branch.
+     */
+    private function maskTrusted(string $run, bool $trusted): string
     {
+        if (!$trusted) {
+            return $run;
+        }
         $prefix = '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)';
         $rest = '(?![^\s"\'`;&|()]*\.\.)[^\s"\'`;&|()]*';
         $pattern = sprintf('#%s%s/%s#', $prefix, preg_quote(self::TRUSTED_DIRECTORY, '#'), $rest);
