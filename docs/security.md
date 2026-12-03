@@ -306,6 +306,21 @@ Password reset requests are rate-limited using Symfony's Rate Limiter component 
 
 Rate limiting is implemented via a decorator pattern (`RateLimitedRequestPasswordResetHandler`) in the Infrastructure layer.
 
+GraphQL mutations use the same limiter names and key styles as their REST counterparts, so `POST /api/graphql`
+cannot bypass an endpoint throttle (CWE-799, #315, #550, #553). Every field occurrence, aliases included, consumes its
+own limiter token.
+
+| GraphQL mutation | REST counterpart | Limiter (key) |
+| --- | --- | --- |
+| `confirmUser` | `PATCH /api/users/confirm` | `email_confirmation` (`ip:<client IP>`) |
+| `requestPasswordResetUser` | `POST /api/reset-password` | `password_reset_ip` (`ip:<client IP>`); the per-email `password_reset` limiter is applied by the handler decorator for both transports |
+| `resendEmailToUser` | `POST /api/users/{id}/resend-confirmation-email` | `resend_confirmation` (`ip:<client IP>`) and `resend_confirmation_target` (`user:<id>` taken from the IRI or bare `id`; omitted when `id` is missing) |
+| `deleteUser` | `DELETE /api/users/{id}` | `user_delete` (`user:<token subject>`) |
+| `setupTwoFactorUser` | `POST /api/2fa/setup` | `twofa_setup` (`user:<token subject>`) |
+| `confirmTwoFactorUser` | `POST /api/2fa/confirm` | `twofa_confirm` (`user:<token subject>`) |
+| `disableTwoFactorUser` | `POST /api/2fa/disable` | `twofa_disable` (`user:<token subject>`) |
+| `regenerateRecoveryCodesUser` | `POST /api/2fa/recovery-codes` | `recovery_codes` (`user:<token subject>`) |
+
 ### Token Security
 
 - **Secure Generation**: Tokens are generated using `random_bytes()` for cryptographic security
