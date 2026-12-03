@@ -85,7 +85,7 @@ final class WorkflowSecretIsolationChecker
     /**
      * Applies to every job of every workflow, whatever its trigger.
      *
-     * @param array<array-key, mixed> $workflow
+     * @param array<array-key, array|scalar|null> $workflow
      *
      * @return list<string>
      */
@@ -102,7 +102,7 @@ final class WorkflowSecretIsolationChecker
     }
 
     /**
-     * @param array<array-key, mixed> $workflow
+     * @param array<array-key, array|scalar|null> $workflow
      *
      * @return list<string>
      */
@@ -121,7 +121,7 @@ final class WorkflowSecretIsolationChecker
     }
 
     /**
-     * @param array<array-key, mixed> $node
+     * @param array<array-key, array|scalar|null> $node
      *
      * @return list<string>
      */
@@ -136,7 +136,7 @@ final class WorkflowSecretIsolationChecker
     }
 
     /**
-     * @param array<array-key, mixed> $workflow
+     * @param array<array-key, array|scalar|null> $workflow
      *
      * @return list<string>
      */
@@ -167,9 +167,9 @@ final class WorkflowSecretIsolationChecker
     }
 
     /**
-     * @param array<array-key, mixed> $workflow
+     * @param array<array-key, array|scalar|null> $workflow
      *
-     * @return array<string, array<array-key, mixed>>
+     * @return array<string, array<array-key, array|scalar|null>>
      */
     private function jobs(array $workflow): array
     {
@@ -183,7 +183,7 @@ final class WorkflowSecretIsolationChecker
     }
 
     /**
-     * @param array<array-key, mixed> $workflow
+     * @param array<array-key, array|scalar|null> $workflow
      *
      * @return list<string>
      */

@@ -13,9 +13,9 @@ final class WorkflowEnvLeakInspector
         = '/secrets\s*[.\[]|(?:github|outputs)\s*(?:\.\s*|\[\s*[\'"])token\b/i';
 
     /**
-     * @param array<array-key, mixed> $job
+     * @param array<array-key, array|scalar|null> $job
      */
-    public function leaks(mixed $workflowEnv, array $job): bool
+    public function leaks(array|string|int|float|bool|null $workflowEnv, array $job): bool
     {
         $jobAliases = [...$this->aliases($workflowEnv), ...$this->aliases($job['env'] ?? null)];
         $steps = $job['steps'] ?? [];
@@ -38,7 +38,7 @@ final class WorkflowEnvLeakInspector
      *
      * @param list<string> $names
      */
-    private function runLeaks(mixed $run, array $names): bool
+    private function runLeaks(array|string|int|float|bool|null $run, array $names): bool
     {
         return is_string($run)
             && str_contains($run, 'GITHUB_ENV')
@@ -68,7 +68,7 @@ final class WorkflowEnvLeakInspector
      *
      * @return list<string>
      */
-    private function aliases(mixed $env): array
+    private function aliases(array|string|int|float|bool|null $env): array
     {
         $names = [];
         foreach (is_array($env) ? $env : [] as $name => $value) {

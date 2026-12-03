@@ -9,7 +9,7 @@ namespace App\Tools;
  */
 final class WorkflowPermissionInspector
 {
-    public function grantsContentsWrite(mixed $permissions): bool
+    public function grantsContentsWrite(array|string|int|float|bool|null $permissions): bool
     {
         if (is_string($permissions)) {
             return $permissions === 'write-all';

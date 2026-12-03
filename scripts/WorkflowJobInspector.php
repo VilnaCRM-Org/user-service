@@ -40,14 +40,15 @@ final class WorkflowJobInspector
      * PR-controlled paths: a bare or ./-prefixed scripts/, bin/ or vendor/ path, also below
      * $GITHUB_WORKSPACE. Paths inside TRUSTED_DIRECTORY are masked before this is applied.
      */
-    private const UNTRUSTED_PATHS = '#(?<![\w./-])(?:\./)?(?:scripts|bin|vendor)/'
-        . '|GITHUB_WORKSPACE\}?/(?:scripts|bin|vendor)/#';
+    private const UNTRUSTED_PATHS = '#(?<![\w./-])(?:\./)?' . self::PR_SCRIPT_DIRECTORIES
+        . '|GITHUB_WORKSPACE\}?/' . self::PR_SCRIPT_DIRECTORIES . '#';
+    private const PR_SCRIPT_DIRECTORIES = '(?:scripts|bin|vendor)/';
 
     /**
      * Problems of a job or workflow fragment of a pull_request workflow: it must be read-only,
      * so it may not reference a write-capable credential.
      *
-     * @param array<array-key, mixed> $node
+     * @param array<array-key, array|scalar|null> $node
      *
      * @return list<string>
      */
@@ -70,7 +71,7 @@ final class WorkflowJobInspector
      * Problems of a job of a workflow_run workflow: it is privileged, so it may not run
      * code that comes from the pull request.
      *
-     * @param array<array-key, mixed> $job
+     * @param array<array-key, array|scalar|null> $job
      *
      * @return list<string>
      */
@@ -85,7 +86,7 @@ final class WorkflowJobInspector
     }
 
     /**
-     * @param array<array-key, mixed> $step
+     * @param array<array-key, array|scalar|null> $step
      *
      * @return list<string>
      */
@@ -103,7 +104,7 @@ final class WorkflowJobInspector
     }
 
     /**
-     * @param array<array-key, mixed> $node
+     * @param array<array-key, array|scalar|null> $node
      */
     private function referencesPrivilegedCredential(array $node): bool
     {
@@ -125,22 +126,23 @@ final class WorkflowJobInspector
     }
 
     /**
-     * @param array<array-key, mixed> $node
+     * @param array<array-key, array|scalar|null> $node
      */
     private function text(array $node): string
     {
         $parts = [];
-        array_walk_recursive($node, static function (mixed $value) use (&$parts): void {
-            if (is_scalar($value)) {
+        array_walk_recursive(
+            $node,
+            static function (string|int|float|bool|null $value) use (&$parts): void {
                 $parts[] = (string) $value;
-            }
-        });
+            },
+        );
 
         return implode("\n", $parts);
     }
 
     /**
-     * @param array<array-key, mixed> $step
+     * @param array<array-key, array|scalar|null> $step
      */
     private function runsUntrustedCode(array $step): bool
     {
@@ -155,7 +157,7 @@ final class WorkflowJobInspector
      * A local action (`uses: ./...`) runs code from the checkout. Only the default branch copy
      * in TRUSTED_DIRECTORY is accepted.
      *
-     * @param array<array-key, mixed> $step
+     * @param array<array-key, array|scalar|null> $step
      */
     private function usesUntrustedLocalAction(array $step): bool
     {
@@ -213,7 +215,7 @@ final class WorkflowJobInspector
     }
 
     /**
-     * @param array<array-key, mixed> $step
+     * @param array<array-key, array|scalar|null> $step
      */
     private function checkoutKeepsCredentials(array $step): bool
     {
@@ -227,7 +229,7 @@ final class WorkflowJobInspector
     }
 
     /**
-     * @param array<array-key, mixed> $step
+     * @param array<array-key, array|scalar|null> $step
      * @param list<string> $needles
      */
     private function usesAny(array $step, array $needles): bool
@@ -242,7 +244,7 @@ final class WorkflowJobInspector
     }
 
     /**
-     * @param array<array-key, mixed> $step
+     * @param array<array-key, array|scalar|null> $step
      */
     private function describe(array $step): string
     {
@@ -252,7 +254,7 @@ final class WorkflowJobInspector
     }
 
     /**
-     * @param array<array-key, mixed> $step
+     * @param array<array-key, array|scalar|null> $step
      */
     private function uses(array $step): string
     {
@@ -262,7 +264,7 @@ final class WorkflowJobInspector
     }
 
     /**
-     * @param array<array-key, mixed> $step
+     * @param array<array-key, array|scalar|null> $step
      */
     private function run(array $step): string
     {
@@ -272,9 +274,9 @@ final class WorkflowJobInspector
     }
 
     /**
-     * @param array<array-key, mixed> $job
+     * @param array<array-key, array|scalar|null> $job
      *
-     * @return list<array<array-key, mixed>>
+     * @return list<array<array-key, array|scalar|null>>
      */
     private function steps(array $job): array
     {
