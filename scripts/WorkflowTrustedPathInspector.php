@@ -86,7 +86,7 @@ final class WorkflowTrustedPathInspector
     public function trustedEvidence(array $step, array $evidence, array $earlier): array
     {
         if ($this->isReservation($step)) {
-            return [...$evidence, 'reserved' => $this->guard($step, $earlier)];
+            return [...$evidence, 'root' => true, 'reserved' => $this->guard($step, $earlier)];
         }
         if (!$this->usesAny($step, ['actions/checkout'])) {
             return $this->afterOtherStep($step, $evidence);
@@ -259,7 +259,8 @@ final class WorkflowTrustedPathInspector
     /**
      * A step that names trusted/ resets the evidence. Any other step but the app-token action
      * may still have written the workspace, a symlink included (`ln -s "$GITHUB_WORKSPACE"
-     * other`), so it marks the workspace as written.
+     * other`), so it marks the workspace as written; so does a reservation step, whose commands
+     * after the guard may do the same.
      *
      * @param array<array-key, array|scalar|null> $step
      * @param array{root: bool, reserved: ?string, verified: ?string} $evidence

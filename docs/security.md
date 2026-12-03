@@ -201,7 +201,7 @@ so such a step gets no trusted proof. A checkout whose `path` is provably disjoi
 (a relative path such as `other`, with no `..`, `$` or `${{`, not the workspace root and not
 starting with `trusted`) keeps the proof, but only while nothing untrusted can be in the workspace: after
 a root checkout, an earlier disjoint checkout or any other step except the app-token action (a run
-step may create `ln -s "$GITHUB_WORKSPACE" other`), the path could be a symlink to `trusted/`,
+step, the reservation step included, may create `ln -s "$GITHUB_WORKSPACE" other`), the path could be a symlink to `trusted/`,
 which actions/checkout follows, so that checkout removes the proof. Any other
 checkout (the workspace root, `trusted/sub` or a path the checker cannot resolve) removes it too. A run step that only mentions a name starting with
 `trusted` (`touch trusted-status.txt`, `trusted!x`, `trusted,x}.txt`, `{trusted}`) does not remove the proof. The proof is removed
