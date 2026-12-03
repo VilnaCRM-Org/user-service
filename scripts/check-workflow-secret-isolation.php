@@ -15,6 +15,7 @@ require __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/WorkflowEnvLeakInspector.php';
 require_once __DIR__ . '/WorkflowJobInspector.php';
 require_once __DIR__ . '/WorkflowPermissionInspector.php';
+require_once __DIR__ . '/WorkflowTrustedPathInspector.php';
 require_once __DIR__ . '/WorkflowSecretIsolationChecker.php';
 
 $checker = new WorkflowSecretIsolationChecker(

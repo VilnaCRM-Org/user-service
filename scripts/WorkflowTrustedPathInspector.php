@@ -1,0 +1,338 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tools;
+
+/**
+ * Tracks the evidence that trusted/ holds the default branch inside a privileged job (#478).
+ */
+final class WorkflowTrustedPathInspector
+{
+    /**
+     * The only directory whose files a privileged workflow_run job may execute. It holds a
+     * separate checkout of the default branch (path: trusted), not the pull request's files, so
+     * its scripts are as trusted as the workflow definition itself. A path with `..` is never
+     * accepted, and a pull request that ships this path is rejected by the workflow.
+     */
+    public const TRUSTED_DIRECTORY = 'trusted';
+    private const TRUSTED_PATH = '#^(?:\./)?trusted(?:/|$)#';
+    private const TRUSTED_ROOT_PATH = '#^(?:\./)?trusted/?$#';
+    private const TRUSTED_RUN_INTERPRETERS = 'bash|sh|zsh|python3?|node|perl|ruby|source|\.';
+    /**
+     * A run block that starts with the guard
+     * `if [ -e trusted ] || [ -L trusted ]; then [echo "..."]; exit 1; fi`, so it fails when the
+     * pull request already ships the trusted path or a symlink there. Text that only prints or
+     * quotes the guard is not at the start of the script and does not count, and nothing may
+     * follow `fi` on its line, so `fi &` (a background job) or `fi || true` gives no evidence.
+     * The optional message holds no backslash, `$` or backtick, so it cannot hide the guard, and
+     * a `;` or a newline must separate it from `exit 1` (`echo "x" exit 1` only prints). Inside
+     * a command only spaces and tabs count, so a newline cannot split `exit` from `1`.
+     */
+    private const RESERVATION = '#\A\s*
+        if[ \t]+\[[ \t]+-e[ \t]+trusted[ \t]+\][ \t]+\|\|[ \t]+\[[ \t]+-L[ \t]+trusted[ \t]+\]
+        [ \t]*;[ \t]*then(?:[ \t]+|[ \t]*\n\s*)
+        (?:echo[ \t]+"[^"\n\\\\$`]*"(?:[ \t]*;\s*|[ \t]*\n\s*))?
+        exit[ \t]+1(?:[ \t]*;\s*|[ \t]*\n\s*)fi[ \t]*;?[ \t]*(?:\n|\z)#x';
+    public const NO_EVIDENCE = ['root' => false, 'reserved' => null, 'verified' => null];
+    private const ROOT_WRITTEN = ['root' => true, 'reserved' => null, 'verified' => null];
+    /**
+     * Status functions let a step run after an earlier step failed, so a failed reservation
+     * would not stop it.
+     */
+    private const STATUS_FUNCTIONS = '/\b(?:always|failure|cancelled)\s*\(/';
+    /**
+     * Contexts whose value cannot change between the steps of a job. `steps.<id>` is stable
+     * only for a step that finished before the evidence; `env`, `job` and `runner` can change
+     * (for example through $GITHUB_ENV).
+     */
+    private const STABLE_CONTEXTS = ['github', 'vars', 'inputs', 'steps'];
+    /**
+     * Pure expression functions. Any other function, such as hashFiles() (reads the work tree)
+     * or a status function (`!success()` turns true after a failure), can change its value
+     * between steps.
+     */
+    private const STABLE_FUNCTIONS = [
+        'contains', 'startsWith', 'endsWith', 'format', 'join', 'toJSON', 'fromJSON',
+    ];
+
+    /**
+     * Tracks whether trusted/ provably holds the default branch. It does only after a verified
+     * checkout into trusted/; when another checkout ran before it, a reservation step must have
+     * rejected a trusted path shipped by the pull request. Any later write to trusted/ by
+     * another checkout or action removes the evidence. A reservation or checkout counts with
+     * the `if:` condition it ran under (null: no evidence); one with continue-on-error does not.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
+     * @param list<string> $earlier the ids of the steps before this one
+     *
+     * @return array{root: bool, reserved: ?string, verified: ?string}
+     */
+    public function trustedEvidence(array $step, array $evidence, array $earlier): array
+    {
+        if ($this->isReservation($step)) {
+            return [...$evidence, 'reserved' => $this->guard($step, $earlier)];
+        }
+        if (!$this->usesAny($step, ['actions/checkout'])) {
+            return $this->invalidatesTrusted($step) ? self::ROOT_WRITTEN : $evidence;
+        }
+        if (!$this->writesTrustedRoot($step)) {
+            return $this->checksOutDisjoint($step) ? $evidence : self::ROOT_WRITTEN;
+        }
+        $guard = $this->trustedCheckoutIsForeign($step) ? null : $this->guard($step, $earlier);
+        $reserved = !$evidence['root'] || $evidence['reserved'] === $guard;
+
+        return [...$evidence, 'verified' => $reserved ? $guard : null];
+    }
+
+    /**
+     * True when the run block, comments aside, starts with the fixed reservation guard. A guard
+     * in a comment, an echo or a quoted string does not count.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function isReservation(array $step): bool
+    {
+        return $this->runsInRoot($step)
+            && preg_match(self::RESERVATION, $this->withoutComments($this->run($step))) === 1;
+    }
+
+    /**
+     * True when the step runs in the workspace root: it has no `working-directory` (job and
+     * workflow defaults are merged into the step beforehand) or sets exactly `.` or `./`.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function runsInRoot(array $step): bool
+    {
+        return !array_key_exists('working-directory', $step)
+            || in_array($step['working-directory'], ['.', './'], true);
+    }
+
+    /**
+     * Removes comment lines and trailing ` # ...` comments of a shell script. A `#` inside a
+     * single or double quoted string is text, not a comment, and is kept.
+     */
+    private function withoutComments(string $run): string
+    {
+        return (string) preg_replace_callback(
+            '/\'[^\']*\'|"(?:[^"\\\\]|\\\\.)*"|(^|[ \t])#[^\n]*/m',
+            static fn (array $match): string => $match[1] ?? $match[0],
+            $run,
+        );
+    }
+
+    /**
+     * A non-checkout step invalidates the evidence when it writes into trusted/ through
+     * `with.path` or when its run block names the trusted path other than as the argument of
+     * an interpreter (`cp evil.sh trusted/ci.sh`, `rm -rf trusted`).
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function invalidatesTrusted(array $step): bool
+    {
+        return $this->writesTrusted($step) || $this->runTouchesTrusted($this->run($step));
+    }
+
+    private function runTouchesTrusted(string $run): bool
+    {
+        $reference = sprintf(
+            '(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%s(?:/|(?![\w.-]))',
+            preg_quote(self::TRUSTED_DIRECTORY, '#'),
+        );
+        $argument = sprintf(
+            '#(?<![\w.-])(?:%s)[ \t]+["\']?%s#',
+            self::TRUSTED_RUN_INTERPRETERS,
+            $reference,
+        );
+        $code = (string) preg_replace($argument, '', $this->withoutComments($run));
+
+        return preg_match(sprintf('#%s#', $reference), $code) === 1;
+    }
+
+    /**
+     * A step may execute from trusted/ only under exactly the condition of the verified
+     * checkout (so it never runs when the checkout or reservation was skipped), and never
+     * after a failure.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     * @param array{root: bool, reserved: ?string, verified: ?string} $evidence
+     */
+    public function trustedApplies(array $step, array $evidence): bool
+    {
+        $condition = $this->condition($step);
+
+        return $this->runsInRoot($step)
+            && $evidence['verified'] !== null
+            && $evidence['verified'] === $condition
+            && preg_match(self::STATUS_FUNCTIONS, $condition) !== 1;
+    }
+
+    /**
+     * The condition a step's evidence holds under, or null when the step can fail without
+     * stopping the job or its condition could have another value at a later step.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     * @param list<string> $earlier
+     */
+    private function guard(array $step, array $earlier): ?string
+    {
+        $continue = $step['continue-on-error'] ?? false;
+        $condition = $this->condition($step);
+        $fails = $continue === false || $continue === 'false';
+
+        return $fails && $this->stableCondition($condition, $earlier) ? $condition : null;
+    }
+
+    /**
+     * True when the condition reads only stable contexts, `steps.<id>` only of earlier steps,
+     * and calls only pure functions, so it has the same value at every later step.
+     *
+     * @param list<string> $earlier
+     */
+    private function stableCondition(string $condition, array $earlier): bool
+    {
+        $code = (string) preg_replace("/'(?:[^']|'')*'/", "''", $condition);
+        preg_match_all('/(?<![\w.-])([A-Za-z_][\w-]*)(?=[.\[])/', $code, $contexts);
+        preg_match_all('/(?<![\w.-])steps\.([\w-]+)/', $code, $steps);
+        preg_match_all('/([A-Za-z_][\w-]*)\(/', $code, $functions);
+
+        return array_diff($contexts[1], self::STABLE_CONTEXTS) === []
+            && array_diff($functions[1], self::STABLE_FUNCTIONS) === []
+            && array_diff($steps[1], array_filter($earlier)) === []
+            && !str_contains($code, 'steps[');
+    }
+
+    /**
+     * The normalised `if:` of a step: '' when absent, without `${{ }}` and without white space
+     * outside string literals (a literal keeps its spaces, so 'a b' and 'ab' stay different).
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function condition(array $step): string
+    {
+        $if = $step['if'] ?? '';
+        $text = is_string($if) ? $if : var_export($if, true);
+        $text = (string) preg_replace('/(\'(?:[^\']|\'\')*\')|\s+/', '$1', $text);
+
+        return (string) preg_replace('/^\$\{\{(.*)\}\}$/', '$1', $text);
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function writesTrusted(array $step): bool
+    {
+        return $this->pathMatches($step, self::TRUSTED_PATH);
+    }
+
+    /**
+     * Only a checkout into exactly the trusted root can provide the evidence; a checkout into a
+     * descendant (`trusted/sub`) leaves the rest of trusted/ as it was.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function writesTrustedRoot(array $step): bool
+    {
+        return $this->pathMatches($step, self::TRUSTED_ROOT_PATH);
+    }
+
+    /**
+     * True when the checkout path provably cannot touch trusted/: a relative path that is not
+     * the workspace root, has no `..` component, no expression or variable and does not start
+     * in trusted/. The evidence then stays as it was.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function checksOutDisjoint(array $step): bool
+    {
+        $with = $step['with'] ?? null;
+        $path = is_array($with) ? ($with['path'] ?? '') : '';
+        if (!is_string($path) || $path === '' || preg_match('#^/|\$#', $path) === 1) {
+            return false;
+        }
+        $parts = explode('/', trim((string) preg_replace('#^\./#', '', $path), '/'));
+
+        return !in_array($parts[0], ['', '.', self::TRUSTED_DIRECTORY], true)
+            && !in_array('..', $parts, true);
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function pathMatches(array $step, string $pattern): bool
+    {
+        $with = $step['with'] ?? null;
+        $path = is_array($with) ? ($with['path'] ?? '') : '';
+
+        return is_string($path) && preg_match($pattern, $path) === 1;
+    }
+
+    /**
+     * A checkout into trusted/ must be the default branch of this repository.
+     *
+     * @param array<array-key, array|scalar|null> $step
+     */
+    public function trustedCheckoutIsForeign(array $step): bool
+    {
+        $with = $step['with'] ?? null;
+        if (!$this->usesAny($step, ['actions/checkout']) || !is_array($with)) {
+            return false;
+        }
+        if (!$this->writesTrusted($step)) {
+            return false;
+        }
+
+        return !$this->isExpression($with['repository'] ?? null, 'github.repository')
+            || !$this->isExpression($with['ref'] ?? null, 'github.event.repository.default_branch');
+    }
+
+    /**
+     * True when the value is absent or is exactly the given expression.
+     */
+    private function isExpression(array|string|int|float|bool|null $value, string $expected): bool
+    {
+        if ($value === null) {
+            return true;
+        }
+        $normalized = is_string($value) ? preg_replace('/\s+/', '', $value) : '';
+
+        return $normalized === '${{' . $expected . '}}';
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null> $step
+     * @param list<string> $needles
+     */
+    private function usesAny(array $step, array $needles): bool
+    {
+        foreach ($needles as $needle) {
+            if (str_contains($this->uses($step), $needle)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function uses(array $step): string
+    {
+        $uses = $step['uses'] ?? '';
+
+        return is_string($uses) ? $uses : '';
+    }
+
+    /**
+     * @param array<array-key, array|scalar|null> $step
+     */
+    private function run(array $step): string
+    {
+        $run = $step['run'] ?? '';
+
+        return is_string($run) ? $run : '';
+    }
+}
