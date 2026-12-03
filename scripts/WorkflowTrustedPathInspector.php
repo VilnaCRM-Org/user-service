@@ -33,6 +33,14 @@ final class WorkflowTrustedPathInspector
      * `{trusted}` stays a literal name.
      */
     private const BRACE_MEMBER = '\{(?=[^\s{}]*,[^\s{}]*\})(?:[^\s{},]*,)*%s(?:/[^\s{},]*)?[,}]';
+    private const WORKSPACE_EXPANSION
+        = '(?:\$\{?(?:PWD|GITHUB_WORKSPACE)\}?|\$\{\{\s*github\.workspace\s*\}\}|~\+)';
+    /**
+     * The spellings of the workspace root before a path: a shell variable or expression that
+     * expands to it, then `/`, or a bare or `./` start of a word.
+     */
+    private const WORKSPACE_ROOT
+        = '(?:' . self::WORKSPACE_EXPANSION . '["\']?/+(?:\./+)*|(?<![\w./-])(?:\./+)*)';
     private const TRUSTED_RUN_INTERPRETERS = 'bash|sh|zsh|python3?|node|perl|ruby|source|\.';
     /**
      * A run block that consists only of the guard
@@ -82,6 +90,11 @@ final class WorkflowTrustedPathInspector
     private const STABLE_FUNCTIONS = [
         'contains', 'startsWith', 'endsWith', 'format', 'join', 'toJSON', 'fromJSON',
     ];
+
+    public function __construct(
+        private readonly WorkflowRegex $regex,
+    ) {
+    }
 
     /**
      * Tracks whether trusted/ provably holds the default branch. It does only after a verified
@@ -160,7 +173,7 @@ final class WorkflowTrustedPathInspector
 
         return $evidence['verified'] !== null
             && $evidence['verified'] === $condition
-            && preg_match(self::STATUS_FUNCTIONS, $condition) !== 1;
+            && !$this->regex->matches(self::STATUS_FUNCTIONS, $condition);
     }
 
     /**
@@ -172,7 +185,10 @@ final class WorkflowTrustedPathInspector
     private function isReservation(array $step): bool
     {
         return $this->runsInRoot($step)
-            && preg_match(self::RESERVATION, $this->withoutComments($this->run($step))) === 1;
+            && $this->regex->matches(
+                self::RESERVATION,
+                $this->withoutComments($this->run($step)),
+            );
     }
 
     /**
@@ -193,7 +209,7 @@ final class WorkflowTrustedPathInspector
      */
     private function withoutComments(string $run): string
     {
-        return (string) preg_replace_callback(
+        return $this->regex->replaceCallback(
             '/\'[^\']*\'|"(?:[^"\\\\]|\\\\.)*"|(^|[ \t])#[^\n]*/m',
             static fn (array $match): string => $match[1] ?? $match[0],
             $run,
@@ -212,22 +228,30 @@ final class WorkflowTrustedPathInspector
         return $this->writesTrusted($step) || $this->runTouchesTrusted($this->run($step));
     }
 
+    /**
+     * True when the run block names the trusted path other than as the script of an
+     * interpreter. The workspace root may be spelled `./`, `$PWD/`, `${PWD}/`, `~+/`,
+     * `$GITHUB_WORKSPACE/`, `${GITHUB_WORKSPACE}/` or `${{ github.workspace }}/` (also inside
+     * quotes), so every spelling is one reference. An interpreter may take options before its
+     * script (`bash -e trusted/x.sh`).
+     */
     private function runTouchesTrusted(string $run): bool
     {
         $reference = sprintf(
-            '(?:(?:\$\{?GITHUB_WORKSPACE\}?/|(?<![\w./-])(?:\./)?)%1$s(?:/|%2$s)|%3$s)',
+            '(?:%1$s%2$s(?:/|%3$s)|%4$s)',
+            self::WORKSPACE_ROOT,
             preg_quote(self::TRUSTED_DIRECTORY, '#'),
             self::TOKEN_END,
             sprintf(self::BRACE_MEMBER, '(?:\./)?' . preg_quote(self::TRUSTED_DIRECTORY, '#')),
         );
         $argument = sprintf(
-            '#(?<![\w.-])(?:%s)[ \t]+["\']?%s#',
+            '#(?<![\w.-])(?:%s)[ \t]++(?:-\S++[ \t]++)*+["\']?%s#',
             self::TRUSTED_RUN_INTERPRETERS,
             $reference,
         );
-        $code = (string) preg_replace($argument, '', $this->withoutComments($run));
+        $code = $this->regex->replace($argument, '', $this->withoutComments($run));
 
-        return preg_match(sprintf('#%s#', $reference), $code) === 1;
+        return $this->regex->matches(sprintf('#%s#', $reference), $code);
     }
 
     /**
@@ -255,12 +279,12 @@ final class WorkflowTrustedPathInspector
      */
     private function stableCondition(string $condition, array $earlier): bool
     {
-        $code = (string) preg_replace("/'(?:[^']|'')*'/", "''", $condition);
-        preg_match_all('/(?<![\w.-])([A-Za-z_][\w-]*)(?=[.\[])/', $code, $contexts);
-        preg_match_all('/([A-Za-z_][\w-]*)\(/', $code, $functions);
-        $pure = array_diff($functions[1], self::STABLE_FUNCTIONS) === [];
+        $code = $this->regex->replace("/'(?:[^']|'')*'/", "''", $condition);
+        $contexts = $this->regex->groups('/(?<![\w.-])([A-Za-z_][\w-]*)(?=[.\[])/', $code)[1] ?? [];
+        $functions = $this->regex->groups('/([A-Za-z_][\w-]*)\(/', $code)[1] ?? [];
+        $pure = array_diff($functions, self::STABLE_FUNCTIONS) === [];
 
-        return $this->contextsAreStable($contexts[1], $code) && $pure
+        return $this->contextsAreStable($contexts, $code) && $pure
             && $this->stepsAreEarlier($code, $earlier) && $this->githubIsStable($code);
     }
 
@@ -277,7 +301,7 @@ final class WorkflowTrustedPathInspector
         $bare = '/(?<![\w.-])(?!(?:true|false|null)(?![\w-]))[A-Za-z_][\w-]*(?![\w.\[(-])/i';
 
         return array_diff($contexts, self::STABLE_CONTEXTS) === []
-            && preg_match($bare, $code) !== 1;
+            && !$this->regex->matches($bare, $code);
     }
 
     /**
@@ -289,12 +313,12 @@ final class WorkflowTrustedPathInspector
      */
     private function stepsAreEarlier(string $code, array $earlier): bool
     {
-        preg_match_all('/(?<![\w.-])steps\.([\w-]+)/', $code, $steps);
-        preg_match_all('/(?<![\w.-])steps\./', $code, $accesses);
+        $steps = $this->regex->groups('/(?<![\w.-])steps\.([\w-]+)/', $code)[1] ?? [];
+        $accesses = $this->regex->groups('/(?<![\w.-])steps\./', $code)[0] ?? [];
 
-        return array_diff($steps[1], array_filter($earlier)) === []
-            && count($steps[1]) === count($accesses[0])
-            && preg_match('/(?<![\w.-])steps\[/', $code) !== 1;
+        return array_diff($steps, array_filter($earlier)) === []
+            && count($steps) === count($accesses)
+            && !$this->regex->matches('/(?<![\w.-])steps\[/', $code);
     }
 
     /**
@@ -305,12 +329,13 @@ final class WorkflowTrustedPathInspector
      */
     private function githubIsStable(string $code): bool
     {
-        preg_match_all('/(?<![\w.-])github\.([A-Za-z_][\w-]*)/i', $code, $properties);
-        preg_match_all('/(?<![\w.-])github\./i', $code, $accesses);
+        $properties = $this->regex->groups('/(?<![\w.-])github\.([A-Za-z_][\w-]*)/i', $code)[1]
+            ?? [];
+        $accesses = $this->regex->groups('/(?<![\w.-])github\./i', $code)[0] ?? [];
 
-        return count($properties[1]) === count($accesses[0])
-            && array_udiff($properties[1], self::STABLE_GITHUB_PROPERTIES, 'strcasecmp') === []
-            && preg_match('/(?<![\w.-])github\[/i', $code) !== 1;
+        return count($properties) === count($accesses)
+            && array_udiff($properties, self::STABLE_GITHUB_PROPERTIES, 'strcasecmp') === []
+            && !$this->regex->matches('/(?<![\w.-])github\[/i', $code);
     }
 
     /**
@@ -323,9 +348,9 @@ final class WorkflowTrustedPathInspector
     {
         $if = $step['if'] ?? '';
         $text = is_string($if) ? $if : var_export($if, true);
-        $text = (string) preg_replace('/(\'(?:[^\']|\'\')*\')|\s+/', '$1', $text);
+        $text = $this->regex->replace('/(\'(?:[^\']|\'\')*\')|\s+/', '$1', $text);
 
-        return (string) preg_replace('/^\$\{\{(.*)\}\}$/', '$1', $text);
+        return $this->regex->replace('/^\$\{\{(.*)\}\}$/', '$1', $text);
     }
 
     /**
@@ -394,10 +419,10 @@ final class WorkflowTrustedPathInspector
     {
         $with = $step['with'] ?? null;
         $path = is_array($with) ? ($with['path'] ?? '') : '';
-        if (!is_string($path) || $path === '' || preg_match('#^/|\$#', $path) === 1) {
+        if (!is_string($path) || $path === '' || $this->regex->matches('#^/|\$#', $path)) {
             return false;
         }
-        $parts = explode('/', trim((string) preg_replace('#^\./#', '', $path), '/'));
+        $parts = explode('/', trim($this->regex->replace('#^\./#', '', $path), '/'));
 
         return !in_array($parts[0], ['', '.', self::TRUSTED_DIRECTORY], true)
             && !in_array('..', $parts, true);
@@ -411,7 +436,7 @@ final class WorkflowTrustedPathInspector
         $with = $step['with'] ?? null;
         $path = is_array($with) ? ($with['path'] ?? '') : '';
 
-        return is_string($path) && preg_match($pattern, $path) === 1;
+        return is_string($path) && $this->regex->matches($pattern, $path);
     }
 
     /**
@@ -422,7 +447,7 @@ final class WorkflowTrustedPathInspector
         if ($value === null) {
             return true;
         }
-        $normalized = is_string($value) ? preg_replace('/\s+/', '', $value) : '';
+        $normalized = is_string($value) ? $this->regex->replace('/\s+/', '', $value) : '';
 
         return $normalized === '${{' . $expected . '}}';
     }

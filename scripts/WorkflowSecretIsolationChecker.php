@@ -63,6 +63,18 @@ final class WorkflowSecretIsolationChecker
      */
     private function fileProblems(string $file): array
     {
+        try {
+            return $this->inspectedProblems($file);
+        } catch (\RuntimeException $failure) {
+            return [basename($file) . ': check failed: ' . $failure->getMessage()];
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function inspectedProblems(string $file): array
+    {
         $workflow = Yaml::parseFile($file);
         if (!is_array($workflow)) {
             return [];

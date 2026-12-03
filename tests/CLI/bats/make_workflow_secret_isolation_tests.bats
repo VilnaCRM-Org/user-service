@@ -4506,3 +4506,444 @@ YAML
   assert_success
   assert_output --partial "[OK]"
 }
+
+@test "workflow secret isolation check fails when a quoted interpreter starts a case arm" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          case "$X" in
+            y) "bash" ci.sh;;
+          esac
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check passes when a case arm only quotes an interpreter name as an argument" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          case "$X" in
+            y) grep 'bash' README.md;;
+            z) echo "a) b";;
+          esac
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}
+
+@test "workflow secret isolation check fails when a step copies a file to trusted through the PWD variable and runs it" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: cp evil.sh "$PWD/trusted/ci.sh"; bash trusted/ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when a step copies a file to trusted through the workspace expression and runs it" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: cp evil.sh "${{ github.workspace }}/trusted/ci.sh"; bash trusted/ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when an earlier step writes trusted through a braced PWD variable" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: cp evil.sh ${PWD}/trusted/ci.sh
+      - run: bash trusted/ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check passes when a trusted script runs with a PWD variable only as an argument" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: bash trusted/ci.sh "$PWD/out"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}
+
+@test "workflow secret isolation check passes when an interpreter with options runs a trusted script" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: bash -eu trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}
+
+@test "workflow secret isolation check fails when an interpreter with options runs a trusted script and the step writes trusted" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@abc
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -e trusted ] || [ -L trusted ]; then exit 1; fi
+      - uses: actions/checkout@abc
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - run: bash -e trusted/scripts/x.sh; cp evil.sh trusted/scripts/x.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check passes when a launcher is followed by a long run of options and a quoted argument" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: nice -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 x "bash"
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}
+
+@test "workflow secret isolation check fails when a command follows a launcher with a long run of options" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          nice -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 -n 5 x "bash"
+          bash ci.sh
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "privileged job runs untrusted code"
+}
+
+@test "workflow secret isolation check fails when the whole github context is written to GITHUB_ENV" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=$V" >> "$GITHUB_ENV"
+        env:
+          V: ${{ toJSON(github) }}
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}
+
+@test "workflow secret isolation check passes when the whole env context without a secret alias is written to GITHUB_ENV" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=$V" >> "$GITHUB_ENV"
+        env:
+          V: ${{ toJSON(env) }}
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}
+
+@test "workflow secret isolation check passes when a github property is written to GITHUB_ENV" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=$V" >> "$GITHUB_ENV"
+        env:
+          V: ${{ github.ref }}
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_success
+  assert_output --partial "[OK]"
+}
+
+@test "workflow secret isolation check fails when the whole steps context is written to GITHUB_ENV" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=$V" >> "$GITHUB_ENV"
+        env:
+          V: ${{ toJSON(steps) }}
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}
+
+@test "workflow secret isolation check fails when the whole needs context is written to GITHUB_ENV" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=$V" >> "$GITHUB_ENV"
+        env:
+          V: ${{ toJSON(needs) }}
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}
+
+@test "workflow secret isolation check fails when the whole env context with a secret alias is written to GITHUB_ENV" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  workflow_run:
+    workflows: [x]
+    types: [completed]
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: echo "X=$V" >> "$GITHUB_ENV"
+        env:
+          S: ${{ secrets.TOKEN }}
+          V: ${{ toJSON(env) }}
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "writes a secret to \$GITHUB_ENV"
+}

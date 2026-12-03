@@ -151,10 +151,10 @@ example a command that spawns a shell through another tool, can slip past a deny
   inherited from `defaults.run.shell` at job or workflow level) that is not one of the built-in
   names `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd` (`bash ci.sh {0}` is rejected).
   Quoting is removed as the shell removes it, in two separate ways. An opening quote is removed
-  only at a command position (line start or after `;`, `&`, `|`, `(` or a backtick) or before an
+  only at a command position (line start or after `;`, `&`, `|`, `(`, `)` or a backtick) or before an
   absolute path (`sudo "/bin/bash" ci.sh` still counts), and a whole quoted interpreter or
   untrusted command name is unquoted only in an executable position: at a command position, after
-  a shell keyword there (`then`, `else`, `elif`, `do`, `if`, `while`, `until`, `time`, `!`, `{`)
+  a shell keyword there (`then`, `else`, `elif`, `do`, `if`, `while`, `until`, `!`, `{`)
   or after a launcher there (`sudo`, `env`, `exec`, `command`, `nohup`, `time`, `xargs`, `nice`,
   `timeout`, `stdbuf`). Of a launcher's arguments only options (`-E`, `-n`, `--signal=KILL`)
   with at most one unquoted value each (`-u root`, `-n 5`), numbers (`10s`) and `NAME=value`
@@ -163,9 +163,9 @@ example a command that spawns a shell through another tool, can slip past a deny
   (`sudo -E grep 'bash' f`) is read as taking it as its value, so that case is rejected.
   `sudo "bash" ci.sh`, `sudo -u root "bash" ci.sh`, `timeout -s KILL 10 "bash" ci.sh`,
   `env "sh" x.sh`, `nice -n 5 "bash" ci.sh` and
-  `if true; then "bash" ci.sh; fi` count, while `echo "make a backup"`, `grep 'bash' README.md`
+  `if true; then "bash" ci.sh; fi` and a case arm (`y) "bash" ci.sh;;`) count, while `echo "make a backup"`, `grep 'bash' README.md`
   and `nice -n 5 grep 'bash' README.md` are not commands. Quotes and backslashes inside a word are always removed, so `/bin/ba"sh" ci.sh` and
-  `ba\sh ci.sh` count as `bash ci.sh`. Text printed by `echo` or `printf` is also checked for
+  `ba\sh ci.sh` count as `bash ci.sh`. The launcher pattern is atomic and unambiguous, so a long run of options cannot exhaust the PCRE backtracking limit; should any regular expression of the checker still fail, it throws and the file is reported as `check failed: ...` (non-zero exit), never as an empty text that passes. Text printed by `echo` or `printf` is also checked for
   `..` and `find -exec` only after the printed argument is masked, so `echo "parent path: ../"`
   is not a traversal, while a substitution inside it (`echo "$(cat ../x)"`) still is. A quoted argument of `echo` or `printf` is only
   printed (`echo "please make a backup"`), unless it holds `$(` or a backtick; an `echo` inside
@@ -174,7 +174,7 @@ example a command that spawns a shell through another tool, can slip past a deny
   `${{ github.repository }}`) and no `ref` (or exactly
   `${{ github.event.repository.default_branch }}`), so `trusted/` can only hold the default branch;
 - any run block of any workflow mentions `$GITHUB_ENV` and also references a secret expression
-  (`secrets.`, `secrets[`, a bare `secrets` context such as `toJSON(secrets)`, `github.token`, `github['token']`, `outputs.token`) or an alias: an env
+  (`secrets.`, `secrets[`, a bare `secrets` context such as `toJSON(secrets)`, a whole `github`, `steps` or `needs` context such as `toJSON(github)` (it holds `github.token`), a whole `env` context such as `toJSON(env)` while an env alias holds a secret, `github.token`, `github['token']`, `outputs.token`) or an alias: an env
   variable bound at workflow, job or step level to such an expression and used as `$NAME`,
   `${NAME}` or `env.NAME`; inside an `env:` value only `${{ env.NAME }}` is an alias, because
   GitHub does not expand a literal `$NAME` there, and only the `${{ }}` expressions of an env
@@ -204,7 +204,7 @@ workspace root can ship its own `trusted/`), a step between them must fail on an
 (`if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`). A later checkout or action that
 writes to `trusted/` (for example `download-artifact` with `path: trusted`) removes the proof, and
 so does a run step that names the trusted path other than as the argument of an interpreter
-(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` is fine). The step
+(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` and `bash -e trusted/scripts/x.sh` are fine). The workspace root before `trusted` may be spelled `./`, `$PWD/`, `${PWD}/`, `~+/`, `$GITHUB_WORKSPACE/`, `${GITHUB_WORKSPACE}/` or `${{ github.workspace }}/`, also inside quotes, and every spelling counts as a reference to the trusted path (`cp evil.sh "$PWD/trusted/ci.sh"`). The step
 that writes into `trusted/` gets no proof for itself either, so `cp evil.sh trusted/ci.sh; bash
 trusted/ci.sh` in one step is rejected. The
 reservation step must start (comments aside) with the fixed guard

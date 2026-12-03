@@ -35,19 +35,21 @@ final class WorkflowJobInspector
         = '/\bsecrets\s*(?:\.\s*[A-Za-z_][\w-]*|\[\s*([\'"])[\w-]+\1\s*\])/i';
     /**
      * A position where the shell reads a command word (group 1 is everything before it): a line
-     * start or the character after `;`, `&`, `|`, `(` or a backtick, then the shell keywords
-     * that are followed by a command (`then`, `else`, `elif`, `do`, `if`, `while`, `until`,
-     * `time`, `!` and `{`), then the launchers with their arguments. Of a launcher's arguments
-     * only options (`-n`, `--signal=KILL`), numeric option values (`5`, `10s`) and `NAME=value`
-     * assignments are skipped; the first other unquoted word is the command itself, so a later
-     * quoted word is its argument.
+     * start or the character after `;`, `&`, `|`, `(`, `)` or a backtick, then the shell
+     * keywords that are followed by a command (`then`, `else`, `elif`, `do`, `if`, `while`,
+     * `until`, `!` and `{`), then the launchers with their arguments. Of a launcher's arguments
+     * only options (`-n`, `--signal=KILL`, each with at most one unquoted value word), numeric
+     * values (`5`, `10s`) and `NAME=value` assignments are skipped; the first other unquoted
+     * word is the command itself, so a later quoted word is its argument. Every repetition is
+     * atomic and starts with a different character (`-`, a digit, a letter followed by `=`), so
+     * matching is linear: a long run of options cannot exhaust the backtracking limit.
      */
-    private const EXECUTABLE_POSITION = '(?:^|(?<=[;&|(`]))(
-        [ \t]*(?:(?:then|else|elif|do|if|while|until|time|!|\{)[ \t]+)*
-        (?:(?:%s)[ \t]+(?:(?:-[^\s\'"]*(?:[ \t]+[^\s\'"-][^\s\'"]*)?|\d[^\s\'"]*
-        |[A-Za-z_]\w*=[^\s\'"]*)[ \t]+)*)*
+    private const EXECUTABLE_POSITION = '(?:^|(?<=[;&|()`]))(
+        [ \t]*+(?:(?:then|else|elif|do|if|while|until|!|\{)[ \t]++)*+
+        (?>(?:%s)[ \t]++(?>(?>-[^\s\'"]*+(?>[ \t]++[^\s\'"-][^\s\'"]*+)?+
+        |\d[^\s\'"]*+|[A-Za-z_]\w*+=[^\s\'"]*+)[ \t]++)*+)*+
     )';
-    private const COMMAND_START = '(?:^|[\s;&|(`])';
+    private const COMMAND_START = '(?:^|[\s;&|()`])';
 
     /**
      * A quoted argument of `echo` or `printf` that the shell prints without running (group 1 is
@@ -71,6 +73,7 @@ final class WorkflowJobInspector
     public function __construct(
         private readonly WorkflowTrustedPathInspector $trusted,
         private readonly WorkflowExpressionExtractor $expressions,
+        private readonly WorkflowRegex $regex,
     ) {
     }
 
@@ -199,7 +202,7 @@ final class WorkflowJobInspector
             '/secrets\s*(?:\.\s*|\[\s*[\'"])(?:%s)\b/i',
             implode('|', self::PRIVILEGED_SECRETS),
         );
-        if (preg_match($secrets, $text) === 1) {
+        if ($this->regex->matches($secrets, $text)) {
             return true;
         }
         foreach (self::TOKEN_ACTIONS as $action) {
@@ -223,9 +226,9 @@ final class WorkflowJobInspector
             return true;
         }
         foreach ($this->expressions->bodies($this->text($node)) as $expression) {
-            $rest = (string) preg_replace(self::LITERAL_SECRET_ACCESS, '', $expression);
-            $rest = (string) preg_replace("/'(?:[^']|'')*'/", "''", $rest);
-            if (preg_match('/\bsecrets\b/i', $rest) === 1) {
+            $rest = $this->regex->replace(self::LITERAL_SECRET_ACCESS, '', $expression);
+            $rest = $this->regex->replace("/'(?:[^']|'')*'/", "''", $rest);
+            if ($this->regex->matches('/\bsecrets\b/i', $rest)) {
                 return true;
             }
         }
@@ -282,7 +285,7 @@ final class WorkflowJobInspector
         $directory = preg_quote(WorkflowTrustedPathInspector::TRUSTED_DIRECTORY, '#');
         $trusted = sprintf('#^\./%s/(?!.*\.\.)#', $directory);
 
-        return preg_match($trusted, $uses) !== 1;
+        return !$this->regex->matches($trusted, $uses);
     }
 
     private function runsUntrustedCommand(string $run, bool $trusted): bool
@@ -305,16 +308,16 @@ final class WorkflowJobInspector
             implode('|', self::UNTRUSTED_COMMANDS),
         );
         $interpreters = sprintf(
-            '/%s(?:%s)[ \t]+(?!["\']?%s)\S/m',
+            '/%s(?:%s)[ \t]++(?:-\S++[ \t]++)*+(?!["\']?%s)\S/m',
             self::COMMAND_START,
             implode('|', self::INTERPRETERS),
             self::TRUSTED_PLACEHOLDER,
         );
 
-        return preg_match($commands, $run) === 1
-            || preg_match($interpreters, $run) === 1
-            || preg_match('#(?:^|[\s;&|(`"\'])\./\S#m', $run) === 1
-            || preg_match(self::UNTRUSTED_PATHS, $run) === 1;
+        return $this->regex->matches($commands, $run)
+            || $this->regex->matches($interpreters, $run)
+            || $this->regex->matches('#(?:^|[\s;&|(`"\'])\./\S#m', $run)
+            || $this->regex->matches(self::UNTRUSTED_PATHS, $run);
     }
 
     /**
@@ -323,8 +326,8 @@ final class WorkflowJobInspector
      */
     private function hasTraversalOrFindExec(string $run): bool
     {
-        return preg_match('#(?:^|[/\s"\'=:])\.\.(?=/|[\s"\';&|)]|$)#m', $run) === 1
-            || preg_match('/\bfind\b[^\n]*\s-exec(?:dir)?\b/', $run) === 1;
+        return $this->regex->matches('#(?:^|[/\s"\'=:])\.\.(?=/|[\s"\';&|)]|$)#m', $run)
+            || $this->regex->matches('/\bfind\b[^\n]*\s-exec(?:dir)?\b/', $run);
     }
 
     /**
@@ -337,7 +340,7 @@ final class WorkflowJobInspector
     {
         do {
             $previous = $run;
-            $run = (string) preg_replace_callback(
+            $run = $this->regex->replaceCallback(
                 self::PRINTED_ARGUMENT,
                 static fn (array $match): string => ($match[1] ?? '') === ''
                     ? $match[0]
@@ -353,7 +356,7 @@ final class WorkflowJobInspector
      * `/bin/bash ci.sh` and `/usr/bin/env python x` run the command named by the basename.
      * Quotes and backslashes are removed as the shell removes them, so `"/bin/bash" ci.sh`,
      * `/bin/ba"sh" ci.sh` and `ba\sh ci.sh` are matched as `bash ci.sh`. A quote that opens a
-     * word is removed only at a command position (line start or after `;`, `&`, `|`, `(` or a
+     * word is removed only at a command position (line start or after `;`, `&`, `|`, `(`, `)` or a
      * backtick), so a quoted argument such as `echo "make a backup"` is not taken for a command.
      * A quote that opens an absolute path is removed too, so `sudo "/bin/bash" ci.sh` matches, and
      * a whole quoted interpreter name is unquoted only in an executable position
@@ -373,15 +376,15 @@ final class WorkflowJobInspector
             sprintf(self::EXECUTABLE_POSITION, implode('|', self::LAUNCHERS)),
             implode('|', $names),
         );
-        $run = (string) preg_replace($quoted, '$1$3', $run);
-        $run = (string) preg_replace('/(?:^|(?<=[;&|(`]))([ \t]*)["\']+/m', '$1', $run);
-        $run = (string) preg_replace('/(?<=[^\s;&|(`])["\'\\\\]+/', '', $run);
+        $run = $this->regex->replace($quoted, '$1$3', $run);
+        $run = $this->regex->replace('/(?:^|(?<=[;&|()`]))([ \t]*)["\']+/m', '$1', $run);
+        $run = $this->regex->replace('/(?<=[^\s;&|()`])["\'\\\\]+/', '', $run);
         $pattern = sprintf(
             '#(?<![\w.}\)~-])(?:["\']?(?:/[\w.+-]+)+/)?(%s)(?![\w-])#',
             implode('|', $names),
         );
 
-        return (string) preg_replace($pattern, '$1', $run);
+        return $this->regex->replace($pattern, '$1', $run);
     }
 
     /**
@@ -397,7 +400,7 @@ final class WorkflowJobInspector
         $directory = preg_quote(WorkflowTrustedPathInspector::TRUSTED_DIRECTORY, '#');
         $pattern = sprintf('#%s%s/%s#', $prefix, $directory, $rest);
 
-        return (string) preg_replace($pattern, self::TRUSTED_PLACEHOLDER, $run);
+        return $this->regex->replace($pattern, self::TRUSTED_PLACEHOLDER, $run);
     }
 
     /**
