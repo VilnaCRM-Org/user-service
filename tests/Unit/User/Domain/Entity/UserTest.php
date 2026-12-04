@@ -65,6 +65,7 @@ final class UserTest extends UserTestCase
     public function testConfirmLeavesEmailAndPendingEmailUntouched(): void
     {
         $originalEmail = $this->user->getEmail();
+        $originalNormalizedEmail = $this->user->getNormalizedEmail();
         $pendingEmail = $this->faker->unique()->safeEmail();
         $this->user->setPendingEmail($pendingEmail);
         $token =
@@ -81,6 +82,10 @@ final class UserTest extends UserTestCase
 
         $this->assertTrue($this->user->isConfirmed());
         $this->assertSame($originalEmail, $this->user->getEmail());
+        $this->assertSame(
+            $originalNormalizedEmail,
+            $this->user->getNormalizedEmail()
+        );
         $this->assertSame($pendingEmail, $this->user->getPendingEmail());
     }
 
