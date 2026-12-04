@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Behat\UserContext;
 
 use App\User\Domain\Entity\ConfirmationToken;
+use App\User\Domain\Entity\User;
 use Behat\Behat\Context\Context;
 use Behat\Behat\Hook\Scope\BeforeScenarioScope;
 use Faker\Factory;
 use Faker\Generator;
+use PHPUnit\Framework\Assert;
 use Psr\Cache\CacheItemPoolInterface;
 
 final class UserContext implements Context
@@ -92,9 +94,7 @@ final class UserContext implements Context
     public function userWithEmailIsConfirmed(string $email): void
     {
         $user = $this->userManagement->userRepository->findByEmail($email);
-        if ($user === null) {
-            throw new \RuntimeException("User with email {$email} not found");
-        }
+        Assert::assertInstanceOf(User::class, $user);
 
         $user->setConfirmed(true);
         $this->userManagement->userRepository->save($user);

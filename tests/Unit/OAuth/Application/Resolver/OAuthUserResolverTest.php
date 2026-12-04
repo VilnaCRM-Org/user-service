@@ -170,7 +170,6 @@ final class OAuthUserResolverTest extends UnitTestCase
         $provider = $this->createProvider();
         $email = $this->faker->safeEmail();
         $user = $this->createUser($email);
-        $this->assertFalse($user->isConfirmed());
 
         $this->arrangeNoIdentityMatch();
         $this->findUserByEmailQueryHandler->method('find')
@@ -179,12 +178,12 @@ final class OAuthUserResolverTest extends UnitTestCase
         $this->socialIdentityRepo->expects($this->never())->method('save');
         $this->userRepo->expects($this->never())->method('save');
 
-        try {
-            $this->resolver->resolve($provider, $this->createProfile($email));
-            $this->fail('The unconfirmed account must not be linked.');
-        } catch (UnconfirmedAccountLinkException) {
-            $this->assertFalse($user->isConfirmed());
-        }
+        $this->expectException(UnconfirmedAccountLinkException::class);
+        $this->expectExceptionMessage(
+            'Refusing to link a social identity to an unconfirmed local account'
+        );
+
+        $this->resolver->resolve($provider, $this->createProfile($email));
     }
 
     public function testResolveCreatesNewUserWhenNoMatch(): void
