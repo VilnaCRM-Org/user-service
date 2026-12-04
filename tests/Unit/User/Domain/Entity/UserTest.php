@@ -62,6 +62,28 @@ final class UserTest extends UserTestCase
         $this->assertTrue($this->user->isConfirmed());
     }
 
+    public function testConfirmLeavesEmailAndPendingEmailUntouched(): void
+    {
+        $originalEmail = $this->user->getEmail();
+        $pendingEmail = $this->faker->unique()->safeEmail();
+        $this->user->setPendingEmail($pendingEmail);
+        $token =
+            $this->confirmationTokenFactory->create($this->faker->uuid());
+        $eventID = $this->faker->uuid();
+        $this->userConfirmedEventFactory->method('create')
+            ->willReturn(new UserConfirmedEvent($token->getTokenValue(), $eventID));
+
+        $this->user->confirm(
+            $token,
+            $eventID,
+            $this->userConfirmedEventFactory
+        );
+
+        $this->assertTrue($this->user->isConfirmed());
+        $this->assertSame($originalEmail, $this->user->getEmail());
+        $this->assertSame($pendingEmail, $this->user->getPendingEmail());
+    }
+
     public function testUpdate(): void
     {
         $oldEmail = $this->user->getEmail();
