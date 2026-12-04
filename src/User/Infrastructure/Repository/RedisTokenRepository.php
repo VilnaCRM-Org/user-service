@@ -67,7 +67,9 @@ final readonly class RedisTokenRepository implements TokenRepositoryInterface
         // Hash mirrors ConfirmationTokenFactory::createFromPlainToken(); kept
         // inline because the project's PHPMD cleancode ruleset forbids static
         // access here. The tests pin both sides to the same algorithm.
-        return $this->findByHash(hash('sha256', $tokenValue));
+        $token = $this->findByHash(hash('sha256', $tokenValue));
+
+        return $this->isCurrentTokenOfUser($token) ? $token : null;
     }
 
     #[\Override]
@@ -100,17 +102,33 @@ final readonly class RedisTokenRepository implements TokenRepositoryInterface
         );
     }
 
+    /**
+     * The user-ID key always names the token saved last, so a digest that is
+     * no longer the user's current token (for example one left behind by two
+     * concurrent resends) can never confirm the user.
+     */
+    private function isCurrentTokenOfUser(
+        ?ConfirmationTokenInterface $token
+    ): bool {
+        if ($token === null) {
+            return false;
+        }
+
+        $current = $this->findByUserId($token->getUserID());
+
+        return $current?->getTokenValue() === $token->getTokenValue();
+    }
+
     private function deleteSupersededTokenValue(ConfirmationToken $token): void
     {
         $existing = $this->findByUserId($token->getUserID());
 
-        if (
-            $existing === null
-            || $existing->getTokenValue() === $token->getTokenValue()
-        ) {
+        if ($existing === null) {
             return;
         }
 
+        // Re-saving the same token removes its key here and writes it again
+        // right after, so the delete needs no extra branch.
         $this->redisAdapter->delete(
             $this->buildKey(self::TOKEN_VALUE_PREFIX, $existing->getTokenValue())
         );

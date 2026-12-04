@@ -48,13 +48,15 @@ final class RedisTokenRepositoryTest extends UserIntegrationTestCase
 
         $cache = $this->container->get('cache.app');
         $this->assertInstanceOf(CacheItemPoolInterface::class, $cache);
-        $this->assertFalse($cache->hasItem('token-tokenValue-' . $tokenValue));
+        $rawKeyExists = $cache->hasItem('token-tokenValue-' . $tokenValue);
         $byDigest = $cache->getItem('token-tokenValue-' . $token->getTokenValue())->get();
         $byUser = $cache->getItem('token-userID-' . $userId)->get();
+        $this->tokenRepository->delete($token);
+
+        $this->assertFalse($rawKeyExists);
         $this->assertIsString($byDigest);
         $this->assertStringNotContainsString($tokenValue, $byDigest);
         $this->assertSame($byDigest, $byUser);
-        $this->tokenRepository->delete($token);
     }
 
     public function testFindByUserId(): void

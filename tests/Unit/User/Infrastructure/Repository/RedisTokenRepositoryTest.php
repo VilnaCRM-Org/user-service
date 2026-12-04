@@ -65,7 +65,10 @@ final class RedisTokenRepositoryTest extends UnitTestCase
     public function testSaveStoresOnlyTheWhitelistedFieldsWithTheDigest(): void
     {
         $userId = $this->faker->uuid();
-        $token = $this->tokenFactory->create($userId);
+        $token = $this->tokenFactory->createFromPlainToken(
+            $this->faker->sha256(),
+            $userId
+        );
         $token->setTimesSent(2);
 
         $this->repository->save($token);
@@ -156,6 +159,22 @@ final class RedisTokenRepositoryTest extends UnitTestCase
         );
         $this->assertNull($this->repository->find($previous->getPlainToken()));
         $this->assertNotNull($this->repository->find($rotated->getPlainToken()));
+    }
+
+    public function testFindRejectsADigestThatIsNoLongerTheUsersToken(): void
+    {
+        $userId = $this->faker->uuid();
+        $stale = $this->tokenFactory->create($userId);
+        $this->repository->save($stale);
+        $staleKey = 'token-tokenValue-' . $stale->getTokenValue();
+        $staleDocument = $this->cache->getItem($staleKey)->get();
+        $current = $this->tokenFactory->rotate($stale);
+        $this->repository->save($current);
+
+        $this->cache->save($this->cache->getItem($staleKey)->set($staleDocument));
+
+        $this->assertNull($this->repository->find($stale->getPlainToken()));
+        $this->assertNotNull($this->repository->find($current->getPlainToken()));
     }
 
     public function testSavingTheSameTokenAgainKeepsItAvailable(): void
