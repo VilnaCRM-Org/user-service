@@ -20,7 +20,10 @@ final readonly class ConfirmationTokenFactory implements
         return $this->createFromPlainToken($this->generatePlainToken(), $userID);
     }
 
-    #[\Override]
+    /**
+     * Wraps a known plaintext token. Not part of the factory interface: only
+     * fixtures and tests that must know the plaintext depend on it.
+     */
     public function createFromPlainToken(
         string $plainToken,
         string $userID

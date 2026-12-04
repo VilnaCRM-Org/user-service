@@ -173,6 +173,7 @@ final class ResendEmailMutationResolverTest extends UnitTestCase
 
         $this->mockConfirmationEmailFactory->expects($this->once())
             ->method('create')
+            ->with($token, $user)
             ->willReturn($confirmationEmail);
 
         $this->mockEmailCmdFactory->expects($this->once())

@@ -6,7 +6,7 @@ namespace App\Shared\Infrastructure\Fixture\Seeder;
 
 use App\Shared\Infrastructure\Fixture\SchemathesisFixtures;
 use App\User\Domain\Entity\UserInterface;
-use App\User\Domain\Factory\ConfirmationTokenFactoryInterface;
+use App\User\Domain\Factory\ConfirmationTokenFactory;
 use App\User\Domain\Repository\TokenRepositoryInterface;
 use DateTimeImmutable;
 
@@ -14,7 +14,7 @@ final readonly class SchemathesisConfirmationTokenSeeder
 {
     public function __construct(
         private TokenRepositoryInterface $tokenRepository,
-        private ConfirmationTokenFactoryInterface $tokenFactory
+        private ConfirmationTokenFactory $tokenFactory
     ) {
     }
 

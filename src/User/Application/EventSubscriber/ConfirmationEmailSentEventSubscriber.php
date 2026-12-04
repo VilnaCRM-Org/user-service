@@ -33,9 +33,17 @@ final readonly class ConfirmationEmailSentEventSubscriber implements
 
         $token = $this->tokenRepository->find($tokenValue);
 
-        if ($token !== null) {
-            $this->tokenRepository->save($token);
+        if ($token === null) {
+            // A resend replaced the token (or it expired) before this event
+            // was handled; its link could no longer confirm the user.
+            $this->logger->info(
+                'Skipped a confirmation e-mail whose token is no longer current'
+            );
+
+            return;
         }
+
+        $this->tokenRepository->save($token);
 
         $email = $this->createConfirmationEmail(
             $emailAddress,

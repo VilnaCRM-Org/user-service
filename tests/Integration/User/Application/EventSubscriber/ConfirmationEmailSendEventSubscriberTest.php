@@ -6,7 +6,9 @@ namespace App\Tests\Integration\User\Application\EventSubscriber;
 
 use App\Tests\Integration\TestEmailSendingUtils;
 use App\User\Application\EventSubscriber\ConfirmationEmailSentEventSubscriber;
+use App\User\Domain\Entity\ConfirmationToken;
 use App\User\Domain\Event\ConfirmationEmailSentEvent;
+use App\User\Domain\Repository\TokenRepositoryInterface;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 
 final class ConfirmationEmailSendEventSubscriberTest extends UserEventSubscriberIntegrationTestCase
@@ -29,6 +31,13 @@ final class ConfirmationEmailSendEventSubscriberTest extends UserEventSubscriber
     {
         $tokenValue = $this->faker->uuid();
         $emailAddress = $this->faker->email();
+        $this->container->get(TokenRepositoryInterface::class)->save(
+            new ConfirmationToken(
+                hash('sha256', $tokenValue),
+                $this->faker->uuid(),
+                $tokenValue
+            )
+        );
         $event = new ConfirmationEmailSentEvent(
             $tokenValue,
             $emailAddress,

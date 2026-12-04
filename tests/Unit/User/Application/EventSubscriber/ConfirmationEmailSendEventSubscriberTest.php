@@ -92,6 +92,26 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
         $this->getSubscriber()->__invoke($event);
     }
 
+    public function testInvokeSkipsAnEmailWhoseTokenIsNoLongerCurrent(): void
+    {
+        $token = $this->confirmationTokenFactory->create($this->faker->uuid());
+        $event = new ConfirmationEmailSentEvent(
+            (string) $token->getPlainToken(),
+            $this->faker->email(),
+            $this->faker->uuid()
+        );
+
+        $this->tokenRepository->expects($this->once())
+            ->method('find')
+            ->with($token->getPlainToken())
+            ->willReturn(null);
+        $this->tokenRepository->expects($this->never())->method('save');
+        $this->mailer->expects($this->never())->method('send');
+        $this->logger->expects($this->once())->method('info');
+
+        $this->getSubscriber()->__invoke($event);
+    }
+
     public function testSubscribedTo(): void
     {
         $this->assertSame(
