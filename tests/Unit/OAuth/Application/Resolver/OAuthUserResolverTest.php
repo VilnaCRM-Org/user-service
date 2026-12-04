@@ -169,7 +169,9 @@ final class OAuthUserResolverTest extends UnitTestCase
     {
         $provider = $this->createProvider();
         $email = $this->faker->safeEmail();
-        $user = $this->createUser($email);
+        $user = $this->createMock(User::class);
+        $user->method('isConfirmed')->willReturn(false);
+        $user->expects($this->never())->method('setConfirmed');
 
         $this->arrangeNoIdentityMatch();
         $this->findUserByEmailQueryHandler->method('find')
