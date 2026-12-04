@@ -35,7 +35,7 @@ final class UserLifecycleMemoryTest extends RestMemoryWebTestCase
             ['response' => $response] = $this->requestJson(
                 'PATCH',
                 '/api/users/confirm',
-                ['token' => $token->getTokenValue()],
+                ['token' => $token->getPlainToken()],
                 [],
                 [],
                 'application/merge-patch+json'

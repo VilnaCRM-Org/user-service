@@ -7,6 +7,7 @@ namespace App\User\Domain\Factory\Event;
 use App\User\Domain\Entity\ConfirmationTokenInterface;
 use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Event\ConfirmationEmailSentEvent;
+use LogicException;
 
 final class ConfirmationEmailSendEventFactory implements
     ConfirmationEmailSendEventFactoryInterface
@@ -18,7 +19,9 @@ final class ConfirmationEmailSendEventFactory implements
         string $eventID,
     ): ConfirmationEmailSentEvent {
         return new ConfirmationEmailSentEvent(
-            $token->getTokenValue(),
+            $token->getPlainToken() ?? throw new LogicException(
+                'The plaintext confirmation token exists only on an issued token.'
+            ),
             $user->getEmail(),
             $eventID,
         );

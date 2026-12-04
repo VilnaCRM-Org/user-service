@@ -7,6 +7,7 @@ namespace App\Tests\Integration\User\Infrastructure\Repository;
 use App\Tests\Integration\User\UserIntegrationTestCase;
 use App\User\Domain\Entity\ConfirmationToken;
 use App\User\Domain\Repository\TokenRepositoryInterface;
+use Symfony\Component\Cache\Adapter\RedisAdapter;
 
 final class RedisTokenRepositoryTest extends UserIntegrationTestCase
 {
@@ -26,29 +27,45 @@ final class RedisTokenRepositoryTest extends UserIntegrationTestCase
     {
         $tokenValue = $this->faker->uuid();
         $userId = $this->faker->uuid();
-        $token = new ConfirmationToken($tokenValue, $userId);
+        $token = $this->issueToken($tokenValue, $userId);
 
         $this->tokenRepository->save($token);
 
         $foundToken = $this->tokenRepository->find($tokenValue);
 
         $this->assertInstanceOf(ConfirmationToken::class, $foundToken);
-        $this->assertEquals($tokenValue, $foundToken->getTokenValue());
+        $this->assertSame(hash('sha256', $tokenValue), $foundToken->getTokenValue());
         $this->assertEquals($userId, $foundToken->getUserID());
+    }
+
+    public function testRawTokenIsNeverStoredInRedis(): void
+    {
+        $tokenValue = $this->faker->sha256();
+        $userId = $this->faker->uuid();
+        $token = $this->issueToken($tokenValue, $userId);
+
+        $this->tokenRepository->save($token);
+
+        $redis = RedisAdapter::createConnection($_SERVER['REDIS_URL']);
+        $this->assertSame([], $redis->keys('*' . $tokenValue . '*'));
+        $digestKeys = $redis->keys('*token-tokenValue-' . $token->getTokenValue());
+        $this->assertCount(1, $digestKeys);
+        $this->assertStringNotContainsString($tokenValue, (string) $redis->get($digestKeys[0]));
+        $this->tokenRepository->delete($token);
     }
 
     public function testFindByUserId(): void
     {
         $tokenValue = $this->faker->uuid();
         $userId = $this->faker->uuid();
-        $token = new ConfirmationToken($tokenValue, $userId);
+        $token = $this->issueToken($tokenValue, $userId);
 
         $this->tokenRepository->save($token);
 
         $foundToken = $this->tokenRepository->findByUserId($userId);
 
         $this->assertInstanceOf(ConfirmationToken::class, $foundToken);
-        $this->assertEquals($tokenValue, $foundToken->getTokenValue());
+        $this->assertSame(hash('sha256', $tokenValue), $foundToken->getTokenValue());
         $this->assertEquals($userId, $foundToken->getUserID());
     }
 
@@ -56,7 +73,7 @@ final class RedisTokenRepositoryTest extends UserIntegrationTestCase
     {
         $tokenValue = $this->faker->uuid();
         $userId = $this->faker->uuid();
-        $token = new ConfirmationToken($tokenValue, $userId);
+        $token = $this->issueToken($tokenValue, $userId);
 
         $this->tokenRepository->save($token);
 
@@ -73,7 +90,7 @@ final class RedisTokenRepositoryTest extends UserIntegrationTestCase
     {
         $tokenValue = $this->faker->uuid();
         $userId = $this->faker->uuid();
-        $token = new ConfirmationToken($tokenValue, $userId);
+        $token = $this->issueToken($tokenValue, $userId);
 
         $token->send();
 
@@ -86,5 +103,10 @@ final class RedisTokenRepositoryTest extends UserIntegrationTestCase
 
         $this->expectException(\App\User\Domain\Exception\UserTimedOutException::class);
         $foundToken->send();
+    }
+
+    private function issueToken(string $plainToken, string $userId): ConfirmationToken
+    {
+        return new ConfirmationToken(hash('sha256', $plainToken), $userId, $plainToken);
     }
 }

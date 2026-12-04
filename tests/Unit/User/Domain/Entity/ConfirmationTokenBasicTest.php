@@ -27,6 +27,26 @@ final class ConfirmationTokenBasicTest extends UnitTestCase
             $this->confirmationTokenFactory->create($this->faker->uuid());
     }
 
+    public function testReconstitutedTokenHasNoPlainToken(): void
+    {
+        $digest = hash('sha256', $this->faker->uuid());
+
+        $token = new ConfirmationToken($digest, $this->faker->uuid());
+
+        $this->assertNull($token->getPlainToken());
+        $this->assertSame($digest, $token->getTokenValue());
+    }
+
+    public function testTokenKeepsTheTransientPlainTokenItWasGiven(): void
+    {
+        $plain = $this->faker->uuid();
+
+        $token = new ConfirmationToken(hash('sha256', $plain), 'user', $plain);
+
+        $this->assertSame($plain, $token->getPlainToken());
+        $this->assertSame(hash('sha256', $plain), $token->getTokenValue());
+    }
+
     public function testSend(): void
     {
         $this->confirmationToken->send();

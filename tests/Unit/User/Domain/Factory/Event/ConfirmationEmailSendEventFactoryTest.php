@@ -7,6 +7,7 @@ namespace App\Tests\Unit\User\Domain\Factory\Event;
 use App\Shared\Infrastructure\Factory\UuidFactory;
 use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Unit\UnitTestCase;
+use App\User\Domain\Entity\ConfirmationToken;
 use App\User\Domain\Event\ConfirmationEmailSentEvent;
 use App\User\Domain\Factory\ConfirmationTokenFactory;
 use App\User\Domain\Factory\ConfirmationTokenFactoryInterface;
@@ -35,6 +36,25 @@ final class ConfirmationEmailSendEventFactoryTest extends UnitTestCase
         );
     }
 
+    public function testCreateEventRequiresPlainToken(): void
+    {
+        $userId = $this->faker->uuid();
+        $user = $this->userFactory->create(
+            $this->faker->email(),
+            $this->faker->name(),
+            $this->faker->password(),
+            $this->transformer->transformFromString($userId)
+        );
+        $storedToken = new ConfirmationToken(
+            hash('sha256', $this->faker->uuid()),
+            $userId
+        );
+
+        $this->expectException(\LogicException::class);
+
+        $this->factory->create($storedToken, $user, $this->faker->uuid());
+    }
+
     public function testCreateEvent(): void
     {
         $email = $this->faker->email();
@@ -57,7 +77,8 @@ final class ConfirmationEmailSendEventFactoryTest extends UnitTestCase
             ConfirmationEmailSentEvent::class,
             $event
         );
-        $this->assertEquals($token->getTokenValue(), $event->tokenValue);
+        $this->assertSame($token->getPlainToken(), $event->tokenValue);
+        $this->assertNotSame($token->getTokenValue(), $event->tokenValue);
         $this->assertEquals($user->getEmail(), $event->emailAddress);
     }
 }

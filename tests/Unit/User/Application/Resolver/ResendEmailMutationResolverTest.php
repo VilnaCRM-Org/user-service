@@ -110,16 +110,38 @@ final class ResendEmailMutationResolverTest extends UnitTestCase
         ConfirmationEmailInterface $confirmationEmail,
         SendConfirmationEmailCommand $command
     ): void {
-        $userId = $user->getID();
         $this->tokenRepository->expects($this->once())
             ->method('findByUserId')
-            ->with($this->equalTo($userId))
+            ->with($this->equalTo($user->getID()))
             ->willReturn($token);
+
+        $rotatedToken = $this->expectRotation($token);
 
         $this->mockConfirmationEmailFactory->expects($this->once())
             ->method('create')
+            ->with($rotatedToken, $user)
             ->willReturn($confirmationEmail);
 
+        $this->expectDispatch($confirmationEmail, $command);
+    }
+
+    private function expectRotation(
+        ConfirmationTokenInterface $token
+    ): ConfirmationTokenInterface {
+        $rotatedToken = $this->confirmationTokenFactory->rotate($token);
+        $this->tokenFactory->expects($this->once())
+            ->method('rotate')
+            ->with($token)
+            ->willReturn($rotatedToken);
+        $this->tokenFactory->expects($this->never())->method('create');
+
+        return $rotatedToken;
+    }
+
+    private function expectDispatch(
+        ConfirmationEmailInterface $confirmationEmail,
+        SendConfirmationEmailCommand $command
+    ): void {
         $this->mockEmailCmdFactory->expects($this->once())
             ->method('create')
             ->with($confirmationEmail)
@@ -145,7 +167,9 @@ final class ResendEmailMutationResolverTest extends UnitTestCase
 
         $this->tokenFactory->expects($this->once())
             ->method('create')
+            ->with($userId)
             ->willReturn($token);
+        $this->tokenFactory->expects($this->never())->method('rotate');
 
         $this->mockConfirmationEmailFactory->expects($this->once())
             ->method('create')

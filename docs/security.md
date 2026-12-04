@@ -322,6 +322,17 @@ Multiple validators ensure token integrity:
 - `TokenUsageValidator`: Verifies the token hasn't been used
 - `UserTokenMatchValidator`: Confirms the token belongs to the correct user
 
+### Email Confirmation Tokens at Rest
+
+Email confirmation tokens are stored in Redis only as a SHA-256 digest, like the password reset tokens in MongoDB. Redis read access (a `SCAN`, an RDB or AOF dump, a replica) therefore never yields a usable token.
+
+- **Keys and value.** `RedisTokenRepository` writes `token-tokenValue-<sha256>` and `token-userID-<user id>`. The stored JSON document is built from an explicit field list (`tokenValue` holding the digest, `userID`, `timesSent`, `allowedToSendAfter`), so a field added to the entity later cannot leak into Redis by accident. The raw token appears in no key and no value.
+- **Transient raw token.** `ConfirmationTokenFactory` generates the raw token with `random_bytes()`; `ConfirmationToken::issue()` keeps it in memory only (`getPlainToken()`, `null` on a token loaded from Redis) so the confirmation link can be built. The e-mail link is the only place the raw value is used.
+- **Lookup.** `TokenRepositoryInterface::find()` takes the raw token from the client and hashes it before the lookup. `findByHash()` takes a stored digest as is (the `UserConfirmedEvent` carries the digest, and its subscriber deletes the token by it).
+- **Resend rotates the token.** A digest cannot be turned back into a link, so `ResendEmailProcessor` and `ResendEmailMutationResolver` ask `ConfirmationTokenFactory::rotate()` for a new token. The new token inherits the send count and the next allowed send time of the old one, so the resend throttling cannot be bypassed by rotation. Saving the new token removes the lookup key of the token it replaces, so a user has at most one live confirmation token and an older link stops working.
+- **In transit.** The raw token still travels in the `ConfirmationEmailSentEvent` payload (`tokenValue`) on the `domain-events` transport, from the request to the worker that sends the e-mail. That is transport only; it is not part of the Redis data.
+- **Deployment note.** Tokens written before this change are keyed by their raw value and are no longer found. They expire after 24 hours, and affected users request a new e-mail with the resend operation.
+
 ## Known Vulnerabilities
 
 TBD

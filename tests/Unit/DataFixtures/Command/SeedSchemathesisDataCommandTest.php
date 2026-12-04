@@ -22,6 +22,7 @@ use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Entity\ConfirmationToken;
 use App\User\Domain\Entity\PasswordResetToken;
 use App\User\Domain\Entity\UserInterface;
+use App\User\Domain\Factory\ConfirmationTokenFactory;
 use App\User\Domain\Factory\UserFactory;
 use DateTimeImmutable;
 use Doctrine\ODM\MongoDB\DocumentManager;
@@ -147,7 +148,8 @@ final class SeedSchemathesisDataCommandTest extends UnitTestCase
             $deps['passwordResetTokenRepository']
         );
         $confirmationTokenSeeder = new SchemathesisConfirmationTokenSeeder(
-            $deps['tokenRepository']
+            $deps['tokenRepository'],
+            new ConfirmationTokenFactory(8)
         );
 
         return new SeedSchemathesisDataCommand(
@@ -305,7 +307,10 @@ final class SeedSchemathesisDataCommandTest extends UnitTestCase
                 $documentManager,
                 $authorizationCodeManager
             ),
-            new SchemathesisConfirmationTokenSeeder($tokenRepository),
+            new SchemathesisConfirmationTokenSeeder(
+                $tokenRepository,
+                new ConfirmationTokenFactory(8)
+            ),
             $passwordResetTokenRepository,
             $userRepository
         );
@@ -387,7 +392,10 @@ final class SeedSchemathesisDataCommandTest extends UnitTestCase
     ): void {
         $token = $tokenRepository->getToken();
         $this->assertInstanceOf(ConfirmationToken::class, $token);
-        $this->assertSame(SchemathesisFixtures::CONFIRMATION_TOKEN, $token->getTokenValue());
+        $this->assertSame(
+            hash('sha256', SchemathesisFixtures::CONFIRMATION_TOKEN),
+            $token->getTokenValue()
+        );
         $deltaInSeconds = (new DateTimeImmutable())->getTimestamp()
             - $token->getAllowedToSendAfter()->getTimestamp();
         $this->assertGreaterThanOrEqual(55, $deltaInSeconds);

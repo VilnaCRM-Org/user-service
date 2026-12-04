@@ -78,13 +78,13 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
         $email = $this->emailFactory->create(
             $emailAddress,
             $this->faker->title(),
-            $token->getTokenValue(),
+            $token->getPlainToken(),
             'email/email_confirmation.html.twig'
         );
 
         $this->tokenRepository->expects($this->once())
             ->method('find')
-            ->with($token->getTokenValue())
+            ->with($token->getPlainToken())
             ->willReturn($token);
 
         $this->testInvokeSetExpectations($token, $email, $emailAddress);
@@ -117,7 +117,7 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
         Email $email,
         string $emailAddress
     ): void {
-        $tokenValue = $token->getTokenValue();
+        $tokenValue = (string) $token->getPlainToken();
         $subject = $email->getSubject();
         $confirmationUrl = self::FRONTEND_BASE_URL
             . '/confirm-email?token=' . urlencode($tokenValue);

@@ -35,8 +35,10 @@ final readonly class ResendEmailMutationResolver implements
     {
         $user = $item;
 
-        $token = $this->tokenRepository->findByUserId($user->getId())
-            ?? $this->tokenFactory->create($user->getId());
+        $existingToken = $this->tokenRepository->findByUserId($user->getId());
+        $token = $existingToken === null
+            ? $this->tokenFactory->create($user->getId())
+            : $this->tokenFactory->rotate($existingToken);
 
         $this->commandBus->dispatch(
             $this->emailCmdFactory->create(
