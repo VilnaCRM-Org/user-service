@@ -83,7 +83,7 @@ final class OAuthExceptionListener
         UnconfirmedAccountLinkException::class => [
             'error_code' => 'unconfirmed_account_link',
             'status' => Response::HTTP_CONFLICT,
-            'detail' => 'An unconfirmed account uses this email. Confirm it or reset its password.',
+            'detail' => 'An unconfirmed account has this email. Confirm it and reset the password.',
         ],
         SocialIdentityUnlinkedException::class => [
             'error_code' => 'social_identity_unlinked',

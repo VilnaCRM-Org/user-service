@@ -146,7 +146,7 @@ final class OAuthExceptionListenerTest extends UnitTestCase
         );
         $this->assertResponseDetail(
             $event,
-            'An unconfirmed account uses this email. Confirm it or reset its password.'
+            'An unconfirmed account has this email. Confirm it and reset the password.'
         );
     }
 

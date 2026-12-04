@@ -123,7 +123,7 @@ silently re-attaching it by e-mail. Linking it again from settings clears that m
 Sign-in auto-links a verified provider e-mail only to an account whose e-mail is confirmed. An account that
 was registered but never confirmed is refused with `409 unconfirmed_account_link` and is neither linked nor
 confirmed, so a pre-registered account cannot capture a later social sign-in (#468). Its owner confirms the
-e-mail or resets the password first.
+e-mail and resets the password first; a reset alone does not confirm the account.
 
 ### Two-factor status on the User resource
 
