@@ -7,7 +7,7 @@ namespace App\Tests\Integration\User\Infrastructure\Repository;
 use App\Tests\Integration\User\UserIntegrationTestCase;
 use App\User\Domain\Entity\ConfirmationToken;
 use App\User\Domain\Repository\TokenRepositoryInterface;
-use Symfony\Component\Cache\Adapter\RedisAdapter;
+use Psr\Cache\CacheItemPoolInterface;
 
 final class RedisTokenRepositoryTest extends UserIntegrationTestCase
 {
@@ -46,11 +46,14 @@ final class RedisTokenRepositoryTest extends UserIntegrationTestCase
 
         $this->tokenRepository->save($token);
 
-        $redis = RedisAdapter::createConnection($_SERVER['REDIS_URL']);
-        $this->assertSame([], $redis->keys('*' . $tokenValue . '*'));
-        $digestKeys = $redis->keys('*token-tokenValue-' . $token->getTokenValue());
-        $this->assertCount(1, $digestKeys);
-        $this->assertStringNotContainsString($tokenValue, (string) $redis->get($digestKeys[0]));
+        $cache = $this->container->get('cache.app');
+        $this->assertInstanceOf(CacheItemPoolInterface::class, $cache);
+        $this->assertFalse($cache->hasItem('token-tokenValue-' . $tokenValue));
+        $byDigest = $cache->getItem('token-tokenValue-' . $token->getTokenValue())->get();
+        $byUser = $cache->getItem('token-userID-' . $userId)->get();
+        $this->assertIsString($byDigest);
+        $this->assertStringNotContainsString($tokenValue, $byDigest);
+        $this->assertSame($byDigest, $byUser);
         $this->tokenRepository->delete($token);
     }
 
