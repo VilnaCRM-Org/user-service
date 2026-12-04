@@ -120,7 +120,10 @@ linked provider, no registered passkey and no password its owner knows
 accounts created by social or passkey sign-up start without one). An explicit unlink is remembered: the next
 sign-in with that provider account answers `409 social_identity_unlinked` instead of
 silently re-attaching it by e-mail. Linking it again from settings clears that memory.
-Sign-in auto-linking by verified e-mail is unchanged otherwise (see #468).
+Sign-in auto-links a verified provider e-mail only to an account whose e-mail is confirmed. An account that
+was registered but never confirmed is refused with `409 unconfirmed_account_link` and is neither linked nor
+confirmed, so a pre-registered account cannot capture a later social sign-in (#468). Its owner confirms the
+e-mail or resets the password first.
 
 ### Two-factor status on the User resource
 

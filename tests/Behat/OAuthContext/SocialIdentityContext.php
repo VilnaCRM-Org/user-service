@@ -147,6 +147,14 @@ final readonly class SocialIdentityContext implements Context
     }
 
     /**
+     * @Then user :email should still be unconfirmed
+     */
+    public function userShouldStillBeUnconfirmed(string $email): void
+    {
+        Assert::assertFalse($this->requireUser($email)->isConfirmed());
+    }
+
+    /**
      * @Then user :email should have :count linked social identities
      */
     public function userShouldHaveLinkedSocialIdentities(string $email, int $count): void

@@ -99,12 +99,12 @@ final class OAuthSocialFlowIntegrationTest extends AuthIntegrationTestCase
         );
     }
 
-    public function testSocialCallbackAutoLinksExistingLocalUserAndConfirmsAccount(): void
+    public function testSocialCallbackAutoLinksExistingConfirmedLocalUser(): void
     {
         $provider = 'github';
         $code = 'auto-link-user';
         $email = DeterministicOAuthProvider::emailFor($provider, $code);
-        $existingUser = $this->createLocalUser($email, false, false);
+        $existingUser = $this->createLocalUser($email, false, true);
         $flow = $this->initiateFlow($provider);
 
         ['response' => $response, 'body' => $body] = $this->completeFlow(
@@ -118,6 +118,31 @@ final class OAuthSocialFlowIntegrationTest extends AuthIntegrationTestCase
         $this->assertSame(false, $body['2fa_enabled'] ?? null);
         $this->assertSame([], $this->recordingOAuthPublisher->createdEvents());
         $this->assertUserWasAutoLinked($existingUser, $email, $provider);
+    }
+
+    public function testSocialCallbackRefusesToLinkUnconfirmedLocalUser(): void
+    {
+        $provider = 'github';
+        $code = 'unconfirmed-user';
+        $email = DeterministicOAuthProvider::emailFor($provider, $code);
+        $existingUser = $this->createLocalUser($email, false, false);
+        $flow = $this->initiateFlow($provider);
+
+        ['response' => $response, 'body' => $body] = $this->completeFlow(
+            $provider,
+            $code,
+            $flow['state'],
+            $flow['cookie'],
+        );
+
+        $this->assertProblem($response, $body, 409, 'unconfirmed_account_link');
+        $this->assertFalse($this->requireUserByEmail($email)->isConfirmed());
+        $this->assertNull(
+            $this->socialIdentityRepository->findByUserIdAndProvider(
+                $existingUser->getId(),
+                OAuthProvider::fromString($provider),
+            ),
+        );
     }
 
     public function testSocialCallbackStartsTwoFactorFlowForLinkedUser(): void

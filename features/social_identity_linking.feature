@@ -258,6 +258,7 @@ Feature: Social identity linking
 
   Scenario: The next sign-in does not silently re-attach an unlinked provider
     Given user with email "github-unlink-resignin@oauth.example.test" and password "passWORD1" exists
+    And user with email "github-unlink-resignin@oauth.example.test" is confirmed
     And the "github" account "unlink-resignin" is linked to user "github-unlink-resignin@oauth.example.test"
     And I am authenticated as user "github-unlink-resignin@oauth.example.test"
     When I unlink the "github" social identity through GraphQL
@@ -269,6 +270,21 @@ Feature: Social identity linking
     Then the response status code should be 409
     And the response should contain "social_identity_unlinked"
     And user "github-unlink-resignin@oauth.example.test" should not have a linked "github" identity
+
+  Scenario: A sign-in never links a provider to an unconfirmed account that shares its e-mail
+    Given user with email "github-prehijack@oauth.example.test" and password "attackerPASS1" exists
+    When GET request is send to "/api/auth/social/github"
+    Then the response status code should be 302
+    And I store the OAuth state from the redirect location as "prehijack_state"
+    And I store the "oauth_flow_binding" cookie from the response as "prehijack_cookie"
+    When I complete social OAuth for provider "github" with code "prehijack" using stored state "prehijack_state" and cookie "prehijack_cookie"
+    Then the response status code should be 409
+    And the response should contain "unconfirmed_account_link"
+    And the response should not carry any token or session cookie
+    And user "github-prehijack@oauth.example.test" should still be unconfirmed
+    And user "github-prehijack@oauth.example.test" should not have a linked "github" identity
+    And user "github-prehijack@oauth.example.test" should have 0 linked social identities
+    And no social identity linked event should have been published
 
   Scenario: An unlinked provider can be linked again explicitly
     Given user with email "relink@test.com" and password "passWORD1" exists

@@ -87,6 +87,20 @@ final class UserContext implements Context
     }
 
     /**
+     * @Given user with email :email is confirmed
+     */
+    public function userWithEmailIsConfirmed(string $email): void
+    {
+        $user = $this->userManagement->userRepository->findByEmail($email);
+        if ($user === null) {
+            throw new \RuntimeException("User with email {$email} not found");
+        }
+
+        $user->setConfirmed(true);
+        $this->userManagement->userRepository->save($user);
+    }
+
+    /**
      * @Given user with email :email exists
      */
     public function userWithEmailExists(string $email): void

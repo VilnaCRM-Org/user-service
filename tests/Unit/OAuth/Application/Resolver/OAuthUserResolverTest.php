@@ -8,6 +8,7 @@ use App\OAuth\Application\Factory\OAuthUserFactory;
 use App\OAuth\Application\Resolver\OAuthUserResolver;
 use App\OAuth\Application\Service\SocialIdentityLinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
+use App\OAuth\Domain\Exception\UnconfirmedAccountLinkException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
@@ -123,6 +124,7 @@ final class OAuthUserResolverTest extends UnitTestCase
         $email = $this->faker->safeEmail();
         $submittedEmail = mb_strtoupper($email, 'UTF-8');
         $user = $this->createUser($email);
+        $user->setConfirmed(true);
         $profile = $this->createProfile($submittedEmail);
 
         $this->arrangeNoIdentityMatch();
@@ -163,7 +165,7 @@ final class OAuthUserResolverTest extends UnitTestCase
         $this->assertFalse($result->newlyCreated);
     }
 
-    public function testResolveAutoLinkConfirmsUnconfirmedUser(): void
+    public function testResolveRefusesToAutoLinkUnconfirmedUser(): void
     {
         $provider = $this->createProvider();
         $email = $this->faker->safeEmail();
@@ -174,15 +176,15 @@ final class OAuthUserResolverTest extends UnitTestCase
         $this->findUserByEmailQueryHandler->method('find')
             ->with($email)
             ->willReturn($user);
+        $this->socialIdentityRepo->expects($this->never())->method('save');
+        $this->userRepo->expects($this->never())->method('save');
 
-        $this->userRepo->expects($this->once())->method('save');
-
-        $result = $this->resolver->resolve(
-            $provider,
-            $this->createProfile($email)
-        );
-
-        $this->assertTrue($result->user->isConfirmed());
+        try {
+            $this->resolver->resolve($provider, $this->createProfile($email));
+            $this->fail('The unconfirmed account must not be linked.');
+        } catch (UnconfirmedAccountLinkException) {
+            $this->assertFalse($user->isConfirmed());
+        }
     }
 
     public function testResolveCreatesNewUserWhenNoMatch(): void
@@ -345,23 +347,6 @@ final class OAuthUserResolverTest extends UnitTestCase
             $provider,
             $this->createUnverifiedProfile($this->faker->safeEmail()),
         );
-    }
-
-    public function testResolveAutoLinkSkipsSaveIfAlreadyConfirmed(): void
-    {
-        $provider = OAuthProvider::fromString($this->faker->word());
-        $email = $this->faker->safeEmail();
-        $user = $this->createUser($email);
-        $user->setConfirmed(true);
-
-        $this->arrangeNoIdentityMatch();
-        $this->findUserByEmailQueryHandler->method('find')
-            ->with($email)
-            ->willReturn($user);
-
-        $this->userRepo->expects($this->never())->method('save');
-
-        $this->resolver->resolve($provider, $this->createProfile($email));
     }
 
     private function arrangeNoIdentityMatch(): void
