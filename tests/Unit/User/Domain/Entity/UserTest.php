@@ -74,11 +74,7 @@ final class UserTest extends UserTestCase
         $this->userConfirmedEventFactory->method('create')
             ->willReturn(new UserConfirmedEvent($token->getTokenValue(), $eventID));
 
-        $this->user->confirm(
-            $token,
-            $eventID,
-            $this->userConfirmedEventFactory
-        );
+        $this->user->confirm($token, $eventID, $this->userConfirmedEventFactory);
 
         $this->assertTrue($this->user->isConfirmed());
         $this->assertSame($originalEmail, $this->user->getEmail());
