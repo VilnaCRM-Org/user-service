@@ -31,9 +31,10 @@ final readonly class ConfirmationEmailSentEventSubscriber implements
         $tokenValue = $event->tokenValue;
         $emailAddress = $event->emailAddress;
 
-        $token = $this->tokenRepository->find($tokenValue);
-
-        if ($token === null) {
+        // Read-only check: SendConfirmationEmailCommandHandler already saved
+        // the token. Saving it again here could resurrect it after a
+        // concurrent resend had replaced it.
+        if ($this->tokenRepository->find($tokenValue) === null) {
             // A resend replaced the token (or it expired) before this event
             // was handled; its link could no longer confirm the user.
             $this->logger->info(
@@ -42,8 +43,6 @@ final readonly class ConfirmationEmailSentEventSubscriber implements
 
             return;
         }
-
-        $this->tokenRepository->save($token);
 
         $email = $this->createConfirmationEmail(
             $emailAddress,

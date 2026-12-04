@@ -142,8 +142,7 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
         $confirmationUrl = self::FRONTEND_BASE_URL
             . '/confirm-email?token=' . urlencode($tokenValue);
 
-        $this->tokenRepository->expects($this->once())
-            ->method('save')->with($this->equalTo($token));
+        $this->tokenRepository->expects($this->never())->method('save');
 
         $this->setTranslatorExpectation($email, $confirmationUrl);
 
