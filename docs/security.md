@@ -333,6 +333,36 @@ Email confirmation tokens are stored in Redis only as a SHA-256 digest, like the
 - **In transit.** The raw token still travels in the `ConfirmationEmailSentEvent` payload (`tokenValue`) on the `domain-events` transport, from the request to the worker that sends the e-mail, and on the `failed-domain-events` transport if handling fails, until the message is retried. Those SQS queues therefore hold the raw token until the message is consumed; it is not part of the Redis data. Once a resend replaces the token, a queued message for the old token can no longer confirm the user, and its e-mail is skipped.
 - **Deployment note.** Tokens written before this change are keyed by their raw value and are no longer found. They expire after 24 hours, and affected users request a new e-mail with the resend operation.
 
+## GraphQL Rate Limiting
+
+`POST /api/graphql` cannot bypass an endpoint throttle (CWE-799, #315, #550, #553): every throttled mutation
+consumes the same limiter, with the same key style, as its REST counterpart. Each distinct response name (an
+alias, or the field name when unaliased) consumes its own limiter token; fields that the executor merges under
+one response name are charged once. The table lists every mutation in
+`ApiRateLimitGraphQlResolver::THROTTLED_MUTATIONS`; a unit test checks that each listed mutation exists in the
+GraphQL schema and resolves to at least one limiter target.
+
+| GraphQL mutation | Limiter (key) |
+| --- | --- |
+| `signInUser`, `passkeySignInOptionsUser` | `signin_ip` (`ip:<client IP>`) and `signin_email` (`email:<lower-cased email>`) |
+| `passkeySignInCompleteUser` | `signin_ip` (`ip:<client IP>`) |
+| `refreshTokenUser` | `refresh_token` (`ip:<client IP>`) |
+| `completeTwoFactorUser` | `twofa_verification_ip` (`ip:<client IP>`) and `twofa_verification_user` (`user:<id of the pending session's user>`) |
+| `confirmPasswordResetUser` | `password_reset_confirm` (`ip:<client IP>`) |
+| `requestPasswordResetUser` | `password_reset_ip` (`ip:<client IP>`); the per-email `password_reset` limiter is applied by the handler decorator for both transports |
+| `confirmUser`, `confirmEmailChangeUser`, `cancelEmailChangeUser` | `email_confirmation` (`ip:<client IP>`) |
+| `resendEmailToUser` | `resend_confirmation` (`ip:<client IP>`) and `resend_confirmation_target` (`user:<id>` taken from the IRI or bare `id`; omitted when `id` is missing) |
+| `createUser`, `passkeySignUpOptionsUser`, `passkeySignUpCompleteUser`, `passkeyRegistrationOptionsUser`, `passkeyRegistrationCompleteUser` | `registration` (`ip:<client IP>`) |
+| `updateUser`, `setPasswordUser` | `user_update` (`user:<token subject>`) |
+| `deleteUser` | `user_delete` (`user:<token subject>`) |
+| `signOutUser` / `signOutAllUser` | `signout` / `signout_all` (`user:<token subject>`) |
+| `removeAvatarUser` | `user_avatar` (`user:<token subject>`) |
+| `unlinkSocialIdentityUser` | `social_unlink` (`user:<token subject>`) |
+| `setupTwoFactorUser` / `confirmTwoFactorUser` / `disableTwoFactorUser` | `twofa_setup` / `twofa_confirm` / `twofa_disable` (`user:<token subject>`) |
+| `regenerateRecoveryCodesUser` | `recovery_codes` (`user:<token subject>`) |
+
+Per-user limiters apply only when the request carries a bearer token with a subject.
+
 ## Known Vulnerabilities
 
 TBD

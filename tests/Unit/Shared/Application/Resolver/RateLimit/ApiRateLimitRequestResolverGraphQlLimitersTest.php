@@ -85,6 +85,33 @@ GRAPHQL,
         $this->assertGraphQlLimiters($query, $clientIp, $this->registrationLimiters($clientIp));
     }
 
+    public function testGraphQlResendEmailUsesSameLimitersAsRestRoute(): void
+    {
+        $clientIp = $this->faker->ipv4();
+        $userId = $this->faker->uuid();
+        $query = sprintf(
+            'mutation { resendEmailToUser(input: { id: "/api/users/%s" }) { user { id } } }',
+            $userId
+        );
+
+        $this->assertGraphQlLimiters($query, $clientIp, [
+            ['name' => 'resend_confirmation', 'key' => 'ip:' . $clientIp],
+            ['name' => 'resend_confirmation_target', 'key' => 'user:' . $userId],
+        ]);
+    }
+
+    public function testGraphQlConfirmUserUsesSameLimiterAsRestRoute(): void
+    {
+        $clientIp = $this->faker->ipv4();
+        $query = 'mutation { confirmUser(input: { token: "t" }) { user { id } } }';
+
+        $this->assertGraphQlLimiters(
+            $query,
+            $clientIp,
+            [['name' => 'email_confirmation', 'key' => 'ip:' . $clientIp]]
+        );
+    }
+
     public function testResolveEndpointLimitersForGraphQlSignIn(): void
     {
         $clientIp = $this->faker->ipv4();

@@ -12,7 +12,7 @@ use Symfony\Component\HttpFoundation\Request;
  * their REST counterparts so that POST /api/graphql cannot be used to bypass the
  * per-endpoint sign-in, refresh, 2FA and password-reset throttles.
  *
- * Security: CWE-799 - GraphQL endpoint bypasses per-endpoint rate limiters (#315, #550).
+ * Security: CWE-799 - GraphQL endpoint bypasses per-endpoint rate limiters (#315, #550, #553).
  */
 final readonly class ApiRateLimitGraphQlResolver
 {
@@ -35,6 +35,14 @@ final readonly class ApiRateLimitGraphQlResolver
     public const MUTATION_PASSKEY_SIGN_IN_COMPLETE = 'passkeySignInCompleteUser';
     public const MUTATION_PASSKEY_REGISTRATION_OPTIONS = 'passkeyRegistrationOptionsUser';
     public const MUTATION_PASSKEY_REGISTRATION_COMPLETE = 'passkeyRegistrationCompleteUser';
+    public const MUTATION_CONFIRM_USER = 'confirmUser';
+    public const MUTATION_REQUEST_PASSWORD_RESET = 'requestPasswordResetUser';
+    public const MUTATION_RESEND_EMAIL_TO_USER = 'resendEmailToUser';
+    public const MUTATION_DELETE_USER = 'deleteUser';
+    public const MUTATION_SETUP_TWO_FACTOR = 'setupTwoFactorUser';
+    public const MUTATION_CONFIRM_TWO_FACTOR = 'confirmTwoFactorUser';
+    public const MUTATION_DISABLE_TWO_FACTOR = 'disableTwoFactorUser';
+    public const MUTATION_REGENERATE_RECOVERY_CODES = 'regenerateRecoveryCodesUser';
 
     /**
      * Every GraphQL mutation field this resolver throttles. Must stay equal to the
@@ -60,18 +68,34 @@ final readonly class ApiRateLimitGraphQlResolver
         self::MUTATION_PASSKEY_SIGN_IN_COMPLETE,
         self::MUTATION_PASSKEY_REGISTRATION_OPTIONS,
         self::MUTATION_PASSKEY_REGISTRATION_COMPLETE,
+        self::MUTATION_CONFIRM_USER,
+        self::MUTATION_REQUEST_PASSWORD_RESET,
+        self::MUTATION_RESEND_EMAIL_TO_USER,
+        self::MUTATION_DELETE_USER,
+        self::MUTATION_SETUP_TWO_FACTOR,
+        self::MUTATION_CONFIRM_TWO_FACTOR,
+        self::MUTATION_DISABLE_TWO_FACTOR,
+        self::MUTATION_REGENERATE_RECOVERY_CODES,
     ];
 
     /**
-     * Mutations that create an account or a passkey, throttled per IP like the
-     * REST registration endpoints.
+     * The limiter of each mutation that is throttled per client IP, using the same
+     * limiter names as the REST counterparts.
      */
-    private const REGISTRATION_MUTATIONS = [
-        self::MUTATION_CREATE_USER,
-        self::MUTATION_PASSKEY_SIGN_UP_OPTIONS,
-        self::MUTATION_PASSKEY_SIGN_UP_COMPLETE,
-        self::MUTATION_PASSKEY_REGISTRATION_OPTIONS,
-        self::MUTATION_PASSKEY_REGISTRATION_COMPLETE,
+    private const IP_LIMITERS = [
+        self::MUTATION_PASSKEY_SIGN_IN_COMPLETE => 'signin_ip',
+        self::MUTATION_REFRESH_TOKEN => 'refresh_token',
+        self::MUTATION_COMPLETE_TWO_FACTOR => 'twofa_verification_ip',
+        self::MUTATION_CONFIRM_PASSWORD_RESET => 'password_reset_confirm',
+        self::MUTATION_CONFIRM_EMAIL_CHANGE => 'email_confirmation',
+        self::MUTATION_CANCEL_EMAIL_CHANGE => 'email_confirmation',
+        self::MUTATION_CONFIRM_USER => 'email_confirmation',
+        self::MUTATION_REQUEST_PASSWORD_RESET => 'password_reset_ip',
+        self::MUTATION_CREATE_USER => 'registration',
+        self::MUTATION_PASSKEY_SIGN_UP_OPTIONS => 'registration',
+        self::MUTATION_PASSKEY_SIGN_UP_COMPLETE => 'registration',
+        self::MUTATION_PASSKEY_REGISTRATION_OPTIONS => 'registration',
+        self::MUTATION_PASSKEY_REGISTRATION_COMPLETE => 'registration',
     ];
 
     /**
@@ -84,6 +108,11 @@ final readonly class ApiRateLimitGraphQlResolver
         self::MUTATION_SIGN_OUT_ALL => 'signout_all',
         self::MUTATION_REMOVE_AVATAR => 'user_avatar',
         self::MUTATION_UNLINK_SOCIAL_IDENTITY => 'social_unlink',
+        self::MUTATION_DELETE_USER => 'user_delete',
+        self::MUTATION_SETUP_TWO_FACTOR => 'twofa_setup',
+        self::MUTATION_CONFIRM_TWO_FACTOR => 'twofa_confirm',
+        self::MUTATION_DISABLE_TWO_FACTOR => 'twofa_disable',
+        self::MUTATION_REGENERATE_RECOVERY_CODES => 'recovery_codes',
     ];
 
     private const GRAPHQL_PATH = '/api/graphql';
@@ -190,15 +219,9 @@ final readonly class ApiRateLimitGraphQlResolver
                 $request,
                 $input
             ),
-            self::MUTATION_PASSKEY_SIGN_IN_COMPLETE => $this->ipTarget($request, 'signin_ip'),
-            self::MUTATION_REFRESH_TOKEN => $this->ipTarget($request, 'refresh_token'),
-            self::MUTATION_COMPLETE_TWO_FACTOR => $this->ipTarget(
+            self::MUTATION_RESEND_EMAIL_TO_USER => $this->resolveResendTargets(
                 $request,
-                'twofa_verification_ip'
-            ),
-            self::MUTATION_CONFIRM_PASSWORD_RESET => $this->ipTarget(
-                $request,
-                'password_reset_confirm'
+                $input
             ),
             default => $this->resolveAccountTargets($request, $mutation),
         };
@@ -209,20 +232,41 @@ final readonly class ApiRateLimitGraphQlResolver
      */
     private function resolveAccountTargets(Request $request, string $mutation): array
     {
-        if (in_array($mutation, self::REGISTRATION_MUTATIONS, true)) {
-            return $this->ipTarget($request, 'registration');
-        }
-
-        if (
-            $mutation === self::MUTATION_CONFIRM_EMAIL_CHANGE
-            || $mutation === self::MUTATION_CANCEL_EMAIL_CHANGE
-        ) {
-            return $this->ipTarget($request, 'email_confirmation');
+        $ipLimiter = self::IP_LIMITERS[$mutation] ?? null;
+        if ($ipLimiter !== null) {
+            return $this->ipTarget($request, $ipLimiter);
         }
 
         $limiter = self::USER_LIMITERS[$mutation] ?? null;
 
         return $limiter === null ? [] : $this->resolveAuthenticatedTargets($request, $limiter);
+    }
+
+    /**
+     * Mirrors POST /api/users/{id}/resend-confirmation-email: always the IP limiter, plus the
+     * per-target limiter when the input names the user (IRI or bare id). The id is
+     * percent-decoded like the REST path, and a query string or fragment is dropped, so that
+     * neither can spread one user over several limiter keys.
+     *
+     * @param array<array-key, array|bool|float|int|string|null> $input
+     *
+     * @return list<array{name: string, key: string}>
+     */
+    private function resolveResendTargets(Request $request, array $input): array
+    {
+        $targets = $this->ipTarget($request, 'resend_confirmation');
+
+        $id = rawurldecode($this->resolveInputString($input, 'id') ?? '');
+        $segments = explode('/', substr($id, 0, strcspn($id, '?#')));
+        $targetId = end($segments);
+        if ($targetId !== '') {
+            $targets[] = [
+                'name' => 'resend_confirmation_target',
+                'key' => $this->buildUserKey($targetId),
+            ];
+        }
+
+        return $targets;
     }
 
     /**
