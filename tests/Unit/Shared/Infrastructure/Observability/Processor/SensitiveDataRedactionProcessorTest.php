@@ -126,27 +126,9 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
         $id = $this->faker->uuid();
         $email = $this->faker->email();
         $token = $this->faker->sha1();
-        $object = new class($id, $email, $token) implements \JsonSerializable {
-            public function __construct(
-                private readonly string $id,
-                private readonly string $email,
-                private readonly string $token
-            ) {
-            }
-
-            /**
-             * @return array<string, string|array<string, string>>
-             */
-            #[\Override]
-            public function jsonSerialize(): array
-            {
-                return [
-                    'id' => $this->id,
-                    'email' => $this->email,
-                    'nested' => ['token' => $this->token],
-                ];
-            }
-        };
+        $object = $this->serializable(
+            ['id' => $id, 'email' => $email, 'nested' => ['token' => $token]]
+        );
 
         $result = $this->processor->redact(['user' => $object]);
 
@@ -308,5 +290,29 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
         ];
 
         self::assertSame($data, $this->processor->redact($data));
+    }
+
+    /**
+     * @param array<string, string|array<string, string>> $payload
+     */
+    private function serializable(array $payload): \JsonSerializable
+    {
+        return new class($payload) implements \JsonSerializable {
+            /**
+             * @param array<string, string|array<string, string>> $payload
+             */
+            public function __construct(private readonly array $payload)
+            {
+            }
+
+            /**
+             * @return array<string, string|array<string, string>>
+             */
+            #[\Override]
+            public function jsonSerialize(): array
+            {
+                return $this->payload;
+            }
+        };
     }
 }

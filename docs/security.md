@@ -118,16 +118,18 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
   are logged at `error` or `warning` with the exception message. That message is not guaranteed
   to be free of user data: a MongoDB duplicate-key error, for example, names the e-mail address.
   The redacting logger therefore scrubs e-mail addresses from the message and from every string value.
-- `SensitiveDataRedactingLogger` decorates the `logger` service in `config/services.yaml`, so
-  every autowired `Psr\Log\LoggerInterface` goes through it. It is a second line of defence:
+- `SensitiveDataRedactingLoggerPass` (registered in `Kernel`) wraps the default `logger` and every
+  Monolog channel logger (`monolog.logger.*`, for example `request` and `security`) in
+  `SensitiveDataRedactingLogger`, so framework logs, such as uncaught exception messages, are
+  redacted too. It is a second line of defence:
   it replaces the value of any sensitive key in the context, at any depth, with `[REDACTED]`.
   The redaction itself lives in `SensitiveDataRedactionProcessor`, a plain class with no
   Monolog dependency.
 - E-mail-shaped substrings, including quoted local parts such as `"alice"@example.com` and
   apostrophes such as `o'brien@example.com`, are replaced by `[REDACTED_EMAIL]` in the message
   and in every string value of the context, at any depth.
-- Monolog's `extra` (filled by processors, not by call sites) and the framework's own channel
-  loggers (for example `request` and `security`) are not passed through the decorator.
+- Monolog's `extra` (filled by processors, not by call sites) is not processed by the decorator.
+  No Monolog processors are configured in this application, so `extra` stays empty.
 - Objects in the context are reduced, because their properties cannot be checked by key. A
   throwable keeps its class, file and line, and its message is dropped. A
   `JsonSerializable` object is replaced by its redacted `jsonSerialize()` form. Any other object

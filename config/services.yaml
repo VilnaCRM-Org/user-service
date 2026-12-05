@@ -43,15 +43,13 @@ services:
       - '../src/Shared/Kernel.php'
       - '../src/OAuth/Infrastructure/Provider/DeterministicOAuthProvider.php'
       - '../src/Shared/Infrastructure/Bus/Event/DefensiveEventSubscriberDecorator.php'
+      # Registered per logger by SensitiveDataRedactingLoggerPass
+      - '../src/Shared/Infrastructure/Observability/Decorator/SensitiveDataRedactingLogger.php'
       # Test-only destructive hook: registered in config/services_schemathesis.yaml only
       - '../src/User/Infrastructure/EventListener/SchemathesisCleanupListener.php'
 
   # add more service definitions when explicit configuration is needed
   # please note that last definitions always *replace* previous ones
-
-  App\Shared\Infrastructure\Observability\Decorator\SensitiveDataRedactingLogger:
-    decorates: logger
-    arguments: ['@.inner']
 
   _instanceof:
     # services whose classes are instances of CustomInterface will be tagged automatically

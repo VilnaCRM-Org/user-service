@@ -4,26 +4,40 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Config;
 
-use App\Shared\Infrastructure\Observability\Decorator\SensitiveDataRedactingLogger;
+use App\Shared\Infrastructure\Observability\CompilerPass\SensitiveDataRedactingLoggerPass;
+use App\Shared\Kernel;
 use App\Tests\Unit\UnitTestCase;
 use Monolog\Level;
 use Monolog\Logger;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * Guards that PII redaction decorates the logger and that production never logs debug.
+ * Guards that PII redaction is wired through the kernel compiler pass and that production never logs debug.
  */
 final class LoggerPiiRedactionWiringTest extends UnitTestCase
 {
-    public function testRedactingLoggerDecoratesTheLoggerService(): void
+    public function testKernelRegistersTheRedactingLoggerPassBeforeOptimization(): void
     {
-        $services = $this->parse('/config/services.yaml')['services'];
+        $container = new ContainerBuilder();
+        $build = new \ReflectionMethod(Kernel::class, 'build');
+        $build->invoke(new Kernel('test', false), $container);
 
-        self::assertArrayHasKey(SensitiveDataRedactingLogger::class, $services);
-        self::assertSame('logger', $services[SensitiveDataRedactingLogger::class]['decorates']);
-        self::assertSame(
-            ['@.inner'],
-            $services[SensitiveDataRedactingLogger::class]['arguments']
+        $passes = $container->getCompilerPassConfig()->getBeforeOptimizationPasses();
+
+        self::assertCount(1, array_filter(
+            $passes,
+            static fn (object $pass): bool => $pass instanceof SensitiveDataRedactingLoggerPass
+        ));
+    }
+
+    public function testDecoratorIsNotAutoregisteredAsAStandaloneService(): void
+    {
+        $resource = $this->parse('/config/services.yaml')['services']['App\\'];
+
+        self::assertContains(
+            '../src/Shared/Infrastructure/Observability/Decorator/SensitiveDataRedactingLogger.php',
+            $resource['exclude']
         );
     }
 
