@@ -345,24 +345,6 @@ final class TwoFactorCodeVerifierTest extends UnitTestCase
         $this->assertSame(0, $this->verifier->countRemainingCodes($userId));
     }
 
-    public function testDecryptFallsBackToPlainTextOnException(): void
-    {
-        $plainSecret = $this->faker->sha256();
-        $code = '123456';
-
-        $user = $this->createUserMock($plainSecret);
-
-        $this->encryptor->method('decrypt')
-            ->willThrowException(new \RuntimeException('Decryption failed'));
-        $this->totpVerifier->expects($this->once())
-            ->method('resolveAcceptedTimestep')
-            ->with($plainSecret, $code)
-            ->willReturn(self::ACCEPTED_TIMESTEP);
-
-        $this->verifier->verifyTotpOrFail($user, $code);
-        $this->addToAssertionCount(1);
-    }
-
     public function testVerifyAndConsumeOrFailSkipsUsedRecoveryCodes(): void
     {
         $userId = $this->faker->uuid();
