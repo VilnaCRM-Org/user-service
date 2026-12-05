@@ -25,20 +25,21 @@ final class CachedUserRepositoryFindByIdCacheStoreTest extends CachedUserReposit
             ->method('contains')
             ->with($user)
             ->willReturn(true);
-        $this->expectCacheMissLog($cacheKey, $id);
+        $this->expectCacheMissLog($id);
         $this->expectCacheStore($item, $cacheKey, $id);
 
         self::assertSame($user, $this->repository->findById($id));
     }
 
-    private function expectCacheMissLog(string $cacheKey, string $id): void
+    private function expectCacheMissLog(string $id): void
     {
         $this->logger->expects($this->once())->method('info')->with(
             'Cache miss - loading user by ID from database',
             $this->callback(
-                static fn (array $context): bool => $context['cache_key'] === $cacheKey
-                    && $context['user_id'] === $id
-                    && $context['operation'] === 'cache.miss'
+                static fn (array $context): bool => $context === [
+                    'user_id' => $id,
+                    'operation' => 'cache.miss',
+                ]
             )
         );
     }

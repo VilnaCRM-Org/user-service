@@ -37,7 +37,10 @@ final readonly class PasswordResetEmailSentEventSubscriber implements
         );
 
         $this->mailer->send($email);
-        $this->logger->info('Password reset token sent to ' . $emailAddress);
+        $this->logger->info('Password reset email sent', [
+            'event' => 'user.password_reset_email.sent',
+            'userId' => $event->userId,
+        ]);
     }
 
     /**

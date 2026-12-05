@@ -16,7 +16,7 @@ final class CachedUserRepositoryFindByIdMergeFallbackTest extends
 
         $this->expectCacheGet($cacheKey, $cachedUser);
         $this->expectReloadFailure($cachedUser, $id);
-        $this->expectReloadWarning($cacheKey, $id);
+        $this->expectReloadWarning($id);
         $this->expectCacheDelete($cacheKey);
         $this->innerRepository
             ->expects($this->once())
@@ -36,7 +36,7 @@ final class CachedUserRepositoryFindByIdMergeFallbackTest extends
 
         $this->expectCacheGet($cacheKey, $cachedUser);
         $this->expectReloadMiss($cachedUser, $id);
-        $this->expectReloadMissWarning($cacheKey, $id);
+        $this->expectReloadMissWarning($id);
         $this->expectCacheDelete($cacheKey);
         $this->expectFindByIdFallback($id, $freshUser);
 
@@ -52,7 +52,7 @@ final class CachedUserRepositoryFindByIdMergeFallbackTest extends
 
         $this->expectCacheGet($cacheKey, $cachedUser);
         $this->expectInvalidReloadValue($cachedUser, $id);
-        $this->expectInvalidReloadWarning($cacheKey, $id);
+        $this->expectInvalidReloadWarning($id);
         $this->expectCacheDelete($cacheKey);
         $this->expectFindByIdFallback($id, $freshUser);
 
@@ -73,12 +73,11 @@ final class CachedUserRepositoryFindByIdMergeFallbackTest extends
             ->willThrowException(new \RuntimeException('Reload failed'));
     }
 
-    private function expectReloadWarning(string $cacheKey, string $id): void
+    private function expectReloadWarning(string $id): void
     {
         $this->logger->expects($this->once())->method('warning')->with(
             'Failed to reload detached cached user - falling back to database',
             $this->matchesContext([
-                'cache_key' => $cacheKey,
                 'user_id' => $id,
                 'error' => 'Reload failed',
                 'operation' => 'cache.reload.error',
@@ -114,24 +113,22 @@ final class CachedUserRepositoryFindByIdMergeFallbackTest extends
             ->willReturn(new \stdClass());
     }
 
-    private function expectReloadMissWarning(string $cacheKey, string $id): void
+    private function expectReloadMissWarning(string $id): void
     {
         $this->logger->expects($this->once())->method('warning')->with(
             'Detached cached user was not found - falling back to database',
             $this->matchesContext([
-                'cache_key' => $cacheKey,
                 'user_id' => $id,
                 'operation' => 'cache.reload.miss',
             ])
         );
     }
 
-    private function expectInvalidReloadWarning(string $cacheKey, string $id): void
+    private function expectInvalidReloadWarning(string $id): void
     {
         $this->logger->expects($this->once())->method('warning')->with(
             'Cache reload returned an unexpected value - falling back to database',
             $this->matchesContext([
-                'cache_key' => $cacheKey,
                 'user_id' => $id,
                 'operation' => 'cache.reload.invalid',
             ])

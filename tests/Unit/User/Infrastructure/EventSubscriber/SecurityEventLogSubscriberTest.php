@@ -66,7 +66,8 @@ final class SecurityEventLogSubscriberTest extends UnitTestCase
             );
         $this->subscriber->__invoke($event);
         $this->assertSame('user.account.locked_out', $capturedContext['event']);
-        $this->assertSame($email, $capturedContext['email']);
+        $this->assertArrayNotHasKey('email', $capturedContext);
+        $this->assertStringNotContainsString($email, (string) json_encode($capturedContext));
         $this->assertSame(5, $capturedContext['failed_attempts']);
         $this->assertSame(900, $capturedContext['lockout_duration_seconds']);
         $this->assertArrayHasKey('timestamp', $capturedContext);

@@ -97,6 +97,7 @@ Also, you can find Subscribers for these events in `src/User/Application/EventSu
 ## Observability
 
 - Business metrics are emitted in AWS Embedded Metric Format (EMF) via `App\Shared\Application\Observability` value objects and the `AwsEmfBusinessMetricsEmitter` logger. Set the namespace with `AWS_EMF_NAMESPACE` (default `UserService/BusinessMetrics`).
+- Logs are PII-free: call sites log the user id, never the e-mail, and `SensitiveDataRedactionProcessor` (a `monolog.processor`) redacts sensitive keys in `context` and `extra`. Production ships `info` and above to stdout. See [PII-free logging](security.md#pii-free-logging).
 - HTTP responses publish endpoint-level metrics through `ApiEndpointBusinessMetricsSubscriber`, which records `EndpointInvocations` with `Endpoint` and `Operation` dimensions.
 - User domain events emit User-specific metrics: `UsersRegistered` (registration), `UsersUpdated` (email/password changes), and `PasswordResetRequests` (reset flow entry). Metrics live in `User/Application/Metric/*` with dedicated subscribers under `User/Application/EventSubscriber/*MetricsSubscriber`.
 - Failed account notification events wait in the `failed-notification-events` transport; the publish path is described in [Account Notification Events](notification-events.md).

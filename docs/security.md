@@ -62,6 +62,28 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
 - The owner can recover through password reset, which clears the failures and the lock.
 - Per-source throttling of sign-in attempts belongs to the API gateway. The in-app per-IP `signin_ip` and per-email `signin_email` limiters remain as an interim measure.
 
+### PII-free logging
+
+- Log messages and log context never carry an e-mail address, password, token, secret or recovery
+  code. Log call sites identify the account by its user id (`userId`) and leave the e-mail out.
+- Sign-in failures and account lockouts happen before an account is known, so there is no user id
+  to log. Those entries carry the client IP, user agent, reason and counters only.
+- `SensitiveDataRedactionProcessor` is a Monolog processor registered in `config/services.yaml`
+  with the `monolog.processor` tag, so it runs for every handler. It is a second line of defence:
+  it replaces the value of any sensitive key in `context` and `extra`, at any depth, with
+  `[REDACTED]`.
+- Keys are compared case-insensitively and ignoring `_`, `-` and other separators. A key is
+  sensitive when it is `code`, `codes`, `recovery_code(s)`, `otp`, `authorization` or `cookie`,
+  or when it ends in `email`, `password`, `token`, `secret` or `api_key` (for example
+  `attemptedEmail`, `refresh_token`, `client_secret`). Other keys such as `error_code` are kept.
+- The processor works on structured keys only. It does not scan message text or exception
+  messages, so new log calls must still keep sensitive values out of both.
+- The production `stdout_handler` logs at `info` and above (it was `debug`). The audit trail
+  (sign-in, two-factor, lockout, session, OAuth and recovery-code events) and the EMF business
+  metrics are written at `info` or above, so they are still shipped. Debug-level entries, such
+  as refresh token rotation and per-event queue tracing, are no longer written in production.
+  Lower the level only for a short, deliberate investigation.
+
 ### Test-only hooks
 
 The Schemathesis cleanup listener (`SchemathesisCleanupListener`) deletes users named in

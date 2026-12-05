@@ -17,7 +17,7 @@ final class CachedUserRepositoryFindByEmailMergeFallbackTest extends
         $this->expectBuildUserEmailKey($email, $cacheKey);
         $this->expectCacheGet($cacheKey, $cachedUser);
         $this->expectReloadFailure($cachedUser);
-        $this->expectReloadWarning($cacheKey, $cachedUser->getId());
+        $this->expectReloadWarning($cachedUser->getId());
         $this->expectCacheDelete($cacheKey);
         $this->innerRepository
             ->expects($this->once())
@@ -42,13 +42,12 @@ final class CachedUserRepositoryFindByEmailMergeFallbackTest extends
             ->willThrowException(new \RuntimeException('Reload failed'));
     }
 
-    private function expectReloadWarning(string $cacheKey, string $userId): void
+    private function expectReloadWarning(string $userId): void
     {
         $this->logger->expects($this->once())->method('warning')->with(
             'Failed to reload detached cached user - falling back to database',
             $this->callback(
-                static fn (array $context): bool => $context['cache_key'] === $cacheKey
-                    && $context['user_id'] === $userId
+                static fn (array $context): bool => $context['user_id'] === $userId
                     && $context['error'] === 'Reload failed'
                     && $context['operation'] === 'cache.reload.error'
             )
