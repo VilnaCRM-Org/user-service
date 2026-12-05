@@ -8,6 +8,7 @@ use App\User\Domain\Contract\TwoFactorSecretEncryptorInterface;
 use App\User\Domain\Entity\User;
 use ArrayAccess;
 use Doctrine\ODM\MongoDB\DocumentManager;
+use Generator;
 use MongoDB\Collection;
 
 /**
@@ -23,8 +24,8 @@ use MongoDB\Collection;
  *    apart from a ciphertext under another key.
  *
  * A first, read-only pass classifies every value. If any is unrecognized (for example because
- * the key is wrong) nothing is written. Otherwise the plain-text ones are encrypted in bulk
- * batches, never on a dry run.
+ * the key is wrong) nothing is written. Otherwise a second pass encrypts the plain-text ones
+ * in bulk batches of BATCH_SIZE, never on a dry run.
  *
  * Idempotent: an encrypted value never reads as plain text, and each write is conditional
  * on the value that was read, so a concurrent change or a second run touches nothing.
@@ -32,7 +33,6 @@ use MongoDB\Collection;
  * @psalm-type DocumentValue = object|string|int|float|bool|null
  * @psalm-type DocumentMap = array<string, DocumentValue>|ArrayAccess<string, DocumentValue>
  * @psalm-type Document = DocumentMap|object|null
- * @psalm-type PlainSecret = array{id: DocumentValue, secret: string}
  * @psalm-type UpdateOperation = array{
  *     updateOne: array{array<string, DocumentValue>, array<string, array<string, string>>}
  * }
@@ -63,9 +63,9 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
         $scan = $this->scan();
 
         return [
-            'plainText' => count($scan['plainText']),
+            'plainText' => $scan['plainText'],
             'encrypted' => $this->shouldWrite($dryRun, $scan['unrecognized'])
-                ? $this->encryptAll($scan['plainText'])
+                ? $this->encryptAll()
                 : 0,
             'unrecognized' => $scan['unrecognized'],
             'dryRun' => $dryRun,
@@ -75,28 +75,24 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
     /**
      * Read-only pass over every stored secret: nothing is written until all of them are known
      * to be either encrypted or plain text, so a wrong key cannot leave a half-migrated state.
+     * Only counts and the unrecognized ids are kept, so memory does not grow with the number of
+     * plain-text secrets.
      *
-     * @return array{plainText: list<PlainSecret>, unrecognized: list<string>}
+     * @return array{plainText: int, unrecognized: list<string>}
      */
     private function scan(): array
     {
-        $plainText = [];
+        $plainText = 0;
         $unrecognized = [];
 
         foreach ($this->secretDocuments() as $document) {
-            $secret = $this->secret($document);
-            $kind = $this->classify($secret);
+            $kind = $this->classify($this->secret($document));
 
             if ($kind === self::UNRECOGNIZED) {
                 $unrecognized[] = $this->userId($document);
             }
 
-            if ($kind === self::PLAIN_TEXT) {
-                $plainText[] = [
-                    'id' => $this->value($document, '_id'),
-                    'secret' => $secret,
-                ];
-            }
+            $plainText += $kind === self::PLAIN_TEXT ? 1 : 0;
         }
 
         return ['plainText' => $plainText, 'unrecognized' => $unrecognized];
@@ -108,30 +104,60 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
         return !$dryRun && $unrecognized === [];
     }
 
-    /** @param list<PlainSecret> $plainText */
-    private function encryptAll(array $plainText): int
+    /** Second pass: writes one bulk batch of conditional updates at a time. */
+    private function encryptAll(): int
     {
         $modified = 0;
 
-        foreach (array_chunk($plainText, self::BATCH_SIZE) as $batch) {
-            $modified += $this->usersCollection()->bulkWrite(
-                array_map($this->conditionalUpdate(...), $batch),
-                ['ordered' => false]
-            )->getModifiedCount();
+        foreach ($this->plainTextBatches() as $operations) {
+            $modified += $this->usersCollection()
+                ->bulkWrite($operations, ['ordered' => false])
+                ->getModifiedCount();
         }
 
         return $modified;
     }
 
+    /** @return Generator<int, list<UpdateOperation>> */
+    private function plainTextBatches(): Generator
+    {
+        $batch = [];
+
+        foreach ($this->plainTextUpdates() as $update) {
+            $batch[] = $update;
+
+            if (count($batch) === self::BATCH_SIZE) {
+                yield $batch;
+                $batch = [];
+            }
+        }
+
+        if ($batch !== []) {
+            yield $batch;
+        }
+    }
+
+    /** @return Generator<int, UpdateOperation> */
+    private function plainTextUpdates(): Generator
+    {
+        foreach ($this->secretDocuments() as $document) {
+            $secret = $this->secret($document);
+
+            if ($this->classify($secret) === self::PLAIN_TEXT) {
+                yield $this->conditionalUpdate($this->value($document, '_id'), $secret);
+            }
+        }
+    }
+
     /**
-     * @param PlainSecret $plain
+     * @param DocumentValue $id
      *
      * @return UpdateOperation
      */
-    private function conditionalUpdate(array $plain): array
+    private function conditionalUpdate(mixed $id, string $secret): array
     {
-        $filter = ['_id' => $plain['id'], 'twoFactorSecret' => $plain['secret']];
-        $update = ['$set' => ['twoFactorSecret' => $this->encryptor->encrypt($plain['secret'])]];
+        $filter = ['_id' => $id, 'twoFactorSecret' => $secret];
+        $update = ['$set' => ['twoFactorSecret' => $this->encryptor->encrypt($secret)]];
 
         return ['updateOne' => [$filter, $update]];
     }

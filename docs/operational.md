@@ -58,25 +58,27 @@ This process allows controlled exceptions without normalizing "merge with red CI
 
 TOTP secrets saved before encryption existed are stored as plain base32 text. The validator no
 longer accepts a secret that fails to decrypt, so run the one-off migration with the production
-`TWO_FACTOR_ENCRYPTION_KEY` set, **before** the release that removes the fallback reaches users
-(or immediately after it, accepting that affected users can only use recovery codes meanwhile):
+`TWO_FACTOR_ENCRYPTION_KEY` set, **immediately after** the release that removes the fallback is
+deployed (the previous image does not contain the command). Until it has run, affected users cannot
+pass a TOTP check; only those with an unused recovery code can still sign in:
 
 ```bash
 docker compose exec php php bin/console app:encrypt-plaintext-two-factor-secrets --dry-run
 docker compose exec php php bin/console app:encrypt-plaintext-two-factor-secrets
 ```
 
-The command scans the users whose `twoFactorSecret` is a string, in batches of 100 sorted by id, and
-classifies each value:
+The command scans the users whose `twoFactorSecret` is a string, sorted by id, and classifies each
+value:
 
 - **Encrypted** (it decrypts with the configured key): left alone.
 - **Plain text** (it does not decrypt and is a base32 TOTP secret: `A-Z2-7`, at least 16 characters,
   optional `=` padding): encrypted and written back with a conditional update on the value that was
   read, so a concurrent change is never overwritten.
-- **Unrecognized** (neither): never modified. The command first classifies every value read-only;
-  if any value is unrecognized it writes **nothing** (so a wrong key cannot leave a half-migrated
-  state), lists the user ids and exits non-zero. Plain-text values are then written with one
-  conditional `bulkWrite` per batch of 100. Such a value is most often a ciphertext made with
+- **Unrecognized** (neither): never modified. The first pass classifies every value read-only and
+  keeps only counts and the unrecognized ids; if any value is unrecognized it writes **nothing** (so
+  a wrong key cannot leave a half-migrated state), lists the user ids and exits non-zero. Otherwise
+  a second pass writes the plain-text values with one conditional `bulkWrite` per batch of 100, so
+  memory does not grow with the number of secrets. Such a value is most often a ciphertext made with
   another key (a wrong `TWO_FACTOR_ENCRYPTION_KEY`: stop and fix the key) or corrupt data (the user
   must disable and re-enable two-factor authentication).
 

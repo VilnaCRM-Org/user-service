@@ -90,6 +90,34 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
         );
     }
 
+    public function testScansTwiceWhenWritingAndOnceOnADryRun(): void
+    {
+        $cursor = new ArrayCursor([$this->user('u1', self::PLAIN)]);
+        $this->users->expects($this->exactly(3))->method('find')->willReturn($cursor);
+        $this->users->method('bulkWrite')->willReturn($this->bulkResult(1));
+
+        $this->backfiller->backfill(false);
+        $this->backfiller->backfill(true);
+    }
+
+    public function testWritesOnlyPlainTextSecretsThatFollowEncryptedOnes(): void
+    {
+        $this->users->method('find')->willReturn(new ArrayCursor([
+            $this->user('u1', $this->encryptor->encrypt(self::PLAIN)),
+            $this->user('u2', self::PLAIN),
+        ]));
+        $this->users->expects($this->once())->method('bulkWrite')
+            ->with($this->callback(
+                static fn (array $ops): bool => count($ops) === 1
+                    && $ops[0]['updateOne'][0]['_id'] === 'u2'
+            ))
+            ->willReturn($this->bulkResult(1));
+
+        $result = $this->backfiller->backfill(false);
+
+        $this->assertSame(1, $result['encrypted']);
+    }
+
     public function testDryRunCountsWithoutWriting(): void
     {
         $this->users->method('find')->willReturn(new ArrayCursor([$this->user('u1', self::PLAIN)]));

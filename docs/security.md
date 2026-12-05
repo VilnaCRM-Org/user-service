@@ -73,11 +73,14 @@ does not decrypt is **never** used as a plain TOTP secret: `TwoFactorCodeValidat
 "no verifiable secret" and rejects the code with the same `401 Invalid two-factor code.` as a wrong
 code, for sign-in, setup confirmation and the combined TOTP/recovery-code check.
 
-Secrets saved before encryption was introduced are plain base32 and must be migrated once, before or
-together with the release that removed the fallback, with
+Secrets saved before encryption was introduced are plain base32 and must be migrated once,
+immediately after the release that removed the fallback is deployed (the command does not exist in
+the previous image), with the production `TWO_FACTOR_ENCRYPTION_KEY` and
 `php bin/console app:encrypt-plaintext-two-factor-secrets` (see the
 [operational runbook](operational.md#two-factor-secret-encryption-migration)). Until the migration
-has run, affected users cannot pass a TOTP check (they can still use a recovery code).
+has run, affected users cannot pass a TOTP check. They can still sign in with a recovery code only
+if they have an unused one: recovery codes are created when TOTP setup is confirmed (or regenerated
+afterwards), so a user who never confirmed setup has none.
 
 ### Refresh Token Rotation and Reuse Detection
 
