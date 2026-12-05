@@ -8,6 +8,12 @@ use App\Shared\Domain\Bus\Event\DomainEvent;
 
 final class ConfirmationEmailSentEvent extends AccountDomainEvent
 {
+    /**
+     * @param string $tokenValue the plaintext token for the e-mailed link,
+     *                           not the stored digest; look it up with
+     *                           TokenRepositoryInterface::find(), never
+     *                           findByHash()
+     */
     public function __construct(
         public readonly string $tokenValue,
         public readonly string $emailAddress,

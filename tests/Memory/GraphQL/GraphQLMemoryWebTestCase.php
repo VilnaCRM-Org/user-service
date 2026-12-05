@@ -513,7 +513,7 @@ GRAPHQL;
         $this->assertInstanceOf(ConfirmationToken::class, $token);
         $this->confirmationTokenRepository->save($token);
 
-        return $token->getTokenValue();
+        return (string) $token->getPlainToken();
     }
 
     protected function seedPasswordResetToken(User $user): string

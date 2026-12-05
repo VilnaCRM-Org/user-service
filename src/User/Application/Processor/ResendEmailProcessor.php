@@ -58,8 +58,10 @@ final readonly class ResendEmailProcessor implements ProcessorInterface
 
         $this->ownershipGuard->assertOwnership($user->getId());
 
-        $token = $this->tokenRepository->findByUserId($user->getId())
-            ?? $this->tokenFactory->create($user->getId());
+        $existingToken = $this->tokenRepository->findByUserId($user->getId());
+        $token = $existingToken === null
+            ? $this->tokenFactory->create($user->getId())
+            : $this->tokenFactory->rotate($existingToken);
 
         $this->commandBus->dispatch(
             $this->emailCmdFactory->create(

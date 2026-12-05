@@ -72,7 +72,7 @@ final class ConfirmUserMutationResolverTest extends UnitTestCase
         );
 
         $token = $this->confirmationTokenFactory->create($user->getID());
-        $tokenValue = $token->getTokenValue();
+        $tokenValue = (string) $token->getPlainToken();
 
         $this->testInvokeSetExpectations($user, $token);
 
@@ -162,7 +162,7 @@ final class ConfirmUserMutationResolverTest extends UnitTestCase
 
         $this->tokenRepository->expects($this->once())
             ->method('find')
-            ->with($token->getTokenValue())
+            ->with($token->getPlainToken())
             ->willReturn($token);
 
         $this->getUserQueryHandler->expects($this->once())

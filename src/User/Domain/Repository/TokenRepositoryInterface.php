@@ -18,8 +18,18 @@ interface TokenRepositoryInterface extends RepositoryInterface
     #[\Override]
     public function save(object $entity): void;
 
+    /**
+     * @param string $id plaintext token as received from the client; it is
+     *                   hashed before the lookup
+     */
     #[\Override]
     public function find(string $id): ?ConfirmationTokenInterface;
+
+    /**
+     * @param string $tokenHash stored digest of the token (for example taken
+     *                          from a domain event), never hashed again
+     */
+    public function findByHash(string $tokenHash): ?ConfirmationTokenInterface;
 
     public function findByUserId(string $userID): ?ConfirmationTokenInterface;
 

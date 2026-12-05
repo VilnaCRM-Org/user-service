@@ -52,7 +52,7 @@ final class UserContext implements Context
      */
     public function userHasConfirmationToken(string $id, string $token): void
     {
-        $token = new ConfirmationToken($token, $id);
+        $token = new ConfirmationToken(hash('sha256', $token), $id, $token);
         $this->userManagement->tokenRepository->save($token);
     }
 
