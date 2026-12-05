@@ -8,7 +8,8 @@ namespace App\Shared\Infrastructure\Observability\Processor;
  * Reduces a log context container to a form that can be redacted by key:
  * - an array is returned as is;
  * - a throwable becomes its class, file and line, and its message is dropped;
- * - a JsonSerializable object becomes its array form, a scalar form is wrapped under `value`;
+ * - a JsonSerializable object becomes its array form, a scalar form is wrapped under `value`,
+ *   and its class name replaces it when `jsonSerialize()` throws;
  * - a Stringable object becomes its string form, or its class name when `__toString()` throws;
  * - a date-time is kept;
  * - any other object becomes its class name.
@@ -32,11 +33,15 @@ final class ObjectReducer
     }
 
     /**
-     * @return array<int|string, array|object|scalar|null>
+     * @return array<int|string, array|object|scalar|null>|string
      */
-    private function serialize(\JsonSerializable $value): array
+    private function serialize(\JsonSerializable $value): array|string
     {
-        $serialized = $value->jsonSerialize();
+        try {
+            $serialized = $value->jsonSerialize();
+        } catch (\Throwable) {
+            return $value::class;
+        }
 
         return is_array($serialized) ? $serialized : ['value' => $serialized];
     }

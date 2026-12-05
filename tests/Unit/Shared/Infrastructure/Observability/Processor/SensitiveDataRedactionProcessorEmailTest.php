@@ -117,4 +117,20 @@ final class SensitiveDataRedactionProcessorEmailTest extends UnitTestCase
             $this->processor->scrub($text)
         );
     }
+
+    public function testFailsClosedWhenTheMatcherCannotProcessTheString(): void
+    {
+        $text = $this->faker->email() . ' ' . $this->faker->sentence();
+        $jit = ini_set('pcre.jit', '0');
+        $limit = ini_set('pcre.backtrack_limit', '1');
+
+        try {
+            $result = $this->processor->scrub($text);
+        } finally {
+            ini_set('pcre.jit', (string) $jit);
+            ini_set('pcre.backtrack_limit', (string) $limit);
+        }
+
+        self::assertSame(SensitiveDataRedactionProcessor::UNSCRUBBABLE, $result);
+    }
 }

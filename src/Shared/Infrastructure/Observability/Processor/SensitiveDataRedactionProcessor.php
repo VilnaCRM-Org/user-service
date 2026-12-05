@@ -15,18 +15,22 @@ namespace App\Shared\Infrastructure\Observability\Processor;
  *   internationalized domains and bracketed IP literals are matched byte-wise, so invalid
  *   UTF-8 never discards the message;
  * - a throwable is reduced to its class, file and line, and its message is dropped;
- * - a JsonSerializable object is replaced by its redacted array form;
+ * - a JsonSerializable object is replaced by its redacted array form, or by its class name
+ *   when `jsonSerialize()` throws;
  * - a Stringable object is replaced by its scrubbed string form, or by its class name when
  *   `__toString()` throws;
  * - any other object is replaced by its class name, except date-times, which are kept;
  * - arrays and objects nested deeper than `MAX_DEPTH` are replaced by `[TRUNCATED]`, which
  *   also stops self-referencing JsonSerializable objects;
+ * - a string that the matcher cannot process (for example when the PCRE backtrack limit is
+ *   exhausted) is replaced by `[REDACTED_UNSCRUBBABLE]`, never returned raw and never emptied;
  * - all other values are kept.
  */
 final class SensitiveDataRedactionProcessor
 {
     public const REDACTED = '[REDACTED]';
     public const REDACTED_EMAIL = '[REDACTED_EMAIL]';
+    public const UNSCRUBBABLE = '[REDACTED_UNSCRUBBABLE]';
     public const TRUNCATED = '[TRUNCATED]';
     public const MAX_DEPTH = 9;
 
@@ -69,7 +73,8 @@ final class SensitiveDataRedactionProcessor
 
     public function scrub(string $value): string
     {
-        return (string) preg_replace(self::EMAIL_PATTERN, self::REDACTED_EMAIL, $value);
+        return preg_replace(self::EMAIL_PATTERN, self::REDACTED_EMAIL, $value)
+            ?? self::UNSCRUBBABLE;
     }
 
     /**

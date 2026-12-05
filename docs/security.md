@@ -130,12 +130,14 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
   and in every string value of the context, at any depth. Internationalized domains
   (`user@bücher.de`, `user@пример.рф`, `user@xn--bcher-kva.de`) and bracketed IP literals
   (`user@[127.0.0.1]`, `user@[IPv6:2001:db8::1]`) are matched too. Matching is byte-wise, so
-  invalid UTF-8 elsewhere in a message never discards it.
+  invalid UTF-8 elsewhere in a message never discards it. A string the matcher cannot process
+  (for example when the PCRE backtrack limit is exhausted) becomes `[REDACTED_UNSCRUBBABLE]`.
 - Monolog's `extra` (filled by processors, not by call sites) is not processed by the decorator.
   No Monolog processors are configured in this application, so `extra` stays empty.
 - Objects in the context are reduced, because their properties cannot be checked by key. A
   throwable keeps its class, file and line, and its message is dropped. A
-  `JsonSerializable` object is replaced by its redacted `jsonSerialize()` form. A `Stringable`
+  `JsonSerializable` object is replaced by its redacted `jsonSerialize()` form, or by its class
+  name when `jsonSerialize()` throws. A `Stringable`
   object is replaced by its string form with e-mail addresses scrubbed, or by its class name when
   `__toString()` throws. Any other object is replaced by its class name. Scalars and date-times
   are kept.

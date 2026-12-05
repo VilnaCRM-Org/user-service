@@ -237,6 +237,21 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
         self::assertSame($data, $this->processor->redact($data));
     }
 
+    public function testReplacesAThrowingJsonSerializableWithItsClassName(): void
+    {
+        $object = new class() implements \JsonSerializable {
+            #[\Override]
+            public function jsonSerialize(): never
+            {
+                throw new \RuntimeException('boom');
+            }
+        };
+
+        $result = $this->processor->redact(['s' => $object]);
+
+        self::assertSame($object::class, $result['s']);
+    }
+
     private function stringable(string $text): \Stringable
     {
         return new class($text) implements \Stringable {
