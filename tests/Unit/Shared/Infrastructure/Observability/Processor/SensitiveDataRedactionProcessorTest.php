@@ -44,7 +44,7 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
             'password', 'currentPassword', 'new_password', 'token', 'refresh_token',
             'Refresh-Token', 'accessToken', 'tokenValue', 'secret', 'client_secret',
             'api_key', 'apiKey', 'code', 'Code', 'codes', 'recovery_codes', 'recoveryCode',
-            'otp', 'authorization', 'Cookie',
+            'otp', 'authorization', 'Cookie', 'emailHash', 'email_hash', 'tokenHash',
         ] as $key) {
             yield $key => [$key];
         }
@@ -94,6 +94,79 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
         $result = ($this->processor)($this->record(['recovery_codes' => ['a', 'b']]));
 
         self::assertSame(self::REDACTED, $result->context['recovery_codes']);
+    }
+
+    public function testReducesAThrowableToItsClass(): void
+    {
+        $exception = new \RuntimeException('Email "a@b.c" is already registered');
+
+        $record = $this->record(['exception' => $exception], ['e' => $exception]);
+        $result = ($this->processor)($record);
+
+        self::assertSame(['class' => \RuntimeException::class], $result->context['exception']);
+        self::assertSame(['class' => \RuntimeException::class], $result->extra['e']);
+    }
+
+    public function testReplacesAJsonSerializableObjectWithItsRedactedForm(): void
+    {
+        $object = new class() implements \JsonSerializable {
+            /**
+             * @return array<string, string|array<string, string>>
+             */
+            #[\Override]
+            public function jsonSerialize(): array
+            {
+                return ['id' => 'u-1', 'email' => 'a@b.c', 'nested' => ['token' => 't']];
+            }
+        };
+
+        $result = ($this->processor)($this->record(['user' => $object]));
+
+        self::assertSame(
+            ['id' => 'u-1', 'email' => self::REDACTED, 'nested' => ['token' => self::REDACTED]],
+            $result->context['user']
+        );
+    }
+
+    public function testWrapsAScalarJsonSerializableValue(): void
+    {
+        $object = new class() implements \JsonSerializable {
+            #[\Override]
+            public function jsonSerialize(): string
+            {
+                return 'plain';
+            }
+        };
+
+        $result = ($this->processor)($this->record(['value' => $object]));
+
+        self::assertSame(['value' => 'plain'], $result->context['value']);
+    }
+
+    public function testReplacesAnyOtherObjectWithItsClassName(): void
+    {
+        $object = new \ArrayObject(['email' => 'a@b.c']);
+
+        $result = ($this->processor)($this->record(['payload' => $object]));
+
+        self::assertSame(\ArrayObject::class, $result->context['payload']);
+    }
+
+    public function testKeepsStringableObjectsAndDateTimes(): void
+    {
+        $stringable = new class() implements \Stringable {
+            #[\Override]
+            public function __toString(): string
+            {
+                return 'text';
+            }
+        };
+        $date = new \DateTimeImmutable();
+
+        $result = ($this->processor)($this->record(['s' => $stringable, 'at' => $date]));
+
+        self::assertSame($stringable, $result->context['s']);
+        self::assertSame($date, $result->context['at']);
     }
 
     public function testRedactsExtra(): void

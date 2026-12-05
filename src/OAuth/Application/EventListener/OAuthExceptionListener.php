@@ -107,7 +107,7 @@ final class OAuthExceptionListener
         ],
     ];
 
-    private const LOG_MESSAGE_PREFIX = 'OAuth flow failed: ';
+    private const LOG_MESSAGE = 'OAuth flow failed';
 
     public function __construct(
         private readonly LoggerInterface $logger,
@@ -123,13 +123,10 @@ final class OAuthExceptionListener
             return;
         }
 
-        $this->logger->error(
-            self::LOG_MESSAGE_PREFIX . $exception->getMessage(),
-            [
-                'error_code' => $mapping['error_code'],
-                'exception' => $exception,
-            ]
-        );
+        $this->logger->error(self::LOG_MESSAGE, [
+            'error_code' => $mapping['error_code'],
+            'exception_class' => $exception::class,
+        ]);
 
         $event->setResponse($this->buildProblemResponse($mapping));
     }

@@ -64,25 +64,44 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
 
 ### PII-free logging
 
-- Log messages and log context never carry an e-mail address, password, token, secret or recovery
-  code. Log call sites identify the account by its user id (`userId`) and leave the e-mail out.
-- Sign-in failures and account lockouts happen before an account is known, so there is no user id
-  to log. Those entries carry the client IP, user agent, reason and counters only.
+- Log call sites never pass user-supplied values (e-mail address, password, token, secret or
+  recovery code) in a message or in the context. They identify the account by its user id
+  (`userId`) and leave the e-mail out.
+- Failed sign-ins log the client IP, the user agent and the reason. They have no user id, because
+  the e-mail may not belong to any account.
+- Lockouts log the failed-attempt count and the lockout duration. The lock is keyed on the
+  normalised e-mail address and is applied before any account lookup, also for addresses with no
+  account, so that a locked unknown address behaves like a known one. For that reason the lockout
+  entry carries no user id and no e-mail.
+- OAuth failures log a fixed message with only the error code and the exception class. The
+  provider's exception text is external and is never logged.
+- Infrastructure failures (cache, event bus, storage, metrics) are still logged at `error` or
+  `warning` with the underlying exception message. That text comes from the infrastructure, not
+  from user input.
 - `SensitiveDataRedactionProcessor` is a Monolog processor registered in `config/services.yaml`
   with the `monolog.processor` tag, so it runs for every handler. It is a second line of defence:
   it replaces the value of any sensitive key in `context` and `extra`, at any depth, with
   `[REDACTED]`.
-- Keys are compared case-insensitively and ignoring `_`, `-` and other separators. A key is
-  sensitive when it is `code`, `codes`, `recovery_code(s)`, `otp`, `authorization` or `cookie`,
-  or when it ends in `email`, `password`, `token`, `secret` or `api_key` (for example
-  `attemptedEmail`, `refresh_token`, `client_secret`). Other keys such as `error_code` are kept.
+- Objects in the context are reduced, because their properties cannot be checked by key. A
+  throwable keeps only its class (`['class' => ...]`), since its message can carry user input. A
+  `JsonSerializable` object is replaced by its redacted `jsonSerialize()` form. Any other object
+  that is not `Stringable` is replaced by its class name. Scalars, `Stringable` objects and
+  date-times are kept.
+- Keys are compared case-insensitively, ignoring `_`, `-` and any other non-alphanumeric
+  character, so `refresh_token`, `refreshToken` and `Refresh-Token` are the same key.
+- A key is sensitive when it is exactly one of `code`, `codes`, `recoverycode`, `recoverycodes`,
+  `otp`, `authorization` or `cookie`.
+- A key is also sensitive when it ends in `email`, `password`, `passwd`, `token`, `secret` or
+  `apikey`, optionally followed by `address`, `value` or `hash`. Examples: `attemptedEmail`,
+  `emailAddress`, `emailHash`, `refresh_token`, `tokenValue`, `client_secret`.
+- Other keys, such as `error_code` or `remainingCodes`, are kept.
 - The processor works on structured keys only. It does not scan message text or exception
-  messages, so new log calls must still keep sensitive values out of both.
-- The production `stdout_handler` logs at `info` and above (it was `debug`). The audit trail
-  (sign-in, two-factor, lockout, session, OAuth and recovery-code events) and the EMF business
-  metrics are written at `info` or above, so they are still shipped. Debug-level entries, such
-  as refresh token rotation and per-event queue tracing, are no longer written in production.
-  Lower the level only for a short, deliberate investigation.
+  messages, so new log calls must still keep user-supplied values out of both.
+- The production `stdout_handler` logs at `info` and above (it was `debug`). The full audit trail
+  (sign-in, two-factor, lockout, session, OAuth, recovery-code and refresh-token rotation and
+  theft events) and the EMF business metrics are written at `info` or above, so they are still
+  shipped. Only debug entries, such as per-event queue tracing, are no longer written in
+  production. Lower the level only for a short, deliberate investigation.
 
 ### Test-only hooks
 

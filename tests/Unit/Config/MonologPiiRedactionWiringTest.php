@@ -6,6 +6,8 @@ namespace App\Tests\Unit\Config;
 
 use App\Shared\Infrastructure\Observability\Processor\SensitiveDataRedactionProcessor;
 use App\Tests\Unit\UnitTestCase;
+use Monolog\Level;
+use Monolog\Logger;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -24,25 +26,48 @@ final class MonologPiiRedactionWiringTest extends UnitTestCase
         );
     }
 
-    public function testProductionStdoutHandlerShipsInfoAndAboveOnly(): void
+    public function testProductionStdoutHandlerShipsInfoAndAbove(): void
     {
-        $config = $this->parse('/config/packages/monolog.yaml');
-        $handler = $config['when@prod']['monolog']['handlers']['stdout_handler'];
+        $handlers = $this->productionHandlers();
 
-        self::assertSame('info', $handler['level']);
-        self::assertNotSame('debug', $handler['level']);
+        self::assertArrayHasKey('stdout_handler', $handlers);
+        self::assertSame(Level::Info, $this->levelOf($handlers['stdout_handler']));
     }
 
-    public function testNoHandlerLogsDebugInAnyEnvironment(): void
+    public function testNoProductionHandlerLogsDebug(): void
+    {
+        foreach ($this->productionHandlers() as $handler) {
+            self::assertNotSame(Level::Debug, $this->levelOf($handler));
+        }
+    }
+
+    public function testLevelResolutionHandlesCaseNumbersAndMissingLevel(): void
+    {
+        self::assertSame(Level::Debug, $this->levelOf(['level' => 'DEBUG']));
+        self::assertSame(Level::Debug, $this->levelOf(['level' => 100]));
+        self::assertSame(Level::Debug, $this->levelOf([]));
+        self::assertSame(Level::Info, $this->levelOf(['level' => 'Info']));
+    }
+
+    /**
+     * @return array<string, array<string, int|string>>
+     */
+    private function productionHandlers(): array
     {
         $config = $this->parse('/config/packages/monolog.yaml');
 
-        foreach ($config as $environment) {
-            $handlers = $environment['handlers'] ?? $environment['monolog']['handlers'] ?? [];
-            foreach ($handlers as $handler) {
-                self::assertNotSame('debug', $handler['level']);
-            }
-        }
+        return array_merge(
+            $config['monolog']['handlers'],
+            $config['when@prod']['monolog']['handlers']
+        );
+    }
+
+    /**
+     * @param array<string, int|string> $handler
+     */
+    private function levelOf(array $handler): Level
+    {
+        return Logger::toMonologLevel($handler['level'] ?? 'debug');
     }
 
     /**

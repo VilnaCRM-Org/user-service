@@ -11,6 +11,4 @@ when@prod:
       stdout_handler:
         type: stream
         path: 'php://stdout'
-        # info keeps the security audit trail (sign-in, 2FA, lockout, session
-        # events are logged at info and above) and drops debug noise.
         level: info

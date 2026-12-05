@@ -50,6 +50,8 @@ final class CachedUserRepositoryFindByEmailMergeFallbackTest extends
                 static fn (array $context): bool => $context['user_id'] === $userId
                     && $context['error'] === 'Reload failed'
                     && $context['operation'] === 'cache.reload.error'
+                    && !array_key_exists('cache_key', $context)
+                    && !array_key_exists('email', $context)
             )
         );
     }

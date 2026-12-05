@@ -51,6 +51,8 @@ final class CachedUserRepositoryFindByEmailCacheErrorFallbackTest extends
                 static fn (array $context): bool => $context['error']
                     === CacheOperationFailedException::UNAVAILABLE_MESSAGE
                     && $context['operation'] === 'cache.error'
+                    && !array_key_exists('cache_key', $context)
+                    && !array_key_exists('email', $context)
             )
         );
     }

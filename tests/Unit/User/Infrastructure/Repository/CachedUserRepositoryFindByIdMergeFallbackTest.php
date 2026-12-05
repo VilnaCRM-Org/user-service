@@ -147,7 +147,9 @@ final class CachedUserRepositoryFindByIdMergeFallbackTest extends
                 $actual = array_intersect_key($context, $expected);
                 ksort($actual);
 
-                return $actual === $expected;
+                return $actual === $expected
+                    && !array_key_exists('cache_key', $context)
+                    && !array_key_exists('email', $context);
             }
         );
     }
