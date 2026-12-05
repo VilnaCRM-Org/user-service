@@ -214,6 +214,32 @@ Feature: Profile changes without the current password
     Then user with id "8be90127-9840-4235-a6da-39b8debfb521" should have email "profile-pending@test.com"
     And user with id "8be90127-9840-4235-a6da-39b8debfb521" should have pending email "profile-pending-new@test.com"
 
+  # Issue #477: a registration token must never carry a pending address
+
+  Scenario: Replaying the registration token over REST does not apply a pending e-mail change
+    Given I am authenticated as user "profile-replay-541@test.com" with id "8be90127-9840-4235-a6da-39b8debfb541"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb541" has confirmation token "registration-token-541"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb541" has a pending email change to "victim-541@corp.com" with confirmation token "confirm-token-541" and cancellation token "cancel-token-541"
+    And confirming user with token "registration-token-541"
+    When PATCH request is send to "/api/users/confirm"
+    Then the response status code should be 200
+    And user with id "8be90127-9840-4235-a6da-39b8debfb541" should be confirmed
+    And user with id "8be90127-9840-4235-a6da-39b8debfb541" should have email "profile-replay-541@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb541" should have pending email "victim-541@corp.com"
+    And an email change request of user with id "8be90127-9840-4235-a6da-39b8debfb541" to "victim-541@corp.com" should exist
+
+  Scenario: Replaying the registration token over GraphQL does not apply a pending e-mail change
+    Given I am authenticated as user "profile-replay-542@test.com" with id "8be90127-9840-4235-a6da-39b8debfb542"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb542" has confirmation token "registration-token-542"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb542" has a pending email change to "victim-542@corp.com" with confirmation token "confirm-token-542" and cancellation token "cancel-token-542"
+    And requesting to return user's id and email
+    And confirming user with token "registration-token-542" via graphQl
+    When graphQL request is send
+    Then user with id "8be90127-9840-4235-a6da-39b8debfb542" should be confirmed
+    And user with id "8be90127-9840-4235-a6da-39b8debfb542" should have email "profile-replay-542@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb542" should have pending email "victim-542@corp.com"
+    And an email change request of user with id "8be90127-9840-4235-a6da-39b8debfb542" to "victim-542@corp.com" should exist
+
   Scenario: The pending address cannot sign in before it is confirmed
     Given I am authenticated as user "profile-signin-gate@test.com" with id "8be90127-9840-4235-a6da-39b8debfb524"
     And user with id "8be90127-9840-4235-a6da-39b8debfb524" and password "passWORD1" exists

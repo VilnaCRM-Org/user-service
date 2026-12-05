@@ -16,6 +16,7 @@ Feature: Social OAuth
 
   Scenario: Social OAuth starts a 2FA challenge for linked users
     Given user with email "github-behat-two-factor@oauth.example.test" and password "passWORD1" exists
+    And user with email "github-behat-two-factor@oauth.example.test" is confirmed
     And user with email "github-behat-two-factor@oauth.example.test" has 2FA enabled
     When GET request is send to "/api/auth/social/github"
     Then the response status code should be 302

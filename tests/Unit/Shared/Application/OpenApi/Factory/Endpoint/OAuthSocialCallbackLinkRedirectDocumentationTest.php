@@ -60,6 +60,7 @@ final class OAuthSocialCallbackLinkRedirectDocumentationTest extends UnitTestCas
         $this->assertSame(
             [
                 'duplicate_email',
+                'unconfirmed_account_link',
                 'social_identity_unlinked',
                 'provider_already_linked',
                 'provider_account_already_linked',
