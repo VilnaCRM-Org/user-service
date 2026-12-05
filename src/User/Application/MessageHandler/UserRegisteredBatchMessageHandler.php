@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\User\Application\MessageHandler;
 
 use App\Shared\Domain\Bus\Event\EventBusInterface;
+use App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface;
 use App\User\Application\Message\UserRegisteredMessage;
 use App\User\Domain\Factory\Event\UserRegisteredEventFactoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
@@ -22,6 +23,7 @@ final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
         private EventBusInterface $eventBus,
         private UserRegisteredEventFactoryInterface $registeredEventFactory,
         private UuidFactory $uuidFactory,
+        private ProcessedMessageRepositoryInterface $processedMessages,
     ) {
     }
 
@@ -49,17 +51,38 @@ final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
     ): void {
         try {
             $user = $message->user;
-            $this->userRepository->save($user);
-            $this->eventBus->publish(
-                $this->registeredEventFactory->create(
-                    $user,
-                    (string) $this->uuidFactory->create()
-                )
-            );
+
+            if (!$this->wasProcessed($message)) {
+                $this->register($message);
+            }
 
             $ack->ack($user);
         } catch (\Throwable $e) {
             $ack->nack($e);
         }
+    }
+
+    private function wasProcessed(UserRegisteredMessage $message): bool
+    {
+        return $this->processedMessages->hasProcessed(
+            UserRegisteredMessage::class,
+            $message->idempotencyKey()
+        );
+    }
+
+    private function register(UserRegisteredMessage $message): void
+    {
+        $user = $message->user;
+        $this->userRepository->save($user);
+        $this->eventBus->publish(
+            $this->registeredEventFactory->create(
+                $user,
+                (string) $this->uuidFactory->create()
+            )
+        );
+        $this->processedMessages->markProcessed(
+            UserRegisteredMessage::class,
+            $message->idempotencyKey()
+        );
     }
 }

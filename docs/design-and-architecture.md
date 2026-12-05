@@ -60,7 +60,7 @@ This is the list of currently available Commands, which can be found in `User/Ap
 
 1. **ConfirmUserCommand**: Dispatched to confirm a user.
 2. **RegisterUserCommand**: Dispatched to register a new user.
-3. **RegisterUserBatchCommand**: Dispatched to register multiple users in batch.
+3. **RegisterUserBatchCommand**: Dispatched to register multiple users in batch. The batch is all-or-nothing: MongoDB runs without a replica set, so there are no transactions, and when a write fails `MongoDBUserRepository` deletes every user the batch has tried to write (a compensating delete) and rethrows the original error.
 4. **SendConfirmationEmailCommand**: Dispatched to send confirmation email.
 5. **UpdateUserCommand**: Dispatched to update a user.
 6. **RequestPasswordResetCommand**: Dispatched to request password reset.
@@ -93,6 +93,17 @@ This is the list of currently available Domain Events, which can be found in `Us
 `UserUpdatedEvent` carries a `fullNameChanged` flag, and `PasswordChangedEvent` the `userId` of the owner. `AccountNotificationEventSubscriber` turns the password, e-mail, name, two-factor and session-revocation events into notification events for notification-service, queued on the `notification-events` Messenger transport and written to Kafka by a worker; see [Account Notification Events](notification-events.md).
 
 Also, you can find Subscribers for these events in `src/User/Application/EventSubscriber`, and a Message Bus for them in `Shared/Infrastructure/Bus/Event`. The in-memory event bus wraps domain event subscribers with a defensive decorator so one subscriber failure is logged and measured without preventing remaining subscribers from handling the same event.
+
+### Idempotent consumers
+
+Delivery from every Messenger transport is at least once, so a message can reach a consumer again after a retry, a redelivery or a manual `messenger:failed:retry`. `IdempotentMessageMiddleware` (`Shared/Infrastructure/Bus/Middleware`) runs on the default bus and makes every consumer idempotent without a per-handler check:
+
+- A message that implements `IdempotentMessageInterface` carries its own key: the event id of a `DomainEventEnvelope`, the envelope id of a `PublishAccountNotificationMessage`, the user id of a `UserRegisteredMessage`.
+- Any other message, such as the Symfony Mailer `SendEmailMessage`, gets an `IdempotencyStamp` with a random UUID when it is dispatched. The stamp travels with the message, so every redelivery carries the same key.
+- When a worker receives a message whose key is recorded, the message is acknowledged without running its handler. Otherwise the handler runs and the key is recorded after it succeeds, so a failed message is still retried.
+- Keys live in the MongoDB collection `processed_messages` (`ProcessedMessage`, `MongoDBProcessedMessageRepository`). The key is the document id, so a second record of the same key (two workers racing) is rejected by the unique `_id` and ignored. A TTL index on `expires_at` removes a record after `PROCESSED_MESSAGE_TTL_SECONDS` (default 7 days).
+- Recording is after the handler, so the guarantee is "at most one repeat in the window between the side effect and the record" (a worker killed in that window, or two workers that handle the same message at the same moment), never a silent loss. If MongoDB is unavailable while recording, the failure is logged and the message is still acknowledged. If it is unavailable while checking, the message fails and Messenger retries it.
+- `UserRegisteredBatchMessageHandler` acknowledges later (batch handling), so it checks and records its own messages with the same repository.
 
 ## Observability
 

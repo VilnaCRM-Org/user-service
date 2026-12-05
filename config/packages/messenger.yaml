@@ -1,5 +1,10 @@
 framework:
   messenger:
+    default_bus: messenger.bus.default
+    buses:
+      messenger.bus.default:
+        middleware:
+          - 'App\Shared\Infrastructure\Bus\Middleware\IdempotentMessageMiddleware'
     transports:
       send-email:
         dsn: '%env(SEND_EMAIL_TRANSPORT_DSN)%'

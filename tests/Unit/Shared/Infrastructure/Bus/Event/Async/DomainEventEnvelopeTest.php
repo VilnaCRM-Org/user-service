@@ -24,6 +24,16 @@ final class DomainEventEnvelopeTest extends UnitTestCase
         self::assertSame(['aggregateId' => 'aggregate-123'], $envelope->body());
     }
 
+    public function testIdempotencyKeyIsTheEventId(): void
+    {
+        $eventId = $this->faker->uuid();
+        $envelope = DomainEventEnvelope::fromEvent(
+            new TestDomainEvent(aggregateId: 'aggregate-123', eventId: $eventId)
+        );
+
+        self::assertSame($eventId, $envelope->idempotencyKey());
+    }
+
     public function testConvertsEnvelopeBackToEvent(): void
     {
         $originalEvent = new TestDomainEvent(

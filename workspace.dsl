@@ -124,6 +124,12 @@ workspace {
                     publishAccountNotificationMessageHandler = component "PublishAccountNotificationMessageHandler" "Writes a queued account notification to the Kafka bus; a failure makes Messenger retry it" "MessageHandler" {
                         tags "Item"
                     }
+                    idempotentMessageMiddleware = component "IdempotentMessageMiddleware" "Acknowledges a redelivered message without running its handler and records the key of a message after its handler succeeds" "Middleware" {
+                        tags "Item"
+                    }
+                    mongoDBProcessedMessageRepository = component "MongoDBProcessedMessageRepository" "Stores processed message keys; a second record of the same key is ignored" "Repository" {
+                        tags "Item"
+                    }
                 }
 
                 group "Domain" {
@@ -200,6 +206,9 @@ workspace {
                     tags "Database"
                 }
                 passkeyCredentialsCollection = component "Passkey credentials" "Stores passkey credential records with unique credential_id and user_id lookup indexes" "MongoDB collection passkey_credentials" {
+                    tags "Database"
+                }
+                processedMessagesCollection = component "Processed messages" "Stores the key of every consumed message with a TTL index on expires_at, so a redelivery is recognised" "MongoDB collection processed_messages" {
                     tags "Database"
                 }
                 webauthnLibrary = component "WebAuthn library" "Verifies WebAuthn attestation and assertion responses and serializes ceremony options" "web-auth/webauthn-lib" {
@@ -279,6 +288,9 @@ workspace {
                 updateUserCommandHandler -> accountNotificationEventSubscriber "publishes PasswordChangedEvent, EmailChangedEvent, UserUpdatedEvent and AllSessionsRevokedEvent"
                 accountNotificationEventSubscriber -> messenger "queues PublishAccountNotificationMessage"
                 messenger -> notificationEventsStream "stores and redelivers account notifications"
+                messenger -> idempotentMessageMiddleware "passes every received message through"
+                idempotentMessageMiddleware -> mongoDBProcessedMessageRepository "checks and records message keys with"
+                mongoDBProcessedMessageRepository -> processedMessagesCollection "accesses data"
                 messenger -> publishAccountNotificationMessageHandler "delivers queued account notifications to"
                 publishAccountNotificationMessageHandler -> rdKafkaBusEnvelopePublisher "publishes the envelope with"
                 rdKafkaBusEnvelopePublisher -> kafka "writes id, type, occurredAt, userId and data records" "Kafka protocol"

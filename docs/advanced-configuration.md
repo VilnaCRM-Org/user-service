@@ -46,6 +46,7 @@ load balancer. The development override publishes HTTPS and HTTP/3 on port 443.
 - `MESSENGER_CONSUMER_NAME`: The name identifier for the messenger consumer (overwritten by Supervisor).
 - `NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the Redis stream that relays account notification events to the worker that writes them to Kafka.
 - `FAILED_NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the failure transport for account notification events that exhausted their retries.
+- `PROCESSED_MESSAGE_TTL_SECONDS`: How long the key of a consumed message is kept so that a redelivery is dropped (default `604800`, 7 days). It must be longer than the longest period in which a message can be redelivered, including a manual `messenger:failed:retry`. See [Idempotent consumers](design-and-architecture.md#idempotent-consumers).
 
 #### Kafka event bus (account notification events)
 

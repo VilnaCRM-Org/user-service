@@ -95,6 +95,13 @@ services:
     arguments:
       $subscribers: !tagged_iterator 'app.event_subscriber'
 
+  App\Shared\Infrastructure\Adapter\MongoDBProcessedMessageRepository:
+    arguments:
+      $ttlSeconds: '%env(int:PROCESSED_MESSAGE_TTL_SECONDS)%'
+
+  App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface:
+    alias: App\Shared\Infrastructure\Adapter\MongoDBProcessedMessageRepository
+
   App\Shared\Domain\Bus\Event\EventBusInterface:
     alias: App\Shared\Infrastructure\Bus\Event\InMemorySymfonyEventBus
 

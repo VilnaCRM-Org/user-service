@@ -13,9 +13,13 @@ use App\User\Domain\Exception\DuplicateEmailException;
 use App\User\Domain\Factory\UserFactory;
 use App\User\Domain\Factory\UserFactoryInterface;
 use App\User\Infrastructure\Repository\MongoDBUserRepository;
+use function array_map;
+use function array_slice;
 use function count;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
+use Doctrine\ODM\MongoDB\Query\Builder;
+use Doctrine\ODM\MongoDB\Query\Query;
 use function implode;
 use function intdiv;
 use function mb_strtolower;
@@ -91,6 +95,57 @@ final class MongoDBUserRepositoryBatchTest extends UnitTestCase
         $this->expectExceptionObject($error);
 
         $this->userRepository->saveBatch($users);
+    }
+
+    public function testSaveBatchRemovesEveryAttemptedUserWhenALaterChunkFails(): void
+    {
+        $users = $this->getUsersForBatchSave(self::BATCH_SIZE + 1);
+        $error = new RuntimeException('mongo is down');
+        $repository = $this->createRepositoryMock(['createQueryBuilder']);
+        $expectedIds = array_map(
+            static fn (User $user): string => $user->getId(),
+            $users->users
+        );
+
+        $this->expectFlushFailure(2, $error);
+        $this->expectCompensatingDelete($repository, $expectedIds);
+
+        try {
+            $repository->saveBatch($users);
+            self::fail('The failure must propagate.');
+        } catch (RuntimeException $caught) {
+            self::assertSame($error, $caught);
+        }
+    }
+
+    public function testSaveBatchRemovesTheFirstChunkWhenItFails(): void
+    {
+        $users = $this->getUsersForBatchSave(self::BATCH_SIZE + 1);
+        $error = new RuntimeException('mongo is down');
+        $repository = $this->createRepositoryMock(['createQueryBuilder']);
+        $expectedIds = array_map(
+            static fn (User $user): string => $user->getId(),
+            array_slice($users->users, 0, self::BATCH_SIZE)
+        );
+
+        $this->expectFlushFailure(1, $error);
+        $this->expectCompensatingDelete($repository, $expectedIds);
+
+        $this->expectExceptionObject($error);
+
+        $repository->saveBatch($users);
+    }
+
+    public function testSaveBatchDoesNotCompensateWhenEveryChunkIsWritten(): void
+    {
+        $users = $this->getUsersForBatchSave(self::BATCH_SIZE + 1);
+        $repository = $this->createRepositoryMock(['createQueryBuilder']);
+
+        $repository->expects($this->never())->method('createQueryBuilder');
+
+        $repository->saveBatch($users);
+
+        $this->addToAssertionCount(1);
     }
 
     public function testDeleteBatchFlushesFullAndFinalChunks(): void
@@ -227,6 +282,37 @@ final class MongoDBUserRepositoryBatchTest extends UnitTestCase
                     }
                 }
             );
+    }
+
+    /**
+     * @param list<string> $expectedIds
+     */
+    private function expectCompensatingDelete(
+        MongoDBUserRepository|MockObject $repository,
+        array $expectedIds
+    ): void {
+        $builder = $this->createMock(Builder::class);
+        $query = $this->createMock(Query::class);
+
+        $repository->expects($this->once())
+            ->method('createQueryBuilder')
+            ->willReturn($builder);
+        $builder->expects($this->once())->method('remove')->willReturnSelf();
+        $builder->expects($this->once())->method('field')->with('id')->willReturnSelf();
+        $builder->expects($this->once())->method('in')->with($expectedIds)->willReturnSelf();
+        $builder->expects($this->once())->method('getQuery')->willReturn($query);
+        $query->expects($this->once())->method('execute');
+    }
+
+    /**
+     * @param non-empty-list<string> $methods
+     */
+    private function createRepositoryMock(array $methods): MongoDBUserRepository|MockObject
+    {
+        return $this->getMockBuilder(MongoDBUserRepository::class)
+            ->setConstructorArgs([$this->documentManager, $this->registry, self::BATCH_SIZE])
+            ->onlyMethods($methods)
+            ->getMock();
     }
 
     private function expectClearCalls(int $failingFlushCall): void

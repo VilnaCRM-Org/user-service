@@ -46,6 +46,16 @@ final class PublishAccountNotificationMessageHandlerTest extends UnitTestCase
         ($this->handler)(new PublishAccountNotificationMessage($this->envelope()));
     }
 
+    public function testTheMessageIsKeyedOnTheEnvelopeId(): void
+    {
+        $envelope = $this->envelope();
+
+        self::assertSame(
+            $envelope->id(),
+            (new PublishAccountNotificationMessage($envelope))->idempotencyKey()
+        );
+    }
+
     private function envelope(): BusEnvelope
     {
         return new BusEnvelope(

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Infrastructure\Bus\Event\Async;
 
+use App\Shared\Application\Bus\Idempotency\IdempotentMessageInterface;
 use App\Shared\Domain\Bus\Event\DomainEvent;
 
 /**
@@ -13,7 +14,7 @@ use App\Shared\Domain\Bus\Event\DomainEvent;
  * Uses DomainEvent::toPrimitives() for serialization and
  * DomainEvent::fromPrimitives() for deserialization.
  */
-final readonly class DomainEventEnvelope
+final readonly class DomainEventEnvelope implements IdempotentMessageInterface
 {
     /**
      * @param class-string<DomainEvent> $eventClass
@@ -62,6 +63,12 @@ final readonly class DomainEventEnvelope
     }
 
     public function eventId(): string
+    {
+        return $this->eventId;
+    }
+
+    #[\Override]
+    public function idempotencyKey(): string
     {
         return $this->eventId;
     }
