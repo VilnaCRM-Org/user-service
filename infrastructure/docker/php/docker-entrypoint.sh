@@ -41,6 +41,7 @@ if [ "$1" = 'frankenphp' ] || [ "$1" = 'php' ] || [ "$1" = 'bin/console' ]; then
 			echo "MongoDB is not up or not reachable"
 			echo "Output of the last probe (a configuration error such as the production secrets guard shows here):"
 			cat "$MONGO_PROBE_LOG"
+			rm -f "$MONGO_PROBE_LOG"
 			exit 1
 		else
 			echo "MongoDB is now ready and reachable"
