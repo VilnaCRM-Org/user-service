@@ -77,8 +77,9 @@ value:
 - **Unrecognized** (neither): never modified. The first pass classifies every value read-only and
   keeps only counts and the unrecognized ids; if any value is unrecognized it writes **nothing** (so
   a wrong key cannot leave a half-migrated state), lists the user ids and exits non-zero. Otherwise
-  a second pass writes the plain-text values with one conditional `bulkWrite` per batch of 100, so
-  memory does not grow with the number of secrets. Such a value is most often a ciphertext made with
+  a second pass (skipped when there is nothing to encrypt) writes the plain-text values with one
+  conditional `bulkWrite` per batch of 100, so memory does not grow with the number of plain-text
+  secrets; only the unrecognized ids reported on failure are held in memory. Such a value is most often a ciphertext made with
   another key (a wrong `TWO_FACTOR_ENCRYPTION_KEY`: stop and fix the key) or corrupt data (the user
   must disable and re-enable two-factor authentication).
 

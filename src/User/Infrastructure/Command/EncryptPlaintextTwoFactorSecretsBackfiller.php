@@ -64,7 +64,7 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
 
         return [
             'plainText' => $scan['plainText'],
-            'encrypted' => $this->shouldWrite($dryRun, $scan['unrecognized'])
+            'encrypted' => $this->shouldWrite($dryRun, $scan)
                 ? $this->encryptAll()
                 : 0,
             'unrecognized' => $scan['unrecognized'],
@@ -75,8 +75,8 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
     /**
      * Read-only pass over every stored secret: nothing is written until all of them are known
      * to be either encrypted or plain text, so a wrong key cannot leave a half-migrated state.
-     * Only counts and the unrecognized ids are kept, so memory does not grow with the number of
-     * plain-text secrets.
+     * Only the plain-text count and the unrecognized ids are kept, so memory does not grow with
+     * the number of plain-text secrets (the unrecognized ids are the failure report).
      *
      * @return array{plainText: int, unrecognized: list<string>}
      */
@@ -98,10 +98,14 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
         return ['plainText' => $plainText, 'unrecognized' => $unrecognized];
     }
 
-    /** @param list<string> $unrecognized */
-    private function shouldWrite(bool $dryRun, array $unrecognized): bool
+    /**
+     * A second pass is needed only when there is something to encrypt and nothing unrecognized.
+     *
+     * @param array{plainText: int, unrecognized: list<string>} $scan
+     */
+    private function shouldWrite(bool $dryRun, array $scan): bool
     {
-        return !$dryRun && $unrecognized === [];
+        return !$dryRun && $scan['plainText'] > 0 && $scan['unrecognized'] === [];
     }
 
     /** Second pass: writes one bulk batch of conditional updates at a time. */

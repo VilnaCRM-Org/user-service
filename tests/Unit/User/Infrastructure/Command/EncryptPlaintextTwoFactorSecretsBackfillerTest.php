@@ -134,7 +134,8 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
     public function testLeavesAlreadyEncryptedSecretsAlone(): void
     {
         $encrypted = $this->encryptor->encrypt(self::PLAIN);
-        $this->users->method('find')->willReturn(new ArrayCursor([$this->user('u1', $encrypted)]));
+        $this->users->expects($this->once())->method('find')
+            ->willReturn(new ArrayCursor([$this->user('u1', $encrypted)]));
         $this->users->expects($this->never())->method('bulkWrite');
 
         $result = $this->backfiller->backfill(false);
