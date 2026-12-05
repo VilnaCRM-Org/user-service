@@ -11,6 +11,7 @@ use App\OAuth\Domain\Exception\OAuthEmailUnavailableException;
 use App\OAuth\Domain\Exception\OAuthProviderException;
 use App\OAuth\Domain\Exception\ProviderMismatchException;
 use App\OAuth\Domain\Exception\StateExpiredException;
+use App\OAuth\Domain\Exception\UnconfirmedAccountLinkException;
 use App\OAuth\Domain\Exception\UnsupportedProviderException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\Tests\Unit\UnitTestCase;
@@ -129,6 +130,23 @@ final class OAuthExceptionListenerTest extends UnitTestCase
             $event,
             Response::HTTP_UNPROCESSABLE_ENTITY,
             'unverified_provider_email'
+        );
+    }
+
+    public function testUnconfirmedAccountLinkReturns409WithFixedDetail(): void
+    {
+        $event = $this->createExceptionEvent(new UnconfirmedAccountLinkException());
+
+        ($this->listener)($event);
+
+        $this->assertProblemResponse(
+            $event,
+            Response::HTTP_CONFLICT,
+            'unconfirmed_account_link'
+        );
+        $this->assertResponseDetail(
+            $event,
+            'An unconfirmed account has this email. Confirm it and reset the password.'
         );
     }
 

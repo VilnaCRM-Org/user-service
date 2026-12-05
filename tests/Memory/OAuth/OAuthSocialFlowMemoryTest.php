@@ -231,7 +231,7 @@ final class OAuthSocialFlowMemoryTest extends OAuthSocialMemoryWebTestCase
         $provider = 'github';
         $code = $this->uniqueCode('memory-auto-link', $iteration);
         $email = DeterministicOAuthProvider::emailFor($provider, $code);
-        $existingUser = $this->createLocalUser($email, false, false);
+        $existingUser = $this->createLocalUser($email, false, true);
         $result = $this->completeInitiatedFlow($client, $provider, $code);
 
         $this->assertSame(200, $result['status']);

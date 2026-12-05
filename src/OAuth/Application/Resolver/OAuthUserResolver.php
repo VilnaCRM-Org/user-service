@@ -7,7 +7,7 @@ namespace App\OAuth\Application\Resolver;
 use App\OAuth\Application\DTO\OAuthResolvedUser;
 use App\OAuth\Application\Factory\OAuthUserFactory;
 use App\OAuth\Application\Service\SocialIdentityLinker;
-use App\OAuth\Domain\Entity\SocialIdentity;
+use App\OAuth\Domain\Exception\UnconfirmedAccountLinkException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
@@ -36,11 +36,10 @@ final readonly class OAuthUserResolver implements OAuthUserResolverInterface
         OAuthProvider $provider,
         OAuthUserProfile $profile,
     ): OAuthResolvedUser {
-        $existing = $this->socialIdentityRepository
-            ->findByProviderAndProviderId($provider, $profile->providerId);
+        $resolved = $this->resolveExistingIdentity($provider, $profile->providerId);
 
-        if ($existing !== null) {
-            return $this->handleExistingIdentity($existing);
+        if ($resolved !== null) {
+            return $resolved;
         }
 
         if (!$profile->emailVerified) {
@@ -56,9 +55,17 @@ final readonly class OAuthUserResolver implements OAuthUserResolverInterface
         return $this->handleNewUser($provider, $profile);
     }
 
-    private function handleExistingIdentity(
-        SocialIdentity $identity,
-    ): OAuthResolvedUser {
+    private function resolveExistingIdentity(
+        OAuthProvider $provider,
+        string $providerId,
+    ): ?OAuthResolvedUser {
+        $identity = $this->socialIdentityRepository
+            ->findByProviderAndProviderId($provider, $providerId);
+
+        if ($identity === null) {
+            return null;
+        }
+
         $this->socialIdentityLinker->touch($identity);
 
         $user = $this->userRepository->findById($identity->getUserId());
@@ -75,16 +82,15 @@ final readonly class OAuthUserResolver implements OAuthUserResolverInterface
         OAuthProvider $provider,
         OAuthUserProfile $profile,
     ): OAuthResolvedUser {
+        if (!$user->isConfirmed()) {
+            throw new UnconfirmedAccountLinkException();
+        }
+
         $this->socialIdentityLinker->link(
             $provider,
             $profile->providerId,
             $user->getId(),
         );
-
-        if (!$user->isConfirmed()) {
-            $user->setConfirmed(true);
-            $this->userRepository->save($user);
-        }
 
         return new OAuthResolvedUser($user, false);
     }

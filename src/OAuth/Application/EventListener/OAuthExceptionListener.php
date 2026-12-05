@@ -13,6 +13,7 @@ use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderMismatchException;
 use App\OAuth\Domain\Exception\SocialIdentityUnlinkedException;
 use App\OAuth\Domain\Exception\StateExpiredException;
+use App\OAuth\Domain\Exception\UnconfirmedAccountLinkException;
 use App\OAuth\Domain\Exception\UnsupportedProviderException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\User\Domain\Exception\DuplicateEmailException;
@@ -78,6 +79,11 @@ final class OAuthExceptionListener
             'error_code' => 'duplicate_email',
             'status' => Response::HTTP_CONFLICT,
             'detail' => 'Email address matches multiple local users; automatic linking is blocked.',
+        ],
+        UnconfirmedAccountLinkException::class => [
+            'error_code' => 'unconfirmed_account_link',
+            'status' => Response::HTTP_CONFLICT,
+            'detail' => 'An unconfirmed account has this email. Confirm it and reset the password.',
         ],
         SocialIdentityUnlinkedException::class => [
             'error_code' => 'social_identity_unlinked',

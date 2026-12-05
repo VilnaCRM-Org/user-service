@@ -21,6 +21,7 @@ COOKIE;
         = 'https://app.example.com/settings/social-networks?social_link=linked&provider=github';
     private const CONFLICT_ERROR_CODES = [
         'duplicate_email',
+        'unconfirmed_account_link',
         'social_identity_unlinked',
         'provider_already_linked',
         'provider_account_already_linked',
