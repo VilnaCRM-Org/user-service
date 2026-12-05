@@ -169,9 +169,10 @@ would tie up a worker (CWE-770). The size check lives in the `CreateUserBatch` c
 runs first inside a `Sequentially` constraint on `users`: an oversized payload gets a single
 422 violation (`Batch must not contain more than {max} users`) before any per-entry validation,
 database lookup or hashing happens. The limit is published as `maxItems` on the `users` array
-in the OpenAPI contract. The endpoint additionally requires `ROLE_SERVICE`, and
-`REQUEST_BODY_MAX_SIZE_BYTES` still bounds the raw body. Callers with more users must split
-them across several requests.
+in the OpenAPI contract. The endpoint additionally requires `ROLE_SERVICE`. The 422 applies only
+when the body is within `REQUEST_BODY_MAX_SIZE_BYTES` (default `65536`); a larger body is rejected
+earlier with HTTP 413 by the request body size listener, before batch validation runs. Callers with
+more users must split them across several requests.
 
 ### Test-only hooks
 

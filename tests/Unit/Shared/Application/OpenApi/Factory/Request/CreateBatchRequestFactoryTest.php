@@ -29,6 +29,34 @@ final class CreateBatchRequestFactoryTest extends UnitTestCase
         $this->assertBatchExample($mediaType);
     }
 
+    public function testExampleContainsSingleUserWhenMaxItemsIsOne(): void
+    {
+        $example = $this->exampleFor(1);
+
+        $this->assertCount(1, $example['users']);
+        $this->assertSame(
+            SchemathesisFixtures::CREATE_BATCH_FIRST_USER_EMAIL,
+            $example['users'][0]['email']
+        );
+    }
+
+    public function testExampleContainsBothUsersWhenMaxItemsIsTwoOrMore(): void
+    {
+        $this->assertCount(2, $this->exampleFor(2)['users']);
+        $this->assertCount(2, $this->exampleFor(100)['users']);
+    }
+
+    /**
+     * @return array<string, array<int, array<string, string>>>
+     */
+    private function exampleFor(int $maxItems): array
+    {
+        $requestBody = (new CreateBatchRequestFactory($maxItems))->getRequest();
+        $mediaType = $this->assertAndGetMediaType($requestBody);
+
+        return $mediaType->getExample();
+    }
+
     private function assertAndGetMediaType(RequestBody $requestBody): MediaType
     {
         $content = $requestBody->getContent();

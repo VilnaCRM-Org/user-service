@@ -29,7 +29,14 @@ Here is how the form looks:
 `POST /api/users/batch` (requires `ROLE_SERVICE`) registers up to `USER_BATCH_MAX_SIZE` users per
 request (default `100`, published as `maxItems` on the `users` array in the OpenAPI spec). A larger
 array is rejected with HTTP 422 and the violation `Batch must not contain more than {max} users`
-before any per-entry validation or password hashing runs. Split bigger imports into several requests.
+before any per-entry validation or password hashing runs, as long as the body is within
+`REQUEST_BODY_MAX_SIZE_BYTES` (default `65536`); a body above that size is rejected earlier with
+HTTP 413 by the request body size listener, before batch validation runs. Split bigger imports into
+several requests.
+
+The committed spec (`.github/openapi-spec/spec.yaml`) is a snapshot generated with the default
+configuration (`maxItems: 100`). Clients should read the deployment's runtime spec (`/api/docs`) for
+the actual limit, which follows `USER_BATCH_MAX_SIZE`.
 
 ### Profile photo endpoints
 

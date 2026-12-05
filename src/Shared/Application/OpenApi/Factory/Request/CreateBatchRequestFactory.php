@@ -104,26 +104,24 @@ final class CreateBatchRequestFactory implements AbstractRequestFactory
     }
 
     /**
-     * @return array<array<array<string>>>
-     *
-     * @psalm-return array{users: list{array{email: string, initials: string, password: string}, array{email: string, initials: string, password: string}}}
+     * @return array<string, array<int, array{email: string, initials: string, password: string}>>
      */
     private function createExample(): array
     {
-        return [
-            'users' => [
-                $this->createExampleUser(
-                    SchemathesisFixtures::CREATE_BATCH_FIRST_USER_EMAIL,
-                    SchemathesisFixtures::CREATE_BATCH_FIRST_USER_INITIALS,
-                    SchemathesisFixtures::CREATE_BATCH_FIRST_USER_PASSWORD,
-                ),
-                $this->createExampleUser(
-                    SchemathesisFixtures::CREATE_BATCH_SECOND_USER_EMAIL,
-                    SchemathesisFixtures::CREATE_BATCH_SECOND_USER_INITIALS,
-                    SchemathesisFixtures::CREATE_BATCH_SECOND_USER_PASSWORD,
-                ),
-            ],
+        $users = [
+            $this->createExampleUser(
+                SchemathesisFixtures::CREATE_BATCH_FIRST_USER_EMAIL,
+                SchemathesisFixtures::CREATE_BATCH_FIRST_USER_INITIALS,
+                SchemathesisFixtures::CREATE_BATCH_FIRST_USER_PASSWORD,
+            ),
+            $this->createExampleUser(
+                SchemathesisFixtures::CREATE_BATCH_SECOND_USER_EMAIL,
+                SchemathesisFixtures::CREATE_BATCH_SECOND_USER_INITIALS,
+                SchemathesisFixtures::CREATE_BATCH_SECOND_USER_PASSWORD,
+            ),
         ];
+
+        return ['users' => array_slice($users, 0, $this->maxItems)];
     }
 
     /**
