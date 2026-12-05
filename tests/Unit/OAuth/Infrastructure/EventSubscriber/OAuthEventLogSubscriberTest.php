@@ -43,7 +43,11 @@ final class OAuthEventLogSubscriberTest extends UnitTestCase
 
         $this->assertSame('oauth.user_created', $capturedContext['event']);
         $this->assertSame($event->userId, $capturedContext['userId']);
-        $this->assertSame($event->email, $capturedContext['email']);
+        $this->assertArrayNotHasKey('email', $capturedContext);
+        $this->assertStringNotContainsString(
+            $event->email,
+            json_encode($capturedContext, JSON_THROW_ON_ERROR)
+        );
         $this->assertSame($event->provider, $capturedContext['provider']);
         $this->assertArrayHasKey('timestamp', $capturedContext);
     }
@@ -65,7 +69,11 @@ final class OAuthEventLogSubscriberTest extends UnitTestCase
 
         $this->assertSame('oauth.user_signed_in', $capturedContext['event']);
         $this->assertSame($event->userId, $capturedContext['userId']);
-        $this->assertSame($event->email, $capturedContext['email']);
+        $this->assertArrayNotHasKey('email', $capturedContext);
+        $this->assertStringNotContainsString(
+            $event->email,
+            json_encode($capturedContext, JSON_THROW_ON_ERROR)
+        );
         $this->assertSame($event->provider, $capturedContext['provider']);
         $this->assertSame($event->sessionId, $capturedContext['sessionId']);
         $this->assertArrayHasKey('timestamp', $capturedContext);

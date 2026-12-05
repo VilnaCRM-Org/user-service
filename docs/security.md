@@ -101,6 +101,66 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
 - The owner can recover through password reset, which clears the failures and the lock.
 - Per-source throttling of sign-in attempts belongs to the API gateway. The in-app per-IP `signin_ip` and per-email `signin_email` limiters remain as an interim measure.
 
+### PII-free logging
+
+- Log call sites never pass e-mail addresses, passwords, tokens, secrets or recovery codes in a
+  message or in the context. They identify the account by its user id (`userId`).
+- Failed sign-ins log the client IP, the user agent and the reason. The user agent is untrusted,
+  client-controlled input. These entries have no user id, because the e-mail may not belong to
+  any account.
+- Lockouts log the failed-attempt count and the lockout duration. The lock is keyed on the
+  normalised e-mail address and is applied before any account lookup, also for addresses with no
+  account, so that a locked unknown address behaves like a known one. For that reason the lockout
+  entry carries no user id and no e-mail.
+- OAuth failures log a fixed message with only the error code and the exception class. The
+  provider's exception text is external and is never logged.
+- Infrastructure and subscriber failures (cache, event bus, async subscribers, storage, metrics)
+  are logged at `error` or `warning` with the exception message. That message is not guaranteed
+  to be free of user data: a MongoDB duplicate-key error, for example, names the e-mail address.
+  The redacting logger therefore scrubs e-mail addresses from the message and from every string value.
+- `SensitiveDataRedactingLoggerPass` (registered in `Kernel`) wraps the default `logger` and every
+  Monolog channel logger (`monolog.logger.*`, for example `request` and `security`) in
+  `SensitiveDataRedactingLogger`, so framework logs, such as uncaught exception messages, are
+  redacted too. It is a second line of defence:
+  it replaces the value of any sensitive key in the context, at any depth, with `[REDACTED]`.
+  The redaction itself lives in `SensitiveDataRedactionProcessor`, a plain class with no
+  Monolog dependency.
+- E-mail-shaped substrings, including quoted local parts such as `"alice"@example.com` and
+  apostrophes such as `o'brien@example.com`, are replaced by `[REDACTED_EMAIL]` in the message
+  and in every string value and string key of the context, at any depth (keys that collide after
+  scrubbing get `#2`, `#3`, ... appended). Internationalized domains
+  (`user@bücher.de`, `user@пример.рф`, `user@xn--bcher-kva.de`) and bracketed IP literals
+  (`user@[127.0.0.1]`, `user@[IPv6:2001:db8::1]`) are matched too. Matching is byte-wise, so
+  invalid UTF-8 elsewhere in a message never discards it. A string the matcher cannot process
+  (for example when the PCRE backtrack limit is exhausted) becomes `[REDACTED_UNSCRUBBABLE]`.
+- Monolog's `extra` (filled by processors, not by call sites) is not processed by the decorator.
+  No Monolog processors are configured in this application, so `extra` stays empty.
+- Objects in the context are reduced, because their properties cannot be checked by key. A
+  throwable keeps its class, file and line, and its message is dropped. A
+  `JsonSerializable` object is replaced by its redacted `jsonSerialize()` form, or by its class
+  name when `jsonSerialize()` throws. A `Stringable`
+  object is replaced by its string form with e-mail addresses scrubbed, or by its class name when
+  `__toString()` throws. Any other object is replaced by its class name. Scalars and date-times
+  are kept.
+- Arrays and objects nested deeper than 9 levels (Monolog's `NormalizerFormatter` default) are
+  replaced by `[TRUNCATED]`, so a self-referencing `JsonSerializable` cannot loop forever.
+- Keys are compared case-insensitively, ignoring `_`, `-` and any other non-alphanumeric
+  character, so `refresh_token`, `refreshToken` and `Refresh-Token` are the same key.
+- A key is sensitive when it is exactly one of `code`, `codes`, `recoverycode`, `recoverycodes`,
+  `otp`, `authorization` or `cookie`.
+- A key is also sensitive when it ends in `email`, `password`, `passwd`, `token`, `secret` or
+  `apikey`, optionally followed by `address`, `value` or `hash`. Examples: `attemptedEmail`,
+  `emailAddress`, `emailHash`, `refresh_token`, `tokenValue`, `client_secret`.
+- Other keys, such as `error_code` or `remainingCodes`, are kept.
+- Apart from e-mail addresses, the decorator matches structured keys only. It does not scan
+  message text or exception messages for other values, so new log calls must still keep
+  user-supplied values out of both.
+- The production `stdout_handler` logs at `info` and above (it was `debug`). The full audit trail
+  (sign-in, two-factor, lockout, session, OAuth, recovery-code and refresh-token rotation and
+  theft events) and the EMF business metrics are written at `info` or above, so they are still
+  shipped. Only debug entries, such as per-event queue tracing, are no longer written in
+  production. Lower the level only for a short, deliberate investigation.
+
 ### Test-only hooks
 
 The Schemathesis cleanup listener (`SchemathesisCleanupListener`) deletes users named in

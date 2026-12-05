@@ -80,7 +80,6 @@ final readonly class TwoFactorEventLogSubscriber implements DomainEventSubscribe
         $this->logger->info('Two-factor authentication enabled', [
             'event' => 'user.two_factor.enabled',
             'userId' => $event->userId,
-            'email' => $event->email,
             'timestamp' => $event->occurredOn(),
         ]);
     }

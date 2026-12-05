@@ -19,7 +19,7 @@ final class CachedUserRepositoryFindByEmailCacheStoreTest extends
 
         $this->expectBuildUserEmailKey($email, $cacheKey);
         $this->expectCacheMissDependencies($email, $hash, $user);
-        $this->expectCacheMissLog($cacheKey);
+        $this->expectCacheMissLog();
         $this->expectCacheStore($item, $cacheKey, $hash);
 
         self::assertSame($user, $this->repository->findByEmail($email));
@@ -38,7 +38,7 @@ final class CachedUserRepositoryFindByEmailCacheStoreTest extends
             ->with($email)
             ->willReturn(null);
         $this->documentManager->expects($this->never())->method('contains');
-        $this->expectCacheMissLog($cacheKey);
+        $this->expectCacheMissLog();
         $this->expectSkippedNegativeCacheStore($item, $cacheKey);
 
         self::assertNull($this->repository->findByEmail($email));
@@ -82,13 +82,12 @@ final class CachedUserRepositoryFindByEmailCacheStoreTest extends
             ->willReturn(true);
     }
 
-    private function expectCacheMissLog(string $cacheKey): void
+    private function expectCacheMissLog(): void
     {
         $this->logger->expects($this->once())->method('info')->with(
             'Cache miss - loading user by email',
             $this->callback(
-                static fn (array $context): bool => $context['cache_key'] === $cacheKey
-                    && $context['operation'] === 'cache.miss'
+                static fn (array $context): bool => $context === ['operation' => 'cache.miss']
             )
         );
     }

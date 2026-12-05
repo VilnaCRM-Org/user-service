@@ -14,7 +14,7 @@ final class CachedUserRepositoryFindByIdCacheErrorFallbackTest extends
         $user = $this->createUserMock($id);
 
         $this->expectCacheFailure($cacheKey);
-        $this->expectCacheErrorLog($cacheKey);
+        $this->expectCacheErrorLog();
         $this->innerRepository
             ->expects($this->once())
             ->method('findById')
@@ -42,14 +42,16 @@ final class CachedUserRepositoryFindByIdCacheErrorFallbackTest extends
         );
     }
 
-    private function expectCacheErrorLog(string $cacheKey): void
+    private function expectCacheErrorLog(): void
     {
         $this->logger->expects($this->once())->method('error')->with(
             'Cache error - falling back to database',
             $this->callback(
-                static fn (array $context): bool => $context['cache_key'] === $cacheKey
-                    && $context['error'] === CacheOperationFailedException::UNAVAILABLE_MESSAGE
+                static fn (array $context): bool => $context['error']
+                    === CacheOperationFailedException::UNAVAILABLE_MESSAGE
                     && $context['operation'] === 'cache.error'
+                    && !array_key_exists('cache_key', $context)
+                    && !array_key_exists('email', $context)
             )
         );
     }

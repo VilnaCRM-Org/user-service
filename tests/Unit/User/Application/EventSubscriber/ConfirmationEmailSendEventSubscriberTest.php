@@ -161,9 +161,23 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
             ->method('send')->with($this->equalTo($email));
 
         $this->logger->expects($this->once())
-            ->method('info')->with($this->equalTo(
-                'Confirmation token send to ' . $emailAddress
-            ));
+            ->method('info')
+            ->with(
+                'Confirmation email sent',
+                [
+                    'event' => 'user.confirmation_email.sent',
+                    'userId' => $token->getUserID(),
+                ]
+            )
+            ->willReturnCallback(
+                static function (string $message, array $context) use ($emailAddress): void {
+                    self::assertStringNotContainsString($emailAddress, $message);
+                    self::assertStringNotContainsString(
+                        $emailAddress,
+                        json_encode($context, JSON_THROW_ON_ERROR)
+                    );
+                }
+            );
     }
 
     private function setTranslatorExpectation(

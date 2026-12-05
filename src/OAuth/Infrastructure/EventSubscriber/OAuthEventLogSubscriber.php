@@ -56,7 +56,6 @@ final readonly class OAuthEventLogSubscriber implements DomainEventSubscriberInt
         $this->logger->info('OAuth user created', [
             'event' => 'oauth.user_created',
             'userId' => $event->userId,
-            'email' => $event->email,
             'provider' => $event->provider,
             'timestamp' => $event->occurredOn(),
         ]);
@@ -67,7 +66,6 @@ final readonly class OAuthEventLogSubscriber implements DomainEventSubscriberInt
         $this->logger->info('OAuth user signed in', [
             'event' => 'oauth.user_signed_in',
             'userId' => $event->userId,
-            'email' => $event->email,
             'provider' => $event->provider,
             'sessionId' => $event->sessionId,
             'timestamp' => $event->occurredOn(),

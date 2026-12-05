@@ -63,7 +63,6 @@ final readonly class SignInEventLogSubscriber implements DomainEventSubscriberIn
         // AC: NFR-33 #2 - Failed sign-in at WARNING level
         $this->logger->warning('Sign-in attempt failed', [
             'event' => 'user.signin.failed',
-            'attemptedEmail' => $event->email,
             'ip' => $event->ipAddress,
             'userAgent' => $event->userAgent,
             'reason' => $event->reason,
