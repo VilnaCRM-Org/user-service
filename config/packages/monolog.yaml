@@ -11,4 +11,4 @@ when@prod:
       stdout_handler:
         type: stream
         path: 'php://stdout'
-        level: debug
+        level: info

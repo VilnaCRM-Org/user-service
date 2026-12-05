@@ -55,7 +55,7 @@ final class PasswordResetEmailSentEventSubscriberTest extends UnitTestCase
 
         $this->expectEmailCreation($tokenValue, $emailAddress, $email);
         $this->expectMailerSend($email);
-        $this->expectLogInfo($emailAddress);
+        $this->expectLogInfo($userId, $emailAddress);
 
         $this->subscriber->__invoke($event);
     }
@@ -132,10 +132,25 @@ final class PasswordResetEmailSentEventSubscriberTest extends UnitTestCase
             ->with($email);
     }
 
-    private function expectLogInfo(string $emailAddress): void
+    private function expectLogInfo(string $userId, string $emailAddress): void
     {
         $this->logger->expects($this->once())
             ->method('info')
-            ->with('Password reset token sent to ' . $emailAddress);
+            ->with(
+                'Password reset email sent',
+                [
+                    'event' => 'user.password_reset_email.sent',
+                    'userId' => $userId,
+                ]
+            )
+            ->willReturnCallback(
+                static function (string $message, array $context) use ($emailAddress): void {
+                    self::assertStringNotContainsString($emailAddress, $message);
+                    self::assertStringNotContainsString(
+                        $emailAddress,
+                        json_encode($context, JSON_THROW_ON_ERROR)
+                    );
+                }
+            );
     }
 }

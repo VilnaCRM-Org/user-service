@@ -14,6 +14,7 @@ use App\OAuth\Domain\Exception\StateExpiredException;
 use App\OAuth\Domain\Exception\UnsupportedProviderException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\Tests\Unit\UnitTestCase;
+use App\User\Domain\Exception\DuplicateEmailException;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
@@ -77,7 +78,7 @@ final class OAuthExceptionListenerLoggingTest extends UnitTestCase
         }
     }
 
-    public function testFullExceptionMessageIsLoggedServerSide(): void
+    public function testOnlyTheErrorCodeAndExceptionClassAreLogged(): void
     {
         $rawUpstreamMessage = 'sensitive upstream detail ' . $this->faker->uuid();
         $exception = new OAuthProviderException('github', $rawUpstreamMessage);
@@ -86,20 +87,18 @@ final class OAuthExceptionListenerLoggingTest extends UnitTestCase
         $logger->expects($this->once())
             ->method('error')
             ->with(
-                $this->stringContains($rawUpstreamMessage),
-                $this->callback(
-                    static function (array $context) use ($exception): bool {
-                        return ($context['exception'] ?? null) === $exception
-                            && $context['error_code'] === 'provider_unavailable';
-                    }
-                )
+                'OAuth flow failed',
+                [
+                    'error_code' => 'provider_unavailable',
+                    'exception_class' => OAuthProviderException::class,
+                ]
             );
 
         $listener = new OAuthExceptionListener($logger);
         $listener($this->createExceptionEvent($exception));
     }
 
-    public function testLoggedMessagePrefixesTheRawExceptionMessage(): void
+    public function testNeitherTheRawMessageNorTheExceptionObjectIsLogged(): void
     {
         $rawUpstreamMessage = 'sensitive upstream detail ' . $this->faker->uuid();
         $exception = new OAuthProviderException('github', $rawUpstreamMessage);
@@ -107,15 +106,42 @@ final class OAuthExceptionListenerLoggingTest extends UnitTestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())
             ->method('error')
-            ->with(
-                $this->identicalTo(
-                    'OAuth flow failed: ' . $exception->getMessage()
-                ),
-                $this->anything()
+            ->willReturnCallback(
+                function (string $message, array $context) use ($rawUpstreamMessage): void {
+                    $this->assertStringNotContainsString($rawUpstreamMessage, $message);
+                    $this->assertArrayNotHasKey('exception', $context);
+                    $this->assertStringNotContainsString(
+                        $rawUpstreamMessage,
+                        (string) json_encode($context)
+                    );
+                }
             );
 
         $listener = new OAuthExceptionListener($logger);
         $listener($this->createExceptionEvent($exception));
+    }
+
+    public function testDuplicateEmailIsNotLoggedAnywhere(): void
+    {
+        $email = $this->faker->safeEmail();
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())
+            ->method('error')
+            ->willReturnCallback(
+                function (string $message, array $context) use ($email): void {
+                    $this->assertStringNotContainsString($email, $message);
+                    $this->assertStringNotContainsString($email, (string) json_encode($context));
+                    $this->assertSame('duplicate_email', $context['error_code']);
+                    $this->assertSame(DuplicateEmailException::class, $context['exception_class']);
+                    $this->assertArrayNotHasKey('exception', $context);
+                }
+            );
+
+        $listener = new OAuthExceptionListener($logger);
+        $listener($this->createExceptionEvent(
+            new DuplicateEmailException($email),
+            '/api/auth/social/github/callback'
+        ));
     }
 
     public function testIgnoredExceptionIsNotLogged(): void

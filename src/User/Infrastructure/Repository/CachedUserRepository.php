@@ -104,12 +104,11 @@ final class CachedUserRepository extends UserRepositoryDecorator
 
         return $this->fetchUser(
             $cacheKey,
-            function (ItemInterface $item) use ($id, $cacheKey): ?UserInterface {
+            function (ItemInterface $item) use ($id): ?UserInterface {
                 $item->expiresAfter(self::TTL_BY_ID);
                 $item->tag(['user', "user.{$id}"]);
 
                 $this->logger->info('Cache miss - loading user by ID from database', [
-                    'cache_key' => $cacheKey,
                     'user_id' => $id,
                     'operation' => 'cache.miss',
                 ]);
@@ -232,11 +231,10 @@ final class CachedUserRepository extends UserRepositoryDecorator
             $cacheKey,
             function (ItemInterface $item, &$save) use (
                 $email,
-                $cacheKey,
                 &$cacheLoaderUsed
             ): ?UserInterface {
                 $cacheLoaderUsed = true;
-                $user = $this->loadUserByEmail($item, $email, $cacheKey);
+                $user = $this->loadUserByEmail($item, $email);
                 if ($user === null) {
                     $save = false;
                 }
@@ -263,7 +261,6 @@ final class CachedUserRepository extends UserRepositoryDecorator
             return $this->normalizeCachedUser($user, $cacheKey, $fallback);
         } catch (\Throwable $e) {
             $this->logger->error('Cache error - falling back to database', [
-                'cache_key' => $cacheKey,
                 'error' => $e->getMessage(),
                 'operation' => 'cache.error',
             ]);
@@ -333,7 +330,6 @@ final class CachedUserRepository extends UserRepositoryDecorator
         $this->logger->warning(
             implode(' ', self::CACHE_RELOAD_MESSAGES[$operation]),
             array_filter([
-                'cache_key' => $cacheKey,
                 'user_id' => $cached->getId(),
                 'operation' => $operation,
                 'error' => $e?->getMessage(),
@@ -346,11 +342,9 @@ final class CachedUserRepository extends UserRepositoryDecorator
 
     private function loadUserByEmail(
         ItemInterface $item,
-        string $email,
-        string $cacheKey
+        string $email
     ): ?UserInterface {
         $this->logger->info('Cache miss - loading user by email', [
-            'cache_key' => $cacheKey,
             'operation' => 'cache.miss',
         ]);
 

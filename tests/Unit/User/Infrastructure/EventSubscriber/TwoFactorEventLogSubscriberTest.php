@@ -94,7 +94,8 @@ final class TwoFactorEventLogSubscriberTest extends UnitTestCase
 
         $this->assertSame('user.two_factor.enabled', $capturedContext['event']);
         $this->assertSame($userId, $capturedContext['userId']);
-        $this->assertSame($email, $capturedContext['email']);
+        $this->assertArrayNotHasKey('email', $capturedContext);
+        $this->assertStringNotContainsString($email, (string) json_encode($capturedContext));
         $this->assertArrayHasKey('timestamp', $capturedContext);
     }
 

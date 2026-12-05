@@ -59,7 +59,6 @@ final readonly class SecurityEventLogSubscriber implements DomainEventSubscriber
     {
         $this->logger->warning('Account locked out due to failed attempts', [
             'event' => 'user.account.locked_out',
-            'email' => $event->email,
             'failed_attempts' => $event->failedAttempts,
             'lockout_duration_seconds' => $event->lockoutDurationSeconds,
             'timestamp' => $event->occurredOn(),

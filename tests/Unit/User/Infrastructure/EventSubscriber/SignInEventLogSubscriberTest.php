@@ -128,7 +128,11 @@ final class SignInEventLogSubscriberTest extends UnitTestCase
         SignInFailedEvent $event
     ): void {
         $this->assertSame('user.signin.failed', $context['event']);
-        $this->assertSame($event->email, $context['attemptedEmail']);
+        $this->assertArrayNotHasKey('attemptedEmail', $context);
+        $this->assertStringNotContainsString(
+            $event->email,
+            json_encode($context, JSON_THROW_ON_ERROR)
+        );
         $this->assertSame($event->ipAddress, $context['ip']);
         $this->assertSame($event->userAgent, $context['userAgent']);
         $this->assertSame($event->reason, $context['reason']);
