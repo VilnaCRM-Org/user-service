@@ -8,8 +8,9 @@ use App\User\Domain\Entity\ConfirmationToken;
 use App\User\Domain\Entity\ConfirmationTokenInterface;
 use App\User\Domain\Repository\TokenRepositoryInterface;
 use DateTimeImmutable;
+use Symfony\Component\Serializer\Encoder\DecoderInterface;
+use Symfony\Component\Serializer\Encoder\EncoderInterface;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
-use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Contracts\Cache\CacheInterface;
 
 /**
@@ -30,7 +31,8 @@ final readonly class RedisTokenRepository implements TokenRepositoryInterface
 
     public function __construct(
         private CacheInterface $redisAdapter,
-        private SerializerInterface $serializer
+        private EncoderInterface $encoder,
+        private DecoderInterface $decoder
     ) {
     }
 
@@ -137,7 +139,7 @@ final readonly class RedisTokenRepository implements TokenRepositoryInterface
 
     private function encode(ConfirmationToken $token): string
     {
-        return $this->serializer->encode([
+        return $this->encoder->encode([
             'tokenValue' => $token->getTokenValue(),
             'userID' => $token->getUserID(),
             'timesSent' => $token->getTimesSent(),
@@ -156,7 +158,7 @@ final readonly class RedisTokenRepository implements TokenRepositoryInterface
          *     allowedToSendAfter: string
          * } $data
          */
-        $data = $this->serializer->decode($document, JsonEncoder::FORMAT);
+        $data = $this->decoder->decode($document, JsonEncoder::FORMAT);
 
         $token = new ConfirmationToken($data['tokenValue'], $data['userID']);
         $token->setTimesSent($data['timesSent']);

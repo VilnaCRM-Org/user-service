@@ -11,7 +11,6 @@ use App\User\Infrastructure\Repository\RedisTokenRepository;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
-use Symfony\Component\Serializer\Serializer;
 
 final class RedisTokenRepositoryTest extends UnitTestCase
 {
@@ -29,7 +28,8 @@ final class RedisTokenRepositoryTest extends UnitTestCase
         $this->cache = new ArrayAdapter(0, true, 0, 0, $this->clock);
         $this->repository = new RedisTokenRepository(
             $this->cache,
-            new Serializer([], [new JsonEncoder()])
+            new JsonEncoder(),
+            new JsonEncoder()
         );
         $this->tokenFactory = new ConfirmationTokenFactory(
             $this->faker->numberBetween(8, 16)
