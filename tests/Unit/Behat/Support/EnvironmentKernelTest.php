@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Behat\Support;
 
+use App\Shared\Application\EventListener\ProductionSecretsConfigurationListener;
 use App\Tests\Behat\Support\EnvironmentKernel;
 use App\Tests\Unit\UnitTestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -49,6 +50,24 @@ final class EnvironmentKernelTest extends UnitTestCase
         self::assertSame(1, $container->getEnvCounters()['MONGODB_URL']);
     }
 
+    public function testProductionSecretsGuardReceivesNonDefaultDeploymentValues(): void
+    {
+        $container = $this->mongoContainer();
+
+        (new EnvironmentKernel('prod', false, dirname(__DIR__, 4), 'mongodb://behat'))
+            ->process($container);
+
+        $arguments = $container
+            ->getDefinition(ProductionSecretsConfigurationListener::class)
+            ->getArguments();
+
+        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $arguments['$appSecret']);
+        self::assertMatchesRegularExpression(
+            '#^mongodb://behat:[0-9a-f]{32}@behat$#',
+            $arguments['$mongodbUrl']
+        );
+    }
+
     private function mongoContainer(): ContainerBuilder
     {
         $options = ['tls' => true, 'tlsCAFile' => '/ca.pem', 'retryWrites' => false];
@@ -61,6 +80,15 @@ final class EnvironmentKernelTest extends UnitTestCase
                 'MongoDB\\Client',
                 [$server, $options, $driverOptions]
             )
+        );
+
+        $container->setDefinition(
+            ProductionSecretsConfigurationListener::class,
+            new Definition(ProductionSecretsConfigurationListener::class, [
+                '$appEnv' => 'prod',
+                '$appSecret' => ProductionSecretsConfigurationListener::COMMITTED_APP_SECRET,
+                '$mongodbUrl' => 'mongodb://root:secret@database:27017',
+            ])
         );
 
         return $container;
