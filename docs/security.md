@@ -324,7 +324,7 @@ Multiple validators ensure token integrity:
 
 ### Email Confirmation Tokens at Rest
 
-Email confirmation tokens are stored in Redis only as a SHA-256 digest, like the password reset tokens in MongoDB. Redis read access (a `SCAN`, an RDB or AOF dump, a replica) therefore never yields a usable token.
+Email confirmation tokens are stored in Redis only as a SHA-256 digest, like the password reset tokens in MongoDB. Read access to the token store (a `SCAN` of its keys, an RDB or AOF dump, a replica) therefore never yields a usable token. This covers the token keys only: a Messenger transport that runs on Redis holds the queued e-mail, link included (the `test` environment points `send-email` at `REDIS_URL`; production uses `SEND_EMAIL_TRANSPORT_DSN`), see *In transit* below.
 
 - **Keys and value.** `RedisTokenRepository` writes `token-tokenValue-<sha256>` and `token-userID-<user id>`. The stored JSON document is built from an explicit field list (`tokenValue` holding the digest, `userID`, `timesSent`, `allowedToSendAfter`), so a field added to the entity later cannot leak into Redis by accident. The raw token appears in no key and no value.
 - **Transient raw token.** `ConfirmationTokenFactory::create()` and `rotate()` generate the raw token with `random_bytes()` and pass it to the `ConfirmationToken` constructor, which keeps it in memory only (`getPlainToken()`, `null` on a token loaded from Redis). `ConfirmationEmailSendEventFactory` puts it in the `ConfirmationEmailSentEvent` (see *In transit* below), and the e-mail worker builds the confirmation link from it.
