@@ -43,6 +43,40 @@ We regularly update project dependencies to mitigate vulnerabilities in third-pa
 - Non-production environments must define the key in environment-specific files.
 - Production must define `OAUTH_ENCRYPTION_KEY` via deployment secrets; runtime validation fails fast when it is empty.
 
+### Production Secrets Boot Guard
+
+`composer dump-env prod` bakes the root `.env` into the production image, so the
+development defaults committed there (`APP_SECRET=2e222659c5b006df8d0e68cc33913706` and the `secret`
+password inside `MONGODB_URL=mongodb://root:secret@database:27017`) must never reach a running
+production container. `ProductionSecretsConfigurationListener` enforces this on every main request
+and every console command (so the web workers and the messenger workers alike), and only when
+`APP_ENV=prod`:
+
+- `APP_SECRET` must be non-empty and different from the committed default.
+- The password in `MONGODB_URL` (the variable the Doctrine ODM connection reads) must be non-empty
+  and different from the committed `secret`. A URL without credentials counts as an empty password.
+  The password is URL-decoded before the comparison, so `%73ecret` is refused too.
+
+When either rule fails the application throws a `RuntimeException` such as
+`Set APP_SECRET in production via deployment secrets: empty or default value.` and serves nothing.
+Set both through deployment secrets (Kubernetes `Secret`, ECS task secrets), never in a committed
+file. `dev`, `test`, `load_test` and `schemathesis` keep working with the committed defaults.
+`MONGODB_PASSWORD` is only read by Docker Compose to initialise the local MongoDB container; the
+application does not read it, so the guard checks `MONGODB_URL`.
+
+### Two-Factor Secret Encryption at Rest
+
+TOTP secrets are stored AES-256-GCM encrypted with `TWO_FACTOR_ENCRYPTION_KEY`. A stored secret that
+does not decrypt is **never** used as a plain TOTP secret: `TwoFactorCodeValidator` treats it as
+"no verifiable secret" and rejects the code with the same `401 Invalid two-factor code.` as a wrong
+code, for sign-in, setup confirmation and the combined TOTP/recovery-code check.
+
+Secrets saved before encryption was introduced are plain base32 and must be migrated once, before or
+together with the release that removed the fallback, with
+`php bin/console app:encrypt-plaintext-two-factor-secrets` (see the
+[operational runbook](operational.md#two-factor-secret-encryption-migration)). Until the migration
+has run, affected users cannot pass a TOTP check (they can still use a recovery code).
+
 ### Refresh Token Rotation and Reuse Detection
 
 Refresh tokens rotate on every use (`POST /api/token`): the presented token is marked rotated and a new one is issued.

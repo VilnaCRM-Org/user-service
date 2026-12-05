@@ -47,7 +47,12 @@ EXEC_PHP_TEST_ENV = $(DOCKER_COMPOSE) exec -T -e APP_ENV=test php
 EXEC_PHP_TEST_ENV_NOTTY = $(DOCKER_COMPOSE) exec -T -e APP_ENV=test php
 EXEC_PHP_TEST_ENV_NODEBUG = $(DOCKER_COMPOSE) exec -T -e APP_ENV=test -e APP_DEBUG=0 php
 EXEC_PHP_PROD_ENV_NODEBUG = $(DOCKER_COMPOSE) exec -T -e APP_ENV=prod -e APP_DEBUG=0 php
-PASSKEY_CI_PRODUCTION_ENV = -e APP_ENV=prod -e APP_DEBUG=0 -e PASSKEY_RP_ID=example.com -e PASSKEY_RP_NAME=VilnaCRM -e PASSKEY_ALLOWED_ORIGINS=https://example.com -e PASSKEY_TIMEOUT_SECONDS=300 -e PASSKEY_CHALLENGE_TTL_SECONDS=300 -e PASSKEY_PRODUCTION_TRAFFIC_ENABLED=false -e PASSKEY_PRODUCTION_MONITORING_READY=false -e OAUTH_ENCRYPTION_KEY_TYPE=plain
+PASSKEY_CI_PRODUCTION_ENV = -e APP_ENV=prod -e APP_DEBUG=0 -e PASSKEY_RP_ID=example.com -e PASSKEY_RP_NAME=VilnaCRM -e PASSKEY_ALLOWED_ORIGINS=https://example.com -e PASSKEY_TIMEOUT_SECONDS=300 -e PASSKEY_CHALLENGE_TTL_SECONDS=300 -e PASSKEY_PRODUCTION_TRAFFIC_ENABLED=false -e PASSKEY_PRODUCTION_MONITORING_READY=false -e OAUTH_ENCRYPTION_KEY_TYPE=plain -e APP_SECRET=$(PASSKEY_CI_APP_SECRET) -e MONGODB_URL=mongodb://$(PASSKEY_CI_DB_USER):$(PASSKEY_CI_DB_PASSWORD)@database:27017
+# CI-only production-mode credentials: prod refuses the committed APP_SECRET and DB password.
+PASSKEY_CI_APP_SECRET = passkey-ci-readiness-app-secret
+PASSKEY_CI_DB_USER = passkey_ci
+PASSKEY_CI_DB_PASSWORD = passkey-ci-readiness-db-password
+PASSKEY_CI_DB_USER_SCRIPT = const admin = db.getSiblingDB("admin"); if (admin.getUser("$(PASSKEY_CI_DB_USER)") === null) { admin.createUser({user: "$(PASSKEY_CI_DB_USER)", pwd: "$(PASSKEY_CI_DB_PASSWORD)", roles: ["readWriteAnyDatabase", "dbAdminAnyDatabase"]}); }
 EXEC_PHP_LOAD_TEST_ENV = $(DOCKER_COMPOSE_LOAD_TEST) exec -e APP_ENV=load_test php
 EXEC_PHP_LOAD_TEST_ENV_NODEBUG = $(DOCKER_COMPOSE_LOAD_TEST) exec -e APP_ENV=load_test -e APP_DEBUG=0 php
 
@@ -475,6 +480,7 @@ passkey-test-readiness: ## Assert passkey readiness prerequisites against the te
 	@$(SYMFONY_TEST_ENV) app:passkey:assert-production-readiness
 
 passkey-ci-production-readiness: ## Assert passkey readiness in prod mode with CI-safe production env values
+	@$(DOCKER_COMPOSE) exec -T database sh -c 'mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "$$0"' '$(PASSKEY_CI_DB_USER_SCRIPT)'
 	@$(DOCKER_COMPOSE) exec $(PASSKEY_CI_PRODUCTION_ENV) \
 		-e OAUTH_ENCRYPTION_KEY \
 		-e TWO_FACTOR_ENCRYPTION_KEY \

@@ -9,7 +9,7 @@ The User Service utilizes environment variables for configuration to ensure that
 #### Core Application
 
 - `APP_ENV`: Specifies the environment in which the application is running (e.g., `dev`, `test`, `prod`).
-- `APP_SECRET`: A secret key used for cryptographic purposes, such as generating CSRF tokens or signing cookies.
+- `APP_SECRET`: A secret key used for cryptographic purposes, such as generating CSRF tokens or signing cookies. The committed `.env` value is a development default: in `APP_ENV=prod` the application refuses to serve requests or run commands while it is empty or equals that default, so set it through deployment secrets (see [Production Secrets Boot Guard](security.md#production-secrets-boot-guard)).
 - `API_BASE_URL`: The base URL of the API (e.g., `https://localhost`).
 - `FRONTEND_BASE_URL`: The origin of the CRM frontend (e.g., `http://localhost:3000` locally, `https://app.vilnacrm.com` in production). E-mail links such as `<FRONTEND_BASE_URL>/password-reset?token=...` and `<FRONTEND_BASE_URL>/confirm-email?token=...` (e-mail confirmation, valid 24 hours; the CRM must serve that page, and opening it must call `confirmUser`/`PATCH /api/users/confirm` explicitly) are built from it. The committed `.env` leaves it empty on purpose (fail-closed: `composer dump-env prod` bakes `.env` into the image). It must be an absolute `http(s)` origin without path, query, fragment or credentials. Do not reuse `API_BASE_URL`, which also builds the OAuth callback URIs.
   - **Kubernetes:** set it in the Deployment/ConfigMap of BOTH the web and the messenger-worker pods. A missing or invalid value breaks ALL domain-event handling, not only password reset, because the event bus builds every subscriber.
@@ -19,7 +19,7 @@ The User Service utilizes environment variables for configuration to ensure that
 #### Database
 
 - `DATABASE_URL`: The URL for connecting to the MariaDB/MySQL database, including credentials, host, port, and database name (e.g., `mysql://root:root@database:3306/db?serverVersion=11.4`).
-- `MONGODB_URL`: The MongoDB connection URI. For TLS-enabled MongoDB, pass `tls` and `tlsCAFile` in `MONGODB_URL`. Local MongoDB uses its own URI without TLS.
+- `MONGODB_URL`: The MongoDB connection URI. For TLS-enabled MongoDB, pass `tls` and `tlsCAFile` in `MONGODB_URL`. Local MongoDB uses its own URI without TLS. In `APP_ENV=prod` its password must be non-empty and different from the committed `secret`, otherwise the application refuses to start (see [Production Secrets Boot Guard](security.md#production-secrets-boot-guard)). `MONGODB_PASSWORD` only initialises the local Compose MongoDB container; the application reads the password from `MONGODB_URL`.
 - `USER_INSERT_BATCH_SIZE`: The size of a batch for bulk user inserts to the database.
 
 The base Compose production image listens on HTTP port 80 for a TLS-terminating
