@@ -68,14 +68,10 @@ final class CreateUserBatchConstraintValidatorTest extends UnitTestCase
     {
         $translated = $this->faker->sentence();
         $builder = $this->createMock(ConstraintViolationBuilderInterface::class);
-        $builder->expects($this->once())
-            ->method('setParameter')
-            ->with('{max}', (string) self::MAX_SIZE)
-            ->willReturnSelf();
         $builder->expects($this->once())->method('addViolation');
         $this->translator->expects($this->once())
             ->method('trans')
-            ->with('batch.too_large')
+            ->with('batch.too_large', ['max' => self::MAX_SIZE], 'validators')
             ->willReturn($translated);
         $this->context->expects($this->once())
             ->method('buildViolation')
@@ -117,11 +113,9 @@ final class CreateUserBatchConstraintValidatorTest extends UnitTestCase
     private function createViolationBuilders(): array
     {
         $first = $this->createMock(ConstraintViolationBuilderInterface::class);
-        $first->method('setParameter')->willReturnSelf();
         $first->expects($this->once())->method('addViolation');
 
         $second = $this->createMock(ConstraintViolationBuilderInterface::class);
-        $second->method('setParameter')->willReturnSelf();
         $second->expects($this->once())->method('addViolation');
 
         return [$first, $second];
@@ -136,7 +130,10 @@ final class CreateUserBatchConstraintValidatorTest extends UnitTestCase
         $this->translator->expects($this->exactly(2))
             ->method('trans')
             ->willReturnCallback(
-                $this->expectSequential([[$messages[0]], [$messages[1]]], $translated)
+                $this->expectSequential([
+                    [$messages[0], ['max' => self::MAX_SIZE], 'validators'],
+                    [$messages[1], ['max' => self::MAX_SIZE], 'validators'],
+                ], $translated)
             );
     }
 

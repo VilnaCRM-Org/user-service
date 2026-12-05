@@ -20,6 +20,11 @@ final class CreateUserBatchPayloadValidator
         private readonly BatchEmailProvider $batchEmailProvider,
         private readonly int $maxSize
     ) {
+        if ($maxSize < 1) {
+            throw new \InvalidArgumentException(
+                sprintf('Batch max size must be at least 1, %d given.', $maxSize)
+            );
+        }
     }
 
     public function maxSize(): int

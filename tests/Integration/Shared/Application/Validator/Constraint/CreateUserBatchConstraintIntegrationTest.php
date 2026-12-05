@@ -7,6 +7,7 @@ namespace App\Tests\Integration\Shared\Application\Validator\Constraint;
 use App\Tests\Integration\Shared\SharedIntegrationTestCase;
 use App\User\Application\DTO\UserRegisterBatchDto;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 final class CreateUserBatchConstraintIntegrationTest extends SharedIntegrationTestCase
 {
@@ -39,6 +40,34 @@ final class CreateUserBatchConstraintIntegrationTest extends SharedIntegrationTe
 
         $this->assertGreaterThan(0, $violations->count());
         $this->assertNotSame($this->expectedMessage(), $violations[0]->getMessage());
+    }
+
+    public function testTooLargeMessageAgreesWithLimitInEnglish(): void
+    {
+        $translator = $this->container->get(TranslatorInterface::class);
+
+        $this->assertSame(
+            'Batch must not contain more than 1 user',
+            $translator->trans('batch.too_large', ['max' => 1], 'validators', 'en')
+        );
+        $this->assertSame(
+            'Batch must not contain more than 2 users',
+            $translator->trans('batch.too_large', ['max' => 2], 'validators', 'en')
+        );
+    }
+
+    public function testTooLargeMessageAgreesWithLimitInUkrainian(): void
+    {
+        $translator = $this->container->get(TranslatorInterface::class);
+        $prefix = 'Група не повинна містити більше ніж ';
+        $expected = [1 => 'користувача', 3 => 'користувачів', 5 => 'користувачів', 21 => 'користувача', 100 => 'користувачів'];
+
+        foreach ($expected as $max => $noun) {
+            $this->assertSame(
+                $prefix . $max . ' ' . $noun,
+                $translator->trans('batch.too_large', ['max' => $max], 'validators', 'uk')
+            );
+        }
     }
 
     private function expectedMessage(): string
