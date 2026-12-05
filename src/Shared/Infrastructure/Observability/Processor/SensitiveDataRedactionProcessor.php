@@ -54,21 +54,14 @@ final class SensitiveDataRedactionProcessor implements ProcessorInterface
     {
         $redacted = [];
         foreach ($data as $key => $value) {
-            $redacted[$key] = $this->redactEntry((string) $key, $value);
+            $redacted[$key] = match (true) {
+                $this->isSensitive((string) $key) => self::REDACTED,
+                is_array($value) => $this->redact($value),
+                default => $value,
+            };
         }
 
         return $redacted;
-    }
-
-    private function redactEntry(
-        string $key,
-        object|array|string|int|float|bool|null $value
-    ): object|array|string|int|float|bool|null {
-        if ($this->isSensitive($key)) {
-            return self::REDACTED;
-        }
-
-        return is_array($value) ? $this->redact($value) : $value;
     }
 
     private function isSensitive(string $key): bool
