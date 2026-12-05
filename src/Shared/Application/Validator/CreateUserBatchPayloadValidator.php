@@ -7,6 +7,7 @@ namespace App\Shared\Application\Validator;
 use App\Shared\Application\DTO\BatchEntriesResult;
 use App\Shared\Application\Normalizer\BatchEntriesNormalizer;
 use App\Shared\Application\Provider\BatchEmailProvider;
+use InvalidArgumentException;
 
 final class CreateUserBatchPayloadValidator
 {
@@ -21,7 +22,7 @@ final class CreateUserBatchPayloadValidator
         private readonly int $maxSize
     ) {
         if ($maxSize < 1) {
-            throw new \InvalidArgumentException(
+            throw new InvalidArgumentException(
                 sprintf('Batch max size must be at least 1, %d given.', $maxSize)
             );
         }
