@@ -11,13 +11,6 @@ use RuntimeException;
 
 final class TwoFactorSecretEncryptorTest extends UnitTestCase
 {
-    #[\Override]
-    protected function setUp(): void
-    {
-        parent::setUp();
-        require_once __DIR__ . '/OpenSslEncryptOverride.inc';
-    }
-
     public function testEncryptAndDecryptRoundTrip(): void
     {
         $encryptor = new TwoFactorSecretEncryptor(
