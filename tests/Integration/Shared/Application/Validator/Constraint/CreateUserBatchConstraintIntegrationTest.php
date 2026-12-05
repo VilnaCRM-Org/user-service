@@ -60,7 +60,13 @@ final class CreateUserBatchConstraintIntegrationTest extends SharedIntegrationTe
     {
         $translator = $this->container->get(TranslatorInterface::class);
         $prefix = 'Група не повинна містити більше ніж ';
-        $expected = [1 => 'користувача', 3 => 'користувачів', 5 => 'користувачів', 21 => 'користувача', 100 => 'користувачів'];
+        $expected = [
+            1 => 'користувача',
+            3 => 'користувачів',
+            5 => 'користувачів',
+            21 => 'користувача',
+            100 => 'користувачів',
+        ];
 
         foreach ($expected as $max => $noun) {
             $this->assertSame(

@@ -64,7 +64,9 @@ final class CreateUserBatchPayloadValidatorTest extends UnitTestCase
         $maxSize = -$this->faker->numberBetween(1, 1000);
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage(sprintf('Batch max size must be at least 1, %d given.', $maxSize));
+        $this->expectExceptionMessage(
+            sprintf('Batch max size must be at least 1, %d given.', $maxSize)
+        );
 
         $this->createValidatorWithMaxSize($maxSize);
     }
