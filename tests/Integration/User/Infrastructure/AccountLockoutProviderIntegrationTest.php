@@ -53,6 +53,14 @@ final class AccountLockoutProviderIntegrationTest extends IntegrationTestCase
         $this->assertLessThanOrEqual(30, $ttl);
     }
 
+    public function testFailuresWhileLockedAreNotCounted(): void
+    {
+        $this->recordFailures(AccountLockoutProviderInterface::MAX_ATTEMPTS);
+
+        $this->assertTrue($this->lockout->recordFailure($this->email));
+        $this->assertSame(0, $this->redis->exists($this->attemptsKey()));
+    }
+
     public function testExpiredLockNeedsFullRunOfFailuresToRelock(): void
     {
         $this->recordFailures(AccountLockoutProviderInterface::MAX_ATTEMPTS);
@@ -69,6 +77,11 @@ final class AccountLockoutProviderIntegrationTest extends IntegrationTestCase
         for ($attempt = 0; $attempt < $count; ++$attempt) {
             $this->lockout->recordFailure($this->email);
         }
+    }
+
+    private function attemptsKey(): string
+    {
+        return sprintf('signin_lockout_%s', hash('sha256', $this->email));
     }
 
     private function lockKey(): string

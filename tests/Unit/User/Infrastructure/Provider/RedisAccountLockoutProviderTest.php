@@ -115,9 +115,10 @@ final class RedisAccountLockoutProviderTest extends UnitTestCase
     }
 
     /**
-     * Regression for issue #476: the lock must be set with NX so later
-     * failures can never extend it, and the counter must be deleted so a
-     * fresh run of failures is needed to lock again.
+     * Regression for issue #476: failures are ignored while the lock exists,
+     * the lock must be set with NX so later failures can never extend it, and
+     * the counter must be deleted so a fresh run of failures is needed to lock
+     * again.
      */
     public function testRecordFailureNeverRefreshesLockAndResetsCounter(): void
     {
@@ -127,6 +128,10 @@ final class RedisAccountLockoutProviderTest extends UnitTestCase
 
         [$script] = $capturedArguments();
 
+        $this->assertStringStartsWith(
+            "if redis.call('EXISTS', KEYS[2]) == 1 then",
+            $script
+        );
         $this->assertStringContainsString("'EX', ARGV[3], 'NX'", $script);
         $this->assertStringContainsString("redis.call('DEL', KEYS[1])", $script);
         $this->assertStringNotContainsString('attempts == maxAttempts', $script);

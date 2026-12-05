@@ -19,11 +19,15 @@ final readonly class RedisAccountLockoutProvider implements
      * single server-side script removes the lost-update race that let
      * concurrent failed logins exceed the intended attempt cap.
      *
-     * The lock is set with NX so an existing lock is never refreshed, and the
-     * counter is deleted together with the lock so it restarts from zero. An
-     * attacker who only knows the victim's e-mail therefore cannot hold the
-     * lockout indefinitely: once the lock expires, locking again needs a full
-     * new run of failed attempts instead of a single one.
+     * While a lock exists, failures are neither counted nor allowed to touch
+     * the lock, so requests that raced past the lock check cannot leave a
+     * partial count behind. The lock is set with NX so it is never refreshed,
+     * and the counter is deleted together with the lock so it restarts from
+     * zero. Locking the account again after expiry therefore needs a full new
+     * run of failed attempts. A sustained attacker who knows the e-mail can
+     * still re-lock the account once per lockout period; bounding that is the
+     * job of per-source throttling at the API gateway and, in the interim,
+     * of the in-app sign-in rate limiters.
      *
      * KEYS[1] attempts counter key
      * KEYS[2] lock key
@@ -34,6 +38,9 @@ final readonly class RedisAccountLockoutProvider implements
      * Returns 1 when the account is locked, 0 otherwise.
      */
     private const RECORD_FAILURE_LUA_SCRIPT = <<<'LUA'
+        if redis.call('EXISTS', KEYS[2]) == 1 then
+            return 1
+        end
         local attempts = redis.call('INCR', KEYS[1])
         if attempts == 1 then
             redis.call('EXPIRE', KEYS[1], ARGV[1])
