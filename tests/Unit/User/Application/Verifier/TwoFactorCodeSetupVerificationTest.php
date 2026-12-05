@@ -85,6 +85,20 @@ final class TwoFactorCodeSetupVerificationTest extends UnitTestCase
         $this->addToAssertionCount(1);
     }
 
+    public function testRejectsPlainTextSecretWhenDecryptionFails(): void
+    {
+        $user = $this->createUserMock($this->faker->regexify('[A-Z2-7]{32}'));
+
+        $this->encryptor->method('decrypt')
+            ->willThrowException(new \RuntimeException('Failed to decrypt secret.'));
+        $this->totpVerifier->expects($this->never())->method('resolveAcceptedTimestep');
+
+        $this->expectException(UnauthorizedHttpException::class);
+        $this->expectExceptionMessage('Invalid two-factor code.');
+
+        $this->verifier->verifyTotpForSetupOrFail($user, '123456');
+    }
+
     public function testThrowsOnInvalidCode(): void
     {
         $user = $this->createUserMock($this->faker->sha256());
