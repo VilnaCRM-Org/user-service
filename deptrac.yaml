@@ -90,10 +90,6 @@ parameters:
       collectors:
         - type: className
           regex: '^RdKafka(\\.*)?$'
-    - name: Monolog
-      collectors:
-        - type: className
-          regex: '^Monolog\\.*'
   ruleset:
     Application:
       - Domain
@@ -121,6 +117,5 @@ parameters:
       - PsrCache
       - Webauthn
       - RdKafka
-      - Monolog
     Domain:
       - PhpAttributes

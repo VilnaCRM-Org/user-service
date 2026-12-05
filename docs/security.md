@@ -117,15 +117,19 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
 - Infrastructure and subscriber failures (cache, event bus, async subscribers, storage, metrics)
   are logged at `error` or `warning` with the exception message. That message is not guaranteed
   to be free of user data: a MongoDB duplicate-key error, for example, names the e-mail address.
-  The processor therefore scrubs e-mail addresses from the message and from every string value.
-- `SensitiveDataRedactionProcessor` is a Monolog processor registered in `config/services.yaml`
-  with the `monolog.processor` tag, so it runs for every handler. It is a second line of defence:
-  it replaces the value of any sensitive key in `context` and `extra`, at any depth, with
-  `[REDACTED]`.
-- E-mail-shaped substrings in the record message and in every string value of `context` and
-  `extra`, at any depth, are replaced by `[REDACTED_EMAIL]`.
+  The redacting logger therefore scrubs e-mail addresses from the message and from every string value.
+- `SensitiveDataRedactingLogger` decorates the `logger` service in `config/services.yaml`, so
+  every autowired `Psr\Log\LoggerInterface` goes through it. It is a second line of defence:
+  it replaces the value of any sensitive key in the context, at any depth, with `[REDACTED]`.
+  The redaction itself lives in `SensitiveDataRedactionProcessor`, a plain class with no
+  Monolog dependency.
+- E-mail-shaped substrings, including quoted local parts such as `"alice"@example.com` and
+  apostrophes such as `o'brien@example.com`, are replaced by `[REDACTED_EMAIL]` in the message
+  and in every string value of the context, at any depth.
+- Monolog's `extra` (filled by processors, not by call sites) and the framework's own channel
+  loggers (for example `request` and `security`) are not passed through the decorator.
 - Objects in the context are reduced, because their properties cannot be checked by key. A
-  throwable keeps only its class, file and line, and its message is dropped. A
+  throwable keeps its class, file and line, and its message is dropped. A
   `JsonSerializable` object is replaced by its redacted `jsonSerialize()` form. Any other object
   that is not `Stringable` is replaced by its class name. Scalars, `Stringable` objects and
   date-times are kept.
@@ -137,7 +141,7 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
   `apikey`, optionally followed by `address`, `value` or `hash`. Examples: `attemptedEmail`,
   `emailAddress`, `emailHash`, `refresh_token`, `tokenValue`, `client_secret`.
 - Other keys, such as `error_code` or `remainingCodes`, are kept.
-- Apart from e-mail addresses, the processor matches structured keys only. It does not scan
+- Apart from e-mail addresses, the decorator matches structured keys only. It does not scan
   message text or exception messages for other values, so new log calls must still keep
   user-supplied values out of both.
 - The production `stdout_handler` logs at `info` and above (it was `debug`). The full audit trail

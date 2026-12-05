@@ -49,8 +49,9 @@ services:
   # add more service definitions when explicit configuration is needed
   # please note that last definitions always *replace* previous ones
 
-  App\Shared\Infrastructure\Observability\Processor\SensitiveDataRedactionProcessor:
-    tags: ['monolog.processor']
+  App\Shared\Infrastructure\Observability\Decorator\SensitiveDataRedactingLogger:
+    decorates: logger
+    arguments: ['@.inner']
 
   _instanceof:
     # services whose classes are instances of CustomInterface will be tagged automatically

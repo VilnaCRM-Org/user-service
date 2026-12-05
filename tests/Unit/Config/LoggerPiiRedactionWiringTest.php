@@ -4,25 +4,26 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Config;
 
-use App\Shared\Infrastructure\Observability\Processor\SensitiveDataRedactionProcessor;
+use App\Shared\Infrastructure\Observability\Decorator\SensitiveDataRedactingLogger;
 use App\Tests\Unit\UnitTestCase;
 use Monolog\Level;
 use Monolog\Logger;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * Guards that PII redaction is applied to all handlers and that production never logs debug.
+ * Guards that PII redaction decorates the logger and that production never logs debug.
  */
-final class MonologPiiRedactionWiringTest extends UnitTestCase
+final class LoggerPiiRedactionWiringTest extends UnitTestCase
 {
-    public function testRedactionProcessorIsTaggedAsMonologProcessor(): void
+    public function testRedactingLoggerDecoratesTheLoggerService(): void
     {
         $services = $this->parse('/config/services.yaml')['services'];
 
-        self::assertArrayHasKey(SensitiveDataRedactionProcessor::class, $services);
+        self::assertArrayHasKey(SensitiveDataRedactingLogger::class, $services);
+        self::assertSame('logger', $services[SensitiveDataRedactingLogger::class]['decorates']);
         self::assertSame(
-            ['monolog.processor'],
-            $services[SensitiveDataRedactionProcessor::class]['tags']
+            ['@.inner'],
+            $services[SensitiveDataRedactingLogger::class]['arguments']
         );
     }
 

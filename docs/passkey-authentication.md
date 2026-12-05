@@ -165,8 +165,9 @@ credentials of other users stay untouched.
 
 ### Logging
 
-Passkey event-dispatch failures log only the exception class (the redaction
-processor reduces a throwable to its class) and, where available, the `user_id`.
+Passkey event-dispatch failures log the exception (`SensitiveDataRedactingLogger`,
+which decorates the `logger` service, reduces a throwable to its class, file and
+line and drops its message) and, where available, the `user_id`.
 IP addresses and user agents are not written to application logs by the passkey
 flows.
 

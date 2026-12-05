@@ -6,8 +6,6 @@ namespace App\Tests\Unit\Shared\Infrastructure\Observability\Processor;
 
 use App\Shared\Infrastructure\Observability\Processor\SensitiveDataRedactionProcessor;
 use App\Tests\Unit\UnitTestCase;
-use Monolog\Level;
-use Monolog\LogRecord;
 
 final class SensitiveDataRedactionProcessorTest extends UnitTestCase
 {
@@ -28,10 +26,14 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
      */
     public function testRedactsSensitiveContextKey(string $key): void
     {
-        $result = ($this->processor)($this->record([$key => 'value', 'userId' => 'u-1']));
+        $userId = $this->faker->uuid();
 
-        self::assertSame(self::REDACTED, $result->context[$key]);
-        self::assertSame('u-1', $result->context['userId']);
+        $result = $this->processor->redact(
+            [$key => $this->faker->word(), 'userId' => $userId]
+        );
+
+        self::assertSame(self::REDACTED, $result[$key]);
+        self::assertSame($userId, $result['userId']);
     }
 
     /**
@@ -55,9 +57,11 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
      */
     public function testKeepsNonSensitiveContextKey(string $key): void
     {
-        $result = ($this->processor)($this->record([$key => 'value']));
+        $value = $this->faker->word();
 
-        self::assertSame('value', $result->context[$key]);
+        $result = $this->processor->redact([$key => $value]);
+
+        self::assertSame($value, $result[$key]);
     }
 
     /**
@@ -75,179 +79,212 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
 
     public function testRedactsNestedKeysRecursively(): void
     {
-        $result = ($this->processor)($this->record([
-            'user' => ['id' => 'u-1', 'profile' => ['Email' => 'a@b.c', 'name' => 'n']],
-            'list' => [['token' => 't'], ['safe' => 's']],
-        ]));
+        [$id, $name, $safe] = [$this->faker->uuid(), $this->faker->name(), $this->faker->word()];
+
+        $result = $this->processor->redact([
+            'user' => [
+                'id' => $id,
+                'profile' => ['Email' => $this->faker->email(), 'name' => $name],
+            ],
+            'list' => [['token' => $this->faker->sha1()], ['safe' => $safe]],
+        ]);
 
         self::assertSame(
             [
-                'user' => ['id' => 'u-1', 'profile' => ['Email' => self::REDACTED, 'name' => 'n']],
-                'list' => [['token' => self::REDACTED], ['safe' => 's']],
+                'user' => ['id' => $id, 'profile' => ['Email' => self::REDACTED, 'name' => $name]],
+                'list' => [['token' => self::REDACTED], ['safe' => $safe]],
             ],
-            $result->context
+            $result
         );
     }
 
     public function testRedactsWholeValueOfSensitiveKeyEvenWhenArray(): void
     {
-        $result = ($this->processor)($this->record(['recovery_codes' => ['a', 'b']]));
+        $result = $this->processor->redact(
+            ['recovery_codes' => [$this->faker->word(), $this->faker->word()]]
+        );
 
-        self::assertSame(self::REDACTED, $result->context['recovery_codes']);
+        self::assertSame(self::REDACTED, $result['recovery_codes']);
     }
 
     public function testReducesAThrowableToItsClassFileAndLine(): void
     {
-        $exception = new \RuntimeException('Email "a@b.c" is already registered');
+        $exception = new \RuntimeException($this->faker->email());
         $expected = [
             'class' => \RuntimeException::class,
             'file' => $exception->getFile(),
             'line' => $exception->getLine(),
         ];
 
-        $record = $this->record(['exception' => $exception], ['e' => $exception]);
-        $result = ($this->processor)($record);
+        $result = $this->processor->redact(['exception' => $exception]);
 
-        self::assertSame($expected, $result->context['exception']);
-        self::assertSame($expected, $result->extra['e']);
+        self::assertSame($expected, $result['exception']);
     }
 
     public function testReplacesAJsonSerializableObjectWithItsRedactedForm(): void
     {
-        $object = new class() implements \JsonSerializable {
+        $id = $this->faker->uuid();
+        $email = $this->faker->email();
+        $token = $this->faker->sha1();
+        $object = new class($id, $email, $token) implements \JsonSerializable {
+            public function __construct(
+                private readonly string $id,
+                private readonly string $email,
+                private readonly string $token
+            ) {
+            }
+
             /**
              * @return array<string, string|array<string, string>>
              */
             #[\Override]
             public function jsonSerialize(): array
             {
-                return ['id' => 'u-1', 'email' => 'a@b.c', 'nested' => ['token' => 't']];
+                return [
+                    'id' => $this->id,
+                    'email' => $this->email,
+                    'nested' => ['token' => $this->token],
+                ];
             }
         };
 
-        $result = ($this->processor)($this->record(['user' => $object]));
+        $result = $this->processor->redact(['user' => $object]);
 
         self::assertSame(
-            ['id' => 'u-1', 'email' => self::REDACTED, 'nested' => ['token' => self::REDACTED]],
-            $result->context['user']
+            ['id' => $id, 'email' => self::REDACTED, 'nested' => ['token' => self::REDACTED]],
+            $result['user']
         );
     }
 
     public function testWrapsAScalarJsonSerializableValue(): void
     {
-        $object = new class() implements \JsonSerializable {
+        $plain = $this->faker->word();
+        $object = new class($plain) implements \JsonSerializable {
+            public function __construct(private readonly string $plain)
+            {
+            }
+
             #[\Override]
             public function jsonSerialize(): string
             {
-                return 'plain';
+                return $this->plain;
             }
         };
 
-        $result = ($this->processor)($this->record(['value' => $object]));
+        $result = $this->processor->redact(['value' => $object]);
 
-        self::assertSame(['value' => 'plain'], $result->context['value']);
+        self::assertSame(['value' => $plain], $result['value']);
     }
 
     public function testReplacesAnyOtherObjectWithItsClassName(): void
     {
-        $object = new \ArrayObject(['email' => 'a@b.c']);
+        $object = new \ArrayObject(['email' => $this->faker->email()]);
 
-        $result = ($this->processor)($this->record(['payload' => $object]));
+        $result = $this->processor->redact(['payload' => $object]);
 
-        self::assertSame(\ArrayObject::class, $result->context['payload']);
+        self::assertSame(\ArrayObject::class, $result['payload']);
     }
 
     public function testKeepsStringableObjectsAndDateTimes(): void
     {
-        $stringable = new class() implements \Stringable {
+        $stringable = new class($this->faker->word()) implements \Stringable {
+            public function __construct(private readonly string $text)
+            {
+            }
+
             #[\Override]
             public function __toString(): string
             {
-                return 'text';
+                return $this->text;
             }
         };
         $date = new \DateTimeImmutable();
 
-        $result = ($this->processor)($this->record(['s' => $stringable, 'at' => $date]));
+        $result = $this->processor->redact(['s' => $stringable, 'at' => $date]);
 
-        self::assertSame($stringable, $result->context['s']);
-        self::assertSame($date, $result->context['at']);
+        self::assertSame($stringable, $result['s']);
+        self::assertSame($date, $result['at']);
     }
 
-    public function testRedactsExtra(): void
+    public function testScrubsAnEmailAddressFromAMessage(): void
     {
-        $result = ($this->processor)($this->record([], ['password' => 'p', 'request_id' => 'r']));
+        $email = $this->faker->email();
 
-        self::assertSame(['password' => self::REDACTED, 'request_id' => 'r'], $result->extra);
-    }
+        $result = $this->processor->scrub('Duplicate key normalizedEmail: "' . $email . '"');
 
-    public function testKeepsMessageLevelAndChannelUntouched(): void
-    {
-        $record = $this->record(['email' => 'a@b.c']);
-
-        $result = ($this->processor)($record);
-
-        self::assertSame('message', $result->message);
-        self::assertSame($record->level, $result->level);
-        self::assertSame($record->channel, $result->channel);
-    }
-
-    public function testScrubsAnEmailAddressFromTheMessage(): void
-    {
-        $record = $this->record([], [], 'Duplicate key normalizedEmail: "a.b+c@example.com"');
-
-        $result = ($this->processor)($record);
-
-        self::assertSame('Duplicate key normalizedEmail: "[REDACTED_EMAIL]"', $result->message);
+        self::assertSame('Duplicate key normalizedEmail: "[REDACTED_EMAIL]"', $result);
     }
 
     public function testScrubsAnEmailAddressFromANestedStringValue(): void
     {
-        $result = ($this->processor)($this->record([
-            'error' => 'E11000 dup key: "a.b+c@example.com" in users',
-            'nested' => ['deep' => ['error' => 'mail to x_y@mail.example.org failed']],
-        ], ['detail' => 'sent to z@q.io']));
+        $result = $this->processor->redact([
+            'error' => 'E11000 dup key: "' . $this->faker->email() . '" in users',
+            'nested' => ['deep' => ['error' => 'mail to ' . $this->faker->email() . ' failed']],
+        ]);
 
-        self::assertSame('E11000 dup key: "[REDACTED_EMAIL]" in users', $result->context['error']);
+        self::assertSame('E11000 dup key: "[REDACTED_EMAIL]" in users', $result['error']);
         self::assertSame(
             ['deep' => ['error' => 'mail to [REDACTED_EMAIL] failed']],
-            $result->context['nested']
+            $result['nested']
         );
-        self::assertSame('sent to [REDACTED_EMAIL]', $result->extra['detail']);
     }
 
     public function testScrubsEveryEmailAddressInOneString(): void
     {
-        $result = ($this->processor)($this->record(['error' => 'a@b.co and c.d@e-f.org, g@h.io']));
+        $text = $this->faker->email() . ' and ' . $this->faker->email() . ', '
+            . $this->faker->email();
 
         self::assertSame(
             '[REDACTED_EMAIL] and [REDACTED_EMAIL], [REDACTED_EMAIL]',
-            $result->context['error']
+            $this->processor->scrub($text)
+        );
+    }
+
+    public function testScrubsAQuotedLocalPart(): void
+    {
+        $email = '"' . $this->faker->userName() . '"@' . $this->faker->domainName();
+
+        self::assertSame(
+            'sent to [REDACTED_EMAIL] now',
+            $this->processor->scrub('sent to ' . $email . ' now')
+        );
+    }
+
+    public function testScrubsALocalPartWithAnApostrophe(): void
+    {
+        $email = $this->faker->firstName() . "'" . $this->faker->lastName()
+            . '@' . $this->faker->safeEmailDomain();
+
+        self::assertSame(
+            SensitiveDataRedactionProcessor::REDACTED_EMAIL,
+            $this->processor->scrub($email)
         );
     }
 
     public function testKeepsStringsWithoutAnEmailAddress(): void
     {
-        $text = 'user@localhost, @handle, name@ and plain text';
+        $text = 'user@localhost, @' . $this->faker->userName() . ', name@ and plain text';
 
-        $result = ($this->processor)($this->record(['error' => $text]));
-
-        self::assertSame($text, $result->context['error']);
+        self::assertSame($text, $this->processor->scrub($text));
     }
 
     public function testScrubsStringsFromAJsonSerializableObject(): void
     {
-        $object = new class() implements \JsonSerializable {
+        $object = new class($this->faker->email()) implements \JsonSerializable {
+            public function __construct(private readonly string $email)
+            {
+            }
+
             #[\Override]
             public function jsonSerialize(): string
             {
-                return 'contact a@b.co now';
+                return 'contact ' . $this->email . ' now';
             }
         };
 
-        $result = ($this->processor)($this->record(['value' => $object]));
+        $result = $this->processor->redact(['value' => $object]);
 
-        self::assertSame(['value' => 'contact [REDACTED_EMAIL] now'], $result->context['value']);
+        self::assertSame(['value' => 'contact [REDACTED_EMAIL] now'], $result['value']);
     }
 
     public function testKeepsAResourceValueAsIs(): void
@@ -255,37 +292,21 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
         $resource = fopen('php://memory', 'r');
         self::assertIsResource($resource);
 
-        $result = ($this->processor)($this->record(['stream' => $resource]));
+        $result = $this->processor->redact(['stream' => $resource]);
         fclose($resource);
 
-        self::assertSame($resource, $result->context['stream']);
+        self::assertSame($resource, $result['stream']);
     }
 
     public function testHandlesIntegerKeysAndScalarValues(): void
     {
-        $context = [0 => 'a', 1 => ['b', 2], 'n' => 5, 'z' => null];
+        $data = [
+            0 => $this->faker->word(),
+            1 => [$this->faker->word(), $this->faker->randomNumber()],
+            'n' => $this->faker->randomNumber(),
+            'z' => null,
+        ];
 
-        $result = ($this->processor)($this->record($context));
-
-        self::assertSame($context, $result->context);
-    }
-
-    /**
-     * @param array<array-key, array|object|scalar|null> $context
-     * @param array<array-key, array|object|scalar|null> $extra
-     */
-    private function record(
-        array $context,
-        array $extra = [],
-        string $message = 'message'
-    ): LogRecord {
-        return new LogRecord(
-            new \DateTimeImmutable(),
-            'app',
-            Level::Info,
-            $message,
-            $context,
-            $extra
-        );
+        self::assertSame($data, $this->processor->redact($data));
     }
 }
