@@ -24,6 +24,13 @@ Here is how the form looks:
 
 <img src="https://github.com/VilnaCRM-Org/user-service/assets/81823080/214d50d6-61fc-4a43-a04e-c16b40a31581" alt="Description of the image" width="700" height="600">
 
+### Batch registration endpoint
+
+`POST /api/users/batch` (requires `ROLE_SERVICE`) registers up to `USER_BATCH_MAX_SIZE` users per
+request (default `100`, published as `maxItems` on the `users` array in the OpenAPI spec). A larger
+array is rejected with HTTP 422 and the violation `Batch must not contain more than {max} users`
+before any per-entry validation or password hashing runs. Split bigger imports into several requests.
+
 ### Profile photo endpoints
 
 `POST /api/users/{id}/avatar` (multipart, file part `avatar`) uploads or replaces the profile photo

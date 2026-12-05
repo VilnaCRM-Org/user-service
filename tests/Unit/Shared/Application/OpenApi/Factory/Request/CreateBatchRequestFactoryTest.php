@@ -13,9 +13,11 @@ use App\Tests\Unit\UnitTestCase;
 
 final class CreateBatchRequestFactoryTest extends UnitTestCase
 {
+    private const MAX_ITEMS = 7;
+
     public function testGetRequestEnforcesBatchItemSchema(): void
     {
-        $factory = new CreateBatchRequestFactory();
+        $factory = new CreateBatchRequestFactory(self::MAX_ITEMS);
         $requestBody = $factory->getRequest();
 
         $this->assertInstanceOf(RequestBody::class, $requestBody);
@@ -60,6 +62,7 @@ final class CreateBatchRequestFactoryTest extends UnitTestCase
         $this->assertInstanceOf(Schema::class, $usersSchema);
         $this->assertSame('array', $usersSchema['type']);
         $this->assertSame(1, $usersSchema['minItems']);
+        $this->assertSame(self::MAX_ITEMS, $usersSchema['maxItems']);
         $this->assertTrue($usersSchema['uniqueItems']);
 
         $this->assertItemSchema($usersSchema['items']);

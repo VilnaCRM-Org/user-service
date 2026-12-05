@@ -105,6 +105,7 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `AUTH_STANDARD_COOKIE_MAX_AGE`: Standard auth cookie max-age in seconds (default: `900`).
 - `AUTH_REMEMBER_ME_COOKIE_MAX_AGE`: Remember-me auth cookie max-age in seconds (default: `2592000`).
 - `REQUEST_BODY_MAX_SIZE_BYTES`: Maximum accepted request body size in bytes (default: `65536`).
+- `USER_BATCH_MAX_SIZE`: Maximum number of users accepted by `POST /api/users/batch` in one request (default: `100`). Larger payloads are rejected with HTTP 422 before any per-entry validation; the value is published as `maxItems` in the OpenAPI spec. Keep the load-test `endpoints.createUserBatch.batchSize` at or below it.
 - `CONFIRMATION_TOKEN_LENGTH`: The length of user confirmation tokens (default: 32).
 - `PASSWORD_RESET_TOKEN_LENGTH`: The length of password reset tokens (default: 32).
 - `PASSWORD_RESET_TOKEN_EXPIRATION_HOURS`: How long password reset tokens are valid in hours (default: 1).
@@ -302,7 +303,7 @@ Testing of endpoints that return collection requires additional settings, such a
 
 User batch endpoint testing requires additional settings, such as the size of the user's batch to be sent with each request:
 
-- `batchSize`: Specifies the batch size, used for each request.
+- `batchSize`: Specifies the batch size, used for each request. It must not exceed `USER_BATCH_MAX_SIZE` (default: `100`).
 
 Learn more about [OAuth Server Bundle](https://oauth2.thephpleague.com/).
 

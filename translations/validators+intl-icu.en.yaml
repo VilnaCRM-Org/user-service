@@ -30,6 +30,7 @@ password:
     number: 'Password must contain at least one number'
 batch:
   empty: 'Batch should have at least one user'
+  too_large: 'Batch must not contain more than {max} users'
   email:
     duplicate: 'Duplicate email in a batch'
     missing: 'Each batch entry must contain a valid email address'

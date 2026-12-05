@@ -161,6 +161,18 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
   shipped. Only debug entries, such as per-event queue tracing, are no longer written in
   production. Lower the level only for a short, deliberate investigation.
 
+### Batch registration size limit
+
+`POST /api/users/batch` accepts at most `USER_BATCH_MAX_SIZE` users per request (default `100`).
+Every entry costs a uniqueness lookup and a synchronous password hash, so an unbounded array
+would tie up a worker (CWE-770). The size check lives in the `CreateUserBatch` constraint and
+runs first inside a `Sequentially` constraint on `users`: an oversized payload gets a single
+422 violation (`Batch must not contain more than {max} users`) before any per-entry validation,
+database lookup or hashing happens. The limit is published as `maxItems` on the `users` array
+in the OpenAPI contract. The endpoint additionally requires `ROLE_SERVICE`, and
+`REQUEST_BODY_MAX_SIZE_BYTES` still bounds the raw body. Callers with more users must split
+them across several requests.
+
 ### Test-only hooks
 
 The Schemathesis cleanup listener (`SchemathesisCleanupListener`) deletes users named in

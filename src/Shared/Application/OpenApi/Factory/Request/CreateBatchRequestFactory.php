@@ -12,6 +12,10 @@ use ArrayObject;
 
 final class CreateBatchRequestFactory implements AbstractRequestFactory
 {
+    public function __construct(private readonly int $maxItems)
+    {
+    }
+
     #[\Override]
     public function getRequest(): RequestBody
     {
@@ -45,6 +49,7 @@ final class CreateBatchRequestFactory implements AbstractRequestFactory
         $schema = new Schema();
         $schema['type'] = 'array';
         $schema['minItems'] = 1;
+        $schema['maxItems'] = $this->maxItems;
         $schema['uniqueItems'] = true;
         $schema['items'] = $this->createUserItemSchema();
 

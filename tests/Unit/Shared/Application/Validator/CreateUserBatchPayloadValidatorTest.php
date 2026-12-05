@@ -12,6 +12,8 @@ use App\Tests\Unit\UnitTestCase;
 
 final class CreateUserBatchPayloadValidatorTest extends UnitTestCase
 {
+    private const MAX_SIZE = 3;
+
     private CreateUserBatchPayloadValidator $validator;
 
     #[\Override]
@@ -20,7 +22,8 @@ final class CreateUserBatchPayloadValidatorTest extends UnitTestCase
         parent::setUp();
         $this->validator = new CreateUserBatchPayloadValidator(
             new BatchEntriesNormalizer(),
-            new BatchEmailProvider(new BatchEmailResolver())
+            new BatchEmailProvider(new BatchEmailResolver()),
+            self::MAX_SIZE
         );
     }
 
@@ -46,5 +49,44 @@ final class CreateUserBatchPayloadValidatorTest extends UnitTestCase
             ['batch.email.missing', 'batch.email.duplicate'],
             $this->validator->validate($payload)
         );
+    }
+
+    public function testExposesConfiguredMaxSize(): void
+    {
+        $this->assertSame(self::MAX_SIZE, $this->validator->maxSize());
+    }
+
+    public function testAcceptsBatchAtTheMaximumSize(): void
+    {
+        $this->assertSame([], $this->validator->validate($this->createEntries(self::MAX_SIZE)));
+    }
+
+    public function testRejectsBatchAboveTheMaximumSize(): void
+    {
+        $this->assertSame(
+            ['batch.too_large'],
+            $this->validator->validate($this->createEntries(self::MAX_SIZE + 1))
+        );
+    }
+
+    public function testReportsOnlySizeViolationForOversizedBatchWithInvalidEntries(): void
+    {
+        $entries = array_fill(0, self::MAX_SIZE + 1, ['name' => $this->faker->name()]);
+
+        $this->assertSame(['batch.too_large'], $this->validator->validate($entries));
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    private function createEntries(int $count): array
+    {
+        $entries = [];
+
+        for ($index = 0; $index < $count; $index++) {
+            $entries[] = ['email' => $index . $this->faker->unique()->safeEmail()];
+        }
+
+        return $entries;
     }
 }

@@ -128,6 +128,15 @@ Feature: User Operations Localization
     Then the response status code should be 422
     And violation should be "Група повинна мати принаймні одного користувача"
 
+  Scenario: Creating a batch of users above the maximum batch size and Ukrainian language
+    Given I am authenticated with role "ROLE_SERVICE"
+    And sending a batch of users
+    And with language "uk"
+    And with 101 generated users in the batch
+    When POST request is send to "/api/users/batch"
+    Then the response status code should be 422
+    And violation should be "Група не повинна містити більше ніж 100 користувачів"
+
   Scenario: Creating a batch of users with a duplicate emails in a batch and Ukrainian language
     Given I am authenticated with role "ROLE_SERVICE"
     And sending a batch of users
