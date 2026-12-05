@@ -96,15 +96,20 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
         self::assertSame(self::REDACTED, $result->context['recovery_codes']);
     }
 
-    public function testReducesAThrowableToItsClass(): void
+    public function testReducesAThrowableToItsClassFileAndLine(): void
     {
         $exception = new \RuntimeException('Email "a@b.c" is already registered');
+        $expected = [
+            'class' => \RuntimeException::class,
+            'file' => $exception->getFile(),
+            'line' => $exception->getLine(),
+        ];
 
         $record = $this->record(['exception' => $exception], ['e' => $exception]);
         $result = ($this->processor)($record);
 
-        self::assertSame(['class' => \RuntimeException::class], $result->context['exception']);
-        self::assertSame(['class' => \RuntimeException::class], $result->extra['e']);
+        self::assertSame($expected, $result->context['exception']);
+        self::assertSame($expected, $result->extra['e']);
     }
 
     public function testReplacesAJsonSerializableObjectWithItsRedactedForm(): void
@@ -182,9 +187,78 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
 
         $result = ($this->processor)($record);
 
-        self::assertSame($record->message, $result->message);
+        self::assertSame('message', $result->message);
         self::assertSame($record->level, $result->level);
         self::assertSame($record->channel, $result->channel);
+    }
+
+    public function testScrubsAnEmailAddressFromTheMessage(): void
+    {
+        $record = $this->record([], [], 'Duplicate key normalizedEmail: "a.b+c@example.com"');
+
+        $result = ($this->processor)($record);
+
+        self::assertSame('Duplicate key normalizedEmail: "[REDACTED_EMAIL]"', $result->message);
+    }
+
+    public function testScrubsAnEmailAddressFromANestedStringValue(): void
+    {
+        $result = ($this->processor)($this->record([
+            'error' => 'E11000 dup key: "a.b+c@example.com" in users',
+            'nested' => ['deep' => ['error' => 'mail to x_y@mail.example.org failed']],
+        ], ['detail' => 'sent to z@q.io']));
+
+        self::assertSame('E11000 dup key: "[REDACTED_EMAIL]" in users', $result->context['error']);
+        self::assertSame(
+            ['deep' => ['error' => 'mail to [REDACTED_EMAIL] failed']],
+            $result->context['nested']
+        );
+        self::assertSame('sent to [REDACTED_EMAIL]', $result->extra['detail']);
+    }
+
+    public function testScrubsEveryEmailAddressInOneString(): void
+    {
+        $result = ($this->processor)($this->record(['error' => 'a@b.co and c.d@e-f.org, g@h.io']));
+
+        self::assertSame(
+            '[REDACTED_EMAIL] and [REDACTED_EMAIL], [REDACTED_EMAIL]',
+            $result->context['error']
+        );
+    }
+
+    public function testKeepsStringsWithoutAnEmailAddress(): void
+    {
+        $text = 'user@localhost, @handle, name@ and plain text';
+
+        $result = ($this->processor)($this->record(['error' => $text]));
+
+        self::assertSame($text, $result->context['error']);
+    }
+
+    public function testScrubsStringsFromAJsonSerializableObject(): void
+    {
+        $object = new class() implements \JsonSerializable {
+            #[\Override]
+            public function jsonSerialize(): string
+            {
+                return 'contact a@b.co now';
+            }
+        };
+
+        $result = ($this->processor)($this->record(['value' => $object]));
+
+        self::assertSame(['value' => 'contact [REDACTED_EMAIL] now'], $result->context['value']);
+    }
+
+    public function testKeepsAResourceValueAsIs(): void
+    {
+        $resource = fopen('php://memory', 'r');
+        self::assertIsResource($resource);
+
+        $result = ($this->processor)($this->record(['stream' => $resource]));
+        fclose($resource);
+
+        self::assertSame($resource, $result->context['stream']);
     }
 
     public function testHandlesIntegerKeysAndScalarValues(): void
@@ -200,13 +274,16 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
      * @param array<array-key, array|object|scalar|null> $context
      * @param array<array-key, array|object|scalar|null> $extra
      */
-    private function record(array $context, array $extra = []): LogRecord
-    {
+    private function record(
+        array $context,
+        array $extra = [],
+        string $message = 'message'
+    ): LogRecord {
         return new LogRecord(
             new \DateTimeImmutable(),
             'app',
             Level::Info,
-            'message',
+            $message,
             $context,
             $extra
         );

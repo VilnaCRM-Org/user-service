@@ -10,16 +10,22 @@ use Monolog\Processor\ProcessorInterface;
 /**
  * Defence in depth against PII and secrets reaching the logs.
  *
- * Log call sites must not pass sensitive values at all; this processor redacts
- * any such value that slips through, in both `context` and `extra`. Objects are
- * reduced because their properties cannot be inspected by key: a throwable keeps
- * only its class (its message may carry user input), a JsonSerializable object is
- * replaced by its redacted array form and any other object by its class name.
- * Stringable objects and date-times are kept.
+ * Log call sites must not pass sensitive values at all; this processor cleans
+ * any that slip through, in `message`, `context` and `extra`:
+ * - the value of a sensitive key is replaced by `[REDACTED]`, at any depth;
+ * - e-mail addresses are replaced by `[REDACTED_EMAIL]` in the message and in every
+ *   string value, because exception messages from the infrastructure can carry them;
+ * - a throwable is reduced to its class, file and line, and its message is dropped;
+ * - a JsonSerializable object is replaced by its redacted array form;
+ * - any other object that is not Stringable is replaced by its class name;
+ * - Stringable objects, date-times and all other values are kept.
  */
 final class SensitiveDataRedactionProcessor implements ProcessorInterface
 {
     public const REDACTED = '[REDACTED]';
+    public const REDACTED_EMAIL = '[REDACTED_EMAIL]';
+
+    private const EMAIL_PATTERN = '/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/';
 
     /**
      * Compared with the key lowercased and stripped of non-alphanumeric characters, so
@@ -44,6 +50,7 @@ final class SensitiveDataRedactionProcessor implements ProcessorInterface
     public function __invoke(LogRecord $record): LogRecord
     {
         return $record->with(
+            message: $this->scrub($record->message),
             context: $this->redact($record->context),
             extra: $this->redact($record->extra)
         );
@@ -61,9 +68,8 @@ final class SensitiveDataRedactionProcessor implements ProcessorInterface
             $redacted[$key] = match (true) {
                 $this->isSensitive((string) $key) => self::REDACTED,
                 is_array($value) => $this->redact($value),
-                $value instanceof \Throwable => ['class' => $value::class],
-                $value instanceof \JsonSerializable => $this->redactSerializable($value),
-                $this->isPlainObject($value) => $value::class,
+                is_object($value) => $this->reduceObject($value),
+                is_string($value) => $this->scrub($value),
                 default => $value,
             };
         }
@@ -81,11 +87,30 @@ final class SensitiveDataRedactionProcessor implements ProcessorInterface
         return $this->redact(is_array($serialized) ? $serialized : ['value' => $serialized]);
     }
 
-    private function isPlainObject(object|string|int|float|bool|null $value): bool
+    /**
+     * @return array{class: class-string<\Throwable>, file: string, line: int}
+     */
+    private function describeThrowable(\Throwable $value): array
     {
-        return is_object($value)
-            && !$value instanceof \Stringable
-            && !$value instanceof \DateTimeInterface;
+        return ['class' => $value::class, 'file' => $value->getFile(), 'line' => $value->getLine()];
+    }
+
+    private function scrub(string $value): string
+    {
+        return (string) preg_replace(self::EMAIL_PATTERN, self::REDACTED_EMAIL, $value);
+    }
+
+    /**
+     * @return array<int|string, array|object|scalar|null>|object|string
+     */
+    private function reduceObject(object $value): array|object|string
+    {
+        return match (true) {
+            $value instanceof \Throwable => $this->describeThrowable($value),
+            $value instanceof \JsonSerializable => $this->redactSerializable($value),
+            $value instanceof \Stringable, $value instanceof \DateTimeInterface => $value,
+            default => $value::class,
+        };
     }
 
     private function isSensitive(string $key): bool

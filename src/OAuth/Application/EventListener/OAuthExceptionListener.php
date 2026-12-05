@@ -37,7 +37,8 @@ final class OAuthExceptionListener
      * unauthenticated clients. Raw exception messages are never returned because
      * they may embed upstream provider error bodies, request URLs (with
      * client_id query parameters), internal hostnames, or HTTP status lines
-     * (CWE-209). The full exception message and trace are logged server-side.
+     * (CWE-209). Only the error code and the exception class are logged server-side; the
+     * provider's message is external and is not logged.
      */
     private const ERROR_CODE_MAP = [
         UnsupportedProviderException::class => [
