@@ -14,15 +14,16 @@ final readonly class RedisAccountLockoutProvider implements
     private const ATTEMPT_WINDOW_SECONDS = 3600;
 
     /**
-     * Atomically increments the failure counter and, on every request that is
-     * at or above the threshold, (re)applies the lock. Keeping the
-     * read-modify-write in a single server-side script removes the lost-update
-     * race that let concurrent failed logins exceed the intended attempt cap.
+     * Atomically increments the failure counter and locks the account on the
+     * attempt that reaches the threshold. Keeping the read-modify-write in a
+     * single server-side script removes the lost-update race that let
+     * concurrent failed logins exceed the intended attempt cap.
      *
-     * The lock is refreshed (not just set on the exact crossing attempt) so
-     * that once the shorter lock TTL expires while the longer attempt window is
-     * still open, any further over-threshold failure re-persists the lockout
-     * instead of silently letting it lapse.
+     * The lock is set with NX so an existing lock is never refreshed, and the
+     * counter is deleted together with the lock so it restarts from zero. An
+     * attacker who only knows the victim's e-mail therefore cannot hold the
+     * lockout indefinitely: once the lock expires, locking again needs a full
+     * new run of failed attempts instead of a single one.
      *
      * KEYS[1] attempts counter key
      * KEYS[2] lock key
@@ -41,7 +42,8 @@ final readonly class RedisAccountLockoutProvider implements
         if attempts < maxAttempts then
             return 0
         end
-        redis.call('SET', KEYS[2], '1', 'EX', ARGV[3])
+        redis.call('SET', KEYS[2], '1', 'EX', ARGV[3], 'NX')
+        redis.call('DEL', KEYS[1])
         return 1
         LUA;
 

@@ -115,14 +115,11 @@ final class RedisAccountLockoutProviderTest extends UnitTestCase
     }
 
     /**
-     * Regression: the lock must be (re)applied on every at-or-above-threshold
-     * failure, not only on the exact crossing attempt. With a lock TTL shorter
-     * than the attempt window, gating the SET on `attempts == maxAttempts`
-     * would let the lockout silently lapse after the lock expires while the
-     * counter is still over threshold. The script therefore SETs the lock
-     * whenever the below-threshold early return is not taken.
+     * Regression for issue #476: the lock must be set with NX so later
+     * failures can never extend it, and the counter must be deleted so a
+     * fresh run of failures is needed to lock again.
      */
-    public function testRecordFailureReappliesLockOnEveryOverThresholdFailure(): void
+    public function testRecordFailureNeverRefreshesLockAndResetsCounter(): void
     {
         $capturedArguments = $this->captureEvalArguments(1);
 
@@ -130,12 +127,9 @@ final class RedisAccountLockoutProviderTest extends UnitTestCase
 
         [$script] = $capturedArguments();
 
-        $this->assertStringContainsString('SET', $script);
-        $this->assertStringNotContainsString(
-            'attempts == maxAttempts',
-            $script,
-            'Lock SET must not be gated on the exact threshold-crossing attempt'
-        );
+        $this->assertStringContainsString("'EX', ARGV[3], 'NX'", $script);
+        $this->assertStringContainsString("redis.call('DEL', KEYS[1])", $script);
+        $this->assertStringNotContainsString('attempts == maxAttempts', $script);
     }
 
     /**
