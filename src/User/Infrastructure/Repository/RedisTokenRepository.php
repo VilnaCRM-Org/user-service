@@ -8,7 +8,6 @@ use App\User\Domain\Entity\ConfirmationToken;
 use App\User\Domain\Entity\ConfirmationTokenInterface;
 use App\User\Domain\Repository\TokenRepositoryInterface;
 use DateTimeImmutable;
-use Symfony\Component\Serializer\Encoder\JsonDecode;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Contracts\Cache\CacheInterface;
@@ -67,9 +66,10 @@ final readonly class RedisTokenRepository implements TokenRepositoryInterface
         // Hash mirrors ConfirmationTokenFactory::createFromPlainToken(); kept
         // inline because the project's PHPMD cleancode ruleset forbids static
         // access here. The tests pin both sides to the same algorithm.
-        $token = $this->findByHash(hash('sha256', $tokenValue));
+        $tokenHash = hash('sha256', $tokenValue);
+        $current = $this->findCurrentTokenOfOwner($this->findByHash($tokenHash));
 
-        return $this->isCurrentTokenOfUser($token) ? $token : null;
+        return $current?->getTokenValue() === $tokenHash ? $current : null;
     }
 
     #[\Override]
@@ -107,16 +107,10 @@ final readonly class RedisTokenRepository implements TokenRepositoryInterface
      * no longer the user's current token (for example one left behind by two
      * concurrent resends) can never confirm the user.
      */
-    private function isCurrentTokenOfUser(
+    private function findCurrentTokenOfOwner(
         ?ConfirmationTokenInterface $token
-    ): bool {
-        if ($token === null) {
-            return false;
-        }
-
-        $current = $this->findByUserId($token->getUserID());
-
-        return $current?->getTokenValue() === $token->getTokenValue();
+    ): ?ConfirmationTokenInterface {
+        return $token === null ? null : $this->findByUserId($token->getUserID());
     }
 
     private function deleteSupersededTokenValue(ConfirmationToken $token): void
@@ -162,11 +156,7 @@ final readonly class RedisTokenRepository implements TokenRepositoryInterface
          *     allowedToSendAfter: string
          * } $data
          */
-        $data = $this->serializer->decode(
-            $document,
-            JsonEncoder::FORMAT,
-            [JsonDecode::ASSOCIATIVE => true]
-        );
+        $data = $this->serializer->decode($document, JsonEncoder::FORMAT);
 
         $token = new ConfirmationToken($data['tokenValue'], $data['userID']);
         $token->setTimesSent($data['timesSent']);

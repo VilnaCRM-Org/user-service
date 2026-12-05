@@ -177,6 +177,16 @@ final class RedisTokenRepositoryTest extends UnitTestCase
         $this->assertNotNull($this->repository->find($current->getPlainToken()));
     }
 
+    public function testFindRejectsADigestWhoseUserHasNoCurrentToken(): void
+    {
+        $token = $this->tokenFactory->create($this->faker->uuid());
+        $this->repository->save($token);
+
+        $this->cache->deleteItem('token-userID-' . $token->getUserID());
+
+        $this->assertNull($this->repository->find($token->getPlainToken()));
+    }
+
     public function testSavingTheSameTokenAgainKeepsItAvailable(): void
     {
         $token = $this->tokenFactory->create($this->faker->uuid());

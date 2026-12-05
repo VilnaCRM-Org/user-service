@@ -31,13 +31,7 @@ final class ConfirmationEmailSendEventSubscriberTest extends UserEventSubscriber
     {
         $tokenValue = $this->faker->uuid();
         $emailAddress = $this->faker->email();
-        $this->container->get(TokenRepositoryInterface::class)->save(
-            new ConfirmationToken(
-                hash('sha256', $tokenValue),
-                $this->faker->uuid(),
-                $tokenValue
-            )
-        );
+        $this->saveCurrentToken($tokenValue);
         $event = new ConfirmationEmailSentEvent(
             $tokenValue,
             $emailAddress,
@@ -56,5 +50,16 @@ final class ConfirmationEmailSendEventSubscriberTest extends UserEventSubscriber
             (string) $message->getHtmlBody()
         );
         $this->emailUtils->assertEmailWasSent($this->getMailerEvent(), $emailAddress);
+    }
+
+    private function saveCurrentToken(string $tokenValue): void
+    {
+        $this->container->get(TokenRepositoryInterface::class)->save(
+            new ConfirmationToken(
+                hash('sha256', $tokenValue),
+                $this->faker->uuid(),
+                $tokenValue
+            )
+        );
     }
 }
