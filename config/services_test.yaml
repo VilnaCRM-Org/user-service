@@ -25,6 +25,10 @@ services:
     alias: App\User\Application\Provider\AccountLockoutProviderInterface
     public: true
 
+  test.account_lockout_redis:
+    alias: app.account_lockout_redis_connection
+    public: true
+
   App\Tests\Shared\Auth\Factory\TestAccessTokenFactory:
     public: true
 

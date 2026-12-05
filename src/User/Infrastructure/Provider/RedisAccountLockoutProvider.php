@@ -14,15 +14,20 @@ final readonly class RedisAccountLockoutProvider implements
     private const ATTEMPT_WINDOW_SECONDS = 3600;
 
     /**
-     * Atomically increments the failure counter and, on every request that is
-     * at or above the threshold, (re)applies the lock. Keeping the
-     * read-modify-write in a single server-side script removes the lost-update
-     * race that let concurrent failed logins exceed the intended attempt cap.
+     * Atomically increments the failure counter and locks the account on the
+     * attempt that reaches the threshold. Keeping the read-modify-write in a
+     * single server-side script removes the lost-update race that let
+     * concurrent failed logins exceed the intended attempt cap.
      *
-     * The lock is refreshed (not just set on the exact crossing attempt) so
-     * that once the shorter lock TTL expires while the longer attempt window is
-     * still open, any further over-threshold failure re-persists the lockout
-     * instead of silently letting it lapse.
+     * While a lock exists, failures are neither counted nor allowed to touch
+     * the lock, so requests that raced past the lock check cannot leave a
+     * partial count behind. The lock is set with NX so it is never refreshed,
+     * and the counter is deleted together with the lock so it restarts from
+     * zero. Locking the account again after expiry therefore needs a full new
+     * run of failed attempts. A sustained attacker who knows the e-mail can
+     * still re-lock the account once per lockout period; bounding that is the
+     * job of per-source throttling at the API gateway and, in the interim,
+     * of the in-app sign-in rate limiters.
      *
      * KEYS[1] attempts counter key
      * KEYS[2] lock key
@@ -33,6 +38,9 @@ final readonly class RedisAccountLockoutProvider implements
      * Returns 1 when the account is locked, 0 otherwise.
      */
     private const RECORD_FAILURE_LUA_SCRIPT = <<<'LUA'
+        if redis.call('EXISTS', KEYS[2]) == 1 then
+            return 1
+        end
         local attempts = redis.call('INCR', KEYS[1])
         if attempts == 1 then
             redis.call('EXPIRE', KEYS[1], ARGV[1])
@@ -41,7 +49,8 @@ final readonly class RedisAccountLockoutProvider implements
         if attempts < maxAttempts then
             return 0
         end
-        redis.call('SET', KEYS[2], '1', 'EX', ARGV[3])
+        redis.call('SET', KEYS[2], '1', 'EX', ARGV[3], 'NX')
+        redis.call('DEL', KEYS[1])
         return 1
         LUA;
 

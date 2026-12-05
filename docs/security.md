@@ -51,6 +51,17 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
 - **Grace window.** A rotated token may be presented once more within `REFRESH_TOKEN_GRACE_WINDOW_SECONDS` (default 60), so a client that lost the response of a rotation can retry. The retry issues a new token and supersedes the successor that the first rotation issued, so the session still has exactly one live chain.
 - **Reuse is theft.** A superseded token is rotated and grace-used. Presenting it after the grace window is `grace_period_expired`; inside the window, it is `superseded_rotation` if a later token has rotated, otherwise `double_grace_use`. Either way the whole session and all its refresh tokens are revoked and a CRITICAL audit log is emitted. An attacker who replays a rotated token inside the grace window therefore cannot keep a second, independent chain alive: the victim's next refresh revokes both.
 
+### Account lockout
+
+- Lockout is keyed on the normalised e-mail address (stored as a SHA-256 hash).
+- 20 failed sign-ins within one hour lock the account for 15 minutes.
+- The lock is set once, on the failure that reaches the threshold, and later attempts never extend it.
+- The failure counter restarts when the lock is applied, so locking the account again needs a fresh run of 20 failures.
+- Failures that arrive while the account is locked are not counted, so they cannot shorten the next run.
+- A sustained attacker who knows the e-mail can still re-lock the account every 15 minutes at 20 failures per cycle; per-source throttling bounds that.
+- The owner can recover through password reset, which clears the failures and the lock.
+- Per-source throttling of sign-in attempts belongs to the API gateway. The in-app per-IP `signin_ip` and per-email `signin_email` limiters remain as an interim measure.
+
 ### Test-only hooks
 
 The Schemathesis cleanup listener (`SchemathesisCleanupListener`) deletes users named in
