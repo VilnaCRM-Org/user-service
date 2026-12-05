@@ -49,10 +49,12 @@ EXEC_PHP_TEST_ENV_NODEBUG = $(DOCKER_COMPOSE) exec -T -e APP_ENV=test -e APP_DEB
 EXEC_PHP_PROD_ENV_NODEBUG = $(DOCKER_COMPOSE) exec -T -e APP_ENV=prod -e APP_DEBUG=0 php
 PASSKEY_CI_PRODUCTION_ENV = -e APP_ENV=prod -e APP_DEBUG=0 -e PASSKEY_RP_ID=example.com -e PASSKEY_RP_NAME=VilnaCRM -e PASSKEY_ALLOWED_ORIGINS=https://example.com -e PASSKEY_TIMEOUT_SECONDS=300 -e PASSKEY_CHALLENGE_TTL_SECONDS=300 -e PASSKEY_PRODUCTION_TRAFFIC_ENABLED=false -e PASSKEY_PRODUCTION_MONITORING_READY=false -e OAUTH_ENCRYPTION_KEY_TYPE=plain -e APP_SECRET=$(PASSKEY_CI_APP_SECRET) -e MONGODB_URL=mongodb://$(PASSKEY_CI_DB_USER):$(PASSKEY_CI_DB_PASSWORD)@database:27017
 # CI-only production-mode credentials: prod refuses the committed APP_SECRET and DB password.
-PASSKEY_CI_APP_SECRET = passkey-ci-readiness-app-secret
+# Random per make invocation (':=' evaluates them once), never committed, so copying this target
+# into a deployment cannot yield a secret that passes the boot guard.
+PASSKEY_CI_APP_SECRET := $(shell head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 PASSKEY_CI_DB_USER = passkey_ci
-PASSKEY_CI_DB_PASSWORD = passkey-ci-readiness-db-password
-PASSKEY_CI_DB_USER_SCRIPT = const admin = db.getSiblingDB("admin"); if (admin.getUser("$(PASSKEY_CI_DB_USER)") === null) { admin.createUser({user: "$(PASSKEY_CI_DB_USER)", pwd: "$(PASSKEY_CI_DB_PASSWORD)", roles: ["readWriteAnyDatabase", "dbAdminAnyDatabase"]}); }
+PASSKEY_CI_DB_PASSWORD := $(shell head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+PASSKEY_CI_DB_USER_SCRIPT = const admin = db.getSiblingDB("admin"); const user = {pwd: "$(PASSKEY_CI_DB_PASSWORD)", roles: ["readWriteAnyDatabase", "dbAdminAnyDatabase"]}; if (admin.getUser("$(PASSKEY_CI_DB_USER)") === null) { admin.createUser(Object.assign({user: "$(PASSKEY_CI_DB_USER)"}, user)); } else { admin.updateUser("$(PASSKEY_CI_DB_USER)", user); }
 EXEC_PHP_LOAD_TEST_ENV = $(DOCKER_COMPOSE_LOAD_TEST) exec -e APP_ENV=load_test php
 EXEC_PHP_LOAD_TEST_ENV_NODEBUG = $(DOCKER_COMPOSE_LOAD_TEST) exec -e APP_ENV=load_test -e APP_DEBUG=0 php
 

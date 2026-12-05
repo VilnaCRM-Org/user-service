@@ -10,8 +10,8 @@ use App\User\Infrastructure\Adapter\TwoFactorSecretEncryptor;
 use App\User\Infrastructure\Command\EncryptPlaintextTwoFactorSecretsBackfiller;
 use ArrayObject;
 use Doctrine\ODM\MongoDB\DocumentManager;
+use MongoDB\BulkWriteResult;
 use MongoDB\Collection;
-use MongoDB\UpdateResult;
 use stdClass;
 
 final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
@@ -63,15 +63,15 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
         ], $captured);
     }
 
-    public function testEncryptsPlainTextSecretWithAConditionalWrite(): void
+    public function testEncryptsPlainTextSecretWithAConditionalBulkWrite(): void
     {
         $this->users->method('find')->willReturn(new ArrayCursor([$this->user('u1', self::PLAIN)]));
         $written = [];
-        $this->users->expects($this->once())->method('updateOne')->willReturnCallback(
-            function (array $filter, array $update) use (&$written): UpdateResult {
-                $written = [$filter, $update];
+        $this->users->expects($this->once())->method('bulkWrite')->willReturnCallback(
+            function (array $operations, array $options) use (&$written): BulkWriteResult {
+                $written = [$operations, $options];
 
-                return $this->updateResult(1);
+                return $this->bulkResult(1);
             }
         );
 
@@ -81,17 +81,19 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
             ['plainText' => 1, 'encrypted' => 1, 'unrecognized' => [], 'dryRun' => false],
             $result
         );
-        $this->assertSame(['_id' => 'u1', 'twoFactorSecret' => self::PLAIN], $written[0]);
+        [$filter, $update] = $written[0][0]['updateOne'];
+        $this->assertSame(['ordered' => false], $written[1]);
+        $this->assertSame(['_id' => 'u1', 'twoFactorSecret' => self::PLAIN], $filter);
         $this->assertSame(
             self::PLAIN,
-            $this->encryptor->decrypt($written[1]['$set']['twoFactorSecret'])
+            $this->encryptor->decrypt($update['$set']['twoFactorSecret'])
         );
     }
 
     public function testDryRunCountsWithoutWriting(): void
     {
         $this->users->method('find')->willReturn(new ArrayCursor([$this->user('u1', self::PLAIN)]));
-        $this->users->expects($this->never())->method('updateOne');
+        $this->users->expects($this->never())->method('bulkWrite');
 
         $result = $this->backfiller->backfill(true);
 
@@ -105,7 +107,7 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
     {
         $encrypted = $this->encryptor->encrypt(self::PLAIN);
         $this->users->method('find')->willReturn(new ArrayCursor([$this->user('u1', $encrypted)]));
-        $this->users->expects($this->never())->method('updateOne');
+        $this->users->expects($this->never())->method('bulkWrite');
 
         $result = $this->backfiller->backfill(false);
 
@@ -117,10 +119,9 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
 
     public function testReportsValuesThatAreNeitherEncryptedNorBase32(): void
     {
-        $foreign = (new TwoFactorSecretEncryptor(
-            'ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA='
-        ))->encrypt(self::PLAIN);
+        $foreign = $this->encryptedWithAnotherKey();
         $this->users->method('find')->willReturn(new ArrayCursor([
+            $this->user('p1', self::PLAIN),
             $this->user('u1', $foreign),
             $this->user('u2', 'jbswy3dpehpk3pxp'),
             $this->user('u3', 'SHORT234'),
@@ -130,7 +131,7 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
             $this->user('u5', ''),
             ['_id' => 7, 'twoFactorSecret' => 'not a secret'],
         ]));
-        $this->users->expects($this->never())->method('updateOne');
+        $this->users->expects($this->never())->method('bulkWrite');
 
         $result = $this->backfiller->backfill(false);
 
@@ -138,29 +139,49 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
             ['u1', 'u2', 'u3', 'u3b', 'u3c', 'u4', 'u5', 'unknown'],
             $result['unrecognized']
         );
-        $this->assertSame(0, $result['plainText']);
+        $this->assertSame(1, $result['plainText']);
+        $this->assertSame(0, $result['encrypted']);
     }
 
-    public function testAcceptsPaddedBase32AndCountsOnlyModifiedWrites(): void
+    public function testAcceptsPaddedBase32AndFormatsArrayObjectDocuments(): void
     {
         $this->users->method('find')->willReturn(new ArrayCursor([
             $this->user('u1', 'JBSWY3DPEHPK3PXP======'),
             new ArrayObject(['_id' => 'u2', 'twoFactorSecret' => self::PLAIN]),
-            $this->user('u3', self::PLAIN),
         ]));
-        $this->users->method('updateOne')->willReturnOnConsecutiveCalls(
-            $this->updateResult(1),
-            $this->updateResult(0),
-            $this->updateResult(1)
+        $this->users->expects($this->once())->method('bulkWrite')
+            ->with($this->callback(static fn (array $ops): bool => count($ops) === 2))
+            ->willReturn($this->bulkResult(2));
+
+        $result = $this->backfiller->backfill(false);
+
+        $this->assertSame(2, $result['plainText']);
+        $this->assertSame(2, $result['encrypted']);
+    }
+
+    public function testSendsOneBulkWritePerBatchAndSumsModifiedCounts(): void
+    {
+        $documents = [];
+        for ($i = 0; $i < 250; ++$i) {
+            $documents[] = $this->user('u' . $i, self::PLAIN);
+        }
+        $this->users->method('find')->willReturn(new ArrayCursor($documents));
+        $sizes = [];
+        $this->users->expects($this->exactly(3))->method('bulkWrite')->willReturnCallback(
+            function (array $operations) use (&$sizes): BulkWriteResult {
+                $sizes[] = count($operations);
+
+                return $this->bulkResult(count($operations) - 1);
+            }
         );
 
         $result = $this->backfiller->backfill(false);
 
-        $this->assertSame(3, $result['plainText']);
-        $this->assertSame(2, $result['encrypted']);
+        $this->assertSame([100, 100, 50], $sizes);
+        $this->assertSame(247, $result['encrypted']);
     }
 
-    public function testIgnoresMalformedDocuments(): void
+    public function testReportsMalformedDocumentsAsUnrecognizedAndWritesNothing(): void
     {
         $this->users->method('find')->willReturn(new ArrayCursor([
             ['_id' => 'u1'],
@@ -168,14 +189,19 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
             new ArrayObject(['_id' => 'u2']),
             ['_id' => 'u3', 'twoFactorSecret' => 42],
         ]));
-        $this->users->expects($this->never())->method('updateOne');
+        $this->users->expects($this->never())->method('bulkWrite');
 
         $result = $this->backfiller->backfill(false);
 
-        $this->assertSame(
-            ['plainText' => 0, 'encrypted' => 0, 'unrecognized' => [], 'dryRun' => false],
-            $result
-        );
+        $this->assertSame(['u1', 'unknown', 'u2', 'u3'], $result['unrecognized']);
+        $this->assertSame(0, $result['plainText']);
+    }
+
+    private function encryptedWithAnotherKey(): string
+    {
+        $otherKey = 'ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=';
+
+        return (new TwoFactorSecretEncryptor($otherKey))->encrypt(self::PLAIN);
     }
 
     /** @return array{_id: string, twoFactorSecret: string} */
@@ -184,9 +210,9 @@ final class EncryptPlaintextTwoFactorSecretsBackfillerTest extends UnitTestCase
         return ['_id' => $id, 'twoFactorSecret' => $secret];
     }
 
-    private function updateResult(int $modified): UpdateResult
+    private function bulkResult(int $modified): BulkWriteResult
     {
-        $result = $this->createMock(UpdateResult::class);
+        $result = $this->createMock(BulkWriteResult::class);
         $result->method('getModifiedCount')->willReturn($modified);
 
         return $result;

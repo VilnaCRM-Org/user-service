@@ -22,12 +22,20 @@ use MongoDB\Collection;
  *  - unrecognized: neither. It is reported and never modified, because it cannot be told
  *    apart from a ciphertext under another key.
  *
+ * A first, read-only pass classifies every value. If any is unrecognized (for example because
+ * the key is wrong) nothing is written. Otherwise the plain-text ones are encrypted in bulk
+ * batches, never on a dry run.
+ *
  * Idempotent: an encrypted value never reads as plain text, and each write is conditional
  * on the value that was read, so a concurrent change or a second run touches nothing.
  *
  * @psalm-type DocumentValue = object|string|int|float|bool|null
  * @psalm-type DocumentMap = array<string, DocumentValue>|ArrayAccess<string, DocumentValue>
  * @psalm-type Document = DocumentMap|object|null
+ * @psalm-type PlainSecret = array{id: DocumentValue, secret: string}
+ * @psalm-type UpdateOperation = array{
+ *     updateOne: array{array<string, DocumentValue>, array<string, array<string, string>>}
+ * }
  * @psalm-type MigrationResult = array{
  *     plainText: int,
  *     encrypted: int,
@@ -52,12 +60,31 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
     /** @return MigrationResult */
     public function backfill(bool $dryRun): array
     {
-        $plainText = 0;
-        $encrypted = 0;
+        $scan = $this->scan();
+
+        return [
+            'plainText' => count($scan['plainText']),
+            'encrypted' => $this->shouldWrite($dryRun, $scan['unrecognized'])
+                ? $this->encryptAll($scan['plainText'])
+                : 0,
+            'unrecognized' => $scan['unrecognized'],
+            'dryRun' => $dryRun,
+        ];
+    }
+
+    /**
+     * Read-only pass over every stored secret: nothing is written until all of them are known
+     * to be either encrypted or plain text, so a wrong key cannot leave a half-migrated state.
+     *
+     * @return array{plainText: list<PlainSecret>, unrecognized: list<string>}
+     */
+    private function scan(): array
+    {
+        $plainText = [];
         $unrecognized = [];
 
         foreach ($this->secretDocuments() as $document) {
-            $secret = $this->value($document, 'twoFactorSecret');
+            $secret = $this->secret($document);
             $kind = $this->classify($secret);
 
             if ($kind === self::UNRECOGNIZED) {
@@ -65,17 +92,48 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
             }
 
             if ($kind === self::PLAIN_TEXT) {
-                ++$plainText;
-                $encrypted += $dryRun ? 0 : $this->encryptInPlace($document, (string) $secret);
+                $plainText[] = [
+                    'id' => $this->value($document, '_id'),
+                    'secret' => $secret,
+                ];
             }
         }
 
-        return [
-            'plainText' => $plainText,
-            'encrypted' => $encrypted,
-            'unrecognized' => $unrecognized,
-            'dryRun' => $dryRun,
-        ];
+        return ['plainText' => $plainText, 'unrecognized' => $unrecognized];
+    }
+
+    /** @param list<string> $unrecognized */
+    private function shouldWrite(bool $dryRun, array $unrecognized): bool
+    {
+        return !$dryRun && $unrecognized === [];
+    }
+
+    /** @param list<PlainSecret> $plainText */
+    private function encryptAll(array $plainText): int
+    {
+        $modified = 0;
+
+        foreach (array_chunk($plainText, self::BATCH_SIZE) as $batch) {
+            $modified += $this->usersCollection()->bulkWrite(
+                array_map($this->conditionalUpdate(...), $batch),
+                ['ordered' => false]
+            )->getModifiedCount();
+        }
+
+        return $modified;
+    }
+
+    /**
+     * @param PlainSecret $plain
+     *
+     * @return UpdateOperation
+     */
+    private function conditionalUpdate(array $plain): array
+    {
+        $filter = ['_id' => $plain['id'], 'twoFactorSecret' => $plain['secret']];
+        $update = ['$set' => ['twoFactorSecret' => $this->encryptor->encrypt($plain['secret'])]];
+
+        return ['updateOne' => [$filter, $update]];
     }
 
     /** @return iterable<array-key, Document> */
@@ -91,12 +149,7 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
         );
     }
 
-    private function classify(mixed $secret): string
-    {
-        return is_string($secret) ? $this->classifyString($secret) : self::SKIPPED;
-    }
-
-    private function classifyString(string $secret): string
+    private function classify(string $secret): string
     {
         if ($this->isEncrypted($secret)) {
             return self::SKIPPED;
@@ -118,13 +171,16 @@ final class EncryptPlaintextTwoFactorSecretsBackfiller
         }
     }
 
-    /** @param Document $document */
-    private function encryptInPlace(mixed $document, string $secret): int
+    /**
+     * A missing or non-string value reads as '' so it is reported as unrecognized.
+     *
+     * @param Document $document
+     */
+    private function secret(mixed $document): string
     {
-        return $this->usersCollection()->updateOne(
-            ['_id' => $this->value($document, '_id'), 'twoFactorSecret' => $secret],
-            ['$set' => ['twoFactorSecret' => $this->encryptor->encrypt($secret)]]
-        )->getModifiedCount();
+        $secret = $this->value($document, 'twoFactorSecret');
+
+        return is_string($secret) ? $secret : '';
     }
 
     /** @param Document $document */

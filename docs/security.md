@@ -60,7 +60,9 @@ and every console command (so the web workers and the messenger workers alike), 
 When either rule fails the application throws a `RuntimeException` such as
 `Set APP_SECRET in production via deployment secrets: empty or default value.` and serves nothing.
 Set both through deployment secrets (Kubernetes `Secret`, ECS task secrets), never in a committed
-file. `dev`, `test`, `load_test` and `schemathesis` keep working with the committed defaults.
+file. The container entrypoint's MongoDB readiness probe runs a console command, so when the
+guard refuses it the entrypoint prints that probe's last output (the guard message) before exiting.
+`dev`, `test`, `load_test` and `schemathesis` keep working with the committed defaults.
 `MONGODB_PASSWORD` is only read by Docker Compose to initialise the local MongoDB container; the
 application does not read it, so the guard checks `MONGODB_URL`.
 

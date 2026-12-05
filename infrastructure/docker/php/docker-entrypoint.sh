@@ -27,8 +27,9 @@ if [ "$1" = 'frankenphp' ] || [ "$1" = 'php' ] || [ "$1" = 'bin/console' ]; then
 	if [ -n "${MONGODB_URL:-}" ] || grep -q '^MONGODB_URL=' .env 2>/dev/null; then
 		echo "Waiting for MongoDB to be ready..."
 		ATTEMPTS_LEFT_TO_REACH_MONGO=60
+		MONGO_PROBE_LOG=$(mktemp)
 		until [ $ATTEMPTS_LEFT_TO_REACH_MONGO -eq 0 ]; do
-			if php bin/console doctrine:mongodb:mapping:info > /dev/null 2>&1; then
+			if php bin/console doctrine:mongodb:mapping:info > /dev/null 2> "$MONGO_PROBE_LOG"; then
 				break
 			fi
 			sleep 1
@@ -38,9 +39,12 @@ if [ "$1" = 'frankenphp' ] || [ "$1" = 'php' ] || [ "$1" = 'bin/console' ]; then
 
 		if [ $ATTEMPTS_LEFT_TO_REACH_MONGO -eq 0 ]; then
 			echo "MongoDB is not up or not reachable"
+			echo "Output of the last probe (a configuration error such as the production secrets guard shows here):"
+			cat "$MONGO_PROBE_LOG"
 			exit 1
 		else
 			echo "MongoDB is now ready and reachable"
+			rm -f "$MONGO_PROBE_LOG"
 		fi
 	fi
 

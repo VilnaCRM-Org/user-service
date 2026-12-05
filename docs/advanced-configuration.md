@@ -19,7 +19,7 @@ The User Service utilizes environment variables for configuration to ensure that
 #### Database
 
 - `DATABASE_URL`: The URL for connecting to the MariaDB/MySQL database, including credentials, host, port, and database name (e.g., `mysql://root:root@database:3306/db?serverVersion=11.4`).
-- `MONGODB_URL`: The MongoDB connection URI. For TLS-enabled MongoDB, pass `tls` and `tlsCAFile` in `MONGODB_URL`. Local MongoDB uses its own URI without TLS. In `APP_ENV=prod` its password must be non-empty and different from the committed `secret`, otherwise the application refuses to start (see [Production Secrets Boot Guard](security.md#production-secrets-boot-guard)). `MONGODB_PASSWORD` only initialises the local Compose MongoDB container; the application reads the password from `MONGODB_URL`.
+- `MONGODB_URL`: The MongoDB connection URI. For TLS-enabled MongoDB, pass `tls` and `tlsCAFile` in `MONGODB_URL`. Local MongoDB uses its own URI without TLS. In `APP_ENV=prod` its password must be non-empty and different from the committed `secret`, otherwise the application refuses to serve requests or run commands (see [Production Secrets Boot Guard](security.md#production-secrets-boot-guard)). `MONGODB_PASSWORD` only initialises the local Compose MongoDB container; the application reads the password from `MONGODB_URL`.
 - `USER_INSERT_BATCH_SIZE`: The size of a batch for bulk user inserts to the database.
 
 The base Compose production image listens on HTTP port 80 for a TLS-terminating

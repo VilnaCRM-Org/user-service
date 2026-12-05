@@ -9,8 +9,8 @@ use App\User\Infrastructure\Adapter\TwoFactorSecretEncryptor;
 use App\User\Infrastructure\Command\EncryptPlaintextTwoFactorSecretsBackfiller;
 use App\User\Infrastructure\Command\EncryptPlaintextTwoFactorSecretsCommand;
 use Doctrine\ODM\MongoDB\DocumentManager;
+use MongoDB\BulkWriteResult;
 use MongoDB\Collection;
-use MongoDB\UpdateResult;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -42,9 +42,9 @@ final class EncryptPlaintextTwoFactorSecretsCommandTest extends UnitTestCase
         $this->users->method('find')->willReturn(new ArrayCursor([
             ['_id' => 'u1', 'twoFactorSecret' => self::PLAIN],
         ]));
-        $result = $this->createMock(UpdateResult::class);
+        $result = $this->createMock(BulkWriteResult::class);
         $result->method('getModifiedCount')->willReturn(1);
-        $this->users->expects($this->once())->method('updateOne')->willReturn($result);
+        $this->users->expects($this->once())->method('bulkWrite')->willReturn($result);
 
         $this->assertSame(Command::SUCCESS, $this->tester->execute([]));
         $this->assertStringContainsString(
@@ -58,7 +58,7 @@ final class EncryptPlaintextTwoFactorSecretsCommandTest extends UnitTestCase
         $this->users->method('find')->willReturn(new ArrayCursor([
             ['_id' => 'u1', 'twoFactorSecret' => self::PLAIN],
         ]));
-        $this->users->expects($this->never())->method('updateOne');
+        $this->users->expects($this->never())->method('bulkWrite');
 
         $this->assertSame(Command::SUCCESS, $this->tester->execute(['--dry-run' => true]));
         $this->assertStringContainsString(
@@ -73,12 +73,12 @@ final class EncryptPlaintextTwoFactorSecretsCommandTest extends UnitTestCase
             ['_id' => 'u1', 'twoFactorSecret' => 'garbage'],
             ['_id' => 'u2', 'twoFactorSecret' => 'also garbage'],
         ]));
-        $this->users->expects($this->never())->method('updateOne');
+        $this->users->expects($this->never())->method('bulkWrite');
 
         $this->assertSame(Command::FAILURE, $this->tester->execute([]));
         $display = preg_replace('/\s+/', ' ', $this->tester->getDisplay()) ?? '';
-        $this->assertStringContainsString('Encrypted 0 of 0', $display);
-        $this->assertStringContainsString('2 two-factor secrets are neither encrypted', $display);
-        $this->assertStringContainsString('left as is: u1, u2', $display);
+        $this->assertStringContainsString('2 two-factor secrets are not encrypted', $display);
+        $this->assertStringContainsString('nothing written: u1, u2', $display);
+        $this->assertStringNotContainsString('[OK]', $display);
     }
 }

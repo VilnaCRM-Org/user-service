@@ -11,6 +11,9 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
+/**
+ * @psalm-import-type MigrationResult from EncryptPlaintextTwoFactorSecretsBackfiller
+ */
 #[AsCommand(
     name: 'app:encrypt-plaintext-two-factor-secrets',
     description: 'Encrypt TOTP secrets that were stored as plain text before encryption existed.'
@@ -42,14 +45,14 @@ final class EncryptPlaintextTwoFactorSecretsCommand extends Command
         $result = $this->backfiller->backfill((bool) $input->getOption(self::OPTION_DRY_RUN));
         $io = new SymfonyStyle($input, $output);
 
-        $io->success($this->summary($result));
-
         if ($result['unrecognized'] === []) {
+            $io->success($this->summary($result));
+
             return Command::SUCCESS;
         }
 
         $io->error(sprintf(
-            '%d two-factor secrets are neither encrypted nor base32 TOTP secrets; left as is: %s',
+            '%d two-factor secrets are not encrypted or base32 TOTP secrets; nothing written: %s',
             count($result['unrecognized']),
             implode(', ', $result['unrecognized'])
         ));
@@ -58,7 +61,7 @@ final class EncryptPlaintextTwoFactorSecretsCommand extends Command
     }
 
     /**
-     * @param array{plainText: int, encrypted: int, dryRun: bool} $result
+     * @param MigrationResult $result
      */
     private function summary(array $result): string
     {

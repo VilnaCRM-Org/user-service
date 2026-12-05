@@ -73,8 +73,10 @@ classifies each value:
 - **Plain text** (it does not decrypt and is a base32 TOTP secret: `A-Z2-7`, at least 16 characters,
   optional `=` padding): encrypted and written back with a conditional update on the value that was
   read, so a concurrent change is never overwritten.
-- **Unrecognized** (neither): never modified. The command lists the user ids, exits non-zero and
-  prints that those secrets were left as they are. Such a value is most often a ciphertext made with
+- **Unrecognized** (neither): never modified. The command first classifies every value read-only;
+  if any value is unrecognized it writes **nothing** (so a wrong key cannot leave a half-migrated
+  state), lists the user ids and exits non-zero. Plain-text values are then written with one
+  conditional `bulkWrite` per batch of 100. Such a value is most often a ciphertext made with
   another key (a wrong `TWO_FACTOR_ENCRYPTION_KEY`: stop and fix the key) or corrupt data (the user
   must disable and re-enable two-factor authentication).
 
