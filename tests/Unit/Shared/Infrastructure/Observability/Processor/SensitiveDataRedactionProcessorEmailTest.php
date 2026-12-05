@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Infrastructure\Observability\Processor;
 
+use App\Shared\Infrastructure\Observability\Processor\KeyDeduplicator;
+use App\Shared\Infrastructure\Observability\Processor\ObjectReducer;
 use App\Shared\Infrastructure\Observability\Processor\SensitiveDataRedactionProcessor;
 use App\Tests\Unit\UnitTestCase;
 
@@ -16,7 +18,10 @@ final class SensitiveDataRedactionProcessorEmailTest extends UnitTestCase
     {
         parent::setUp();
 
-        $this->processor = new SensitiveDataRedactionProcessor();
+        $this->processor = new SensitiveDataRedactionProcessor(
+            new ObjectReducer(),
+            new KeyDeduplicator()
+        );
     }
 
     public function testScrubsAnEmailAddressFromAMessage(): void
@@ -132,5 +137,73 @@ final class SensitiveDataRedactionProcessorEmailTest extends UnitTestCase
         }
 
         self::assertSame(SensitiveDataRedactionProcessor::UNSCRUBBABLE, $result);
+    }
+
+    public function testScrubsAnEmailAddressUsedAsANestedKey(): void
+    {
+        $email = $this->faker->email();
+
+        $result = $this->processor->redact(['recipients' => [$email => true]]);
+
+        self::assertSame(['recipients' => ['[REDACTED_EMAIL]' => true]], $result);
+    }
+
+    public function testKeepsEntriesOfKeysThatScrubToTheSameText(): void
+    {
+        $values = [$this->faker->word(), $this->faker->word(), $this->faker->word()];
+
+        $result = $this->processor->redact([
+            $this->faker->unique()->email() => $values[0],
+            $this->faker->unique()->email() => $values[1],
+            $this->faker->unique()->email() => $values[2],
+        ]);
+
+        self::assertSame(
+            [
+                '[REDACTED_EMAIL]' => $values[0],
+                '[REDACTED_EMAIL]#2' => $values[1],
+                '[REDACTED_EMAIL]#3' => $values[2],
+            ],
+            $result
+        );
+    }
+
+    public function testSkipsASuffixedKeyThatIsAlreadyTaken(): void
+    {
+        $result = $this->processor->redact([
+            '[REDACTED_EMAIL]#2' => 'first',
+            $this->faker->unique()->email() => 'second',
+            $this->faker->unique()->email() => 'third',
+        ]);
+
+        self::assertSame(
+            [
+                '[REDACTED_EMAIL]#2' => 'first',
+                '[REDACTED_EMAIL]' => 'second',
+                '[REDACTED_EMAIL]#3' => 'third',
+            ],
+            $result
+        );
+    }
+
+    public function testKeepsKeysWithoutAnEmailAddressAndIntegerKeys(): void
+    {
+        $name = $this->faker->unique()->word();
+
+        $data = [$name => 'a', 7 => 'b', 'user@localhost' => 'c', 3 => 'd'];
+
+        self::assertSame($data, $this->processor->redact($data));
+    }
+
+    public function testRedactsTheValueOfASensitiveKeyThatIsEmailShaped(): void
+    {
+        $key = $this->faker->userName() . '@' . $this->faker->domainName() . '_token';
+
+        $result = $this->processor->redact([$key => $this->faker->password()]);
+
+        self::assertSame(
+            ['[REDACTED_EMAIL]_token' => SensitiveDataRedactionProcessor::REDACTED],
+            $result
+        );
     }
 }

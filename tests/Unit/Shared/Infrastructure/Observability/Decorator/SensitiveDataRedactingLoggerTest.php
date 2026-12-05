@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Shared\Infrastructure\Observability\Decorator;
 
 use App\Shared\Infrastructure\Observability\Decorator\SensitiveDataRedactingLogger;
+use App\Shared\Infrastructure\Observability\Processor\KeyDeduplicator;
+use App\Shared\Infrastructure\Observability\Processor\ObjectReducer;
 use App\Shared\Infrastructure\Observability\Processor\SensitiveDataRedactionProcessor;
 use App\Tests\Unit\UnitTestCase;
 use Psr\Log\LoggerInterface;
@@ -66,6 +68,11 @@ final class SensitiveDataRedactingLoggerTest extends UnitTestCase
 
     private function logger(LoggerInterface $inner): SensitiveDataRedactingLogger
     {
-        return new SensitiveDataRedactingLogger($inner, new SensitiveDataRedactionProcessor());
+        $processor = new SensitiveDataRedactionProcessor(
+            new ObjectReducer(),
+            new KeyDeduplicator()
+        );
+
+        return new SensitiveDataRedactingLogger($inner, $processor);
     }
 }

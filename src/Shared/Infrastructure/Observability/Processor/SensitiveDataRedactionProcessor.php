@@ -10,8 +10,9 @@ namespace App\Shared\Infrastructure\Observability\Processor;
  * Log call sites must not pass sensitive values at all; this class cleans
  * any that slip through, in the message and the context:
  * - the value of a sensitive key is replaced by `[REDACTED]`, at any depth;
- * - e-mail addresses are replaced by `[REDACTED_EMAIL]` in the message and in every
- *   string value, because exception messages from the infrastructure can carry them;
+ * - e-mail addresses are replaced by `[REDACTED_EMAIL]` in the message, in every
+ *   string value and in every string key (keys that scrub to the same text get `#2`, `#3`, ...
+ *   appended so no entry is lost), because exception messages from the infrastructure can carry them;
  *   internationalized domains and bracketed IP literals are matched byte-wise, so invalid
  *   UTF-8 never discards the message;
  * - a throwable is reduced to its class, file and line, and its message is dropped;
@@ -64,11 +65,10 @@ final class SensitiveDataRedactionProcessor
     private const SENSITIVE_SUFFIX_PATTERN =
         '/(email|password|passwd|token|secret|apikey)(address|value|hash)?$/';
 
-    private readonly ObjectReducer $reducer;
-
-    public function __construct()
-    {
-        $this->reducer = new ObjectReducer();
+    public function __construct(
+        private readonly ObjectReducer $reducer,
+        private readonly KeyDeduplicator $keys,
+    ) {
     }
 
     public function scrub(string $value): string
@@ -96,9 +96,10 @@ final class SensitiveDataRedactionProcessor
     {
         $redacted = [];
         foreach ($data as $key => $value) {
-            $redacted[$key] = $this->isSensitive((string) $key)
-                ? self::REDACTED
-                : $this->redactValue($value, $depth);
+            $redacted[$this->keys->unique($this->scrub((string) $key), $redacted)] =
+                $this->isSensitive((string) $key)
+                    ? self::REDACTED
+                    : $this->redactValue($value, $depth);
         }
 
         return $redacted;

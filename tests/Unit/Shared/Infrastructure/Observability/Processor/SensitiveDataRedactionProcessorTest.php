@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Infrastructure\Observability\Processor;
 
+use App\Shared\Infrastructure\Observability\Processor\KeyDeduplicator;
+use App\Shared\Infrastructure\Observability\Processor\ObjectReducer;
 use App\Shared\Infrastructure\Observability\Processor\SensitiveDataRedactionProcessor;
 use App\Tests\Unit\UnitTestCase;
 
@@ -18,7 +20,10 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
     {
         parent::setUp();
 
-        $this->processor = new SensitiveDataRedactionProcessor();
+        $this->processor = new SensitiveDataRedactionProcessor(
+            new ObjectReducer(),
+            new KeyDeduplicator()
+        );
     }
 
     /**

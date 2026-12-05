@@ -127,7 +127,8 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
   Monolog dependency.
 - E-mail-shaped substrings, including quoted local parts such as `"alice"@example.com` and
   apostrophes such as `o'brien@example.com`, are replaced by `[REDACTED_EMAIL]` in the message
-  and in every string value of the context, at any depth. Internationalized domains
+  and in every string value and string key of the context, at any depth (keys that collide after
+  scrubbing get `#2`, `#3`, ... appended). Internationalized domains
   (`user@bücher.de`, `user@пример.рф`, `user@xn--bcher-kva.de`) and bracketed IP literals
   (`user@[127.0.0.1]`, `user@[IPv6:2001:db8::1]`) are matched too. Matching is byte-wise, so
   invalid UTF-8 elsewhere in a message never discards it. A string the matcher cannot process
