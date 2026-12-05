@@ -12,21 +12,34 @@ namespace App\Shared\Infrastructure\Observability\Processor;
  * - the value of a sensitive key is replaced by `[REDACTED]`, at any depth;
  * - e-mail addresses are replaced by `[REDACTED_EMAIL]` in the message and in every
  *   string value, because exception messages from the infrastructure can carry them;
+ *   internationalized domains and bracketed IP literals are matched byte-wise, so invalid
+ *   UTF-8 never discards the message;
  * - a throwable is reduced to its class, file and line, and its message is dropped;
  * - a JsonSerializable object is replaced by its redacted array form;
- * - any other object that is not Stringable is replaced by its class name;
- * - Stringable objects, date-times and all other values are kept.
+ * - a Stringable object is replaced by its scrubbed string form, or by its class name when
+ *   `__toString()` throws;
+ * - any other object is replaced by its class name, except date-times, which are kept;
+ * - arrays and objects nested deeper than `MAX_DEPTH` are replaced by `[TRUNCATED]`, which
+ *   also stops self-referencing JsonSerializable objects;
+ * - all other values are kept.
  */
 final class SensitiveDataRedactionProcessor
 {
     public const REDACTED = '[REDACTED]';
     public const REDACTED_EMAIL = '[REDACTED_EMAIL]';
+    public const TRUNCATED = '[TRUNCATED]';
+    public const MAX_DEPTH = 9;
 
     private const LOCAL_PART_PATTERN =
-        '(?:"[^"\r\n]*"|[A-Za-z0-9!#$%&\'*+\/=?^_`{|}~.\-]+)';
+        '(?:"[^"\r\n]*"|[A-Za-z0-9!#$%&\'*+\/=?^_`{|}~.\-\x80-\xFF]+)';
+
+    private const DOMAIN_NAME_PATTERN =
+        '[A-Za-z0-9.\-\x80-\xFF]+\.[A-Za-z\x80-\xFF][A-Za-z0-9\-\x80-\xFF]+';
+
+    private const IP_LITERAL_PATTERN = '\[[^\]\r\n\s]+\]';
 
     private const EMAIL_PATTERN = '/' . self::LOCAL_PART_PATTERN
-        . '@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/';
+        . '@(?:' . self::DOMAIN_NAME_PATTERN . '|' . self::IP_LITERAL_PATTERN . ')/';
 
     /**
      * Compared with the key lowercased and stripped of non-alphanumeric characters, so
@@ -47,6 +60,13 @@ final class SensitiveDataRedactionProcessor
     private const SENSITIVE_SUFFIX_PATTERN =
         '/(email|password|passwd|token|secret|apikey)(address|value|hash)?$/';
 
+    private readonly ObjectReducer $reducer;
+
+    public function __construct()
+    {
+        $this->reducer = new ObjectReducer();
+    }
+
     public function scrub(string $value): string
     {
         return (string) preg_replace(self::EMAIL_PATTERN, self::REDACTED_EMAIL, $value);
@@ -59,48 +79,56 @@ final class SensitiveDataRedactionProcessor
      */
     public function redact(array $data): array
     {
+        return $this->redactAt($data, 0);
+    }
+
+    /**
+     * @param array<int|string, array|object|scalar|null> $data
+     *
+     * @return array<int|string, array|object|scalar|null>
+     */
+    private function redactAt(array $data, int $depth): array
+    {
         $redacted = [];
         foreach ($data as $key => $value) {
-            $redacted[$key] = match (true) {
-                $this->isSensitive((string) $key) => self::REDACTED,
-                is_array($value) => $this->redact($value),
-                is_object($value) => $this->reduceObject($value),
-                is_string($value) => $this->scrub($value),
-                default => $value,
-            };
+            $redacted[$key] = $this->isSensitive((string) $key)
+                ? self::REDACTED
+                : $this->redactValue($value, $depth);
         }
 
         return $redacted;
     }
 
     /**
-     * @return array<int|string, array|object|scalar|null>
+     * @param array<int|string, array|object|scalar|null>|object|scalar|null $value
+     *
+     * @return array<int|string, array|object|scalar|null>|object|scalar|null
      */
-    private function redactSerializable(\JsonSerializable $value): array
-    {
-        $serialized = $value->jsonSerialize();
-
-        return $this->redact(is_array($serialized) ? $serialized : ['value' => $serialized]);
-    }
-
-    /**
-     * @return array{class: class-string<\Throwable>, file: string, line: int}
-     */
-    private function describeThrowable(\Throwable $value): array
-    {
-        return ['class' => $value::class, 'file' => $value->getFile(), 'line' => $value->getLine()];
-    }
-
-    /**
-     * @return array<int|string, array|object|scalar|null>|object|string
-     */
-    private function reduceObject(object $value): array|object|string
+    private function redactValue(mixed $value, int $depth): mixed
     {
         return match (true) {
-            $value instanceof \Throwable => $this->describeThrowable($value),
-            $value instanceof \JsonSerializable => $this->redactSerializable($value),
-            $value instanceof \Stringable, $value instanceof \DateTimeInterface => $value,
-            default => $value::class,
+            is_array($value), is_object($value) => $this->redactContainer($value, $depth),
+            is_string($value) => $this->scrub($value),
+            default => $value,
+        };
+    }
+
+    /**
+     * @param array<int|string, array|object|scalar|null>|object $value
+     *
+     * @return array<int|string, array|object|scalar|null>|object|string
+     */
+    private function redactContainer(array|object $value, int $depth): array|object|string
+    {
+        if ($depth >= self::MAX_DEPTH) {
+            return self::TRUNCATED;
+        }
+        $reduced = $this->reducer->reduce($value);
+
+        return match (true) {
+            is_array($reduced) => $this->redactAt($reduced, $depth + 1),
+            is_string($reduced) => $this->scrub($reduced),
+            default => $reduced,
         };
     }
 

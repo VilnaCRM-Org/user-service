@@ -127,14 +127,20 @@ Refresh tokens rotate on every use (`POST /api/token`): the presented token is m
   Monolog dependency.
 - E-mail-shaped substrings, including quoted local parts such as `"alice"@example.com` and
   apostrophes such as `o'brien@example.com`, are replaced by `[REDACTED_EMAIL]` in the message
-  and in every string value of the context, at any depth.
+  and in every string value of the context, at any depth. Internationalized domains
+  (`user@bücher.de`, `user@пример.рф`, `user@xn--bcher-kva.de`) and bracketed IP literals
+  (`user@[127.0.0.1]`, `user@[IPv6:2001:db8::1]`) are matched too. Matching is byte-wise, so
+  invalid UTF-8 elsewhere in a message never discards it.
 - Monolog's `extra` (filled by processors, not by call sites) is not processed by the decorator.
   No Monolog processors are configured in this application, so `extra` stays empty.
 - Objects in the context are reduced, because their properties cannot be checked by key. A
   throwable keeps its class, file and line, and its message is dropped. A
-  `JsonSerializable` object is replaced by its redacted `jsonSerialize()` form. Any other object
-  that is not `Stringable` is replaced by its class name. Scalars, `Stringable` objects and
-  date-times are kept.
+  `JsonSerializable` object is replaced by its redacted `jsonSerialize()` form. A `Stringable`
+  object is replaced by its string form with e-mail addresses scrubbed, or by its class name when
+  `__toString()` throws. Any other object is replaced by its class name. Scalars and date-times
+  are kept.
+- Arrays and objects nested deeper than 9 levels (Monolog's `NormalizerFormatter` default) are
+  replaced by `[TRUNCATED]`, so a self-referencing `JsonSerializable` cannot loop forever.
 - Keys are compared case-insensitively, ignoring `_`, `-` and any other non-alphanumeric
   character, so `refresh_token`, `refreshToken` and `Refresh-Token` are the same key.
 - A key is sensitive when it is exactly one of `code`, `codes`, `recoverycode`, `recoverycodes`,

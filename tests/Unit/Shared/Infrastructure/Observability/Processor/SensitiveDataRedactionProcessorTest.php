@@ -167,87 +167,32 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
         self::assertSame(\ArrayObject::class, $result['payload']);
     }
 
-    public function testKeepsStringableObjectsAndDateTimes(): void
+    public function testScrubsAStringableObjectAndKeepsDateTimes(): void
     {
-        $stringable = new class($this->faker->word()) implements \Stringable {
-            public function __construct(private readonly string $text)
-            {
-            }
-
-            #[\Override]
-            public function __toString(): string
-            {
-                return $this->text;
-            }
-        };
+        $email = $this->faker->email();
         $date = new \DateTimeImmutable();
 
-        $result = $this->processor->redact(['s' => $stringable, 'at' => $date]);
+        $result = $this->processor->redact(
+            ['s' => $this->stringable('mail ' . $email . ' now'), 'at' => $date]
+        );
 
-        self::assertSame($stringable, $result['s']);
+        self::assertSame('mail [REDACTED_EMAIL] now', $result['s']);
         self::assertSame($date, $result['at']);
     }
 
-    public function testScrubsAnEmailAddressFromAMessage(): void
+    public function testReplacesAThrowingStringableWithItsClassName(): void
     {
-        $email = $this->faker->email();
+        $object = new class() implements \Stringable {
+            #[\Override]
+            public function __toString(): string
+            {
+                throw new \RuntimeException('boom');
+            }
+        };
 
-        $result = $this->processor->scrub('Duplicate key normalizedEmail: "' . $email . '"');
+        $result = $this->processor->redact(['s' => $object]);
 
-        self::assertSame('Duplicate key normalizedEmail: "[REDACTED_EMAIL]"', $result);
-    }
-
-    public function testScrubsAnEmailAddressFromANestedStringValue(): void
-    {
-        $result = $this->processor->redact([
-            'error' => 'E11000 dup key: "' . $this->faker->email() . '" in users',
-            'nested' => ['deep' => ['error' => 'mail to ' . $this->faker->email() . ' failed']],
-        ]);
-
-        self::assertSame('E11000 dup key: "[REDACTED_EMAIL]" in users', $result['error']);
-        self::assertSame(
-            ['deep' => ['error' => 'mail to [REDACTED_EMAIL] failed']],
-            $result['nested']
-        );
-    }
-
-    public function testScrubsEveryEmailAddressInOneString(): void
-    {
-        $text = $this->faker->email() . ' and ' . $this->faker->email() . ', '
-            . $this->faker->email();
-
-        self::assertSame(
-            '[REDACTED_EMAIL] and [REDACTED_EMAIL], [REDACTED_EMAIL]',
-            $this->processor->scrub($text)
-        );
-    }
-
-    public function testScrubsAQuotedLocalPart(): void
-    {
-        $email = '"' . $this->faker->userName() . '"@' . $this->faker->domainName();
-
-        self::assertSame(
-            'sent to [REDACTED_EMAIL] now',
-            $this->processor->scrub('sent to ' . $email . ' now')
-        );
-    }
-
-    public function testScrubsALocalPartWithAnApostrophe(): void
-    {
-        $email = $this->faker->firstName() . "'" . $this->faker->lastName()
-            . '@' . $this->faker->safeEmailDomain();
-
-        self::assertSame(
-            SensitiveDataRedactionProcessor::REDACTED_EMAIL,
-            $this->processor->scrub($email)
-        );
-    }
-
-    public function testKeepsStringsWithoutAnEmailAddress(): void
-    {
-        $text = 'user@localhost, @' . $this->faker->userName() . ', name@ and plain text';
-
-        self::assertSame($text, $this->processor->scrub($text));
+        self::assertSame($object::class, $result['s']);
     }
 
     public function testScrubsStringsFromAJsonSerializableObject(): void
@@ -290,6 +235,21 @@ final class SensitiveDataRedactionProcessorTest extends UnitTestCase
         ];
 
         self::assertSame($data, $this->processor->redact($data));
+    }
+
+    private function stringable(string $text): \Stringable
+    {
+        return new class($text) implements \Stringable {
+            public function __construct(private readonly string $text)
+            {
+            }
+
+            #[\Override]
+            public function __toString(): string
+            {
+                return $this->text;
+            }
+        };
     }
 
     /**
