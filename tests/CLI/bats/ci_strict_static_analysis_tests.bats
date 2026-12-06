@@ -35,6 +35,15 @@ load 'bats-assert/load'
   assert_success
   assert_output --partial "--path-mode=intersection"
   assert_output --partial "git ls-files -- '*.php'"
+  refute_output --partial "ls-files -om"
+  refute_output --partial "--others"
+}
+
+@test "phpcsfixer-check gets only tracked PHP paths in CI mode" {
+  CI=1 run make -n phpcsfixer-check
+  assert_success
+  assert_output --partial "--path-mode=intersection \$(git ls-files -- '*.php')"
+  refute_output --partial "ls-files -om"
 }
 
 @test "composer-validate recipe is strict" {
