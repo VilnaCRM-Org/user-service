@@ -3,12 +3,11 @@
 load 'bats-support/load'
 load 'bats-assert/load'
 
-# Super-Linter must be a blocking, read-only check (#447); autofix commits are opt-in through the
-# `lint-autofix` label and never block the pull request.
+# Super-Linter must be a blocking, read-only check (#447); the autofix patch is opt-in through the
+# `lint-autofix` label and never blocks the pull request. Nothing commits the patch (#450).
 
 LINT=".github/workflows/code-lint-and-prettify.yml"
 AUTOFIX=".github/workflows/lint-autofix.yml"
-COMMIT=".github/workflows/lint-fixes-commit.yml"
 
 @test "the blocking lint workflow keeps the lint job" {
   run grep -E '^  lint:$' "$LINT"
@@ -48,11 +47,6 @@ COMMIT=".github/workflows/lint-fixes-commit.yml"
   assert_success
 }
 
-@test "the commit workflow refuses Dependabot branches even when a maintainer adds the label" {
-  run grep -F "!startsWith(github.event.workflow_run.head_branch, 'dependabot/')" "$COMMIT"
-  assert_success
-}
-
 @test "the autofix workflow never blocks the pull request" {
   run grep -E '^\s+continue-on-error: true$' "$AUTOFIX"
   assert_success
@@ -68,8 +62,15 @@ COMMIT=".github/workflows/lint-fixes-commit.yml"
   assert_failure
 }
 
-@test "the commit workflow listens to Lint autofix" {
-  run grep -F "workflows: ['Lint autofix']" "$COMMIT"
+@test "no workflow commits the lint patch: the autofix patch is applied by the developer" {
+  run grep -rln -e 'workflow_run' -e 'lint-fixes-commit' .github/workflows
+  assert_failure
+  run grep -F 'git apply' "$AUTOFIX"
+  assert_success
+}
+
+@test "the autofix workflow uploads the patch as the lint-fixes-patch artifact" {
+  run grep -F 'name: lint-fixes-patch' "$AUTOFIX"
   assert_success
 }
 

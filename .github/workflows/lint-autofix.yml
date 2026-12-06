@@ -6,8 +6,8 @@ name: Lint autofix
 #
 # Read-only: super-linter loads linter config files and plugins from the PR, so it is
 # PR-controlled code. This workflow holds no secrets, no App token and no persisted git
-# credentials, and it only produces a patch as data. lint-fixes-commit.yml validates and applies
-# the patch with the default branch's validator (#478).
+# credentials, and it only produces a patch as data. Nothing commits the patch: download the
+# `lint-fixes-patch` artifact of the run and apply it in your branch with `git apply` (#450).
 on:
   pull_request:
     branches: ['main']
@@ -16,10 +16,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   autofix:
     if: contains(github.event.pull_request.labels.*.name, 'lint-autofix')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

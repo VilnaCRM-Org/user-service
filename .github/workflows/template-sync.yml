@@ -8,9 +8,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   repo-sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Generate token to read from source repo

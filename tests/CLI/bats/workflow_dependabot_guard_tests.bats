@@ -10,9 +10,6 @@ load 'bats-assert/load'
 #
 #   <workflow file>|<job id>|<step name or *>|<reason>
 ALLOWED_GUARDS='
-graphql-spec-commit.yml|*|*|workflow_run job that pushes with the App token (secrets.VILNACRM_APP_*)
-lint-fixes-commit.yml|*|*|workflow_run job that pushes with the App token and GPG (secrets.*)
-openapi-spec-commit.yml|*|*|workflow_run job that pushes with the App token (secrets.VILNACRM_APP_*)
 graphql-diff.yml|graphql-inspector|*|creates a check run (checks: write); the Dependabot token is read-only
 psalm.yml|psalm|Upload Security Analysis results to GitHub|uploads SARIF (security-events: write); the Dependabot token is read-only
 tests.yml|tests|Copy unit coverage report to host|only feeds the Codecov upload, which needs secrets.CODECOV_TOKEN

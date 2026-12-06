@@ -7,10 +7,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   schemathesis:
     name: Schemathesis
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       # Disable FrankenPHP worker recycling for this ephemeral validation stack.
       # The worker normally recycles after FRANKENPHP_LOOP_MAX (500) requests,

@@ -132,6 +132,7 @@ INFECTION_COVERAGE_DIR = /tmp/infection
 	integration-tests \
 	load-fixtures \
 	load-tests \
+	lint-workflows \
 	logs \
 	memory-load-soak-tests \
 	memory-load-soak-tests-full \
@@ -582,22 +583,13 @@ coverage-html: ## Create the code coverage report with PHPUnit
 coverage-xml: ## Create the code coverage report with PHPUnit
 	$(DOCKER_COMPOSE) exec -e XDEBUG_MODE=coverage php php -d memory_limit=-1 vendor/bin/phpunit --coverage-clover coverage/coverage.xml
 
-generate-openapi-spec:
-	$(EXEC_PHP) php bin/console api:openapi:export --yaml --output=.github/openapi-spec/spec.yaml
-	@if command -v npx >/dev/null 2>&1; then \
-		if [ ! -w .github/openapi-spec/spec.yaml ]; then \
-			$(EXEC_PHP) chown "$$(id -u):$$(id -g)" .github/openapi-spec/spec.yaml 2>/dev/null || true; \
-		fi; \
-		if [ ! -w .github/openapi-spec/spec.yaml ] && command -v sudo >/dev/null 2>&1; then \
-			sudo -n chown "$$(id -u):$$(id -g)" .github/openapi-spec/spec.yaml 2>/dev/null || true; \
-		fi; \
-		if [ -w .github/openapi-spec/spec.yaml ]; then \
-			npx --yes prettier@3.5.3 --write --ignore-path /dev/null .github/openapi-spec/spec.yaml; \
-		else \
-			echo "Skipping OpenAPI spec formatting because .github/openapi-spec/spec.yaml is not writable"; \
-		fi; \
-	else \
-		echo "Skipping OpenAPI spec formatting because 'npx' is not available; install Node.js to keep spec formatting consistent"; \
+generate-openapi-spec: ## Regenerate .github/openapi-spec/spec.yaml exactly as the CI drift check does (commit the result)
+	$(EXEC_PHP_TEST_ENV) php bin/console --env=test api:openapi:export --yaml --output=.github/openapi-spec/spec.yaml
+	@if [ ! -w .github/openapi-spec/spec.yaml ]; then \
+		$(EXEC_PHP) chown "$$(id -u):$$(id -g)" .github/openapi-spec/spec.yaml 2>/dev/null || true; \
+	fi
+	@if [ ! -w .github/openapi-spec/spec.yaml ] && command -v sudo >/dev/null 2>&1; then \
+		sudo -n chown "$$(id -u):$$(id -g)" .github/openapi-spec/spec.yaml 2>/dev/null || true; \
 	fi
 
 validate-openapi-spec: generate-openapi-spec build-spectral-docker ## Generate and lint the OpenAPI spec with Spectral
@@ -605,6 +597,9 @@ validate-openapi-spec: generate-openapi-spec build-spectral-docker ## Generate a
 
 validate-configuration: ## Validate configuration structure and detect locked file modifications
 	./scripts/validate-configuration.sh
+
+lint-workflows: ## Lint .github/workflows with the pinned actionlint and zizmor (same as the Workflow lint CI job)
+	bash scripts/lint-workflows.sh
 
 check-workflow-secret-isolation: ## Fail when a pull_request workflow mixes privileged credentials with untrusted code (optional: WORKFLOWS_DIR=<dir>)
 	$(EXEC_ENV) php scripts/check-workflow-secret-isolation.php $(WORKFLOWS_DIR)
@@ -615,7 +610,7 @@ openapi-diff: generate-openapi-spec ## Compare the generated OpenAPI spec agains
 schemathesis-validate: reset-db generate-openapi-spec ## Validate the running API against the OpenAPI spec with Schemathesis
 	SCHEMATHESIS_IMAGE=$(SCHEMATHESIS_IMAGE) SCHEMATHESIS_API_PORT=$(SCHEMATHESIS_API_PORT) SCHEMATHESIS_BASE_URL=$(SCHEMATHESIS_BASE_URL) ./scripts/schemathesis-validate.sh
 
-generate-graphql-spec:
+generate-graphql-spec: ## Regenerate .github/graphql-spec/spec exactly as the CI drift check does (commit the result)
 	$(EXEC_PHP) php bin/console api:graphql:export --output=.github/graphql-spec/spec
 
 start-prod-loadtest: ## Start production environment with load testing capabilities

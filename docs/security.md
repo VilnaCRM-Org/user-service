@@ -39,9 +39,8 @@ We regularly update project dependencies to mitigate vulnerabilities in third-pa
 - **Dependabot:** [Dependabot](https://github.com/dependabot) is a vital tool integrated into our GitHub repository to monitor the dependencies defined in `composer.json`, `Dockerfile`, and other configuration files for known vulnerabilities. When Dependabot detects a vulnerable dependency, it automatically opens a pull request to update the dependency to a secure version, and we fix it ASAP.
   Dependabot pull requests run every secret-free required workflow like any other pull request. The only
   guards left skip what a Dependabot pull request cannot do with its read-only token and no secrets: the
-  Codecov coverage copy and upload (`secrets.CODECOV_TOKEN`), the Psalm SARIF upload (`security-events: write`),
-  the GraphQL Inspector check run (`checks: write`) and the `workflow_run` jobs that push commits with the
-  GitHub App token (`graphql-spec-commit`, `openapi-spec-commit`, `lint-fixes-commit`).
+  Codecov coverage copy and upload (`secrets.CODECOV_TOKEN`), the Psalm SARIF upload (`security-events: write`)
+  and the GraphQL Inspector check run (`checks: write`).
   `tests/CLI/bats/workflow_dependabot_guard_tests.bats` enforces this allowlist.
 - **Snyk:** [Snyk](https://snyk.io/) is a leading security platform that helps ensure code security
   by identifying and fixing vulnerabilities in open-source dependencies and container images. It
@@ -238,65 +237,48 @@ Our CI pipeline incorporates security checks to ensure the ongoing security of t
 ## CI credential isolation
 
 A workflow that runs pull-request code must never hold a write-capable credential (the
-VilnaCRM GitHub App token, the GPG signing key or its passphrase, a `contents: write` token).
-The workflow file of a `pull_request` run comes from the pull request itself, so a job inside
-such a workflow can never be made safe by its own steps: the PR can edit the job to print the
-secret. The design therefore has two kinds of workflow.
+VilnaCRM GitHub App token, a signing key or its passphrase, a `contents: write` token). The
+workflow file of a `pull_request` run comes from the pull request itself, so a job inside such a
+workflow can never be made safe by its own steps: the PR can edit the job to print the secret.
+
+The repository therefore has **no privileged pull-request automation**. No workflow uses the
+`workflow_run` or `pull_request_target` trigger, and no workflow that reacts to a pull request
+holds a secret, a token-minting action or a write-capable token. Nothing commits to a contributor's
+branch. `tests/CLI/bats/workflow_hardening_tests.bats` enforces this.
 
 **Read-only pull_request workflows.** `graphql-diff.yml`, `code-lint-and-prettify.yml`,
-`lint-autofix.yml` and `openapi-diff.yml` run the PR's code (`composer`, `make`, `docker`,
-super-linter, `bin/console`). They have no secret, no token-minting action, no `contents: write`
-(at workflow or job level) and every `actions/checkout` sets `persist-credentials: false`.
-`code-lint-and-prettify.yml` only validates: its blocking `lint` job fails on a finding and never fixes or uploads anything.
-`lint-autofix.yml` runs only for a pull request that carries the `lint-autofix` label, is not a
-required check and produces the lint patch. They only upload data as artifacts (the spec files and
-the lint patch). Narrow scopes such as `checks: write` for GraphQL Inspector are allowed.
+`lint-autofix.yml`, `openapi-diff.yml` and `workflow-lint.yml` run the PR's code (`composer`, `make`,
+`docker`, super-linter, `bin/console`). They have no secret, no token-minting action, no
+`contents: write` (at workflow or job level) and every `actions/checkout` sets
+`persist-credentials: false`. Narrow scopes such as `checks: write` for GraphQL Inspector are
+allowed.
 
-**Privileged workflow_run workflows.** `graphql-spec-commit.yml`, `lint-fixes-commit.yml` and
-`openapi-spec-commit.yml` start when the matching pull_request workflow completes
-(`lint-fixes-commit.yml` listens to `Lint autofix`). GitHub runs
-the definition from the default branch, so a pull request cannot change them. They run only for
-successful, same-repository, non-Dependabot pull request runs on a branch other than the default
-branch. Because `Lint autofix` also runs on `labeled`, its run's actor can be the maintainer who
-added the label, so `lint-fixes-commit.yml` also refuses `dependabot/` branches. They never execute PR files (they check them out as data). They check out the PR branch, download the artifact into
-`$RUNNER_TEMP` and stage only the validated data: one file for the spec workflows, the validated
-patch for the lint workflow (`git apply --index`, no `git add .`; the `trusted/` checkout is
-deleted first). The App token is repository-scoped and is used for every push so CI re-runs on the
-bot commit.
+- **Generated specs are a drift check.** `openapi-diff.yml` and `graphql-diff.yml` regenerate the
+  OpenAPI and GraphQL specs and fail with `git diff --exit-code` when the committed
+  `.github/openapi-spec/spec.yaml` or `.github/graphql-spec/spec` differs. The developer runs
+  `make generate-openapi-spec` or `make generate-graphql-spec` locally and commits the result;
+  no bot pushes it.
+- **Lint fixes are a patch.** `code-lint-and-prettify.yml` only validates: its blocking `lint` job
+  fails on a finding and never fixes or uploads anything. `lint-autofix.yml` runs only for a pull
+  request that carries the `lint-autofix` label, is not a required check and uploads the fixes as
+  the `lint-fixes-patch` artifact. The developer downloads the artifact and runs `git apply` in
+  the branch. `scripts/validate-lint-patch.sh <patch-file> <repo-dir>` can check a downloaded patch
+  first: it accepts only a git diff that modifies the content of existing regular files and
+  rejects mode changes, symlinks, renames, copies, new and deleted files, paths under `.git` or
+  `.github/workflows/`, absolute paths and `..`, and finally runs `git apply --check`.
 
-- **Stale runs.** After the checkout the job compares `git rev-parse HEAD` with
-  `workflow_run.head_sha` and skips everything when the branch has moved. The push uses
-  `git push --force-with-lease=refs/heads/$BRANCH:$TESTED_SHA origin HEAD:refs/heads/$BRANCH`, so it
-  succeeds only while the remote branch still equals the tested commit; a branch that moves after
-  the check rejects the push and a newer run handles the new tip.
-- **Symlink guard.** The PR checkout is attacker controlled, so a committed symlink such as
-  `.github/graphql-spec/spec -> ../.git/config` would turn a plain `cp` into a write outside the
-  intended file. Before copying, the job requires the artifact to be a regular non-symlink file,
-  every path component of the destination (`.github`, `.github/graphql-spec`, the file itself) to
-  be a non-symlink, the destination not to be a directory, and `realpath -m` of the destination to
-  equal the fixed path inside the workspace. The same guard runs in `graphql-diff.yml` before
-  GraphQL Inspector reads the spec.
-- **Lint patch validator.** `scripts/validate-lint-patch.sh <patch> <repo-dir>` accepts only a git
-  diff that modifies the content of existing regular files. It rejects mode changes, symlink
-  modes, renames, copies, new and deleted files, paths under `.git` or `.github/workflows/`,
-  absolute paths and `..`, and targets that are symlinks or have a symlinked parent directory,
-  and finally runs `git apply --check`. `lint-fixes-commit.yml` runs the default branch's copy of
-  the script from a second checkout in `trusted/` (never the PR's `scripts/`). The checkout of the
-  PR branch must not contain a `trusted` path. The validator also rejects a patch that touches `trusted` or a path below it. The validator splits paths NUL-safely (a newline in
-  a file name cannot hide a component), and a path such as `docs/dev/null` is a normal file name:
-  only `/dev/null` file headers are rejected.
-- A step that changes directory (`cd`, `pushd`, `popd`, `shopt -s autocd`, also through quoted
-  spellings such as `c''d`), uses ANSI-C or locale quoting (`$'...'`, `$"..."`), or sets `PWD`,
-  `OLDPWD`, `GITHUB_WORKSPACE`, `HOME` or `CDPATH` (by assignment, `read`, `printf -v`, `for`,
-  `export` or any other bare use of the name) in its run block or its `env` gets no
-  trusted-path exemption.
-- **GPG passphrase.** It is passed only in two ways: `with.passphrase` of the import action and
-  the `env` of the steps that sign. It is never written to `$GITHUB_ENV`.
-- **First run after merge.** `workflow_run` workflows only take effect from the default branch, so
-  their first real run happens after this change is merged. Until then the pull_request workflows
-  produce artifacts but nothing commits them.
+**Workflow hardening gate.** `workflow-lint.yml` (job `workflow-lint`) runs on every pull request
+to `main` and every push to `main`, with no path filter, so it can be a required check. It runs
+[actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://github.com/zizmorcore/zizmor)
+(`--min-severity medium`) through `make lint-workflows`, with the same pinned versions locally and
+in CI. A finding fails the job; there are no ignore comments and no config ignores, so fix the
+cause. Every workflow also declares top-level least-privilege `permissions:`, a `concurrency:`
+group that cancels superseded pull-request runs, and `timeout-minutes` on every job.
 
 ### What the checker enforces
+
+`scripts/check-workflow-secret-isolation.php` keeps its `workflow_run` rules as a guard even though
+no `workflow_run` workflow exists today: if one is ever added, the rules below apply to it.
 
 **The primary guarantee is not the checker.** A `workflow_run` workflow always comes from the
 default branch, so it is reviewed like any other change to that branch (CODEOWNERS and the

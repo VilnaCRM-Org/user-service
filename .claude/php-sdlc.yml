@@ -67,6 +67,7 @@ ci:
       'Template Sync',
       'Unit and Integration testing',
       'Static analysis for load tests',
+      'Workflow lint',
     ]
   required_checks: []
 review:
