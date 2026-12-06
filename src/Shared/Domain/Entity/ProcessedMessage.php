@@ -8,9 +8,12 @@ use DateTimeImmutable;
 
 final class ProcessedMessage
 {
+    public const STATUS_PROCESSING = 'processing';
+    public const STATUS_DONE = 'done';
+
     public function __construct(
         private string $id,
-        private DateTimeImmutable $processedAt,
+        private string $status,
         private DateTimeImmutable $expiresAt
     ) {
     }
@@ -20,9 +23,9 @@ final class ProcessedMessage
         return $this->id;
     }
 
-    public function getProcessedAt(): DateTimeImmutable
+    public function getStatus(): string
     {
-        return $this->processedAt;
+        return $this->status;
     }
 
     public function getExpiresAt(): DateTimeImmutable

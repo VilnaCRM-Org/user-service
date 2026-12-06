@@ -60,7 +60,7 @@ This is the list of currently available Commands, which can be found in `User/Ap
 
 1. **ConfirmUserCommand**: Dispatched to confirm a user.
 2. **RegisterUserCommand**: Dispatched to register a new user.
-3. **RegisterUserBatchCommand**: Dispatched to register multiple users in batch. The batch is all-or-nothing: MongoDB runs without a replica set, so there are no transactions, and when a write fails `MongoDBUserRepository` deletes every user the batch has tried to write (a compensating delete) and rethrows the original error.
+3. **RegisterUserBatchCommand**: Dispatched to register multiple users in batch. The batch is all-or-nothing, as far as a compensating delete allows: MongoDB runs without a replica set, so there are no transactions. Before it writes, `MongoDBUserRepository` reads which of the batch ids already exist. When a write fails, `MongoDBUserBatchRollback` deletes the users the batch has tried to write, except the ones that existed before, and the original error is rethrown (so `DuplicateEmailException` still surfaces). If the delete itself fails, that failure is logged with the original error class and the original error is still rethrown; the batch may then stay partially written.
 4. **SendConfirmationEmailCommand**: Dispatched to send confirmation email.
 5. **UpdateUserCommand**: Dispatched to update a user.
 6. **RequestPasswordResetCommand**: Dispatched to request password reset.
@@ -96,14 +96,22 @@ Also, you can find Subscribers for these events in `src/User/Application/EventSu
 
 ### Idempotent consumers
 
-Delivery from every Messenger transport is at least once, so a message can reach a consumer again after a retry, a redelivery or a manual `messenger:failed:retry`. `IdempotentMessageMiddleware` (`Shared/Infrastructure/Bus/Middleware`) runs on the default bus and makes every consumer idempotent without a per-handler check:
+Delivery from every Messenger transport is at least once, so a message can reach a consumer again after a retry, a redelivery or a manual `messenger:failed:retry`. `IdempotentMessageMiddleware` (`Shared/Infrastructure/Bus/Middleware`) runs on the default bus and makes every consumer idempotent without a per-handler check. It delegates to `IdempotentMessageGuard` (`Shared/Application/Bus/Guard`), which keeps its state in the `ProcessedMessageRepositoryInterface` port, implemented by `MongoDBProcessedMessageRepository`.
 
-- A message that implements `IdempotentMessageInterface` carries its own key: the event id of a `DomainEventEnvelope`, the envelope id of a `PublishAccountNotificationMessage`, the user id of a `UserRegisteredMessage`.
-- Any other message, such as the Symfony Mailer `SendEmailMessage`, gets an `IdempotencyStamp` with a random UUID when it is dispatched. The stamp travels with the message, so every redelivery carries the same key.
-- When a worker receives a message whose key is recorded, the message is acknowledged without running its handler. Otherwise the handler runs and the key is recorded after it succeeds, so a failed message is still retried.
-- Keys live in the MongoDB collection `processed_messages` (`ProcessedMessage`, `MongoDBProcessedMessageRepository`). The key is the document id, so a second record of the same key (two workers racing) is rejected by the unique `_id` and ignored. A TTL index on `expires_at` removes a record after `PROCESSED_MESSAGE_TTL_SECONDS` (default 7 days).
-- Recording is after the handler, so the guarantee is "at most one repeat in the window between the side effect and the record" (a worker killed in that window, or two workers that handle the same message at the same moment), never a silent loss. If MongoDB is unavailable while recording, the failure is logged and the message is still acknowledged. If it is unavailable while checking, the message fails and Messenger retries it.
-- `UserRegisteredBatchMessageHandler` acknowledges later (batch handling), so it checks and records its own messages with the same repository.
+**The key.** A message that implements `IdempotentMessageInterface` carries its own key: `eventClass:eventId` for a `DomainEventEnvelope` (one command handler publishes `UserConfirmedEvent` and `UserUpdatedEvent` with the same event id, so the id alone would drop the second event), the envelope id for a `PublishAccountNotificationMessage`, the user id for a `UserRegisteredMessage`. Any other message, such as the Symfony Mailer `SendEmailMessage`, gets an `IdempotencyStamp` with a random UUID when it is dispatched, and the stamp travels with every redelivery. A message without a key (queued before this change) is handled as before. The stored `_id` is the composite `messageType:messageKey`, where the message type is the message class.
+
+**The claim.** The collection `processed_messages` holds one document per key: `_id`, `status` (`processing` or `done`) and `expires_at`. The unique `_id` index is its only unique index, and a TTL index on `expires_at` (`expireAfterSeconds` 0) removes both stale leases and old `done` records.
+
+1. A worker claims the key by inserting `{status: processing, expires_at: now + PROCESSED_MESSAGE_LEASE_SECONDS}`. Exactly one of two concurrent workers wins the insert.
+2. If the key already exists and is `done`, the message is acknowledged without running its handler and an info line is logged.
+3. If it is `processing` and its lease has not expired, another worker holds it. The worker throws `RecoverableMessageHandlingException`, so Messenger retries the message later instead of dropping it.
+4. If it is `processing` and its lease has expired (the worker crashed), the claim is taken over atomically (`findOneAndUpdate` on `status: processing` and `expires_at` in the past). If that update matches nothing, another worker took it first and the message is treated as busy.
+5. When the handler succeeds, the record becomes `done` and `expires_at` moves to now + `PROCESSED_MESSAGE_TTL_SECONDS`. If completing fails, the failure is logged as a warning and the message is still acknowledged. The record then stays `processing` until its lease expires, after which a redelivery can take it over, so one repeat of the side effect is possible in that case.
+6. When the handler throws, the claim is released (the record is deleted only while it is `processing`) and the original exception is rethrown, so the message is retried at once. A failure to release is logged and the original exception is still rethrown; the lease expiry then frees the key.
+
+A worker that crashes in the middle of a handler therefore never loses the message: it is redelivered, found busy until the lease expires, and then taken over. Choose a lease longer than the slowest handler, otherwise a second worker can take over a message that is still running.
+
+`UserRegisteredMessage` is guarded by its own handler, `UserRegisteredBatchMessageHandler`, which acknowledges later (batch handling) and uses the same guard. A failure to record the completion is logged and does not nack the message, because a nack after the side effect would publish the event again.
 
 ## Observability
 

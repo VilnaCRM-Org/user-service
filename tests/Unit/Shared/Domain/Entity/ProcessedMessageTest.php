@@ -13,13 +13,13 @@ final class ProcessedMessageTest extends UnitTestCase
     public function testExposesItsState(): void
     {
         $id = $this->faker->uuid();
-        $processedAt = new DateTimeImmutable('2026-12-01T10:00:00Z');
         $expiresAt = new DateTimeImmutable('2026-12-08T10:00:00Z');
 
-        $message = new ProcessedMessage($id, $processedAt, $expiresAt);
+        $message = new ProcessedMessage($id, ProcessedMessage::STATUS_DONE, $expiresAt);
 
         self::assertSame($id, $message->getId());
-        self::assertSame($processedAt, $message->getProcessedAt());
+        self::assertSame('done', $message->getStatus());
         self::assertSame($expiresAt, $message->getExpiresAt());
+        self::assertSame('processing', ProcessedMessage::STATUS_PROCESSING);
     }
 }

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Application\MessageHandler;
 
+use App\Shared\Application\Bus\Guard\IdempotentMessageGuard;
 use App\Shared\Domain\Bus\Event\EventBusInterface;
-use App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface;
+use App\Shared\Domain\ValueObject\ClaimResult;
+use App\Tests\Unit\Shared\Infrastructure\Bus\Stub\InMemoryProcessedMessageRepository;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Message\UserRegisteredMessage;
 use App\User\Application\MessageHandler\UserRegisteredBatchMessageHandler;
@@ -13,183 +15,149 @@ use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Event\UserRegisteredEvent;
 use App\User\Domain\Factory\Event\UserRegisteredEventFactoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
+use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
+use RuntimeException;
+use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
 use Symfony\Component\Messenger\Handler\Acknowledger;
 use Symfony\Component\Uid\Factory\UuidFactory;
 
 final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
 {
-    private UserRepositoryInterface $userRepository;
-    private EventBusInterface $eventBus;
-    private UserRegisteredEventFactoryInterface $registeredEventFactory;
-    private ProcessedMessageRepositoryInterface $processedMessages;
-    private UuidFactory $mockUuidFactory;
-    private UuidFactory $uuidFactory;
+    private UserRepositoryInterface&MockObject $userRepository;
+    private EventBusInterface&MockObject $eventBus;
+    private UserRegisteredEventFactoryInterface&MockObject $eventFactory;
+    private InMemoryProcessedMessageRepository $processedMessages;
+    private LoggerInterface&MockObject $logger;
     private UserRegisteredBatchMessageHandler $handler;
-    private Acknowledger $ack;
+    private UserInterface&MockObject $user;
+    private UserRegisteredMessage $message;
 
     #[\Override]
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->userRepository =
-            $this->createMock(UserRepositoryInterface::class);
+        $this->userRepository = $this->createMock(UserRepositoryInterface::class);
         $this->eventBus = $this->createMock(EventBusInterface::class);
-        $this->registeredEventFactory =
-            $this->createMock(UserRegisteredEventFactoryInterface::class);
-        $this->processedMessages =
-            $this->createMock(ProcessedMessageRepositoryInterface::class);
-        $this->mockUuidFactory = $this->createMock(UuidFactory::class);
-        $this->uuidFactory = new UuidFactory();
-        $this->ack = new Acknowledger(
-            UserRegisteredBatchMessageHandler::class,
-            static function (): void {
-            }
-        );
-
+        $this->eventFactory = $this->createMock(UserRegisteredEventFactoryInterface::class);
+        $this->processedMessages = new InMemoryProcessedMessageRepository();
+        $this->logger = $this->createMock(LoggerInterface::class);
         $this->handler = new UserRegisteredBatchMessageHandler(
             $this->userRepository,
             $this->eventBus,
-            $this->registeredEventFactory,
-            $this->mockUuidFactory,
-            $this->processedMessages
+            $this->eventFactory,
+            new UuidFactory(),
+            new IdempotentMessageGuard($this->processedMessages, $this->logger)
         );
+        $this->user = $this->createMock(UserInterface::class);
+        $this->user->method('getId')->willReturn($this->faker->uuid());
+        $this->message = new UserRegisteredMessage($this->user);
     }
 
-    #[\Override]
-    protected function tearDown(): void
+    public function testProcessRegistersTheUserAndAcknowledges(): void
     {
-        if (isset($this->ack) && !$this->ack->isAcknowledged()) {
-            $this->ack->ack();
-        }
+        $this->expectOneRegistration();
+        $ack = $this->acknowledger();
 
-        parent::tearDown();
-    }
+        $this->invokeProcess([[$this->message, $ack]]);
 
-    public function testProcess(): void
-    {
-        $user = $this->createMock(UserInterface::class);
-        $message = new UserRegisteredMessage($user);
-
-        $this->testProcessSetExpectations($user);
-        $this->processedMessages->expects($this->once())
-            ->method('markProcessed')
-            ->with(UserRegisteredMessage::class, $user->getId());
-
-        $this->invokeProcess([[$message, $this->ack]]);
-
-        self::assertTrue($this->ack->isAcknowledged());
-        self::assertSame($user, $this->ack->getResult());
+        self::assertSame($this->user, $ack->getResult());
+        self::assertTrue($this->isDone());
     }
 
     public function testRedeliveredMessageHasOneSideEffect(): void
     {
-        $user = $this->createMock(UserInterface::class);
-        $user->method('getId')->willReturn($this->faker->uuid());
-        $message = new UserRegisteredMessage($user);
-        $secondAck = new Acknowledger(
-            UserRegisteredBatchMessageHandler::class,
-            static function (): void {
-            }
-        );
+        $this->expectOneRegistration();
+        $first = $this->acknowledger();
+        $second = $this->acknowledger();
 
-        $this->expectOneRegistration($user);
+        $this->invokeProcess([[$this->message, $first], [$this->message, $second]]);
 
-        $this->invokeProcess([[$message, $this->ack], [$message, $secondAck]]);
-
-        self::assertTrue($this->ack->isAcknowledged());
-        self::assertTrue($secondAck->isAcknowledged());
-        self::assertSame($user, $secondAck->getResult());
-        self::assertNull($secondAck->getError());
+        self::assertSame($this->user, $second->getResult());
+        self::assertNull($second->getError());
     }
 
-    public function testProcessFailure(): void
+    public function testAFailureNacksAndReleasesTheClaimForARetry(): void
     {
-        $user = $this->createMock(UserInterface::class);
-        $message = new UserRegisteredMessage($user);
+        $error = new RuntimeException('mongo is down');
+        $this->userRepository->method('save')->willThrowException($error);
+        $ack = $this->acknowledger();
 
-        $this->userRepository
-            ->expects($this->once())
-            ->method('save')
-            ->with($user)
-            ->will($this->throwException(new \Exception()));
+        $this->invokeProcess([[$this->message, $ack]]);
 
-        $jobs = [[$message, $this->ack]];
+        self::assertSame($error, $ack->getError());
+        self::assertFalse($this->processedMessages->isClaimed(
+            UserRegisteredMessage::class,
+            $this->message->idempotencyKey()
+        ));
+    }
 
-        $reflection = new \ReflectionClass($this->handler);
-        $method = $reflection->getMethod('process');
-        $method->invokeArgs($this->handler, [$jobs]);
+    public function testAMessageHeldByAnotherWorkerIsNackedForALaterRetry(): void
+    {
+        self::assertSame(ClaimResult::Claimed, $this->processedMessages->claim(
+            UserRegisteredMessage::class,
+            $this->message->idempotencyKey()
+        ));
+        $this->userRepository->expects($this->never())->method('save');
+        $ack = $this->acknowledger();
 
-        self::assertTrue($this->ack->isAcknowledged());
-        self::assertInstanceOf(\Exception::class, $this->ack->getError());
+        $this->invokeProcess([[$this->message, $ack]]);
+
+        self::assertInstanceOf(RecoverableMessageHandlingException::class, $ack->getError());
+    }
+
+    public function testAFailedCompletionIsLoggedAndDoesNotNack(): void
+    {
+        $this->processedMessages->failOnComplete();
+        $this->expectOneRegistration();
+        $this->logger->expects($this->once())->method('warning');
+        $ack = $this->acknowledger();
+
+        $this->invokeProcess([[$this->message, $ack]]);
+
+        self::assertSame($this->user, $ack->getResult());
+        self::assertNull($ack->getError());
     }
 
     public function testInvoke(): void
     {
-        $user = $this->createMock(UserInterface::class);
-        $message = new UserRegisteredMessage($user);
-
-        $handlerMock = $this->getMockBuilder(
-            UserRegisteredBatchMessageHandler::class
-        )
+        $handlerMock = $this->getMockBuilder(UserRegisteredBatchMessageHandler::class)
             ->disableOriginalConstructor()
             ->onlyMethods(['handle'])
             ->getMock();
+        $ack = $this->acknowledger();
 
-        $result = $handlerMock->__invoke($message, $this->ack);
+        $result = $handlerMock->__invoke($this->message, $ack);
 
-        $this->assertSame(1, $result);
-        $this->ack->ack();
+        self::assertSame(1, $result);
+        $ack->ack();
     }
 
-    private function testProcessSetExpectations(
-        UserInterface $user
-    ): void {
-        $uuid = $this->uuidFactory->create();
+    private function expectOneRegistration(): void
+    {
         $event = $this->createMock(UserRegisteredEvent::class);
 
-        $this->mockUuidFactory->expects($this->once())
-            ->method('create')
-            ->willReturn($uuid);
-
-        $this->registeredEventFactory->expects($this->once())
-            ->method('create')
-            ->with($user, $uuid)
-            ->willReturn($event);
-
-        $this->userRepository
-            ->expects($this->once())
-            ->method('save')
-            ->with($user);
-
-        $this->eventBus
-            ->expects($this->once())
-            ->method('publish')
-            ->with($event);
+        $this->eventFactory->expects($this->once())->method('create')->willReturn($event);
+        $this->userRepository->expects($this->once())->method('save')->with($this->user);
+        $this->eventBus->expects($this->once())->method('publish')->with($event);
     }
 
-    private function expectOneRegistration(UserInterface $user): void
+    private function isDone(): bool
     {
-        $processed = [];
+        return $this->processedMessages->isDone(
+            UserRegisteredMessage::class,
+            $this->message->idempotencyKey()
+        );
+    }
 
-        $this->processedMessages->method('hasProcessed')->willReturnCallback(
-            static function (string $type, string $id) use (&$processed): bool {
-                return isset($processed[$type . $id]);
+    private function acknowledger(): Acknowledger
+    {
+        return new Acknowledger(
+            UserRegisteredBatchMessageHandler::class,
+            static function (): void {
             }
         );
-        $this->processedMessages->expects($this->once())
-            ->method('markProcessed')
-            ->with(UserRegisteredMessage::class, $user->getId())
-            ->willReturnCallback(
-                static function (string $type, string $id) use (&$processed): void {
-                    $processed[$type . $id] = true;
-                }
-            );
-        $this->registeredEventFactory->method('create')
-            ->willReturn($this->createMock(UserRegisteredEvent::class));
-        $this->mockUuidFactory->method('create')->willReturn($this->uuidFactory->create());
-        $this->userRepository->expects($this->once())->method('save')->with($user);
-        $this->eventBus->expects($this->once())->method('publish');
     }
 
     /**

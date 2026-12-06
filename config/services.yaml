@@ -98,6 +98,7 @@ services:
   App\Shared\Infrastructure\Adapter\MongoDBProcessedMessageRepository:
     arguments:
       $ttlSeconds: '%env(int:PROCESSED_MESSAGE_TTL_SECONDS)%'
+      $leaseSeconds: '%env(int:PROCESSED_MESSAGE_LEASE_SECONDS)%'
 
   App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface:
     alias: App\Shared\Infrastructure\Adapter\MongoDBProcessedMessageRepository

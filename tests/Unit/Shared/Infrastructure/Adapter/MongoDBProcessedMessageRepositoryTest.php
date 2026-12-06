@@ -5,14 +5,15 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Shared\Infrastructure\Adapter;
 
 use App\Shared\Domain\Entity\ProcessedMessage;
+use App\Shared\Domain\ValueObject\ClaimResult;
 use App\Shared\Infrastructure\Adapter\MongoDBProcessedMessageRepository;
 use App\Tests\Unit\UnitTestCase;
-use DateTimeImmutable;
-use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
-use Doctrine\ODM\MongoDB\Query\Builder;
-use Doctrine\ODM\MongoDB\Query\Query;
 use InvalidArgumentException;
+use MongoDB\BSON\UTCDateTime;
+use MongoDB\Collection;
+use MongoDB\InsertOneResult;
+use MongoDB\UpdateResult;
 use PHPUnit\Framework\MockObject\MockObject;
 use RuntimeException;
 use stdClass;
@@ -20,135 +21,196 @@ use stdClass;
 final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
 {
     private const TTL_SECONDS = 3600;
+    private const LEASE_SECONDS = 300;
 
-    private DocumentManager&MockObject $documentManager;
-    private ManagerRegistry&MockObject $registry;
+    private Collection&MockObject $collection;
+    private MongoDBProcessedMessageRepository $repository;
 
     #[\Override]
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->documentManager = $this->createMock(DocumentManager::class);
-        $this->registry = $this->createMock(ManagerRegistry::class);
-        $this->registry->method('getManagerForClass')->willReturn($this->documentManager);
+        $this->collection = $this->createMock(Collection::class);
+        $documentManager = $this->createMock(DocumentManager::class);
+        $documentManager->method('getDocumentCollection')
+            ->with(ProcessedMessage::class)
+            ->willReturn($this->collection);
+        $this->repository = new MongoDBProcessedMessageRepository(
+            $documentManager,
+            self::TTL_SECONDS,
+            self::LEASE_SECONDS
+        );
     }
 
-    public function testRejectsANonPositiveTtl(): void
+    /**
+     * @dataProvider invalidSecondsProvider
+     */
+    public function testRejectsANonPositiveTtlOrLease(int $ttl, int $lease): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new MongoDBProcessedMessageRepository($this->documentManager, $this->registry, 0);
-    }
-
-    public function testHasProcessedIsTrueWhenTheKeyIsStored(): void
-    {
-        $repository = $this->repositoryFindingCount(1, 'Type:id-1');
-
-        self::assertTrue($repository->hasProcessed('Type', 'id-1'));
-    }
-
-    public function testHasProcessedIsFalseWhenTheKeyIsUnknown(): void
-    {
-        $repository = $this->repositoryFindingCount(0, 'Type:id-1');
-
-        self::assertFalse($repository->hasProcessed('Type', 'id-1'));
-    }
-
-    public function testMarkProcessedStoresTheKeyWithItsExpiry(): void
-    {
-        $before = new DateTimeImmutable();
-        $persisted = $this->captureStoredRecord();
-
-        $this->repository()->markProcessed('Type', 'id-1');
-
-        self::assertInstanceOf(ProcessedMessage::class, $persisted->record);
-        self::assertSame('Type:id-1', $persisted->record->getId());
-        self::assertGreaterThanOrEqual($before, $persisted->record->getProcessedAt());
-        self::assertSame(
-            self::TTL_SECONDS,
-            $persisted->record->getExpiresAt()->getTimestamp()
-                - $persisted->record->getProcessedAt()->getTimestamp()
+        new MongoDBProcessedMessageRepository(
+            $this->createMock(DocumentManager::class),
+            $ttl,
+            $lease
         );
-        self::assertSame($persisted->record, $persisted->detached);
     }
 
-    public function testMarkProcessedIgnoresADuplicateKeyByCode(): void
+    /**
+     * @return iterable<string, array{int, int}>
+     */
+    public static function invalidSecondsProvider(): iterable
     {
-        $this->documentManager->method('flush')
-            ->willThrowException(new RuntimeException('duplicate', 11000));
-        $this->documentManager->expects($this->once())->method('detach');
-
-        $this->repository()->markProcessed('Type', 'id-1');
-
-        $this->addToAssertionCount(1);
+        yield 'zero ttl' => [0, 300];
+        yield 'negative ttl' => [-1, 300];
+        yield 'zero lease' => [3600, 0];
+        yield 'negative lease' => [3600, -1];
     }
 
-    public function testMarkProcessedIgnoresADuplicateKeyByMessage(): void
+    public function testClaimInsertsAProcessingRecordWithALease(): void
     {
-        $this->documentManager->method('flush')
-            ->willThrowException(new RuntimeException('E11000 duplicate key error'));
-        $this->documentManager->expects($this->once())->method('detach');
+        $inserted = new stdClass();
+        $before = time();
+        $this->collection->expects($this->once())
+            ->method('insertOne')
+            ->willReturnCallback(
+                function (array $document) use ($inserted): InsertOneResult {
+                    $inserted->document = $document;
 
-        $this->repository()->markProcessed('Type', 'id-1');
+                    return $this->createMock(InsertOneResult::class);
+                }
+            );
 
-        $this->addToAssertionCount(1);
+        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', 'id-1'));
+
+        self::assertSame('Type:id-1', $inserted->document['_id']);
+        self::assertSame('processing', $inserted->document['status']);
+        $this->assertExpiresInSeconds(
+            $inserted->document['expires_at'],
+            $before,
+            self::LEASE_SECONDS
+        );
     }
 
-    public function testMarkProcessedRethrowsOtherFailures(): void
+    public function testClaimTakesOverAnExpiredLease(): void
+    {
+        $filter = $this->captureTakeover();
+        $before = time();
+        $this->duplicateClaimBy(new RuntimeException('duplicate', 11000));
+        $this->collection->expects($this->never())->method('countDocuments');
+
+        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', 'id-1'));
+
+        self::assertSame('Type:id-1', $filter->criteria['_id']);
+        self::assertSame('processing', $filter->criteria['status']);
+        $this->assertExpiresInSeconds($filter->criteria['expires_at']['$lt'], $before, 0);
+        $this->assertExpiresInSeconds(
+            $filter->update['$set']['expires_at'],
+            $before,
+            self::LEASE_SECONDS
+        );
+    }
+
+    public function testClaimIsAlreadyProcessedWhenTheRecordIsDone(): void
+    {
+        $this->duplicateClaimBy(new RuntimeException('E11000 duplicate key error'));
+        $this->collection->method('findOneAndUpdate')->willReturn(null);
+        $this->collection->expects($this->once())
+            ->method('countDocuments')
+            ->with(['_id' => 'Type:id-1', 'status' => 'done'])
+            ->willReturn(1);
+
+        self::assertSame(ClaimResult::AlreadyProcessed, $this->repository->claim('Type', 'id-1'));
+    }
+
+    public function testClaimIsBusyWhileAnotherWorkerHoldsTheLease(): void
+    {
+        $this->duplicateClaimBy(new RuntimeException('duplicate', 11000));
+        $this->collection->method('findOneAndUpdate')->willReturn(null);
+        $this->collection->method('countDocuments')->willReturn(0);
+
+        self::assertSame(ClaimResult::Busy, $this->repository->claim('Type', 'id-1'));
+    }
+
+    public function testClaimRethrowsAFailureThatIsNotADuplicateKey(): void
     {
         $error = new RuntimeException('mongo is down', 1);
-        $this->documentManager->method('flush')->willThrowException($error);
-        $this->documentManager->expects($this->once())->method('detach');
+        $this->duplicateClaimBy($error);
+        $this->collection->expects($this->never())->method('findOneAndUpdate');
 
         $this->expectExceptionObject($error);
 
-        $this->repository()->markProcessed('Type', 'id-1');
+        $this->repository->claim('Type', 'id-1');
     }
 
-    private function captureStoredRecord(): stdClass
+    public function testCompleteMarksAProcessingRecordDoneForTheRetentionPeriod(): void
     {
         $captured = new stdClass();
-        $captured->record = null;
-        $captured->detached = null;
+        $before = time();
+        $this->collection->expects($this->once())
+            ->method('updateOne')
+            ->willReturnCallback(
+                function (array $criteria, array $update) use ($captured): UpdateResult {
+                    $captured->criteria = $criteria;
+                    $captured->update = $update;
 
-        $this->documentManager->expects($this->once())
-            ->method('persist')
-            ->willReturnCallback(static function (object $record) use ($captured): void {
-                $captured->record = $record;
-            });
-        $this->documentManager->expects($this->once())->method('flush');
-        $this->documentManager->expects($this->once())
-            ->method('detach')
-            ->willReturnCallback(static function (object $record) use ($captured): void {
-                $captured->detached = $record;
-            });
+                    return $this->createMock(UpdateResult::class);
+                }
+            );
 
-        return $captured;
-    }
+        $this->repository->complete('Type', 'id-1');
 
-    private function repository(): MongoDBProcessedMessageRepository
-    {
-        return new MongoDBProcessedMessageRepository(
-            $this->documentManager,
-            $this->registry,
+        self::assertSame(['_id' => 'Type:id-1', 'status' => 'processing'], $captured->criteria);
+        self::assertSame('done', $captured->update['$set']['status']);
+        $this->assertExpiresInSeconds(
+            $captured->update['$set']['expires_at'],
+            $before,
             self::TTL_SECONDS
         );
     }
 
-    private function repositoryFindingCount(
-        int $count,
-        string $expectedId
-    ): MongoDBProcessedMessageRepository {
-        $builder = $this->createMock(Builder::class);
-        $query = $this->createMock(Query::class);
-        $builder->expects($this->once())->method('field')->with('id')->willReturnSelf();
-        $builder->expects($this->once())->method('equals')->with($expectedId)->willReturnSelf();
-        $builder->expects($this->once())->method('count')->willReturnSelf();
-        $builder->expects($this->once())->method('getQuery')->willReturn($query);
-        $query->expects($this->once())->method('execute')->willReturn($count);
-        $this->documentManager->method('createQueryBuilder')->willReturn($builder);
+    public function testReleaseDeletesOnlyAProcessingRecord(): void
+    {
+        $this->collection->expects($this->once())
+            ->method('deleteOne')
+            ->with(['_id' => 'Type:id-1', 'status' => 'processing']);
 
-        return $this->repository();
+        $this->repository->release('Type', 'id-1');
+    }
+
+    private function captureTakeover(): stdClass
+    {
+        $filter = new stdClass();
+        $this->collection->expects($this->once())
+            ->method('findOneAndUpdate')
+            ->willReturnCallback(
+                static function (array $criteria, array $update) use ($filter): array {
+                    $filter->criteria = $criteria;
+                    $filter->update = $update;
+
+                    return ['_id' => 'Type:id-1'];
+                }
+            );
+
+        return $filter;
+    }
+
+    private function duplicateClaimBy(RuntimeException $error): void
+    {
+        $this->collection->expects($this->once())
+            ->method('insertOne')
+            ->willThrowException($error);
+    }
+
+    private function assertExpiresInSeconds(
+        UTCDateTime $expiresAt,
+        int $before,
+        int $seconds
+    ): void {
+        $timestamp = $expiresAt->toDateTime()->getTimestamp();
+
+        self::assertGreaterThanOrEqual($before + $seconds, $timestamp);
+        self::assertLessThanOrEqual(time() + $seconds, $timestamp);
     }
 }

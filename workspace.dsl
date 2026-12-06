@@ -121,13 +121,10 @@ workspace {
                     accountNotificationEventSubscriber = component "AccountNotificationEventSubscriber" "Queues one notification event per password, password-reset, e-mail, name, 2FA and session-revocation change, without secrets or e-mail addresses" "EventSubscriber" {
                         tags "Item"
                     }
+                    idempotentMessageGuard = component "IdempotentMessageGuard" "Runs the work of a message at most once at a time: skips a processed message, defers a message held by another worker and releases a failed one" "Guard" {
+                        tags "Item"
+                    }
                     publishAccountNotificationMessageHandler = component "PublishAccountNotificationMessageHandler" "Writes a queued account notification to the Kafka bus; a failure makes Messenger retry it" "MessageHandler" {
-                        tags "Item"
-                    }
-                    idempotentMessageMiddleware = component "IdempotentMessageMiddleware" "Acknowledges a redelivered message without running its handler and records the key of a message after its handler succeeds" "Middleware" {
-                        tags "Item"
-                    }
-                    mongoDBProcessedMessageRepository = component "MongoDBProcessedMessageRepository" "Stores processed message keys; a second record of the same key is ignored" "Repository" {
                         tags "Item"
                     }
                 }
@@ -182,6 +179,12 @@ workspace {
                         tags "Item"
                     }
                     rdKafkaBusEnvelopePublisher = component "RdKafkaBusEnvelopePublisher" "Publishes bus envelopes to Kafka with an idempotent, acks=all producer" "Publisher" {
+                        tags "Item"
+                    }
+                    idempotentMessageMiddleware = component "IdempotentMessageMiddleware" "Claims the key of every received message so a redelivery is skipped, a message held by another worker is retried later and a failed one is released" "Middleware" {
+                        tags "Item"
+                    }
+                    mongoDBProcessedMessageRepository = component "MongoDBProcessedMessageRepository" "Claims, completes and releases message keys with atomic MongoDB operations and a lease" "Repository" {
                         tags "Item"
                     }
                 }
@@ -289,7 +292,8 @@ workspace {
                 accountNotificationEventSubscriber -> messenger "queues PublishAccountNotificationMessage"
                 messenger -> notificationEventsStream "stores and redelivers account notifications"
                 messenger -> idempotentMessageMiddleware "passes every received message through"
-                idempotentMessageMiddleware -> mongoDBProcessedMessageRepository "checks and records message keys with"
+                idempotentMessageMiddleware -> idempotentMessageGuard "runs every received message through"
+                idempotentMessageGuard -> mongoDBProcessedMessageRepository "claims, completes and releases message keys with"
                 mongoDBProcessedMessageRepository -> processedMessagesCollection "accesses data"
                 messenger -> publishAccountNotificationMessageHandler "delivers queued account notifications to"
                 publishAccountNotificationMessageHandler -> rdKafkaBusEnvelopePublisher "publishes the envelope with"

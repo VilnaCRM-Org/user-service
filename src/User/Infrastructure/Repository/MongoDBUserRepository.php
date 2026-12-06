@@ -40,6 +40,7 @@ final class MongoDBUserRepository extends ServiceDocumentRepository implements
         private readonly DocumentManager $documentManager,
         ManagerRegistry $registry,
         private readonly int $batchSize,
+        private readonly MongoDBUserBatchRollback $batchRollback,
     ) {
         if ($batchSize <= 0) {
             throw new InvalidArgumentException('Batch size must be greater than zero.');
@@ -314,6 +315,7 @@ final class MongoDBUserRepository extends ServiceDocumentRepository implements
 
     private function persistUsersInBatch(UserCollection $users): void
     {
+        $existingIds = $this->batchRollback->existingIds($users);
         $attemptedUsers = new UserCollection();
 
         foreach (array_chunk($users->users, $this->batchSize) as $chunk) {
@@ -329,27 +331,11 @@ final class MongoDBUserRepository extends ServiceDocumentRepository implements
 
                 $this->flushPersistedUsers($persistedUsers);
             } catch (Throwable $error) {
-                $this->removeAttemptedUsers($attemptedUsers);
+                $this->batchRollback->undo($attemptedUsers, $existingIds, $error);
 
                 throw $error;
             }
         }
-    }
-
-    /**
-     * MongoDB has no transaction on a standalone server, so a failed batch is
-     * undone by deleting every user the batch has tried to write.
-     */
-    private function removeAttemptedUsers(UserCollection $users): void
-    {
-        $this->createQueryBuilder()
-            ->remove()
-            ->field('id')->in(array_map(
-                static fn (User $user): string => $user->getId(),
-                $users->users
-            ))
-            ->getQuery()
-            ->execute();
     }
 
     private function removeUsersInBatch(UserCollection $users): void

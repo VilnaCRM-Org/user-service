@@ -7,6 +7,7 @@ namespace App\Tests\Unit\User\Infrastructure\Repository;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Exception\DuplicateEmailException;
+use App\User\Infrastructure\Repository\MongoDBUserBatchRollback;
 use App\User\Infrastructure\Repository\MongoDBUserRepository;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
@@ -16,6 +17,7 @@ use function implode;
 use InvalidArgumentException;
 use function mb_strtolower;
 use function mb_strtoupper;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use function sprintf;
 use function trim;
@@ -32,7 +34,8 @@ final class MongoDBUserRepositoryTest extends MongoDBUserRepositoryTestCase
                 new MongoDBUserRepository(
                     $documentManager,
                     $registry,
-                    $batchSize
+                    $batchSize,
+                    new MongoDBUserBatchRollback($documentManager, new NullLogger())
                 );
             } catch (InvalidArgumentException $exception) {
                 $this->assertSame(

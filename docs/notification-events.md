@@ -101,8 +101,8 @@ unavailable queue is caught by `DefensiveEventSubscriberDecorator`, which logs i
 - **At-least-once from the queue to Kafka, with a consumer-side guard.** The worker drops a
   redelivered `PublishAccountNotificationMessage` whose envelope `id` was already published
   (`IdempotentMessageMiddleware`, see [Idempotent consumers](design-and-architecture.md#idempotent-consumers)).
-  A worker that is killed after the Kafka write but before the key is recorded, or two workers that
-  handle the message at once, can still write the record twice; both records carry the same envelope `id`.
+  A worker that is killed after the Kafka write, or whose completion cannot be recorded, can write
+  the record twice once its lease expires; both records carry the same envelope `id`.
 - **No deduplication in notification-service.** Clients must dedupe by envelope `id`, for at least
   the retry window (about 21 minutes: 8 retries from 1 s to 5 min) plus any manual redrive of the
   failure transport.

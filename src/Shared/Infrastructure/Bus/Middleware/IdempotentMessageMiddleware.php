@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace App\Shared\Infrastructure\Bus\Middleware;
 
+use App\Shared\Application\Bus\Guard\IdempotentMessageGuard;
 use App\Shared\Application\Bus\Idempotency\IdempotentMessageInterface;
-use App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface;
+use App\Shared\Application\Bus\Idempotency\SelfGuardedMessageInterface;
 use App\Shared\Infrastructure\Bus\Stamp\IdempotencyStamp;
-use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
 use Symfony\Component\Messenger\Middleware\StackInterface;
-use Symfony\Component\Messenger\Stamp\NoAutoAckStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Uid\Factory\UuidFactory;
 
@@ -21,23 +20,26 @@ use Symfony\Component\Uid\Factory\UuidFactory;
  * Delivery is at least once, so a message can reach a consumer again after a
  * retry, a redelivery or a manual redrive. A message that is dispatched gets a
  * stable key: its own idempotency key, or a stamp that travels with every
- * redelivery. A received message whose key is recorded is acknowledged without
- * running its handler; otherwise the key is recorded after the handler
- * succeeds, so a failed message is still retried. A handler that acknowledges
- * later (a batch handler) records its own messages.
+ * redelivery. A received message runs through IdempotentMessageGuard, which
+ * claims the key, skips a processed message, defers a message that another
+ * worker holds and releases a failed one. A message that guards itself, because
+ * its handler acknowledges later, passes through untouched.
  */
 final readonly class IdempotentMessageMiddleware implements MiddlewareInterface
 {
     public function __construct(
-        private ProcessedMessageRepositoryInterface $processedMessages,
-        private UuidFactory $uuidFactory,
-        private LoggerInterface $logger
+        private IdempotentMessageGuard $guard,
+        private UuidFactory $uuidFactory
     ) {
     }
 
     #[\Override]
     public function handle(Envelope $envelope, StackInterface $stack): Envelope
     {
+        if ($envelope->getMessage() instanceof SelfGuardedMessageInterface) {
+            return $stack->next()->handle($envelope, $stack);
+        }
+
         if ($envelope->last(ReceivedStamp::class) === null) {
             return $stack->next()->handle($this->withKey($envelope), $stack);
         }
@@ -56,22 +58,15 @@ final readonly class IdempotentMessageMiddleware implements MiddlewareInterface
         StackInterface $stack,
         string $messageId
     ): Envelope {
-        $messageType = $envelope->getMessage()::class;
+        $result = $envelope;
 
-        if ($this->processedMessages->hasProcessed($messageType, $messageId)) {
-            $this->logger->info('Skipped a redelivered message that was already processed', [
-                'message_type' => $messageType,
-                'message_id' => $messageId,
-            ]);
-
-            return $envelope;
-        }
-
-        $result = $stack->next()->handle($envelope, $stack);
-
-        if ($result->last(NoAutoAckStamp::class) === null) {
-            $this->recordProcessed($messageType, $messageId);
-        }
+        $this->guard->run(
+            $envelope->getMessage()::class,
+            $messageId,
+            static function () use ($stack, $envelope, &$result): void {
+                $result = $stack->next()->handle($envelope, $stack);
+            }
+        );
 
         return $result;
     }
@@ -97,19 +92,5 @@ final readonly class IdempotentMessageMiddleware implements MiddlewareInterface
         }
 
         return $envelope->last(IdempotencyStamp::class)?->key;
-    }
-
-    private function recordProcessed(string $messageType, string $messageId): void
-    {
-        try {
-            $this->processedMessages->markProcessed($messageType, $messageId);
-        } catch (\Throwable $exception) {
-            $this->logger->warning('Failed to record a processed message', [
-                'message_type' => $messageType,
-                'message_id' => $messageId,
-                'error' => $exception->getMessage(),
-                'exception_class' => $exception::class,
-            ]);
-        }
     }
 }

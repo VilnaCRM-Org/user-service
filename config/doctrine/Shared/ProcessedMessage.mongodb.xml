@@ -8,7 +8,7 @@
     <document name="App\Shared\Domain\Entity\ProcessedMessage" db="user_service" collection="processed_messages">
         <id field-name="id" type="string" strategy="NONE" />
 
-        <field field-name="processedAt" name="processed_at" type="date_immutable" />
+        <field field-name="status" type="string" />
         <field field-name="expiresAt" name="expires_at" type="date_immutable" />
 
         <indexes>

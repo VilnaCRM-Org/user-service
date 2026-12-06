@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Shared\Infrastructure\Bus\Event\Async;
 
 use App\Shared\Infrastructure\Bus\Event\Async\DomainEventEnvelope;
+use App\Tests\Unit\Shared\Infrastructure\Bus\Event\Async\Stub\OtherDomainEvent;
 use App\Tests\Unit\Shared\Infrastructure\Bus\Event\Async\Stub\TestDomainEvent;
 use App\Tests\Unit\UnitTestCase;
 
@@ -24,14 +25,27 @@ final class DomainEventEnvelopeTest extends UnitTestCase
         self::assertSame(['aggregateId' => 'aggregate-123'], $envelope->body());
     }
 
-    public function testIdempotencyKeyIsTheEventId(): void
+    public function testIdempotencyKeyCombinesTheEventClassAndTheEventId(): void
     {
         $eventId = $this->faker->uuid();
         $envelope = DomainEventEnvelope::fromEvent(
             new TestDomainEvent(aggregateId: 'aggregate-123', eventId: $eventId)
         );
 
-        self::assertSame($eventId, $envelope->idempotencyKey());
+        self::assertSame(TestDomainEvent::class . ':' . $eventId, $envelope->idempotencyKey());
+    }
+
+    public function testEventsOfDifferentClassesWithTheSameIdHaveDifferentKeys(): void
+    {
+        $eventId = $this->faker->uuid();
+        $first = DomainEventEnvelope::fromEvent(
+            new TestDomainEvent(aggregateId: 'aggregate-123', eventId: $eventId)
+        );
+        $second = DomainEventEnvelope::fromEvent(
+            new OtherDomainEvent(data: 'x', eventId: $eventId)
+        );
+
+        self::assertNotSame($first->idempotencyKey(), $second->idempotencyKey());
     }
 
     public function testConvertsEnvelopeBackToEvent(): void

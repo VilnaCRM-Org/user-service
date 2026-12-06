@@ -4,27 +4,26 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\User\Infrastructure\Repository;
 
-use App\Shared\Infrastructure\Factory\UuidFactory;
-use App\Shared\Infrastructure\Transformer\UuidTransformer;
+use App\Tests\Shared\User\Factory\TestUserFactory;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Collection\UserCollection;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Exception\DuplicateEmailException;
-use App\User\Domain\Factory\UserFactory;
-use App\User\Domain\Factory\UserFactoryInterface;
+use App\User\Infrastructure\Repository\MongoDBUserBatchRollback;
 use App\User\Infrastructure\Repository\MongoDBUserRepository;
 use function array_map;
 use function array_slice;
+use function array_values;
 use function count;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
-use Doctrine\ODM\MongoDB\Query\Builder;
-use Doctrine\ODM\MongoDB\Query\Query;
 use function implode;
 use function intdiv;
 use function mb_strtolower;
 use function min;
+use MongoDB\Collection;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use function sprintf;
 
@@ -33,10 +32,9 @@ final class MongoDBUserRepositoryBatchTest extends UnitTestCase
     private const BATCH_SIZE = 3;
 
     private DocumentManager|MockObject $documentManager;
+    private Collection|MockObject $collection;
     private ManagerRegistry|MockObject $registry;
     private MongoDBUserRepository $userRepository;
-    private UserFactoryInterface $userFactory;
-    private UuidTransformer $transformer;
 
     #[\Override]
     protected function setUp(): void
@@ -45,12 +43,13 @@ final class MongoDBUserRepositoryBatchTest extends UnitTestCase
 
         $this->documentManager =
             $this->createMock(DocumentManager::class);
+        $this->collection = $this->createMock(Collection::class);
+        $this->documentManager->method('getDocumentCollection')
+            ->willReturn($this->collection);
         $this->registry =
             $this->createMock(ManagerRegistry::class);
         $this->userRepository =
             $this->getRepository(self::BATCH_SIZE);
-        $this->userFactory = new UserFactory();
-        $this->transformer = new UuidTransformer(new UuidFactory());
     }
 
     public function testSaveBatchFlushesFullAndFinalChunks(): void
@@ -101,49 +100,60 @@ final class MongoDBUserRepositoryBatchTest extends UnitTestCase
     {
         $users = $this->getUsersForBatchSave(self::BATCH_SIZE + 1);
         $error = new RuntimeException('mongo is down');
-        $repository = $this->createRepositoryMock(['createQueryBuilder']);
-        $expectedIds = array_map(
-            static fn (User $user): string => $user->getId(),
-            $users->users
-        );
 
         $this->expectFlushFailure(2, $error);
-        $this->expectCompensatingDelete($repository, $expectedIds);
+        $this->expectDeleteOf($this->idsOf($users->users));
 
-        try {
-            $repository->saveBatch($users);
-            self::fail('The failure must propagate.');
-        } catch (RuntimeException $caught) {
-            self::assertSame($error, $caught);
-        }
+        $this->expectExceptionObject($error);
+
+        $this->userRepository->saveBatch($users);
     }
 
     public function testSaveBatchRemovesTheFirstChunkWhenItFails(): void
     {
         $users = $this->getUsersForBatchSave(self::BATCH_SIZE + 1);
         $error = new RuntimeException('mongo is down');
-        $repository = $this->createRepositoryMock(['createQueryBuilder']);
-        $expectedIds = array_map(
-            static fn (User $user): string => $user->getId(),
-            array_slice($users->users, 0, self::BATCH_SIZE)
-        );
 
         $this->expectFlushFailure(1, $error);
-        $this->expectCompensatingDelete($repository, $expectedIds);
+        $this->expectDeleteOf($this->idsOf(array_slice($users->users, 0, self::BATCH_SIZE)));
 
         $this->expectExceptionObject($error);
 
-        $repository->saveBatch($users);
+        $this->userRepository->saveBatch($users);
+    }
+
+    public function testSaveBatchKeepsAUserThatExistedBeforeTheBatch(): void
+    {
+        $users = $this->getUsersForBatchSave(self::BATCH_SIZE + 1);
+        $existingId = $users->users[0]->getId();
+        $error = new RuntimeException('mongo is down');
+        $this->collection->method('distinct')->willReturn([$existingId]);
+
+        $this->expectFlushFailure(2, $error);
+        $this->expectDeleteOf($this->idsOf(array_slice($users->users, 1)));
+
+        $this->expectExceptionObject($error);
+
+        $this->userRepository->saveBatch($users);
+    }
+
+    public function testSaveBatchLooksUpTheUsersThatAlreadyExistInOneQuery(): void
+    {
+        $users = $this->getUsersForBatchSave(self::BATCH_SIZE + 1);
+
+        $this->collection->expects($this->once())
+            ->method('distinct')
+            ->with('_id', ['_id' => ['$in' => $this->idsOf($users->users)]])
+            ->willReturn([]);
+
+        $this->userRepository->saveBatch($users);
     }
 
     public function testSaveBatchDoesNotCompensateWhenEveryChunkIsWritten(): void
     {
-        $users = $this->getUsersForBatchSave(self::BATCH_SIZE + 1);
-        $repository = $this->createRepositoryMock(['createQueryBuilder']);
+        $this->collection->expects($this->never())->method('deleteMany');
 
-        $repository->expects($this->never())->method('createQueryBuilder');
-
-        $repository->saveBatch($users);
+        $this->userRepository->saveBatch($this->getUsersForBatchSave(self::BATCH_SIZE + 1));
 
         $this->addToAssertionCount(1);
     }
@@ -187,17 +197,7 @@ final class MongoDBUserRepositoryBatchTest extends UnitTestCase
 
     private function getUsersForBatchSave(int $totalUsers): UserCollection
     {
-        $users = [];
-        for ($index = 0; $index < $totalUsers; ++$index) {
-            $users[] = $this->userFactory->create(
-                $this->faker->unique()->email(),
-                $this->faker->name(),
-                $this->faker->password(),
-                $this->transformer->transformFromString($this->faker->uuid())
-            );
-        }
-
-        return new UserCollection($users);
+        return (new TestUserFactory($this->faker))->users($totalUsers);
     }
 
     private function expectSaveBatchDocumentManagerCalls(UserCollection $users): void
@@ -285,34 +285,26 @@ final class MongoDBUserRepositoryBatchTest extends UnitTestCase
     }
 
     /**
-     * @param list<string> $expectedIds
+     * @param list<string> $ids
      */
-    private function expectCompensatingDelete(
-        MongoDBUserRepository|MockObject $repository,
-        array $expectedIds
-    ): void {
-        $builder = $this->createMock(Builder::class);
-        $query = $this->createMock(Query::class);
-
-        $repository->expects($this->once())
-            ->method('createQueryBuilder')
-            ->willReturn($builder);
-        $builder->expects($this->once())->method('remove')->willReturnSelf();
-        $builder->expects($this->once())->method('field')->with('id')->willReturnSelf();
-        $builder->expects($this->once())->method('in')->with($expectedIds)->willReturnSelf();
-        $builder->expects($this->once())->method('getQuery')->willReturn($query);
-        $query->expects($this->once())->method('execute');
+    private function expectDeleteOf(array $ids): void
+    {
+        $this->collection->expects($this->once())
+            ->method('deleteMany')
+            ->with(['_id' => ['$in' => $ids]]);
     }
 
     /**
-     * @param non-empty-list<string> $methods
+     * @param array<User> $users
+     *
+     * @return list<string>
      */
-    private function createRepositoryMock(array $methods): MongoDBUserRepository|MockObject
+    private function idsOf(array $users): array
     {
-        return $this->getMockBuilder(MongoDBUserRepository::class)
-            ->setConstructorArgs([$this->documentManager, $this->registry, self::BATCH_SIZE])
-            ->onlyMethods($methods)
-            ->getMock();
+        return array_values(array_map(
+            static fn (User $user): string => $user->getId(),
+            $users
+        ));
     }
 
     private function expectClearCalls(int $failingFlushCall): void
@@ -347,7 +339,8 @@ final class MongoDBUserRepositoryBatchTest extends UnitTestCase
         return new MongoDBUserRepository(
             $this->documentManager,
             $this->registry,
-            $batchSize
+            $batchSize,
+            new MongoDBUserBatchRollback($this->documentManager, new NullLogger())
         );
     }
 }

@@ -70,7 +70,7 @@ final readonly class DomainEventEnvelope implements IdempotentMessageInterface
     #[\Override]
     public function idempotencyKey(): string
     {
-        return $this->eventId;
+        return $this->eventClass . ':' . $this->eventId;
     }
 
     public function occurredOn(): string

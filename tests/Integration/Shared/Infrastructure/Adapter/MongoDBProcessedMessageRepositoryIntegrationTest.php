@@ -4,22 +4,33 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Shared\Infrastructure\Adapter;
 
+use App\Shared\Application\Bus\Guard\IdempotentMessageGuard;
 use App\Shared\Domain\Entity\ProcessedMessage;
 use App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface;
+use App\Shared\Domain\ValueObject\ClaimResult;
 use App\Shared\Infrastructure\Bus\Event\Async\DomainEventEnvelope;
+use App\Shared\Infrastructure\Bus\Middleware\IdempotentMessageMiddleware;
 use App\Tests\Integration\Shared\SharedIntegrationTestCase;
 use App\Tests\Unit\Shared\Infrastructure\Bus\Event\Async\Stub\TestDomainEvent;
+use App\Tests\Unit\Shared\Infrastructure\Bus\Stub\IdempotentTestMessage;
+use DateTimeImmutable;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use MongoDB\BSON\UTCDateTime;
 use MongoDB\Collection;
+use Psr\Log\NullLogger;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
+use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
+use Symfony\Component\Uid\Factory\UuidFactory;
 
 final class MongoDBProcessedMessageRepositoryIntegrationTest extends SharedIntegrationTestCase
 {
     private ProcessedMessageRepositoryInterface $repository;
     private DocumentManager $documentManager;
+    private string $messageId;
 
     #[\Override]
     protected function setUp(): void
@@ -28,40 +39,71 @@ final class MongoDBProcessedMessageRepositoryIntegrationTest extends SharedInteg
 
         $this->repository = $this->container->get(ProcessedMessageRepositoryInterface::class);
         $this->documentManager = $this->container->get(DocumentManager::class);
+        $this->messageId = $this->faker->uuid();
     }
 
-    public function testAMessageIsUnknownUntilItIsMarkedAndRecordingTwiceIsSafe(): void
+    public function testAClaimIsExclusiveUntilItIsCompleted(): void
     {
-        $messageId = $this->faker->uuid();
+        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', $this->messageId));
+        self::assertSame(ClaimResult::Busy, $this->repository->claim('Type', $this->messageId));
+        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Other', $this->messageId));
 
-        self::assertFalse($this->repository->hasProcessed('Type', $messageId));
+        $this->repository->complete('Type', $this->messageId);
 
-        $this->repository->markProcessed('Type', $messageId);
-        $this->repository->markProcessed('Type', $messageId);
-
-        self::assertTrue($this->repository->hasProcessed('Type', $messageId));
-        self::assertFalse($this->repository->hasProcessed('OtherType', $messageId));
-        self::assertSame(1, $this->collection()->countDocuments(['_id' => 'Type:' . $messageId]));
-    }
-
-    public function testTheRecordExpiresAfterTheConfiguredTtl(): void
-    {
-        $messageId = $this->faker->uuid();
-        $this->repository->markProcessed('Type', $messageId);
-
-        $document = $this->collection()->findOne(['_id' => 'Type:' . $messageId]);
-
-        self::assertNotNull($document);
-        self::assertInstanceOf(UTCDateTime::class, $document['processed_at']);
-        self::assertInstanceOf(UTCDateTime::class, $document['expires_at']);
         self::assertSame(
-            604800,
-            intdiv($document['expires_at']->toDateTime()->getTimestamp()
-                - $document['processed_at']->toDateTime()->getTimestamp(), 1)
+            ClaimResult::AlreadyProcessed,
+            $this->repository->claim('Type', $this->messageId)
+        );
+        self::assertSame(1, $this->collection()->countDocuments($this->idFilter('Type')));
+    }
+
+    public function testAReleasedClaimCanBeTakenAgainButADoneRecordCannotBeReleased(): void
+    {
+        $this->repository->claim('Type', $this->messageId);
+        $this->repository->release('Type', $this->messageId);
+
+        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', $this->messageId));
+
+        $this->repository->complete('Type', $this->messageId);
+        $this->repository->release('Type', $this->messageId);
+
+        self::assertSame(
+            ClaimResult::AlreadyProcessed,
+            $this->repository->claim('Type', $this->messageId)
         );
     }
 
-    public function testATtlIndexRemovesExpiredRecords(): void
+    public function testAnExpiredLeaseIsTakenOverAtomically(): void
+    {
+        $this->repository->claim('Type', $this->messageId);
+        $this->collection()->updateOne(
+            $this->idFilter('Type'),
+            [
+                '$set' => [
+                    'expires_at' => new UTCDateTime(new DateTimeImmutable('-1 minute')),
+                ],
+            ]
+        );
+
+        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', $this->messageId));
+        self::assertSame(ClaimResult::Busy, $this->repository->claim('Type', $this->messageId));
+    }
+
+    public function testCompletionExtendsTheExpiryToTheRetentionPeriod(): void
+    {
+        $this->repository->claim('Type', $this->messageId);
+        $this->repository->complete('Type', $this->messageId);
+
+        $document = $this->collection()->findOne($this->idFilter('Type'));
+
+        self::assertSame('done', $document['status']);
+        self::assertGreaterThan(
+            time() + 604000,
+            $document['expires_at']->toDateTime()->getTimestamp()
+        );
+    }
+
+    public function testExpiresAtHasTtlIndex(): void
     {
         $indexes = [];
 
@@ -73,22 +115,61 @@ final class MongoDBProcessedMessageRepositoryIntegrationTest extends SharedInteg
         self::assertSame(0, $indexes['expires_at_1']['expireAfterSeconds']);
     }
 
-    public function testADomainEventDeliveredTwiceThroughTheBusIsRecordedOnce(): void
+    public function testAMessageDeliveredTwiceHasOneSideEffect(): void
     {
-        $eventId = $this->faker->uuid();
+        $sideEffects = 0;
+        $bus = $this->busWithHandler(static function () use (&$sideEffects): void {
+            ++$sideEffects;
+        });
+        $envelope = new Envelope(
+            new IdempotentTestMessage($this->messageId),
+            [new ReceivedStamp('async')]
+        );
+
+        $bus->dispatch($envelope);
+        $bus->dispatch($envelope);
+
+        self::assertSame(1, $sideEffects);
+        self::assertSame(
+            ClaimResult::AlreadyProcessed,
+            $this->repository->claim(IdempotentTestMessage::class, $this->messageId)
+        );
+    }
+
+    public function testADomainEventOnTheDefaultBusIsMarkedProcessed(): void
+    {
         $envelope = DomainEventEnvelope::fromEvent(
-            new TestDomainEvent(aggregateId: $this->faker->uuid(), eventId: $eventId)
+            new TestDomainEvent(aggregateId: $this->faker->uuid(), eventId: $this->messageId)
         );
         $bus = $this->container->get(MessageBusInterface::class);
 
         $bus->dispatch(new Envelope($envelope, [new ReceivedStamp('domain-events')]));
-        self::assertTrue($this->repository->hasProcessed(DomainEventEnvelope::class, $eventId));
 
-        $bus->dispatch(new Envelope($envelope, [new ReceivedStamp('domain-events')]));
+        self::assertSame(
+            ClaimResult::AlreadyProcessed,
+            $this->repository->claim(DomainEventEnvelope::class, $envelope->idempotencyKey())
+        );
+    }
 
-        $recordId = DomainEventEnvelope::class . ':' . $eventId;
+    private function busWithHandler(callable $handler): MessageBus
+    {
+        return new MessageBus([
+            new IdempotentMessageMiddleware(
+                new IdempotentMessageGuard($this->repository, new NullLogger()),
+                new UuidFactory()
+            ),
+            new HandleMessageMiddleware(
+                new HandlersLocator([IdempotentTestMessage::class => [$handler]])
+            ),
+        ]);
+    }
 
-        self::assertSame(1, $this->collection()->countDocuments(['_id' => $recordId]));
+    /**
+     * @return array<string, string>
+     */
+    private function idFilter(string $type): array
+    {
+        return ['_id' => $type . ':' . $this->messageId];
     }
 
     private function collection(): Collection

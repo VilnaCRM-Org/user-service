@@ -4,192 +4,157 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Infrastructure\Bus\Middleware;
 
+use App\Shared\Application\Bus\Guard\IdempotentMessageGuard;
+use App\Shared\Domain\ValueObject\ClaimResult;
 use App\Shared\Infrastructure\Bus\Middleware\IdempotentMessageMiddleware;
 use App\Shared\Infrastructure\Bus\Stamp\IdempotencyStamp;
 use App\Tests\Unit\Shared\Infrastructure\Bus\Stub\CountingTerminalMiddleware;
 use App\Tests\Unit\Shared\Infrastructure\Bus\Stub\IdempotentTestMessage;
 use App\Tests\Unit\Shared\Infrastructure\Bus\Stub\InMemoryProcessedMessageRepository;
+use App\Tests\Unit\Shared\Infrastructure\Bus\Stub\SelfGuardedTestMessage;
 use App\Tests\Unit\UnitTestCase;
-use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Uid\Factory\UuidFactory;
 
 final class IdempotentMessageMiddlewareTest extends UnitTestCase
 {
-    private LoggerInterface $logger;
+    private InMemoryProcessedMessageRepository $repository;
+    private CountingTerminalMiddleware $terminal;
+    private MessageBus $bus;
 
     #[\Override]
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->repository = new InMemoryProcessedMessageRepository();
+        $this->terminal = new CountingTerminalMiddleware();
+        $this->bus = new MessageBus([
+            new IdempotentMessageMiddleware(
+                new IdempotentMessageGuard($this->repository, new NullLogger()),
+                new UuidFactory()
+            ),
+            $this->terminal,
+        ]);
     }
 
     public function testRedeliveredMessageWithKeyHasOneSideEffect(): void
     {
-        $repository = new InMemoryProcessedMessageRepository();
-        $terminal = new CountingTerminalMiddleware();
-        $bus = $this->bus($repository, $terminal);
         $message = new IdempotentTestMessage($this->faker->uuid());
 
-        $this->logger->expects($this->once())
-            ->method('info')
-            ->with(
-                'Skipped a redelivered message that was already processed',
-                [
-                    'message_type' => IdempotentTestMessage::class,
-                    'message_id' => $message->idempotencyKey(),
-                ]
-            );
+        $this->redeliver($message, 2);
 
-        $bus->dispatch(new Envelope($message, [new ReceivedStamp('async')]));
-        $bus->dispatch(new Envelope($message, [new ReceivedStamp('async')]));
-
-        self::assertSame(1, $terminal->handledCount());
-        self::assertSame(1, $repository->count());
+        self::assertSame(1, $this->terminal->handledCount());
         self::assertTrue(
-            $repository->hasProcessed($message::class, $message->idempotencyKey())
+            $this->repository->isDone($message::class, $message->idempotencyKey())
         );
     }
 
-    public function testRedeliveredMessageWithStampHasOneSideEffect(): void
+    public function testDispatchedEnvelopeKeepsItsStampWhenRedelivered(): void
     {
-        $repository = new InMemoryProcessedMessageRepository();
-        $terminal = new CountingTerminalMiddleware();
-        $bus = $this->bus($repository, $terminal);
-        $stamp = new IdempotencyStamp($this->faker->uuid());
+        $this->bus->dispatch(new Envelope(new stdClass()));
+        $dispatched = $this->terminal->firstSeen();
+        $stamp = $dispatched->last(IdempotencyStamp::class);
 
-        $bus->dispatch(new Envelope(new stdClass(), [$stamp, new ReceivedStamp('async')]));
-        $bus->dispatch(new Envelope(new stdClass(), [$stamp, new ReceivedStamp('async')]));
+        $this->bus->dispatch($dispatched->with(new ReceivedStamp('async')));
+        $this->bus->dispatch($dispatched->with(new ReceivedStamp('async')));
 
-        self::assertSame(1, $terminal->handledCount());
-        self::assertTrue($repository->hasProcessed(stdClass::class, $stamp->key));
+        self::assertInstanceOf(IdempotencyStamp::class, $stamp);
+        self::assertSame(2, $this->terminal->handledCount());
+        self::assertTrue($this->repository->isDone(stdClass::class, $stamp->key));
     }
 
     public function testReceivedMessageWithoutKeyIsAlwaysHandled(): void
     {
-        $repository = new InMemoryProcessedMessageRepository();
-        $terminal = new CountingTerminalMiddleware();
-        $bus = $this->bus($repository, $terminal);
+        $this->redeliver(new stdClass(), 2);
 
-        $bus->dispatch(new Envelope(new stdClass(), [new ReceivedStamp('async')]));
-        $bus->dispatch(new Envelope(new stdClass(), [new ReceivedStamp('async')]));
-
-        self::assertSame(2, $terminal->handledCount());
-        self::assertSame(0, $repository->count());
+        self::assertSame(2, $this->terminal->handledCount());
+        self::assertSame(0, $this->repository->claimCount());
     }
 
-    public function testFailedMessageIsNotRecordedAndIsHandledAgain(): void
+    public function testMessageHeldByAnotherWorkerIsRetriedLater(): void
     {
-        $repository = new InMemoryProcessedMessageRepository();
-        $terminal = (new CountingTerminalMiddleware())->failing();
-        $bus = $this->bus($repository, $terminal);
-        $envelope = new Envelope(
-            new IdempotentTestMessage($this->faker->uuid()),
-            [new ReceivedStamp('async')]
+        $message = new IdempotentTestMessage($this->faker->uuid());
+        self::assertSame(
+            ClaimResult::Claimed,
+            $this->repository->claim($message::class, $message->idempotencyKey())
         );
+
+        $this->expectException(RecoverableMessageHandlingException::class);
+
+        try {
+            $this->redeliver($message, 1);
+        } finally {
+            self::assertSame(0, $this->terminal->handledCount());
+        }
+    }
+
+    public function testFailedMessageIsReleasedAndHandledAgain(): void
+    {
+        $this->terminal->failing();
+        $message = new IdempotentTestMessage($this->faker->uuid());
 
         for ($attempt = 0; $attempt < 2; ++$attempt) {
             try {
-                $bus->dispatch($envelope);
+                $this->redeliver($message, 1);
                 self::fail('The handler failure must propagate.');
             } catch (RuntimeException) {
-                self::assertSame(0, $repository->count());
+                self::assertFalse(
+                    $this->repository->isClaimed($message::class, $message->idempotencyKey())
+                );
             }
         }
 
-        self::assertSame(2, $terminal->handledCount());
+        self::assertSame(2, $this->terminal->handledCount());
     }
 
-    public function testPendingBatchMessageIsNotRecordedByTheMiddleware(): void
+    public function testSelfGuardedMessagePassesThroughUntouched(): void
     {
-        $repository = new InMemoryProcessedMessageRepository();
-        $terminal = (new CountingTerminalMiddleware())->leavingPending();
-        $bus = $this->bus($repository, $terminal);
+        $message = new SelfGuardedTestMessage();
 
-        $bus->dispatch(new Envelope(
-            new IdempotentTestMessage($this->faker->uuid()),
-            [new ReceivedStamp('async')]
-        ));
+        $this->bus->dispatch(new Envelope($message));
+        $this->redeliver($message, 2);
 
-        self::assertSame(1, $terminal->handledCount());
-        self::assertSame(0, $repository->count());
+        self::assertSame(3, $this->terminal->handledCount());
+        self::assertSame(0, $this->repository->claimCount());
+        self::assertNull($this->terminal->firstSeen()->last(IdempotencyStamp::class));
     }
 
-    public function testRecordingFailureIsLoggedAndDoesNotFailTheMessage(): void
+    public function testDispatchedMessageWithoutKeyGetsAUuidStamp(): void
     {
-        $repository = new InMemoryProcessedMessageRepository();
-        $repository->failOnMark();
-        $terminal = new CountingTerminalMiddleware();
-        $bus = $this->bus($repository, $terminal);
-        $messageId = $this->faker->uuid();
+        $this->bus->dispatch(new Envelope(new stdClass()));
 
-        $this->logger->expects($this->once())
-            ->method('warning')
-            ->with(
-                'Failed to record a processed message',
-                [
-                    'message_type' => IdempotentTestMessage::class,
-                    'message_id' => $messageId,
-                    'error' => 'mongo is down',
-                    'exception_class' => RuntimeException::class,
-                ]
-            );
-
-        $result = $bus->dispatch(new Envelope(
-            new IdempotentTestMessage($messageId),
-            [new ReceivedStamp('async')]
-        ));
-
-        self::assertSame(1, $terminal->handledCount());
-        self::assertNotNull($result->last(ReceivedStamp::class));
-    }
-
-    public function testDispatchedMessageWithoutKeyGetsAStableStamp(): void
-    {
-        $terminal = new CountingTerminalMiddleware();
-        $bus = $this->bus(new InMemoryProcessedMessageRepository(), $terminal);
-
-        $bus->dispatch(new Envelope(new stdClass()));
-
-        $stamp = $terminal->firstSeen()->last(IdempotencyStamp::class);
+        $stamp = $this->terminal->firstSeen()->last(IdempotencyStamp::class);
         self::assertInstanceOf(IdempotencyStamp::class, $stamp);
         self::assertMatchesRegularExpression('/^[0-9a-f-]{36}$/', $stamp->key);
     }
 
     public function testDispatchedMessageKeepsItsExistingStamp(): void
     {
-        $terminal = new CountingTerminalMiddleware();
-        $bus = $this->bus(new InMemoryProcessedMessageRepository(), $terminal);
         $stamp = new IdempotencyStamp($this->faker->uuid());
 
-        $bus->dispatch(new Envelope(new stdClass(), [$stamp]));
+        $this->bus->dispatch(new Envelope(new stdClass(), [$stamp]));
 
-        self::assertSame([$stamp], $terminal->firstSeen()->all(IdempotencyStamp::class));
+        self::assertSame([$stamp], $this->terminal->firstSeen()->all(IdempotencyStamp::class));
     }
 
     public function testDispatchedMessageWithKeyGetsNoStamp(): void
     {
-        $terminal = new CountingTerminalMiddleware();
-        $bus = $this->bus(new InMemoryProcessedMessageRepository(), $terminal);
+        $this->bus->dispatch(new Envelope(new IdempotentTestMessage($this->faker->uuid())));
 
-        $bus->dispatch(new Envelope(new IdempotentTestMessage($this->faker->uuid())));
-
-        self::assertNull($terminal->firstSeen()->last(IdempotencyStamp::class));
+        self::assertNull($this->terminal->firstSeen()->last(IdempotencyStamp::class));
     }
 
-    private function bus(
-        InMemoryProcessedMessageRepository $repository,
-        CountingTerminalMiddleware $terminal
-    ): MessageBus {
-        return new MessageBus([
-            new IdempotentMessageMiddleware($repository, new UuidFactory(), $this->logger),
-            $terminal,
-        ]);
+    private function redeliver(object $message, int $times): void
+    {
+        for ($delivery = 0; $delivery < $times; ++$delivery) {
+            $this->bus->dispatch(new Envelope($message, [new ReceivedStamp('async')]));
+        }
     }
 }

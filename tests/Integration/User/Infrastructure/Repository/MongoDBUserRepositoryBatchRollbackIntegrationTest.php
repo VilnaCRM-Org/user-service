@@ -4,16 +4,17 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\User\Infrastructure\Repository;
 
-use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Integration\IntegrationTestCase;
+use App\Tests\Shared\User\Factory\TestUserFactory;
 use App\User\Domain\Collection\UserCollection;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Exception\DuplicateEmailException;
-use App\User\Domain\Factory\UserFactoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
+use App\User\Infrastructure\Repository\MongoDBUserBatchRollback;
 use App\User\Infrastructure\Repository\MongoDBUserRepository;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
+use Psr\Log\NullLogger;
 
 final class MongoDBUserRepositoryBatchRollbackIntegrationTest extends IntegrationTestCase
 {
@@ -53,6 +54,32 @@ final class MongoDBUserRepositoryBatchRollbackIntegrationTest extends Integratio
         self::assertNotNull($this->userRepository()->findById($existing->getId()));
     }
 
+    public function testAUserThatExistedBeforeTheBatchSurvivesTheRollback(): void
+    {
+        $takenEmail = $this->faker->unique()->safeEmail();
+        $this->userRepository()->save($this->user($takenEmail));
+        $existing = $this->user($this->faker->unique()->safeEmail());
+        $this->userRepository()->save($existing);
+        $this->documentManager()->clear();
+        $batch = new UserCollection([
+            $this->user($this->faker->unique()->safeEmail()),
+            $existing,
+            $this->user(mb_strtoupper($takenEmail, 'UTF-8')),
+            $this->user($this->faker->unique()->safeEmail()),
+        ]);
+
+        try {
+            $this->repository()->saveBatch($batch);
+            self::fail('The duplicate email must fail the batch.');
+        } catch (DuplicateEmailException) {
+            $this->documentManager()->clear();
+        }
+
+        self::assertNotNull($this->userRepository()->findById($existing->getId()));
+        self::assertNull($this->userRepository()->findById($batch->users[0]->getId()));
+        self::assertNull($this->userRepository()->findById($batch->users[3]->getId()));
+    }
+
     public function testASuccessfulBatchIsKept(): void
     {
         $batch = $this->batchWithThirdEmail($this->faker->unique()->safeEmail());
@@ -78,16 +105,8 @@ final class MongoDBUserRepositoryBatchRollbackIntegrationTest extends Integratio
     private function user(string $email): User
     {
         $this->createdEmails[] = $email;
-        $user = $this->container->get(UserFactoryInterface::class)->create(
-            $email,
-            $this->faker->name(),
-            $this->faker->sha256(),
-            $this->container->get(UuidTransformer::class)
-                ->transformFromString($this->faker->uuid())
-        );
-        self::assertInstanceOf(User::class, $user);
 
-        return $user;
+        return (new TestUserFactory($this->faker))->user($email);
     }
 
     private function repository(): MongoDBUserRepository
@@ -95,7 +114,8 @@ final class MongoDBUserRepositoryBatchRollbackIntegrationTest extends Integratio
         return new MongoDBUserRepository(
             $this->documentManager(),
             $this->container->get(ManagerRegistry::class),
-            self::BATCH_SIZE
+            self::BATCH_SIZE,
+            new MongoDBUserBatchRollback($this->documentManager(), new NullLogger())
         );
     }
 
