@@ -72,3 +72,7 @@ _bmad-output/
 /config/jwt/*.pem
 /config/reference.php
 ###< league/oauth2-server-bundle ###
+
+# Python bytecode from scripts/config_invariants*.py
+__pycache__/
+*.pyc
