@@ -29,14 +29,21 @@ Learn more about [Security Documentation](security.md)
 User Service includes a locked-configuration validation script to detect unauthorized changes in critical quality and static-analysis configuration files.
 
 - Run manually: `make validate-configuration`
-- CI integration: the command is executed from `make ci` via the `ci-static-analysis` stage
+- CI integration: the command is executed from `make ci` via the `ci-static-analysis` stage and, as a blocking pull-request check, by the `Config lockdown` workflow (`.github/workflows/config-lockdown.yml`), which has no path filter and compares the pull request with its base branch (`BASE_REF`)
+- Required check: a repository administrator must add `Config lockdown` as a required status check in the branch protection of `main` (and enable "Require review from Code Owners", since `.github/CODEOWNERS` lists the locked files and the script)
 
 The validator checks:
 
 1. Required project directory structure.
-2. Changes to locked configuration files (`phpinsights.php`, `phpinsights-tests.php`, `psalm.xml`, `deptrac.yaml`, `infection.json5`, `phpmd-strict.xml`, `phpmd.tests.xml`, `.php-cs-fixer.dist.php`).
+2. Changes to locked configuration files (`phpinsights.php`, `phpinsights-tests.php`, `psalm.xml`, `deptrac.yaml`, `infection.json5`, `phpmd-strict.xml`, `phpmd.tests.xml`, `.php-cs-fixer.dist.php`, `codecov.yml`).
+3. Value-level invariants, checked on every run:
+   - `minMsi` and `minCoveredMsi` are 100 in `infection.json5`, and no `--min-msi` flag overrides them in the `Makefile` or a workflow.
+   - The phpinsights minimums are not lowered (100/94/100/100 for `src`, 100/95/100/100 for tests).
+   - The `CORS_ALLOW_ORIGIN` default in `.env` stays fail-closed (`(?!)`), and `config/packages/nelmio_cors.yaml` reads it from the environment without a wildcard.
+   - Production keeps `APP_ENV=prod` and `APP_DEBUG` is never enabled in the `Dockerfile`, `docker-compose.yml`, `docker-compose.prod.yml` or `.env`.
 
 When an unauthorized change is detected, the command exits with a non-zero status and prints the offending file paths.
+A change to a locked file passes only when a maintainer adds the `approved-config-change` label to the pull request (the workflow then sets `CONFIG_CHANGE_APPROVED=true`). The label approves a reviewed change; it never approves a lowered threshold or a weakened security default, because the value-level invariants fail with or without it.
 
 #### Approved Exception Workflow (Locked Config Changes)
 

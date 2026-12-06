@@ -128,8 +128,13 @@ check_git_changes_to_config() {
         done
     fi
 
-    for ref in origin/main origin/master main master; do
-        if git rev-parse --verify "$ref" >/dev/null 2>&1; then
+    local candidate_refs=(origin/main origin/master main master)
+    if [ -n "${BASE_REF:-}" ]; then
+        candidate_refs=("$BASE_REF")
+    fi
+
+    for ref in "${candidate_refs[@]}"; do
+        if git rev-parse --verify "$ref^{commit}" >/dev/null 2>&1; then
             local merge_base=""
             merge_base="$(git merge-base "$ref" HEAD 2>/dev/null || true)"
 
@@ -161,6 +166,10 @@ check_git_changes_to_config() {
     done < <(git diff --cached --name-only 2>/dev/null || true)
 
     if [ "$comparison_successful" = false ]; then
+        if [ -n "${BASE_REF:-}" ]; then
+            add_error "BASE_REF '$BASE_REF' does not resolve to a commit; cannot compare locked configuration files"
+            return 1
+        fi
         if [ "${CI:-}" = "true" ] || [ "${CI:-}" = "1" ]; then
             add_error "Could not find comparison reference branch; CI cannot validate locked config drift without base ref"
             return 1
@@ -191,11 +200,19 @@ check_git_changes_to_config() {
         modified_config=($(printf '%s\n' "${modified_config[@]}" | sort -u))
     fi
 
+    if [ ${#modified_config[@]} -gt 0 ] && [ "${CONFIG_CHANGE_APPROVED:-}" = "true" ]; then
+        for file in "${modified_config[@]}"; do
+            add_warning "Locked configuration file changed with approval (approved-config-change): ${file#$PROJECT_ROOT/}"
+        done
+        print_warning "  [APPROVED] ${#modified_config[@]} locked configuration file(s) changed with maintainer approval"
+        return 0
+    fi
+
     if [ ${#modified_config[@]} -gt 0 ]; then
         for file in "${modified_config[@]}"; do
             local rel_path="${file#$PROJECT_ROOT/}"
             add_error "Modification of locked configuration file is not allowed: $rel_path
-      Please discuss any configuration changes with the team first."
+      A maintainer must review the change and add the approved-config-change label to the pull request."
         done
         print_error "  [FAIL] Found ${#modified_config[@]} modified configuration file(s)"
         return 1
@@ -203,6 +220,120 @@ check_git_changes_to_config() {
 
     print_success "  [OK] No modifications to locked configuration files detected"
     return 0
+}
+
+# Value-level invariants. They are checked on every run, including when the
+# approved-config-change label is present: the label approves a reviewed
+# configuration change, never a lowered threshold or a weakened security default.
+require_pattern() {
+    local rel_path="$1"
+    local pattern="$2"
+    local message="$3"
+    local file_path="$PROJECT_ROOT/$rel_path"
+
+    if [ ! -f "$file_path" ]; then
+        add_error "Missing file required for invariant check: $rel_path ($message)"
+        INVARIANTS_OK=false
+        return
+    fi
+
+    if ! grep -Eq -- "$pattern" "$file_path"; then
+        add_error "Invariant violated in $rel_path: $message"
+        INVARIANTS_OK=false
+    fi
+}
+
+# A key that appears more than once could hide a weaker duplicate (JSON5 and PHP
+# arrays keep the last value), so each protected key must appear exactly once.
+require_single_key() {
+    local rel_path="$1"
+    local key_pattern="$2"
+    local key_name="$3"
+    local file_path="$PROJECT_ROOT/$rel_path"
+
+    [ -f "$file_path" ] || return 0
+
+    local count
+    count="$(grep -Ec -- "$key_pattern" "$file_path" || true)"
+    if [ "$count" != "1" ]; then
+        add_error "Invariant violated in $rel_path: $key_name must be defined exactly once (found $count)"
+        INVARIANTS_OK=false
+    fi
+}
+
+forbid_pattern() {
+    local rel_path="$1"
+    local pattern="$2"
+    local message="$3"
+    local file_path="$PROJECT_ROOT/$rel_path"
+
+    [ -f "$file_path" ] || return 0
+
+    if grep -Eq -- "$pattern" "$file_path"; then
+        add_error "Invariant violated in $rel_path: $message"
+        INVARIANTS_OK=false
+    fi
+}
+
+validate_value_invariants() {
+    INVARIANTS_OK=true
+
+    print_info "-> Validating protected thresholds and production security defaults..."
+
+    local number_end='[[:space:]]*(,|\}|$)'
+    local msi_override='--min-(covered-)?msi'
+    local msi_message="infection thresholds live only in infection.json5; do not override them on the command line"
+
+    require_pattern "infection.json5" "\"?minMsi\"?[[:space:]]*:[[:space:]]*100$number_end" "minMsi must be 100"
+    require_pattern "infection.json5" "\"?minCoveredMsi\"?[[:space:]]*:[[:space:]]*100$number_end" "minCoveredMsi must be 100"
+    require_single_key "infection.json5" "minMsi" "minMsi"
+    require_single_key "infection.json5" "minCoveredMsi" "minCoveredMsi"
+    forbid_pattern "Makefile" "$msi_override" "$msi_message"
+
+    local workflow
+    for workflow in "$PROJECT_ROOT"/.github/workflows/*.yml "$PROJECT_ROOT"/.github/workflows/*.yaml; do
+        [ -f "$workflow" ] || continue
+        forbid_pattern "${workflow#"$PROJECT_ROOT"/}" "$msi_override" "$msi_message"
+    done
+
+    local insights_file
+    for insights_file in phpinsights.php phpinsights-tests.php; do
+        local min_complexity='9[4-9]|100'
+        [ "$insights_file" = "phpinsights-tests.php" ] && min_complexity='9[5-9]|100'
+        require_pattern "$insights_file" "'min-quality'[[:space:]]*=>[[:space:]]*100[[:space:]]*," "min-quality must be 100"
+        require_pattern "$insights_file" "'min-complexity'[[:space:]]*=>[[:space:]]*($min_complexity)[[:space:]]*," "min-complexity must not be lowered (94 for src, 95 for tests)"
+        require_pattern "$insights_file" "'min-architecture'[[:space:]]*=>[[:space:]]*100[[:space:]]*," "min-architecture must be 100"
+        require_pattern "$insights_file" "'min-style'[[:space:]]*=>[[:space:]]*100[[:space:]]*," "min-style must be 100"
+        local insights_key
+        for insights_key in min-quality min-complexity min-architecture min-style; do
+            require_single_key "$insights_file" "'$insights_key'" "$insights_key"
+        done
+    done
+
+    # CORS: the shipped default is fail-closed ('(?!)' matches no origin) and the
+    # bundle config reads the allow-list only from CORS_ALLOW_ORIGIN.
+    require_single_key ".env" "^[[:space:]]*(export[[:space:]]+)?CORS_ALLOW_ORIGIN=" "CORS_ALLOW_ORIGIN"
+    require_pattern ".env" "^CORS_ALLOW_ORIGIN=['\"]?\(\?!\)['\"]?[[:space:]]*$" "the CORS_ALLOW_ORIGIN default must stay fail-closed '(?!)'"
+    require_pattern "config/packages/nelmio_cors.yaml" "allow_origin:[[:space:]]*\['%env\(CORS_ALLOW_ORIGIN\)%'\]" "allow_origin must be read from CORS_ALLOW_ORIGIN"
+    forbid_pattern "config/packages/nelmio_cors.yaml" "allow_origin:[[:space:]]*\[[^]]*\*" "allow_origin must not contain a wildcard"
+
+    # Production: the image and the compose files run APP_ENV=prod and never turn
+    # APP_DEBUG on (Symfony keeps debug off in prod).
+    require_pattern "Dockerfile" "^ENV APP_ENV=prod[[:space:]]*$" "the base image stage must default to APP_ENV=prod"
+    require_pattern "docker-compose.yml" "^[[:space:]]+APP_ENV:[[:space:]]*prod[[:space:]]*$" "the php service must run with APP_ENV=prod"
+    local debug_on="^[^#]*APP_DEBUG[:=][[:space:]]*['\"]?(1|true|yes|on)([^[:alnum:]]|$)"
+    local debug_file
+    for debug_file in Dockerfile docker-compose.yml docker-compose.prod.yml .env; do
+        forbid_pattern "$debug_file" "$debug_on" "APP_DEBUG must not be enabled in production configuration"
+    done
+
+    if [ "$INVARIANTS_OK" = true ]; then
+        print_success "  [OK] Protected thresholds and production security defaults hold"
+        return 0
+    fi
+
+    print_error "  [FAIL] A protected threshold or production security default was weakened"
+    return 1
 }
 
 report_results() {
@@ -259,6 +390,10 @@ main() {
     fi
 
     if ! check_git_changes_to_config; then
+        validation_passed=false
+    fi
+
+    if ! validate_value_invariants; then
         validation_passed=false
     fi
 

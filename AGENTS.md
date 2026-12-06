@@ -504,7 +504,8 @@ runs with `BMAD_REVIEW_POST_PR_COMMENT=false` or
 - Deptrac: 0 violations
 - Psalm & Psalm Security: 0 errors
 - Tests: All suites green; keep coverage high
-- Infection: Maintain strong MSI
+- Infection: MSI 100 and covered MSI 100, set as `minMsi`/`minCoveredMsi` in `infection.json5` (the single source of truth; do not pass `--min-msi` flags)
+- Config lockdown: the `Config lockdown` workflow runs `scripts/validate-configuration.sh` on every pull request to `main`. Changing a locked configuration file needs a maintainer to add the `approved-config-change` label; lowering a protected threshold or weakening a production security default (fail-closed `CORS_ALLOW_ORIGIN`, `APP_DEBUG` off in prod) fails even with the label
 - `make ci` must finish with **"✅ CI checks successfully passed!"**
 
 ### Quality Improvement Guidelines

@@ -4,3 +4,13 @@
 /.github/CODEOWNERS @Kravalg @dmytrocraft
 /.github/workflows/publish-poc-images.yml @Kravalg @dmytrocraft
 /scripts/poc_image_publisher.py @Kravalg @dmytrocraft
+/scripts/validate-configuration.sh @Kravalg @dmytrocraft
+/phpinsights.php @Kravalg @dmytrocraft
+/phpinsights-tests.php @Kravalg @dmytrocraft
+/psalm.xml @Kravalg @dmytrocraft
+/deptrac.yaml @Kravalg @dmytrocraft
+/infection.json5 @Kravalg @dmytrocraft
+/phpmd-strict.xml @Kravalg @dmytrocraft
+/phpmd.tests.xml @Kravalg @dmytrocraft
+/.php-cs-fixer.dist.php @Kravalg @dmytrocraft
+/codecov.yml @Kravalg @dmytrocraft

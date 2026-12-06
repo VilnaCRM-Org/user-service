@@ -1,0 +1,43 @@
+name: Config lockdown
+
+# Blocking gate for the protected quality configuration (#451): scripts/validate-configuration.sh fails a
+# pull request that changes a locked configuration file (phpinsights, psalm, deptrac, infection, phpmd,
+# php-cs-fixer, codecov) unless a maintainer added the approved-config-change label, and it ALWAYS fails when
+# a protected threshold (infection MSI, phpinsights minimums) or a production security default (fail-closed
+# CORS, APP_DEBUG off) is weakened, label or not. It has no path filter so it can be a required check, and it
+# is read-only.
+on:
+  pull_request:
+    branches: ['main']
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+  push:
+    branches: ['main']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  config-lockdown:
+    name: Config lockdown
+    if: ${{ github.event_name == 'pull_request' || github.event.before != '0000000000000000000000000000000000000000' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate locked configuration
+        run: ./scripts/validate-configuration.sh
+        env:
+          CI: 'true'
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          CONFIG_CHANGE_APPROVED: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'approved-config-change') }}
