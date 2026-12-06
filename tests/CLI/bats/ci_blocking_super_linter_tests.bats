@@ -31,6 +31,9 @@ COMMIT=".github/workflows/lint-fixes-commit.yml"
 }
 
 @test "the blocking lint workflow checks out the default merge commit" {
+  run grep -A4 -E 'uses: actions/checkout@' "$LINT"
+  assert_success
+  refute_output --partial 'ref:'
   run grep -n 'ref:' "$LINT"
   assert_failure
 }
@@ -42,6 +45,11 @@ COMMIT=".github/workflows/lint-fixes-commit.yml"
 
 @test "the autofix workflow is gated on the lint-autofix label" {
   run grep -F "if: contains(github.event.pull_request.labels.*.name, 'lint-autofix')" "$AUTOFIX"
+  assert_success
+}
+
+@test "the autofix workflow never blocks the pull request" {
+  run grep -E '^\s+continue-on-error: true$' "$AUTOFIX"
   assert_success
 }
 

@@ -247,7 +247,7 @@ secret. The design therefore has two kinds of workflow.
 `lint-autofix.yml` and `openapi-diff.yml` run the PR's code (`composer`, `make`, `docker`,
 super-linter, `bin/console`). They have no secret, no token-minting action, no `contents: write`
 (at workflow or job level) and every `actions/checkout` sets `persist-credentials: false`.
-`code-lint-and-prettify.yml` only validates: its blocking `lint` job fixes and uploads nothing.
+`code-lint-and-prettify.yml` only validates: its blocking `lint` job fails on a finding and never fixes or uploads anything.
 `lint-autofix.yml` runs only for a pull request that carries the `lint-autofix` label, is not a
 required check and produces the lint patch. They only upload data as artifacts (the spec files and
 the lint patch). Narrow scopes such as `checks: write` for GraphQL Inspector are allowed.
