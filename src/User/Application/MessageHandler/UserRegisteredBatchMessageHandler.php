@@ -16,20 +16,30 @@ use Symfony\Component\Messenger\Handler\Acknowledger;
 use Symfony\Component\Messenger\Handler\BatchHandlerInterface;
 use Symfony\Component\Messenger\Handler\BatchHandlerTrait;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 
 /**
  * Registers a user once per message.
  *
  * The id of the registration event is derived from the idempotency key of the message, so a
  * second publication, for example by a worker that stalled past its lease, carries the same
- * event id. Consumers of the event de-duplicate it by the key "eventClass:eventId".
+ * event id. Only consumers that de-duplicate by the key "eventClass:eventId" (those behind
+ * IdempotentMessageMiddleware) skip it; the in-memory event bus does not (see issue #574).
  *
  * A message that another worker holds is not failed. It is sent again with a delay of the
- * lease, so it does not spend the retry budget of the transport, and acknowledged.
+ * lease, so it does not spend the retry budget of the transport, and acknowledged. The
+ * RedeliveryStamp of the received message reaches the handler as an extra argument
+ * (HandlerArgumentsStamp, added by IdempotentMessageMiddleware) and is kept on the sent
+ * message, so its retry count is preserved and not reset.
  */
 final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
 {
     use BatchHandlerTrait;
+
+    /**
+     * @var \WeakMap<UserRegisteredMessage, RedeliveryStamp>
+     */
+    private \WeakMap $redeliveries;
 
     public function __construct(
         private UserRepositoryInterface $userRepository,
@@ -40,12 +50,18 @@ final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
         private UserRegisteredEventIdFactory $eventIdFactory,
         private DelayedEnvelopeFactory $delayedEnvelopeFactory,
     ) {
+        $this->redeliveries = new \WeakMap();
     }
 
     public function __invoke(
         UserRegisteredMessage $message,
-        Acknowledger $ack
+        Acknowledger $ack,
+        ?RedeliveryStamp $redelivery = null
     ): mixed {
+        if ($redelivery !== null) {
+            $this->redeliveries[$message] = $redelivery;
+        }
+
         return $this->handle($message, $ack);
     }
 
@@ -57,6 +73,7 @@ final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
     {
         foreach ($jobs as [$message, $ack]) {
             $this->handleJob($message, $ack);
+            unset($this->redeliveries[$message]);
         }
     }
 
@@ -95,6 +112,10 @@ final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
 
     private function reschedule(UserRegisteredMessage $message): void
     {
-        $this->bus->dispatch($this->delayedEnvelopeFactory->create($message));
+        $stamps = array_filter([$this->redeliveries[$message] ?? null]);
+
+        $this->bus->dispatch(
+            $this->delayedEnvelopeFactory->create($message, ...$stamps)
+        );
     }
 }

@@ -15,6 +15,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
 use Symfony\Component\Messenger\Middleware\StackInterface;
+use Symfony\Component\Messenger\Stamp\HandlerArgumentsStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Uid\Factory\UuidFactory;
@@ -28,7 +29,9 @@ use Symfony\Component\Uid\Factory\UuidFactory;
  * redelivery. A received message runs through IdempotentMessageGuard, which
  * claims the key, skips a processed message, reschedules a message that another
  * worker holds and releases a failed one. A message that guards itself, because
- * its handler acknowledges later, passes through untouched.
+ * its handler acknowledges later, is not guarded here. When it is received with a
+ * RedeliveryStamp, the stamp is also passed to its handler as an extra argument
+ * (HandlerArgumentsStamp), so the handler can reschedule it without losing the retry count.
  *
  * A message that another worker holds is not failed, so it does not spend the retry budget of
  * its transport. It is dispatched again with a delay of the lease and the stamps that keep its
@@ -50,7 +53,7 @@ final readonly class IdempotentMessageMiddleware implements MiddlewareInterface
     public function handle(Envelope $envelope, StackInterface $stack): Envelope
     {
         if ($envelope->getMessage() instanceof SelfGuardedMessageInterface) {
-            return $stack->next()->handle($envelope, $stack);
+            return $stack->next()->handle($this->withRedelivery($envelope), $stack);
         }
 
         if ($envelope->last(ReceivedStamp::class) === null) {
@@ -98,6 +101,15 @@ final readonly class IdempotentMessageMiddleware implements MiddlewareInterface
         $this->bus->dispatch(
             $this->delayedEnvelopeFactory->create($envelope->getMessage(), ...$stamps)
         );
+    }
+
+    private function withRedelivery(Envelope $envelope): Envelope
+    {
+        $redelivery = $envelope->last(RedeliveryStamp::class);
+
+        return $redelivery === null || $envelope->last(ReceivedStamp::class) === null
+            ? $envelope
+            : $envelope->with(new HandlerArgumentsStamp([$redelivery]));
     }
 
     private function withKey(Envelope $envelope): Envelope

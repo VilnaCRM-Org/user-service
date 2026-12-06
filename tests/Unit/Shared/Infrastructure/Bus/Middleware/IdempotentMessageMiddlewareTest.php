@@ -26,6 +26,7 @@ use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
+use Symfony\Component\Messenger\Stamp\HandlerArgumentsStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
@@ -165,6 +166,40 @@ final class IdempotentMessageMiddlewareTest extends UnitTestCase
         self::assertSame(3, $this->terminal->handledCount());
         self::assertSame(0, $this->repository->claimCount());
         self::assertNull($this->terminal->firstSeen()->last(IdempotencyStamp::class));
+    }
+
+    public function testReceivedSelfGuardedMessageGetsItsRedeliveryAsAHandlerArgument(): void
+    {
+        $redelivery = new RedeliveryStamp(2);
+
+        $this->bus->dispatch(new Envelope(new SelfGuardedTestMessage(), [
+            new ReceivedStamp('async'),
+            $redelivery,
+        ]));
+
+        $stamps = $this->terminal->firstSeen()->all(HandlerArgumentsStamp::class);
+        self::assertCount(1, $stamps);
+        self::assertSame([$redelivery], $stamps[0]->getAdditionalArguments());
+    }
+
+    public function testReceivedSelfGuardedMessageWithoutRedeliveryGetsNoHandlerArgument(): void
+    {
+        $this->bus->dispatch(new Envelope(
+            new SelfGuardedTestMessage(),
+            [new ReceivedStamp('async')]
+        ));
+
+        self::assertSame([], $this->terminal->firstSeen()->all(HandlerArgumentsStamp::class));
+    }
+
+    public function testDispatchedSelfGuardedMessageGetsNoHandlerArgument(): void
+    {
+        $this->bus->dispatch(new Envelope(
+            new SelfGuardedTestMessage(),
+            [new RedeliveryStamp(1)]
+        ));
+
+        self::assertSame([], $this->terminal->firstSeen()->all(HandlerArgumentsStamp::class));
     }
 
     public function testDispatchedMessageWithoutKeyGetsAUuidStamp(): void

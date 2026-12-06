@@ -24,6 +24,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Handler\Acknowledger;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Uid\Factory\UuidFactory;
 
 final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
@@ -134,6 +135,51 @@ final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
         self::assertNull($ack->getError());
     }
 
+    public function testARescheduledMessageKeepsItsRetryCount(): void
+    {
+        $this->holdByAnotherWorker();
+        $redelivery = new RedeliveryStamp(2);
+        $dispatched = $this->captureRescheduled();
+
+        $this->handler->__invoke($this->message, $this->acknowledger(), $redelivery);
+        $this->handler->flush(true);
+
+        self::assertCount(1, $dispatched);
+        self::assertSame([$redelivery], $dispatched[0]->all(RedeliveryStamp::class));
+        self::assertCount(2, $dispatched[0]->all());
+    }
+
+    public function testARescheduledMessageWithoutRetriesCarriesNoRedeliveryStamp(): void
+    {
+        $this->holdByAnotherWorker();
+        $dispatched = $this->captureRescheduled();
+
+        $this->handler->__invoke($this->message, $this->acknowledger());
+        $this->handler->flush(true);
+
+        self::assertCount(1, $dispatched);
+        self::assertSame([], $dispatched[0]->all(RedeliveryStamp::class));
+        self::assertCount(1, $dispatched[0]->all());
+    }
+
+    public function testTheRetryCountDoesNotLeakIntoALaterJobOfTheSameMessage(): void
+    {
+        $this->holdByAnotherWorker();
+        $dispatched = $this->captureRescheduled();
+
+        $this->handler->__invoke(
+            $this->message,
+            $this->acknowledger(),
+            new RedeliveryStamp(1)
+        );
+        $this->handler->flush(true);
+        $this->handler->__invoke($this->message, $this->acknowledger());
+        $this->handler->flush(true);
+
+        self::assertCount(2, $dispatched);
+        self::assertSame([], $dispatched[1]->all(RedeliveryStamp::class));
+    }
+
     public function testAFailedRescheduleNacksTheMessage(): void
     {
         $this->processedMessages->claim(
@@ -184,6 +230,28 @@ final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
 
         self::assertSame(1, $result);
         $ack->ack();
+    }
+
+    private function holdByAnotherWorker(): void
+    {
+        $this->processedMessages->claim(
+            UserRegisteredMessage::class,
+            $this->message->idempotencyKey()
+        );
+    }
+
+    private function captureRescheduled(): \ArrayObject
+    {
+        $dispatched = new \ArrayObject();
+        $this->bus->method('dispatch')->willReturnCallback(
+            static function (Envelope $envelope) use ($dispatched): Envelope {
+                $dispatched->append($envelope);
+
+                return $envelope;
+            }
+        );
+
+        return $dispatched;
     }
 
     private function expectOneRegistration(): void
