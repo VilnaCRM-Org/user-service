@@ -24,6 +24,9 @@ Both tools play a significant role in your development process:
 We regularly update project dependencies to mitigate vulnerabilities in third-party packages:
 
 - **Dependabot:** [Dependabot](https://github.com/dependabot) is a vital tool integrated into our GitHub repository to monitor the dependencies defined in `composer.json`, `Dockerfile`, and other configuration files for known vulnerabilities. When Dependabot detects a vulnerable dependency, it automatically opens a pull request to update the dependency to a secure version, and we fix it ASAP.
+  Dependabot pull requests run every required workflow like any other pull request. Only steps that need a
+  repository secret or a write token (the Codecov upload, the Psalm SARIF upload and the GraphQL Inspector
+  check run) are skipped for them; `tests/CLI/bats/workflow_dependabot_guard_tests.bats` enforces this.
 - **Snyk:** [Snyk](https://snyk.io/) is a leading security platform that helps ensure code security by identifying and fixing vulnerabilities in open-source dependencies and container images. It provides real-time scanning and alerts for vulnerabilities, allowing developers to address issues promptly to maintain the security of their applications. By integrating Snyk into CI/CD pipelines, teams can automate vulnerability checks and prioritize fixing warnings as soon as they arise, thereby minimizing the risk of security breaches.
 
 ### Testing

@@ -14,7 +14,6 @@ jobs:
   graphql-diff:
     name: Openapi-diff
     runs-on: ubuntu-latest
-    if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
     permissions:
       contents: read
     steps:
@@ -53,6 +52,7 @@ jobs:
     name: GraphQL Inspector
     runs-on: ubuntu-latest
     needs: graphql-diff
+    # Dependabot PRs get a read-only token, so this job's `checks: write` check run cannot be created.
     if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
     permissions:
       contents: read
