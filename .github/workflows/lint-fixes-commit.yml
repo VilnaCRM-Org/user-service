@@ -2,11 +2,11 @@ name: Lint fixes commit
 
 # Privileged: workflow_run workflows run the default branch's definition and may use secrets,
 # so this one never runs code from the pull request. It validates the patch produced by
-# "Static analysis and fixers" with the default branch's copy of the validator, applies it
-# and pushes a signed commit (#478).
+# "Lint autofix" (opt-in through the `lint-autofix` label) with the default branch's copy of the
+# validator, applies it and pushes a signed commit (#478).
 on:
   workflow_run:
-    workflows: ['Static analysis and fixers']
+    workflows: ['Lint autofix']
     types: [completed]
 
 permissions:
@@ -15,7 +15,7 @@ permissions:
 jobs:
   commit-fixes:
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.actor.login != 'dependabot[bot]' && github.event.workflow_run.head_branch != github.event.repository.default_branch }}
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.actor.login != 'dependabot[bot]' && !startsWith(github.event.workflow_run.head_branch, 'dependabot/') && github.event.workflow_run.head_branch != github.event.repository.default_branch }}
     permissions:
       contents: read
       actions: read
