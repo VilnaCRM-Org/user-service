@@ -149,7 +149,7 @@ We use **GitHub Actions** with a variety of checks (17 CI checks, specifically),
 1. **CLI testing / Bats Tests**
 2. **GraphQL spec backward compatibility / Openapi-diff**
 3. **Static analysis and fixers / lint**
-4. **Unit and Integration testing / PHPUnit**
+4. **Unit and Integration testing / PHPUnit** (Unit suite must reach 100% line coverage; `codecov.yml` requires 100% project and patch coverage)
 5. **Code coverage / codecov**
 6. **Architecture static analysis tool / Deptrac**
 7. **Static checks / symfony-checks**
