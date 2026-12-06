@@ -152,3 +152,20 @@ YAML
   assert_success
   assert_output --partial "lint-workflows"
 }
+
+@test "the workflow lint script never honours zizmor ignores or config" {
+  run grep -F -- '--no-ignores --no-config' scripts/lint-workflows.sh
+  assert_success
+}
+
+@test "the workflow lint script fails on a seeded unpinned, injectable workflow" {
+  dir="$BATS_TEST_TMPDIR/seeded"
+  mkdir -p "$dir"
+  printf '%s\n' 'name: seeded' 'on: push' 'permissions: write-all' 'jobs:' '  x:' \
+    '    runs-on: ubuntu-latest' '    steps:' '      - uses: actions/checkout@v4' \
+    '      - run: echo "${{ github.event.head_commit.message }}"' > "$dir/seeded.yml"
+  run bash scripts/lint-workflows.sh "$dir"
+  assert_failure
+  assert_output --partial 'template-injection'
+  assert_output --partial 'unpinned-uses'
+}

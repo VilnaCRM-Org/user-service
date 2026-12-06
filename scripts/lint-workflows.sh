@@ -72,12 +72,23 @@ python3 -m venv "$work/venv"
 cd "$root"
 
 echo "== actionlint ${ACTIONLINT_VERSION}"
-"$work/actionlint/actionlint" -color
+shopt -s nullglob
+workflow_files=("$target"/*.yml "$target"/*.yaml)
+shopt -u nullglob
+if [ "${#workflow_files[@]}" -eq 0 ]; then
+  echo "::error::No workflow files found in $target" >&2
+  exit 1
+fi
+status=0
+"$work/actionlint/actionlint" -color "${workflow_files[@]}" || status=1
 
 echo "== zizmor ${ZIZMOR_VERSION}"
-zizmor_args=(--min-severity medium --no-progress)
+# --no-ignores and --no-config: an ignore comment or a zizmor config file can never silence a finding.
+zizmor_args=(--min-severity medium --no-progress --no-ignores --no-config)
 if [ "${GITHUB_ACTIONS:-}" != "true" ] || [ -z "${GH_TOKEN:-}" ]; then
   echo "Running zizmor offline (online audits run in GitHub Actions with GH_TOKEN)"
   zizmor_args+=(--offline)
 fi
-"$work/venv/bin/zizmor" "${zizmor_args[@]}" "$target"
+"$work/venv/bin/zizmor" "${zizmor_args[@]}" "${workflow_files[@]}" || status=1
+
+exit "$status"
