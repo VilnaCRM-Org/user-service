@@ -257,7 +257,8 @@ the lint patch). Narrow scopes such as `checks: write` for GraphQL Inspector are
 (`lint-fixes-commit.yml` listens to `Lint autofix`). GitHub runs
 the definition from the default branch, so a pull request cannot change them. They run only for
 successful, same-repository, non-Dependabot pull request runs on a branch other than the default
-branch. They never execute PR files (they check them out as data). They check out the PR branch, download the artifact into
+branch. Because `Lint autofix` also runs on `labeled`, its run's actor can be the maintainer who
+added the label, so `lint-fixes-commit.yml` also refuses `dependabot/` branches. They never execute PR files (they check them out as data). They check out the PR branch, download the artifact into
 `$RUNNER_TEMP` and stage only the validated data: one file for the spec workflows, the validated
 patch for the lint workflow (`git apply --index`, no `git add .`; the `trusted/` checkout is
 deleted first). The App token is repository-scoped and is used for every push so CI re-runs on the

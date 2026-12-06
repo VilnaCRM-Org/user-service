@@ -48,6 +48,11 @@ COMMIT=".github/workflows/lint-fixes-commit.yml"
   assert_success
 }
 
+@test "the commit workflow refuses Dependabot branches even when a maintainer adds the label" {
+  run grep -F "!startsWith(github.event.workflow_run.head_branch, 'dependabot/')" "$COMMIT"
+  assert_success
+}
+
 @test "the autofix workflow never blocks the pull request" {
   run grep -E '^\s+continue-on-error: true$' "$AUTOFIX"
   assert_success
