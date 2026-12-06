@@ -4,8 +4,11 @@ name: Config lockdown
 # pull request that changes a locked configuration file (phpinsights, psalm, deptrac, infection, phpmd,
 # php-cs-fixer, codecov) unless a maintainer added the approved-config-change label, and it ALWAYS fails when
 # a protected threshold (infection MSI, phpinsights minimums) or a production security default (fail-closed
-# CORS, APP_DEBUG off) is weakened, label or not. It has no path filter so it can be a required check, and it
-# is read-only.
+# CORS, APP_DEBUG off) is weakened, label or not. The validator script and this workflow are themselves locked
+# files, together with their parser helper scripts/config_invariants.py (PyYAML is preinstalled on
+# ubuntu-latest; the helper fails closed without it). The job runs the BASE branch's validator against the checked-out change (CONFIG_LOCKDOWN_ROOT), so a
+# pull request cannot weaken the gate that judges it; only when the base has no such validator (bootstrap) is
+# the checked-out copy used. It has no path filter so it can be a required check, and it is read-only.
 on:
   pull_request:
     branches: ['main']
@@ -35,8 +38,24 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Checkout base validator
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          path: .config-lockdown-base
+          ref: ${{ github.event_name == 'pull_request' && github.base_ref || github.event.before }}
+          sparse-checkout: |
+            scripts/validate-configuration.sh
+            scripts/config_invariants.py
+          sparse-checkout-cone-mode: false
+
       - name: Validate locked configuration
-        run: ./scripts/validate-configuration.sh
+        run: |
+          validator=./scripts/validate-configuration.sh
+          base=.config-lockdown-base/scripts/validate-configuration.sh
+          if [ -f "$base" ] && grep -q CONFIG_LOCKDOWN_ROOT "$base"; then validator="$base"; fi
+          echo "Using validator: $validator"
+          CONFIG_LOCKDOWN_ROOT="$GITHUB_WORKSPACE" bash "$validator"
         env:
           CI: 'true'
           BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}

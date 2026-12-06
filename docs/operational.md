@@ -24,7 +24,7 @@ The Redis token store holds only the SHA-256 digest of a token, never the token 
 the raw value exists in memory, in the `ConfirmationEmailSentEvent` that carries it on the `domain-events` SQS transport to the e-mail worker (and on the `failed-domain-events` transport if handling fails, until it is retried), in the rendered e-mail on the `send-email` transport (and `failed-send-email`), and in the e-mailed link.
 Resending the confirmation e-mail issues a new token and invalidates the previous one; only the token saved last for a user can confirm it (see [Security Documentation](security.md#email-confirmation-tokens-at-rest)).
 
-The length of Confirmation Tokens is configurable via the `.env` file, with the `CONFIRMATION_TOKEN_LENGTH` value, which currently equals 10.
+The length of Confirmation Tokens is configurable via the `.env` file, with the `CONFIRMATION_TOKEN_LENGTH` value, which currently equals 32.
 
 The token cache configuration is in [`config/packages/cache.yaml`](https://github.com/VilnaCRM-Org/user-service/blob/main/config/packages/cache.yaml).
 
@@ -41,15 +41,19 @@ User Service includes a locked-configuration validation script to detect unautho
 The validator checks:
 
 1. Required project directory structure.
-2. Changes to locked configuration files (`phpinsights.php`, `phpinsights-tests.php`, `psalm.xml`, `deptrac.yaml`, `infection.json5`, `phpmd-strict.xml`, `phpmd.tests.xml`, `.php-cs-fixer.dist.php`, `codecov.yml`).
+2. Changes to locked configuration files (`phpinsights.php`, `phpinsights-tests.php`, `psalm.xml`, `deptrac.yaml`, `infection.json5`, `phpmd-strict.xml`, `phpmd.tests.xml`, `.php-cs-fixer.dist.php`, `codecov.yml`, and the gate itself: `scripts/validate-configuration.sh` and `.github/workflows/config-lockdown.yml`, and the parser helper `scripts/config_invariants.py`).
 3. Value-level invariants, checked on every run:
-   - `minMsi` and `minCoveredMsi` are 100 in `infection.json5`, and no `--min-msi` flag overrides them in the `Makefile` or a workflow.
-   - The phpinsights minimums are not lowered (100/94/100/100 for `src`, 100/95/100/100 for tests).
-   - The `CORS_ALLOW_ORIGIN` default in `.env` stays fail-closed (`(?!)`), and `config/packages/nelmio_cors.yaml` reads it from the environment without a wildcard.
-   - Production keeps `APP_ENV=prod` and `APP_DEBUG` is never enabled in the `Dockerfile`, `docker-compose.yml`, `docker-compose.prod.yml` or `.env`.
+   - `minMsi` and `minCoveredMsi` are 100 in `infection.json5`, and no `--min-msi` or `--min-covered-msi` flag overrides them in the `Makefile` or a workflow.
+   - The phpinsights minimums are not lowered, read from the effective configuration with `php` (100/94/100/100 for `src`, 100/95/100/100 for tests).
+   - The structured files are read by the parser helper `scripts/config_invariants.py` (Python with PyYAML), never by grep, and a duplicate key at any level, or a comment in `infection.json5`, is an error.
+   - The `CORS_ALLOW_ORIGIN` default in `.env` is defined once and stays fail-closed (`(?!)`); every `allow_origin` in `config/packages/nelmio_cors.yaml` (including each `when@*` block) reads it from the environment without a wildcard, and the compose files only pass it through.
+   - Production keeps `APP_ENV=prod` in the `php` and `app-prod` compose services (both build `frankenphp_prod`), in `docker-compose.prod.yml` and in the Dockerfile `frankenphp_base`, `frankenphp_prod` and `app_workers` stages; `APP_DEBUG` is never enabled in those stages, the compose files or `.env`.
 
 When an unauthorized change is detected, the command exits with a non-zero status and prints the offending file paths.
-A change to a locked file passes only when a maintainer adds the `approved-config-change` label to the pull request (the workflow then sets `CONFIG_CHANGE_APPROVED=true`). The label approves a reviewed change; it never approves a lowered threshold or a weakened security default, because the value-level invariants fail with or without it.
+For a pull request that changes an existing locked file the `approved-config-change` label is required (the workflow then sets `CONFIG_CHANGE_APPROVED=true`); introducing a locked file that is absent from the base branch is allowed.
+Push runs on `main` are approved automatically, because the change was already approved on its pull request.
+The validator script and the workflow are locked too, and the workflow runs the base branch's validator against the pull request checkout (falling back to the checked-out copy only when the base has none).
+The label approves a reviewed change; it never approves a lowered threshold or a weakened security default, because the value-level invariants fail with or without it.
 
 #### Approved Exception Workflow (Locked Config Changes)
 

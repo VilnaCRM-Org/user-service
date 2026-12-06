@@ -5,6 +5,14 @@
 /.github/workflows/publish-poc-images.yml @Kravalg @dmytrocraft
 /scripts/poc_image_publisher.py @Kravalg @dmytrocraft
 /scripts/validate-configuration.sh @Kravalg @dmytrocraft
+/.github/workflows/config-lockdown.yml @Kravalg @dmytrocraft
+/scripts/config_invariants.py @Kravalg @dmytrocraft
+/Makefile @Kravalg @dmytrocraft
+/.env @Kravalg @dmytrocraft
+/Dockerfile @Kravalg @dmytrocraft
+/docker-compose.yml @Kravalg @dmytrocraft
+/docker-compose.prod.yml @Kravalg @dmytrocraft
+/config/packages/nelmio_cors.yaml @Kravalg @dmytrocraft
 /phpinsights.php @Kravalg @dmytrocraft
 /phpinsights-tests.php @Kravalg @dmytrocraft
 /psalm.xml @Kravalg @dmytrocraft

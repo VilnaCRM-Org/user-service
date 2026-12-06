@@ -3,7 +3,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# CONFIG_LOCKDOWN_ROOT lets a validator copy taken from the base branch validate another checkout.
+PROJECT_ROOT="${CONFIG_LOCKDOWN_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 
 ERROR_COUNT=0
 WARNING_COUNT=0
@@ -26,6 +27,9 @@ LOCKED_CONFIG_FILES=(
     "phpmd.tests.xml"
     ".php-cs-fixer.dist.php"
     "codecov.yml"
+    "scripts/validate-configuration.sh"
+    ".github/workflows/config-lockdown.yml"
+    "scripts/config_invariants.py"
 )
 
 REQUIRED_DIRS=(
@@ -142,13 +146,13 @@ check_git_changes_to_config() {
                 base_commit="$merge_base"
                 while IFS= read -r line; do
                     [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
-                done < <(git diff --name-only "$merge_base" HEAD 2>/dev/null || true)
+                done < <(git diff --no-renames --name-only "$merge_base" HEAD 2>/dev/null || true)
             else
                 add_warning "Could not compute merge-base with $ref; falling back to $ref..HEAD diff"
                 base_commit="$ref"
                 while IFS= read -r line; do
                     [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
-                done < <(git diff --name-only "$ref" HEAD 2>/dev/null || true)
+                done < <(git diff --no-renames --name-only "$ref" HEAD 2>/dev/null || true)
             fi
 
             comparison_successful=true
@@ -159,7 +163,7 @@ check_git_changes_to_config() {
 
     while IFS= read -r line; do
         [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
-    done < <(git diff --name-only HEAD 2>/dev/null || true)
+    done < <(git diff --no-renames --name-only HEAD 2>/dev/null || true)
 
     while IFS= read -r line; do
         [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
@@ -225,42 +229,6 @@ check_git_changes_to_config() {
 # Value-level invariants. They are checked on every run, including when the
 # approved-config-change label is present: the label approves a reviewed
 # configuration change, never a lowered threshold or a weakened security default.
-require_pattern() {
-    local rel_path="$1"
-    local pattern="$2"
-    local message="$3"
-    local file_path="$PROJECT_ROOT/$rel_path"
-
-    if [ ! -f "$file_path" ]; then
-        add_error "Missing file required for invariant check: $rel_path ($message)"
-        INVARIANTS_OK=false
-        return
-    fi
-
-    if ! grep -Eq -- "$pattern" "$file_path"; then
-        add_error "Invariant violated in $rel_path: $message"
-        INVARIANTS_OK=false
-    fi
-}
-
-# A key that appears more than once could hide a weaker duplicate (JSON5 and PHP
-# arrays keep the last value), so each protected key must appear exactly once.
-require_single_key() {
-    local rel_path="$1"
-    local key_pattern="$2"
-    local key_name="$3"
-    local file_path="$PROJECT_ROOT/$rel_path"
-
-    [ -f "$file_path" ] || return 0
-
-    local count
-    count="$(grep -Ec -- "$key_pattern" "$file_path" || true)"
-    if [ "$count" != "1" ]; then
-        add_error "Invariant violated in $rel_path: $key_name must be defined exactly once (found $count)"
-        INVARIANTS_OK=false
-    fi
-}
-
 forbid_pattern() {
     local rel_path="$1"
     local pattern="$2"
@@ -275,19 +243,73 @@ forbid_pattern() {
     fi
 }
 
+# Structured files (JSON5, YAML, dotenv, Dockerfile) are checked by a parser, never by grep.
+validate_structured_invariants() {
+    local output status=0
+    output="$(python3 "$SCRIPT_DIR/config_invariants.py" "$PROJECT_ROOT" 2>&1)" || status=$?
+    if [ "$status" -ne 0 ]; then
+        INVARIANTS_OK=false
+        if [ -z "$output" ]; then
+            output="config_invariants.py failed with exit code $status"
+        fi
+        while IFS= read -r line; do
+            add_error "Invariant violated in $line"
+        done <<< "$output"
+    fi
+}
+
+# Reads the effective phpinsights requirements by evaluating the config with php, so comments
+# and computed keys cannot fool the check. Fails closed when php is missing.
+validate_phpinsights_thresholds() {
+    local insights_file min_complexity
+    if ! command -v php >/dev/null 2>&1; then
+        add_error "php is required to validate phpinsights thresholds"
+        INVARIANTS_OK=false
+        return
+    fi
+
+    for insights_file in phpinsights.php phpinsights-tests.php; do
+        min_complexity=94
+        [ "$insights_file" = "phpinsights-tests.php" ] && min_complexity=95
+
+        if [ ! -f "$PROJECT_ROOT/$insights_file" ]; then
+            add_error "Missing file required for invariant check: $insights_file (phpinsights thresholds)"
+            INVARIANTS_OK=false
+            continue
+        fi
+
+        local failures
+        failures="$(php -r '
+            $config = require $argv[1];
+            $requirements = is_array($config) ? ($config["requirements"] ?? null) : null;
+            $minimums = ["min-quality" => 100, "min-complexity" => (int) $argv[2], "min-architecture" => 100, "min-style" => 100];
+            foreach ($minimums as $key => $minimum) {
+                $value = is_array($requirements) ? ($requirements[$key] ?? null) : null;
+                if (!is_int($value) && !is_float($value)) {
+                    echo "$key must be defined as a number\n";
+                } elseif ($value < $minimum) {
+                    echo "$key must not be lowered (minimum $minimum, found $value)\n";
+                }
+            }
+        ' "$PROJECT_ROOT/$insights_file" "$min_complexity" 2>&1)" || failures="${failures:-the file could not be evaluated}"
+
+        if [ -n "$failures" ]; then
+            while IFS= read -r line; do
+                add_error "Invariant violated in $insights_file: $line"
+            done <<< "$failures"
+            INVARIANTS_OK=false
+        fi
+    done
+}
+
 validate_value_invariants() {
     INVARIANTS_OK=true
 
     print_info "-> Validating protected thresholds and production security defaults..."
 
-    local number_end='[[:space:]]*(,|\}|$)'
     local msi_override='--min-(covered-)?msi'
     local msi_message="infection thresholds live only in infection.json5; do not override them on the command line"
 
-    require_pattern "infection.json5" "\"?minMsi\"?[[:space:]]*:[[:space:]]*100$number_end" "minMsi must be 100"
-    require_pattern "infection.json5" "\"?minCoveredMsi\"?[[:space:]]*:[[:space:]]*100$number_end" "minCoveredMsi must be 100"
-    require_single_key "infection.json5" "minMsi" "minMsi"
-    require_single_key "infection.json5" "minCoveredMsi" "minCoveredMsi"
     forbid_pattern "Makefile" "$msi_override" "$msi_message"
 
     local workflow
@@ -296,36 +318,9 @@ validate_value_invariants() {
         forbid_pattern "${workflow#"$PROJECT_ROOT"/}" "$msi_override" "$msi_message"
     done
 
-    local insights_file
-    for insights_file in phpinsights.php phpinsights-tests.php; do
-        local min_complexity='9[4-9]|100'
-        [ "$insights_file" = "phpinsights-tests.php" ] && min_complexity='9[5-9]|100'
-        require_pattern "$insights_file" "'min-quality'[[:space:]]*=>[[:space:]]*100[[:space:]]*," "min-quality must be 100"
-        require_pattern "$insights_file" "'min-complexity'[[:space:]]*=>[[:space:]]*($min_complexity)[[:space:]]*," "min-complexity must not be lowered (94 for src, 95 for tests)"
-        require_pattern "$insights_file" "'min-architecture'[[:space:]]*=>[[:space:]]*100[[:space:]]*," "min-architecture must be 100"
-        require_pattern "$insights_file" "'min-style'[[:space:]]*=>[[:space:]]*100[[:space:]]*," "min-style must be 100"
-        local insights_key
-        for insights_key in min-quality min-complexity min-architecture min-style; do
-            require_single_key "$insights_file" "'$insights_key'" "$insights_key"
-        done
-    done
+    validate_phpinsights_thresholds
 
-    # CORS: the shipped default is fail-closed ('(?!)' matches no origin) and the
-    # bundle config reads the allow-list only from CORS_ALLOW_ORIGIN.
-    require_single_key ".env" "^[[:space:]]*(export[[:space:]]+)?CORS_ALLOW_ORIGIN=" "CORS_ALLOW_ORIGIN"
-    require_pattern ".env" "^CORS_ALLOW_ORIGIN=['\"]?\(\?!\)['\"]?[[:space:]]*$" "the CORS_ALLOW_ORIGIN default must stay fail-closed '(?!)'"
-    require_pattern "config/packages/nelmio_cors.yaml" "allow_origin:[[:space:]]*\['%env\(CORS_ALLOW_ORIGIN\)%'\]" "allow_origin must be read from CORS_ALLOW_ORIGIN"
-    forbid_pattern "config/packages/nelmio_cors.yaml" "allow_origin:[[:space:]]*\[[^]]*\*" "allow_origin must not contain a wildcard"
-
-    # Production: the image and the compose files run APP_ENV=prod and never turn
-    # APP_DEBUG on (Symfony keeps debug off in prod).
-    require_pattern "Dockerfile" "^ENV APP_ENV=prod[[:space:]]*$" "the base image stage must default to APP_ENV=prod"
-    require_pattern "docker-compose.yml" "^[[:space:]]+APP_ENV:[[:space:]]*prod[[:space:]]*$" "the php service must run with APP_ENV=prod"
-    local debug_on="^[^#]*APP_DEBUG[:=][[:space:]]*['\"]?(1|true|yes|on)([^[:alnum:]]|$)"
-    local debug_file
-    for debug_file in Dockerfile docker-compose.yml docker-compose.prod.yml .env; do
-        forbid_pattern "$debug_file" "$debug_on" "APP_DEBUG must not be enabled in production configuration"
-    done
+    validate_structured_invariants
 
     if [ "$INVARIANTS_OK" = true ]; then
         print_success "  [OK] Protected thresholds and production security defaults hold"

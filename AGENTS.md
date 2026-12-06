@@ -507,7 +507,7 @@ runs with `BMAD_REVIEW_POST_PR_COMMENT=false` or
 - Psalm & Psalm Security: 0 errors
 - Tests: All suites green; keep coverage high
 - Infection: MSI 100 and covered MSI 100, set as `minMsi`/`minCoveredMsi` in `infection.json5` (the single source of truth; do not pass `--min-msi` flags)
-- Config lockdown: the `Config lockdown` workflow runs `scripts/validate-configuration.sh` on every pull request to `main`. Changing a locked configuration file needs a maintainer to add the `approved-config-change` label; lowering a protected threshold or weakening a production security default (fail-closed `CORS_ALLOW_ORIGIN`, `APP_DEBUG` off in prod) fails even with the label
+- Config lockdown: the `Config lockdown` workflow runs `scripts/validate-configuration.sh` on every pull request to `main` and on every push to `main`. On a pull request, changing an existing locked configuration file needs a maintainer to add the `approved-config-change` label; pushes to `main` are not label-gated because the change was already approved on its pull request. The validator, its parser helper `scripts/config_invariants.py` and the workflow are themselves locked files, and the workflow runs the base branch's validator. Lowering a protected threshold or weakening a production security default (fail-closed `CORS_ALLOW_ORIGIN`, `APP_DEBUG` off in prod) fails even with the label
 - `make ci` must finish with **"✅ CI checks successfully passed!"**
 
 ### Quality Improvement Guidelines
