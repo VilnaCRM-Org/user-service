@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Blocking and read-only: super-linter loads linter config files and plugins from the PR, so it
   # is PR-controlled code. It holds no secrets, no App token and no persisted git credentials, and
@@ -14,6 +18,7 @@ jobs:
   # fails the required `lint` check (#447). The opt-in autofix lives in lint-autofix.yml.
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -26,7 +31,7 @@ jobs:
           persist-credentials: false
 
       - name: Run Super-Linter
-        uses: super-linter/super-linter@b92721f792f381cedc002ecdbb9847a15ece5bb8
+        uses: super-linter/super-linter@4ce20838b8ab83717e78138c5b3a1407148e0918 # v8.7.0
         env:
           FILTER_REGEX_EXCLUDE: '^(/github/workspace/)?(\.github/(openapi|graphql)-spec/|tests/Load/)'
           VALIDATE_JAVASCRIPT_ES: true
@@ -39,4 +44,6 @@ jobs:
           VALIDATE_ALL_CODEBASE: false
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MULTI_STATUS: false
+          # The token is read-only, so Super-Linter must not try to post a summary comment.
+          ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
           GITHUB_TOKEN: ${{ github.token }}

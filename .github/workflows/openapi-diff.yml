@@ -1,8 +1,8 @@
 name: openapi-diff
 
 # Read-only: this workflow runs the pull request's code, so it never holds a write token.
-# The generated spec is committed by openapi-spec-commit.yml, a workflow_run workflow that only
-# copies the validated artifact (#478).
+# It fails when the committed spec differs from the generated one: run `make generate-openapi-spec`
+# and commit the result. Nothing commits to the pull request branch (#450).
 on:
   pull_request:
     branches: ['main']
@@ -10,9 +10,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   openapi-diff:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -43,13 +48,24 @@ jobs:
       - name: Generate openapi spec
         run: php bin/console --env=test api:openapi:export --yaml --output=.github/openapi-spec/spec.yaml
 
-      - name: Upload openapi spec
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: openapi-spec
-          path: .github/openapi-spec/spec.yaml
-          if-no-files-found: error
-          retention-days: 1
+      - name: Fail when the committed openapi spec is stale
+        run: |
+          spec=".github/openapi-spec/spec.yaml"
+          entries="$(git ls-files --stage -- "$spec")"
+          if [ "$(printf '%s\n' "$entries" | grep -c .)" -ne 1 ] || ! printf '%s\n' "$entries" | grep -q '^100644 '; then
+            echo "::error file=$spec::$spec must be one regular tracked file (mode 100644); it is deleted, a symlink or not tracked. Run 'make generate-openapi-spec' and commit it."
+            exit 1
+          fi
+          for part in .github .github/openapi-spec .github/openapi-spec/spec.yaml; do
+            if [ -L "$part" ]; then
+              echo "::error file=$spec::$part is a symlink; the spec must be a regular file in a regular directory."
+              exit 1
+            fi
+          done
+          if ! git diff --exit-code -- "$spec"; then
+            echo "::error file=$spec::The committed openapi spec is out of date. Run 'make generate-openapi-spec' and commit $spec."
+            exit 1
+          fi
 
       - name: Check out master branch
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5

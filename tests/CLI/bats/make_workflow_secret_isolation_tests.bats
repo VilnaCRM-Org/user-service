@@ -97,6 +97,28 @@ YAML
   assert_output --partial "workflow.yml:push: pull_request workflow grants contents: write"
 }
 
+@test "workflow secret isolation check fails when a pull_request job has packages write" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  pull_request:
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+YAML
+
+  run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
+  assert_failure
+  assert_output --partial "workflow.yml:publish: pull_request workflow grants packages: write"
+}
+
 @test "workflow secret isolation check fails when a pull_request workflow has top level write-all" {
   write_workflow <<'YAML'
 name: fixture
@@ -115,6 +137,7 @@ YAML
   run make check-workflow-secret-isolation CI=1 WORKFLOWS_DIR="$fixture_dir"
   assert_failure
   assert_output --partial "workflow.yml:(workflow): pull_request workflow grants contents: write"
+  assert_output --partial "workflow.yml:(workflow): pull_request workflow grants packages: write"
 }
 
 @test "workflow secret isolation check applies the read-only rules to pull_request_target" {

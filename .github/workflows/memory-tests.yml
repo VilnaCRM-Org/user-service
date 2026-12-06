@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: memory-tests-${{ github.ref }}
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
 
 jobs:

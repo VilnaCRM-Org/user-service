@@ -1,3 +1,6 @@
+/.github/workflows/ @Kravalg @dmytrocraft
+/scripts/lint-workflows.sh @Kravalg @dmytrocraft
+/scripts/workflow-lint/ @Kravalg @dmytrocraft
 /.github/CODEOWNERS @Kravalg @dmytrocraft
 /.github/workflows/publish-poc-images.yml @Kravalg @dmytrocraft
 /scripts/poc_image_publisher.py @Kravalg @dmytrocraft

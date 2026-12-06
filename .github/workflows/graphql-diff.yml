@@ -2,18 +2,24 @@ name: GraphQL spec backward comparability
 
 # Read-only. The `Openapi-diff` job runs the pull request's code with `contents: read` only. The
 # `GraphQL Inspector` job runs no PR code and holds only `checks: write` and `github.token`.
-# Neither has a secret or persisted git credentials. The spec is committed by
-# graphql-spec-commit.yml, a workflow_run workflow that only copies the validated artifact (#478).
+# Neither has a secret or persisted git credentials. The `Openapi-diff` job fails when the committed
+# spec differs from the generated one: run `make generate-graphql-spec` and commit the result.
+# Nothing commits to the pull request branch (#450).
 on:
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   graphql-diff:
     name: Openapi-diff
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -40,17 +46,29 @@ jobs:
       - name: Copy graphql spec to host
         run: docker cp user-service-php-1:/srv/app/.github/graphql-spec/spec .github/graphql-spec/spec
 
-      - name: Upload GraphQL spec
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: graphql-spec
-          path: .github/graphql-spec/spec
-          if-no-files-found: error
-          retention-days: 1
+      - name: Fail when the committed GraphQL spec is stale
+        run: |
+          spec=".github/graphql-spec/spec"
+          entries="$(git ls-files --stage -- "$spec")"
+          if [ "$(printf '%s\n' "$entries" | grep -c .)" -ne 1 ] || ! printf '%s\n' "$entries" | grep -q '^100644 '; then
+            echo "::error file=$spec::$spec must be one regular tracked file (mode 100644); it is deleted, a symlink or not tracked. Run 'make generate-graphql-spec' and commit it."
+            exit 1
+          fi
+          for part in .github .github/graphql-spec .github/graphql-spec/spec; do
+            if [ -L "$part" ]; then
+              echo "::error file=$spec::$part is a symlink; the spec must be a regular file in a regular directory."
+              exit 1
+            fi
+          done
+          if ! git diff --exit-code -- "$spec"; then
+            echo "::error file=$spec::The committed GraphQL spec is out of date. Run 'make generate-graphql-spec' and commit $spec."
+            exit 1
+          fi
 
   graphql-inspector:
     name: GraphQL Inspector
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: graphql-diff
     # Dependabot PRs get a read-only token, so this job's `checks: write` check run cannot be created.
     if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
@@ -64,34 +82,6 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Download GraphQL spec
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: graphql-spec
-          path: ${{ runner.temp }}/graphql-spec
-
-      - name: Install the generated spec with a symlink-safe guard
-        run: |
-          set -euo pipefail
-          src="$RUNNER_TEMP/graphql-spec/spec"
-          rel=".github/graphql-spec/spec"
-          if [ ! -f "$src" ] || [ -L "$src" ]; then
-            echo "::error::The artifact is not a regular file"; exit 1
-          fi
-          workspace="$(realpath "$GITHUB_WORKSPACE")"
-          for part in .github .github/graphql-spec .github/graphql-spec/spec; do
-            if [ -L "$workspace/$part" ]; then
-              echo "::error::$part is a symlink"; exit 1
-            fi
-          done
-          dest="$workspace/$rel"
-          if [ -d "$dest" ]; then echo "::error::$rel is a directory"; exit 1; fi
-          mkdir -p "$(dirname "$dest")"
-          if [ "$(realpath -m "$dest")" != "$dest" ]; then
-            echo "::error::$rel does not resolve to its fixed destination"; exit 1
-          fi
-          cp -- "$src" "$dest"
 
       - name: GraphQL Inspector
         uses: graphql-hive/graphql-inspector@7180fcae8260a734d526d66157c1a361c00f04d6 # release-1787234790800

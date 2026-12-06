@@ -6,8 +6,8 @@ name: Lint autofix
 #
 # Read-only: super-linter loads linter config files and plugins from the PR, so it is
 # PR-controlled code. This workflow holds no secrets, no App token and no persisted git
-# credentials, and it only produces a patch as data. lint-fixes-commit.yml validates and applies
-# the patch with the default branch's validator (#478).
+# credentials, and it only produces a patch as data. Nothing commits the patch: download the
+# `lint-fixes-patch` artifact of the run and apply it in your branch with `git apply` (#450).
 on:
   pull_request:
     branches: ['main']
@@ -16,10 +16,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   autofix:
     if: contains(github.event.pull_request.labels.*.name, 'lint-autofix')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -38,7 +43,7 @@ jobs:
       # A fixer: failures are reported by the blocking `lint` job, not here.
       - name: Run Super-Linter
         continue-on-error: true
-        uses: super-linter/super-linter@b92721f792f381cedc002ecdbb9847a15ece5bb8
+        uses: super-linter/super-linter@4ce20838b8ab83717e78138c5b3a1407148e0918 # v8.7.0
         env:
           FILTER_REGEX_EXCLUDE: '^(/github/workspace/)?(\.github/(openapi|graphql)-spec/|tests/Load/)'
           VALIDATE_JAVASCRIPT_ES: true
@@ -54,6 +59,8 @@ jobs:
           VALIDATE_ALL_CODEBASE: false
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MULTI_STATUS: false
+          # The token is read-only, so Super-Linter must not try to post a summary comment.
+          ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
           GITHUB_TOKEN: ${{ github.token }}
 
       - name: Create fix patch
