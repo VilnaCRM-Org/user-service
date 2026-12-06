@@ -22,18 +22,18 @@ fi
 
 clean_output="$(sed 's/\x1b\[[0-9;]*m//g' "$output_file")"
 
-if printf '%s\n' "$clean_output" | grep -aEq "FAILURES!|ERRORS!"; then
+if grep -aE "FAILURES!|ERRORS!" >/dev/null <<<"$clean_output"; then
     echo "❌ TEST FAILURE: $test_failure"
     exit 1
 fi
 
-lines_row="$(printf '%s\n' "$clean_output" | grep -a "^  Lines:" | head -1 || true)"
-coverage="$(printf '%s\n' "$lines_row" | awk '{print $2}' | sed 's/%//')"
-counts="$(printf '%s\n' "$lines_row" | sed -nE 's/.*\(([0-9]+)\/([0-9]+)\).*/\1 \2/p')"
+lines_row="$(awk '/^  Lines:/ { print; exit }' <<<"$clean_output")"
+coverage="$(awk '{ sub(/%/, "", $2); print $2 }' <<<"$lines_row")"
+counts="$(sed -nE 's/.*\(([0-9]+)\/([0-9]+)\).*/\1 \2/p' <<<"$lines_row")"
 covered="${counts%% *}"
 total="${counts##* }"
 
-if ! printf '%s\n' "$coverage" | grep -Eq '^[0-9]+(\.[0-9]+)?$' || [ -z "$counts" ] || [ "$total" -eq 0 ]; then
+if ! grep -Eq '^[0-9]+(\.[0-9]+)?$' <<<"$coverage" || [ -z "$counts" ] || [ "$total" -eq 0 ]; then
     echo "❌ ERROR: Could not parse ${label:+$label }coverage from output"
     exit 1
 fi

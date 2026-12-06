@@ -124,3 +124,25 @@ write_summary() {
   assert_failure
   assert_output --partial "Could not parse coverage from output"
 }
+
+@test "coverage gate fails on FAILURES followed by a large trailing report (no SIGPIPE false pass)" {
+  write_summary "100.00%" "500/500"
+  printf 'FAILURES!\nTests: 3, Assertions: 3, Failures: 1.\n' >> "$OUTPUT_FILE"
+  yes 'trailing report line padding padding padding' | head -n 200000 >> "$OUTPUT_FILE"
+
+  run "$SCRIPT" "$OUTPUT_FILE"
+
+  assert_failure
+  assert_output --partial "TEST FAILURE"
+}
+
+@test "coverage gate passes with a large report before and after a valid 100% row" {
+  yes 'leading report line padding padding padding' | head -n 200000 > "$OUTPUT_FILE"
+  printf '  Lines:   100.00%% (500/500)\n' >> "$OUTPUT_FILE"
+  yes 'trailing report line padding padding padding' | head -n 200000 >> "$OUTPUT_FILE"
+
+  run "$SCRIPT" "$OUTPUT_FILE"
+
+  assert_success
+  assert_output --partial "COVERAGE SUCCESS: Line coverage is 100.00%"
+}
