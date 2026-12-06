@@ -96,7 +96,9 @@ make ci
 | Security taint      | `make psalm-security`    | Security vulnerability scan  |
 | Architecture        | `make deptrac`           | Layer boundary validation    |
 | Code style          | `make phpcsfixer`        | Auto-fix PSR-12 style        |
-| Composer validation | `make composer-validate` | Validate composer.json       |
+| Code style (CI)     | `make phpcsfixer-check`  | Dry run, fails on violations |
+| Code quality (CI)   | `make phpinsights-ci`    | PHPInsights without `--fix`  |
+| Composer validation | `make composer-validate` | Strict composer validation   |
 
 ### Testing Commands
 

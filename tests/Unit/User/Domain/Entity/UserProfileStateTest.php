@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Unit\User\Domain\Entity;
 
 use App\User\Domain\Entity\User;
-use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\Event\EmailChangedEvent;
+use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
 use App\User\Domain\Exception\PasswordAlreadySetException;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;

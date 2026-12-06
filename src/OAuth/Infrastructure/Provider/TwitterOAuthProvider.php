@@ -127,8 +127,8 @@ final class TwitterOAuthProvider implements OAuthProviderInterface
     {
         $token = new AccessToken(['access_token' => $accessToken]);
 
-        /** @var TwitterUser $owner */
         $owner = $this->twitter->getResourceOwner($token);
+        assert($owner instanceof TwitterUser);
 
         return $owner;
     }

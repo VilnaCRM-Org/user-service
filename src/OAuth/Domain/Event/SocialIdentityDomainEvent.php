@@ -8,7 +8,7 @@ use App\Shared\Domain\Bus\Event\DomainEvent;
 
 /**
  * What the events of a social identity change share: whose account, which provider
-and the session that made the change.
+ * and the session that made the change.
  */
 abstract class SocialIdentityDomainEvent extends OAuthDomainEvent
 {

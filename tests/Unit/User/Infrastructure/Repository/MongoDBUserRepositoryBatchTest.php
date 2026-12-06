@@ -11,21 +11,12 @@ use App\User\Domain\Entity\User;
 use App\User\Domain\Exception\DuplicateEmailException;
 use App\User\Infrastructure\Repository\MongoDBUserBatchRollback;
 use App\User\Infrastructure\Repository\MongoDBUserRepository;
-use function array_map;
-use function array_slice;
-use function array_values;
-use function count;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
-use function implode;
-use function intdiv;
-use function mb_strtolower;
-use function min;
 use MongoDB\Collection;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\NullLogger;
 use RuntimeException;
-use function sprintf;
 
 final class MongoDBUserRepositoryBatchTest extends UnitTestCase
 {

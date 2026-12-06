@@ -10,11 +10,6 @@ use App\Tests\Unit\UnitTestCase;
 
 abstract class SocialIdentityDomainEventTestCase extends UnitTestCase
 {
-    /** @return class-string<SocialIdentityDomainEvent> */
-    abstract protected function eventClass(): string;
-
-    abstract protected function expectedEventName(): string;
-
     final public function testEventNameReturnsExpectedValue(): void
     {
         $eventClass = $this->eventClass();
@@ -60,4 +55,9 @@ abstract class SocialIdentityDomainEventTestCase extends UnitTestCase
         $this->assertSame($occurredOn, $event->occurredOn());
         $this->assertSame($body, $event->toPrimitives());
     }
+
+    /** @return class-string<SocialIdentityDomainEvent> */
+    abstract protected function eventClass(): string;
+
+    abstract protected function expectedEventName(): string;
 }

@@ -14,7 +14,6 @@ use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 
 final class PasskeySignUpAuthenticationRollbackTest extends PasskeySignUpCommandHandlerTestCase
 {
-
     public function testCompleteSignupDeletesUserWhenAuthenticationIssueFails(): void
     {
         $failure = new RuntimeException('Authentication unavailable.');

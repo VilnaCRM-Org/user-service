@@ -72,6 +72,7 @@ final class PasskeyConfigurationFactoryBoundaryTest extends UnitTestCase
             $ttl
         );
     }
+
     private function factory(): PasskeyConfigurationFactory
     {
         return new PasskeyConfigurationFactory(

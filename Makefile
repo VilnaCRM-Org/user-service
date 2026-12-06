@@ -263,8 +263,11 @@ bats: ## Run tests for bash commands
 phpcsfixer: ## A tool to automatically fix PHP Coding Standards issues
 	$(RUN_PHP_CS_FIXER)
 
+phpcsfixer-check: ## Check PHP Coding Standards without modifying files (dry run with diff, fails on any violation)
+	$(RUN_PHP_CS_FIXER) --dry-run --diff
+
 composer-validate: ## The validate command validates a given composer.json and composer.lock
-	$(COMPOSER) validate
+	$(COMPOSER) validate --strict
 
 check-requirements: ## Checks requirements for running Symfony and gives useful recommendations to optimize PHP for Symfony.
 	$(EXEC_ENV) $(SYMFONY_BIN) check:requirements
@@ -304,6 +307,10 @@ phpmd: ## Instant PHP MD quality checks, static analysis, and complexity insight
 phpinsights: phpmd ## Instant PHP quality checks, static analysis, and complexity insights
 	$(EXEC_ENV) ./vendor/bin/phpinsights --no-interaction --flush-cache --fix --ansi --disable-security-check
 	$(EXEC_ENV) ./vendor/bin/phpinsights analyse tests --no-interaction --flush-cache --fix --disable-security-check --config-path=phpinsights-tests.php
+
+phpinsights-ci: phpmd ## Strict PHP Insights analysis for CI (no --fix, so the committed code is scored as-is)
+	$(EXEC_ENV) ./vendor/bin/phpinsights --no-interaction --flush-cache --ansi --disable-security-check
+	$(EXEC_ENV) ./vendor/bin/phpinsights analyse tests --no-interaction --flush-cache --disable-security-check --config-path=phpinsights-tests.php
 
 unit-tests: ## Run unit tests with the 100% line-coverage gate (UNIT_COVERAGE_CLOVER=<path> also writes a clover file)
 	@echo "Running unit tests with coverage requirement of 100%..."

@@ -16,12 +16,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 final class OAuthCallbackControllerTest extends OAuthCallbackControllerTestCase
 {
-    #[\Override]
-    protected function frontendUrl(): string
-    {
-        return 'http://localhost:3000';
-    }
-
     public function testInvokeReturnsJsonResponseOnSuccess(): void
     {
         $this->arrangeDirectSignIn();
@@ -294,6 +288,12 @@ final class OAuthCallbackControllerTest extends OAuthCallbackControllerTestCase
         );
 
         $this->invokeController();
+    }
+
+    #[\Override]
+    protected function frontendUrl(): string
+    {
+        return 'http://localhost:3000';
     }
 
     private function arrangeDirectSignIn(): void

@@ -17,7 +17,6 @@ use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 
 final class PasskeyRegistrationCommandHandlerTest extends PasskeyCommandHandlerTestCase
 {
-
     public function testStartSignupRejectsExistingEmail(): void
     {
         $email = $this->objects->user('signupEmail');

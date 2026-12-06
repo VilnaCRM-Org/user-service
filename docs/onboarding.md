@@ -98,6 +98,8 @@ In general, we use **PSR-12**. Check the specific repository’s documentation.
     make phpcsfixer
     make psalm
     make phpinsights
+    make phpcsfixer-check
+    make phpinsights-ci
   ```
   for instructions on how to fix code style automatically.
 

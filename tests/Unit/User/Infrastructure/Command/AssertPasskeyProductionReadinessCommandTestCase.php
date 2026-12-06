@@ -10,7 +10,6 @@ use App\User\Domain\Entity\PasskeyChallenge;
 use App\User\Domain\Entity\PasskeyCredential;
 use App\User\Infrastructure\Command\AssertPasskeyProductionReadinessCommand;
 use ArrayIterator;
-use ArrayObject;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use MongoDB\Collection;
 use MongoDB\Model\IndexInfo;

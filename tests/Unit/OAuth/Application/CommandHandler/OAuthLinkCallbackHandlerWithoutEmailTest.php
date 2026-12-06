@@ -70,8 +70,7 @@ final class OAuthLinkCallbackHandlerWithoutEmailTest extends OAuthLinkFlowTestCa
     private function createIdentities(
         string $userId,
         string $name,
-    ): SocialIdentityRepositoryInterface
-    {
+    ): SocialIdentityRepositoryInterface {
         $identities = $this->createMock(SocialIdentityRepositoryInterface::class);
         $identities->method('findByProviderAndProviderId')->willReturn(null);
         $identities->method('findByUserIdAndProvider')->willReturn(null);

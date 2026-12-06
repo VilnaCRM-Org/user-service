@@ -145,12 +145,14 @@ final class MongoDBSocialIdentityRepository extends ServiceDocumentRepository im
     {
         $message = $error->getMessage();
 
-        return match (true) {
-            str_contains($message, self::PROVIDER_ACCOUNT_INDEX)
-                => new ProviderAccountAlreadyLinkedException(),
-            str_contains($message, self::USER_PROVIDER_INDEX)
-                => new ProviderAlreadyLinkedException(),
-            default => $error,
-        };
+        if (str_contains($message, self::PROVIDER_ACCOUNT_INDEX)) {
+            return new ProviderAccountAlreadyLinkedException();
+        }
+
+        if (str_contains($message, self::USER_PROVIDER_INDEX)) {
+            return new ProviderAlreadyLinkedException();
+        }
+
+        return $error;
     }
 }

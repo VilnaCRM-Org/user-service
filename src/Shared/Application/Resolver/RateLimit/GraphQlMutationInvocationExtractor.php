@@ -47,8 +47,8 @@ final readonly class GraphQlMutationInvocationExtractor
     public function extract(Request $request): array
     {
         if ($request->attributes->has(self::INVOCATIONS_ATTRIBUTE)) {
-            /** @var list<GraphQlMutationInvocation> $cached */
             $cached = $request->attributes->get(self::INVOCATIONS_ATTRIBUTE);
+            assert(is_array($cached) && array_is_list($cached));
 
             return $cached;
         }

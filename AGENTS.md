@@ -219,7 +219,9 @@ The User Service handles user registration, authentication, password reset, and 
 
 - `make phpcsfixer` — Auto-fix code style (PSR-12)
 - `make psalm` — Static analysis
-- `make phpinsights` — Code quality analysis
+- `make phpcsfixer-check` — Check code style without modifying files (dry run with diff; runs in CI)
+- `make phpinsights` — Code quality analysis (applies `--fix` locally)
+- `make phpinsights-ci` — Strict code quality analysis without `--fix` (runs in CI)
 - `make deptrac` — Architecture validation
 
 ### Comprehensive CI Quality Checks
@@ -228,7 +230,7 @@ The User Service handles user registration, authentication, password reset, and 
 
 - `make ci` — Runs all checks (composer validation, security, code style, static analysis, architecture, full test suite, mutation testing). **Must end with "✅ CI checks successfully passed!"**
 
-**Individual CI commands:** `make composer-validate`, `make check-requirements`, `make check-security`, `make psalm-security`, `make all-tests`, `make phpinsights`, `make deptrac`, `make infection`
+**Individual CI commands:** `make composer-validate`, `make check-requirements`, `make check-security`, `make psalm-security`, `make all-tests`, `make phpinsights`, `make phpinsights-ci`, `make phpcsfixer-check`, `make deptrac`, `make infection`
 
 ### Load Testing Commands
 
