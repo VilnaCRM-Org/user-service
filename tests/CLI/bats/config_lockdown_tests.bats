@@ -235,6 +235,17 @@ PY
   assert_output --partial "Invariant violated in docker-compose.yml: service php must run with APP_ENV=prod"
 }
 
+@test "APP_ENV dev in the production compose file fails even with approval" {
+  setup_lockdown_repo
+  echo "      APP_ENV: dev" >> "$TEMP_REPO/docker-compose.prod.yml"
+  commit_all
+
+  run_lockdown CONFIG_CHANGE_APPROVED=true
+
+  assert_failure
+  assert_output --partial "Invariant violated in docker-compose.prod.yml: service php must run with APP_ENV=prod"
+}
+
 @test "prod defaults only in another Dockerfile stage fails" {
   setup_lockdown_repo
   sed -i 's/^ENV APP_ENV=prod$/ENV APP_ENV=dev/; s/^ENV APP_ENV=dev \\$/ENV APP_ENV=prod \\/' "$TEMP_REPO/Dockerfile"
