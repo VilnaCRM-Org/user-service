@@ -182,7 +182,10 @@ Additionally, we use:
   JavaScript files with Super-Linter and blocks the pull request on a finding; it never fixes or
   pushes anything. The generated specs under `.github/openapi-spec/` and `.github/graphql-spec/`
   and the K6 scripts under `tests/Load/` (gated by the ESLint workflow) are excluded. To let a bot commit the Prettier fixes to your branch, add the `lint-autofix` label
-  to the pull request. The `Lint autofix` workflow is not a required check.
+  to the pull request. The bot commits only to a same-repository, non-Dependabot pull request
+  whose branch is not the default branch; a fork pull request still gets the patch as an artifact
+  but no commit (see [CI credential isolation](security.md#ci-credential-isolation)). The
+  `Lint autofix` workflow is not a required check.
 - **CodeRabbit** for code reviews and AI suggestions (final external check).
 - **Snyk** for security scanning.
 

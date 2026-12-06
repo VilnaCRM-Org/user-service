@@ -106,3 +106,13 @@ filter_regex() {
   run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "/github/workspace/docs/tests/Loader.md" "$regex"
   assert_failure
 }
+
+@test "the exclude pattern matches only repository-root paths" {
+  regex="$(filter_regex "$LINT")"
+  run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "docs/tests/Load/example.yaml" "$regex"
+  assert_failure
+  run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "/github/workspace/docs/tests/Load/example.yaml" "$regex"
+  assert_failure
+  run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "docs/.github/openapi-spec/spec.yaml" "$regex"
+  assert_failure
+}
