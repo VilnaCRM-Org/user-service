@@ -5,21 +5,22 @@ declare(strict_types=1);
 namespace App\Shared\Infrastructure\Fixture\Seeder;
 
 use App\Shared\Infrastructure\Fixture\SchemathesisFixtures;
-use App\User\Domain\Entity\ConfirmationToken;
 use App\User\Domain\Entity\UserInterface;
+use App\User\Domain\Factory\ConfirmationTokenFactory;
 use App\User\Domain\Repository\TokenRepositoryInterface;
 use DateTimeImmutable;
 
 final readonly class SchemathesisConfirmationTokenSeeder
 {
     public function __construct(
-        private TokenRepositoryInterface $tokenRepository
+        private TokenRepositoryInterface $tokenRepository,
+        private ConfirmationTokenFactory $tokenFactory
     ) {
     }
 
     public function seedToken(UserInterface $user): void
     {
-        $token = new ConfirmationToken(
+        $token = $this->tokenFactory->createFromPlainToken(
             SchemathesisFixtures::CONFIRMATION_TOKEN,
             $user->getId()
         );

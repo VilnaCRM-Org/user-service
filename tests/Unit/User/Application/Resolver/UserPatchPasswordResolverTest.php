@@ -19,45 +19,25 @@ final class UserPatchPasswordResolverTest extends UnitTestCase
         $this->passwordResolver = new UserPatchPasswordResolver();
     }
 
-    public function testPasswordResolverReturnsFallbackWhenNotProvided(): void
+    public function testPasswordResolverReturnsNullWhenNotProvided(): void
     {
-        $candidate = $this->faker->password();
-        $fallback = $this->faker->password();
-
-        $result = $this->passwordResolver->resolve(
-            $candidate,
-            $fallback,
-            false
+        $this->assertNull(
+            $this->passwordResolver->resolve($this->faker->password(), false)
         );
-
-        $this->assertSame($fallback, $result);
     }
 
-    public function testPasswordResolverReturnsFallbackForNullCandidate(): void
+    public function testPasswordResolverReturnsNullForNullCandidate(): void
     {
-        $fallback = $this->faker->password();
-
-        $result = $this->passwordResolver->resolve(
-            null,
-            $fallback,
-            true
-        );
-
-        $this->assertSame($fallback, $result);
+        $this->assertNull($this->passwordResolver->resolve(null, true));
     }
 
     public function testPasswordResolverTrimsValueWhenProvided(): void
     {
         $password = $this->faker->password();
-        $rawPassword = '  ' . $password . '  ';
-        $fallback = $this->faker->password();
 
-        $result = $this->passwordResolver->resolve(
-            $rawPassword,
-            $fallback,
-            true
+        $this->assertSame(
+            $password,
+            $this->passwordResolver->resolve('  ' . $password . '  ', true)
         );
-
-        $this->assertSame($password, $result);
     }
 }

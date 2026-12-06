@@ -3,6 +3,13 @@ oauth2_server:
   resource: '@LeagueOAuth2ServerBundle/config/routes.php'
   type: php
 
+user_avatar_serve:
+  path: /api/avatars/{key}
+  controller: App\User\Application\Controller\AvatarController
+  methods: [GET]
+  requirements:
+    key: '[a-f0-9]{32}\.webp'
+
 oauth_social_initiate:
   path: /api/auth/social/{provider}
   controller: App\OAuth\Application\Controller\OAuthInitiateController
@@ -12,3 +19,8 @@ oauth_social_callback:
   path: /api/auth/social/{provider}/callback
   controller: App\OAuth\Application\Controller\OAuthCallbackController
   methods: [GET]
+
+oauth_social_link_start:
+  path: /api/social-identities/{provider}/link
+  controller: App\OAuth\Application\Controller\SocialLinkStartController
+  methods: [POST]

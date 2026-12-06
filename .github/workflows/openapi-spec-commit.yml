@@ -1,0 +1,116 @@
+name: openapi-spec commit
+
+# Privileged: workflow_run workflows run the default branch's definition, so this one never
+# runs code from the pull request. It copies one validated data file produced by the
+# "openapi-diff" workflow and pushes it with the repository-scoped GitHub App token, so the
+# pull_request workflows run again on the bot commit (a github.token push would not) (#478).
+on:
+  workflow_run:
+    workflows: ['openapi-diff']
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  commit-spec:
+    name: Commit openapi spec
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.actor.login != 'dependabot[bot]' && github.event.workflow_run.head_branch != github.event.repository.default_branch }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Generate token with necessary permissions
+        id: generate_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ secrets.VILNACRM_APP_ID }}
+          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Checkout Repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          token: ${{ steps.generate_token.outputs.token }}
+          ref: ${{ github.event.workflow_run.head_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the branch still points at the tested commit
+        id: fresh
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The branch moved after the tested commit; a newer run will handle it"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download openapi spec
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: openapi-spec
+          path: ${{ runner.temp }}/openapi-spec
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Install the generated spec with a symlink-safe guard
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/openapi-spec/spec.yaml"
+          rel=".github/openapi-spec/spec.yaml"
+          if [ ! -f "$src" ] || [ -L "$src" ]; then
+            echo "::error::The artifact is not a regular file"; exit 1
+          fi
+          workspace="$(realpath "$GITHUB_WORKSPACE")"
+          for part in .github .github/openapi-spec .github/openapi-spec/spec.yaml; do
+            if [ -L "$workspace/$part" ]; then
+              echo "::error::$part is a symlink"; exit 1
+            fi
+          done
+          dest="$workspace/$rel"
+          if [ -d "$dest" ]; then echo "::error::$rel is a directory"; exit 1; fi
+          mkdir -p "$(dirname "$dest")"
+          if [ "$(realpath -m "$dest")" != "$dest" ]; then
+            echo "::error::$rel does not resolve to its fixed destination"; exit 1
+          fi
+          cp -- "$src" "$dest"
+
+      - name: Configure Git token auth
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        run: |
+          cat > "$RUNNER_TEMP/git-askpass.sh" <<'EOF'
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) echo "x-access-token" ;;
+            *Password*) echo "$PUSH_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$RUNNER_TEMP/git-askpass.sh"
+          echo "GIT_ASKPASS=$RUNNER_TEMP/git-askpass.sh" >> "$GITHUB_ENV"
+          echo "GIT_TERMINAL_PROMPT=0" >> "$GITHUB_ENV"
+
+      # Stage the one validated file and push with a lease on the tested commit: the push is
+      # refused when the branch moved after the stale check.
+      - name: Commit and push
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        env:
+          PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          git add -- .github/openapi-spec/spec.yaml
+          if git diff --cached --quiet; then
+            echo "No spec changes to commit"; exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "feat(#$PR_NUMBER): generate openapi spec"
+          git push --force-with-lease="refs/heads/$BRANCH:$TESTED_SHA" \
+            origin "HEAD:refs/heads/$BRANCH"

@@ -35,15 +35,17 @@ final class UserGraphQLRequestExecutor
         $this->userOperationsState->response = $response;
     }
 
-    public function sendRawPayload(string $payload): void
-    {
+    public function sendRawPayload(
+        string $payload,
+        string $contentType = 'application/json'
+    ): void {
         $request = Request::create(
             self::GRAPHQL_ENDPOINT_URI,
             'POST',
             [],
             [],
             [],
-            $this->buildHeaders(),
+            ['CONTENT_TYPE' => $contentType] + $this->buildHeaders(),
             $payload
         );
         $response = $this->kernel->handle($request);
@@ -76,6 +78,23 @@ final class UserGraphQLRequestExecutor
         }
 
         return $headers;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function buildCookies(): array
+    {
+        $authCookieToken = $this->userOperationsState->authCookieToken;
+        if (
+            $this->userOperationsState->useAuthCookie === true
+            && is_string($authCookieToken)
+            && $authCookieToken !== ''
+        ) {
+            return ['__Host-auth_token' => $authCookieToken];
+        }
+
+        return [];
     }
 
     /**
@@ -115,7 +134,7 @@ final class UserGraphQLRequestExecutor
             self::GRAPHQL_ENDPOINT_URI,
             'POST',
             [],
-            [],
+            $this->buildCookies(),
             [],
             $headers,
             \Safe\json_encode(['query' => $this->state->getQuery()])

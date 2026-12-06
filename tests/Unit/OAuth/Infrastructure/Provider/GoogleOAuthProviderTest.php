@@ -9,13 +9,12 @@ use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use App\OAuth\Infrastructure\Provider\GoogleOAuthProvider;
-use App\Tests\Unit\UnitTestCase;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Provider\Google;
 use League\OAuth2\Client\Provider\GoogleUser;
 use League\OAuth2\Client\Token\AccessToken;
 
-final class GoogleOAuthProviderTest extends UnitTestCase
+final class GoogleOAuthProviderTest extends OAuthProviderTestCase
 {
     private Google $google;
     private GoogleOAuthProvider $provider;
@@ -197,13 +196,37 @@ final class GoogleOAuthProviderTest extends UnitTestCase
 
     public function testFetchProfileThrowsOAuthProviderExceptionOnApiError(): void
     {
-        $this->google->method('getResourceOwner')
-            ->willThrowException(new \RuntimeException('API unavailable'));
+        $failure = new \RuntimeException('API unavailable');
+        $this->google->method('getResourceOwner')->willThrowException($failure);
 
-        $this->expectException(OAuthProviderException::class);
-        $this->expectExceptionMessageMatches('/google/');
+        $this->assertWrapsFailure(
+            'google',
+            $failure,
+            fn () => $this->provider->fetchProfile($this->faker->sha256())
+        );
+    }
 
-        $this->provider->fetchProfile($this->faker->sha256());
+    public function testFetchProviderIdReturnsTheIdWithoutAVerifiedEmail(): void
+    {
+        $owner = $this->createMock(GoogleUser::class);
+        $owner->method('getEmail')->willReturn(null);
+        $owner->method('getEmailVerified')->willReturn(false);
+        $owner->method('getId')->willReturn(12345);
+        $this->google->method('getResourceOwner')->willReturn($owner);
+
+        $this->assertSame('12345', $this->provider->fetchProviderId('token'));
+    }
+
+    public function testFetchProviderIdWrapsFailuresIntoProviderException(): void
+    {
+        $failure = new \RuntimeException('API unavailable');
+        $this->google->method('getResourceOwner')->willThrowException($failure);
+
+        $this->assertWrapsFailure(
+            'google',
+            $failure,
+            fn () => $this->provider->fetchProviderId($this->faker->sha256())
+        );
     }
 
     public function testExchangeCodeWithoutPkceVerifier(): void

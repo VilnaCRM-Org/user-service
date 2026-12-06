@@ -6,7 +6,7 @@ namespace App\Tests\Unit\User\Domain\Entity;
 
 use App\Shared\Domain\Collection\DomainEventCollection;
 use App\User\Domain\Entity\User;
-use App\User\Domain\Event\EmailChangedEvent;
+use App\User\Domain\Event\EmailChangeRequestedEvent;
 use App\User\Domain\Event\PasswordChangedEvent;
 use App\User\Domain\Event\UserConfirmedEvent;
 use App\User\Domain\ValueObject\UserUpdate;
@@ -62,6 +62,29 @@ final class UserTest extends UserTestCase
         $this->assertTrue($this->user->isConfirmed());
     }
 
+    public function testConfirmLeavesEmailAndPendingEmailUntouched(): void
+    {
+        $originalEmail = $this->user->getEmail();
+        $originalNormalizedEmail = $this->user->getNormalizedEmail();
+        $pendingEmail = $this->faker->unique()->safeEmail();
+        $this->user->setPendingEmail($pendingEmail);
+        $token =
+            $this->confirmationTokenFactory->create($this->faker->uuid());
+        $eventID = $this->faker->uuid();
+        $this->userConfirmedEventFactory->method('create')
+            ->willReturn(new UserConfirmedEvent($token->getTokenValue(), $eventID));
+
+        $this->user->confirm($token, $eventID, $this->userConfirmedEventFactory);
+
+        $this->assertTrue($this->user->isConfirmed());
+        $this->assertSame($originalEmail, $this->user->getEmail());
+        $this->assertSame(
+            $originalNormalizedEmail,
+            $this->user->getNormalizedEmail()
+        );
+        $this->assertSame($pendingEmail, $this->user->getPendingEmail());
+    }
+
     public function testUpdate(): void
     {
         $oldEmail = $this->user->getEmail();
@@ -69,7 +92,10 @@ final class UserTest extends UserTestCase
         $hashedNewPassword = $this->faker->password();
         $eventID = $this->faker->uuid();
 
-        $expectedEvent = $this->setupEmailChangedEventFactoryMock($oldEmail, $eventID);
+        $expectedEvent = $this->setupEmailChangeRequestedFactoryMock(
+            $updateData->newEmail,
+            $eventID
+        );
 
         $events = $this->user->update(
             $updateData,
@@ -79,6 +105,7 @@ final class UserTest extends UserTestCase
         );
 
         $this->makeUpdateAssertions($events, $updateData, $hashedNewPassword, $expectedEvent);
+        $this->assertSame($oldEmail, $this->user->getEmail());
     }
 
     public function testUpdateEmitsPasswordChangedEventWhenPasswordDiffers(): void
@@ -101,7 +128,6 @@ final class UserTest extends UserTestCase
     public function testUpdateDoesNotEmitPasswordChangedEventWhenPasswordIsSame(): void
     {
         $samePassword = $this->faker->password();
-        $hashedNewPassword = $this->faker->sha256();
         $eventID = $this->faker->uuid();
 
         $updateData = new UserUpdate(
@@ -116,7 +142,7 @@ final class UserTest extends UserTestCase
 
         $events = $this->user->update(
             $updateData,
-            $hashedNewPassword,
+            null,
             $eventID,
             $this->userUpdateEventFactory
         );
@@ -163,7 +189,7 @@ final class UserTest extends UserTestCase
         );
     }
 
-    public function testProcessNewEmailKeepsNormalizedEmailInSync(): void
+    public function testRequestedEmailChangeKeepsCurrentNormalizedEmail(): void
     {
         $eventID = $this->faker->uuid();
         $newEmail = '  Updated.User@Example.ORG ';
@@ -173,7 +199,8 @@ final class UserTest extends UserTestCase
             $this->faker->password(),
             $this->faker->password(),
         );
-        $this->stubEmailChangedEvent($newEmail, $eventID);
+        $this->stubEmailChangeRequestedEvent($newEmail, $eventID);
+        $currentNormalized = $this->user->getNormalizedEmail();
 
         $this->user->update(
             $updateData,
@@ -182,10 +209,8 @@ final class UserTest extends UserTestCase
             $this->userUpdateEventFactory
         );
 
-        $this->assertSame(
-            'updated.user@example.org',
-            $this->user->getNormalizedEmail()
-        );
+        $this->assertSame($currentNormalized, $this->user->getNormalizedEmail());
+        $this->assertSame($newEmail, $this->user->getPendingEmail());
     }
 
     public function testSetNormalizedEmailOverridesStoredValue(): void
@@ -232,17 +257,6 @@ final class UserTest extends UserTestCase
         $this->assertSame($newPassword, $this->user->getPassword());
     }
 
-    private function stubEmailChangedEvent(string $newEmail, string $eventID): void
-    {
-        $this->userUpdateEventFactory->method('createEmailChanged')
-            ->willReturn(new EmailChangedEvent(
-                (string) $this->user->getId(),
-                $newEmail,
-                $this->user->getEmail(),
-                $eventID
-            ));
-    }
-
     private function assertUserNotConfirmed(User $user): void
     {
         $this->assertFalse(
@@ -274,16 +288,16 @@ final class UserTest extends UserTestCase
         DomainEventCollection $events,
         UserUpdate $updateData,
         string $hashedNewPassword,
-        EmailChangedEvent $expectedEmailChangedEvent
+        EmailChangeRequestedEvent $expectedEmailChangedEvent
     ): void {
         $this->assertInstanceOf(DomainEventCollection::class, $events);
         $this->assertFalse($events->isEmpty());
         $this->assertContains(
             $expectedEmailChangedEvent,
             $events->toArray(),
-            'EmailChangedEvent should be present in the events collection'
+            'EmailChangeRequestedEvent should be present in the events collection'
         );
-        $this->assertEquals($updateData->newEmail, $this->user->getEmail());
+        $this->assertEquals($updateData->newEmail, $this->user->getPendingEmail());
         $this->assertEquals(
             $updateData->newInitials,
             $this->user->getInitials()
@@ -305,12 +319,13 @@ final class UserTest extends UserTestCase
         string $eventID
     ): PasswordChangedEvent {
         $event = new PasswordChangedEvent(
+            $this->user->getId(),
             $this->user->getEmail(),
             $eventID
         );
         $this->userUpdateEventFactory->expects($this->once())
             ->method('createPasswordChanged')
-            ->with($this->user->getEmail(), $eventID)
+            ->with($this->user->getId(), $this->user->getEmail(), $eventID)
             ->willReturn($event);
 
         return $event;
@@ -326,19 +341,30 @@ final class UserTest extends UserTestCase
         );
     }
 
-    private function setupEmailChangedEventFactoryMock(
-        string $oldEmail,
+    private function stubEmailChangeRequestedEvent(string $newEmail, string $eventID): void
+    {
+        $this->userUpdateEventFactory->method('createEmailChangeRequested')
+            ->willReturn(new EmailChangeRequestedEvent(
+                (string) $this->user->getId(),
+                $this->user->getEmail(),
+                $newEmail,
+                $eventID
+            ));
+    }
+
+    private function setupEmailChangeRequestedFactoryMock(
+        string $newEmail,
         string $eventID
-    ): EmailChangedEvent {
-        $expectedEvent = new EmailChangedEvent(
+    ): EmailChangeRequestedEvent {
+        $expectedEvent = new EmailChangeRequestedEvent(
             (string) $this->user->getId(),
             $this->user->getEmail(),
-            $oldEmail,
+            $newEmail,
             $eventID
         );
         $this->userUpdateEventFactory->expects($this->once())
-            ->method('createEmailChanged')
-            ->with($this->user, $oldEmail, $eventID)
+            ->method('createEmailChangeRequested')
+            ->with($this->user, $newEmail, $eventID)
             ->willReturn($expectedEvent);
 
         return $expectedEvent;

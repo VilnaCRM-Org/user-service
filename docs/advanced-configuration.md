@@ -9,7 +9,7 @@ The User Service utilizes environment variables for configuration to ensure that
 #### Core Application
 
 - `APP_ENV`: Specifies the environment in which the application is running (e.g., `dev`, `test`, `prod`).
-- `APP_SECRET`: A secret key used for cryptographic purposes, such as generating CSRF tokens or signing cookies.
+- `APP_SECRET`: A secret key used for cryptographic purposes, such as generating CSRF tokens or signing cookies. The committed `.env` value is a development default: in `APP_ENV=prod` the application refuses to serve requests or run commands while it is empty or equals that default, so set it through deployment secrets (see [Production Secrets Boot Guard](security.md#production-secrets-boot-guard)).
 - `API_BASE_URL`: The base URL of the API (e.g., `https://localhost`).
 - `FRONTEND_BASE_URL`: The origin of the CRM frontend (e.g., `http://localhost:3000` locally, `https://app.vilnacrm.com` in production). E-mail links such as `<FRONTEND_BASE_URL>/password-reset?token=...` and `<FRONTEND_BASE_URL>/confirm-email?token=...` (e-mail confirmation, valid 24 hours; the CRM must serve that page, and opening it must call `confirmUser`/`PATCH /api/users/confirm` explicitly) are built from it. The committed `.env` leaves it empty on purpose (fail-closed: `composer dump-env prod` bakes `.env` into the image). It must be an absolute `http(s)` origin without path, query, fragment or credentials. Do not reuse `API_BASE_URL`, which also builds the OAuth callback URIs.
   - **Kubernetes:** set it in the Deployment/ConfigMap of BOTH the web and the messenger-worker pods. A missing or invalid value breaks ALL domain-event handling, not only password reset, because the event bus builds every subscriber.
@@ -19,7 +19,7 @@ The User Service utilizes environment variables for configuration to ensure that
 #### Database
 
 - `DATABASE_URL`: The URL for connecting to the MariaDB/MySQL database, including credentials, host, port, and database name (e.g., `mysql://root:root@database:3306/db?serverVersion=11.4`).
-- `MONGODB_URL`: The MongoDB connection URI. For TLS-enabled MongoDB, pass `tls` and `tlsCAFile` in `MONGODB_URL`. Local MongoDB uses its own URI without TLS.
+- `MONGODB_URL`: The MongoDB connection URI. For TLS-enabled MongoDB, pass `tls` and `tlsCAFile` in `MONGODB_URL`. Local MongoDB uses its own URI without TLS. In `APP_ENV=prod` its password must be non-empty and different from the committed `secret`, otherwise the application refuses to serve requests or run commands (see [Production Secrets Boot Guard](security.md#production-secrets-boot-guard)). `MONGODB_PASSWORD` only initialises the local Compose MongoDB container; the application reads the password from `MONGODB_URL`.
 - `USER_INSERT_BATCH_SIZE`: The size of a batch for bulk user inserts to the database.
 
 The base Compose production image listens on HTTP port 80 for a TLS-terminating
@@ -44,6 +44,20 @@ load balancer. The development override publishes HTTPS and HTTP/3 on port 443.
 - `FAILED_EMAIL_TRANSPORT_DSN`: The DSN for the messenger transport used for handling failed email deliveries.
 - `INSERT_USER_BATCH_TRANSPORT_DSN`: The DSN for the messenger transport used for batch user inserts.
 - `MESSENGER_CONSUMER_NAME`: The name identifier for the messenger consumer (overwritten by Supervisor).
+- `NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the Redis stream that relays account notification events to the worker that writes them to Kafka.
+- `FAILED_NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the failure transport for account notification events that exhausted their retries.
+
+#### Kafka event bus (account notification events)
+
+- `ACCOUNT_NOTIFICATIONS_ENABLED`: Kill switch of the account notification events, `false` by default. Keep it `false` until notification-service filters by `userId` (its issue #16); otherwise every subscriber would receive every user's notifications.
+- `KAFKA_BOOTSTRAP_SERVERS`: Comma-separated `host:port` list of Kafka brokers.
+- `KAFKA_NOTIFICATION_TOPIC`: The single topic notification-service reads (its `KAFKA_TOPIC`); it must exist with one partition.
+- `KAFKA_CLIENT_ID`: The client id of the producer.
+- `KAFKA_SECURITY_PROTOCOL`: `plaintext`, `ssl`, `sasl_plaintext` or `sasl_ssl`.
+- `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD`: SASL settings, read only with a `sasl_*` protocol. Supply the password from a secret.
+- `KAFKA_DELIVERY_TIMEOUT_MS`: How long the broker may take to acknowledge a record before the attempt fails and Messenger retries it.
+
+See [Account Notification Events](notification-events.md) for the contract, retries and the redrive procedure.
 
 #### Mailer
 
@@ -64,7 +78,7 @@ load balancer. The development override publishes HTTPS and HTTP/3 on port 443.
 - `AUTH_CODE_TTL`: The TTL for authorization codes. Learn more [here](http://php.net/manual/en/dateinterval.construct.php#refsect1-dateinterval.construct-parameters).
 
 In production, the application throws an explicit runtime configuration error if `OAUTH_ENCRYPTION_KEY` is empty.
-Password grant is intentionally disabled (`enable_password_grant: false`); use authorization code + PKCE or client credentials grants.
+Password grant is intentionally disabled (`enable_password_grant: false`, `grant_type=password` returns `400 unsupported_grant_type`); use `POST /api/signin` or the GraphQL `signInUser` mutation for passwords, and authorization code + PKCE or client credentials grants for OAuth clients.
 
 #### Social sign-in
 
@@ -104,6 +118,28 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `GLOBAL_API_AUTHENTICATED_RATE_LIMIT_INTERVAL`: Time window for authenticated API rate limiting (default: "1 minute").
 - `REGISTRATION_RATE_LIMIT_MAX_REQUESTS`: Maximum registration requests allowed per interval (default: 5).
 - `REGISTRATION_RATE_LIMIT_INTERVAL`: Time window for registration rate limiting (default: "1 minute").
+- `PASSKEY_RP_ID`: WebAuthn relying party id used for passkey registration and authentication.
+- `PASSKEY_RP_NAME`: WebAuthn relying party display name.
+- `PASSKEY_ALLOWED_ORIGINS`: Comma-separated browser origins allowed for WebAuthn ceremonies.
+- `PASSKEY_TIMEOUT_SECONDS`: Browser WebAuthn ceremony timeout in seconds; must be greater than `0` and no more than `600`.
+- `PASSKEY_CHALLENGE_TTL_SECONDS`: Server-side passkey challenge TTL in seconds; must be greater than `0` and no more than `600`.
+- `make passkey-production-readiness`: Production preflight that updates MongoDB
+  indexes and asserts passkey configuration in the production runtime plus the
+  unique `passkey_credentials.credential_id` index, the
+  `passkey_credentials.user_id` lookup index, the
+  `passkey_challenges.{purpose,user_id}` lookup index, and the
+  `passkey_challenges.expires_at` TTL index with `expireAfterSeconds=0` before
+  passkey traffic is enabled. Required indexes must be full, visible,
+  non-sparse, non-partial, default-collation indexes.
+- `PASSKEY_PRODUCTION_TRAFFIC_ENABLED`: Production-only release flag for
+  passkey REST and GraphQL traffic. Keep `false` until production monitoring
+  and alerts are ready. The Docker Compose production services pass this value
+  through from the deployment environment.
+- `PASSKEY_PRODUCTION_MONITORING_READY`: Production-only readiness flag
+  confirming passkey latency, traffic, error-rate, active-challenge,
+  expired-challenge, and TTL-index monitoring controls exist. The Docker
+  Compose production services pass this value through from the deployment
+  environment.
 - `OAUTH_TOKEN_RATE_LIMIT_MAX_REQUESTS`: Maximum token exchange requests allowed per interval (default: 10).
 - `OAUTH_TOKEN_RATE_LIMIT_INTERVAL`: Time window for token exchange rate limiting (default: "1 minute").
 - `SIGNIN_IP_RATE_LIMIT_MAX_REQUESTS`: Maximum sign-in attempts per IP per interval (default: 10).
@@ -128,6 +164,8 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `USER_UPDATE_RATE_LIMIT_INTERVAL`: Time window for user update rate limiting (default: "1 minute").
 - `USER_DELETE_RATE_LIMIT_MAX_REQUESTS`: Maximum user delete requests per user per interval (default: 3).
 - `USER_DELETE_RATE_LIMIT_INTERVAL`: Time window for user delete rate limiting (default: "1 minute").
+- `USER_AVATAR_RATE_LIMIT_MAX_REQUESTS`: Maximum profile photo uploads/removals per user per interval, REST and GraphQL (default: 5).
+- `USER_AVATAR_RATE_LIMIT_INTERVAL`: Time window for profile photo rate limiting (default: "1 minute").
 - `RESEND_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS`: Maximum resend confirmation requests per interval (default: 3).
 - `RESEND_CONFIRMATION_RATE_LIMIT_INTERVAL`: Time window for resend confirmation rate limiting (default: "1 minute").
 - `RESEND_CONFIRMATION_TARGET_RATE_LIMIT_MAX_REQUESTS`: Maximum resend confirmation requests per target user per interval (default: 3).
@@ -138,6 +176,25 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `SIGNOUT_RATE_LIMIT_INTERVAL`: Time window for sign-out rate limiting (default: "1 minute").
 - `SIGNOUT_ALL_RATE_LIMIT_MAX_REQUESTS`: Maximum sign-out-all requests per user per interval (default: 5).
 - `SIGNOUT_ALL_RATE_LIMIT_INTERVAL`: Time window for sign-out-all rate limiting (default: "1 minute").
+
+#### Profile photos (avatars)
+
+See [User profile photo](user-avatars.md) for the S3 storage, CDN, bucket policy and CSP details.
+
+- `AVATAR_STORAGE_DRIVER`: Avatar storage adapter, `s3` or `local` (default: `s3`; `local` in dev, test and load_test). Any other value fails on first use.
+- `AVATAR_S3_BUCKET`: Bucket of the `s3` driver (empty by default; required by the `s3` driver, an empty value fails on first use).
+- `AVATAR_S3_REGION`: Region of the bucket (default: `eu-central-1`).
+- `AVATAR_S3_ENDPOINT`: Endpoint of an S3-compatible store; empty means AWS (default: empty).
+- `AVATAR_S3_USE_PATH_STYLE`: Use path-style addressing, needed by some S3-compatible stores (default: `false`).
+- `AVATAR_S3_PREFIX`: Optional object key prefix such as `avatars/`; it is part of the public URL (default: `avatars/`).
+- `AVATAR_STORAGE_PATH`: Directory of the `local` driver, for development and tests (default: `/srv/app/var/avatars`).
+- `AVATAR_PUBLIC_BASE_URL`: Public origin used to build `User.avatarUrl`: the CDN in front of the bucket in production (placeholder: `https://cdn.example.com`; `https://localhost/api/avatars` in dev and test). Clients with a strict CSP must allow it in `img-src`.
+
+S3 credentials are not configured here: the AWS SDK default provider chain resolves them (IRSA or pod identity, or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from a Secret).
+
+- `AVATAR_MAX_BYTES`: Largest accepted upload in bytes (default: 2097152).
+- `AVATAR_MAX_DIMENSION`: Largest accepted width or height in pixels (default: 4096).
+- `AVATAR_MAX_PIXELS`: Largest accepted total pixel count, width times height (default: 16000000); checked before the image is decoded.
 
 #### CORS
 

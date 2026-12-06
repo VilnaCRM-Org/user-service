@@ -33,12 +33,6 @@ final class MongoDBAuthRefreshTokenRepository extends ServiceDocumentRepository 
     }
 
     #[\Override]
-    public function findById(string $id): ?AuthRefreshToken
-    {
-        return $this->find($id);
-    }
-
-    #[\Override]
     public function findByTokenHash(string $tokenHash): ?AuthRefreshToken
     {
         return $this->findOneBy(['tokenHash' => $tokenHash]);
@@ -74,6 +68,28 @@ final class MongoDBAuthRefreshTokenRepository extends ServiceDocumentRepository 
             ->field('sessionId')->equals($sessionId)
             ->field('revokedAt')->equals(null)
             ->field('revokedAt')->set(new DateTimeImmutable())
+            ->getQuery()
+            ->execute();
+
+        if ($this->writeResultCounter->wasDocumentUpdated($result)) {
+            $this->documentManager->clear(AuthRefreshToken::class);
+        }
+    }
+
+    #[\Override]
+    public function supersedeActiveBySessionId(
+        string $sessionId,
+        string $exceptTokenId,
+        DateTimeImmutable $supersededAt
+    ): void {
+        $result = $this->createQueryBuilder()
+            ->updateMany()
+            ->field('sessionId')->equals($sessionId)
+            ->field('rotatedAt')->equals(null)
+            ->field('revokedAt')->equals(null)
+            ->field('id')->notEqual($exceptTokenId)
+            ->field('rotatedAt')->set($supersededAt)
+            ->field('graceUsed')->set(true)
             ->getQuery()
             ->execute();
 

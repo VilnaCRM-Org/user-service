@@ -136,6 +136,24 @@ abstract class RestMemoryWebTestCase extends MemoryWebTestCase
     }
 
     /**
+     * Same as requestJson() for responses that are not JSON (binary images).
+     *
+     * @param array<string, string> $headers
+     */
+    protected function requestRaw(string $method, string $uri, array $headers = []): Response
+    {
+        $server = array_merge($this->defaultJsonServer('application/octet-stream'), $headers);
+
+        $this->client->request($method, $uri, [], [], $server);
+        $response = $this->client->getResponse();
+        Assert::assertInstanceOf(Response::class, $response);
+        $this->assertSameKernel();
+        $this->trackBrowserObjects(sprintf('%s %s', $method, $uri));
+
+        return $response;
+    }
+
+    /**
      * @return array<string, array|bool|float|int|string|null>
      */
     protected function decodeJson(Response $response): array

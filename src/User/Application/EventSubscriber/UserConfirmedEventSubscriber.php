@@ -18,7 +18,9 @@ final readonly class UserConfirmedEventSubscriber implements
 
     public function __invoke(UserConfirmedEvent $userConfirmedEvent): void
     {
-        $token = $this->tokenRepository->find($userConfirmedEvent->tokenValue);
+        $token = $this->tokenRepository->findByHash(
+            $userConfirmedEvent->tokenValue
+        );
 
         if ($token !== null) {
             $this->tokenRepository->delete($token);

@@ -11,6 +11,7 @@ use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Unit\Shared\Application\Command\Fixture\InMemoryConfirmationTokenRepository;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Entity\ConfirmationToken;
+use App\User\Domain\Factory\ConfirmationTokenFactory;
 use App\User\Domain\Factory\UserFactory;
 use DateTimeImmutable;
 
@@ -19,20 +20,29 @@ final class SchemathesisConfirmationTokenSeederTest extends UnitTestCase
     public function testSeedTokenCreatesConfirmationToken(): void
     {
         $repository = new InMemoryConfirmationTokenRepository();
-        $seeder = new SchemathesisConfirmationTokenSeeder($repository);
+        $seeder = new SchemathesisConfirmationTokenSeeder(
+            $repository,
+            new ConfirmationTokenFactory(8)
+        );
 
         $user = $this->createTestUser();
         $seeder->seedToken($user);
 
         $savedToken = $repository->getToken();
         $this->assertInstanceOf(ConfirmationToken::class, $savedToken);
-        $this->assertSame(SchemathesisFixtures::CONFIRMATION_TOKEN, $savedToken->getTokenValue());
+        $this->assertSame(
+            hash('sha256', SchemathesisFixtures::CONFIRMATION_TOKEN),
+            $savedToken->getTokenValue()
+        );
     }
 
     public function testSeedTokenSetsCorrectUserId(): void
     {
         $repository = new InMemoryConfirmationTokenRepository();
-        $seeder = new SchemathesisConfirmationTokenSeeder($repository);
+        $seeder = new SchemathesisConfirmationTokenSeeder(
+            $repository,
+            new ConfirmationTokenFactory(8)
+        );
 
         $user = $this->createTestUser();
         $seeder->seedToken($user);
@@ -45,7 +55,10 @@ final class SchemathesisConfirmationTokenSeederTest extends UnitTestCase
     public function testSeedTokenSetsAllowedToSendAfterInPast(): void
     {
         $repository = new InMemoryConfirmationTokenRepository();
-        $seeder = new SchemathesisConfirmationTokenSeeder($repository);
+        $seeder = new SchemathesisConfirmationTokenSeeder(
+            $repository,
+            new ConfirmationTokenFactory(8)
+        );
 
         $user = $this->createTestUser();
         $seeder->seedToken($user);

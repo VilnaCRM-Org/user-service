@@ -46,7 +46,7 @@ final readonly class RefreshTokenEventLogSubscriber implements DomainEventSubscr
 
     private function logRefreshTokenRotated(RefreshTokenRotatedEvent $event): void
     {
-        $this->logger->debug('Refresh token rotated', [
+        $this->logger->info('Refresh token rotated', [
             'event' => 'user.refresh_token.rotated',
             'sessionId' => $event->sessionId,
             'oldTokenRevoked' => true,

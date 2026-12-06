@@ -33,7 +33,13 @@ final class InMemoryConfirmationTokenRepository implements TokenRepositoryInterf
     #[\Override]
     public function find(string $tokenValue): ?ConfirmationTokenInterface
     {
-        return $this->matcher->matchesByTokenValue($this->token, $tokenValue);
+        return $this->findByHash(hash('sha256', $tokenValue));
+    }
+
+    #[\Override]
+    public function findByHash(string $tokenHash): ?ConfirmationTokenInterface
+    {
+        return $this->matcher->matchesByHash($this->token, $tokenHash);
     }
 
     /**

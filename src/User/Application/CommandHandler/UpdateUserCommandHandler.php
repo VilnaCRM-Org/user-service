@@ -9,123 +9,96 @@ use App\Shared\Domain\Bus\Event\EventBusInterface;
 use App\Shared\Domain\Collection\DomainEventCollection;
 use App\User\Application\Command\UpdateUserCommand;
 use App\User\Application\Factory\EventIdFactoryInterface;
+use App\User\Application\Service\OtherSessionsRevoker;
+use App\User\Application\Validator\UpdateUserAuthorizationValidator;
 use App\User\Domain\Contract\PasswordHasherInterface;
-use App\User\Domain\Exception\InvalidPasswordException;
-use App\User\Domain\Factory\Event\SessionRevocationEventFactoryInterface;
+use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Factory\Event\UserUpdateEventFactoryInterface;
-use App\User\Domain\Repository\AuthRefreshTokenRepositoryInterface;
-use App\User\Domain\Repository\AuthSessionRepositoryInterface;
+use App\User\Domain\Repository\EmailChangeRequestRepositoryInterface;
 use App\User\Domain\Repository\UserRepositoryInterface;
+use App\User\Domain\ValueObject\UserUpdate;
 
 final readonly class UpdateUserCommandHandler implements CommandHandlerInterface
 {
     public function __construct(
         private EventBusInterface $eventBus,
         private PasswordHasherInterface $passwordHasher,
-        private AuthSessionRepositoryInterface $authSessionRepository,
-        private AuthRefreshTokenRepositoryInterface $authRefreshTokenRepository,
         private EventIdFactoryInterface $eventIdFactory,
         private UserRepositoryInterface $userRepository,
-        private SessionRevocationEventFactoryInterface $sessionRevocationEventFactory,
         private UserUpdateEventFactoryInterface $userUpdateEventFactory,
+        private UpdateUserAuthorizationValidator $authorizationValidator,
+        private OtherSessionsRevoker $otherSessionsRevoker,
+        private EmailChangeRequestRepositoryInterface $requestRepository,
     ) {
     }
 
     public function __invoke(UpdateUserCommand $command): void
     {
-        $user = $command->user;
-        $this->assertPasswordIsValid($user->getPassword(), $command->updateData->oldPassword);
+        $this->authorizationValidator->validate($command);
 
         $eventId = $this->eventIdFactory->generate();
         $events = $this->applyUpdate($command, $eventId);
 
-        $finalEvents = $this->appendRevocationEvent($command, $user->getId(), $events, $eventId);
-        $this->eventBus->publish(...$finalEvents);
+        $this->eventBus->publish(...$this->appendRevocationEvent($command, $events, $eventId));
     }
 
     private function applyUpdate(UpdateUserCommand $command, string $eventId): DomainEventCollection
     {
         $user = $command->user;
+        $update = $command->updateData;
         $previousEmail = $user->getEmail();
-        $hashedPassword = $this->passwordHasher->hash($command->updateData->newPassword);
+        $previousInitials = $user->getInitials();
 
         $events = $user->update(
-            $command->updateData,
-            $hashedPassword,
+            $update,
+            $this->hashNewPassword($update),
             $eventId,
             $this->userUpdateEventFactory
         );
 
         $this->userRepository->save($user);
+        $this->dropWithdrawnEmailChange($user, $update);
 
         return $events->add($this->userUpdateEventFactory->createUserUpdated(
             $user,
             $previousEmail !== $user->getEmail() ? $previousEmail : null,
+            $previousInitials !== $user->getInitials(),
             $eventId
         ));
+    }
+
+    // Submitting the current address withdraws a pending change in the entity;
+    // its stored request must go too or it could still be confirmed.
+    private function dropWithdrawnEmailChange(UserInterface $user, UserUpdate $update): void
+    {
+        if (!$user->isEmailChange($update->newEmail)) {
+            $this->requestRepository->deleteByUserId($user->getId());
+        }
     }
 
     private function appendRevocationEvent(
         UpdateUserCommand $command,
-        string $userId,
         DomainEventCollection $events,
         string $eventId
     ): DomainEventCollection {
-        if ($command->updateData->newPassword === $command->updateData->oldPassword) {
+        if (!$command->updateData->changesPassword()) {
             return $events;
         }
 
-        $revokedCount = $this->revokeOtherSessions(
-            $userId,
-            $command->currentSessionId
-        );
-
-        return $events->add($this->sessionRevocationEventFactory->createAllSessionsRevoked(
-            $userId,
+        return $events->add($this->otherSessionsRevoker->revoke(
+            $command->user->getId(),
+            $command->currentSessionId,
             'password_change',
-            $revokedCount,
             $eventId
         ));
     }
 
-    private function revokeOtherSessions(string $userId, string $currentSessionId): int
+    private function hashNewPassword(UserUpdate $update): ?string
     {
-        $sessions = $this->authSessionRepository->findByUserId($userId);
-        $revokedCount = 0;
-
-        foreach ($sessions as $session) {
-            if ($session->isRevoked() || $session->getId() === $currentSessionId) {
-                continue;
-            }
-
-            $session->revoke();
-            $this->authSessionRepository->save($session);
-            $this->revokeActiveRefreshTokens($session->getId());
-
-            ++$revokedCount;
+        if (!$update->changesPassword()) {
+            return null;
         }
 
-        return $revokedCount;
-    }
-
-    private function revokeActiveRefreshTokens(string $sessionId): void
-    {
-        foreach ($this->authRefreshTokenRepository->findBySessionId($sessionId) as $refreshToken) {
-            if ($refreshToken->isRevoked()) {
-                continue;
-            }
-
-            $refreshToken->revoke();
-            $this->authRefreshTokenRepository->save($refreshToken);
-        }
-    }
-
-    private function assertPasswordIsValid(
-        string $currentPasswordHash,
-        string $oldPassword
-    ): void {
-        if (!$this->passwordHasher->verify($currentPasswordHash, $oldPassword)) {
-            throw new InvalidPasswordException();
-        }
+        return $this->passwordHasher->hash((string) $update->newPassword);
     }
 }

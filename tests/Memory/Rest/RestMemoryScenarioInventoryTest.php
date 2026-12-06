@@ -35,6 +35,24 @@ final class RestMemoryScenarioInventoryTest extends TestCase
         }
     }
 
+    public function testMemoryOnlyScenariosPointToRealTestMethodsWithoutLoadScripts(): void
+    {
+        $discovered = $this->discoveredScenarios();
+
+        foreach (RestMemoryScenarioInventory::MEMORY_ONLY_SCENARIOS as $scenario => $coverage) {
+            self::assertTrue(
+                method_exists($coverage['class'], $coverage['method']),
+                sprintf(
+                    'Expected memory-only scenario "%s" to resolve to %s::%s.',
+                    $scenario,
+                    $coverage['class'],
+                    $coverage['method']
+                )
+            );
+            self::assertNotContains($scenario, $discovered);
+        }
+    }
+
     /**
      * @return list<string>
      */

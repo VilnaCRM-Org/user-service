@@ -8,24 +8,28 @@ use Symfony\Component\HttpFoundation\Request;
 
 final readonly class ApiRateLimitRequestResolver
 {
+    private const PASSKEY_REGISTRATION_PATH_PATTERN =
+        '#^/api/passkeys/(signup|register)/(options|complete)$#';
     private const PASSWORD_RESET_PATH = '/api/reset-password';
     private const PASSWORD_RESET_CONFIRM_PATH = '/api/reset-password/confirm';
     private const RECOVERY_CODES_PATH = '/api/2fa/recovery-codes';
     private const SIGNOUT_PATH = '/api/signout';
     private const SIGNOUT_ALL_PATH = '/api/signout/all';
-    private const OAUTH_SOCIAL_INITIATE_PATTERN = '#^/api/auth/social/[^/]+$#';
-    private const OAUTH_SOCIAL_CALLBACK_PATTERN = '#^/api/auth/social/[^/]+/callback$#';
+    private const SOCIAL_LINK_START_PATTERN = '#^/api/social-identities/[^/]+/link$#';
 
     public function __construct(
         private ApiRateLimitClientIdentityResolver $clientIdentityResolver,
         private ApiRateLimitAuthTargetResolver $authTargetResolver,
+        private ApiRateLimitOAuthSocialTargetResolver $oauthSocialTargetResolver,
         private ApiRateLimitGraphQlResolver $graphQlResolver,
+        private ApiRateLimitUserAvatarResolver $avatarResolver,
+        private ApiRateLimitPathResolver $pathResolver,
     ) {
     }
 
     public function supports(Request $request): bool
     {
-        return str_starts_with($request->getPathInfo(), '/api/');
+        return str_starts_with($this->pathResolver->resolve($request), '/api/');
     }
 
     /**
@@ -48,7 +52,7 @@ final readonly class ApiRateLimitRequestResolver
      */
     public function resolveEndpointLimiters(Request $request): array
     {
-        $path = $request->getPathInfo();
+        $path = $this->pathResolver->resolve($request);
         $method = strtoupper($request->getMethod());
         $targets = $this->resolveSingleEndpointLimiters($request, $path, $method);
         $this->appendTargets($targets, $this->resolveUserMutationLimiters($path, $method));
@@ -62,8 +66,20 @@ final readonly class ApiRateLimitRequestResolver
         );
         $this->appendTargets($targets, $this->authTargetResolver->resolve($request));
         $this->appendTargets($targets, $this->graphQlResolver->resolve($request));
+        $this->appendTargets($targets, $this->avatarResolver->resolve($request));
 
         return $targets;
+    }
+
+    /**
+     * Targets that need a repository read; consume them only after every target of
+     * resolveEndpointLimiters() was accepted.
+     *
+     * @return list<array{name: string, key: string}>
+     */
+    public function resolveDeferredEndpointLimiters(Request $request): array
+    {
+        return $this->graphQlResolver->resolveDeferred($request);
     }
 
     /**
@@ -81,7 +97,7 @@ final readonly class ApiRateLimitRequestResolver
             $this->resolveUserCollectionLimiter($request, $path, $method),
             $this->resolvePasswordResetLimiter($request, $path, $method),
             $this->resolvePasswordResetConfirmLimiter($request, $path, $method),
-            $this->resolveOAuthSocialLimiter($request, $path, $method),
+            $this->oauthSocialTargetResolver->resolve($request),
         ]));
     }
 
@@ -217,7 +233,8 @@ final readonly class ApiRateLimitRequestResolver
     ): ?array {
         if (
             $method === 'POST'
-            && preg_match('#^/api/users(?:\.[^/]+)?$#', $path) === 1
+            && (preg_match('#^/api/users(?:\.[^/]+)?$#', $path) === 1
+                || preg_match(self::PASSKEY_REGISTRATION_PATH_PATTERN, $path) === 1)
         ) {
             return ['name' => 'registration', 'key' => $this->buildIpKey($request)];
         }
@@ -301,7 +318,7 @@ final readonly class ApiRateLimitRequestResolver
     /**
      * @return array<array<string>>
      *
-     * @psalm-return list{0?: array{name: 'recovery_codes'|'signout'|'signout_all', key: string}}
+     * @psalm-return list{0?: array{name: 'recovery_codes'|'signout'|'signout_all'|'social_link_start', key: string}}
      */
     private function resolveAuthenticatedSecurityLimiters(
         Request $request,
@@ -312,10 +329,11 @@ final readonly class ApiRateLimitRequestResolver
             return [];
         }
 
-        $limiter = match ($path) {
-            self::RECOVERY_CODES_PATH => 'recovery_codes',
-            self::SIGNOUT_PATH => 'signout',
-            self::SIGNOUT_ALL_PATH => 'signout_all',
+        $limiter = match (true) {
+            $path === self::RECOVERY_CODES_PATH => 'recovery_codes',
+            $path === self::SIGNOUT_PATH => 'signout',
+            $path === self::SIGNOUT_ALL_PATH => 'signout_all',
+            preg_match(self::SOCIAL_LINK_START_PATTERN, $path) === 1 => 'social_link_start',
             default => null,
         };
         if (!is_string($limiter) || $limiter === '') {
@@ -328,37 +346,6 @@ final readonly class ApiRateLimitRequestResolver
         }
 
         return [['name' => $limiter, 'key' => $this->buildUserKey($subject)]];
-    }
-
-    /**
-     * @return array<string>|null
-     *
-     * @psalm-return array{name: 'oauth_social_callback'|'oauth_social_initiate', key: string}|null
-     */
-    private function resolveOAuthSocialLimiter(
-        Request $request,
-        string $path,
-        string $method
-    ): ?array {
-        if ($method !== 'GET') {
-            return null;
-        }
-
-        if (preg_match(self::OAUTH_SOCIAL_CALLBACK_PATTERN, $path) === 1) {
-            return [
-                'name' => 'oauth_social_callback',
-                'key' => $this->buildIpKey($request),
-            ];
-        }
-
-        if (preg_match(self::OAUTH_SOCIAL_INITIATE_PATTERN, $path) === 1) {
-            return [
-                'name' => 'oauth_social_initiate',
-                'key' => $this->buildIpKey($request),
-            ];
-        }
-
-        return null;
     }
 
     private function resolveUserIdFromItemRoute(string $path): ?string

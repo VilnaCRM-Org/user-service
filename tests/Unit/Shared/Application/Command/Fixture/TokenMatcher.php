@@ -13,11 +13,11 @@ final class TokenMatcher
         return $token instanceof ConfirmationToken;
     }
 
-    public function matchesByTokenValue(
+    public function matchesByHash(
         ?ConfirmationToken $stored,
-        string $value
+        string $hash
     ): ?ConfirmationToken {
-        return $stored?->getTokenValue() === $value ? $stored : null;
+        return $stored?->getTokenValue() === $hash ? $stored : null;
     }
 
     public function matchesByUserId(

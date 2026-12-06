@@ -65,20 +65,29 @@ curl -X POST \
 
 Learn more [here](https://oauth2.thephpleague.com/authorization-server/client-credentials-grant/).
 
-#### 3. Password
+#### Signing in with a password
 
-The Password flow involves a user's credentials being sent to the authorization server for authentication, resulting in the issuance of an access token directly to the client application.
+The OAuth password grant is disabled: `POST /api/oauth/token` with `grant_type=password` returns `400` with `error: unsupported_grant_type`. A user's password authenticates only through the sign-in flow, `POST /api/signin` (REST) or the `signInUser` mutation (GraphQL), which enforce account lockout, rate limits and two-factor authentication.
 
 ```bash
 curl -X POST \
-  https://localhost/api/oauth/token \
-  -H 'Content-Type: application/x-www-form-urlencoded' \
-  -d 'grant_type=password&username=<username>&password=<password>&client_id=<client_id>&client_secret=<client_secret>'
+  https://localhost/api/signin \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"<email>","password":"<password>"}'
+```
+
+When two-factor authentication is enabled for the account, the response contains `2fa_enabled` and a `pending_session_id` instead of tokens. Complete the sign-in with the TOTP code:
+
+```bash
+curl -X POST \
+  https://localhost/api/signin/2fa \
+  -H 'Content-Type: application/json' \
+  -d '{"pendingSessionId":"<pending_session_id>","twoFactorCode":"<code>"}'
 ```
 
 **Note:** Replace `localhost` with your actual domain when deployed in production.
 
-Learn more [here](https://oauth2.thephpleague.com/authorization-server/resource-owner-password-credentials-grant/).
+Clients that used the password grant before must migrate to this flow.
 
 ## How to use Access Tokens
 

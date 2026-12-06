@@ -237,6 +237,20 @@ final class AuthenticationInputContext implements Context
     }
 
     /**
+     * @Given submitting passkey sign-up options for :email with unknown field :field
+     */
+    public function submittingPasskeySignUpOptionsWithUnknownField(
+        string $email,
+        string $field
+    ): void {
+        $this->setJsonPayload([
+            'email' => $email,
+            'initials' => 'x',
+            $field => false,
+        ]);
+    }
+
+    /**
      * @Given sending malformed JSON body to token refresh
      */
     public function sendingMalformedJsonBodyToTokenRefresh(): void

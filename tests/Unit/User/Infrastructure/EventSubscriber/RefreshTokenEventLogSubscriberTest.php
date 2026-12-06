@@ -24,7 +24,7 @@ final class RefreshTokenEventLogSubscriberTest extends UnitTestCase
         $this->subscriber = new RefreshTokenEventLogSubscriber($this->logger);
     }
 
-    public function testInvokeLogsRefreshTokenRotatedAtDebugLevel(): void
+    public function testInvokeLogsRefreshTokenRotatedAtInfoLevel(): void
     {
         $sessionId = $this->faker->uuid();
         $event = new RefreshTokenRotatedEvent(
@@ -33,7 +33,7 @@ final class RefreshTokenEventLogSubscriberTest extends UnitTestCase
             $this->faker->uuid()
         );
         $capturedContext = [];
-        $this->expectLogCall('debug', 'Refresh token rotated', $capturedContext);
+        $this->expectLogCall('info', 'Refresh token rotated', $capturedContext);
         $this->subscriber->__invoke($event);
         $this->assertSame('user.refresh_token.rotated', $capturedContext['event']);
         $this->assertSame($sessionId, $capturedContext['sessionId']);

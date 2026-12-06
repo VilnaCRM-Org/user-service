@@ -104,6 +104,7 @@ final class UserUpdatedCacheInvalidationSubscriberTest extends UnitTestCase
             $userId,
             $email,
             $previousEmail,
+            false,
             $this->faker->uuid()
         );
     }

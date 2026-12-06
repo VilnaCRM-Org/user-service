@@ -19,7 +19,7 @@ final class RequestBodySizeLimitListenerTest extends UnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->listener = new RequestBodySizeLimitListener();
+        $this->listener = new RequestBodySizeLimitListener(65_536, 2_097_152);
     }
 
     public function testSubRequestIsIgnored(): void

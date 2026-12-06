@@ -9,9 +9,12 @@
     "php": ">=8.4",
     "ext-ctype": "*",
     "ext-dom": "*",
+    "ext-exif": "*",
+    "ext-gd": "*",
     "ext-iconv": "*",
     "ext-mbstring": "*",
     "ext-mongodb": "*",
+    "ext-rdkafka": "*",
     "ext-simplexml": "*",
     "ext-xml": "*",
     "api-platform/core": "^4.1",
@@ -65,6 +68,7 @@
     "thecodingmachine/safe": "^3.0",
     "twig/extra-bundle": "^3.10",
     "twig/inky-extra": "^3.8",
+    "web-auth/webauthn-lib": "^5.3",
     "webonyx/graphql-php": "^15.17"
   },
   "config": {
@@ -82,7 +86,8 @@
     "sort-packages": true,
     "platform": {
       "php": "8.4.4",
-      "ext-mongodb": "2.4.1"
+      "ext-mongodb": "2.4.1",
+      "ext-rdkafka": "6.0.5"
     }
   },
   "autoload": {
@@ -157,6 +162,5 @@
     "twentytwo-labs/behat-open-api": "^1.0.5",
     "vimeo/psalm": "^6.13",
     "zenstruck/messenger-test": "^1.9"
-  },
-  "version": "0.8.0"
+  }
 }

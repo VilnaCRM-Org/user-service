@@ -1,0 +1,170 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Unit\User\Infrastructure\Validator;
+
+use App\User\Domain\Entity\PasskeyChallenge;
+use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
+use Webauthn\AuthenticatorAssertionResponse;
+use Webauthn\AuthenticatorAssertionResponseValidator;
+use Webauthn\AuthenticatorAttestationResponse;
+use Webauthn\AuthenticatorAttestationResponseValidator;
+
+final class PasskeyCredentialValidatorTest extends PasskeyCredentialValidatorTestCase
+{
+    public function testExtractCredentialIdReturnsEncodedRawId(): void
+    {
+        $credential = $this->createPublicKeyCredential(
+            $this->createMock(AuthenticatorAssertionResponse::class)
+        );
+        $this->jsonConverter->expects($this->once())
+            ->method('decodeCredential')
+            ->with(['id' => 'payload'])
+            ->willReturn($credential);
+
+        self::assertSame(
+            $this->encoding->encode($this->fixtures['rawCredentialId']),
+            $this->createValidator()->extractCredentialId(['id' => 'payload'])
+        );
+    }
+
+    public function testExtractCredentialIdRejectsInvalidPayload(): void
+    {
+        $this->jsonConverter->expects($this->once())
+            ->method('decodeCredential')
+            ->willThrowException(new RuntimeException('Broken payload.'));
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->expectExceptionMessage('Invalid passkey credential payload.');
+
+        $this->createValidator()->extractCredentialId(['id' => 'payload']);
+    }
+
+    public function testVerifyAttestationReturnsVerifiedCredential(): void
+    {
+        $response = $this->createMock(AuthenticatorAttestationResponse::class);
+        $record = $this->createCredentialRecord($this->fixtures['rawCredentialId']);
+
+        $this->expectAttestationVerification($response, $record);
+        $this->jsonConverter->method('encodeCredentialRecord')
+            ->with($record)
+            ->willReturn('record-json');
+
+        $verified = $this->createValidator()->verifyAttestation(
+            $this->createChallenge(PasskeyChallenge::PURPOSE_SIGNUP),
+            ['id' => 'payload']
+        );
+
+        self::assertSame(
+            $this->encoding->encode($this->fixtures['rawCredentialId']),
+            $verified->getCredentialId()
+        );
+        self::assertSame('record-json', $verified->getCredentialRecord());
+    }
+
+    public function testVerifyAttestationRejectsAssertionResponse(): void
+    {
+        $this->jsonConverter->method('decodeCredential')
+            ->willReturn($this->createPublicKeyCredential(
+                $this->createMock(AuthenticatorAssertionResponse::class)
+            ));
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->expectExceptionMessage('Passkey attestation response is required.');
+
+        $this->createValidator()->verifyAttestation(
+            $this->createChallenge(PasskeyChallenge::PURPOSE_SIGNUP),
+            ['id' => 'payload']
+        );
+    }
+
+    public function testVerifyAttestationWrapsValidatorFailure(): void
+    {
+        $response = $this->createMock(AuthenticatorAttestationResponse::class);
+        $validator = $this->createMock(AuthenticatorAttestationResponseValidator::class);
+
+        $this->jsonConverter->method('decodeCredential')
+            ->willReturn($this->createPublicKeyCredential($response));
+        $this->jsonConverter->method('decodeCreationOptions')
+            ->willReturn($this->createCreationOptions());
+        $this->webauthnFactory->method('createAttestationValidator')->willReturn($validator);
+        $validator->method('check')->willThrowException(new RuntimeException('Invalid signature.'));
+
+        $this->expectException(UnauthorizedHttpException::class);
+        $this->expectExceptionMessage('Invalid passkey credential.');
+
+        $this->createValidator()->verifyAttestation(
+            $this->createChallenge(PasskeyChallenge::PURPOSE_SIGNUP),
+            ['id' => 'payload']
+        );
+    }
+
+    public function testVerifyAssertionReturnsVerifiedCredential(): void
+    {
+        $response = $this->createMock(AuthenticatorAssertionResponse::class);
+        $storedCredentialId = $this->faker->sha256();
+        $verifiedCredentialId = $this->faker->sha256();
+        $storedRecord = $this->createCredentialRecord($storedCredentialId);
+        $verifiedRecord = $this->createCredentialRecord($verifiedCredentialId);
+
+        $this->expectAssertionVerification($response, $storedRecord, $verifiedRecord);
+        $this->jsonConverter->method('encodeCredentialRecord')->with($verifiedRecord)
+            ->willReturn('verified-record-json');
+
+        $verified = $this->createValidator()->verifyAssertion(
+            $this->createChallenge(PasskeyChallenge::PURPOSE_AUTHENTICATION),
+            ['id' => 'payload'],
+            $this->createStoredCredential()
+        );
+
+        self::assertSame(
+            $this->encoding->encode($verifiedCredentialId),
+            $verified->getCredentialId()
+        );
+        self::assertSame('verified-record-json', $verified->getCredentialRecord());
+    }
+
+    public function testVerifyAssertionRejectsAttestationResponse(): void
+    {
+        $this->jsonConverter->method('decodeCredential')
+            ->willReturn($this->createPublicKeyCredential(
+                $this->createMock(AuthenticatorAttestationResponse::class)
+            ));
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->expectExceptionMessage('Passkey assertion response is required.');
+
+        $this->createValidator()->verifyAssertion(
+            $this->createChallenge(PasskeyChallenge::PURPOSE_AUTHENTICATION),
+            ['id' => 'payload'],
+            $this->createStoredCredential()
+        );
+    }
+
+    public function testVerifyAssertionWrapsValidatorFailure(): void
+    {
+        $response = $this->createMock(AuthenticatorAssertionResponse::class);
+        $validator = $this->createMock(AuthenticatorAssertionResponseValidator::class);
+
+        $this->jsonConverter->method('decodeCredential')
+            ->willReturn($this->createPublicKeyCredential($response));
+        $this->jsonConverter->method('decodeCredentialRecord')
+            ->willReturn($this->createCredentialRecord($this->faker->sha256()));
+        $this->jsonConverter->method('decodeRequestOptions')
+            ->willReturn($this->createRequestOptions());
+        $this->webauthnFactory->method('createAssertionValidator')->willReturn($validator);
+        $validator->method('check')->willThrowException(new RuntimeException('Invalid signature.'));
+
+        $this->expectException(UnauthorizedHttpException::class);
+        $this->expectExceptionMessage('Invalid passkey credential.');
+
+        $this->createValidator()->verifyAssertion(
+            $this->createChallenge(PasskeyChallenge::PURPOSE_AUTHENTICATION),
+            ['id' => 'payload'],
+            $this->createStoredCredential()
+        );
+    }
+}

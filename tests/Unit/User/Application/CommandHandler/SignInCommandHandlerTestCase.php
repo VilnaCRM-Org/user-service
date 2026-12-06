@@ -11,6 +11,7 @@ use App\Tests\Unit\User\Application\CommandHandler\Fixture\RecordingPendingTwoFa
 use App\User\Application\Command\SignInCommand;
 use App\User\Application\CommandHandler\SignInCommandHandler;
 use App\User\Application\DTO\IssuedSession;
+use App\User\Application\Factory\ExpiringPendingTwoFactorFactory;
 use App\User\Application\Factory\IdFactoryInterface;
 use App\User\Application\Factory\IssuedSessionFactoryInterface;
 use App\User\Application\Validator\UserCredentialValidatorInterface;
@@ -66,8 +67,10 @@ abstract class SignInCommandHandlerTestCase extends UnitTestCase
             $this->sessionIssuer,
             $this->signInPublisher,
             $this->pendingTwoFactorRepository,
-            $this->pendingTwoFactorFactory,
-            $this->idFactory,
+            new ExpiringPendingTwoFactorFactory(
+                $this->pendingTwoFactorFactory,
+                $this->idFactory
+            ),
         );
     }
 

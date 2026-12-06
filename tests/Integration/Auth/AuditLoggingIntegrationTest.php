@@ -72,7 +72,9 @@ final class AuditLoggingIntegrationTest extends AuthIntegrationTestCase
 
         $record = $this->findAuditLog('warning', 'user.signin.failed');
         $this->assertNotNull($record, 'Expected WARNING audit log for SignInFailed');
-        $this->assertArrayHasKey('attemptedEmail', $record['context']);
+        $this->assertArrayNotHasKey('attemptedEmail', $record['context']);
+        $this->assertArrayNotHasKey('email', $record['context']);
+        $this->assertStringNotContainsString($user->getEmail(), (string) json_encode($record));
         $this->assertArrayHasKey('ip', $record['context']);
         $this->assertArrayHasKey('reason', $record['context']);
     }
@@ -145,7 +147,7 @@ final class AuditLoggingIntegrationTest extends AuthIntegrationTestCase
         $this->assertSame('user_initiated', $record['context']['reason']);
     }
 
-    public function testTokenRotationEmitsDebugAuditLog(): void
+    public function testTokenRotationEmitsInfoAuditLog(): void
     {
         [$user, $password] = $this->createUserWithPassword();
         $signIn = $this->signInAndGetTokens($user->getEmail(), $password);
@@ -157,8 +159,8 @@ final class AuditLoggingIntegrationTest extends AuthIntegrationTestCase
         );
         $this->assertSame(Response::HTTP_OK, $response->getStatusCode());
 
-        $record = $this->findAuditLog('debug', 'user.refresh_token.rotated');
-        $this->assertNotNull($record, 'Expected DEBUG audit log for RefreshTokenRotated');
+        $record = $this->findAuditLog('info', 'user.refresh_token.rotated');
+        $this->assertNotNull($record, 'Expected INFO audit log for RefreshTokenRotated');
     }
 
     public function testRecoveryCodeUsageEmitsWarningAuditLog(): void

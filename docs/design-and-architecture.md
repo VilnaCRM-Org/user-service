@@ -90,13 +90,17 @@ This is the list of currently available Domain Events, which can be found in `Us
 7. **UserConfirmedEvent**: Published after the user is confirmed.
 8. **UserRegisteredEvent**: Published after the user is registered.
 
+`UserUpdatedEvent` carries a `fullNameChanged` flag, and `PasswordChangedEvent` the `userId` of the owner. `AccountNotificationEventSubscriber` turns the password, e-mail, name, two-factor and session-revocation events into notification events for notification-service, queued on the `notification-events` Messenger transport and written to Kafka by a worker; see [Account Notification Events](notification-events.md).
+
 Also, you can find Subscribers for these events in `src/User/Application/EventSubscriber`, and a Message Bus for them in `Shared/Infrastructure/Bus/Event`. The in-memory event bus wraps domain event subscribers with a defensive decorator so one subscriber failure is logged and measured without preventing remaining subscribers from handling the same event.
 
 ## Observability
 
 - Business metrics are emitted in AWS Embedded Metric Format (EMF) via `App\Shared\Application\Observability` value objects and the `AwsEmfBusinessMetricsEmitter` logger. Set the namespace with `AWS_EMF_NAMESPACE` (default `UserService/BusinessMetrics`).
+- Logs are PII-free: call sites log the user id, never the e-mail, and `SensitiveDataRedactingLoggerPass` wraps the default logger and every Monolog channel logger (`request`, `security`, ...) in `SensitiveDataRedactingLogger`, so framework logs are redacted too; it redacts sensitive keys in the context, scrubs e-mail addresses (including internationalized domains and IP literals) from the message, every string value, every string key (collisions get `#2`, `#3`, ...) and every `Stringable` object (a string it cannot scrub becomes `[REDACTED_UNSCRUBBABLE]`, a throwing `jsonSerialize()` becomes the class name), and truncates nesting deeper than 9 levels. Monolog's `extra` is not processed; no Monolog processors are configured, so it stays empty. Production ships `info` and above to stdout. See [PII-free logging](security.md#pii-free-logging).
 - HTTP responses publish endpoint-level metrics through `ApiEndpointBusinessMetricsSubscriber`, which records `EndpointInvocations` with `Endpoint` and `Operation` dimensions.
 - User domain events emit User-specific metrics: `UsersRegistered` (registration), `UsersUpdated` (email/password changes), and `PasswordResetRequests` (reset flow entry). Metrics live in `User/Application/Metric/*` with dedicated subscribers under `User/Application/EventSubscriber/*MetricsSubscriber`.
+- Failed account notification events wait in the `failed-notification-events` transport; the publish path is described in [Account Notification Events](notification-events.md).
 - Domain-event infrastructure includes resilient async components (envelope, dispatcher, handler) and a defensive in-memory subscriber decorator. Subscriber failures are logged and emitted as `EventSubscriberFailures` metrics while event processing continues for remaining subscribers.
 
 ## Architecture Diagram

@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Behat\UserContext;
 
 use App\User\Domain\Entity\ConfirmationToken;
+use App\User\Domain\Entity\User;
 use Behat\Behat\Context\Context;
 use Behat\Behat\Hook\Scope\BeforeScenarioScope;
 use Faker\Factory;
 use Faker\Generator;
+use PHPUnit\Framework\Assert;
 use Psr\Cache\CacheItemPoolInterface;
 
 final class UserContext implements Context
@@ -50,7 +52,7 @@ final class UserContext implements Context
      */
     public function userHasConfirmationToken(string $id, string $token): void
     {
-        $token = new ConfirmationToken($token, $id);
+        $token = new ConfirmationToken(hash('sha256', $token), $id, $token);
         $this->userManagement->tokenRepository->save($token);
     }
 
@@ -83,6 +85,18 @@ final class UserContext implements Context
         $hashedPassword = $hasher->hash($password, null);
         $user->setPassword($hashedPassword);
 
+        $this->userManagement->userRepository->save($user);
+    }
+
+    /**
+     * @Given user with email :email is confirmed
+     */
+    public function userWithEmailIsConfirmed(string $email): void
+    {
+        $user = $this->userManagement->userRepository->findByEmail($email);
+        Assert::assertInstanceOf(User::class, $user);
+
+        $user->setConfirmed(true);
         $this->userManagement->userRepository->save($user);
     }
 
@@ -144,6 +158,17 @@ final class UserContext implements Context
                 $this->userManagement->transformer->transformFromString($id)
             );
         $this->userManagement->userRepository->save($user);
+    }
+
+    /**
+     * @Given user with id :id no longer exists
+     */
+    public function userWithIdNoLongerExists(string $id): void
+    {
+        $user = $this->userManagement->userRepository->find($id);
+        if ($user !== null) {
+            $this->userManagement->userRepository->delete($user);
+        }
     }
 
     /**

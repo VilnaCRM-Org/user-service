@@ -219,6 +219,7 @@ final class ResendEmailProcessorTest extends UnitTestCase
             ->method('create')
             ->with($user->getId())
             ->willReturn($newToken);
+        $this->tokenFactory->expects($this->never())->method('rotate');
 
         $email = $this->createMock(ConfirmationEmailInterface::class);
         $this->confirmationEmailFactory->method('create')
@@ -247,11 +248,17 @@ final class ResendEmailProcessorTest extends UnitTestCase
     private function configureEmailSending(UserInterface $user): void
     {
         $token = $this->createMock(ConfirmationTokenInterface::class);
+        $rotatedToken = $this->createMock(ConfirmationTokenInterface::class);
         $this->tokenRepository->method('findByUserId')->with($user->getId())->willReturn($token);
+        $this->tokenFactory->expects($this->once())
+            ->method('rotate')
+            ->with($token)
+            ->willReturn($rotatedToken);
+        $this->tokenFactory->expects($this->never())->method('create');
 
         $email = $this->createMock(ConfirmationEmailInterface::class);
         $this->confirmationEmailFactory->method('create')
-            ->with($token, $user)
+            ->with($rotatedToken, $user)
             ->willReturn($email);
 
         $command = new SendConfirmationEmailCommand($email);

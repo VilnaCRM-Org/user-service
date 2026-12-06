@@ -34,4 +34,11 @@ interface OAuthProviderInterface
 
     /** @psalm-api */
     public function fetchProfile(string $accessToken): OAuthUserProfile;
+
+    /**
+     * Resolves only the provider account id: no e-mail is read or required.
+     *
+     * @psalm-api
+     */
+    public function fetchProviderId(string $accessToken): string;
 }

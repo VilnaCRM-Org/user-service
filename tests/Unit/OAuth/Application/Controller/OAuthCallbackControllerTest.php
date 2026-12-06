@@ -5,39 +5,21 @@ declare(strict_types=1);
 namespace App\Tests\Unit\OAuth\Application\Controller;
 
 use App\OAuth\Application\Command\HandleOAuthCallbackCommand;
-use App\OAuth\Application\Controller\OAuthCallbackController;
 use App\OAuth\Application\DTO\HandleOAuthCallbackResponse;
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
-use App\Shared\Domain\Bus\Command\CommandBusInterface;
-use App\Tests\Unit\UnitTestCase;
-use App\User\Application\Factory\AuthCookieFactoryInterface;
 use LogicException;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-final class OAuthCallbackControllerTest extends UnitTestCase
+final class OAuthCallbackControllerTest extends OAuthCallbackControllerTestCase
 {
-    private CommandBusInterface&MockObject $commandBus;
-    private AuthCookieFactoryInterface&MockObject $authCookieFactory;
-    private OAuthCallbackController $controller;
-
     #[\Override]
-    protected function setUp(): void
+    protected function frontendUrl(): string
     {
-        parent::setUp();
-
-        $this->commandBus = $this->createMock(CommandBusInterface::class);
-        $this->authCookieFactory = $this->createMock(
-            AuthCookieFactoryInterface::class
-        );
-
-        $this->controller = new OAuthCallbackController(
-            $this->commandBus,
-            $this->authCookieFactory,
-        );
+        return 'http://localhost:3000';
     }
 
     public function testInvokeReturnsJsonResponseOnSuccess(): void
@@ -161,25 +143,27 @@ final class OAuthCallbackControllerTest extends UnitTestCase
         );
     }
 
-    public function testInvokeThrowsOnMissingCode(): void
+    /**
+     * @param array<string, string> $missing
+     */
+    #[DataProvider('missingParameters')]
+    public function testInvokeThrowsOnMissingParameter(array $missing): void
     {
         $this->expectException(MissingOAuthParametersException::class);
 
-        $this->invokeController(code: '');
+        $this->invokeController(...$missing);
     }
 
-    public function testInvokeThrowsOnMissingState(): void
+    /**
+     * @return array<string, array{array<string, string>}>
+     */
+    public static function missingParameters(): array
     {
-        $this->expectException(MissingOAuthParametersException::class);
-
-        $this->invokeController(state: '');
-    }
-
-    public function testInvokeThrowsOnMissingCookie(): void
-    {
-        $this->expectException(MissingOAuthParametersException::class);
-
-        $this->invokeController(flowBindingToken: '');
+        return [
+            'code' => [['code' => '']],
+            'state' => [['state' => '']],
+            'flow binding cookie' => [['flowBindingToken' => '']],
+        ];
     }
 
     public function testInvokeDispatchesCommandWithCorrectProvider(): void

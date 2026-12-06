@@ -105,6 +105,15 @@ final readonly class DeterministicOAuthProvider implements OAuthProviderInterfac
         };
     }
 
+    #[\Override]
+    public function fetchProviderId(string $accessToken): string
+    {
+        return self::providerIdFor(
+            (string) $this->provider,
+            $this->extractScenario($accessToken),
+        );
+    }
+
     public static function emailFor(
         string $provider,
         string $scenario,

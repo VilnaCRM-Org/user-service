@@ -43,8 +43,9 @@ final class UserConfirmedEventSubscriberTest extends UnitTestCase
             $this->faker->uuid()
         );
 
+        $this->tokenRepository->expects($this->never())->method('find');
         $this->tokenRepository->expects($this->once())
-            ->method('find')
+            ->method('findByHash')
             ->with($token->getTokenValue())
             ->willReturn($token);
 

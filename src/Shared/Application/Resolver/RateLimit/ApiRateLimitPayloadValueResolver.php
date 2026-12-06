@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace App\Shared\Application\Resolver\RateLimit;
 
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Serializer\Encoder\JsonDecode;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Exception\NotEncodableValueException;
 use Symfony\Component\Serializer\SerializerInterface;
 
 final readonly class ApiRateLimitPayloadValueResolver
 {
-    public function __construct(private SerializerInterface $serializer)
-    {
+    public function __construct(
+        private SerializerInterface $serializer,
+        private ApiRateLimitGraphQlQueryValueResolver $graphQlQueryValueResolver,
+    ) {
     }
 
     /**
@@ -30,9 +33,23 @@ final readonly class ApiRateLimitPayloadValueResolver
     }
 
     /**
-     * Reads a string value from a nested JSON payload path (e.g. GraphQL
-     * `variables.input.pendingSessionId`). Returns null when the path or value
-     * is missing.
+     * @param list<string> $keys
+     */
+    public function resolveTopLevel(Request $request, array $keys): ?string
+    {
+        $rawPayload = trim($request->getContent());
+        $jsonPayload = $this->decodeJsonPayload($rawPayload);
+        if ($jsonPayload !== null) {
+            return $this->findTopLevelStringValue($jsonPayload, $keys);
+        }
+
+        return $this->resolveTopLevelFormPayloadValue($request, $rawPayload, $keys);
+    }
+
+    /**
+     * Reads a string value from the top level of a nested JSON payload path (e.g.
+     * GraphQL `variables.input.pendingSessionId`). Returns null when the path or
+     * value is missing.
      *
      * @param list<string> $path
      * @param list<string> $keys
@@ -42,14 +59,10 @@ final readonly class ApiRateLimitPayloadValueResolver
         $payload = $this->decodeJsonPayload($request->getContent());
 
         foreach ($path as $segment) {
-            if (!is_array($payload) || !is_array($payload[$segment] ?? null)) {
-                return null;
-            }
-
-            $payload = $payload[$segment];
+            $payload = is_array($payload) ? $payload[$segment] ?? null : null;
         }
 
-        return is_array($payload) ? $this->findStringValue($payload, $keys) : null;
+        return is_array($payload) ? $this->findTopLevelStringValue($payload, $keys) : null;
     }
 
     /**
@@ -58,26 +71,34 @@ final readonly class ApiRateLimitPayloadValueResolver
     private function resolveJsonPayloadValue(string $rawPayload, array $keys): ?string
     {
         $jsonPayload = $this->decodeJsonPayload($rawPayload);
-
-        if (!is_array($jsonPayload)) {
+        if ($jsonPayload === null) {
             return null;
+        }
+
+        $graphQlValue = $this->graphQlQueryValueResolver->resolve($jsonPayload, $keys);
+        if ($graphQlValue !== null) {
+            return $graphQlValue;
         }
 
         return $this->findStringValue($jsonPayload, $keys);
     }
 
     /**
-     * Decodes a JSON payload into an associative structure, returning null when
-     * the payload is not valid JSON. The serializer decodes JSON objects to
-     * associative arrays by default, which every caller relies on.
+     * @return array<array-key, array|string|int|float|bool|null>|null
      */
-    private function decodeJsonPayload(string $rawPayload): mixed
+    private function decodeJsonPayload(string $rawPayload): ?array
     {
         try {
-            return $this->serializer->decode($rawPayload, JsonEncoder::FORMAT);
+            $jsonPayload = $this->serializer->decode(
+                $rawPayload,
+                JsonEncoder::FORMAT,
+                [JsonDecode::ASSOCIATIVE => true],
+            );
         } catch (NotEncodableValueException) {
             return null;
         }
+
+        return is_array($jsonPayload) ? $jsonPayload : null;
     }
 
     /**
@@ -91,10 +112,26 @@ final readonly class ApiRateLimitPayloadValueResolver
     }
 
     /**
-     * @param array<string, array<int, string>|bool|float|int|string|null> $payload
      * @param list<string> $keys
      */
-    private function findStringValue(array $payload, array $keys): ?string
+    private function resolveTopLevelFormPayloadValue(
+        Request $request,
+        string $rawPayload,
+        array $keys
+    ): ?string {
+        $formPayload = $request->request->all();
+        if ($formPayload === []) {
+            parse_str($rawPayload, $formPayload);
+        }
+
+        return $this->findTopLevelStringValue($formPayload, $keys);
+    }
+
+    /**
+     * @param array<array-key, array|string|int|float|bool|null> $payload
+     * @param list<string> $keys
+     */
+    private function findTopLevelStringValue(array $payload, array $keys): ?string
     {
         foreach ($keys as $key) {
             $value = $payload[$key] ?? null;
@@ -104,5 +141,49 @@ final readonly class ApiRateLimitPayloadValueResolver
         }
 
         return null;
+    }
+
+    /**
+     * @param array<array-key, array|string|int|float|bool|null> $payload
+     * @param list<string> $keys
+     */
+    private function findStringValue(array $payload, array $keys): ?string
+    {
+        foreach ($payload as $key => $value) {
+            $resolved = $this->resolvePayloadEntry($key, $value, $keys);
+            if ($resolved !== null) {
+                return $resolved;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<array-key, array|string|int|float|bool|null>|string|int|float|bool|null $value
+     * @param list<string> $keys
+     */
+    private function resolvePayloadEntry(
+        int|string $key,
+        array|string|int|float|bool|null $value,
+        array $keys
+    ): ?string {
+        if (is_string($key) && $this->isMatchingStringValue($key, $value, $keys)) {
+            return $value;
+        }
+
+        return is_array($value) ? $this->findStringValue($value, $keys) : null;
+    }
+
+    /**
+     * @param array<array-key, array|string|int|float|bool|null>|string|int|float|bool|null $value
+     * @param list<string> $keys
+     */
+    private function isMatchingStringValue(
+        string $key,
+        array|string|int|float|bool|null $value,
+        array $keys
+    ): bool {
+        return in_array($key, $keys, true) && is_string($value) && $value !== '';
     }
 }

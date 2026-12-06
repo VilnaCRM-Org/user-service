@@ -31,7 +31,8 @@ final class UserRequestContext implements Context
 
     public function __construct(
         private UserOperationsState $state,
-        SerializerInterface $serializer
+        SerializerInterface $serializer,
+        private DocumentManagerResetter $documentManagerResetter
     ) {
         $this->urlResolver = new UrlResolver();
         $this->bodySerializer = new RequestBodySerializer($serializer);
@@ -123,6 +124,9 @@ final class UserRequestContext implements Context
         }
 
         $this->state->twoFactorSecret = $secret;
+        // The setup ran in the Mink kernel; drop the user cached by the
+        // authentication step so in-process (GraphQL) requests see the secret.
+        $this->documentManagerResetter->clear();
     }
 
     /**
@@ -403,6 +407,7 @@ final class UserRequestContext implements Context
             ?? $this->state->expectedIpAddress;
         if (is_string($clientIpAddress) && $clientIpAddress !== '') {
             $headers['REMOTE_ADDR'] = $clientIpAddress;
+            $headers['X-Test-Client-Ip'] = $clientIpAddress;
             $headers['X-Forwarded-For'] = $clientIpAddress;
         }
     }

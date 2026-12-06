@@ -25,15 +25,25 @@ final class ConfirmationToken implements ConfirmationTokenInterface
      */
     private array $sendEmailAttemptsTimeInMinutes;
 
+    /**
+     * @param string      $tokenValue SHA-256 digest of the plaintext token,
+     *                                the only form that is persisted
+     * @param string|null $plainToken transient plaintext token, only given
+     *                                when a token is issued so the confirmation
+     *                                link can be built; never persisted and
+     *                                null on a token loaded from storage
+     */
     public function __construct(
         private string $tokenValue,
-        private string $userID
+        private string $userID,
+        private readonly ?string $plainToken = null
     ) {
         $this->timesSent = 0;
         $this->allowedToSendAfter = new DateTimeImmutable();
         $this->sendEmailAttemptsTimeInMinutes = self::SEND_EMAIL_ATTEMPTS_TIME_IN_MINUTES;
     }
 
+    #[\Override]
     public function getTimesSent(): int
     {
         return $this->timesSent;
@@ -44,6 +54,7 @@ final class ConfirmationToken implements ConfirmationTokenInterface
         $this->timesSent = $timesSent;
     }
 
+    #[\Override]
     public function getAllowedToSendAfter(): DateTimeImmutable
     {
         return $this->allowedToSendAfter;
@@ -55,11 +66,23 @@ final class ConfirmationToken implements ConfirmationTokenInterface
         $this->allowedToSendAfter = $allowedToSendAfter;
     }
 
+    #[\Override]
     public function getTokenValue(): string
     {
         return $this->tokenValue;
     }
 
+    /**
+     * Plaintext token for the confirmation link; null once reconstituted from
+     * storage.
+     */
+    #[\Override]
+    public function getPlainToken(): ?string
+    {
+        return $this->plainToken;
+    }
+
+    #[\Override]
     public function getUserID(): string
     {
         return $this->userID;

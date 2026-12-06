@@ -78,16 +78,36 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
         $email = $this->emailFactory->create(
             $emailAddress,
             $this->faker->title(),
-            $token->getTokenValue(),
+            $token->getPlainToken(),
             'email/email_confirmation.html.twig'
         );
 
         $this->tokenRepository->expects($this->once())
             ->method('find')
-            ->with($token->getTokenValue())
+            ->with($token->getPlainToken())
             ->willReturn($token);
 
         $this->testInvokeSetExpectations($token, $email, $emailAddress);
+
+        $this->getSubscriber()->__invoke($event);
+    }
+
+    public function testInvokeSkipsAnEmailWhoseTokenIsNoLongerCurrent(): void
+    {
+        $token = $this->confirmationTokenFactory->create($this->faker->uuid());
+        $event = new ConfirmationEmailSentEvent(
+            (string) $token->getPlainToken(),
+            $this->faker->email(),
+            $this->faker->uuid()
+        );
+
+        $this->tokenRepository->expects($this->once())
+            ->method('find')
+            ->with($token->getPlainToken())
+            ->willReturn(null);
+        $this->tokenRepository->expects($this->never())->method('save');
+        $this->mailer->expects($this->never())->method('send');
+        $this->logger->expects($this->once())->method('info');
 
         $this->getSubscriber()->__invoke($event);
     }
@@ -117,13 +137,12 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
         Email $email,
         string $emailAddress
     ): void {
-        $tokenValue = $token->getTokenValue();
+        $tokenValue = (string) $token->getPlainToken();
         $subject = $email->getSubject();
         $confirmationUrl = self::FRONTEND_BASE_URL
             . '/confirm-email?token=' . urlencode($tokenValue);
 
-        $this->tokenRepository->expects($this->once())
-            ->method('save')->with($this->equalTo($token));
+        $this->tokenRepository->expects($this->never())->method('save');
 
         $this->setTranslatorExpectation($email, $confirmationUrl);
 
@@ -142,9 +161,23 @@ final class ConfirmationEmailSendEventSubscriberTest extends UnitTestCase
             ->method('send')->with($this->equalTo($email));
 
         $this->logger->expects($this->once())
-            ->method('info')->with($this->equalTo(
-                'Confirmation token send to ' . $emailAddress
-            ));
+            ->method('info')
+            ->with(
+                'Confirmation email sent',
+                [
+                    'event' => 'user.confirmation_email.sent',
+                    'userId' => $token->getUserID(),
+                ]
+            )
+            ->willReturnCallback(
+                static function (string $message, array $context) use ($emailAddress): void {
+                    self::assertStringNotContainsString($emailAddress, $message);
+                    self::assertStringNotContainsString(
+                        $emailAddress,
+                        json_encode($context, JSON_THROW_ON_ERROR)
+                    );
+                }
+            );
     }
 
     private function setTranslatorExpectation(

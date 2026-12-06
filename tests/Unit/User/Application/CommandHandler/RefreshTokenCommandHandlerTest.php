@@ -134,7 +134,7 @@ final class RefreshTokenCommandHandlerTest extends RefreshTokenCommandHandlerTes
         $this->expectFailedAtomicRotation();
         $this->expectSessionLookup($session);
         $this->expectUserLookup($user);
-        $this->refreshTokenRepository->expects($this->never())->method('save');
+        $this->expectNoTokenIssued();
         $this->publisher->expects($this->never())->method('publishTokenRotated');
         $this->publisher->expects($this->never())->method('publishTheftDetected');
         $this->expectInvalidTokenException();

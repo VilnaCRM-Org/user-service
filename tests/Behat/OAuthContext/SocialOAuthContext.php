@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Behat\OAuthContext;
 
 use App\OAuth\Application\Factory\OAuthFlowCookieFactory;
+use App\Tests\Behat\UserContext\DocumentManagerResetter;
 use App\Tests\Behat\UserContext\UserOperationsState;
 use Behat\Behat\Context\Context;
 use PHPUnit\Framework\Assert;
@@ -16,6 +17,7 @@ final class SocialOAuthContext implements Context
     public function __construct(
         private readonly UserOperationsState $state,
         private readonly KernelInterface $kernel,
+        private readonly DocumentManagerResetter $documentManagerResetter,
     ) {
     }
 
@@ -68,6 +70,8 @@ final class SocialOAuthContext implements Context
         string $stateKey,
         string $cookieKey,
     ): void {
+        // Earlier steps reached the app over HTTP, so drop what this kernel cached.
+        $this->documentManagerResetter->clear();
         $this->state->response = $this->kernel->handle(
             $this->createCallbackRequest(
                 $provider,

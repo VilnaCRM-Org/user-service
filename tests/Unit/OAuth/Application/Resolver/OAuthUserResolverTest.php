@@ -8,8 +8,10 @@ use App\OAuth\Application\Factory\OAuthUserFactory;
 use App\OAuth\Application\Resolver\OAuthUserResolver;
 use App\OAuth\Application\Service\SocialIdentityLinker;
 use App\OAuth\Domain\Entity\SocialIdentity;
+use App\OAuth\Domain\Exception\UnconfirmedAccountLinkException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\OAuth\Domain\Repository\SocialIdentityRepositoryInterface;
+use App\OAuth\Domain\Repository\UnlinkedSocialIdentityRepositoryInterface;
 use App\OAuth\Domain\ValueObject\OAuthProvider;
 use App\OAuth\Domain\ValueObject\OAuthUserProfile;
 use App\Shared\Infrastructure\Factory\UuidFactory;
@@ -31,6 +33,7 @@ final class OAuthUserResolverTest extends UnitTestCase
     private const MULTIBYTE_PREFIX = "\u{0104}\u{017E}";
 
     private SocialIdentityRepositoryInterface&MockObject $socialIdentityRepo;
+    private UnlinkedSocialIdentityRepositoryInterface&MockObject $unlinkedRepo;
     private UserRepositoryInterface&MockObject $userRepo;
     private FindUserByEmailQueryHandlerInterface&MockObject $findUserByEmailQueryHandler;
     private PasswordHasherInterface&MockObject $passwordHasher;
@@ -46,6 +49,9 @@ final class OAuthUserResolverTest extends UnitTestCase
         parent::setUp();
 
         $this->socialIdentityRepo = $this->createMock(SocialIdentityRepositoryInterface::class);
+        $this->unlinkedRepo = $this->createMock(
+            UnlinkedSocialIdentityRepositoryInterface::class
+        );
         $this->userRepo = $this->createMock(UserRepositoryInterface::class);
         $this->findUserByEmailQueryHandler =
             $this->createMock(FindUserByEmailQueryHandlerInterface::class);
@@ -118,6 +124,7 @@ final class OAuthUserResolverTest extends UnitTestCase
         $email = $this->faker->safeEmail();
         $submittedEmail = mb_strtoupper($email, 'UTF-8');
         $user = $this->createUser($email);
+        $user->setConfirmed(true);
         $profile = $this->createProfile($submittedEmail);
 
         $this->arrangeNoIdentityMatch();
@@ -158,41 +165,40 @@ final class OAuthUserResolverTest extends UnitTestCase
         $this->assertFalse($result->newlyCreated);
     }
 
-    public function testResolveAutoLinkConfirmsUnconfirmedUser(): void
+    public function testResolveRefusesToAutoLinkUnconfirmedUser(): void
     {
         $provider = $this->createProvider();
         $email = $this->faker->safeEmail();
-        $user = $this->createUser($email);
-        $this->assertFalse($user->isConfirmed());
+        $user = $this->createMock(User::class);
+        $user->method('isConfirmed')->willReturn(false);
+        $user->expects($this->never())->method('setConfirmed');
 
         $this->arrangeNoIdentityMatch();
         $this->findUserByEmailQueryHandler->method('find')
             ->with($email)
             ->willReturn($user);
+        $this->socialIdentityRepo->expects($this->never())->method('save');
+        $this->userRepo->expects($this->never())->method('save');
 
-        $this->userRepo->expects($this->once())->method('save');
-
-        $result = $this->resolver->resolve(
-            $provider,
-            $this->createProfile($email)
+        $this->expectException(UnconfirmedAccountLinkException::class);
+        $this->expectExceptionMessage(
+            'Refusing to link a social identity to an unconfirmed local account'
         );
 
-        $this->assertTrue($result->user->isConfirmed());
+        $this->resolver->resolve($provider, $this->createProfile($email));
     }
 
     public function testResolveCreatesNewUserWhenNoMatch(): void
     {
         $provider = $this->createProvider();
         $email = strtolower($this->faker->safeEmail());
-        $hashedPassword = $this->faker->sha256();
 
         $this->arrangeNoIdentityMatch();
         $this->findUserByEmailQueryHandler->expects($this->once())
             ->method('find')
             ->with($email)
             ->willReturn(null);
-        $this->passwordHasher->method('hash')
-            ->willReturn($hashedPassword);
+        $this->passwordHasher->method('hash')->willReturn($this->faker->sha256());
 
         $this->userRepo->expects($this->once())->method('save');
         $this->socialIdentityRepo->expects($this->once())
@@ -206,6 +212,7 @@ final class OAuthUserResolverTest extends UnitTestCase
         $this->assertTrue($result->newlyCreated);
         $this->assertSame($email, $result->user->getEmail());
         $this->assertTrue($result->user->isConfirmed());
+        $this->assertFalse($result->user->hasPassword());
     }
 
     public function testResolveHashesGeneratedPasswordUsingExpectedEntropyLength(): void
@@ -343,23 +350,6 @@ final class OAuthUserResolverTest extends UnitTestCase
         );
     }
 
-    public function testResolveAutoLinkSkipsSaveIfAlreadyConfirmed(): void
-    {
-        $provider = OAuthProvider::fromString($this->faker->word());
-        $email = $this->faker->safeEmail();
-        $user = $this->createUser($email);
-        $user->setConfirmed(true);
-
-        $this->arrangeNoIdentityMatch();
-        $this->findUserByEmailQueryHandler->method('find')
-            ->with($email)
-            ->willReturn($user);
-
-        $this->userRepo->expects($this->never())->method('save');
-
-        $this->resolver->resolve($provider, $this->createProfile($email));
-    }
-
     private function arrangeNoIdentityMatch(): void
     {
         $this->socialIdentityRepo->method('findByProviderAndProviderId')
@@ -457,7 +447,12 @@ final class OAuthUserResolverTest extends UnitTestCase
             $this->userRepo,
             $this->findUserByEmailQueryHandler,
             $this->createOAuthUserFactory(),
-            new SocialIdentityLinker($this->socialIdentityRepo, $this->idFactory),
+            new SocialIdentityLinker(
+                $this->socialIdentityRepo,
+                $this->idFactory,
+                $this->unlinkedRepo,
+                $this->userRepo,
+            ),
         );
     }
 

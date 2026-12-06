@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\User\Infrastructure\Adapter;
+
+use App\User\Domain\Contract\AvatarStorageInterface;
+use App\User\Domain\Exception\AvatarStorageException;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
+
+/**
+ * Stores avatars as flat files below one directory. For development and tests only: production
+ * uses S3AvatarStorage. Keys are validated against a strict pattern, so no path can escape
+ * the root.
+ */
+final readonly class LocalFilesystemAvatarStorage implements AvatarStorageInterface
+{
+    public function __construct(
+        private string $directory,
+        private Filesystem $filesystem
+    ) {
+    }
+
+    #[\Override]
+    public function put(string $key, string $contents, string $contentType): void
+    {
+        $path = $this->pathFor($key)
+            ?? throw new AvatarStorageException('Invalid avatar key.');
+
+        try {
+            $this->filesystem->dumpFile($path, $contents);
+        } catch (IOException $error) {
+            throw new AvatarStorageException('The avatar could not be stored.', previous: $error);
+        }
+    }
+
+    #[\Override]
+    public function get(string $key): ?string
+    {
+        $path = $this->pathFor($key);
+        if ($path === null || !is_file($path)) {
+            return null;
+        }
+
+        $contents = file_get_contents($path);
+
+        return $contents === false ? null : $contents;
+    }
+
+    #[\Override]
+    public function delete(string $key): void
+    {
+        $path = $this->pathFor($key);
+        if ($path === null) {
+            return;
+        }
+
+        try {
+            $this->filesystem->remove($path);
+        } catch (IOException $error) {
+            throw new AvatarStorageException('The avatar could not be removed.', previous: $error);
+        }
+    }
+
+    private function pathFor(string $key): ?string
+    {
+        if (preg_match('/^' . AvatarStorageInterface::KEY_PATTERN . '$/D', $key) !== 1) {
+            return null;
+        }
+
+        return rtrim($this->directory, '/') . '/' . $key;
+    }
+}

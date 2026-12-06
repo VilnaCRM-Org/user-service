@@ -27,7 +27,10 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
     public function verifyTotpOrFail(User $user, string $code): void
     {
         if ($this->consumeTotp($user, $code) === null) {
-            throw new UnauthorizedHttpException('Bearer', 'Invalid two-factor code.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_CODE_INVALID_MESSAGE
+            );
         }
     }
 
@@ -35,7 +38,10 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
     public function verifyTotpForSetupOrFail(User $user, string $code): void
     {
         if (!$this->isTotpCode($code) || !$this->verifyTotpWithoutConsuming($user, $code)) {
-            throw new UnauthorizedHttpException('Bearer', 'Invalid two-factor code.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_CODE_INVALID_MESSAGE
+            );
         }
     }
 
@@ -54,7 +60,10 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
             return;
         }
 
-        throw new UnauthorizedHttpException('Bearer', 'Invalid two-factor code.');
+        throw new UnauthorizedHttpException(
+            'Bearer',
+            User::TWO_FACTOR_CODE_INVALID_MESSAGE
+        );
     }
 
     #[\Override]
@@ -100,15 +109,7 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
      */
     private function consumeTotp(User $user, string $code): ?int
     {
-        $secret = $user->getTwoFactorSecret();
-        if ($secret === null) {
-            return null;
-        }
-
-        $timestep = $this->totpVerifier->resolveAcceptedTimestep(
-            $this->decryptSecret($secret),
-            $code
-        );
+        $timestep = $this->acceptedTimestep($user, $code);
         if ($timestep === null || $user->isTotpTimestepReplay($timestep)) {
             return null;
         }
@@ -126,21 +127,35 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
      */
     private function verifyTotpWithoutConsuming(User $user, string $code): bool
     {
-        $secret = $user->getTwoFactorSecret();
-        if ($secret === null) {
-            return false;
-        }
+        return $this->acceptedTimestep($user, $code) !== null;
+    }
 
-        return $this->totpVerifier->resolveAcceptedTimestep(
-            $this->decryptSecret($secret),
-            $code
-        ) !== null;
+    /**
+     * @psalm-return int<0, max>|null
+     */
+    private function acceptedTimestep(User $user, string $code): ?int
+    {
+        $secret = $this->plainSecret($user);
+
+        return $secret === null
+            ? null
+            : $this->totpVerifier->resolveAcceptedTimestep($secret, $code);
+    }
+
+    private function plainSecret(User $user): ?string
+    {
+        $storedSecret = $user->getTwoFactorSecret();
+
+        return $storedSecret === null ? null : $this->decryptSecret($storedSecret);
     }
 
     private function consumeRecoveryCodeOrFailByUserId(string $userId, string $code): void
     {
         if (!$this->tryConsumeRecoveryCode($userId, $code)) {
-            throw new UnauthorizedHttpException('Bearer', 'Invalid two-factor code.');
+            throw new UnauthorizedHttpException(
+                'Bearer',
+                User::TWO_FACTOR_CODE_INVALID_MESSAGE
+            );
         }
     }
 
@@ -170,14 +185,17 @@ final readonly class TwoFactorCodeValidator implements TwoFactorCodeValidatorInt
         return false;
     }
 
-    private function decryptSecret(string $storedSecret): string
+    /**
+     * A stored secret that does not decrypt is never used as a TOTP secret: it counts as
+     * "no verifiable secret" and the code is rejected. Narrow catch intentionally excludes
+     * \Error (programming errors should propagate).
+     */
+    private function decryptSecret(string $storedSecret): ?string
     {
         try {
             return $this->encryptor->decrypt($storedSecret);
         } catch (\Exception) {
-            // Fallback for plain-text secrets stored before encryption was introduced.
-            // Narrow catch intentionally excludes \Error (programming errors should propagate).
-            return $storedSecret;
+            return null;
         }
     }
 

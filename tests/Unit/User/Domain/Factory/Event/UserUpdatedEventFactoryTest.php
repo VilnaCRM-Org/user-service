@@ -46,11 +46,12 @@ final class UserUpdatedEventFactoryTest extends UnitTestCase
         $previousEmail = $this->faker->email();
         $eventId = $this->faker->uuid();
 
-        $event = $this->factory->create($user, $previousEmail, $eventId);
+        $event = $this->factory->create($user, $previousEmail, true, $eventId);
 
         $this->assertInstanceOf(UserUpdatedEvent::class, $event);
         $this->assertEquals($user->getId(), $event->userId);
         $this->assertEquals($user->getEmail(), $event->email);
         $this->assertEquals($previousEmail, $event->previousEmail);
+        $this->assertTrue($event->fullNameChanged);
     }
 }

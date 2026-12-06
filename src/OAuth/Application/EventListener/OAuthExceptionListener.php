@@ -8,8 +8,12 @@ use App\OAuth\Domain\Exception\InvalidStateException;
 use App\OAuth\Domain\Exception\MissingOAuthParametersException;
 use App\OAuth\Domain\Exception\OAuthEmailUnavailableException;
 use App\OAuth\Domain\Exception\OAuthProviderException;
+use App\OAuth\Domain\Exception\ProviderAccountAlreadyLinkedException;
+use App\OAuth\Domain\Exception\ProviderAlreadyLinkedException;
 use App\OAuth\Domain\Exception\ProviderMismatchException;
+use App\OAuth\Domain\Exception\SocialIdentityUnlinkedException;
 use App\OAuth\Domain\Exception\StateExpiredException;
+use App\OAuth\Domain\Exception\UnconfirmedAccountLinkException;
 use App\OAuth\Domain\Exception\UnsupportedProviderException;
 use App\OAuth\Domain\Exception\UnverifiedProviderEmailException;
 use App\User\Domain\Exception\DuplicateEmailException;
@@ -33,7 +37,8 @@ final class OAuthExceptionListener
      * unauthenticated clients. Raw exception messages are never returned because
      * they may embed upstream provider error bodies, request URLs (with
      * client_id query parameters), internal hostnames, or HTTP status lines
-     * (CWE-209). The full exception message and trace are logged server-side.
+     * (CWE-209). Only the error code and the exception class are logged server-side; the
+     * provider's message is external and is not logged.
      */
     private const ERROR_CODE_MAP = [
         UnsupportedProviderException::class => [
@@ -76,6 +81,26 @@ final class OAuthExceptionListener
             'status' => Response::HTTP_CONFLICT,
             'detail' => 'Email address matches multiple local users; automatic linking is blocked.',
         ],
+        UnconfirmedAccountLinkException::class => [
+            'error_code' => 'unconfirmed_account_link',
+            'status' => Response::HTTP_CONFLICT,
+            'detail' => 'An unconfirmed account has this email. Confirm it and reset the password.',
+        ],
+        SocialIdentityUnlinkedException::class => [
+            'error_code' => 'social_identity_unlinked',
+            'status' => Response::HTTP_CONFLICT,
+            'detail' => 'This provider account was unlinked. Sign in another way to link it again.',
+        ],
+        ProviderAlreadyLinkedException::class => [
+            'error_code' => 'provider_already_linked',
+            'status' => Response::HTTP_CONFLICT,
+            'detail' => 'This provider is already linked to your account.',
+        ],
+        ProviderAccountAlreadyLinkedException::class => [
+            'error_code' => 'provider_account_already_linked',
+            'status' => Response::HTTP_CONFLICT,
+            'detail' => 'This provider account is already linked to another user.',
+        ],
         OAuthProviderException::class => [
             'error_code' => 'provider_unavailable',
             'status' => Response::HTTP_SERVICE_UNAVAILABLE,
@@ -83,7 +108,7 @@ final class OAuthExceptionListener
         ],
     ];
 
-    private const LOG_MESSAGE_PREFIX = 'OAuth flow failed: ';
+    private const LOG_MESSAGE = 'OAuth flow failed';
 
     public function __construct(
         private readonly LoggerInterface $logger,
@@ -99,13 +124,10 @@ final class OAuthExceptionListener
             return;
         }
 
-        $this->logger->error(
-            self::LOG_MESSAGE_PREFIX . $exception->getMessage(),
-            [
-                'error_code' => $mapping['error_code'],
-                'exception' => $exception,
-            ]
-        );
+        $this->logger->error(self::LOG_MESSAGE, [
+            'error_code' => $mapping['error_code'],
+            'exception_class' => $exception::class,
+        ]);
 
         $event->setResponse($this->buildProblemResponse($mapping));
     }

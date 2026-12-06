@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Behat\Support;
 
+use App\Shared\Application\EventListener\ProductionSecretsConfigurationListener;
 use LogicException;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -61,6 +62,7 @@ final class EnvironmentKernel extends BaseKernel implements CompilerPassInterfac
         $options['tls'] = false;
         unset($options['tlsCAFile']);
         $definition->replaceArgument(1, $options);
+        $this->configureDeploymentSecrets($container);
     }
 
     #[\Override]
@@ -68,5 +70,20 @@ final class EnvironmentKernel extends BaseKernel implements CompilerPassInterfac
     {
         parent::build($container);
         $container->addCompilerPass($this);
+    }
+
+    /**
+     * The connection above is swapped for the Behat MongoDB server, so the production secrets
+     * guard sees the values a configured deployment would provide instead of the committed
+     * defaults that the test server still uses.
+     */
+    private function configureDeploymentSecrets(ContainerBuilder $container): void
+    {
+        $listener = $container->getDefinition(ProductionSecretsConfigurationListener::class);
+        $listener->replaceArgument('$appSecret', bin2hex(random_bytes(16)));
+        $listener->replaceArgument(
+            '$mongodbUrl',
+            sprintf('mongodb://behat:%s@behat', bin2hex(random_bytes(16)))
+        );
     }
 }
