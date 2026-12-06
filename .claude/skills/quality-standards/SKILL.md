@@ -106,7 +106,7 @@ make ci
 | Integration tests | `make integration-tests`   | Component interactions      |
 | E2E tests         | `make behat`               | Full user scenarios (Behat) |
 | All tests         | `make all-tests`           | Unit + Integration + E2E    |
-| Test coverage     | `make tests-with-coverage` | Generate coverage report (local; CI uses `unit-tests` + `integration-tests` with clover output) |
+| Test coverage     | `make tests-with-coverage` | Generate coverage report (local; CI uploads only the Unit clover written by `unit-tests`) |
 | Mutation tests    | `make infection`           | Test quality validation     |
 
 ## Routing to Specialized Skills

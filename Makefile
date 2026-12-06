@@ -232,8 +232,8 @@ behat: setup-test-db clear-test-expression-language-caches ## A php framework fo
 	APP_ENV=test APP_DEBUG=0 $(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack kafka
 	$(EXEC_ENV) $(BEHAT_ENV) $(BEHAT)
 
-integration-tests: setup-test-db ## Run integration tests (INTEGRATION_COVERAGE_CLOVER=<path> also writes a clover file)
-	$(RUN_TESTS_COVERAGE) --testsuite=Integration $(if $(INTEGRATION_COVERAGE_CLOVER),--coverage-clover $(INTEGRATION_COVERAGE_CLOVER))
+integration-tests: setup-test-db ## Run integration tests
+	$(RUN_TESTS_COVERAGE) --testsuite=Integration
 
 memory-tests: setup-test-db ## Run memory leak tests with 100% suite coverage and endpoint inventory enforcement
 	@echo "Running memory leak tests with strict inventory and coverage requirements..."
