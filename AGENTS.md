@@ -230,7 +230,7 @@ The User Service handles user registration, authentication, password reset, and 
 
 - `make ci` — Runs all checks (composer validation, security, code style, static analysis, architecture, full test suite, mutation testing). **Must end with "✅ CI checks successfully passed!"**
 
-**Individual CI commands:** `make composer-validate`, `make check-requirements`, `make check-security`, `make psalm-security`, `make all-tests`, `make phpinsights`, `make phpinsights-ci`, `make phpcsfixer-check`, `make deptrac`, `make infection`
+**Individual CI commands:** `make composer-validate`, `make check-requirements`, `make check-security`, `make psalm-security`, `make all-tests`, `make phpinsights-ci`, `make phpcsfixer-check`, `make deptrac`, `make infection`
 
 ### Load Testing Commands
 

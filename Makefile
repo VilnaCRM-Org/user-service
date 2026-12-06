@@ -142,7 +142,9 @@ INFECTION_COVERAGE_DIR = /tmp/infection
 	passkey-production-readiness \
 	passkey-test-readiness \
 	phpcsfixer \
+	phpcsfixer-check \
 	phpinsights \
+	phpinsights-ci \
 	phpmd \
 	pr-comments \
 	pr-comments-all \

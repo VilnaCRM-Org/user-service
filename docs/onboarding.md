@@ -98,10 +98,13 @@ In general, we use **PSR-12**. Check the specific repository’s documentation.
     make phpcsfixer
     make psalm
     make phpinsights
+  ```
+  for instructions on how to fix code style automatically.
+- To verify the committed code exactly as CI does, without changing any file, run the check-only targets:
+  ```bash
     make phpcsfixer-check
     make phpinsights-ci
   ```
-  for instructions on how to fix code style automatically.
 
 ### Component Organization & Reusability
 

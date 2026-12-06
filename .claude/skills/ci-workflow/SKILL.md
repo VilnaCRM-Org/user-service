@@ -60,11 +60,13 @@ Identify failing check from output and apply fix:
 | --------------- | ------------------ | ----------------------------------- | ---------------------------------------------------------- |
 | Code style      | `make phpcsfixer`  | Apply auto-fixes                    | -                                                          |
 | Static analysis | `make psalm`       | Fix type errors                     | -                                                          |
-| Quality metrics | `make phpinsights` (CI runs `make phpinsights-ci`, no `--fix`) | Reduce complexity, fix architecture | [complexity-management](../complexity-management/SKILL.md) |
+| Quality metrics | `make phpinsights` | Reduce complexity, fix architecture | [complexity-management](../complexity-management/SKILL.md) |
 | Architecture    | `make deptrac`     | Fix layer boundary violations       | [deptrac-fixer](../deptrac-fixer/SKILL.md)                 |
 | Organization    | `make psalm`       | Fix naming, directory placement     | [code-organization](../code-organization/SKILL.md)         |
 | Tests           | `make unit-tests`  | Debug failing tests                 | [testing-workflow](../testing-workflow/SKILL.md)           |
 | Mutations       | `make infection`   | Add missing test cases              | [testing-workflow](../testing-workflow/SKILL.md)           |
+
+`make phpinsights` and `make phpcsfixer` apply fixes locally (and `make ci` runs them that way). GitHub Actions runs the check-only `make phpinsights-ci` and `make phpcsfixer-check`, which fail on any violation in the committed code and never modify files.
 
 **Refactoring during fixes**: If CI failures reveal structural issues (wrong directory, vague names, hardcoded config), consult the [code-organization](../code-organization/SKILL.md) skill before applying fixes.
 
