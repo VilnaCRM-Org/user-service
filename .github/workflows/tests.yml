@@ -12,40 +12,30 @@ jobs:
     name: PHPUnit
     runs-on: ubuntu-latest
     steps:
-      - name: Dependabot skip
-        if: github.event.pull_request.user.login == 'dependabot[bot]'
-        run: echo "Skipping PHPUnit for Dependabot PR"
-
       - name: Checkout Repository
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
 
       - name: Start application
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: make start
 
       - name: Setup test db
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: make setup-test-db
 
       - name: Assert passkey readiness
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: make passkey-test-readiness
 
       - name: Assert production-mode passkey readiness
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: make passkey-ci-production-readiness
 
       - name: Execute Unit tests with the 100% line-coverage gate
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: make unit-tests UNIT_COVERAGE_CLOVER=/coverage/unit.xml
 
       - name: Execute Integration tests
-        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: make integration-tests
 
+      # Dependabot PRs get no repository secrets (CODECOV_TOKEN), so only the upload is skipped.
       - name: Copy unit coverage report to host
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: docker cp user-service-php-1:/coverage/unit.xml /tmp

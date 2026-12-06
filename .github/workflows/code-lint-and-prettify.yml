@@ -13,7 +13,6 @@ jobs:
   # and it only produces a patch as data. lint-fixes-commit.yml validates and applies it (#478).
   lint:
     runs-on: ubuntu-latest
-    if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
     permissions:
       contents: read
     steps:
