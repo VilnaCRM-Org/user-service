@@ -19,9 +19,10 @@ use Throwable;
  * Keeps the processed message claims in MongoDB.
  *
  * The document id is "messageType:messageKey", and the unique `_id` index is
- * the only unique index of the collection. A claim is an insert, so exactly
- * one of two concurrent workers wins it. A claim that is still "processing"
- * after its lease can be taken over atomically. Every claim writes a unique token,
+ * the only unique index of the collection. A claim is one atomic upsert that inserts
+ * a new record or takes over a "processing" record whose lease expired, so exactly
+ * one of two concurrent workers wins it, even when the TTL monitor removes a stale
+ * record at the same moment. Every claim writes a unique token,
  * and complete and release match it, so a worker whose lease was taken over cannot
  * settle the claim of the worker that took it over. The TTL index on `expires_at`
  * removes stale leases and old processed records alike.
@@ -54,22 +55,18 @@ final readonly class MongoDBProcessedMessageRepository implements
     {
         $token = Uuid::v4()->toRfc4122();
         $recordId = $this->recordId($messageType, $messageId);
-        $collection = $this->documentManager->getDocumentCollection(ProcessedMessage::class);
 
         try {
-            $collection->insertOne([
-                '_id' => $recordId,
-                'status' => ProcessedMessage::STATUS_PROCESSING,
-                'token' => $token,
-                'expires_at' => $this->expiresIn($this->leaseSeconds),
-            ]);
+            $this->claimOrTakeOver($recordId, $token);
 
             return new Claim(ClaimResult::Claimed, $token);
         } catch (Throwable $error) {
             $this->rethrowUnlessDuplicateClaim($error);
         }
 
-        return $this->resolveExistingClaim($recordId, $token);
+        return new Claim($this->isDone($recordId)
+            ? ClaimResult::AlreadyProcessed
+            : ClaimResult::Busy);
     }
 
     #[\Override]
@@ -104,22 +101,16 @@ final readonly class MongoDBProcessedMessageRepository implements
         ]);
     }
 
-    private function resolveExistingClaim(string $recordId, string $token): Claim
-    {
-        if ($this->takeOverExpiredLease($recordId, $token)) {
-            return new Claim(ClaimResult::Claimed, $token);
-        }
-
-        return new Claim($this->isDone($recordId)
-            ? ClaimResult::AlreadyProcessed
-            : ClaimResult::Busy);
-    }
-
-    private function takeOverExpiredLease(string $recordId, string $token): bool
+    /**
+     * One atomic upsert claims a new message and takes over an expired lease. A record that
+     * does not match, because its lease is active or it is done, makes the upsert insert a
+     * duplicate `_id`, which fails with a duplicate key error.
+     */
+    private function claimOrTakeOver(string $recordId, string $token): void
     {
         $collection = $this->documentManager->getDocumentCollection(ProcessedMessage::class);
 
-        return $collection->findOneAndUpdate(
+        $collection->findOneAndUpdate(
             [
                 '_id' => $recordId,
                 'status' => ProcessedMessage::STATUS_PROCESSING,
@@ -127,11 +118,13 @@ final readonly class MongoDBProcessedMessageRepository implements
             ],
             [
                 '$set' => [
+                    'status' => ProcessedMessage::STATUS_PROCESSING,
                     'token' => $token,
                     'expires_at' => $this->expiresIn($this->leaseSeconds),
                 ],
-            ]
-        ) !== null;
+            ],
+            ['upsert' => true]
+        );
     }
 
     private function isDone(string $recordId): bool

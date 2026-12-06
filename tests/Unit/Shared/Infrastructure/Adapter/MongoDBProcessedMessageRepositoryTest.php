@@ -12,7 +12,6 @@ use Doctrine\ODM\MongoDB\DocumentManager;
 use InvalidArgumentException;
 use MongoDB\BSON\UTCDateTime;
 use MongoDB\Collection;
-use MongoDB\InsertOneResult;
 use MongoDB\UpdateResult;
 use PHPUnit\Framework\MockObject\MockObject;
 use RuntimeException;
@@ -69,42 +68,24 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
         yield 'negative lease' => [3600, -1];
     }
 
-    public function testClaimInsertsAProcessingRecordWithALease(): void
+    public function testClaimUpsertsAProcessingRecordWithALease(): void
     {
-        $inserted = $this->captureInsert();
+        $captured = $this->captureClaim();
         $before = time();
-
-        $claim = $this->repository->claim('Type', 'id-1');
-
-        self::assertSame(ClaimResult::Claimed, $claim->result);
-        self::assertMatchesRegularExpression(self::UUID_PATTERN, $claim->token);
-        self::assertSame($claim->token, $inserted->document['token']);
-        self::assertSame('Type:id-1', $inserted->document['_id']);
-        self::assertSame('processing', $inserted->document['status']);
-        $this->assertExpiresInSeconds(
-            $inserted->document['expires_at'],
-            $before,
-            self::LEASE_SECONDS
-        );
-    }
-
-    public function testClaimTakesOverAnExpiredLease(): void
-    {
-        $filter = $this->captureTakeover();
-        $before = time();
-        $this->duplicateClaimBy(new RuntimeException('duplicate', 11000));
         $this->collection->expects($this->never())->method('countDocuments');
 
         $claim = $this->repository->claim('Type', 'id-1');
 
         self::assertSame(ClaimResult::Claimed, $claim->result);
         self::assertMatchesRegularExpression(self::UUID_PATTERN, $claim->token);
-        self::assertSame($claim->token, $filter->update['$set']['token']);
-        self::assertSame('Type:id-1', $filter->criteria['_id']);
-        self::assertSame('processing', $filter->criteria['status']);
-        $this->assertExpiresInSeconds($filter->criteria['expires_at']['$lt'], $before, 0);
+        self::assertSame(['upsert' => true], $captured->options);
+        self::assertSame('Type:id-1', $captured->criteria['_id']);
+        self::assertSame('processing', $captured->criteria['status']);
+        $this->assertExpiresInSeconds($captured->criteria['expires_at']['$lt'], $before, 0);
+        self::assertSame('processing', $captured->update['$set']['status']);
+        self::assertSame($claim->token, $captured->update['$set']['token']);
         $this->assertExpiresInSeconds(
-            $filter->update['$set']['expires_at'],
+            $captured->update['$set']['expires_at'],
             $before,
             self::LEASE_SECONDS
         );
@@ -113,7 +94,6 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
     public function testClaimIsAlreadyProcessedWhenTheRecordIsDone(): void
     {
         $this->duplicateClaimBy(new RuntimeException('E11000 duplicate key error'));
-        $this->collection->method('findOneAndUpdate')->willReturn(null);
         $this->collection->expects($this->once())
             ->method('countDocuments')
             ->with(['_id' => 'Type:id-1', 'status' => 'done'])
@@ -128,7 +108,6 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
     public function testClaimIsBusyWhileAnotherWorkerHoldsTheLease(): void
     {
         $this->duplicateClaimBy(new RuntimeException('duplicate', 11000));
-        $this->collection->method('findOneAndUpdate')->willReturn(null);
         $this->collection->method('countDocuments')->willReturn(0);
 
         $claim = $this->repository->claim('Type', 'id-1');
@@ -141,7 +120,7 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
     {
         $error = new RuntimeException('mongo is down', 1);
         $this->duplicateClaimBy($error);
-        $this->collection->expects($this->never())->method('findOneAndUpdate');
+        $this->collection->expects($this->never())->method('countDocuments');
 
         $this->expectExceptionObject($error);
 
@@ -176,22 +155,6 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
         $this->repository->release('Type', 'id-1', 'token-1');
     }
 
-    private function captureInsert(): stdClass
-    {
-        $inserted = new stdClass();
-        $this->collection->expects($this->once())
-            ->method('insertOne')
-            ->willReturnCallback(
-                function (array $document) use ($inserted): InsertOneResult {
-                    $inserted->document = $document;
-
-                    return $this->createMock(InsertOneResult::class);
-                }
-            );
-
-        return $inserted;
-    }
-
     private function captureUpdate(): stdClass
     {
         $captured = new stdClass();
@@ -209,27 +172,32 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
         return $captured;
     }
 
-    private function captureTakeover(): stdClass
+    private function captureClaim(): stdClass
     {
-        $filter = new stdClass();
+        $captured = new stdClass();
         $this->collection->expects($this->once())
             ->method('findOneAndUpdate')
             ->willReturnCallback(
-                static function (array $criteria, array $update) use ($filter): array {
-                    $filter->criteria = $criteria;
-                    $filter->update = $update;
+                static function (
+                    array $criteria,
+                    array $update,
+                    array $options
+                ) use ($captured): null {
+                    $captured->criteria = $criteria;
+                    $captured->update = $update;
+                    $captured->options = $options;
 
-                    return ['_id' => 'Type:id-1'];
+                    return null;
                 }
             );
 
-        return $filter;
+        return $captured;
     }
 
     private function duplicateClaimBy(RuntimeException $error): void
     {
         $this->collection->expects($this->once())
-            ->method('insertOne')
+            ->method('findOneAndUpdate')
             ->willThrowException($error);
     }
 

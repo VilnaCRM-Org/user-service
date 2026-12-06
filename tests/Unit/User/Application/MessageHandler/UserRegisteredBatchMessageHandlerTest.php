@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Unit\User\Application\MessageHandler;
 
 use App\Shared\Application\Bus\Guard\IdempotentMessageGuard;
+use App\Shared\Application\Factory\DelayedEnvelopeFactory;
 use App\Shared\Domain\Bus\Event\EventBusInterface;
 use App\Shared\Domain\ValueObject\ClaimResult;
 use App\Tests\Unit\Shared\Infrastructure\Bus\Stub\InMemoryProcessedMessageRepository;
 use App\Tests\Unit\UnitTestCase;
+use App\User\Application\Factory\UserRegisteredEventIdFactory;
 use App\User\Application\Message\UserRegisteredMessage;
 use App\User\Application\MessageHandler\UserRegisteredBatchMessageHandler;
 use App\User\Domain\Entity\UserInterface;
@@ -18,17 +20,23 @@ use App\User\Domain\Repository\UserRepositoryInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
-use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Handler\Acknowledger;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Uid\Factory\UuidFactory;
 
 final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
 {
+    private const LEASE_SECONDS = 300;
+    private const EXPECTED_EVENT_ID = '9e46e739-e156-5452-a99f-96b1d0b80c15';
+
     private UserRepositoryInterface&MockObject $userRepository;
     private EventBusInterface&MockObject $eventBus;
     private UserRegisteredEventFactoryInterface&MockObject $eventFactory;
     private InMemoryProcessedMessageRepository $processedMessages;
     private LoggerInterface&MockObject $logger;
+    private MessageBusInterface&MockObject $bus;
     private UserRegisteredBatchMessageHandler $handler;
     private UserInterface&MockObject $user;
     private UserRegisteredMessage $message;
@@ -43,15 +51,18 @@ final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
         $this->eventFactory = $this->createMock(UserRegisteredEventFactoryInterface::class);
         $this->processedMessages = new InMemoryProcessedMessageRepository();
         $this->logger = $this->createMock(LoggerInterface::class);
+        $this->bus = $this->createMock(MessageBusInterface::class);
         $this->handler = new UserRegisteredBatchMessageHandler(
             $this->userRepository,
             $this->eventBus,
             $this->eventFactory,
-            new UuidFactory(),
-            new IdempotentMessageGuard($this->processedMessages, $this->logger)
+            new IdempotentMessageGuard($this->processedMessages, $this->logger),
+            $this->bus,
+            new UserRegisteredEventIdFactory(new UuidFactory()),
+            new DelayedEnvelopeFactory(self::LEASE_SECONDS)
         );
         $this->user = $this->createMock(UserInterface::class);
-        $this->user->method('getId')->willReturn($this->faker->uuid());
+        $this->user->method('getId')->willReturn('0194a3b2-7c4d-7e5f-8a6b-1c2d3e4f5a6b');
         $this->message = new UserRegisteredMessage($this->user);
     }
 
@@ -59,6 +70,8 @@ final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
     {
         $this->expectOneRegistration();
         $ack = $this->acknowledger();
+
+        $this->bus->expects($this->never())->method('dispatch');
 
         $this->invokeProcess([[$this->message, $ack]]);
 
@@ -95,18 +108,55 @@ final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
         ));
     }
 
-    public function testAMessageHeldByAnotherWorkerIsNackedForALaterRetry(): void
+    public function testAMessageHeldByAnotherWorkerIsRescheduledAndAcknowledged(): void
     {
         self::assertSame(ClaimResult::Claimed, $this->processedMessages->claim(
             UserRegisteredMessage::class,
             $this->message->idempotencyKey()
         )->result);
         $this->userRepository->expects($this->never())->method('save');
+        $this->bus->expects($this->once())
+            ->method('dispatch')
+            ->with($this->callback(function (Envelope $envelope): bool {
+                $delay = $envelope->last(DelayStamp::class);
+
+                return $envelope->getMessage() === $this->message
+                    && $delay instanceof DelayStamp
+                    && $delay->getDelay() === self::LEASE_SECONDS * 1000
+                    && count($envelope->all()) === 1;
+            }))
+            ->willReturnArgument(0);
         $ack = $this->acknowledger();
 
         $this->invokeProcess([[$this->message, $ack]]);
 
-        self::assertInstanceOf(RecoverableMessageHandlingException::class, $ack->getError());
+        self::assertSame($this->user, $ack->getResult());
+        self::assertNull($ack->getError());
+    }
+
+    public function testAFailedRescheduleNacksTheMessage(): void
+    {
+        $this->processedMessages->claim(
+            UserRegisteredMessage::class,
+            $this->message->idempotencyKey()
+        );
+        $error = new RuntimeException('transport is down');
+        $this->bus->method('dispatch')->willThrowException($error);
+        $ack = $this->acknowledger();
+
+        $this->invokeProcess([[$this->message, $ack]]);
+
+        self::assertSame($error, $ack->getError());
+    }
+
+    public function testTheRegistrationEventIdIsDerivedFromTheMessageKey(): void
+    {
+        $this->eventFactory->expects($this->once())
+            ->method('create')
+            ->with($this->user, self::EXPECTED_EVENT_ID)
+            ->willReturn($this->createMock(UserRegisteredEvent::class));
+
+        $this->invokeProcess([[$this->message, $this->acknowledger()]]);
     }
 
     public function testAFailedCompletionIsLoggedAndDoesNotNack(): void

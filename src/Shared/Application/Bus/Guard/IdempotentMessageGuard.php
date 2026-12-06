@@ -6,17 +6,22 @@ namespace App\Shared\Application\Bus\Guard;
 
 use App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface;
 use App\Shared\Domain\ValueObject\ClaimResult;
+use App\Shared\Domain\ValueObject\GuardOutcome;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
 use Throwable;
 
 /**
- * Runs the work of a message at most once at a time and, once it succeeded, at most once.
+ * Runs the work of a message while a lease is active and, once it succeeded, at most once.
  *
- * A message that is being processed elsewhere is retried later, a failed one is released
- * for a retry, and a message whose completion cannot be recorded stays claimed until its
- * lease expires, after which one repeat is possible. A claim is settled with its token, so a
- * worker whose lease was taken over cannot complete or release the claim of the new worker.
+ * A message that another worker holds is reported as busy, so the caller can reschedule it
+ * without spending a retry. A failed message is released for a retry. A message whose
+ * completion cannot be recorded stays claimed until its lease expires, then it is delivered
+ * again, and repeated completion failures repeat the redelivery and its side effects.
+ *
+ * A claim is settled with its token, so a worker whose lease was taken over cannot complete or
+ * release the claim of the new worker. The token fences only the claim record, not side
+ * effects that a stalled worker already started, so the work must be idempotent beyond the
+ * lease and the lease must be longer than the slowest work.
  */
 final readonly class IdempotentMessageGuard
 {
@@ -26,31 +31,31 @@ final readonly class IdempotentMessageGuard
     ) {
     }
 
-    /**
-     * @return bool false when the message was already processed and the work was skipped
-     */
-    public function run(string $messageType, string $messageId, callable $work): bool
+    public function run(string $messageType, string $messageId, callable $work): GuardOutcome
     {
         $claim = $this->processedMessages->claim($messageType, $messageId);
 
-        if ($claim->result === ClaimResult::AlreadyProcessed) {
-            $this->logger->info('Skipped a redelivered message that was already processed', [
-                'message_type' => $messageType,
-                'message_id' => $messageId,
-            ]);
-
-            return false;
-        }
-
-        if ($claim->result === ClaimResult::Busy) {
-            throw new RecoverableMessageHandlingException(
-                'The message is being processed by another worker.'
-            );
+        if ($claim->result !== ClaimResult::Claimed) {
+            return $this->skip($claim->result, $messageType, $messageId);
         }
 
         $this->execute($messageType, $messageId, $claim->token, $work);
 
-        return true;
+        return GuardOutcome::Processed;
+    }
+
+    private function skip(ClaimResult $result, string $messageType, string $messageId): GuardOutcome
+    {
+        $busy = $result === ClaimResult::Busy;
+
+        $this->logger->info(
+            $busy
+                ? 'Deferred a message that another worker is processing'
+                : 'Skipped a redelivered message that was already processed',
+            ['message_type' => $messageType, 'message_id' => $messageId]
+        );
+
+        return $busy ? GuardOutcome::Busy : GuardOutcome::Skipped;
     }
 
     private function execute(

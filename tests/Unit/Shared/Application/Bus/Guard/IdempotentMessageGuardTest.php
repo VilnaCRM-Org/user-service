@@ -8,11 +8,11 @@ use App\Shared\Application\Bus\Guard\IdempotentMessageGuard;
 use App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface;
 use App\Shared\Domain\ValueObject\Claim;
 use App\Shared\Domain\ValueObject\ClaimResult;
+use App\Shared\Domain\ValueObject\GuardOutcome;
 use App\Tests\Unit\UnitTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
-use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
 
 final class IdempotentMessageGuardTest extends UnitTestCase
 {
@@ -43,7 +43,10 @@ final class IdempotentMessageGuardTest extends UnitTestCase
             ->with('Type', $this->messageId, self::TOKEN);
         $this->repository->expects($this->never())->method('release');
 
-        self::assertTrue($this->guard->run('Type', $this->messageId, $this->work()));
+        self::assertSame(
+            GuardOutcome::Processed,
+            $this->guard->run('Type', $this->messageId, $this->work())
+        );
         self::assertSame(1, $this->runs);
     }
 
@@ -56,21 +59,28 @@ final class IdempotentMessageGuardTest extends UnitTestCase
             ['message_type' => 'Type', 'message_id' => $this->messageId]
         );
 
-        self::assertFalse($this->guard->run('Type', $this->messageId, $this->work()));
+        self::assertSame(
+            GuardOutcome::Skipped,
+            $this->guard->run('Type', $this->messageId, $this->work())
+        );
         self::assertSame(0, $this->runs);
     }
 
-    public function testDefersAMessageThatAnotherWorkerHolds(): void
+    public function testReportsAMessageThatAnotherWorkerHoldsAsBusy(): void
     {
         $this->claimReturns(new Claim(ClaimResult::Busy));
         $this->repository->expects($this->never())->method('release');
+        $this->repository->expects($this->never())->method('complete');
+        $this->logger->expects($this->once())->method('info')->with(
+            'Deferred a message that another worker is processing',
+            ['message_type' => 'Type', 'message_id' => $this->messageId]
+        );
 
-        try {
-            $this->guard->run('Type', $this->messageId, $this->work());
-            self::fail('A busy message must be retried later.');
-        } catch (RecoverableMessageHandlingException) {
-            self::assertSame(0, $this->runs);
-        }
+        self::assertSame(
+            GuardOutcome::Busy,
+            $this->guard->run('Type', $this->messageId, $this->work())
+        );
+        self::assertSame(0, $this->runs);
     }
 
     public function testReleasesTheClaimAndRethrowsTheOriginalFailure(): void
@@ -114,7 +124,10 @@ final class IdempotentMessageGuardTest extends UnitTestCase
             ->willThrowException(new RuntimeException('mongo down'));
         $this->expectWarning('complete');
 
-        self::assertTrue($this->guard->run('Type', $this->messageId, $this->work()));
+        self::assertSame(
+            GuardOutcome::Processed,
+            $this->guard->run('Type', $this->messageId, $this->work())
+        );
     }
 
     private function expectWarning(string $operation): void
