@@ -1,0 +1,11 @@
+# Seeded defect for #450: Workflow lint must fail on this file. Reverted in the next commit.
+name: seeded defect
+on:
+  workflow_dispatch:
+permissions: write-all
+jobs:
+  seeded:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ github.event.inputs.anything }}"
