@@ -18,4 +18,13 @@ final class UserRegisteredMessageTest extends UnitTestCase
 
         $this->assertSame($userMock, $message->user);
     }
+
+    public function testIdempotencyKeyIsTheUserId(): void
+    {
+        $userId = $this->faker->uuid();
+        $userMock = $this->createMock(UserInterface::class);
+        $userMock->method('getId')->willReturn($userId);
+
+        self::assertSame($userId, (new UserRegisteredMessage($userMock))->idempotencyKey());
+    }
 }

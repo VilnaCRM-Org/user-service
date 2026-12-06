@@ -10,10 +10,12 @@ use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\UserFactory;
 use App\User\Domain\Factory\UserFactoryInterface;
+use App\User\Infrastructure\Repository\MongoDBUserBatchRollback;
 use App\User\Infrastructure\Repository\MongoDBUserRepository;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\NullLogger;
 
 abstract class MongoDBUserRepositoryTestCase extends UnitTestCase
 {
@@ -51,7 +53,8 @@ abstract class MongoDBUserRepositoryTestCase extends UnitTestCase
         return new MongoDBUserRepository(
             $this->documentManager,
             $this->registry,
-            $batchSize
+            $batchSize,
+            $this->batchRollback()
         );
     }
 
@@ -65,9 +68,15 @@ abstract class MongoDBUserRepositoryTestCase extends UnitTestCase
                 $this->documentManager,
                 $this->registry,
                 self::BATCH_SIZE,
+                $this->batchRollback(),
             ])
             ->onlyMethods($methods)
             ->getMock();
+    }
+
+    protected function batchRollback(): MongoDBUserBatchRollback
+    {
+        return new MongoDBUserBatchRollback($this->documentManager, new NullLogger());
     }
 
     protected function createUserWithEmail(string $email): User

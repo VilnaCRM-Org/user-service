@@ -10,6 +10,7 @@ use App\User\Domain\Entity\UserInterface;
 use App\User\Domain\Exception\DuplicateEmailException;
 use App\User\Domain\Repository\UserRepositoryInterface;
 
+use function array_chunk;
 use function array_map;
 use function array_unique;
 use function array_values;
@@ -39,6 +40,7 @@ final class MongoDBUserRepository extends ServiceDocumentRepository implements
         private readonly DocumentManager $documentManager,
         ManagerRegistry $registry,
         private readonly int $batchSize,
+        private readonly MongoDBUserBatchRollback $batchRollback,
     ) {
         if ($batchSize <= 0) {
             throw new InvalidArgumentException('Batch size must be greater than zero.');
@@ -313,21 +315,27 @@ final class MongoDBUserRepository extends ServiceDocumentRepository implements
 
     private function persistUsersInBatch(UserCollection $users): void
     {
-        $usersForPersistence = $users->users;
-        $persistedUsers = new UserCollection();
+        $existingIds = $this->batchRollback->existingIds($users);
+        $attemptedUsers = new UserCollection();
 
-        foreach ($usersForPersistence as $index => $user) {
-            $position = $index + 1;
-            $persistedUsers->add($user);
-            $this->prepareForPersistence($user);
-            $this->documentManager->persist($user);
+        foreach (array_chunk($users->users, $this->batchSize) as $chunk) {
+            $persistedUsers = new UserCollection();
 
-            if ($position % $this->batchSize === 0) {
+            try {
+                foreach ($chunk as $user) {
+                    $attemptedUsers->add($user);
+                    $persistedUsers->add($user);
+                    $this->prepareForPersistence($user);
+                    $this->documentManager->persist($user);
+                }
+
                 $this->flushPersistedUsers($persistedUsers);
-                $persistedUsers = new UserCollection();
+            } catch (Throwable $error) {
+                $this->batchRollback->undo($attemptedUsers, $existingIds, $error);
+
+                throw $error;
             }
         }
-        $this->flushPersistedUsers($persistedUsers);
     }
 
     private function removeUsersInBatch(UserCollection $users): void

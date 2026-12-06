@@ -34,3 +34,9 @@ doctrine_mongodb:
           dir: '%kernel.project_dir%/config/doctrine/OAuth/Domain'
           prefix: 'App\OAuth\Domain\Entity'
           alias: OAuthDomain
+        Shared:
+          is_bundle: false
+          type: xml
+          dir: '%kernel.project_dir%/config/doctrine/Shared'
+          prefix: 'App\Shared\Domain\Entity'
+          alias: Shared
