@@ -52,7 +52,8 @@ for line in allowed_raw.strip().splitlines():
     allowed.add((workflow, job, step))
 
 def guarded(value):
-    return isinstance(value, str) and "dependabot[bot]" in value
+    # GitHub expression string comparisons ignore case, so 'Dependabot[bot]' guards too.
+    return isinstance(value, str) and "dependabot[bot]" in value.lower()
 
 def permitted(workflow, job, step):
     return any(
@@ -159,4 +160,22 @@ YAML
   run python3 "$checker" "$BATS_TEST_TMPDIR/workflows" "$ALLOWED_GUARDS"
   assert_failure
   assert_output --partial "workflow.yaml:build: step 'Run tests' has a dependabot[bot] guard"
+}
+
+@test "a guard spelled with a different case is rejected too" {
+  write_workflow <<'YAML'
+name: fixture
+on:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: ${{ github.event.pull_request.user.login != 'Dependabot[Bot]' }}
+    steps:
+      - run: make tests
+YAML
+
+  run python3 "$checker" "$BATS_TEST_TMPDIR/workflows" "$ALLOWED_GUARDS"
+  assert_failure
+  assert_output --partial "workflow.yml:build: job-level dependabot[bot] guard"
 }
