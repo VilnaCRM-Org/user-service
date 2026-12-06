@@ -156,7 +156,7 @@ final class UpdateUserCommandHandlerIntegrationTest extends UserIntegrationTestC
             $userId,
             $this->faker->ipv4(),
             $this->faker->userAgent(),
-            new DateTimeImmutable('-5 minutes'),
+            new DateTimeImmutable('-1 minute'),
             new DateTimeImmutable('+1 hour'),
             false
         );
