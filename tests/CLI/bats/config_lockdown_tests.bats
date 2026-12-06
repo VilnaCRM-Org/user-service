@@ -411,6 +411,38 @@ PY
   assert_output --partial "Invariant violated in docker-compose.prod.yml: APP_DEBUG must not be enabled"
 }
 
+@test "a bare list-form APP_DEBUG in the production compose file fails closed" {
+  setup_lockdown_repo
+  printf '%s\n' "services:" "  php:" "    environment:" "      - APP_SECRET=x" "      - APP_DEBUG" > "$TEMP_REPO/docker-compose.prod.yml"
+  commit_all
+
+  run_lockdown CONFIG_CHANGE_APPROVED=true
+
+  assert_failure
+  assert_output --partial "Invariant violated in docker-compose.prod.yml: service php must not inherit APP_DEBUG from the host"
+}
+
+@test "a default-less APP_DEBUG reference in the production compose file fails closed" {
+  setup_lockdown_repo
+  echo '      APP_DEBUG: ${APP_DEBUG}' >> "$TEMP_REPO/docker-compose.prod.yml"
+  commit_all
+
+  run_lockdown CONFIG_CHANGE_APPROVED=true
+
+  assert_failure
+  assert_output --partial "service php must not inherit APP_DEBUG from the host"
+}
+
+@test "an APP_DEBUG shell default of 0 in the production compose file passes" {
+  setup_lockdown_repo
+  echo '      APP_DEBUG: ${APP_DEBUG:-0}' >> "$TEMP_REPO/docker-compose.prod.yml"
+  commit_all
+
+  run_lockdown CONFIG_CHANGE_APPROVED=true
+
+  assert_success
+}
+
 @test "APP_DEBUG enabled in the Dockerfile fails" {
   setup_lockdown_repo
   echo "ENV APP_DEBUG=1" >> "$TEMP_REPO/Dockerfile"

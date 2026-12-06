@@ -54,7 +54,7 @@ The validator checks:
 When an unauthorized change is detected, the command exits with a non-zero status and prints the offending file paths.
 For a pull request that changes an existing locked file the `approved-config-change` label is required (the workflow then sets `CONFIG_CHANGE_APPROVED=true`); introducing a locked file that is absent from the base branch is allowed.
 Push runs on `main` are approved automatically, because the change was already approved on its pull request.
-The validator script and the workflow are locked too, and the workflow runs the base branch's validator against the pull request checkout (falling back to the checked-out copy only when the base has none).
+The validator script and the workflow are locked too, and the workflow runs the base branch's validator against the pull request checkout (it falls back to the pull request's own copy when the base branch's validator is missing or predates `CONFIG_LOCKDOWN_ROOT` support, as on the pull request that introduces this gate).
 The label approves a reviewed change; it never approves a lowered threshold or a weakened security default, because the value-level invariants fail with or without it.
 
 #### Approved Exception Workflow (Locked Config Changes)

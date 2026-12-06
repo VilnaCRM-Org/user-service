@@ -1,5 +1,7 @@
 """Production-default invariants for the compose files."""
 
+import re
+
 from config_invariants_common import (
     CORS_ENV,
     CORS_FAIL_CLOSED,
@@ -23,12 +25,23 @@ def service_environment(service):
     """Normalises a compose environment (mapping or list) to a dict."""
     environment = service.get("environment") if isinstance(service, dict) else None
     if isinstance(environment, dict):
-        return {str(key): as_text(value) for key, value in environment.items()}
+        return {
+            str(key): None if value is None else as_text(value)
+            for key, value in environment.items()
+        }
     result = {}
     for item in environment or []:
-        key, _, value = str(item).partition("=")
-        result[key] = value
+        key, separator, value = str(item).partition("=")
+        result[key] = value if separator else None
     return result
+
+
+def _inherits_from_host(value, key):
+    """A bare entry or a default-less ${KEY} takes the value from the host."""
+    if value is None:
+        return True
+    pattern = r"\$(\{" + re.escape(key) + r"\}|" + re.escape(key) + r")"
+    return re.fullmatch(pattern, value.strip().strip("'\"")) is not None
 
 
 def _services(document):
@@ -36,13 +49,24 @@ def _services(document):
     return services if isinstance(services, dict) else {}
 
 
+def _check_debug(name, service_name, environment, errors):
+    if "APP_DEBUG" not in environment:
+        return
+    value = environment["APP_DEBUG"]
+    if _inherits_from_host(value, "APP_DEBUG"):
+        errors.append(
+            f"{name}: service {service_name} must not inherit APP_DEBUG from the host"
+        )
+    elif is_truthy(value):
+        errors.append(f"{name}: {DEBUG_MESSAGE}")
+
+
 def _check_service_environment(name, service_name, environment, prod, errors):
     if prod and environment.get("APP_ENV", "prod") != "prod":
         errors.append(f"{name}: service {service_name} must run with APP_ENV=prod")
-    if is_truthy(environment.get("APP_DEBUG", "")):
-        errors.append(f"{name}: {DEBUG_MESSAGE}")
-    origin = environment.get(CORS_ENV)
-    if origin is not None and origin not in CORS_PASS_THROUGH:
+    _check_debug(name, service_name, environment, errors)
+    origin = environment.get(CORS_ENV, "(?!)")
+    if not _inherits_from_host(origin, CORS_ENV) and origin not in CORS_PASS_THROUGH:
         errors.append(
             f"{name}: service {service_name} must keep {CORS_ENV} "
             "fail-closed or a pass-through"
