@@ -9,6 +9,7 @@
         <id field-name="id" type="string" strategy="NONE" />
 
         <field field-name="status" type="string" />
+        <field field-name="token" type="string" />
         <field field-name="expiresAt" name="expires_at" type="date_immutable" />
 
         <indexes>

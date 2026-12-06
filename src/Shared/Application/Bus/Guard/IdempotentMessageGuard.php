@@ -15,7 +15,8 @@ use Throwable;
  *
  * A message that is being processed elsewhere is retried later, a failed one is released
  * for a retry, and a message whose completion cannot be recorded stays claimed until its
- * lease expires, after which one repeat is possible.
+ * lease expires, after which one repeat is possible. A claim is settled with its token, so a
+ * worker whose lease was taken over cannot complete or release the claim of the new worker.
  */
 final readonly class IdempotentMessageGuard
 {
@@ -32,7 +33,7 @@ final readonly class IdempotentMessageGuard
     {
         $claim = $this->processedMessages->claim($messageType, $messageId);
 
-        if ($claim === ClaimResult::AlreadyProcessed) {
+        if ($claim->result === ClaimResult::AlreadyProcessed) {
             $this->logger->info('Skipped a redelivered message that was already processed', [
                 'message_type' => $messageType,
                 'message_id' => $messageId,
@@ -41,25 +42,29 @@ final readonly class IdempotentMessageGuard
             return false;
         }
 
-        if ($claim === ClaimResult::Busy) {
+        if ($claim->result === ClaimResult::Busy) {
             throw new RecoverableMessageHandlingException(
                 'The message is being processed by another worker.'
             );
         }
 
-        $this->execute($messageType, $messageId, $work);
+        $this->execute($messageType, $messageId, $claim->token, $work);
 
         return true;
     }
 
-    private function execute(string $messageType, string $messageId, callable $work): void
-    {
+    private function execute(
+        string $messageType,
+        string $messageId,
+        string $token,
+        callable $work
+    ): void {
         try {
             $work();
         } catch (Throwable $error) {
             $this->settle(
                 'release',
-                fn () => $this->processedMessages->release($messageType, $messageId),
+                fn () => $this->processedMessages->release($messageType, $messageId, $token),
                 $messageType,
                 $messageId
             );
@@ -69,7 +74,7 @@ final readonly class IdempotentMessageGuard
 
         $this->settle(
             'complete',
-            fn () => $this->processedMessages->complete($messageType, $messageId),
+            fn () => $this->processedMessages->complete($messageType, $messageId, $token),
             $messageType,
             $messageId
         );

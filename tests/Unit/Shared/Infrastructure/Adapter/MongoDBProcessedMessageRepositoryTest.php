@@ -22,6 +22,7 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
 {
     private const TTL_SECONDS = 3600;
     private const LEASE_SECONDS = 300;
+    private const UUID_PATTERN = '/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/';
 
     private Collection&MockObject $collection;
     private MongoDBProcessedMessageRepository $repository;
@@ -70,20 +71,14 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
 
     public function testClaimInsertsAProcessingRecordWithALease(): void
     {
-        $inserted = new stdClass();
+        $inserted = $this->captureInsert();
         $before = time();
-        $this->collection->expects($this->once())
-            ->method('insertOne')
-            ->willReturnCallback(
-                function (array $document) use ($inserted): InsertOneResult {
-                    $inserted->document = $document;
 
-                    return $this->createMock(InsertOneResult::class);
-                }
-            );
+        $claim = $this->repository->claim('Type', 'id-1');
 
-        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', 'id-1'));
-
+        self::assertSame(ClaimResult::Claimed, $claim->result);
+        self::assertMatchesRegularExpression(self::UUID_PATTERN, $claim->token);
+        self::assertSame($claim->token, $inserted->document['token']);
         self::assertSame('Type:id-1', $inserted->document['_id']);
         self::assertSame('processing', $inserted->document['status']);
         $this->assertExpiresInSeconds(
@@ -100,8 +95,11 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
         $this->duplicateClaimBy(new RuntimeException('duplicate', 11000));
         $this->collection->expects($this->never())->method('countDocuments');
 
-        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', 'id-1'));
+        $claim = $this->repository->claim('Type', 'id-1');
 
+        self::assertSame(ClaimResult::Claimed, $claim->result);
+        self::assertMatchesRegularExpression(self::UUID_PATTERN, $claim->token);
+        self::assertSame($claim->token, $filter->update['$set']['token']);
         self::assertSame('Type:id-1', $filter->criteria['_id']);
         self::assertSame('processing', $filter->criteria['status']);
         $this->assertExpiresInSeconds($filter->criteria['expires_at']['$lt'], $before, 0);
@@ -121,7 +119,10 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
             ->with(['_id' => 'Type:id-1', 'status' => 'done'])
             ->willReturn(1);
 
-        self::assertSame(ClaimResult::AlreadyProcessed, $this->repository->claim('Type', 'id-1'));
+        $claim = $this->repository->claim('Type', 'id-1');
+
+        self::assertSame(ClaimResult::AlreadyProcessed, $claim->result);
+        self::assertSame('', $claim->token);
     }
 
     public function testClaimIsBusyWhileAnotherWorkerHoldsTheLease(): void
@@ -130,7 +131,10 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
         $this->collection->method('findOneAndUpdate')->willReturn(null);
         $this->collection->method('countDocuments')->willReturn(0);
 
-        self::assertSame(ClaimResult::Busy, $this->repository->claim('Type', 'id-1'));
+        $claim = $this->repository->claim('Type', 'id-1');
+
+        self::assertSame(ClaimResult::Busy, $claim->result);
+        self::assertSame('', $claim->token);
     }
 
     public function testClaimRethrowsAFailureThatIsNotADuplicateKey(): void
@@ -146,8 +150,51 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
 
     public function testCompleteMarksAProcessingRecordDoneForTheRetentionPeriod(): void
     {
-        $captured = new stdClass();
+        $captured = $this->captureUpdate();
         $before = time();
+
+        $this->repository->complete('Type', 'id-1', 'token-1');
+
+        self::assertSame(
+            ['_id' => 'Type:id-1', 'status' => 'processing', 'token' => 'token-1'],
+            $captured->criteria
+        );
+        self::assertSame('done', $captured->update['$set']['status']);
+        $this->assertExpiresInSeconds(
+            $captured->update['$set']['expires_at'],
+            $before,
+            self::TTL_SECONDS
+        );
+    }
+
+    public function testReleaseDeletesOnlyTheProcessingRecordOfTheToken(): void
+    {
+        $this->collection->expects($this->once())
+            ->method('deleteOne')
+            ->with(['_id' => 'Type:id-1', 'status' => 'processing', 'token' => 'token-1']);
+
+        $this->repository->release('Type', 'id-1', 'token-1');
+    }
+
+    private function captureInsert(): stdClass
+    {
+        $inserted = new stdClass();
+        $this->collection->expects($this->once())
+            ->method('insertOne')
+            ->willReturnCallback(
+                function (array $document) use ($inserted): InsertOneResult {
+                    $inserted->document = $document;
+
+                    return $this->createMock(InsertOneResult::class);
+                }
+            );
+
+        return $inserted;
+    }
+
+    private function captureUpdate(): stdClass
+    {
+        $captured = new stdClass();
         $this->collection->expects($this->once())
             ->method('updateOne')
             ->willReturnCallback(
@@ -159,24 +206,7 @@ final class MongoDBProcessedMessageRepositoryTest extends UnitTestCase
                 }
             );
 
-        $this->repository->complete('Type', 'id-1');
-
-        self::assertSame(['_id' => 'Type:id-1', 'status' => 'processing'], $captured->criteria);
-        self::assertSame('done', $captured->update['$set']['status']);
-        $this->assertExpiresInSeconds(
-            $captured->update['$set']['expires_at'],
-            $before,
-            self::TTL_SECONDS
-        );
-    }
-
-    public function testReleaseDeletesOnlyAProcessingRecord(): void
-    {
-        $this->collection->expects($this->once())
-            ->method('deleteOne')
-            ->with(['_id' => 'Type:id-1', 'status' => 'processing']);
-
-        $this->repository->release('Type', 'id-1');
+        return $captured;
     }
 
     private function captureTakeover(): stdClass

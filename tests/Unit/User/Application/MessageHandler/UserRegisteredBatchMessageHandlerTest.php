@@ -74,6 +74,8 @@ final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
 
         $this->invokeProcess([[$this->message, $first], [$this->message, $second]]);
 
+        self::assertSame($this->user, $first->getResult());
+        self::assertNull($first->getError());
         self::assertSame($this->user, $second->getResult());
         self::assertNull($second->getError());
     }
@@ -98,7 +100,7 @@ final class UserRegisteredBatchMessageHandlerTest extends UnitTestCase
         self::assertSame(ClaimResult::Claimed, $this->processedMessages->claim(
             UserRegisteredMessage::class,
             $this->message->idempotencyKey()
-        ));
+        )->result);
         $this->userRepository->expects($this->never())->method('save');
         $ack = $this->acknowledger();
 

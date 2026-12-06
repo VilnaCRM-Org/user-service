@@ -83,7 +83,7 @@ final class IdempotentMessageMiddlewareTest extends UnitTestCase
         $message = new IdempotentTestMessage($this->faker->uuid());
         self::assertSame(
             ClaimResult::Claimed,
-            $this->repository->claim($message::class, $message->idempotencyKey())
+            $this->repository->claim($message::class, $message->idempotencyKey())->result
         );
 
         $this->expectException(RecoverableMessageHandlingException::class);

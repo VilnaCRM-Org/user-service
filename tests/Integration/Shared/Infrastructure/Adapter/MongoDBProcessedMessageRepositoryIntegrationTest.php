@@ -44,55 +44,71 @@ final class MongoDBProcessedMessageRepositoryIntegrationTest extends SharedInteg
 
     public function testAClaimIsExclusiveUntilItIsCompleted(): void
     {
-        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', $this->messageId));
-        self::assertSame(ClaimResult::Busy, $this->repository->claim('Type', $this->messageId));
-        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Other', $this->messageId));
+        $claim = $this->repository->claim('Type', $this->messageId);
+        self::assertSame(ClaimResult::Claimed, $claim->result);
+        self::assertSame(ClaimResult::Busy, $this->claimResult('Type'));
+        self::assertSame(ClaimResult::Claimed, $this->claimResult('Other'));
 
-        $this->repository->complete('Type', $this->messageId);
+        $this->repository->complete('Type', $this->messageId, $claim->token);
 
         self::assertSame(
             ClaimResult::AlreadyProcessed,
-            $this->repository->claim('Type', $this->messageId)
+            $this->claimResult('Type')
         );
         self::assertSame(1, $this->collection()->countDocuments($this->idFilter('Type')));
     }
 
     public function testAReleasedClaimCanBeTakenAgainButADoneRecordCannotBeReleased(): void
     {
-        $this->repository->claim('Type', $this->messageId);
-        $this->repository->release('Type', $this->messageId);
+        $first = $this->repository->claim('Type', $this->messageId);
+        $this->repository->release('Type', $this->messageId, $first->token);
 
-        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', $this->messageId));
+        $second = $this->repository->claim('Type', $this->messageId);
+        self::assertSame(ClaimResult::Claimed, $second->result);
 
-        $this->repository->complete('Type', $this->messageId);
-        $this->repository->release('Type', $this->messageId);
+        $this->repository->complete('Type', $this->messageId, $second->token);
+        $this->repository->release('Type', $this->messageId, $second->token);
 
         self::assertSame(
             ClaimResult::AlreadyProcessed,
-            $this->repository->claim('Type', $this->messageId)
+            $this->claimResult('Type')
         );
     }
 
     public function testAnExpiredLeaseIsTakenOverAtomically(): void
     {
         $this->repository->claim('Type', $this->messageId);
-        $this->collection()->updateOne(
-            $this->idFilter('Type'),
-            [
-                '$set' => [
-                    'expires_at' => new UTCDateTime(new DateTimeImmutable('-1 minute')),
-                ],
-            ]
-        );
+        $this->expireLease('Type');
 
-        self::assertSame(ClaimResult::Claimed, $this->repository->claim('Type', $this->messageId));
-        self::assertSame(ClaimResult::Busy, $this->repository->claim('Type', $this->messageId));
+        self::assertSame(ClaimResult::Claimed, $this->claimResult('Type'));
+        self::assertSame(ClaimResult::Busy, $this->claimResult('Type'));
+    }
+
+    public function testAStaleWorkerCannotSettleTheClaimOfTheWorkerThatTookOver(): void
+    {
+        $workerA = $this->repository->claim('Type', $this->messageId);
+        $this->expireLease('Type');
+        $workerB = $this->repository->claim('Type', $this->messageId);
+
+        self::assertSame(ClaimResult::Claimed, $workerB->result);
+        self::assertNotSame($workerA->token, $workerB->token);
+
+        $this->repository->complete('Type', $this->messageId, $workerA->token);
+        $this->repository->release('Type', $this->messageId, $workerA->token);
+
+        $document = $this->collection()->findOne($this->idFilter('Type'));
+        self::assertSame('processing', $document['status']);
+        self::assertSame($workerB->token, $document['token']);
+
+        $this->repository->complete('Type', $this->messageId, $workerB->token);
+
+        self::assertSame('done', $this->collection()->findOne($this->idFilter('Type'))['status']);
     }
 
     public function testCompletionExtendsTheExpiryToTheRetentionPeriod(): void
     {
-        $this->repository->claim('Type', $this->messageId);
-        $this->repository->complete('Type', $this->messageId);
+        $claim = $this->repository->claim('Type', $this->messageId);
+        $this->repository->complete('Type', $this->messageId, $claim->token);
 
         $document = $this->collection()->findOne($this->idFilter('Type'));
 
@@ -132,7 +148,7 @@ final class MongoDBProcessedMessageRepositoryIntegrationTest extends SharedInteg
         self::assertSame(1, $sideEffects);
         self::assertSame(
             ClaimResult::AlreadyProcessed,
-            $this->repository->claim(IdempotentTestMessage::class, $this->messageId)
+            $this->claimResult(IdempotentTestMessage::class)
         );
     }
 
@@ -148,6 +164,24 @@ final class MongoDBProcessedMessageRepositoryIntegrationTest extends SharedInteg
         self::assertSame(
             ClaimResult::AlreadyProcessed,
             $this->repository->claim(DomainEventEnvelope::class, $envelope->idempotencyKey())
+                ->result
+        );
+    }
+
+    private function claimResult(string $type): ClaimResult
+    {
+        return $this->repository->claim($type, $this->messageId)->result;
+    }
+
+    private function expireLease(string $type): void
+    {
+        $this->collection()->updateOne(
+            $this->idFilter($type),
+            [
+                '$set' => [
+                    'expires_at' => new UTCDateTime(new DateTimeImmutable('-1 minute')),
+                ],
+            ]
         );
     }
 

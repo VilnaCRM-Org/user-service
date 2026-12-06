@@ -6,11 +6,13 @@ namespace App\Shared\Infrastructure\Adapter;
 
 use App\Shared\Domain\Entity\ProcessedMessage;
 use App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface;
+use App\Shared\Domain\ValueObject\Claim;
 use App\Shared\Domain\ValueObject\ClaimResult;
 use DateTimeImmutable;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use Doctrine\ODM\MongoDB\Types\Type;
 use InvalidArgumentException;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 /**
@@ -19,7 +21,9 @@ use Throwable;
  * The document id is "messageType:messageKey", and the unique `_id` index is
  * the only unique index of the collection. A claim is an insert, so exactly
  * one of two concurrent workers wins it. A claim that is still "processing"
- * after its lease can be taken over atomically. The TTL index on `expires_at`
+ * after its lease can be taken over atomically. Every claim writes a unique token,
+ * and complete and release match it, so a worker whose lease was taken over cannot
+ * settle the claim of the worker that took it over. The TTL index on `expires_at`
  * removes stale leases and old processed records alike.
  */
 final readonly class MongoDBProcessedMessageRepository implements
@@ -46,8 +50,9 @@ final readonly class MongoDBProcessedMessageRepository implements
     }
 
     #[\Override]
-    public function claim(string $messageType, string $messageId): ClaimResult
+    public function claim(string $messageType, string $messageId): Claim
     {
+        $token = Uuid::v4()->toRfc4122();
         $recordId = $this->recordId($messageType, $messageId);
         $collection = $this->documentManager->getDocumentCollection(ProcessedMessage::class);
 
@@ -55,19 +60,20 @@ final readonly class MongoDBProcessedMessageRepository implements
             $collection->insertOne([
                 '_id' => $recordId,
                 'status' => ProcessedMessage::STATUS_PROCESSING,
+                'token' => $token,
                 'expires_at' => $this->expiresIn($this->leaseSeconds),
             ]);
 
-            return ClaimResult::Claimed;
+            return new Claim(ClaimResult::Claimed, $token);
         } catch (Throwable $error) {
             $this->rethrowUnlessDuplicateClaim($error);
         }
 
-        return $this->resolveExistingClaim($recordId);
+        return $this->resolveExistingClaim($recordId, $token);
     }
 
     #[\Override]
-    public function complete(string $messageType, string $messageId): void
+    public function complete(string $messageType, string $messageId, string $token): void
     {
         $collection = $this->documentManager->getDocumentCollection(ProcessedMessage::class);
 
@@ -75,6 +81,7 @@ final readonly class MongoDBProcessedMessageRepository implements
             [
                 '_id' => $this->recordId($messageType, $messageId),
                 'status' => ProcessedMessage::STATUS_PROCESSING,
+                'token' => $token,
             ],
             [
                 '$set' => [
@@ -86,40 +93,55 @@ final readonly class MongoDBProcessedMessageRepository implements
     }
 
     #[\Override]
-    public function release(string $messageType, string $messageId): void
+    public function release(string $messageType, string $messageId, string $token): void
     {
         $collection = $this->documentManager->getDocumentCollection(ProcessedMessage::class);
 
         $collection->deleteOne([
             '_id' => $this->recordId($messageType, $messageId),
             'status' => ProcessedMessage::STATUS_PROCESSING,
+            'token' => $token,
         ]);
     }
 
-    private function resolveExistingClaim(string $recordId): ClaimResult
+    private function resolveExistingClaim(string $recordId, string $token): Claim
+    {
+        if ($this->takeOverExpiredLease($recordId, $token)) {
+            return new Claim(ClaimResult::Claimed, $token);
+        }
+
+        return new Claim($this->isDone($recordId)
+            ? ClaimResult::AlreadyProcessed
+            : ClaimResult::Busy);
+    }
+
+    private function takeOverExpiredLease(string $recordId, string $token): bool
     {
         $collection = $this->documentManager->getDocumentCollection(ProcessedMessage::class);
-        $takenOver = $collection->findOneAndUpdate(
+
+        return $collection->findOneAndUpdate(
             [
                 '_id' => $recordId,
                 'status' => ProcessedMessage::STATUS_PROCESSING,
                 'expires_at' => ['$lt' => $this->expiresIn(0)],
             ],
             [
-                '$set' => ['expires_at' => $this->expiresIn($this->leaseSeconds)],
+                '$set' => [
+                    'token' => $token,
+                    'expires_at' => $this->expiresIn($this->leaseSeconds),
+                ],
             ]
-        );
+        ) !== null;
+    }
 
-        if ($takenOver !== null) {
-            return ClaimResult::Claimed;
-        }
+    private function isDone(string $recordId): bool
+    {
+        $collection = $this->documentManager->getDocumentCollection(ProcessedMessage::class);
 
-        $done = $collection->countDocuments([
+        return $collection->countDocuments([
             '_id' => $recordId,
             'status' => ProcessedMessage::STATUS_DONE,
-        ]);
-
-        return $done > 0 ? ClaimResult::AlreadyProcessed : ClaimResult::Busy;
+        ]) > 0;
     }
 
     private function recordId(string $messageType, string $messageId): string

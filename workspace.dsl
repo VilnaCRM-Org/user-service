@@ -181,7 +181,7 @@ workspace {
                     rdKafkaBusEnvelopePublisher = component "RdKafkaBusEnvelopePublisher" "Publishes bus envelopes to Kafka with an idempotent, acks=all producer" "Publisher" {
                         tags "Item"
                     }
-                    idempotentMessageMiddleware = component "IdempotentMessageMiddleware" "Claims the key of every received message so a redelivery is skipped, a message held by another worker is retried later and a failed one is released" "Middleware" {
+                    idempotentMessageMiddleware = component "IdempotentMessageMiddleware" "Claims the key of every received message that has one (IdempotentMessageInterface or IdempotencyStamp) so a redelivery is skipped, a message held by another worker is retried later and a failed one is released. Messages without a key (legacy messages queued before deploy) and SelfGuardedMessageInterface messages (UserRegisteredMessage, guarded by its batch handler) pass through without this guard" "Middleware" {
                         tags "Item"
                     }
                     mongoDBProcessedMessageRepository = component "MongoDBProcessedMessageRepository" "Claims, completes and releases message keys with atomic MongoDB operations and a lease" "Repository" {
@@ -291,9 +291,9 @@ workspace {
                 updateUserCommandHandler -> accountNotificationEventSubscriber "publishes PasswordChangedEvent, EmailChangedEvent, UserUpdatedEvent and AllSessionsRevokedEvent"
                 accountNotificationEventSubscriber -> messenger "queues PublishAccountNotificationMessage"
                 messenger -> notificationEventsStream "stores and redelivers account notifications"
-                messenger -> idempotentMessageMiddleware "passes every received message through"
-                idempotentMessageMiddleware -> idempotentMessageGuard "runs every received message through"
-                idempotentMessageGuard -> mongoDBProcessedMessageRepository "claims, completes and releases message keys with"
+                messenger -> idempotentMessageMiddleware "passes received messages through; messages without a key and self-guarded messages are not guarded here"
+                idempotentMessageMiddleware -> idempotentMessageGuard "runs received messages that have a key through"
+                idempotentMessageGuard -> mongoDBProcessedMessageRepository "claims message keys, then completes and releases them with the claim token, using"
                 mongoDBProcessedMessageRepository -> processedMessagesCollection "accesses data"
                 messenger -> publishAccountNotificationMessageHandler "delivers queued account notifications to"
                 publishAccountNotificationMessageHandler -> rdKafkaBusEnvelopePublisher "publishes the envelope with"

@@ -14,6 +14,7 @@ final class ProcessedMessage
     public function __construct(
         private string $id,
         private string $status,
+        private string $token,
         private DateTimeImmutable $expiresAt
     ) {
     }
@@ -26,6 +27,11 @@ final class ProcessedMessage
     public function getStatus(): string
     {
         return $this->status;
+    }
+
+    public function getToken(): string
+    {
+        return $this->token;
     }
 
     public function getExpiresAt(): DateTimeImmutable

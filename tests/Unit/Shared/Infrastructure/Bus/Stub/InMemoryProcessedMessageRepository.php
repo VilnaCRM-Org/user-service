@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Shared\Infrastructure\Bus\Stub;
 
 use App\Shared\Domain\Repository\ProcessedMessageRepositoryInterface;
+use App\Shared\Domain\ValueObject\Claim;
 use App\Shared\Domain\ValueObject\ClaimResult;
 use RuntimeException;
 
@@ -18,6 +19,11 @@ final class InMemoryProcessedMessageRepository implements ProcessedMessageReposi
      */
     private array $records = [];
 
+    /**
+     * @var array<string, string>
+     */
+    private array $tokens = [];
+
     private bool $failOnComplete = false;
 
     private int $claims = 0;
@@ -28,36 +34,45 @@ final class InMemoryProcessedMessageRepository implements ProcessedMessageReposi
     }
 
     #[\Override]
-    public function claim(string $messageType, string $messageId): ClaimResult
+    public function claim(string $messageType, string $messageId): Claim
     {
         ++$this->claims;
         $key = $messageType . ':' . $messageId;
 
         if (!isset($this->records[$key])) {
             $this->records[$key] = self::PROCESSING;
+            $this->tokens[$key] = 'token-' . $this->claims;
 
-            return ClaimResult::Claimed;
+            return new Claim(ClaimResult::Claimed, $this->tokens[$key]);
         }
 
         return $this->records[$key] === self::DONE
-            ? ClaimResult::AlreadyProcessed
-            : ClaimResult::Busy;
+            ? new Claim(ClaimResult::AlreadyProcessed)
+            : new Claim(ClaimResult::Busy);
     }
 
     #[\Override]
-    public function complete(string $messageType, string $messageId): void
+    public function complete(string $messageType, string $messageId, string $token): void
     {
         if ($this->failOnComplete) {
             throw new RuntimeException('mongo is down');
         }
 
-        $this->records[$messageType . ':' . $messageId] = self::DONE;
+        $key = $messageType . ':' . $messageId;
+
+        if (($this->tokens[$key] ?? null) === $token) {
+            $this->records[$key] = self::DONE;
+        }
     }
 
     #[\Override]
-    public function release(string $messageType, string $messageId): void
+    public function release(string $messageType, string $messageId, string $token): void
     {
-        unset($this->records[$messageType . ':' . $messageId]);
+        $key = $messageType . ':' . $messageId;
+
+        if (($this->tokens[$key] ?? null) === $token && $this->records[$key] === self::PROCESSING) {
+            unset($this->records[$key], $this->tokens[$key]);
+        }
     }
 
     public function claimCount(): int
