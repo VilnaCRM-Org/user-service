@@ -30,6 +30,13 @@ load 'bats-assert/load'
   assert_output --partial "--diff"
 }
 
+@test "phpcsfixer-check only checks the PHP files tracked by git" {
+  run make -n phpcsfixer-check
+  assert_success
+  assert_output --partial "--path-mode=intersection"
+  assert_output --partial "git ls-files -- '*.php'"
+}
+
 @test "composer-validate recipe is strict" {
   run make -n composer-validate
   assert_success

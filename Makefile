@@ -265,8 +265,8 @@ bats: ## Run tests for bash commands
 phpcsfixer: ## A tool to automatically fix PHP Coding Standards issues
 	$(RUN_PHP_CS_FIXER)
 
-phpcsfixer-check: ## Check PHP Coding Standards without modifying files (dry run with diff, fails on any violation)
-	$(RUN_PHP_CS_FIXER) --dry-run --diff
+phpcsfixer-check: ## Check the committed PHP files against the coding standards without modifying them (dry run with diff)
+	$(RUN_PHP_CS_FIXER) --dry-run --diff --path-mode=intersection $$(git ls-files -- '*.php')
 
 composer-validate: ## The validate command validates a given composer.json and composer.lock
 	$(COMPOSER) validate --strict
