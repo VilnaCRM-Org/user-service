@@ -10,8 +10,10 @@ load 'bats-assert/load'
 # actions below $1 (default: .github). Prints one "<file>: <target>" per line.
 extract_workflow_make_targets() {
   python3 -I - "${1:-.github}" <<'PY'
+import json
 import os
 import re
+import subprocess
 import sys
 
 root = sys.argv[1]
@@ -47,15 +49,47 @@ def literal_or_blank(match):
     return inner if re.fullmatch(r'[A-Za-z0-9_./-]+', inner) else ''
 
 
+def load_yaml(path):
+    # Decode the workflow with a real YAML parser, so a quoted or folded run
+    # value is checked as the shell sees it. PyYAML is tried first; the
+    # Symfony YAML component installed by Composer is the fallback.
+    try:
+        import yaml
+    except ImportError:
+        yaml = None
+    if yaml is not None:
+        with open(path, encoding='utf-8') as handle:
+            return yaml.safe_load(handle)
+    php = ('require "vendor/autoload.php"; echo json_encode('
+           'Symfony\\Component\\Yaml\\Yaml::parseFile($argv[1]));')
+    try:
+        decoded = subprocess.run(['php', '-r', php, path], check=True,
+                                 capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f'Cannot parse {path}: install PyYAML or run composer install ({error})')
+    return json.loads(decoded)
+
+
+def run_scripts(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == 'run' and isinstance(value, str):
+                yield value
+            else:
+                yield from run_scripts(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from run_scripts(item)
+
+
 for directory, _, files in os.walk(root):
     for name in sorted(files):
         if not name.endswith(('.yml', '.yaml')):
             continue
         path = os.path.join(directory, name)
-        with open(path, encoding='utf-8') as handle:
-            for line in handle:
-                stripped = line.strip()
-                if stripped.startswith('#') or re.match(r'^-?\s*name:', stripped):
+        for script in run_scripts(load_yaml(path)):
+            for line in script.splitlines():
+                if line.strip().startswith('#'):
                     continue
                 line = re.sub(r'\$\{\{.*?\}\}', '', line)
                 line = re.sub(r'\$[({]MAKE[)}]', 'make', line)
@@ -110,6 +144,9 @@ jobs:
           echo done | make zeta; make "$DYNAMIC" ${{ matrix.target }}
           make -n eta VAR="a b"
           make "theta" 'iota' "echo make kappa"
+      - run: "make lambda VAR=1"
+      - run: >-
+          make mu
 YML
   run extract_workflow_make_targets "$BATS_TEST_TMPDIR/.github"
   assert_success
@@ -121,7 +158,9 @@ $fixture/sample.yml: epsilon
 $fixture/sample.yml: zeta
 $fixture/sample.yml: eta
 $fixture/sample.yml: theta
-$fixture/sample.yml: iota"
+$fixture/sample.yml: iota
+$fixture/sample.yml: lambda
+$fixture/sample.yml: mu"
 }
 
 @test "every make target invoked by a workflow exists in the Makefile" {
