@@ -15,7 +15,7 @@ Flag and Argo CD with signed images.
 
 ## 2. The change in one paragraph
 
-Make user-service a hardened, flag-controlled, Kafka-and-Prometheus service with no AWS SDK, and move its
+Make user-service a hardened, flag-controlled, Kafka-and-Prometheus service with no SQS or SES SDK transport (and no AWS SDK at all unless OQ-8 keeps it as the S3 client of the avatar store), and move its
 persistence from MongoDB to PostgreSQL 19 through Doctrine ORM, without changing any observable behaviour
 of the REST and GraphQL API, OAuth 2.0, sessions, refresh tokens, two-factor authentication or social
 sign-in. The move is protected by tests that pin today's behaviour before any code changes, by a P0 spike
@@ -38,7 +38,7 @@ on the risky cases, and by a rehearsed data migration that is built even though 
 In scope (this repository):
 
 1. E14 stories S14.1 to S14.13: image, probes, timeouts, keys, idempotent consumers, Kafka and outbox,
-   `user.events.v1`, Prometheus metrics and JSON logs, SMTP mail, removal of the AWS SDK, OpenFeature
+   `user.events.v1`, Prometheus metrics and JSON logs, SMTP mail, removal of the SQS and SES transports (and of `aws/aws-sdk-php` unless OQ-8 keeps it for the S3 avatar store), OpenFeature
    with GO Feature Flag, chart and values, Tilt fragment, route file, CORS, workflows and promotion
    plumbing, workers, PreSync migrations, suites on PostgreSQL 19, sealed keys, A1-false rehearsal,
    exposure ladder, dark promotion and egress tests.
@@ -81,7 +81,7 @@ Out of scope (owned elsewhere or deferred):
 
 - Repository rules win over plugin defaults: `AGENTS.md`, `.claude/skills/**`, make targets only, no
   lowered thresholds, no edits to protected config to make a check pass (`deptrac.yaml` layer changes for
-  Prometheus, OpenFeature, the shared Kafka package and the removed `Aws` layer need a maintainer under the
+  Prometheus, OpenFeature, the shared Kafka package and the removed or narrowed `Aws` layer need a maintainer under the
   `approved-config-change` label).
 - Commit and PR titles follow `type(#issue): subject`; hooks are never bypassed; PRs are finished one at
   a time.

@@ -24,8 +24,7 @@ Org documents are referenced as `specs/issue-307-k8s-native-platform/<file>` in 
 All stage drafts were written by one worker because no `Agent` tool was available. The independent review was
 then run by the orchestrator as a separate subagent (section 2a) and was not faked. That subagent produced the
 findings and the verdict, and it also applied the fixes to the five other artifacts and rewrote
-`implementation-readiness.md` from the author's draft; it did not write the original drafts. An automated
-two review rounds followed (sections 6 and 7).
+`implementation-readiness.md` from the author's draft; it did not write the original drafts. The automated review in section 6 was followed by the independent rebaseline and follow-up review in section 7.
 
 ### 2a. Subagent Execution Log
 
@@ -108,7 +107,7 @@ S21.1 in P0.
 
 ## 6. Review round (automated reviewer, 14 findings)
 
-An automated reviewer (cubic) raised 14 comments on the pull request at `f3ceda7`. Each was checked against the
+An automated reviewer raised 14 comments on the pull request at `f3ceda7`. Each was checked against the
 repository (`config/packages/messenger.yaml`, `tests/`, `features/`, `src/`) and against the other artifacts;
 all 14 were valid. This round was applied as documentation changes only. One task was added (T14.11.4), so the
 bundle then had 166 tasks (175 after round 2).
@@ -224,15 +223,45 @@ OQ-1 to OQ-8. Only files under `specs/` changed.
 | F2. T33.3.9             | Makefile line numbers checked: line 50, `passkey-production-readiness` at 476 to 479 and `passkey-ci-production-readiness` at 484 to 493.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | F3. T33.6.2             | Reworded: the mapping is added in T33.4.1; this task adds the B1 and B4 assertions on PG.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
+### Round 6 (automated review of the head commit, 8 findings, and 5 follow-ups from round 5)
+
+An automated reviewer raised 8 comments on the head commit of the pull request. Each was checked against the
+repository and the other artifacts first. Counts do not change: 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to
+B34, F1 to F17, OQ-1 to OQ-8. Only files under `specs/` changed.
+
+| Finding                      | Disposition                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Where                                                                                                                              |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| P2-1 export and verify scope | valid; one policy now. `LegacyStoreReader` owns the eligibility and exclusion policy used by both commands: expired or consumed passkey challenges, users with a plaintext 2FA secret (the secret is in the `users` collection, per the backfiller) and their dependents are excluded; the verifier compares eligible-set counts, hashes and checksum and verifies the excluded set against an exclusion report separately                                              | architecture US-ADR-14 and US-ADR-4; prd US-FR-28, US-FR-29; epics T33.11.1 to T33.11.3, S33.11 and S33.12 AC, T33.10.3, S33.10 AC |
+| P2-2 `Aws` Deptrac layer     | valid, with one correction: the layer is the single namespace collector `.*Aws\\.*` with entries for `Application` and `Infrastructure` (no separate SQS or SES parts), and only `Infrastructure` classes import `Aws\` today. Text now: SQS and SES transports removed; with OQ-8 keeping S3 the `Application` entry goes and the layer is narrowed to the avatar-store paths, otherwise the whole layer goes; `deptrac.yaml` changes only through maintainer approval | prd US-FR-9; epics T14.5.5; architecture US-R6; readiness C3                                                                       |
+| P2-3 brief "no AWS SDK"      | valid; sections 2 and 4 are conditional on OQ-8, as the success criterion already was                                                                                                                                                                                                                                                                                                                                                                                   | product-brief sections 2 and 4                                                                                                     |
+| P2-4 US-FR-25 wording        | valid; "guarded conditional writes (`UPDATE` or `DELETE` with predicates, or `INSERT ... ON CONFLICT DO NOTHING`)"; S33.8 header text and AC cover the tombstone insert                                                                                                                                                                                                                                                                                                 | prd US-FR-25; epics S33.8                                                                                                          |
+| P3-1 research row number     | valid; `passkey_challenges` is row 13 (the 12 to 15 range in section 3.1 was already right)                                                                                                                                                                                                                                                                                                                                                                             | research section 3.1 row 5                                                                                                         |
+| P3-2 `543dac3` in readiness  | valid; the evidence column and the reviewed-commit lines now name `7b81574`. Every cited line number was re-checked at that tree and still holds (`RefreshTokenCommandHandler` 197 and 260, `security.yaml` 20, `services.yaml` 348 to 373, 398 to 439, 536, 635, 790 to 809, `MongoDBUserRepository` 57, `.claude/php-sdlc.yml` 13, 14, 77)                                                                                                                            | implementation-readiness header and section 2                                                                                      |
+| P3-3 broken sentence         | valid; replaced by "The automated review in section 6 was followed by the independent rebaseline and follow-up review in section 7." Section 6 holds the 14-finding round and section 7 the rebaseline and the later reviews, so it matches                                                                                                                                                                                                                             | run-summary section 1                                                                                                              |
+| P3-4 tool name               | valid; the reviewer is identified by role only; a search of the bundle for tool, vendor and model names finds none other than paths and the branch identifier                                                                                                                                                                                                                                                                                                           | run-summary section 6                                                                                                              |
+
+| Follow-up                       | Applied                                                                                                                                                                                                                                                                          |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. S14.2 before S33.4           | documented rather than reordered (reordering would push S14.2, S14.3 and S14.5 one wave later): the window, its end (S33.4 merge), why it is safe (no switch inside it, at-least-once as today) and the split of the T14.2.6 cases are in architecture US-ADR-9 and the S14.2 AC |
+| 2. T33.6.2                      | Files name `DuplicateEmailMappingTest.php`; Verify no longer repeats the B1 to B4 pinning of T33.4.1                                                                                                                                                                             |
+| 3. T33.4.7                      | Verify states the full pattern list                                                                                                                                                                                                                                              |
+| 4. SQS references until T14.5.2 | noted in T14.3.6; T14.5.2 Files add `.env` keys and `tests/Unit/Config/SqsClientConfigTest.php`                                                                                                                                                                                  |
+| 5. memory-tests workflow        | named in the T14.3.6 Verify (`.github/workflows/memory-tests.yml`, `COMPOSE_FILE` verified)                                                                                                                                                                                      |
+
+An independent reviewer that wrote neither the bundle nor the round-6 fixes confirmed every item above against the
+repository (no blocking defect). Two of its one-line suggestions were applied (the product brief names the `Aws` layer as
+removed or narrowed; the P3-4 row excludes paths and the branch identifier); the remaining notes (US-ADR-4 wording, and
+naming the excluded user ids in the A1-false cutover decision of T33.12.1) are recorded as follow-ups.
+
 ## 8. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `eaf7d7635e0224068d202c12d85360a8ee9f58c4d3739f523ec6983e62820588` |
-| `epics.md`                    | `7d6fdedaaeac0492f666b521cb5f4359d243daec280241cd6a0b4c07befa5f8c` |
-| `implementation-readiness.md` | `7caf7209f5a8bf49dd1ba86df81d144cddc369483bd41a2e815fca67e7fafb1d` |
-| `prd.md`                      | `6168d759d70a29ede766c1a4895eb6f142c5318b333df3c17b6930c09f304abb` |
-| `product-brief.md`            | `360a0e175e6accfeab901fd1f4b2de1e26db7952b66407440c522a79d4a5605f` |
-| `research.md`                 | `f61bfe9ef8776a584ba3bf852f7af330b445ee13d2b2cc289c38718b258af245` |
+| `architecture.md`             | `6128729cda6a827323b3a4e285cdc76836f65985688fa63b26892677e9728779` |
+| `epics.md`                    | `59972da2e877f9b3b4a61b93abf6cee1d76151577f64b99641764ff2c82b94d2` |
+| `implementation-readiness.md` | `8c52ec65586b8b128cc73907f9329aa39a7674fa868c6380ace226950a0c8450` |
+| `prd.md`                      | `e8cf403687a2741b03c5ea58380fd0f9916c6d2d353d3446c5c30bc7af702546` |
+| `product-brief.md`            | `e709f817e076d0d1247413535c943855d737dd07a456d25f53bfd2b31d0946c6` |
+| `research.md`                 | `3c832cae4208fb226b7c6f1e40999fa239fa0c39b0dc200a91f813751df37312` |
 
 This file cannot contain its own hash.

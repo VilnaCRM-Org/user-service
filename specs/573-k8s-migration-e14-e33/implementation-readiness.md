@@ -1,11 +1,11 @@
 # Implementation readiness: user-service E14 and E33 bundle
 
 Bundle: `specs/573-k8s-migration-e14-e33/` · Reviewed artifacts: `research.md`, `product-brief.md`,
-`prd.md`, `architecture.md`, `epics.md`, `run-summary.md` · Reviewed commit: `543dac3` (author draft) ·
+`prd.md`, `architecture.md`, `epics.md`, `run-summary.md` · Reviewed commits: `543dac3` (author draft), rebaselined to `7b81574` (section 2a) ·
 Date: 2026-12-06.
 
 Reviewer: an independent review agent (run as a separate subagent by the orchestrator) that
-did not write the author drafts of the bundle. It re-verified the bundle against the user-service tree at `543dac3`,
+did not write the author drafts of the bundle. It re-verified the bundle against the user-service tree at `543dac3` and, after main was merged, at `7b81574`,
 the org bundle `specs/issue-307-k8s-native-platform/` (migration strategy, PRD, architecture, epics, org
 readiness report), the php-backend-sdlc plugin planning contract (`commands/sdlc-plan.md`) and the
 repository skill `bmad-autonomous-planning`. This closes condition C1. The same subagent then applied the
@@ -25,13 +25,13 @@ start of implementation (S21.1 in P0, S33.1 in P3).
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | --------------------------- |
 | C1 Independent review by a subagent that did not write the author drafts, with blocking findings fixed                                                              | orchestrator                  | **closed** by this review   |
 | C2 Maintainers confirm the repo readings F1 (guard form), F2 (empty-value rule), F12 (no ULID type) and the dependency additions so the org `epics.md` can be fixed | maintainers                   | open; list in section 6     |
-| C3 Maintainer approves the protected-config steps (`deptrac.yaml` layers, removal of `Aws`, ECR publish retirement) when their stories start                        | maintainers                   | open, later (S14.4 onwards) |
+| C3 Maintainer approves the protected-config steps (`deptrac.yaml` layers, removal or narrowing of `Aws` (OQ-8), ECR publish retirement) when their stories start    | maintainers                   | open, later (S14.4 onwards) |
 | C4 OQ-7 answered: may the ORM cascade-delete tokens of a removed OAuth client if B19 shows they still validate today                                                | maintainers and product owner | open; due before S33.5      |
 | C5 OQ-8 answered: keep `aws/aws-sdk-php` as the S3 client of the avatar store or replace it (F15)                                                                   | maintainers                   | open; due before S14.5      |
 
 ## 2. What was verified against the code
 
-| Claim                                                                                                                                  | Evidence at `543dac3`                                                                                                                                                                                                                                                                                                 | Result                                                                                                              |
+| Claim                                                                                                                                  | Evidence at `7b81574` (line numbers re-checked)                                                                                                                                                                                                                                                                       | Result                                                                                                              |
 | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | F1 no version column; compare-and-swap is a guarded conditional write                                                                  | no `version` in `config/doctrine/**`; `markAsRotatedIfActive`, `markGraceUsedIfEligible`, `markAsUsedIfUnused` are `updateOne()` with guard predicates, `consumeIfActive` is a guarded `remove()`; callers at `RefreshTokenCommandHandler` lines 197 and 260                                                          | confirmed; nuance IR-U05, IR-U11                                                                                    |
 | F2 partial unique index is a non-empty filter, not soft delete                                                                         | `User.mongodb.xml`: unique `normalizedEmail` with `exists true` and `gt ''`; no `deletedAt` or soft-delete anywhere in `src/` or `config/`                                                                                                                                                                            | confirmed                                                                                                           |
