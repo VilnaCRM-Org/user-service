@@ -80,8 +80,101 @@ INFECTION_COVERAGE_DIR = /tmp/infection
 # Misc
 .DEFAULT_GOAL = help
 .RECIPEPREFIX +=
-.PHONY: $(filter-out vendor node_modules,$(MAKECMDGOALS))
-.PHONY: start all clean test
+.PHONY: \
+	ai-review-loop \
+	all \
+	all-tests \
+	average-load-tests \
+	bats \
+	behat \
+	bmad-fr-nfr-review-gate \
+	bmalph-claude \
+	bmalph-codex \
+	bmalph-init \
+	bmalph-install \
+	bmalph-setup \
+	build \
+	build-k6-docker \
+	build-spectral-docker \
+	cache-clear \
+	cache-performance-load-tests \
+	cache-performance-tests \
+	cache-warmup \
+	check-jwt-key-permissions \
+	check-requirements \
+	check-security \
+	check-workflow-secret-isolation \
+	ci \
+	ci-deptrac \
+	ci-mutation \
+	ci-preflight \
+	ci-sequential \
+	ci-static-analysis \
+	ci-tests-and-openapi \
+	clean \
+	clear-test-expression-language-caches \
+	commands \
+	composer-validate \
+	coverage-html \
+	coverage-xml \
+	create-oauth-client \
+	deptrac \
+	deptrac-debug \
+	doctrine-migrations-generate \
+	doctrine-migrations-migrate \
+	down \
+	execute-load-tests-script \
+	generate-graphql-spec \
+	generate-openapi-spec \
+	help \
+	infection \
+	install \
+	integration-tests \
+	load-fixtures \
+	load-tests \
+	logs \
+	memory-load-soak-tests \
+	memory-load-soak-tests-full \
+	memory-tests \
+	new-logs \
+	openapi-diff \
+	passkey-ci-production-readiness \
+	passkey-production-readiness \
+	passkey-test-readiness \
+	phpcsfixer \
+	phpinsights \
+	phpmd \
+	pr-comments \
+	pr-comments-all \
+	pr-comments-current \
+	pr-comments-to-file \
+	ps \
+	psalm \
+	psalm-security \
+	psalm-security-report \
+	purge \
+	reset-db \
+	schemathesis-validate \
+	setup-load-test-db \
+	setup-test-db \
+	sh \
+	smoke-load-tests \
+	spike-load-tests \
+	start \
+	start-memory-tests \
+	start-prod-loadtest \
+	stop \
+	stop-prod-loadtest \
+	stress-load-tests \
+	test \
+	test-poc-publisher \
+	tests-with-coverage \
+	unit-tests \
+	up \
+	update \
+	update-public-suffix-list \
+	validate-configuration \
+	validate-openapi-spec
 
 all: ci
 clean: purge
