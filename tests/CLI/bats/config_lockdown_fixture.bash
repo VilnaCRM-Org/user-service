@@ -4,7 +4,7 @@
 setup_lockdown_repo() {
   TEMP_REPO="$(mktemp -d)"
   mkdir -p "$TEMP_REPO/scripts" "$TEMP_REPO/.github/workflows" "$TEMP_REPO/config/packages"
-  cp scripts/validate-configuration.sh scripts/config_invariants.py "$TEMP_REPO/scripts/"
+  cp scripts/validate-configuration.sh scripts/config_invariants*.py "$TEMP_REPO/scripts/"
 
   for dir in src/Shared/Application src/Shared/Domain src/Shared/Infrastructure \
     config/doctrine tests/Unit tests/Integration tests/Behat; do

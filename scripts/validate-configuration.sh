@@ -30,6 +30,10 @@ LOCKED_CONFIG_FILES=(
     "scripts/validate-configuration.sh"
     ".github/workflows/config-lockdown.yml"
     "scripts/config_invariants.py"
+    "scripts/config_invariants_common.py"
+    "scripts/config_invariants_quality.py"
+    "scripts/config_invariants_compose.py"
+    "scripts/config_invariants_dockerfile.py"
 )
 
 REQUIRED_DIRS=(

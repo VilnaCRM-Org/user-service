@@ -7,6 +7,10 @@
 /scripts/validate-configuration.sh @Kravalg @dmytrocraft
 /.github/workflows/config-lockdown.yml @Kravalg @dmytrocraft
 /scripts/config_invariants.py @Kravalg @dmytrocraft
+/scripts/config_invariants_common.py @Kravalg @dmytrocraft
+/scripts/config_invariants_quality.py @Kravalg @dmytrocraft
+/scripts/config_invariants_compose.py @Kravalg @dmytrocraft
+/scripts/config_invariants_dockerfile.py @Kravalg @dmytrocraft
 /Makefile @Kravalg @dmytrocraft
 /.env @Kravalg @dmytrocraft
 /Dockerfile @Kravalg @dmytrocraft

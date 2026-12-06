@@ -497,7 +497,7 @@ for event in ("pull_request", "push"):
     for key in ("paths", "paths-ignore"):
         if key in triggers[event]:
             problems.append(f"{event} has a path filter")
-if not {"opened", "reopened", "synchronize", "labeled", "unlabeled"} <= set(
+if not {"opened", "reopened", "synchronize", "edited", "labeled", "unlabeled"} <= set(
     triggers["pull_request"]["types"]
 ):
     problems.append("pull_request types")

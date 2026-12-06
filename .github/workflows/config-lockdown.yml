@@ -5,14 +5,14 @@ name: Config lockdown
 # php-cs-fixer, codecov) unless a maintainer added the approved-config-change label, and it ALWAYS fails when
 # a protected threshold (infection MSI, phpinsights minimums) or a production security default (fail-closed
 # CORS, APP_DEBUG off) is weakened, label or not. The validator script and this workflow are themselves locked
-# files, together with their parser helper scripts/config_invariants.py (PyYAML is preinstalled on
+# files, together with their parser helper scripts/config_invariants*.py (PyYAML is preinstalled on
 # ubuntu-latest; the helper fails closed without it). The job runs the BASE branch's validator against the checked-out change (CONFIG_LOCKDOWN_ROOT), so a
 # pull request cannot weaken the gate that judges it; only when the base has no such validator (bootstrap) is
 # the checked-out copy used. It has no path filter so it can be a required check, and it is read-only.
 on:
   pull_request:
     branches: ['main']
-    types: [opened, reopened, synchronize, labeled, unlabeled]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
   push:
     branches: ['main']
 
@@ -47,6 +47,10 @@ jobs:
           sparse-checkout: |
             scripts/validate-configuration.sh
             scripts/config_invariants.py
+            scripts/config_invariants_common.py
+            scripts/config_invariants_quality.py
+            scripts/config_invariants_compose.py
+            scripts/config_invariants_dockerfile.py
           sparse-checkout-cone-mode: false
 
       - name: Validate locked configuration
