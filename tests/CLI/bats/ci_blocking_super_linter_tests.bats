@@ -46,12 +46,12 @@ COMMIT=".github/workflows/lint-fixes-commit.yml"
 }
 
 @test "the autofix workflow uses no secrets" {
-  run grep -n 'secrets\.' "$AUTOFIX"
+  run grep -nE 'secrets[[:space:]]*(\.|\[)' "$AUTOFIX"
   assert_failure
 }
 
 @test "the autofix workflow is read-only" {
-  run grep -nE 'contents: write|actions: write' "$AUTOFIX"
+  run grep -nE '(:[[:space:]]*write([[:space:]]|$)|write-all)' "$AUTOFIX"
   assert_failure
 }
 
@@ -79,8 +79,22 @@ filter_regex() {
   assert_success
 }
 
+@test "the exclude pattern matches the absolute paths super-linter filters" {
+  regex="$(filter_regex "$LINT")"
+  run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "/github/workspace/.github/openapi-spec/spec.yaml" "$regex"
+  assert_success
+  run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "/github/workspace/.github/graphql-spec/spec" "$regex"
+  assert_success
+  run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "/github/workspace/tests/Load/x.js" "$regex"
+  assert_success
+}
+
 @test "the exclude pattern does not match regular sources" {
   regex="$(filter_regex "$LINT")"
   run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "src/a.yml" "$regex"
+  assert_failure
+  run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "/github/workspace/src/a.yml" "$regex"
+  assert_failure
+  run bash -c 'printf "%s\n" "$1" | grep -E "$2"' _ "/github/workspace/docs/tests/Loader.md" "$regex"
   assert_failure
 }

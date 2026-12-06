@@ -40,7 +40,7 @@ jobs:
         continue-on-error: true
         uses: super-linter/super-linter@b92721f792f381cedc002ecdbb9847a15ece5bb8
         env:
-          FILTER_REGEX_EXCLUDE: '^(\.github/(openapi|graphql)-spec/|tests/Load/)'
+          FILTER_REGEX_EXCLUDE: '(^|/)(\.github/(openapi|graphql)-spec/|tests/Load/)'
           VALIDATE_JAVASCRIPT_ES: true
           VALIDATE_MARKDOWN: true
           VALIDATE_MARKDOWN_PRETTIER: true

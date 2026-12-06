@@ -180,7 +180,8 @@ Additionally, we use:
 - **BMAD FR/NFR review gate** (`BMAD_REVIEW_SPEC_PATH=specs/my-bundle make bmad-fr-nfr-review-gate`) for implemented work with BMAD specs, expanded quality scoring, and whole-codebase impact analysis.
 - **Lint autofix** (opt-in): the required `lint` check validates the changed YAML, Markdown, `.env` and
   JavaScript files with Super-Linter and blocks the pull request on a finding; it never fixes or
-  pushes anything. To let a bot commit the Prettier fixes to your branch, add the `lint-autofix` label
+  pushes anything. The generated specs under `.github/openapi-spec/` and `.github/graphql-spec/`
+  and the K6 scripts under `tests/Load/` (gated by the ESLint workflow) are excluded. To let a bot commit the Prettier fixes to your branch, add the `lint-autofix` label
   to the pull request. The `Lint autofix` workflow is not a required check.
 - **CodeRabbit** for code reviews and AI suggestions (final external check).
 - **Snyk** for security scanning.
