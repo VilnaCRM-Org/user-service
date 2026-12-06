@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Application\Resolver\RateLimit;
 
+use App\Shared\Application\DTO\GraphQlMutationInvocation;
+use App\Shared\Application\DTO\GraphQlMutationInvocations;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitClientIdentityResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlDocumentResolver;
 use App\Shared\Application\Resolver\RateLimit\ApiRateLimitGraphQlQueryInspector;
@@ -24,6 +26,8 @@ use Symfony\Component\HttpFoundation\Request;
 
 final class GraphQlMutationInvocationParseOnceTest extends UnitTestCase
 {
+    private const INVOCATIONS_ATTRIBUTE = '_graphql_rate_limit_invocations';
+
     private int $parseCalls = 0;
 
     public function testBothRateLimitPhasesParseTheBodyOnce(): void
@@ -61,6 +65,18 @@ final class GraphQlMutationInvocationParseOnceTest extends UnitTestCase
         self::assertSame(1, $this->parseCalls);
     }
 
+    public function testAForeignScalarAttributeValueIsReplacedByParsing(): void
+    {
+        $this->assertForeignAttributeValueIsReplaced('tampered');
+    }
+
+    public function testAForeignRawListAttributeValueIsReplacedByParsing(): void
+    {
+        $this->assertForeignAttributeValueIsReplaced(
+            [new GraphQlMutationInvocation('signInUser', [])]
+        );
+    }
+
     public function testEachRequestIsParsedSeparately(): void
     {
         $extractor = $this->createExtractor();
@@ -70,6 +86,23 @@ final class GraphQlMutationInvocationParseOnceTest extends UnitTestCase
         $extractor->extract($this->graphQlRequest($query));
 
         self::assertSame(2, $this->parseCalls);
+    }
+
+    private function assertForeignAttributeValueIsReplaced(mixed $foreignValue): void
+    {
+        $extractor = $this->createExtractor();
+        $request = $this->graphQlRequest('mutation { signOutUser(input: {}) { id } }');
+        $request->attributes->set(self::INVOCATIONS_ATTRIBUTE, $foreignValue);
+
+        $invocations = $extractor->extract($request);
+
+        self::assertCount(1, $invocations);
+        self::assertSame('signOutUser', $invocations[0]->field);
+        self::assertEquals(
+            new GraphQlMutationInvocations($invocations),
+            $request->attributes->get(self::INVOCATIONS_ATTRIBUTE)
+        );
+        self::assertSame(1, $this->parseCalls);
     }
 
     private function createExtractor(): GraphQlMutationInvocationExtractor

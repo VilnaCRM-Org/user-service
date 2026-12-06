@@ -40,7 +40,7 @@ jobs:
           echo "$HOME/.config/symfony-cli/bin" >> "$GITHUB_PATH"
 
       - name: Composer validate
-        run: composer validate
+        run: composer validate --strict
 
       - name: Check symfony requirements
         run: symfony check:requirements

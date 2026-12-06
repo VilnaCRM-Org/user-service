@@ -156,7 +156,7 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
         $payload = [['path' => 'email', 'message' => 'taken']];
         $foreign = $this->createStub(ConstraintViolationInterface::class);
         $foreign->method('getPropertyPath')->willReturn('email');
-        $foreign->method('getMessage')->willReturn(new class () implements \Stringable {
+        $foreign->method('getMessage')->willReturn(new class() implements \Stringable {
             #[\Override]
             public function __toString(): string
             {
@@ -177,7 +177,7 @@ final class ValidationExceptionCodeNormalizerTest extends UnitTestCase
     {
         $foreign = $this->createStub(ConstraintViolationInterface::class);
         $foreign->method('getPropertyPath')->willReturn('email');
-        $foreign->method('getMessage')->willReturn(new class () implements \Stringable {
+        $foreign->method('getMessage')->willReturn(new class() implements \Stringable {
             #[\Override]
             public function __toString(): string
             {

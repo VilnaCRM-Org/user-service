@@ -17,7 +17,6 @@ use InvalidArgumentException;
 
 final class PasskeySignInTwoFactorCommandHandlerTest extends PasskeySignInCommandHandlerTestCase
 {
-
     public function testCompleteCreatesPendingTwoFactorForUserWithTwoFactorEnabled(): void
     {
         $user = $this->createTwoFactorUser();

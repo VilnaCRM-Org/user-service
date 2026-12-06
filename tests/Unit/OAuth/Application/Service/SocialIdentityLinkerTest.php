@@ -136,14 +136,6 @@ final class SocialIdentityLinkerTest extends UnitTestCase
         $this->linker->linkToUser($this->userId, $this->provider, 'gh-42');
     }
 
-    private function arrangeLinkable(?UnlinkedSocialIdentity $tombstone): void
-    {
-        $this->users->method('findById')->willReturn($this->createUser());
-        $this->identities->method('findByProviderAndProviderId')->willReturn(null);
-        $this->identities->method('findByUserIdAndProvider')->willReturn(null);
-        $this->unlinked->method('findByUserAndProviderAccount')->willReturn($tombstone);
-    }
-
     public function testLinkToUserRefusesAProviderAccountOfAnotherUser(): void
     {
         $this->users->method('findById')->willReturn($this->createUser());
@@ -190,6 +182,14 @@ final class SocialIdentityLinkerTest extends UnitTestCase
         $this->expectException(LinkSessionEndedException::class);
 
         $this->linker->linkToUser($this->userId, $this->provider, 'gh-42');
+    }
+
+    private function arrangeLinkable(?UnlinkedSocialIdentity $tombstone): void
+    {
+        $this->users->method('findById')->willReturn($this->createUser());
+        $this->identities->method('findByProviderAndProviderId')->willReturn(null);
+        $this->identities->method('findByUserIdAndProvider')->willReturn(null);
+        $this->unlinked->method('findByUserAndProviderAccount')->willReturn($tombstone);
     }
 
     private function createIdentity(string $ownerId, string $providerId): SocialIdentity

@@ -127,8 +127,8 @@ final class GitHubOAuthProvider implements OAuthProviderInterface
     {
         $token = new AccessToken(['access_token' => $accessToken]);
 
-        /** @var GithubResourceOwner $owner */
         $owner = $this->github->getResourceOwner($token);
+        assert($owner instanceof GithubResourceOwner);
 
         return $owner;
     }

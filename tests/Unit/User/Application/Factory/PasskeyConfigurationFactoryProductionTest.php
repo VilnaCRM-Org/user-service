@@ -291,6 +291,7 @@ final class PasskeyConfigurationFactoryProductionTest extends UnitTestCase
         yield 'leading hyphen' => ['origin' => 'https://-evil.example.com'];
         yield 'trailing hyphen' => ['origin' => 'https://evil-.example.com'];
     }
+
     private function factory(): PasskeyConfigurationFactory
     {
         return new PasskeyConfigurationFactory(

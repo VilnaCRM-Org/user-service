@@ -28,23 +28,6 @@ abstract class SocialIdentityNotificationSubscriberTestCase extends UnitTestCase
     /** @var array<int, array{string, array<string, string>}> */
     private array $translations = [];
 
-    /**
-     * @return SocialIdentityNotificationSubscriber&callable
-     */
-    abstract protected function createSubscriber(
-        MailerInterface $mailer,
-        EmailFactory $emailFactory,
-        TranslatorInterface $translator,
-        UserRepositoryInterface $users,
-    ): SocialIdentityNotificationSubscriber;
-
-    abstract protected function createEvent(string $userId, string $provider): object;
-
-    /** @return class-string */
-    abstract protected function eventClass(): string;
-
-    abstract protected function translationPrefix(): string;
-
     #[\Override]
     protected function setUp(): void
     {
@@ -96,6 +79,23 @@ abstract class SocialIdentityNotificationSubscriberTestCase extends UnitTestCase
             $this->subscriber->subscribedTo()
         );
     }
+
+    /**
+     * @return SocialIdentityNotificationSubscriber&callable
+     */
+    abstract protected function createSubscriber(
+        MailerInterface $mailer,
+        EmailFactory $emailFactory,
+        TranslatorInterface $translator,
+        UserRepositoryInterface $users,
+    ): SocialIdentityNotificationSubscriber;
+
+    abstract protected function createEvent(string $userId, string $provider): object;
+
+    /** @return class-string */
+    abstract protected function eventClass(): string;
+
+    abstract protected function translationPrefix(): string;
 
     private function stubOwner(string $userId, string $address): void
     {

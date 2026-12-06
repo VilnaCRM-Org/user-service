@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Unit\OAuth\Infrastructure\EventSubscriber;
 
 use App\OAuth\Domain\Event\SocialIdentityUnlinkedEvent;
-use App\OAuth\Infrastructure\EventSubscriber\SocialIdentityUnlinkedNotificationSubscriber;
 use App\OAuth\Infrastructure\EventSubscriber\SocialIdentityNotificationSubscriber;
+use App\OAuth\Infrastructure\EventSubscriber\SocialIdentityUnlinkedNotificationSubscriber;
 use App\User\Domain\Repository\UserRepositoryInterface;
 use App\User\Infrastructure\Factory\EmailFactory;
 use Symfony\Component\Mailer\MailerInterface;

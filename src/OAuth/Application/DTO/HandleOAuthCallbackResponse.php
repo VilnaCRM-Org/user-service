@@ -30,14 +30,6 @@ final readonly class HandleOAuthCallbackResponse
         }
     }
 
-    private function carriesASession(): bool
-    {
-        return $this->twoFactorEnabled
-            || $this->accessToken !== null
-            || $this->refreshToken !== null
-            || $this->pendingSessionId !== null;
-    }
-
     public function isTwoFactorEnabled(): bool
     {
         return $this->twoFactorEnabled;
@@ -66,5 +58,13 @@ final readonly class HandleOAuthCallbackResponse
     public function getLinkResult(): ?string
     {
         return $this->linkResult;
+    }
+
+    private function carriesASession(): bool
+    {
+        return $this->twoFactorEnabled
+            || $this->accessToken !== null
+            || $this->refreshToken !== null
+            || $this->pendingSessionId !== null;
     }
 }
