@@ -1,3 +1,5 @@
+# Security
+
 This document outlines the security measures and best practices implemented in the User Service project. Our goal is to maintain the highest standards of security to protect our data and operations from unauthorized access and vulnerabilities.
 
 ## Security Best Practices
@@ -10,8 +12,19 @@ This document outlines the security measures and best practices implemented in t
 
 Our CI/CD pipeline incorporates several automated tools to ensure code quality and detect security vulnerabilities:
 
-- **Psalm:** Psalm is integrated into your workflows to perform static code analysis. This tool is crucial for identifying potential errors and security risks in the code without executing it. By analyzing code statically, Psalm can detect issues like type mismatches, unnecessary condition checks, and more. The configuration in your pipeline not only checks for common issues but also includes a security analysis step, which specifically looks for security vulnerabilities. This means developers need to ensure their code is not only functionally correct but also adheres to security best practices to pass the CI checks
-- **PHP Insights:** PHP Insights is another tool in your arsenal, focused on maintaining high code quality standards. It provides an instant PHP quality check, analyzing code for adherence to coding standards, architecture, complexity, and more. By integrating PHP Insights into your CI pipeline, you enforce a consistent code quality standard across the project. Developers are encouraged to write clean, maintainable, and efficient code to meet the criteria set by PHP Insights.
+- **Psalm:** Psalm is integrated into your workflows to perform static code analysis. This tool is
+  crucial for identifying potential errors and security risks in the code without executing it. By
+  analyzing code statically, Psalm can detect issues like type mismatches, unnecessary condition
+  checks, and more. The configuration in your pipeline not only checks for common issues but also
+  includes a security analysis step, which specifically looks for security vulnerabilities. This
+  means developers need to ensure their code is not only functionally correct but also adheres to
+  security best practices to pass the CI checks
+- **PHP Insights:** PHP Insights is another tool in your arsenal, focused on maintaining high code
+  quality standards. It provides an instant PHP quality check, analyzing code for adherence to
+  coding standards, architecture, complexity, and more. By integrating PHP Insights into your CI
+  pipeline, you enforce a consistent code quality standard across the project. Developers are
+  encouraged to write clean, maintainable, and efficient code to meet the criteria set by PHP
+  Insights.
 
 Both tools play a significant role in your development process:
 
@@ -30,7 +43,12 @@ We regularly update project dependencies to mitigate vulnerabilities in third-pa
   the GraphQL Inspector check run (`checks: write`) and the `workflow_run` jobs that push commits with the
   GitHub App token (`graphql-spec-commit`, `openapi-spec-commit`, `lint-fixes-commit`).
   `tests/CLI/bats/workflow_dependabot_guard_tests.bats` enforces this allowlist.
-- **Snyk:** [Snyk](https://snyk.io/) is a leading security platform that helps ensure code security by identifying and fixing vulnerabilities in open-source dependencies and container images. It provides real-time scanning and alerts for vulnerabilities, allowing developers to address issues promptly to maintain the security of their applications. By integrating Snyk into CI/CD pipelines, teams can automate vulnerability checks and prioritize fixing warnings as soon as they arise, thereby minimizing the risk of security breaches.
+- **Snyk:** [Snyk](https://snyk.io/) is a leading security platform that helps ensure code security
+  by identifying and fixing vulnerabilities in open-source dependencies and container images. It
+  provides real-time scanning and alerts for vulnerabilities, allowing developers to address issues
+  promptly to maintain the security of their applications. By integrating Snyk into CI/CD pipelines,
+  teams can automate vulnerability checks and prioritize fixing warnings as soon as they arise,
+  thereby minimizing the risk of security breaches.
 
 ### Testing
 
@@ -92,9 +110,25 @@ afterwards), so a user who never confirmed setup has none.
 
 Refresh tokens rotate on every use (`POST /api/token`): the presented token is marked rotated and a new one is issued.
 
-- **One active token per session.** Once every overlapping issuance has finished its supersede step, the session holds at most one refresh token that is neither rotated nor revoked. `RefreshTokenIssuer` saves the new token first, then calls `AuthRefreshTokenRepositoryInterface::supersedeActiveBySessionId` with the new token's id. That `updateMany` marks every other still-active token of the session as rotated and grace-used. Each document update is atomic and there is no read-modify-write. Between the save and the supersede the session briefly holds two active tokens (for example the grace-retry successor and the token being replaced); the supersede closes that window. Because every issuance inserts first and supersedes the others after, at most one active token remains once every overlapping issuance has finished its supersede step; under true concurrency both tokens can end up superseded, so concurrent issuance fails closed (the next refresh of either trips theft detection and revokes the session) instead of forking.
+- **One active token per session.** Once every overlapping issuance has finished its supersede step,
+  the session holds at most one refresh token that is neither rotated nor revoked.
+  `RefreshTokenIssuer` saves the new token first, then calls
+  `AuthRefreshTokenRepositoryInterface::supersedeActiveBySessionId` with the new token's id. That
+  `updateMany` marks every other still-active token of the session as rotated and grace-used. Each
+  document update is atomic and there is no read-modify-write. Between the save and the supersede
+  the session briefly holds two active tokens (for example the grace-retry successor and the token
+  being replaced); the supersede closes that window. Because every issuance inserts first and
+  supersedes the others after, at most one active token remains once every overlapping issuance has
+  finished its supersede step; under true concurrency both tokens can end up superseded, so
+  concurrent issuance fails closed (the next refresh of either trips theft detection and revokes the
+  session) instead of forking.
 - **Grace window.** A rotated token may be presented once more within `REFRESH_TOKEN_GRACE_WINDOW_SECONDS` (default 60), so a client that lost the response of a rotation can retry. The retry issues a new token and supersedes the successor that the first rotation issued, so the session still has exactly one live chain.
-- **Reuse is theft.** A superseded token is rotated and grace-used. Presenting it after the grace window is `grace_period_expired`; inside the window, it is `superseded_rotation` if a later token has rotated, otherwise `double_grace_use`. Either way the whole session and all its refresh tokens are revoked and a CRITICAL audit log is emitted. An attacker who replays a rotated token inside the grace window therefore cannot keep a second, independent chain alive: the victim's next refresh revokes both.
+- **Reuse is theft.** A superseded token is rotated and grace-used. Presenting it after the grace
+  window is `grace_period_expired`; inside the window, it is `superseded_rotation` if a later token
+  has rotated, otherwise `double_grace_use`. Either way the whole session and all its refresh tokens
+  are revoked and a CRITICAL audit log is emitted. An attacker who replays a rotated token inside
+  the grace window therefore cannot keep a second, independent chain alive: the victim's next
+  refresh revokes both.
 
 ### Account lockout
 
@@ -195,7 +229,11 @@ so the listener stops before reading the request body.
 
 Our CI pipeline incorporates security checks to ensure the ongoing security of the application:
 
-- **Symfony Security Check:** The Symfony security check is part of our CI pipeline, ensuring that our Symfony application does not have known vulnerabilities. This check is performed by the Symfony CLI tool, which scans the project's dependencies against the Symfony security advisories database. You can check the last execution result [here](https://github.com/VilnaCRM-Org/user-service/actions/workflows/symfony.yml?query=branch%3Amain).
+- **Symfony Security Check:** The Symfony security check is part of our CI pipeline, ensuring that
+  our Symfony application does not have known vulnerabilities. This check is performed by the
+  Symfony CLI tool, which scans the project's dependencies against the Symfony security advisories
+  database. You can check the last execution result
+  [here](https://github.com/VilnaCRM-Org/user-service/actions/workflows/symfony.yml?query=branch%3Amain).
 
 ## CI credential isolation
 
@@ -355,7 +393,13 @@ workspace root can ship its own `trusted/`), a step between them must fail on an
 (`if [ -e trusted ] || [ -L trusted ]; then ...; exit 1; fi`). A later checkout or action that
 writes to `trusted/` (for example `download-artifact` with `path: trusted`) removes the proof, and
 so does a run step that names the trusted path other than as the argument of an interpreter
-(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` and `bash -e trusted/scripts/x.sh` are fine; only the value-less flags `-e`, `-u`, `-x` and `-v`, also combined, may come before the script, so `node -r trusted/x.js evil.js` and `node --require trusted/x.js evil.js` are untrusted). The workspace root before `trusted` may be spelled `./`, `$PWD/`, `${PWD}/`, `~+/`, `$GITHUB_WORKSPACE/`, `${GITHUB_WORKSPACE}/` or `${{ github.workspace }}/`, also inside quotes, and every spelling counts as a reference to the trusted path (`cp evil.sh "$PWD/trusted/ci.sh"`). The step
+(`cp evil.sh trusted/ci.sh`, `rm -rf trusted`; `bash trusted/scripts/x.sh` and
+`bash -e trusted/scripts/x.sh` are fine; only the value-less flags `-e`, `-u`, `-x` and `-v`, also
+combined, may come before the script, so `node -r trusted/x.js evil.js` and
+`node --require trusted/x.js evil.js` are untrusted). The workspace root before `trusted` may be
+spelled `./`, `$PWD/`, `${PWD}/`, `~+/`, `$GITHUB_WORKSPACE/`, `${GITHUB_WORKSPACE}/` or
+`${{ github.workspace }}/`, also inside quotes, and every spelling counts as a reference to the
+trusted path (`cp evil.sh "$PWD/trusted/ci.sh"`). The step
 that writes into `trusted/` gets no proof for itself either, so `cp evil.sh trusted/ci.sh; bash
 trusted/ci.sh` in one step is rejected. The
 reservation step must start (comments aside) with the fixed guard
@@ -457,13 +501,37 @@ Multiple validators ensure token integrity:
 
 ### Email Confirmation Tokens at Rest
 
-Email confirmation tokens are stored in Redis only as a SHA-256 digest, like the password reset tokens in MongoDB. Reading the keys and values that `RedisTokenRepository` writes therefore never yields a usable token. The guarantee covers those keys and values only. A Messenger transport that runs on Redis holds the queued e-mail, link included (the `test` environment points `send-email` at `REDIS_URL`; production uses `SEND_EMAIL_TRANSPORT_DSN`), so an RDB or AOF dump or a replica of a Redis instance that also hosts such a queue can contain the raw token; see _In transit_ below.
+Email confirmation tokens are stored in Redis only as a SHA-256 digest, like the password reset
+tokens in MongoDB. Reading the keys and values that `RedisTokenRepository` writes therefore never
+yields a usable token. The guarantee covers those keys and values only. A Messenger transport that
+runs on Redis holds the queued e-mail, link included (the `test` environment points `send-email` at
+`REDIS_URL`; production uses `SEND_EMAIL_TRANSPORT_DSN`), so an RDB or AOF dump or a replica of a
+Redis instance that also hosts such a queue can contain the raw token; see _In transit_ below.
 
 - **Keys and value.** `RedisTokenRepository` writes `token-tokenValue-<sha256>` and `token-userID-<user id>`. The stored JSON document is built from an explicit field list (`tokenValue` holding the digest, `userID`, `timesSent`, `allowedToSendAfter`), so a field added to the entity later cannot leak into Redis by accident. The raw token appears in no key and no value.
-- **Transient raw token.** `ConfirmationTokenFactory::create()` and `rotate()` generate the raw token with `random_bytes()` and pass it to the `ConfirmationToken` constructor, which keeps it in memory only (`getPlainToken()`, `null` on a token loaded from Redis). `ConfirmationEmailSendEventFactory` puts it in the `ConfirmationEmailSentEvent` (see _In transit_ below), and the e-mail worker builds the confirmation link from it.
+- **Transient raw token.** `ConfirmationTokenFactory::create()` and `rotate()` generate the raw
+  token with `random_bytes()` and pass it to the `ConfirmationToken` constructor, which keeps it in
+  memory only (`getPlainToken()`, `null` on a token loaded from Redis).
+  `ConfirmationEmailSendEventFactory` puts it in the `ConfirmationEmailSentEvent` (see _In transit_
+  below), and the e-mail worker builds the confirmation link from it.
 - **Lookup.** `TokenRepositoryInterface::find()` takes the raw token from the client and hashes it before the lookup. `findByHash()` takes a stored digest as is (the `UserConfirmedEvent` carries the digest, and its subscriber deletes the token by it).
-- **Resend rotates the token.** A digest cannot be turned back into a link, so `ResendEmailProcessor` and `ResendEmailMutationResolver` ask `ConfirmationTokenFactory::rotate()` for a new token. The new token inherits the send count and the next allowed send time of the old one, so the resend throttling cannot be bypassed by rotation. Saving the new token removes the lookup key of the token it replaces, and `find()` resolves a raw token only while its digest is still the token stored under the user's ID key. A user therefore has one live confirmation token, the one saved last, even when two resends race, and an older link stops working.
-- **In transit.** The raw token still travels in the `ConfirmationEmailSentEvent` payload (`tokenValue`) on the `domain-events` transport, from the request to the worker that sends the e-mail, and on the `failed-domain-events` transport if handling fails, until the message is retried. The rendered e-mail, whose confirmation link contains the raw token, then travels on the `send-email` transport, and on `failed-send-email` if sending fails. These queues therefore hold the raw token until the message is consumed. The token repository's keys and values never contain it, but a queue that runs on Redis does. Once a resend replaces the token, a queued message for the old token can no longer confirm the user. If the worker handles that message after the resend, it skips the e-mail; if the resend lands after the worker's token check, the e-mail is still sent, but its link no longer confirms the user.
+- **Resend rotates the token.** A digest cannot be turned back into a link, so
+  `ResendEmailProcessor` and `ResendEmailMutationResolver` ask `ConfirmationTokenFactory::rotate()`
+  for a new token. The new token inherits the send count and the next allowed send time of the old
+  one, so the resend throttling cannot be bypassed by rotation. Saving the new token removes the
+  lookup key of the token it replaces, and `find()` resolves a raw token only while its digest is
+  still the token stored under the user's ID key. A user therefore has one live confirmation token,
+  the one saved last, even when two resends race, and an older link stops working.
+- **In transit.** The raw token still travels in the `ConfirmationEmailSentEvent` payload
+  (`tokenValue`) on the `domain-events` transport, from the request to the worker that sends the
+  e-mail, and on the `failed-domain-events` transport if handling fails, until the message is
+  retried. The rendered e-mail, whose confirmation link contains the raw token, then travels on the
+  `send-email` transport, and on `failed-send-email` if sending fails. These queues therefore hold
+  the raw token until the message is consumed. The token repository's keys and values never contain
+  it, but a queue that runs on Redis does. Once a resend replaces the token, a queued message for
+  the old token can no longer confirm the user. If the worker handles that message after the resend,
+  it skips the e-mail; if the resend lands after the worker's token check, the e-mail is still sent,
+  but its link no longer confirms the user.
 - **Deployment note.** Tokens written before this change are keyed by their raw value and are no longer found. They expire after 24 hours, and affected users request a new e-mail with the resend operation.
 
 ## GraphQL Rate Limiting
@@ -515,9 +583,20 @@ for the coordinated migration and local setup requirements.
 
 Linking a provider to a signed-in account is an account-takeover surface, so the flow is built around these rules:
 
-- **Bound to the signed-in user.** `POST /api/social-identities/{provider}/link` requires a Bearer token, a recent sign-in (the same five-minute window as recovery-code regeneration) and, when two-factor authentication is on, a valid second-factor code (`StepUpAuthenticationValidator`, the same step-up as an e-mail change). The user id and the id of the starting session are stored in the single-use OAuth state, and the state is bound by hash to the `oauth_flow_binding` cookie of the browser that started the flow. A state started by one user cannot be completed in another browser, and the callback never trusts a user id taken from the request.
+- **Bound to the signed-in user.** `POST /api/social-identities/{provider}/link` requires a Bearer
+  token, a recent sign-in (the same five-minute window as recovery-code regeneration) and, when
+  two-factor authentication is on, a valid second-factor code (`StepUpAuthenticationValidator`, the
+  same step-up as an e-mail change). The user id and the id of the starting session are stored in
+  the single-use OAuth state, and the state is bound by hash to the `oauth_flow_binding` cookie of
+  the browser that started the flow. A state started by one user cannot be completed in another
+  browser, and the callback never trusts a user id taken from the request.
 - **Bound to the starting session.** The callback refuses the link (`link_session_ended`) when the session that started it was signed out, signed out everywhere, expired or no longer exists, so a stolen flow cannot outlive the sign-in that began it.
-- **Provider e-mail is not the proof of ownership.** The link attaches by provider account id, and ownership is already proven by the single-use state, the session binding and the step-up. The callback therefore fetches only the provider account id: it neither reads nor requires an e-mail, so a Facebook or X account without an e-mail and a GitHub account without a verified e-mail link like any other. The sign-in flow that attaches to an existing account **by e-mail** keeps requiring a verified e-mail.
+- **Provider e-mail is not the proof of ownership.** The link attaches by provider account id, and
+  ownership is already proven by the single-use state, the session binding and the step-up. The
+  callback therefore fetches only the provider account id: it neither reads nor requires an e-mail,
+  so a Facebook or X account without an e-mail and a GitHub account without a verified e-mail link
+  like any other. The sign-in flow that attaches to an existing account **by e-mail** keeps
+  requiring a verified e-mail.
 - **The owner is told.** A successful link e-mails the account owner a "new sign-in method linked" notice (`oauth.social_identity_linked`), and a successful unlink e-mails a "sign-in method removed" notice (`oauth.social_identity_unlinked`), both in English and Ukrainian.
 - **Only the owner reads a linked provider.** The GraphQL `socialIdentity(id)` item query and the `socialIdentities` list both require a token and resolve against the user of the access token, so another user's provider resolves to `null`.
 - **A refused consent screen is a cancel, not an error.** A link callback without a `code` but with the provider's `error` ends in the frontend redirect with `social_link=cancelled` and `Cache-Control: no-store`.
@@ -525,7 +604,14 @@ Linking a provider to a signed-in account is an account-takeover surface, so the
 - **No double binding.** A provider account already linked to another user, or a provider the user already has, is refused and changes nothing (backed by the unique indexes on `(provider, provider_id)` and `(user_id, provider)`). A concurrent link that loses the race on those indexes is mapped to the same refusal, never to a 500.
 - **Last sign-in method is protected.** Unlinking is refused for an account that has no other linked provider, no registered passkey and no password its owner knows (`User::isPasswordKnown()`, which treats a not yet backfilled `hasPassword` as unknown, so it fails safe). The guard is re-checked after the delete and the identity is restored when two concurrent unlinks would leave no way to sign in.
 - **Unlink sticks.** An explicit unlink is remembered in `social_identity_unlinks`. A later sign-in with the same provider account does not re-attach it by e-mail (`409 social_identity_unlinked`); only the signed-in user can link it again.
-- **No pre-hijacking by e-mail.** Sign-in auto-links a verified provider e-mail only to an account whose e-mail is confirmed. An account that was registered but never confirmed is refused with `409 unconfirmed_account_link`: the provider is not linked and the account is not confirmed, so someone who pre-registers another person's e-mail with their own password cannot capture that person's later social sign-in (#468). Before signing in with the provider, the owner confirms the e-mail and resets the password. Confirmation alone is not enough, because the account may carry a password someone else chose; the reset replaces it and signs out every session. A reset alone does not confirm the account, so the sign-in stays refused until the e-mail is confirmed.
+- **No pre-hijacking by e-mail.** Sign-in auto-links a verified provider e-mail only to an account
+  whose e-mail is confirmed. An account that was registered but never confirmed is refused with
+  `409 unconfirmed_account_link`: the provider is not linked and the account is not confirmed, so
+  someone who pre-registers another person's e-mail with their own password cannot capture that
+  person's later social sign-in (#468). Before signing in with the provider, the owner confirms the
+  e-mail and resets the password. Confirmation alone is not enough, because the account may carry a
+  password someone else chose; the reset replaces it and signs out every session. A reset alone does
+  not confirm the account, so the sign-in stays refused until the e-mail is confirmed.
 - **Rate limited per user.** `social_link_start` (REST) and `social_unlink` (GraphQL `unlinkSocialIdentityUser`) are keyed by the authenticated user id.
 - **Audited.** Link and unlink publish `oauth.social_identity_linked` and `oauth.social_identity_unlinked` domain events; the log subscriber records them without any provider account id.
 - **Private.** The listing exposes only `provider`, `createdAt` and `lastUsedAt` of the caller's own identities.
