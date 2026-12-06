@@ -14,15 +14,6 @@ abstract class MongoDBSocialIdentityRepositoryTestCase extends UnitTestCase
     protected DocumentManager&MockObject $documentManager;
     protected ManagerRegistry&MockObject $registry;
 
-    /**
-     * @return class-string
-     */
-    abstract protected function documentClass(): string;
-
-    abstract protected function createEntity(): object;
-
-    abstract protected function deleteWithRepository(object $entity): void;
-
     #[\Override]
     protected function setUp(): void
     {
@@ -34,6 +25,37 @@ abstract class MongoDBSocialIdentityRepositoryTestCase extends UnitTestCase
             ->with($this->documentClass())
             ->willReturn($this->documentManager);
     }
+
+    final public function testDeleteRemovesAndThenFlushes(): void
+    {
+        $entity = $this->createEntity();
+        $calls = [];
+
+        $this->documentManager->expects($this->once())
+            ->method('remove')
+            ->with($entity)
+            ->willReturnCallback(static function () use (&$calls): void {
+                $calls[] = 'remove';
+            });
+        $this->documentManager->expects($this->once())
+            ->method('flush')
+            ->willReturnCallback(static function () use (&$calls): void {
+                $calls[] = 'flush';
+            });
+
+        $this->deleteWithRepository($entity);
+
+        $this->assertSame(['remove', 'flush'], $calls);
+    }
+
+    /**
+     * @return class-string
+     */
+    abstract protected function documentClass(): string;
+
+    abstract protected function createEntity(): object;
+
+    abstract protected function deleteWithRepository(object $entity): void;
 
     /**
      * @template T of object
@@ -58,27 +80,5 @@ abstract class MongoDBSocialIdentityRepositoryTestCase extends UnitTestCase
             ->willReturn($found);
 
         return $repository;
-    }
-
-    final public function testDeleteRemovesAndThenFlushes(): void
-    {
-        $entity = $this->createEntity();
-        $calls = [];
-
-        $this->documentManager->expects($this->once())
-            ->method('remove')
-            ->with($entity)
-            ->willReturnCallback(static function () use (&$calls): void {
-                $calls[] = 'remove';
-            });
-        $this->documentManager->expects($this->once())
-            ->method('flush')
-            ->willReturnCallback(static function () use (&$calls): void {
-                $calls[] = 'flush';
-            });
-
-        $this->deleteWithRepository($entity);
-
-        $this->assertSame(['remove', 'flush'], $calls);
     }
 }

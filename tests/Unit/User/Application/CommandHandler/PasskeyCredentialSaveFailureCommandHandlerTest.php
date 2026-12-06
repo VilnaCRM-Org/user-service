@@ -13,7 +13,6 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 final class PasskeyCredentialSaveFailureCommandHandlerTest extends
     PasskeySignUpCommandHandlerTestCase
 {
-
     public function testCompleteSignupRejectsDuplicateCredentialId(): void
     {
         $storageFailure = new RuntimeException('Duplicate key.');

@@ -66,6 +66,8 @@ Identify failing check from output and apply fix:
 | Tests           | `make unit-tests`  | Debug failing tests                 | [testing-workflow](../testing-workflow/SKILL.md)           |
 | Mutations       | `make infection`   | Add missing test cases              | [testing-workflow](../testing-workflow/SKILL.md)           |
 
+`make phpinsights` and `make phpcsfixer` apply fixes locally (and `make ci` runs them that way). GitHub Actions runs the check-only `make phpinsights-ci` and `make phpcsfixer-check`, which fail on any violation in the committed code and never modify files.
+
 **Refactoring during fixes**: If CI failures reveal structural issues (wrong directory, vague names, hardcoded config), consult the [code-organization](../code-organization/SKILL.md) skill before applying fixes.
 
 ### Step 4: Re-run

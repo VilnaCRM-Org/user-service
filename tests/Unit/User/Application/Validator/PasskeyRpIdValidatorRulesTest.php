@@ -6,12 +6,7 @@ namespace App\Tests\Unit\User\Application\Validator;
 
 use App\Tests\Unit\UnitTestCase;
 use App\User\Application\Validator\PasskeyRpIdValidator;
-use function file_put_contents;
-
 use InvalidArgumentException;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 final class PasskeyRpIdValidatorRulesTest extends UnitTestCase
 {

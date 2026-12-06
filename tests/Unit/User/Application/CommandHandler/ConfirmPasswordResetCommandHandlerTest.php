@@ -57,24 +57,6 @@ final class ConfirmPasswordResetCommandHandlerTest extends UnitTestCase
         $this->handler = $this->createHandler();
     }
 
-    private function createHandler(): ConfirmPasswordResetCommandHandler
-    {
-        $confirmationService = new PasswordResetConfirmationService(
-            $this->tokenRepository,
-            $this->userRepository,
-            $this->passwordHasher,
-            $this->tokenValidator,
-            $this->passkeyCredentialRepository,
-        );
-
-        return new ConfirmPasswordResetCommandHandler(
-            $confirmationService,
-            $this->accountLockoutGuard,
-            $this->commandBus,
-            $this->publisher,
-        );
-    }
-
     public function testInvokeSuccessfully(): void
     {
         $testData = $this->createConfirmPasswordResetTestData();
@@ -227,6 +209,24 @@ final class ConfirmPasswordResetCommandHandlerTest extends UnitTestCase
         $this->expectException(UserNotFoundException::class);
 
         $this->handler->__invoke($command);
+    }
+
+    private function createHandler(): ConfirmPasswordResetCommandHandler
+    {
+        $confirmationService = new PasswordResetConfirmationService(
+            $this->tokenRepository,
+            $this->userRepository,
+            $this->passwordHasher,
+            $this->tokenValidator,
+            $this->passkeyCredentialRepository,
+        );
+
+        return new ConfirmPasswordResetCommandHandler(
+            $confirmationService,
+            $this->accountLockoutGuard,
+            $this->commandBus,
+            $this->publisher,
+        );
     }
 
     /**

@@ -126,8 +126,8 @@ final class GoogleOAuthProvider implements OAuthProviderInterface
     {
         $token = new AccessToken(['access_token' => $accessToken]);
 
-        /** @var GoogleUser $owner */
         $owner = $this->google->getResourceOwner($token);
+        assert($owner instanceof GoogleUser);
 
         return $owner;
     }

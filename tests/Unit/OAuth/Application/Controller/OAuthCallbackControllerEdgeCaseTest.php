@@ -16,12 +16,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 final class OAuthCallbackControllerEdgeCaseTest extends OAuthCallbackControllerTestCase
 {
-    #[\Override]
-    protected function frontendUrl(): string
-    {
-        return 'http://localhost:3000';
-    }
-
     public function testInvokeDoesNotSetAuthCookieForTwoFactorWhenAccessTokenExists(): void
     {
         $this->arrangeCommandBus(
@@ -197,6 +191,12 @@ final class OAuthCallbackControllerEdgeCaseTest extends OAuthCallbackControllerT
         );
 
         $this->assertCount(0, $response->headers->getCookies());
+    }
+
+    #[\Override]
+    protected function frontendUrl(): string
+    {
+        return 'http://localhost:3000';
     }
 
     private function arrangeCommandBus(

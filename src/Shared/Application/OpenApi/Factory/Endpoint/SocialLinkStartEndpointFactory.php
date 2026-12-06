@@ -187,7 +187,8 @@ final class SocialLinkStartEndpointFactory implements EndpointFactoryInterface
     /**
      * @param array{type: string, title: string, detail: string, errorCode: ?string} $spec
      */
-    private function createProblemResponse(int $status, array $spec): Model\Response {
+    private function createProblemResponse(int $status, array $spec): Model\Response
+    {
         return new Model\Response(
             description: 'RFC 7807 problem response.',
             content: new ArrayObject([

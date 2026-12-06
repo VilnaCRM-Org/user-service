@@ -325,6 +325,7 @@ final class PasskeyConfigurationFactoryTest extends UnitTestCase
             $this->faker->numberBetween(60, 600)
         );
     }
+
     private function factory(): PasskeyConfigurationFactory
     {
         return new PasskeyConfigurationFactory(

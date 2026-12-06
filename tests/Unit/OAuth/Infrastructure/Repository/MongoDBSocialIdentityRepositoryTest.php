@@ -71,20 +71,6 @@ final class MongoDBSocialIdentityRepositoryTest extends
         $this->assertSame($expectedIdentity, $result);
     }
 
-    /**
-     * @param array<string, string> $criteria
-     */
-    private function createRepositoryWithFindOneBy(
-        array $criteria,
-        SocialIdentity $returnValue,
-    ): MongoDBSocialIdentityRepository {
-        return $this->createRepositoryFindingOne(
-            MongoDBSocialIdentityRepository::class,
-            $criteria,
-            $returnValue,
-        );
-    }
-
     #[\Override]
     protected function documentClass(): string
     {
@@ -102,6 +88,20 @@ final class MongoDBSocialIdentityRepositoryTest extends
     {
         assert($entity instanceof SocialIdentity);
         $this->repository->delete($entity);
+    }
+
+    /**
+     * @param array<string, string> $criteria
+     */
+    private function createRepositoryWithFindOneBy(
+        array $criteria,
+        SocialIdentity $returnValue,
+    ): MongoDBSocialIdentityRepository {
+        return $this->createRepositoryFindingOne(
+            MongoDBSocialIdentityRepository::class,
+            $criteria,
+            $returnValue,
+        );
     }
 
     private function createSocialIdentity(): SocialIdentity

@@ -27,5 +27,8 @@ jobs:
       - name: Start Application
         run: make start
 
+      - name: Check PHP CS Fixer
+        run: make phpcsfixer-check
+
       - name: Run PHPInsights
-        run: make phpinsights
+        run: make phpinsights-ci

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Shared\Application\Resolver\RateLimit;
 
 use App\Shared\Application\DTO\GraphQlMutationInvocation;
+use App\Shared\Application\DTO\GraphQlMutationInvocations;
 use Closure;
 use GraphQL\Error\SyntaxError;
 use GraphQL\Language\AST\DocumentNode;
@@ -40,21 +41,23 @@ final readonly class GraphQlMutationInvocationExtractor
 
     /**
      * The request body is parsed once: the result is kept on the request so every
-     * rate-limit phase of the same request reuses it.
+     * rate-limit phase of the same request reuses it. Any other value under that
+     * attribute was not stored here, so the body is parsed again.
      *
      * @return list<GraphQlMutationInvocation>
      */
     public function extract(Request $request): array
     {
-        if ($request->attributes->has(self::INVOCATIONS_ATTRIBUTE)) {
-            /** @var list<GraphQlMutationInvocation> $cached */
-            $cached = $request->attributes->get(self::INVOCATIONS_ATTRIBUTE);
-
-            return $cached;
+        $cached = $request->attributes->get(self::INVOCATIONS_ATTRIBUTE);
+        if ($cached instanceof GraphQlMutationInvocations) {
+            return $cached->invocations;
         }
 
         $invocations = $this->buildInvocations($request);
-        $request->attributes->set(self::INVOCATIONS_ATTRIBUTE, $invocations);
+        $request->attributes->set(
+            self::INVOCATIONS_ATTRIBUTE,
+            new GraphQlMutationInvocations($invocations)
+        );
 
         return $invocations;
     }
