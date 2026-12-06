@@ -16,7 +16,7 @@ client -> API Gateway/ALB -> FrankenPHP         client -> gateway (route file) -
   EMF           -> CloudWatch (via stdout)         Messenger     -> shared Kafka transport (+ outbox)
   Symfony Mailer-> SES API (ECS task role)         Prometheus    -> /metrics (management port) -> VM
   cache/lockout/OAuth state/limiter -> Redis       SMTP (SES over 587, Secret) via MAILER_DSN
-  supervisord, 10 consumers in one container       Valkey (standalone, ACL user) -- no code change
+  supervisord, 2 programs x 10 consumers       Valkey (standalone, ACL user) -- no code change
   image runs as root, generates keys, bakes .env   workers x3 + outbox relay; PreSync migrate Job
   ECR (OIDC publish workflow)                      non-root read-only image; keys from SealedSecret
                                                    GHCR digest, cosign, deploy/prod promotion
@@ -24,28 +24,30 @@ client -> API Gateway/ALB -> FrankenPHP         client -> gateway (route file) -
 
 Request path in the target: caller (crm or website, flag `user-service.k8s-exposure`) -> gateway route
 `deploy/routes/user-service.json` -> `user-service` Service -> Rollout pods (FrankenPHP worker mode, 2 in
-prod, 1 in test). Pods reach PgBouncer (`rw` Pooler), Valkey, Kafka, the relay proxy (flags), SMTP, and
+prod, 1 in test). Pods reach PgBouncer (`rw` Pooler), Valkey, Kafka, the relay proxy (flags), SMTP, the avatar object store (an S3-compatible endpoint, 443) and
 OAuth provider hosts on 443; nothing else (default-deny NetworkPolicy with positive egress tests).
 
 ## 2. Component view (what changes where)
 
-| Layer                 | Component                                                                                                                      | Change                                                                                            | Story               |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------- |
-| Domain                | entities `User`, `AuthSession`, `AuthRefreshToken`, `PasswordResetToken`, `PendingTwoFactor`, `RecoveryCode`, `SocialIdentity` | unchanged API; docblocks about ODM updated; no attributes added                                   | S33.3               |
-| Domain                | repository interfaces (7)                                                                                                      | unchanged signatures                                                                              | S33.4               |
-| Application           | handlers, subscribers, processors, providers                                                                                   | idempotency declaration added; `UserCollectionProvider` unchanged                                 | S14.2               |
-| Infrastructure        | `MongoDB*Repository` x7                                                                                                        | replaced by `Doctrine*Repository` (the `MongoDB` prefix becomes `Doctrine`; names fixed in S33.4) | S33.4               |
-| Infrastructure        | `MongoDBWriteResultCounter`                                                                                                    | deleted; affected-row count comes from DBAL                                                       | S33.8               |
-| Infrastructure        | five DoctrineTypes                                                                                                             | rewritten as DBAL types                                                                           | S33.5               |
-| Infrastructure        | five League adapters                                                                                                           | ported                                                                                            | S33.5               |
-| Infrastructure        | Backfill command trio                                                                                                          | deleted (legacy repair), see `US-ADR-4`                                                           | S33.10              |
-| Shared Infrastructure | EMF observability (53 files)                                                                                                   | replaced by Prometheus adapter; EMF removed                                                       | S14.4               |
-| Shared Infrastructure | `ResilientAsyncEventDispatcher`, `DomainEventMessageHandler`, `DomainEventEnvelope`                                            | outbox write plus relay; idempotent consumer                                                      | S14.2, S14.3        |
-| Internal              | `DBCheckSubscriber`, `BrokerCheckSubscriber`                                                                                   | `SELECT 1`; Kafka metadata                                                                        | S14.4               |
-| Config                | `doctrine_mongodb.yaml`                                                                                                        | replaced by `doctrine.yaml` and `doctrine_migrations.yaml`                                        | S33.3               |
-| Config                | `messenger.yaml`, `services.yaml`, `league_oauth2_server.yaml`                                                                 | new transports, aliases, adapter wiring                                                           | S14.3, S33.4        |
-| Ops                   | `Dockerfile`, compose files, `Makefile`, workflows, `infrastructure/**`                                                        | per stories                                                                                       | S14.1, S14.7, S14.9 |
-| Deploy                | `deploy/**`                                                                                                                    | new                                                                                               | S14.6 to S14.8      |
+| Layer                 | Component                                                                                                                                                                                                               | Change                                                                                                     | Story                                                                             |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Domain                | entities `User`, `AuthSession`, `AuthRefreshToken`, `PasswordResetToken`, `PendingTwoFactor`, `RecoveryCode`, `SocialIdentity`, `EmailChangeRequest`, `PasskeyChallenge`, `PasskeyCredential`, `UnlinkedSocialIdentity` | unchanged API; docblocks about ODM updated; no attributes added                                            | S33.3                                                                             |
+| Domain                | repository interfaces (11)                                                                                                                                                                                              | unchanged signatures                                                                                       | S33.4                                                                             |
+| Application           | handlers, subscribers, processors, providers                                                                                                                                                                            | idempotency declaration added; `UserCollectionProvider` unchanged                                          | S14.2                                                                             |
+| Infrastructure        | `MongoDB*Repository` x11 (nine in the User context, two in OAuth)                                                                                                                                                       | replaced by `Doctrine*Repository` (the `MongoDB` prefix becomes `Doctrine`; names fixed in S33.4)          | S33.4                                                                             |
+| Infrastructure        | `AssertPasskeyProductionReadinessCommand`, `AvatarUrlHydrationListener`, `CachedUserRepository` (ODM unit of work)                                                                                                      | ported to PostgreSQL index assertion, ORM `postLoad`, ORM `UnitOfWork`                                     | S33.3, S33.4                                                                      |
+| Infrastructure        | `MongoDBWriteResultCounter`                                                                                                                                                                                             | deleted with the MongoDB repositories; no Doctrine repository uses it; counts come from `executeStatement` | S33.10                                                                            |
+| Infrastructure        | five DoctrineTypes                                                                                                                                                                                                      | DBAL twins added; ODM classes deleted                                                                      | S33.3, S33.10                                                                     |
+| Infrastructure        | five League adapters                                                                                                                                                                                                    | ported                                                                                                     | S33.5                                                                             |
+| Infrastructure        | Backfill command trio and the has-password and 2FA-encryption backfills                                                                                                                                                 | deleted (legacy repair, run on the old release before an A1-false export), see `US-ADR-4`                  | S33.10                                                                            |
+| Shared Infrastructure | EMF observability (58 files)                                                                                                                                                                                            | replaced by Prometheus adapter; EMF removed                                                                | S14.4                                                                             |
+| Shared Infrastructure | `ResilientAsyncEventDispatcher`, `DomainEventMessageHandler`, `DomainEventEnvelope`                                                                                                                                     | outbox write plus relay; idempotent consumer                                                               | S14.2, S14.3                                                                      |
+| Infrastructure        | `PublishAccountNotificationMessage` handler, Redis relay transports `notification-events` and `failed-notification-events`, `RdKafkaBusEnvelopePublisher`                                                               | outbox row and relay to the topic `notifications` (US-ADR-9, F16)                                          | S14.3                                                                             |
+| Internal              | `DBCheckSubscriber`, `BrokerCheckSubscriber`                                                                                                                                                                            | `SELECT 1`; Kafka metadata                                                                                 | S33.10 (`DBCheckSubscriber`, T33.10.4), S14.4 (`BrokerCheckSubscriber`)           |
+| Config                | `doctrine_mongodb.yaml`                                                                                                                                                                                                 | replaced by `doctrine.yaml` and `doctrine_migrations.yaml`                                                 | S33.3 (`doctrine.yaml` added), S33.10 (`doctrine_mongodb.yaml` deleted, T33.10.2) |
+| Config                | `messenger.yaml`, `services.yaml`, `league_oauth2_server.yaml`                                                                                                                                                          | new transports, aliases, adapter wiring                                                                    | S14.3, S33.4                                                                      |
+| Ops                   | `Dockerfile`, compose files, `Makefile`, workflows, `infrastructure/**`                                                                                                                                                 | per stories                                                                                                | S14.1, S14.7, S14.9                                                               |
+| Deploy                | `deploy/**`                                                                                                                                                                                                             | new                                                                                                        | S14.6 to S14.8                                                                    |
 
 ## 3. Relational schema (E33 design input, confirmed in S33.2)
 
@@ -54,27 +56,31 @@ column names are snake_case in the database; entity property names do not change
 `timestamptz` with microsecond precision (ODM stored millisecond UTC dates; the export tool truncates
 to the millisecond and the verifier compares at millisecond precision).
 
-| Table (from)                                           | Primary key              | Columns and types                                                                                                                                                                                                                     | Indexes and constraints                                                                                                                                                                                   |
-| ------------------------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `users` (User)                                         | `id uuid`                | `email varchar(255)`, `normalized_email varchar(255) NOT NULL`, `initials varchar(255)`, `password varchar(255)`, `confirmed bool`, `two_factor_enabled bool`, `two_factor_secret text NULL`, `last_accepted_totp_timestep int8 NULL` | unique partial `uniq_users_normalized_email (normalized_email) WHERE normalized_email <> ''`; `idx_users_email (email)`; `idx_users_initials_id (initials, id)`; `idx_users_confirmed_id (confirmed, id)` |
-| `auth_sessions`                                        | `id varchar(64)`         | `user_id varchar(255)`, `ip_address varchar(64)`, `user_agent text`, `created_at`, `expires_at`, `revoked_at NULL`, `remember_me bool`                                                                                                | `(user_id, revoked_at)`, `(expires_at)`, `(revoked_at)`                                                                                                                                                   |
-| `auth_refresh_tokens`                                  | `id varchar(64)`         | `session_id varchar(64)`, `token_hash char(64)`, `rotated_at NULL`, `grace_used bool`, `revoked_at NULL`, `expires_at`                                                                                                                | unique `(token_hash)`; `(session_id, revoked_at)`; `(expires_at)`                                                                                                                                         |
-| `password_reset_tokens`                                | `token_value char(64)`   | `user_id varchar(255)`, `expires_at`, `created_at`, `is_used bool`                                                                                                                                                                    | `(user_id)`, `(expires_at)`, `(created_at)`, `(user_id, is_used, expires_at)`                                                                                                                             |
-| `pending_two_factor`                                   | `id varchar(64)`         | `user_id varchar(255)`, `created_at`, `expires_at`, `remember_me bool`, `failed_attempts int4`                                                                                                                                        | `(user_id)`, `(expires_at)` (for the cleanup scan)                                                                                                                                                        |
-| `recovery_codes`                                       | `id varchar(64)`         | `user_id varchar(255)`, `code_hash text`, `used_at NULL`                                                                                                                                                                              | `(user_id, used_at)`, `(used_at)`                                                                                                                                                                         |
-| `social_identities`                                    | `id varchar(64)`         | `provider varchar(32)`, `provider_id varchar(255)`, `user_id varchar(255)`, `created_at`, `last_used_at`                                                                                                                              | unique `(provider, provider_id)`; unique `(user_id, provider)`; `(user_id)` (redundant with the unique pair prefix; dropped if S33.2 review agrees)                                                       |
-| `oauth2_clients` (Client, superclass fields flattened) | `identifier varchar(32)` | `name`, `secret NULL`, `redirect_uris jsonb NULL`, `grants jsonb NULL`, `scopes jsonb NULL`, `active bool`, `allow_plain_text_pkce bool`                                                                                              | `(active)`                                                                                                                                                                                                |
-| `oauth2_access_tokens`                                 | `identifier varchar(80)` | `expiry`, `user_identifier varchar(255) NULL`, `revoked bool`, `scopes jsonb NULL`, `client varchar(32) NOT NULL`                                                                                                                     | FK `client -> oauth2_clients(identifier) ON DELETE CASCADE`; `(expiry)`, `(user_identifier)`, `(client)`                                                                                                  |
-| `oauth2_authorization_codes`                           | `identifier varchar(80)` | same shape as access tokens                                                                                                                                                                                                           | same FK and indexes                                                                                                                                                                                       |
-| `oauth2_refresh_tokens`                                | `identifier varchar(80)` | `expiry`, `revoked bool`, `access_token varchar(80) NULL`                                                                                                                                                                             | FK `access_token -> oauth2_access_tokens(identifier) ON DELETE SET NULL`; `(expiry)`, `(access_token)`                                                                                                    |
+| Table (from)                                           | Primary key                        | Columns and types                                                                                                                                                                                                                                                                                                                                       | Indexes and constraints                                                                                                                                                                                   |
+| ------------------------------------------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users` (User)                                         | `id uuid`                          | `email varchar(255)`, `normalized_email varchar(255) NOT NULL`, `initials varchar(255)`, `password varchar(255)`, `confirmed bool`, `two_factor_enabled bool`, `two_factor_secret text NULL`, `last_accepted_totp_timestep int8 NULL`, `has_password bool NULL` (null reads as true), `pending_email varchar(255) NULL`, `avatar_key varchar(255) NULL` | unique partial `uniq_users_normalized_email (normalized_email) WHERE normalized_email <> ''`; `idx_users_email (email)`; `idx_users_initials_id (initials, id)`; `idx_users_confirmed_id (confirmed, id)` |
+| `auth_sessions`                                        | `id varchar(64)`                   | `user_id varchar(255)`, `ip_address varchar(64)`, `user_agent text`, `created_at`, `expires_at`, `revoked_at NULL`, `remember_me bool`                                                                                                                                                                                                                  | `(user_id, revoked_at)`, `(expires_at)`, `(revoked_at)`                                                                                                                                                   |
+| `auth_refresh_tokens`                                  | `id varchar(64)`                   | `session_id varchar(64)`, `token_hash char(64)`, `rotated_at NULL`, `grace_used bool`, `revoked_at NULL`, `expires_at`                                                                                                                                                                                                                                  | unique `(token_hash)`; `(session_id, revoked_at)`; `(expires_at)`                                                                                                                                         |
+| `password_reset_tokens`                                | `token_value char(64)`             | `user_id varchar(255)`, `expires_at`, `created_at`, `is_used bool`                                                                                                                                                                                                                                                                                      | `(user_id)`, `(expires_at)`, `(created_at)`, `(user_id, is_used, expires_at)`                                                                                                                             |
+| `pending_two_factor`                                   | `id varchar(64)`                   | `user_id varchar(255)`, `created_at`, `expires_at`, `remember_me bool`, `failed_attempts int4`                                                                                                                                                                                                                                                          | `(user_id)`, `(expires_at)` (for the cleanup scan)                                                                                                                                                        |
+| `recovery_codes`                                       | `id varchar(64)`                   | `user_id varchar(255)`, `code_hash text`, `used_at NULL`                                                                                                                                                                                                                                                                                                | `(user_id, used_at)`, `(used_at)`                                                                                                                                                                         |
+| `social_identities`                                    | `id varchar(64)`                   | `provider varchar(32)`, `provider_id varchar(255)`, `user_id varchar(255)`, `created_at`, `last_used_at`                                                                                                                                                                                                                                                | unique `(provider, provider_id)`; unique `(user_id, provider)`; `(user_id)` (redundant with the unique pair prefix; dropped if S33.2 review agrees)                                                       |
+| `email_change_requests` (EmailChangeRequest)           | `confirmation_token_hash char(64)` | `cancellation_token_hash char(64)`, `user_id varchar(255)`, `old_email varchar(255)`, `new_email varchar(255)`, `expires_at`, `created_at`                                                                                                                                                                                                              | unique `(cancellation_token_hash)`; unique `(user_id)` (one pending request per user, a newer one replaces the older by delete then insert); `(expires_at)`                                               |
+| `passkey_challenges` (PasskeyChallenge)                | `id varchar(64)`                   | `purpose varchar(32)`, `challenge text`, `options text`, `created_at`, `expires_at`, `email varchar(255) NULL`, `initials varchar(255) NULL`, `display_name varchar(255) NULL`, `user_id varchar(255) NULL`, `remember_me bool`, `consumed_at NULL`                                                                                                     | `(user_id, purpose)` (reordered from the ODM `(purpose, user_id)` so `user_id` leads, US-NFR-13; S33.2 confirms the query); `(expires_at)` (cleanup scan, replaces the TTL index)                         |
+| `passkey_credentials` (PasskeyCredential)              | `id varchar(64)`                   | `user_id varchar(255)`, `credential_id varchar(1400)`, `credential_record text`, `label varchar(255)`, `created_at`, `last_used_at NULL`                                                                                                                                                                                                                | unique `(credential_id)`; `(user_id)`                                                                                                                                                                     |
+| `social_identity_unlinks` (UnlinkedSocialIdentity)     | `id varchar(64)`                   | `provider varchar(32)`, `provider_id varchar(255)`, `user_id varchar(255)`, `unlinked_at`                                                                                                                                                                                                                                                               | unique `(user_id, provider, provider_id)` (one tombstone per user and provider account)                                                                                                                   |
+| `oauth2_clients` (Client, superclass fields flattened) | `identifier varchar(32)`           | `name`, `secret NULL`, `redirect_uris jsonb NULL`, `grants jsonb NULL`, `scopes jsonb NULL`, `active bool`, `allow_plain_text_pkce bool`                                                                                                                                                                                                                | `(active)`                                                                                                                                                                                                |
+| `oauth2_access_tokens`                                 | `identifier varchar(80)`           | `expiry`, `user_identifier varchar(255) NULL`, `revoked bool`, `scopes jsonb NULL`, `client varchar(32) NOT NULL`                                                                                                                                                                                                                                       | FK `client -> oauth2_clients(identifier) ON DELETE CASCADE`; `(expiry)`, `(user_identifier)`, `(client)`                                                                                                  |
+| `oauth2_authorization_codes`                           | `identifier varchar(80)`           | same shape as access tokens                                                                                                                                                                                                                                                                                                                             | same FK and indexes                                                                                                                                                                                       |
+| `oauth2_refresh_tokens`                                | `identifier varchar(80)`           | `expiry`, `revoked bool`, `access_token varchar(80) NULL`                                                                                                                                                                                                                                                                                               | FK `access_token -> oauth2_access_tokens(identifier) ON DELETE SET NULL`; `(expiry)`, `(access_token)`                                                                                                    |
 
-Plus migration-owned tables: `doctrine_migration_versions`, the outbox table `outbox_messages`, the
-idempotency table `processed_messages` (shapes defined by the php-service-template package in E13;
-S14.3 only wires them).
+Plus migration-owned tables: `doctrine_migration_versions`, the outbox table `outbox_messages` (wired by a migration in S14.3) and the
+idempotency table `processed_messages` (wired by a migration in S14.2) (shapes defined by the php-service-template package in E13) and the mail-delivery record `mail_deliveries` of US-ADR-9 (owned by this repository,
+created by a migration in S14.2).
 
 Column widths are initial values; S33.2 confirms them against factories, fixtures and the A1 inventory
 (for example `user_id` must accept service-principal subjects used by integration tests, which are not
-UUIDs, so it stays `varchar`). No customer-tenant key exists on any table (US-NFR-13).
+UUIDs, so it stays `varchar`). The 15 document tables above are the 15 collections of the ODM mapping (the four new ones are `email_change_requests`, `passkey_challenges`, `passkey_credentials`, `social_identity_unlinks`). Every table that holds per-user data carries `user_id` (or `user_identifier`) as an indexed column, the distribution key a later shard split would use; the OAuth client registry is global reference data, and `outbox_messages` and `mail_deliveries` are keyed by event id. No customer-tenant key exists on any table (US-NFR-13).
 
 ### 3.1 Type mapping
 
@@ -126,13 +132,30 @@ UPDATE auth_refresh_tokens SET grace_used = true
  WHERE token_hash = :h AND rotated_at >= :w AND grace_used = false AND revoked_at IS NULL AND expires_at > :now;
 UPDATE recovery_codes SET used_at = :t WHERE id = :id AND used_at IS NULL;
 DELETE FROM pending_two_factor WHERE id = :id AND expires_at >= :now;                       -- rows = 1 consumed
+UPDATE passkey_challenges SET consumed_at = :now
+ WHERE id = :id AND purpose = :p AND expires_at > :now AND consumed_at IS NULL [AND user_id = :u]; -- rows = 1 claims
+UPDATE passkey_credentials SET credential_record = :new, last_used_at = :t
+ WHERE id = :id AND credential_record = :expected;                                          -- rows = 1 wins
+DELETE FROM email_change_requests WHERE confirmation_token_hash = :h RETURNING *;          -- row = the winner
+UPDATE auth_refresh_tokens SET rotated_at = :t, grace_used = true
+ WHERE session_id = :s AND rotated_at IS NULL AND revoked_at IS NULL AND id <> :keep;      -- supersede
+INSERT INTO social_identity_unlinks (...) VALUES (...)
+ ON CONFLICT (user_id, provider, provider_id) DO NOTHING;                                   -- first tombstone wins
 ```
+
+The same pattern covers the guards added after the first inventory (appendix A, B27 to B33): the passkey
+challenge claim (a strict `expires_at > now`, unlike `consumeIfActive`), the passkey credential
+compare-and-swap on the stored record, the e-mail change consume (`DELETE ... RETURNING` on the cancellation
+column as well), the session-wide supersede of refresh tokens, and the unlink tombstone upsert. The pair
+`removeAndRecordUnlink` and `saveAndForgetUnlink` of `SocialIdentityRepositoryInterface` run in one database
+transaction on PostgreSQL (the ODM flush order "insert before remove" is only an approximation of that), so
+a crash can no longer leave an identity without its tombstone or a stale tombstone behind; a unique violation
+is mapped to `ProviderAlreadyLinkedException` or `ProviderAccountAlreadyLinkedException` by constraint name.
 
 They run through DBAL (`Connection::executeStatement`) or DQL bulk statements, never through a read then
 `flush()`, so PostgreSQL's row lock serializes two writers and the loser sees zero rows (READ COMMITTED
 re-checks the predicate after the winner commits). Identity-map handling copies today's code per method
-(research 3.5, appendix A B24 and B25): the bulk writes `revokeBySessionId`, `revokeOtherActiveByUserId` and
-`deleteByUserId` clear the entity class when rows changed; `markAsUsedIfUnused` updates the managed
+(research 3.5, appendix A B24 and B25): `revokeBySessionId`, `revokeOtherActiveByUserId`, `supersedeActiveBySessionId` and the `RecoveryCode` `deleteByUserId` clear the entity class when rows changed; `PasskeyCredential` `deleteByUserId` clears it unconditionally; `EmailChangeRequest` `deleteByUserId` never clears it; `markAsUsedIfUnused` updates the managed
 `RecoveryCode` (if loaded) after a winning update; `markAsRotatedIfActive`, `markGraceUsedIfEligible` and
 `consumeIfActive` touch the identity map not at all. Pinned by tests. The org text
 "`WHERE version = ?`" is read as "`WHERE <guard>`"; a version column is added only if S21.3 shows a guard
@@ -146,7 +169,11 @@ Decision: `CREATE UNIQUE INDEX uniq_users_normalized_email ON users (normalized_
 normalized_email <> ''`, declared in the XML mapping with `options where` so schema validation stays
 clean. `DuplicateEmailException` is raised from `Doctrine\DBAL\Exception\UniqueConstraintViolationException`
 by matching the constraint name, not the message text. The `$expr/$toLower/$trim` legacy branch of
-`MongoDBUserRepository` and the `app:backfill-user-normalized-emails` command are not ported: a new
+`MongoDBUserRepository` and the `app:backfill-user-normalized-emails` command are not ported, and neither are
+`app:backfill-social-accounts-has-password` and `app:encrypt-plaintext-two-factor-secrets` (raw Mongo
+collection repairs of rows written before those fields existed). Under A1-false the runbook runs both on the
+old release before the snapshot, and the export tool copies `has_password` as stored (null stays null) and
+reports any plaintext 2FA secret it finds instead of importing it. These commands are not ported: a new
 database starts clean (A1-true), and the export tool (US-ADR-14) computes `normalized_email` for every
 exported row and reports collisions instead of inserting them. Why: porting a repair path for a state that
 cannot exist in PostgreSQL adds code that needs 100 percent coverage and MSI. Risk: A1-false data with
@@ -155,8 +182,8 @@ case-colliding e-mails; mitigated by the verifier report and a human decision be
 ### US-ADR-5 Pending-2FA expiry by a cleanup command and CronJob
 
 Decision: PostgreSQL stays the store; `consumeIfActive` keeps its `expires_at >= now` predicate (so
-correctness never depends on cleanup); a Symfony command `app:cleanup-expired-pending-two-factor` deletes
-rows with `expires_at < now() - interval '1 hour'` in bounded batches and is run by a CronJob every five
+correctness never depends on cleanup; the same holds for `passkey_challenges`, whose `claimActive` keeps `expires_at > now`); a Symfony command `app:cleanup-expired-pending-two-factor` deletes
+rows with `expires_at < now() - interval '1 hour'` in bounded batches; a twin command `app:cleanup-expired-passkey-challenges` does the same for `passkey_challenges` (the second TTL index of the ODM mapping); both are run by a CronJob every five
 minutes from the chart (`deploy/chart/templates/cronjob-cleanup.yaml`, helm-unittest). Alternative: Valkey
 key with a TTL and `GETDEL`/`HINCRBY`; rejected as default because it adds a second store for a security
 state and Valkey loss would silently drop pending sign-ins; S21.2 may flip the decision with evidence.
@@ -198,20 +225,73 @@ a single transaction per batch. Pinned by the repository integration tests and `
 Mapping of today's transports to topics (names follow `<producer-context>.<stream>.v<major>` and the
 `user.` prefix enforced by `kafka-provision`):
 
-| Today                 | Target topic and consumer group                                                                                 | Notes                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `domain-events`       | `user.events.v1` (key = aggregate id, normally user id), retry `user.events.v1.retry`, DLQ `user.events.v1.dlq` | produced through the outbox relay, consumed by user-service workers (subscribers) and by the gateway |
-| `send-email`          | `user.mail.v1`, retry and DLQ                                                                                   | internal only; key = recipient user id                                                               |
-| `insert-user-batch`   | `user.registrations.v1`, retry and DLQ                                                                          | internal; key = new user id (prevents interleaving per user)                                         |
-| `failed-*` transports | replaced by the DLQ topics                                                                                      | replay by a documented command, not auto-consumed                                                    |
+| Today                        | Target topic and consumer group                                                                                                                                                                                                                               | Notes                                                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `domain-events`              | `user.events.v1` (key = aggregate id, normally user id), retry `user.events.v1.retry`, DLQ `user.events.v1.dlq`                                                                                                                                               | produced through the outbox relay, consumed by user-service workers (subscribers) and by the gateway   |
+| `send-email`                 | `user.mail.v1`, retry and DLQ                                                                                                                                                                                                                                 | internal only; key = recipient user id                                                                 |
+| `insert-user-batch`          | `user.registrations.v1`, retry and DLQ                                                                                                                                                                                                                        | internal; key = new user id (prevents interleaving per user)                                           |
+| `notification-events`        | the existing company Kafka topic `notifications` (not `user.`-prefixed; it is the single `KAFKA_TOPIC` of notification-service), key = `BusEnvelope::key()` (user id, else envelope id), retry `user.notifications.v1.retry`, DLQ `user.notifications.v1.dlq` | written through the outbox, replaces the Redis relay and the direct `RdKafkaBusEnvelopePublisher` call |
+| `failed-notification-events` | replaced by `user.notifications.v1.dlq`                                                                                                                                                                                                                       | replay by the documented command                                                                       |
+| `failed-*` transports        | replaced by the DLQ topics                                                                                                                                                                                                                                    | replay by a documented command, not auto-consumed                                                      |
+
+Account notifications (finding F16): `notification-events` and `failed-notification-events` are today a Redis
+DSN pair (`NOTIFICATION_EVENTS_TRANSPORT_DSN`, `FAILED_NOTIFICATION_EVENTS_TRANSPORT_DSN`) in front of a
+direct `ext-rdkafka` producer that writes the topic `notifications` (retry 8 times from 1 s up to 5 min,
+about 20 minutes in total). They map onto the shared Kafka transport and the outbox: the
+`PublishAccountNotificationMessage` becomes an outbox row written in the aggregate transaction, the relay
+publishes it to `notifications` with the same record (JSON `BusEnvelope`, at most 64 KiB, UUID v5 envelope
+ids, key = user id), and the Redis relay, both Redis DSN keys and the `messenger-consume-notification-events`
+program are dropped. The outbox keeps the property the Redis queue gave (a broker outage never fails the
+request) and adds durability. The relay keeps the retry budget as its publish retry policy, then the row goes to the
+DLQ topic. `ACCOUNT_NOTIFICATIONS_ENABLED` stays the kill switch. A contract test pins the record bytes
+against `BusEnvelopeEncoder`; if the shared transport cannot reproduce that record format, the relay for
+this route keeps `RdKafkaBusEnvelopePublisher` as its publisher behind the outbox. Because `notifications`
+is outside the `user.` prefix that `kafka-provision` enforces, the `kafka.acls` write grant on it is an
+explicit platform dependency (T14.3.5). No new worker Deployment is needed: the outbox relay serves both topics.
 
 Outbox: the domain events recorded by an aggregate are inserted into `outbox_messages` inside the same
 transaction as the aggregate write (this replaces the never-throws dispatch of `ResilientAsyncEventDispatcher`
-and its `SqsDispatchFailureMetric`); a relay worker publishes and marks rows, exactly once to the outbox and
-at least once to Kafka. Idempotency: the E13 middleware records `(consumer, message id)` in
-`processed_messages` inside the handler's transaction; subscribers with non-transactional effects (e-mail)
-use a deterministic message id per event and subscriber, so a redelivered `domain-events` message does not
-send a second mail. `DomainEventMessageHandler`'s "log, emit metric, acknowledge" policy is kept only for
+and its `SqsDispatchFailureMetric`); a relay worker publishes and marks rows. An event is written to the outbox once, atomically with the
+aggregate, and is published to Kafka at least once: a crash between the broker acknowledgement and the
+`published_at` update publishes the row again. A duplicate carries the same `event_id` (UUID v7), and every
+consumer deduplicates by it. The relay producer sets `enable.idempotence=true` to remove duplicates caused
+by producer retries; this narrows the duplicate window but does not make publication exactly-once.
+Idempotency of transactional effects: the E13 middleware records `(consumer, event_id)` in
+`processed_messages` inside the handler's transaction, so a redelivered message changes the database once.
+
+E-mail is not transactional with the database, and a deterministic message id alone does not make SMTP
+delivery idempotent: a crash between `send()` and the commit of `processed_messages` would send the mail a
+second time. Subscribers with non-transactional effects therefore use a durable delivery record, the table
+`mail_deliveries` (`event_id`, `subscriber`, `status` in `claimed` or `sent`, `lease_token`,
+`lease_expires_at`, `sent_at`) with a unique key on `(event_id, subscriber)`:
+
+1. Claim before send: `INSERT ... ON CONFLICT (event_id, subscriber) DO NOTHING` with a fresh random
+   `lease_token` and `lease_expires_at = now() + lease`. One row inserted means the claim is won. Zero rows
+   means the row is read: `sent` acknowledges the message without sending; `claimed` with a live lease
+   fails the message so the Messenger retry returns later; `claimed` with an expired lease is taken over by
+   `UPDATE mail_deliveries SET lease_token = :new, lease_expires_at = :new_expiry WHERE event_id = :e AND
+subscriber = :s AND status = 'claimed' AND lease_expires_at < now()` (one row: taken over; zero rows: lost
+   the race, retry later). The claim, the takeover, the mark and the release each run and commit in their own
+   short transaction on a separate connection (or before and after the handler transaction), never inside the
+   `doctrine_transaction` of the message. If zero rows are inserted and the follow-up read finds no row (the
+   claim was just released), retry the claim at once. The retry schedule of `user.mail.v1` and of every
+   subscriber that uses `mail_deliveries` must be longer in total than the lease (first retry delay at least
+   the lease, or a live-lease result that does not use up a retry). This is asserted by a configuration
+   test in T14.2.6.
+2. Send with the deterministic header `Message-ID: <sha256(event_id . subscriber)@user-service>`, the same on
+   every attempt.
+3. Mark after send: `UPDATE mail_deliveries SET status = 'sent', sent_at = now() WHERE event_id = :e AND
+subscriber = :s AND lease_token = :token`. The token is the fencing check: a worker whose lease was taken
+   over updates zero rows and records a metric. A send that fails before the provider accepts the mail
+   releases the claim by `DELETE ... WHERE event_id = :e AND subscriber = :s AND lease_token = :token`, so
+   the retry can claim at once.
+
+The lease is longer than the SMTP timeout of US-FR-3 plus a margin. Delivery is **at-least-once**, not
+exactly-once: if the provider accepts the mail and the process dies, or the lease expires during a slow
+send, before step 3 completes, the next claimant sends the mail again. This residual window is accepted
+(risk R8 in section 6). It is mitigated by the stable `Message-ID` (providers and mail clients that dedupe
+by it suppress the copy), by the lease length, and by a counter of lease takeovers that makes the rate
+visible. `DomainEventMessageHandler`'s "log, emit metric, acknowledge" policy is kept only for
 best-effort subscribers (metrics, cache invalidation) and replaced by "fail so it is retried then
 dead-lettered" for the e-mail and token subscribers (decision per subscriber in S14.2, recorded in a table).
 
@@ -271,18 +351,38 @@ Decision: the export tool is a Symfony command (`app:export-legacy-store`) that 
 source through a thin read-only adapter and writes into PostgreSQL through the new ORM mapping, so type
 conversion, normalization (`normalized_email`) and constraints are the production ones; the dual-read
 verifier (`app:verify-legacy-store`) reads every record from both stores and compares counts, per-record
-canonical JSON hashes and a table-level checksum, at millisecond precision for dates. Isolation from the
+canonical JSON hashes and a table-level checksum, at millisecond precision for dates. Both cover all 15 collections; `passkey_challenges` rows are copied only when unexpired and unconsumed (they live for `PASSKEY_CHALLENGE_TTL_SECONDS`), and a plaintext 2FA secret is reported and not imported (US-ADR-4). Isolation from the
 runtime (corrected by the independent review, IR-U01, because Composer has no named dependency groups and
 the S33.10 gates would otherwise fail on the tooling): `mongodb/mongodb` is declared in `require-dev` only,
-`ext-mongodb` is installed only in a dedicated `legacy_migration` image stage (built from the dev stage,
-never promoted) and in the dev/test stage; the two commands and `LegacyStoreReader` are registered only in
+`ext-mongodb` is installed today in `frankenphp_base`, which every stage inherits, so S33.10 moves the install out of the base: it stays only in the dev/test stage and in a dedicated `legacy_migration` image stage (built from the dev stage,
+never promoted) and never in `frankenphp_prod` or the worker stages; the two commands and `LegacyStoreReader` are registered only in
 a dedicated Symfony environment `legacy` (`config/services_legacy.yaml`, excluded from the default resource
 scan) so the prod container never compiles a service that needs the driver. The S33.10 gates are scoped
-accordingly: the composer gate checks `require` and the lock's non-dev packages, the image test checks the
-`frankenphp_prod` and worker stages, and `no-odm-check` carries an explicit allow-list of exactly these
-three files. The commands are tested against a fixture MongoDB container that exists only in the rehearsal
-compose profile. Once A1 is recorded true, or the rehearsal and move are complete, the three files, the
-stage and the dev dependency are deleted.
+accordingly. The MongoDB gates and the removal of US-FR-13 and US-FR-27 apply to production and runtime
+images (`frankenphp_prod` and the worker stages), production Composer requirements (`require` and the
+lock's non-dev packages) and the normal CI and compose paths (`docker-compose.yml`,
+`docker-compose.override.yml`, `docker-compose.load-tests.yml`, `.github/workflows/**`, `.env*`, `src/`
+outside the allow-list, `config/` outside the allow-list). They do not apply to the isolated legacy tooling,
+which is the explicit allow-list below, matched by exact path and never by pattern:
+
+| Id   | Exact path or artifact                                                                                                                                                                                                                              | Planned by         |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| LT-1 | `src/User/Infrastructure/Adapter/LegacyStoreReader.php`                                                                                                                                                                                             | T33.11.1           |
+| LT-2 | `src/User/Infrastructure/Command/ExportLegacyStoreCommand.php`                                                                                                                                                                                      | T33.11.2           |
+| LT-3 | `src/User/Infrastructure/Command/VerifyLegacyStoreCommand.php`                                                                                                                                                                                      | T33.11.3           |
+| LT-4 | `config/services_legacy.yaml` and the three exclusion lines in `config/services.yaml`                                                                                                                                                               | T33.11.1           |
+| LT-5 | `Dockerfile`: stage `legacy_migration` and the `ext-mongodb` install in the dev/test stage (never in `frankenphp_prod` or the worker stages); `mongodb/mongodb` in `require-dev` of `composer.json` and its `packages-dev` entry in `composer.lock` | T33.11.1           |
+| LT-6 | `docker-compose.rehearsal.yml` (MongoDB fixture container) and the `Makefile` targets `rehearsal-up` and `legacy-migration-tests` with the `tests/Integration/Migration` exclusion in `phpunit.xml.dist`                                            | T33.11.4, T33.11.5 |
+| LT-7 | `tests/Integration/Migration/**`, `tests/Unit/User/Infrastructure/Adapter/LegacyStoreReaderTest.php`, `tests/Unit/User/Infrastructure/Command/{Export,Verify}LegacyStoreCommandTest.php`                                                            | T33.11.5           |
+| LT-8 | `deploy/chart/templates/job-import.yaml` (disabled by default)                                                                                                                                                                                      | T33.12.2           |
+| LT-9 | `docs/data-migration-runbook.md`                                                                                                                                                                                                                    | T33.12.1, T14.11.1 |
+
+`no-odm-check` and `no-legacy-store-check` skip exactly these paths and fail on a planted reference
+anywhere else. The commands are tested against a fixture MongoDB container that exists only in the rehearsal
+compose profile (LT-6). Deletion point: task T14.11.4, a follow-up that does not block closing S14.11, deletes LT-1 to LT-9 together
+with their allow-list entries only after the production switch (after S14.13 and the exposure ladder at 100
+percent) is recorded on #572, or after the decommission of the tooling is recorded when A1 is true; from
+then on both gates run without exceptions.
 
 ### US-ADR-15 Test architecture on PostgreSQL
 
@@ -297,14 +397,16 @@ swaps the database URL instead of the MongoDB connection definition. Memory test
 
 ```text
 S21.1 -> S21.2, S21.3 -> S21.5            (P0; S28.2 independent)
-S33.1 -> S33.2 -> S33.3 -> S33.4 -> S33.5 ... S33.10 -> S14.9
-                    \-> S33.6, S33.7 ----/        S33.8, S33.9 -> S33.10
+S33.1 -> S33.2 -> S33.3 -> S33.4 -> S33.5, S33.6 ... S33.10 -> S14.9
+                    \-> S33.7 ----------/        S33.8, S33.9 -> S33.10
 S33.4 -> S33.11 -> S33.12 (A1-false) -> S14.11
 S13.1 -> S14.1 -> S14.6, S14.7 -> S14.8 (needs S33.3), S14.10, S14.12 -> S14.13 (needs S14.9)
 S13.3 -> S14.2 -> S14.3 -> S14.5
 repo-level extra edges (not in the org file; IR-U03, IR-U04, RF-1):
   S33.3 -> S14.2     idempotency table lives in the migrated schema
   S33.4 -> S14.3     outbox shares the transaction with aggregates already in PostgreSQL
+  S14.4 -> S14.3     T14.4.6 moves BrokerCheckSubscriber off SQS before LocalStack goes
+  S33.4 -> S33.6     T33.6.2 and T33.6.3 extend DoctrineUserRepository of T33.4.1
   S14.7 -> S33.7     the CronJob template needs the chart (the command itself can merge first)
   S14.7 -> S33.12    the import Job template needs the chart
 S13.5 -> S14.4
@@ -314,7 +416,7 @@ Phase P3 waves for this repository (from the org sequencing plan): wave 1 S33.1;
 wave 3 S33.3, S14.2, S14.4, S14.6, S14.7; wave 4 S33.4, S33.6, S33.7, S14.3, S14.8, S14.10, S14.12;
 wave 5 S33.5, S33.8, S33.9, S33.11, S14.5; wave 6 S33.10, S33.12; wave 7 S14.9, S14.11; wave 8 S14.13.
 P0 wave: S21.1 (wave 1), S21.2, S21.3, S28.2 (wave 2), S21.5 (wave 4). With the repo-level extra edges,
-S14.2 starts once S33.3 is merged (late wave 3), S14.3 slides to wave 5 and S14.5 to wave 6; none of them is
+S14.2 starts once S33.3 is merged (late wave 3), S14.3 and S33.6 slide to wave 5 and S14.5 to wave 6; none of them is
 on the critical path (S14.5 finishes on day 26 of the 31-day repository path), so the org wave table needs
 no phase change, only the dependency annotations listed in `implementation-readiness.md`.
 
@@ -323,11 +425,11 @@ no phase change, only the dependency annotations listed in `implementation-readi
 | ID    | Risk                                                                                                                                                                              | Likelihood / impact | Mitigation                                                                                                   | Story               |
 | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------- |
 | R4    | ORM behaviour drift in adapters, guards, types, index, expiry                                                                                                                     | M / H               | pinning tests first; matrix of behaviours; P0 slices                                                         | S33.1, S21.3        |
-| R8    | duplicate side effects on redelivery                                                                                                                                              | M / M               | idempotency per handler and subscriber; static check                                                         | S14.2               |
+| R8    | duplicate side effects on redelivery; residual duplicate e-mail after the provider accepts and before the delivery record is marked (accepted)                                    | M / M               | idempotency per handler and subscriber; static check                                                         | S14.2               |
 | R36   | export loses or alters records                                                                                                                                                    | M / H               | export through the mapping, dual-read, checksums, rehearsal, old store kept                                  | S33.11, S33.12      |
 | R39   | schedule                                                                                                                                                                          | M / M               | S21.6 reconciliation; compose-only tasks first                                                               | all                 |
 | US-R1 | closed `EntityManager` after a failed flush in a worker                                                                                                                           | M / H               | reset policy and test                                                                                        | S33.4               |
-| US-R2 | 100 percent coverage and MSI make the rewrite of 60 test files the main cost                                                                                                      | H / M               | estimate reconciliation; keep unit tests thin, put SQL proof in integration tests                            | S33.4, S33.5        |
+| US-R2 | 100 percent coverage and MSI make the rewrite of 102 test files the main cost                                                                                                     | H / M               | estimate reconciliation; keep unit tests thin, put SQL proof in integration tests                            | S33.4, S33.5        |
 | US-R3 | PgBouncer transaction mode breaks prepared statements or migrator locks                                                                                                           | M / M               | S21.5; direct endpoint for the migration Job                                                                 | S21.5, S33.9        |
 | US-R4 | outbox plus idempotency add latency and a new failure mode to registration                                                                                                        | M / M               | load test registration; relay lag alert; rollback by flag                                                    | S14.3, S14.13       |
 | US-R5 | key regeneration under A1-false invalidates tokens and 2FA                                                                                                                        | L / H               | fingerprint check; human-only sealing                                                                        | S14.10              |
