@@ -30,7 +30,7 @@ When the user requests a task, first determine which skill is most relevant.
 
 Read `.claude/skills/SKILL-DECISION-GUIDE.md` to choose the appropriate skill:
 
-```
+```text
 Quick Decision Tree:
 │
 ├─ Fix something broken
@@ -79,7 +79,7 @@ Each skill has a main `SKILL.md` file at `.claude/skills/{skill-name}/SKILL.md`
 
 **Example**: For CI workflow issues, read:
 
-```
+```text
 .claude/skills/ci-workflow/SKILL.md
 ```
 
@@ -110,7 +110,7 @@ make ci
 
 Complex skills have multi-file structure:
 
-```
+```text
 .claude/skills/{skill-name}/
 ├── SKILL.md              # Core workflow (start here)
 ├── reference/            # Detailed reference docs
@@ -320,7 +320,7 @@ Never normalize "merge with red CI" as a general workflow. It is a human excepti
 
 ## File Structure Reference
 
-```
+```text
 .claude/skills/
 ├── AI-AGENT-GUIDE.md           # This file - start here
 ├── SKILL-DECISION-GUIDE.md     # Decision tree for choosing skills
