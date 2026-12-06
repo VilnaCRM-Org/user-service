@@ -50,8 +50,15 @@ groups = {}
 for path in sorted(paths):
     workflow = os.path.basename(path)
     document = load_yaml(path) or {}
-    if rule == "permissions" and "permissions" not in document:
-        problems.append(f"{workflow}: no top-level permissions")
+    if rule == "permissions":
+        if "permissions" not in document:
+            problems.append(f"{workflow}: no top-level permissions")
+        scopes = [("top level", document.get("permissions"))]
+        scopes += [(f"job {job_id}", job.get("permissions"))
+                   for job_id, job in (document.get("jobs") or {}).items() if isinstance(job, dict)]
+        for scope, value in scopes:
+            if isinstance(value, str) and value.strip() == "write-all":
+                problems.append(f"{workflow}: {scope} grants permissions: write-all")
     if rule in ("concurrency", "groups"):
         concurrency = document.get("concurrency")
         group = concurrency.get("group") if isinstance(concurrency, dict) else concurrency
@@ -133,6 +140,21 @@ YAML
     run python3 "$checker" "$rule" "$BATS_TEST_TMPDIR/bad"
     assert_failure
   done
+}
+
+@test "a workflow granting write-all at the top level or on a job is rejected" {
+  mkdir -p "$BATS_TEST_TMPDIR/writeall-top" "$BATS_TEST_TMPDIR/writeall-job"
+  printf '%s\n' 'name: w' 'on: push' 'permissions: write-all' 'jobs:' '  a:' \
+    '    runs-on: ubuntu-latest' '    steps:' '      - run: echo hi' > "$BATS_TEST_TMPDIR/writeall-top/w.yml"
+  printf '%s\n' 'name: w' 'on: push' 'permissions:' '  contents: read' 'jobs:' '  a:' \
+    '    runs-on: ubuntu-latest' '    permissions: write-all' '    steps:' '      - run: echo hi' \
+    > "$BATS_TEST_TMPDIR/writeall-job/w.yml"
+  run python3 "$checker" permissions "$BATS_TEST_TMPDIR/writeall-top"
+  assert_failure
+  assert_output --partial "top level grants permissions: write-all"
+  run python3 "$checker" permissions "$BATS_TEST_TMPDIR/writeall-job"
+  assert_failure
+  assert_output --partial "job a grants permissions: write-all"
 }
 
 @test "the Workflow lint gate runs on pull requests and pushes to main without a path filter" {
@@ -224,4 +246,19 @@ YAML
   assert_failure
   assert_output --partial 'template-injection'
   assert_output --partial 'unpinned-uses'
+}
+
+@test "the workflow lint script fails on an error only actionlint reports" {
+  run grep -E '^"\$work/actionlint/actionlint" .*"\$\{workflow_files\[@\]\}"' scripts/lint-workflows.sh
+  assert_success
+  dir="$BATS_TEST_TMPDIR/actionlint-only"
+  mkdir -p "$dir"
+  # A pinned, read-only workflow that zizmor accepts, with an undefined step output that only actionlint flags.
+  printf '%s\n' 'name: actionlint-only' 'on: push' 'permissions: {}' 'jobs:' '  x:' \
+    '    runs-on: ubuntu-latest' '    steps:' '      - run: echo "$OUT"' '        env:' \
+    '          OUT: ${{ steps.missing.outputs.value }}' > "$dir/actionlint-only.yml"
+  run bash scripts/lint-workflows.sh "$dir"
+  assert_failure
+  assert_output --partial '[expression]'
+  assert_output --partial 'steps.missing'
 }

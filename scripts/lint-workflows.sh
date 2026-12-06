@@ -65,6 +65,11 @@ fi
 mkdir "$work/actionlint"
 tar -xzf "$work/$archive" -C "$work/actionlint" actionlint
 
+# zizmor 1.33.1 wheels require Python 3.11 or newer; fail early with a clear message.
+if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then
+  echo "::error::zizmor ${ZIZMOR_VERSION} needs Python 3.11 or newer; found $(python3 --version 2>&1)" >&2
+  exit 1
+fi
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install --quiet --disable-pip-version-check --only-binary=:all: \
   --require-hashes --requirement "$root/scripts/workflow-lint/zizmor-requirements.txt"

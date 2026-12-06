@@ -45,7 +45,9 @@ jobs:
   cache-load-tests:
     name: Cache Load Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # k6 allows setup and teardown 30 minutes each (tests/Load/config.json.dist, cachePerformance),
+    # so the job must outlast both plus the scenario run and the Docker start.
+    timeout-minutes: 75
     needs: cache-integration-tests
 
     steps:
