@@ -40,6 +40,13 @@ def targets_from(tokens):
     return found
 
 
+def literal_or_blank(match):
+    # Keep a quoted literal word such as "behat", so a typo in it is still
+    # checked; drop dynamic or multi-word strings such as "$TARGET" or "a b".
+    inner = match.group(1) if match.group(1) is not None else match.group(2)
+    return inner if re.fullmatch(r'[A-Za-z0-9_./-]+', inner) else ''
+
+
 for directory, _, files in os.walk(root):
     for name in sorted(files):
         if not name.endswith(('.yml', '.yaml')):
@@ -52,7 +59,7 @@ for directory, _, files in os.walk(root):
                     continue
                 line = re.sub(r'\$\{\{.*?\}\}', '', line)
                 line = re.sub(r'\$[({]MAKE[)}]', 'make', line)
-                line = re.sub(r'"[^"]*"|\'[^\']*\'', '', line)
+                line = re.sub(r'"([^"]*)"|\'([^\']*)\'', literal_or_blank, line)
                 line = re.sub(r'\s#.*$', '', line)
                 for segment in segment_split.split(line):
                     tokens = segment.split()
@@ -102,6 +109,7 @@ jobs:
           make epsilon # make commented
           echo done | make zeta; make "$DYNAMIC" ${{ matrix.target }}
           make -n eta VAR="a b"
+          make "theta" 'iota' "echo make kappa"
 YML
   run extract_workflow_make_targets "$BATS_TEST_TMPDIR/.github"
   assert_success
@@ -111,7 +119,9 @@ $fixture/sample.yml: gamma
 $fixture/sample.yml: delta
 $fixture/sample.yml: epsilon
 $fixture/sample.yml: zeta
-$fixture/sample.yml: eta"
+$fixture/sample.yml: eta
+$fixture/sample.yml: theta
+$fixture/sample.yml: iota"
 }
 
 @test "every make target invoked by a workflow exists in the Makefile" {
