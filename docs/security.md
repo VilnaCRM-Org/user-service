@@ -205,15 +205,18 @@ The workflow file of a `pull_request` run comes from the pull request itself, so
 such a workflow can never be made safe by its own steps: the PR can edit the job to print the
 secret. The design therefore has two kinds of workflow.
 
-**Read-only pull_request workflows.** `graphql-diff.yml`, `code-lint-and-prettify.yml` and
-`openapi-diff.yml` run the PR's code (`composer`, `make`, `docker`, super-linter, `bin/console`).
-They have no secret, no token-minting action, no `contents: write` (at workflow or job level) and
-every `actions/checkout` sets `persist-credentials: false`. They only upload data as artifacts
-(the spec files and the lint patch). Narrow scopes such as `checks: write` for GraphQL Inspector
-are allowed.
+**Read-only pull_request workflows.** `graphql-diff.yml`, `code-lint-and-prettify.yml`,
+`lint-autofix.yml` and `openapi-diff.yml` run the PR's code (`composer`, `make`, `docker`,
+super-linter, `bin/console`). They have no secret, no token-minting action, no `contents: write`
+(at workflow or job level) and every `actions/checkout` sets `persist-credentials: false`.
+`code-lint-and-prettify.yml` only validates: its blocking `lint` job fixes and uploads nothing.
+`lint-autofix.yml` runs only for a pull request that carries the `lint-autofix` label, is not a
+required check and produces the lint patch. They only upload data as artifacts (the spec files and
+the lint patch). Narrow scopes such as `checks: write` for GraphQL Inspector are allowed.
 
 **Privileged workflow_run workflows.** `graphql-spec-commit.yml`, `lint-fixes-commit.yml` and
-`openapi-spec-commit.yml` start when the matching pull_request workflow completes. GitHub runs
+`openapi-spec-commit.yml` start when the matching pull_request workflow completes
+(`lint-fixes-commit.yml` listens to `Lint autofix`). GitHub runs
 the definition from the default branch, so a pull request cannot change them. They run only for
 successful, same-repository, non-Dependabot pull request runs on a branch other than the default
 branch. They never execute PR files (they check them out as data). They check out the PR branch, download the artifact into
@@ -313,12 +316,12 @@ example a command that spawns a shell through another tool, can slip past a deny
   `${NAME}` or `env.NAME`; inside an `env:` value only `${{ env.NAME }}` is an alias, because
   GitHub does not expand a literal `$NAME` there, and only the `${{ }}` expressions of an env
   value are scanned for secrets, so a literal `secrets.example` is not a secret. A string literal
-inside an expression is blanked before the secret expression and the `env.NAME` references are
-matched, so `${{ 'secrets.example' }}` and `${{ 'env.NAME' }}` are no reference while
-`secrets['EXAMPLE']` and `env['NAME']` still are. In a run block a secret expression and an
-`env.NAME` alias also count only inside `${{ }}`, so `echo STATUS=docs.secrets.example >> "$GITHUB_ENV"`
-is not a leak, while the shell aliases (`$NAME`, `${NAME}`) are matched in the whole run block,
-since a literal such as `${{ '$NAME' }}` is rendered into the shell text. Aliases are resolved across scopes until nothing changes (a variable
+  inside an expression is blanked before the secret expression and the `env.NAME` references are
+  matched, so `${{ 'secrets.example' }}` and `${{ 'env.NAME' }}` are no reference while
+  `secrets['EXAMPLE']` and `env['NAME']` still are. In a run block a secret expression and an
+  `env.NAME` alias also count only inside `${{ }}`, so `echo STATUS=docs.secrets.example >> "$GITHUB_ENV"`
+  is not a leak, while the shell aliases (`$NAME`, `${NAME}`) are matched in the whole run block,
+  since a literal such as `${{ '$NAME' }}` is rendered into the shell text. Aliases are resolved across scopes until nothing changes (a variable
   defined from `env.X` where X is an alias is an alias too), and a non-secret value in an inner
   scope overrides an outer alias of the same name. The whole block is inspected, so heredocs and `{ ...; } >> "$GITHUB_ENV"`
   groups are covered;
@@ -454,10 +457,10 @@ Multiple validators ensure token integrity:
 
 ### Email Confirmation Tokens at Rest
 
-Email confirmation tokens are stored in Redis only as a SHA-256 digest, like the password reset tokens in MongoDB. Reading the keys and values that `RedisTokenRepository` writes therefore never yields a usable token. The guarantee covers those keys and values only. A Messenger transport that runs on Redis holds the queued e-mail, link included (the `test` environment points `send-email` at `REDIS_URL`; production uses `SEND_EMAIL_TRANSPORT_DSN`), so an RDB or AOF dump or a replica of a Redis instance that also hosts such a queue can contain the raw token; see *In transit* below.
+Email confirmation tokens are stored in Redis only as a SHA-256 digest, like the password reset tokens in MongoDB. Reading the keys and values that `RedisTokenRepository` writes therefore never yields a usable token. The guarantee covers those keys and values only. A Messenger transport that runs on Redis holds the queued e-mail, link included (the `test` environment points `send-email` at `REDIS_URL`; production uses `SEND_EMAIL_TRANSPORT_DSN`), so an RDB or AOF dump or a replica of a Redis instance that also hosts such a queue can contain the raw token; see _In transit_ below.
 
 - **Keys and value.** `RedisTokenRepository` writes `token-tokenValue-<sha256>` and `token-userID-<user id>`. The stored JSON document is built from an explicit field list (`tokenValue` holding the digest, `userID`, `timesSent`, `allowedToSendAfter`), so a field added to the entity later cannot leak into Redis by accident. The raw token appears in no key and no value.
-- **Transient raw token.** `ConfirmationTokenFactory::create()` and `rotate()` generate the raw token with `random_bytes()` and pass it to the `ConfirmationToken` constructor, which keeps it in memory only (`getPlainToken()`, `null` on a token loaded from Redis). `ConfirmationEmailSendEventFactory` puts it in the `ConfirmationEmailSentEvent` (see *In transit* below), and the e-mail worker builds the confirmation link from it.
+- **Transient raw token.** `ConfirmationTokenFactory::create()` and `rotate()` generate the raw token with `random_bytes()` and pass it to the `ConfirmationToken` constructor, which keeps it in memory only (`getPlainToken()`, `null` on a token loaded from Redis). `ConfirmationEmailSendEventFactory` puts it in the `ConfirmationEmailSentEvent` (see _In transit_ below), and the e-mail worker builds the confirmation link from it.
 - **Lookup.** `TokenRepositoryInterface::find()` takes the raw token from the client and hashes it before the lookup. `findByHash()` takes a stored digest as is (the `UserConfirmedEvent` carries the digest, and its subscriber deletes the token by it).
 - **Resend rotates the token.** A digest cannot be turned back into a link, so `ResendEmailProcessor` and `ResendEmailMutationResolver` ask `ConfirmationTokenFactory::rotate()` for a new token. The new token inherits the send count and the next allowed send time of the old one, so the resend throttling cannot be bypassed by rotation. Saving the new token removes the lookup key of the token it replaces, and `find()` resolves a raw token only while its digest is still the token stored under the user's ID key. A user therefore has one live confirmation token, the one saved last, even when two resends race, and an older link stops working.
 - **In transit.** The raw token still travels in the `ConfirmationEmailSentEvent` payload (`tokenValue`) on the `domain-events` transport, from the request to the worker that sends the e-mail, and on the `failed-domain-events` transport if handling fails, until the message is retried. The rendered e-mail, whose confirmation link contains the raw token, then travels on the `send-email` transport, and on `failed-send-email` if sending fails. These queues therefore hold the raw token until the message is consumed. The token repository's keys and values never contain it, but a queue that runs on Redis does. Once a resend replaces the token, a queued message for the old token can no longer confirm the user. If the worker handles that message after the resend, it skips the e-mail; if the resend lands after the worker's token check, the e-mail is still sent, but its link no longer confirms the user.
@@ -472,24 +475,24 @@ one response name are charged once. The table lists every mutation in
 `ApiRateLimitGraphQlResolver::THROTTLED_MUTATIONS`; a unit test checks that each listed mutation exists in the
 GraphQL schema and resolves to at least one limiter target.
 
-| GraphQL mutation | Limiter (key) |
-| --- | --- |
-| `signInUser`, `passkeySignInOptionsUser` | `signin_ip` (`ip:<client IP>`) and `signin_email` (`email:<lower-cased email>`) |
-| `passkeySignInCompleteUser` | `signin_ip` (`ip:<client IP>`) |
-| `refreshTokenUser` | `refresh_token` (`ip:<client IP>`) |
-| `completeTwoFactorUser` | `twofa_verification_ip` (`ip:<client IP>`) and `twofa_verification_user` (`user:<id of the pending session's user>`) |
-| `confirmPasswordResetUser` | `password_reset_confirm` (`ip:<client IP>`) |
-| `requestPasswordResetUser` | `password_reset_ip` (`ip:<client IP>`); the per-email `password_reset` limiter is applied by the handler decorator for both transports |
-| `confirmUser`, `confirmEmailChangeUser`, `cancelEmailChangeUser` | `email_confirmation` (`ip:<client IP>`) |
-| `resendEmailToUser` | `resend_confirmation` (`ip:<client IP>`) and `resend_confirmation_target` (`user:<id>` taken from the IRI or bare `id`; omitted when `id` is missing) |
-| `createUser`, `passkeySignUpOptionsUser`, `passkeySignUpCompleteUser`, `passkeyRegistrationOptionsUser`, `passkeyRegistrationCompleteUser` | `registration` (`ip:<client IP>`) |
-| `updateUser`, `setPasswordUser` | `user_update` (`user:<token subject>`) |
-| `deleteUser` | `user_delete` (`user:<token subject>`) |
-| `signOutUser` / `signOutAllUser` | `signout` / `signout_all` (`user:<token subject>`) |
-| `removeAvatarUser` | `user_avatar` (`user:<token subject>`) |
-| `unlinkSocialIdentityUser` | `social_unlink` (`user:<token subject>`) |
-| `setupTwoFactorUser` / `confirmTwoFactorUser` / `disableTwoFactorUser` | `twofa_setup` / `twofa_confirm` / `twofa_disable` (`user:<token subject>`) |
-| `regenerateRecoveryCodesUser` | `recovery_codes` (`user:<token subject>`) |
+| GraphQL mutation                                                                                                                           | Limiter (key)                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signInUser`, `passkeySignInOptionsUser`                                                                                                   | `signin_ip` (`ip:<client IP>`) and `signin_email` (`email:<lower-cased email>`)                                                                       |
+| `passkeySignInCompleteUser`                                                                                                                | `signin_ip` (`ip:<client IP>`)                                                                                                                        |
+| `refreshTokenUser`                                                                                                                         | `refresh_token` (`ip:<client IP>`)                                                                                                                    |
+| `completeTwoFactorUser`                                                                                                                    | `twofa_verification_ip` (`ip:<client IP>`) and `twofa_verification_user` (`user:<id of the pending session's user>`)                                  |
+| `confirmPasswordResetUser`                                                                                                                 | `password_reset_confirm` (`ip:<client IP>`)                                                                                                           |
+| `requestPasswordResetUser`                                                                                                                 | `password_reset_ip` (`ip:<client IP>`); the per-email `password_reset` limiter is applied by the handler decorator for both transports                |
+| `confirmUser`, `confirmEmailChangeUser`, `cancelEmailChangeUser`                                                                           | `email_confirmation` (`ip:<client IP>`)                                                                                                               |
+| `resendEmailToUser`                                                                                                                        | `resend_confirmation` (`ip:<client IP>`) and `resend_confirmation_target` (`user:<id>` taken from the IRI or bare `id`; omitted when `id` is missing) |
+| `createUser`, `passkeySignUpOptionsUser`, `passkeySignUpCompleteUser`, `passkeyRegistrationOptionsUser`, `passkeyRegistrationCompleteUser` | `registration` (`ip:<client IP>`)                                                                                                                     |
+| `updateUser`, `setPasswordUser`                                                                                                            | `user_update` (`user:<token subject>`)                                                                                                                |
+| `deleteUser`                                                                                                                               | `user_delete` (`user:<token subject>`)                                                                                                                |
+| `signOutUser` / `signOutAllUser`                                                                                                           | `signout` / `signout_all` (`user:<token subject>`)                                                                                                    |
+| `removeAvatarUser`                                                                                                                         | `user_avatar` (`user:<token subject>`)                                                                                                                |
+| `unlinkSocialIdentityUser`                                                                                                                 | `social_unlink` (`user:<token subject>`)                                                                                                              |
+| `setupTwoFactorUser` / `confirmTwoFactorUser` / `disableTwoFactorUser`                                                                     | `twofa_setup` / `twofa_confirm` / `twofa_disable` (`user:<token subject>`)                                                                            |
+| `regenerateRecoveryCodesUser`                                                                                                              | `recovery_codes` (`user:<token subject>`)                                                                                                             |
 
 Per-user limiters apply only when the request carries a bearer token with a subject.
 

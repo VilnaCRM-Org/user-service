@@ -153,7 +153,7 @@ We use **GitHub Actions** with a variety of checks (17 CI checks, specifically),
 
 1. **CLI testing / Bats Tests**
 2. **GraphQL spec backward compatibility / Openapi-diff**
-3. **Static analysis and fixers / lint**
+3. **Static analysis / lint**
 4. **Unit and Integration testing / PHPUnit** (Unit suite must reach 100% line coverage; `codecov.yml` requires 100% project and patch coverage)
 5. **Code coverage / codecov**
 6. **Architecture static analysis tool / Deptrac**
@@ -176,6 +176,10 @@ Additionally, we use:
   Codex reads the repository reviewer prompt directly; Claude keeps `/review`
   and receives the same policy through the loop.
 - **BMAD FR/NFR review gate** (`BMAD_REVIEW_SPEC_PATH=specs/my-bundle make bmad-fr-nfr-review-gate`) for implemented work with BMAD specs, expanded quality scoring, and whole-codebase impact analysis.
+- **Lint autofix** (opt-in): the required `lint` check validates the changed YAML, Markdown, `.env` and
+  JavaScript files with Super-Linter and blocks the pull request on a finding; it never fixes or
+  pushes anything. To let a bot commit the Prettier fixes to your branch, add the `lint-autofix` label
+  to the pull request. The `Lint autofix` workflow is not a required check.
 - **CodeRabbit** for code reviews and AI suggestions (final external check).
 - **Snyk** for security scanning.
 

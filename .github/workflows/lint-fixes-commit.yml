@@ -2,11 +2,11 @@ name: Lint fixes commit
 
 # Privileged: workflow_run workflows run the default branch's definition and may use secrets,
 # so this one never runs code from the pull request. It validates the patch produced by
-# "Static analysis and fixers" with the default branch's copy of the validator, applies it
-# and pushes a signed commit (#478).
+# "Lint autofix" (opt-in through the `lint-autofix` label) with the default branch's copy of the
+# validator, applies it and pushes a signed commit (#478).
 on:
   workflow_run:
-    workflows: ['Static analysis and fixers']
+    workflows: ['Lint autofix']
     types: [completed]
 
 permissions:

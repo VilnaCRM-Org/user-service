@@ -1,4 +1,4 @@
-name: Static analysis and fixers
+name: Static analysis
 
 on:
   pull_request:
@@ -8,48 +8,35 @@ permissions:
   contents: read
 
 jobs:
-  # Read-only: super-linter loads linter config files and plugins from the PR, so it is
-  # PR-controlled code. It holds no secrets, no App token and no persisted git credentials,
-  # and it only produces a patch as data. lint-fixes-commit.yml validates and applies it (#478).
+  # Blocking and read-only: super-linter loads linter config files and plugins from the PR, so it
+  # is PR-controlled code. It holds no secrets, no App token and no persisted git credentials, and
+  # it never fixes or pushes anything. It lints the files changed by the pull request; a finding
+  # fails the required `lint` check (#447). The opt-in autofix lives in lint-autofix.yml.
   lint:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      # No `ref`: the default merge commit is checked out, so GITHUB_SHA (refs/pull/N/merge)
+      # exists locally and super-linter can resolve the changed files.
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Run Super-Linter
-        continue-on-error: true
         uses: super-linter/super-linter@b92721f792f381cedc002ecdbb9847a15ece5bb8
         env:
-          FILTER_REGEX_EXCLUDE: '^\\.github/openapi-spec/'
+          FILTER_REGEX_EXCLUDE: '^(\.github/(openapi|graphql)-spec/|tests/Load/)'
           VALIDATE_JAVASCRIPT_ES: true
           VALIDATE_MARKDOWN: true
           VALIDATE_MARKDOWN_PRETTIER: true
-          FIX_MARKDOWN_PRETTIER: true
           VALIDATE_YAML: true
-          FIX_YAML_PRETTIER: true
           VALIDATE_YAML_PRETTIER: true
           VALIDATE_ENV: true
           VALIDATE_JAVASCRIPT_PRETTIER: true
-          FIX_JAVASCRIPT_PRETTIER: true
-          VALIDATE_ALL_CODEBASE: true
+          VALIDATE_ALL_CODEBASE: false
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MULTI_STATUS: false
           GITHUB_TOKEN: ${{ github.token }}
-
-      - name: Create fix patch
-        run: |
-          git -c core.hooksPath=/dev/null diff --binary > "$RUNNER_TEMP/lint-fixes.patch"
-          wc -c "$RUNNER_TEMP/lint-fixes.patch"
-
-      - name: Upload fix patch
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: lint-fixes-patch
-          path: ${{ runner.temp }}/lint-fixes.patch
-          if-no-files-found: error
-          retention-days: 1
