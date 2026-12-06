@@ -231,8 +231,8 @@ Our CI pipeline incorporates security checks to ensure the ongoing security of t
 - **Symfony Security Check:** The Symfony security check is part of our CI pipeline, ensuring that
   our Symfony application does not have known vulnerabilities. This check is performed by the
   Symfony CLI tool, which scans the project's dependencies against the Symfony security advisories
-  database. You can check the last execution result
-  [here](https://github.com/VilnaCRM-Org/user-service/actions/workflows/symfony.yml?query=branch%3Amain).
+  database. You can check the
+  [last Symfony security check run on main](https://github.com/VilnaCRM-Org/user-service/actions/workflows/symfony.yml?query=branch%3Amain).
 
 ## CI credential isolation
 
