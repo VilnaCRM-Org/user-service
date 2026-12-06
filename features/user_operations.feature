@@ -136,6 +136,14 @@ Feature: User Operations
     Then the response status code should be 422
     And violation should be "Batch should have at least one user"
 
+  Scenario: Creating a batch of users above the maximum batch size
+    Given I am authenticated with role "ROLE_SERVICE"
+    And sending a batch of users
+    And with 101 generated users in the batch
+    When POST request is send to "/api/users/batch"
+    Then the response status code should be 422
+    And violation should be "Batch must not contain more than 100 users"
+
   Scenario: Creating a batch of users with a duplicate emails in a batch
     Given I am authenticated with role "ROLE_SERVICE"
     And sending a batch of users

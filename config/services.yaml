@@ -5,6 +5,7 @@
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
   api_url_prefix: '%env(API_PREFIX)%'
+  user_batch_max_size: '%env(int:USER_BATCH_MAX_SIZE)%'
   social_oauth_enabled_default: true
   social_oauth_enabled: '%env(bool:default:social_oauth_enabled_default:SOCIAL_OAUTH_ENABLED)%'
   # HTTP status of each domain exception in GraphQL errors (extensions.status).
@@ -195,6 +196,14 @@ services:
   App\Shared\Application\Provider\OAuthSupportedProvidersProvider:
     arguments:
       $providers: '@App\Shared\Domain\Collection\OAuthProviderNameCollection'
+
+  App\Shared\Application\Validator\CreateUserBatchPayloadValidator:
+    arguments:
+      $maxSize: '%user_batch_max_size%'
+
+  App\Shared\Application\OpenApi\Factory\Request\CreateBatchRequestFactory:
+    arguments:
+      $maxItems: '%user_batch_max_size%'
 
   App\Shared\Application\EventListener\RequestBodySizeLimitListener:
     arguments:
