@@ -46,6 +46,8 @@ load balancer. The development override publishes HTTPS and HTTP/3 on port 443.
 - `MESSENGER_CONSUMER_NAME`: The name identifier for the messenger consumer (overwritten by Supervisor).
 - `NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the Redis stream that relays account notification events to the worker that writes them to Kafka.
 - `FAILED_NOTIFICATION_EVENTS_TRANSPORT_DSN`: The DSN of the failure transport for account notification events that exhausted their retries.
+- `PROCESSED_MESSAGE_LEASE_SECONDS`: How long a worker holds the claim on a message it is processing (default `300`, 5 minutes). It must be longer than the slowest handler. A message held by another worker is rescheduled with a delay of this lease, without spending its Messenger retry budget; after a crash the claim can be taken over once the lease expires, and a worker that lost its lease can no longer complete or release the new claim (claim token). See [Idempotent consumers](design-and-architecture.md#idempotent-consumers).
+- `PROCESSED_MESSAGE_TTL_SECONDS`: How long the key of a consumed message is kept after it succeeded, so that a redelivery is dropped (default `604800`, 7 days). Post-success redeliveries, including a manual `messenger:failed:retry` of a message that already succeeded, are de-duplicated only until this record expires. Set it longer than the longest post-success redelivery delay you support. Failed attempts release their claim and follow the transport's retry and failure policy. See [Idempotent consumers](design-and-architecture.md#idempotent-consumers).
 
 #### Kafka event bus (account notification events)
 
@@ -105,6 +107,7 @@ Local registration, password sign-in, and token flows remain unchanged.
 - `AUTH_STANDARD_COOKIE_MAX_AGE`: Standard auth cookie max-age in seconds (default: `900`).
 - `AUTH_REMEMBER_ME_COOKIE_MAX_AGE`: Remember-me auth cookie max-age in seconds (default: `2592000`).
 - `REQUEST_BODY_MAX_SIZE_BYTES`: Maximum accepted request body size in bytes (default: `65536`).
+- `USER_BATCH_MAX_SIZE`: Maximum number of users accepted by `POST /api/users/batch` in one request (default: `100`). Must be at least `1`: the application fails to boot (the validator constructor throws `InvalidArgumentException`) when it is below `1`. Larger payloads are rejected with HTTP 422 before any per-entry validation, provided the body is within `REQUEST_BODY_MAX_SIZE_BYTES` (default `65536`); a larger body is rejected earlier with HTTP 413 by the request body size listener, before batch validation runs. The value is published as `maxItems` in the OpenAPI spec. Keep the load-test `endpoints.createUserBatch.batchSize` at or below it.
 - `CONFIRMATION_TOKEN_LENGTH`: The length of user confirmation tokens (default: 32).
 - `PASSWORD_RESET_TOKEN_LENGTH`: The length of password reset tokens (default: 32).
 - `PASSWORD_RESET_TOKEN_EXPIRATION_HOURS`: How long password reset tokens are valid in hours (default: 1).
@@ -302,7 +305,7 @@ Testing of endpoints that return collection requires additional settings, such a
 
 User batch endpoint testing requires additional settings, such as the size of the user's batch to be sent with each request:
 
-- `batchSize`: Specifies the batch size, used for each request.
+- `batchSize`: Specifies the batch size, used for each request. It must not exceed `USER_BATCH_MAX_SIZE` (default: `100`).
 
 Learn more about [OAuth Server Bundle](https://oauth2.thephpleague.com/).
 

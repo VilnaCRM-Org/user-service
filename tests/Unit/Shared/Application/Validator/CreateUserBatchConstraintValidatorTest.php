@@ -18,6 +18,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 final class CreateUserBatchConstraintValidatorTest extends UnitTestCase
 {
+    private const MAX_SIZE = 3;
+
     private TranslatorInterface $translator;
     private ExecutionContextInterface $context;
     private CreateUserBatchConstraintValidator $validator;
@@ -33,7 +35,8 @@ final class CreateUserBatchConstraintValidatorTest extends UnitTestCase
             $this->translator,
             new CreateUserBatchPayloadValidator(
                 new BatchEntriesNormalizer(),
-                new BatchEmailProvider(new BatchEmailResolver())
+                new BatchEmailProvider(new BatchEmailResolver()),
+                self::MAX_SIZE
             )
         );
         $this->validator->initialize($this->context);
@@ -59,6 +62,37 @@ final class CreateUserBatchConstraintValidatorTest extends UnitTestCase
         $this->context->expects($this->never())->method('buildViolation');
 
         $this->validator->validate([['email' => $this->faker->email()]], $this->constraint);
+    }
+
+    public function testTranslatesTooLargeMessageWithConfiguredLimit(): void
+    {
+        $translated = $this->faker->sentence();
+        $builder = $this->createMock(ConstraintViolationBuilderInterface::class);
+        $builder->expects($this->once())->method('addViolation');
+        $this->translator->expects($this->once())
+            ->method('trans')
+            ->with('batch.too_large', ['max' => self::MAX_SIZE], 'validators')
+            ->willReturn($translated);
+        $this->context->expects($this->once())
+            ->method('buildViolation')
+            ->with($translated)
+            ->willReturn($builder);
+
+        $this->validator->validate($this->createOversizedPayload(), $this->constraint);
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    private function createOversizedPayload(): array
+    {
+        $payload = [];
+
+        for ($index = 0; $index <= self::MAX_SIZE; $index++) {
+            $payload[] = ['email' => $index . $this->faker->unique()->safeEmail()];
+        }
+
+        return $payload;
     }
 
     /**
@@ -96,7 +130,10 @@ final class CreateUserBatchConstraintValidatorTest extends UnitTestCase
         $this->translator->expects($this->exactly(2))
             ->method('trans')
             ->willReturnCallback(
-                $this->expectSequential([[$messages[0]], [$messages[1]]], $translated)
+                $this->expectSequential([
+                    [$messages[0], ['max' => self::MAX_SIZE], 'validators'],
+                    [$messages[1], ['max' => self::MAX_SIZE], 'validators'],
+                ], $translated)
             );
     }
 

@@ -10,6 +10,7 @@ use App\Shared\Infrastructure\Transformer\UuidTransformer;
 use App\Tests\Unit\UnitTestCase;
 use App\User\Domain\Entity\User;
 use App\User\Domain\Factory\UserFactory;
+use App\User\Infrastructure\Repository\MongoDBUserBatchRollback;
 use App\User\Infrastructure\Repository\MongoDBUserRepository;
 use Doctrine\Bundle\MongoDBBundle\ManagerRegistry;
 use Doctrine\ODM\MongoDB\DocumentManager;
@@ -18,6 +19,7 @@ use Doctrine\ODM\MongoDB\Query\Query;
 use function mb_strtolower;
 use function mb_strtoupper;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\NullLogger;
 
 /**
  * @psalm-type LegacyFallbackFixture = array{
@@ -180,6 +182,7 @@ final class MongoDBUserRepositoryLegacyFallbackTest extends UnitTestCase
                 $this->documentManager,
                 $this->registry,
                 self::BATCH_SIZE,
+                new MongoDBUserBatchRollback($this->documentManager, new NullLogger()),
             ])
             ->onlyMethods(['createQueryBuilder'])
             ->getMock();

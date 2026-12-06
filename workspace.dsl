@@ -121,6 +121,12 @@ workspace {
                     accountNotificationEventSubscriber = component "AccountNotificationEventSubscriber" "Queues one notification event per password, password-reset, e-mail, name, 2FA and session-revocation change, without secrets or e-mail addresses" "EventSubscriber" {
                         tags "Item"
                     }
+                    idempotentMessageGuard = component "IdempotentMessageGuard" "Runs the work of a message while its lease is active and, once it succeeded, at most once: skips a processed message, reports a message held by another worker as busy (the caller reschedules it without spending a retry) and releases a failed one. The lease fences only the claim record, not side effects of a stalled worker" "Guard" {
+                        tags "Item"
+                    }
+                    busyMessageRescheduler = component "BusyMessageRescheduler" "Sends a message that another worker holds again after the lease, through the default bus (injected lazily because the idempotency middleware is part of it), keeping the remembered RedeliveryStamp so the retry count is not reset" "Rescheduler" {
+                        tags "Item"
+                    }
                     publishAccountNotificationMessageHandler = component "PublishAccountNotificationMessageHandler" "Writes a queued account notification to the Kafka bus; a failure makes Messenger retry it" "MessageHandler" {
                         tags "Item"
                     }
@@ -178,6 +184,12 @@ workspace {
                     rdKafkaBusEnvelopePublisher = component "RdKafkaBusEnvelopePublisher" "Publishes bus envelopes to Kafka with an idempotent, acks=all producer" "Publisher" {
                         tags "Item"
                     }
+                    idempotentMessageMiddleware = component "IdempotentMessageMiddleware" "Claims the key of every received message that has one (IdempotentMessageInterface or IdempotencyStamp) so a redelivery is skipped, a message held by another worker is re-dispatched with a delay of the lease, keeping its key and retry count, and a failed one is released. Messages without a key (legacy messages queued before deploy) and SelfGuardedMessageInterface messages (UserRegisteredMessage, guarded by its batch handler) pass through without this guard" "Middleware" {
+                        tags "Item"
+                    }
+                    mongoDBProcessedMessageRepository = component "MongoDBProcessedMessageRepository" "Claims, completes and releases message keys with atomic MongoDB operations and a lease" "Repository" {
+                        tags "Item"
+                    }
                 }
 
                 avatarBucket = component "Avatar Bucket" "Stores re-encoded profile photos (AWS S3 or an S3-compatible store)" "S3 bucket" {
@@ -200,6 +212,9 @@ workspace {
                     tags "Database"
                 }
                 passkeyCredentialsCollection = component "Passkey credentials" "Stores passkey credential records with unique credential_id and user_id lookup indexes" "MongoDB collection passkey_credentials" {
+                    tags "Database"
+                }
+                processedMessagesCollection = component "Processed messages" "Stores the key of every consumed message with a TTL index on expires_at, so a redelivery is recognised" "MongoDB collection processed_messages" {
                     tags "Database"
                 }
                 webauthnLibrary = component "WebAuthn library" "Verifies WebAuthn attestation and assertion responses and serializes ceremony options" "web-auth/webauthn-lib" {
@@ -279,6 +294,12 @@ workspace {
                 updateUserCommandHandler -> accountNotificationEventSubscriber "publishes PasswordChangedEvent, EmailChangedEvent, UserUpdatedEvent and AllSessionsRevokedEvent"
                 accountNotificationEventSubscriber -> messenger "queues PublishAccountNotificationMessage"
                 messenger -> notificationEventsStream "stores and redelivers account notifications"
+                messenger -> idempotentMessageMiddleware "passes received messages through; messages without a key and self-guarded messages are not guarded here"
+                idempotentMessageMiddleware -> idempotentMessageGuard "runs received messages that have a key through"
+                idempotentMessageMiddleware -> busyMessageRescheduler "remembers the retry count of a received self-guarded message and asks to re-dispatch a message held by another worker"
+                busyMessageRescheduler -> messenger "re-dispatches a message held by another worker with a delay of the lease, without spending a retry"
+                idempotentMessageGuard -> mongoDBProcessedMessageRepository "claims message keys, then completes and releases them with the claim token, using"
+                mongoDBProcessedMessageRepository -> processedMessagesCollection "accesses data"
                 messenger -> publishAccountNotificationMessageHandler "delivers queued account notifications to"
                 publishAccountNotificationMessageHandler -> rdKafkaBusEnvelopePublisher "publishes the envelope with"
                 rdKafkaBusEnvelopePublisher -> kafka "writes id, type, occurredAt, userId and data records" "Kafka protocol"

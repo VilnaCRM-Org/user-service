@@ -23,11 +23,11 @@ jobs:
       - name: Setup test database
         run: make setup-test-db
 
-      - name: Run unit tests and collect coverage
-        run: make coverage-xml
+      - name: Run unit tests with the coverage gate and collect coverage
+        run: make unit-tests UNIT_COVERAGE_CLOVER=/coverage/unit.xml
 
-      - name: Copy coverage.xml to workspace
-        run: cp coverage/coverage.xml /tmp/coverage.xml
+      - name: Copy unit coverage report to host
+        run: docker cp user-service-php-1:/coverage/unit.xml /tmp/coverage.xml
 
       - name: Check if coverage.xml exists
         run: |

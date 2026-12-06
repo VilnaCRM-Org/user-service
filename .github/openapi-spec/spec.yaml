@@ -2365,6 +2365,7 @@ paths:
                 users:
                   type: array
                   minItems: 1
+                  maxItems: 100
                   uniqueItems: true
                   items: { type: object, required: [email, initials, password], properties: { email: { type: string, format: email, maxLength: 255 }, initials: { type: string, maxLength: 255, pattern: '^(?!\d).*\S.*$' }, password: { type: string, minLength: 8, maxLength: 64, pattern: '^(?=.*[0-9])(?=.*[A-Z]).{8,64}$' } }, additionalProperties: false, unevaluatedProperties: false }
             example:

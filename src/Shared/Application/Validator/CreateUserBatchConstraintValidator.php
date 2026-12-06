@@ -24,9 +24,12 @@ final class CreateUserBatchConstraintValidator extends ConstraintValidator
     {
         $messages = $this->payloadValidator->validate($value);
 
+        $parameters = ['max' => $this->payloadValidator->maxSize()];
+
         foreach ($messages as $message) {
-            $this->context->buildViolation($this->translator->trans($message))
-                ->addViolation();
+            $this->context->buildViolation(
+                $this->translator->trans($message, $parameters, 'validators')
+            )->addViolation();
         }
     }
 }

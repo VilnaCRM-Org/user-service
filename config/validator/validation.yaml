@@ -20,25 +20,26 @@ App\User\Application\DTO\UserRegisterDto:
 App\User\Application\DTO\UserRegisterBatchDto:
   properties:
     users:
-      - App\Shared\Application\Validator\Constraint\CreateUserBatch: ~
-      - All:
-          - Collection:
-              email:
-                - Email: { message: 'email.invalid' }
-                - NotBlank: { message: 'not.blank' }
-                - Length:
-                    max: 255
-                - App\Shared\Application\Validator\Constraint\UniqueEmail: ~
-              initials:
-                - NotBlank: { message: 'not.blank' }
-                - Length:
-                    max: 255
-                - App\Shared\Application\Validator\Constraint\Initials: ~
-              password:
-                - NotBlank: { message: 'not.blank' }
-                - Length:
-                    max: 255
-                - App\Shared\Application\Validator\Constraint\Password: ~
+      - Sequentially:
+          - App\Shared\Application\Validator\Constraint\CreateUserBatch: ~
+          - All:
+              - Collection:
+                  email:
+                    - Email: { message: 'email.invalid' }
+                    - NotBlank: { message: 'not.blank' }
+                    - Length:
+                        max: 255
+                    - App\Shared\Application\Validator\Constraint\UniqueEmail: ~
+                  initials:
+                    - NotBlank: { message: 'not.blank' }
+                    - Length:
+                        max: 255
+                    - App\Shared\Application\Validator\Constraint\Initials: ~
+                  password:
+                    - NotBlank: { message: 'not.blank' }
+                    - Length:
+                        max: 255
+                    - App\Shared\Application\Validator\Constraint\Password: ~
 
 App\User\Application\DTO\UserPatchDto:
   properties:

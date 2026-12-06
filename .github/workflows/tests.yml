@@ -33,21 +33,19 @@ jobs:
         run: make unit-tests UNIT_COVERAGE_CLOVER=/coverage/unit.xml
 
       - name: Execute Integration tests
-        run: make integration-tests INTEGRATION_COVERAGE_CLOVER=/coverage/integration.xml
+        run: make integration-tests
 
       # Dependabot PRs get no repository secrets (CODECOV_TOKEN), so only the upload is skipped.
-      - name: Copy coverage reports to host
+      - name: Copy unit coverage report to host
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        run: |
-          docker cp user-service-php-1:/coverage/unit.xml /tmp
-          docker cp user-service-php-1:/coverage/integration.xml /tmp
+        run: docker cp user-service-php-1:/coverage/unit.xml /tmp
 
       - name: Upload code coverage to Codecov
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
         uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: /tmp/unit.xml,/tmp/integration.xml
+          files: /tmp/unit.xml
           name: codecov-umbrella
           fail_ci_if_error: true
           verbose: true
