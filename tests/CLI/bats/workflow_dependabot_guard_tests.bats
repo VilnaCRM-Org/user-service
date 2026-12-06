@@ -23,11 +23,27 @@ setup() {
   workflows_dir="${WORKFLOWS_DIR:-.github/workflows}"
   checker="$BATS_TEST_TMPDIR/check_guards.py"
   cat > "$checker" <<'PY'
-import glob, os, sys
-try:
-    import yaml
-except ImportError:
-    sys.exit("PyYAML is required: apt-get install python3-yaml")
+import glob, json, os, subprocess, sys
+
+
+def load_yaml(path):
+    # PyYAML is tried first; the Symfony YAML component installed by Composer is the fallback.
+    try:
+        import yaml
+    except ImportError:
+        yaml = None
+    if yaml is not None:
+        with open(path, encoding="utf-8") as handle:
+            return yaml.safe_load(handle)
+    php = ('require "vendor/autoload.php"; echo json_encode('
+           'Symfony\\Component\\Yaml\\Yaml::parseFile($argv[1]));')
+    try:
+        decoded = subprocess.run(["php", "-r", php, path], check=True,
+                                 capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Cannot parse {path}: install PyYAML or run composer install ({error})")
+    return json.loads(decoded)
+
 
 directory, allowed_raw = sys.argv[1], sys.argv[2]
 allowed = set()
@@ -46,9 +62,10 @@ def permitted(workflow, job, step):
     )
 
 violations = []
-for path in sorted(glob.glob(os.path.join(directory, "*.yml"))):
+paths = glob.glob(os.path.join(directory, "*.yml")) + glob.glob(os.path.join(directory, "*.yaml"))
+for path in sorted(paths):
     workflow = os.path.basename(path)
-    document = yaml.safe_load(open(path))
+    document = load_yaml(path) or {}
     for job_id, job in (document.get("jobs") or {}).items():
         if guarded(job.get("if")) and not permitted(workflow, job_id, "*"):
             violations.append(f"{workflow}:{job_id}: job-level dependabot[bot] guard")
@@ -64,7 +81,7 @@ PY
 
 write_workflow() {
   mkdir -p "$BATS_TEST_TMPDIR/workflows"
-  cat > "$BATS_TEST_TMPDIR/workflows/workflow.yml"
+  cat > "$BATS_TEST_TMPDIR/workflows/${1:-workflow.yml}"
 }
 
 @test "repository workflows only guard Dependabot where a secret or write token is needed" {
@@ -123,4 +140,23 @@ YAML
 
   run python3 "$checker" "$BATS_TEST_TMPDIR/workflows" "$ALLOWED_GUARDS"
   assert_success
+}
+
+@test "a guarded workflow with the .yaml extension is checked too" {
+  write_workflow workflow.yaml <<'YAML'
+name: fixture
+on:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run tests
+        if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
+        run: make tests
+YAML
+
+  run python3 "$checker" "$BATS_TEST_TMPDIR/workflows" "$ALLOWED_GUARDS"
+  assert_failure
+  assert_output --partial "workflow.yaml:build: step 'Run tests' has a dependabot[bot] guard"
 }
