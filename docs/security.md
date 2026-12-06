@@ -283,9 +283,12 @@ to `main` and every push to `main`, with no path filter, so it can be a required
 runs, with the same pinned versions locally and in CI. A finding fails the job; there are no ignore
 comments and no config ignores, so fix the cause. Every workflow also declares top-level
 least-privilege `permissions:`, a `concurrency:` group scoped to the workflow file
-(`github.workflow_ref`) and `timeout-minutes` on every job. The group cancels superseded
-pull-request runs, except in `memory-tests.yml`, which sets `cancel-in-progress: false` so a long
-soak run is never cut short by a newer push.
+(`github.workflow_ref`) and `timeout-minutes` on every job. Pull-request runs share a group per
+pull request, so a newer push cancels the superseded run, except in `memory-tests.yml`, which sets
+`cancel-in-progress: false` so a long soak run is never cut short. Every other event (a push to
+`main`, a schedule, a manual run) gets its own group from `github.run_id`, so it is never cancelled
+or replaced while pending. Only `autorelease.yml` and `publish-poc-images.yml` keep a fixed group,
+to run one release or one image publication at a time.
 
 **The gate runs the pull request's own copy.** A pull request can edit `workflow-lint.yml`,
 `scripts/lint-workflows.sh` or the pinned requirements and so weaken the gate that checks it. There

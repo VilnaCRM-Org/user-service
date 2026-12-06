@@ -43,6 +43,12 @@ def triggers(document):
     return value or {}
 
 
+# Every workflow uses the generic group: the workflow file identity plus the pull request number,
+# or the run id for every other event, so a newer push never replaces a pending run. Only these
+# workflows serialise on a fixed group on purpose (one release, one image publication at a time).
+GENERIC_GROUP = "${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}"
+FIXED_GROUPS = {"autorelease.yml": "autorelease", "publish-poc-images.yml": "poc-test-image-publication"}
+
 rule, directory = sys.argv[1], sys.argv[2]
 paths = glob.glob(os.path.join(directory, "*.yml")) + glob.glob(os.path.join(directory, "*.yaml"))
 problems = []
@@ -66,10 +72,11 @@ for path in sorted(paths):
             problems.append(f"{workflow}: no top-level concurrency group")
         elif rule == "groups":
             groups.setdefault(group, []).append(workflow)
-            if "github.workflow }}" in group.replace("github.workflow_ref }}", ""):
-                problems.append(f"{workflow}: the group uses the non-unique workflow name")
-            if "${{" in group and "github.workflow_ref" not in group and "github.ref" not in group:
-                problems.append(f"{workflow}: the group is not scoped to the workflow file or the ref")
+            if workflow in FIXED_GROUPS:
+                if group != FIXED_GROUPS[workflow]:
+                    problems.append(f"{workflow}: the fixed group must stay {FIXED_GROUPS[workflow]!r}")
+            elif group != GENERIC_GROUP:
+                problems.append(f"{workflow}: the group must be {GENERIC_GROUP!r}")
     if rule == "timeouts":
         for job_id, job in (document.get("jobs") or {}).items():
             if "timeout-minutes" not in job:
@@ -78,9 +85,6 @@ for path in sorted(paths):
         for name in triggers(document):
             if name in ("workflow_run", "pull_request_target"):
                 problems.append(f"{workflow}: uses the {name} trigger")
-for group, files in groups.items():
-    if len(files) > 1 and "github.workflow_ref" not in group:
-        problems.append(f"{group}: shared by {files}")
 print("\n".join(problems))
 sys.exit(1 if problems else 0)
 PY
@@ -96,16 +100,21 @@ PY
   assert_success
 }
 
-@test "concurrency groups are unique per workflow file and the generic group uses github.workflow_ref" {
+@test "every concurrency group is the generic per-file group or an allowed fixed group" {
   run python3 "$checker" groups "$workflows_dir"
   assert_success
-  run grep -L 'github.workflow_ref' .github/workflows/*.y*ml
-  # only the three workflows with their own fixed group may lack workflow_ref
-  assert_output --partial "autorelease.yml"
-  refute_output --partial "psalm.yml"
-  refute_output --partial "phpinsights.yml"
-  run grep -rn 'github.workflow }}' .github/workflows
-  assert_failure
+}
+
+@test "ref-only and pending-replacing concurrency groups are rejected" {
+  for group in '${{ github.ref }}' "\${{ format('{0}', github.ref) }}" \
+    '${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.ref }}'; do
+    dir="$BATS_TEST_TMPDIR/group-$RANDOM"
+    mkdir -p "$dir"
+    printf '%s\n' 'name: g' 'on: push' 'permissions: {}' 'concurrency:' "  group: $group" 'jobs: {}' > "$dir/g.yml"
+    run python3 "$checker" groups "$dir"
+    assert_failure
+    assert_output --partial "g.yml: the group must be"
+  done
 }
 
 @test "no two workflows share a name that a concurrency group could be built from" {
