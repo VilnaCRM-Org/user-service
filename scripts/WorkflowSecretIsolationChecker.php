@@ -143,6 +143,9 @@ final class WorkflowSecretIsolationChecker
         if ($this->permissions->grantsContentsWrite($node['permissions'] ?? null)) {
             $problems[] = 'pull_request workflow grants contents: write';
         }
+        if ($this->permissions->grantsPackagesWrite($node['permissions'] ?? null)) {
+            $problems[] = 'pull_request workflow grants packages: write';
+        }
 
         return $problems;
     }
