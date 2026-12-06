@@ -20,7 +20,6 @@ check_run|openapi-diff|github-actions
 check_run|Openapi-diff|github-actions
 check_run|Run Bats Core Tests|github-actions
 check_run|Behat|github-actions
-check_run|test-and-report|github-actions
 status_context|CodeRabbit|coderabbitai
 status_context|qlty check|qltysh
 status_context|qlty fmt|qltysh

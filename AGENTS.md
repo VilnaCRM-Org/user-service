@@ -207,12 +207,12 @@ The User Service handles user registration, authentication, password reset, and 
 
 ### Testing Commands
 
-- `make unit-tests` — Run unit tests
+- `make unit-tests` — Run unit tests; fails below 100% line coverage (also enforced in the PHPUnit PR workflow)
 - `make integration-tests` — Integration tests
 - `make behat` — E2E tests via BDD scenarios
 - `make all-tests` — Run complete test suite
 - `make setup-test-db` — Create test database
-- `make tests-with-coverage` — Generate coverage
+- `make tests-with-coverage` — Generate coverage (local, one combined clover file)
 - `make infection` — Mutation testing
 
 ### Code Quality Commands (Run Before Every Commit)

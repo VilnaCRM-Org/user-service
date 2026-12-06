@@ -102,11 +102,11 @@ make ci
 
 | Check             | Command                    | Purpose                     |
 | ----------------- | -------------------------- | --------------------------- |
-| Unit tests        | `make unit-tests`          | Domain/Application logic    |
+| Unit tests        | `make unit-tests`          | Domain/Application logic; fails below 100% line coverage (`scripts/check-line-coverage.sh`) |
 | Integration tests | `make integration-tests`   | Component interactions      |
 | E2E tests         | `make behat`               | Full user scenarios (Behat) |
 | All tests         | `make all-tests`           | Unit + Integration + E2E    |
-| Test coverage     | `make tests-with-coverage` | Generate coverage report    |
+| Test coverage     | `make tests-with-coverage` | Generate coverage report (local; CI uses `unit-tests` + `integration-tests` with clover output) |
 | Mutation tests    | `make infection`           | Test quality validation     |
 
 ## Routing to Specialized Skills

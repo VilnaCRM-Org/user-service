@@ -25,6 +25,7 @@ LOCKED_CONFIG_FILES=(
     "phpmd-strict.xml"
     "phpmd.tests.xml"
     ".php-cs-fixer.dist.php"
+    "codecov.yml"
 )
 
 REQUIRED_DIRS=(

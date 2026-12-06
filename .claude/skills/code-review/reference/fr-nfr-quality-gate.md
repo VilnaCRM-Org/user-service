@@ -72,7 +72,7 @@ Expected checks for this repository include: PHPUnit, Behat, K6, Infection,
 Schemathesis, Spectral Lint, `Openapi-diff@GraphQL spec backward comparability`,
 `openapi-diff@openapi-diff`, Psalm, PHP Insights checks, Deptrac, lint,
 symfony-checks, Run Bats Core Tests, Cache Integration Tests, Memory leak tests,
-test-and-report, qlty check, qlty fmt, CodeRabbit, and security/snyk (Kravalg).
+qlty check, qlty fmt, CodeRabbit, and security/snyk (Kravalg).
 If a check is intentionally absent for a PR, record the reason and the
 workflow/config evidence proving why it is not applicable. Use
 `check-name@workflow-name` when two expected checks differ only by casing or

@@ -212,25 +212,15 @@ phpinsights: phpmd ## Instant PHP quality checks, static analysis, and complexit
 	$(EXEC_ENV) ./vendor/bin/phpinsights --no-interaction --flush-cache --fix --ansi --disable-security-check
 	$(EXEC_ENV) ./vendor/bin/phpinsights analyse tests --no-interaction --flush-cache --fix --disable-security-check --config-path=phpinsights-tests.php
 
-unit-tests: ## Run unit tests
+unit-tests: ## Run unit tests with the 100% line-coverage gate (UNIT_COVERAGE_CLOVER=<path> also writes a clover file)
 	@echo "Running unit tests with coverage requirement of 100%..."
-	@$(RUN_TESTS_COVERAGE) --testsuite=Unit 2>&1 | tee /tmp/phpunit_output.txt
-	@if grep -aEq "FAILURES!|ERRORS!" /tmp/phpunit_output.txt; then \
+	@bash -c 'set -o pipefail; $(RUN_TESTS_COVERAGE) --testsuite=Unit $(if $(UNIT_COVERAGE_CLOVER),--coverage-clover $(UNIT_COVERAGE_CLOVER)) 2>&1 | tee /tmp/phpunit_output.txt'; \
+	status=$$?; \
+	if [ $$status -ne 0 ]; then \
 		echo "❌ TEST FAILURE: Some unit tests failed"; \
-		exit 1; \
+		exit $$status; \
 	fi
-	@coverage=$$(sed 's/\x1b\[[0-9;]*m//g' /tmp/phpunit_output.txt | grep -a "^  Lines:" | awk '{print $$2}' | sed 's/%//' | head -1); \
-	if [ -n "$$coverage" ]; then \
-		if [ $$(echo "$$coverage < 100" | bc -l) -eq 1 ]; then \
-			echo "❌ COVERAGE FAILURE: Line coverage is $$coverage%, but 100% is required. Please cover all lines of code and achieve the 100% code coverage"; \
-			exit 1; \
-		else \
-			echo "✅ COVERAGE SUCCESS: Line coverage is $$coverage%"; \
-		fi; \
-	else \
-		echo "❌ ERROR: Could not parse coverage from output"; \
-		exit 1; \
-	fi
+	@./scripts/check-line-coverage.sh /tmp/phpunit_output.txt
 
 deptrac: ## Check directory structure
 	$(EXEC_ENV) $(DEPTRAC) analyse --config-file=deptrac.yaml --report-uncovered --fail-on-uncovered
@@ -242,8 +232,8 @@ behat: setup-test-db clear-test-expression-language-caches ## A php framework fo
 	APP_ENV=test APP_DEBUG=0 $(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack kafka
 	$(EXEC_ENV) $(BEHAT_ENV) $(BEHAT)
 
-integration-tests: setup-test-db ## Run integration tests
-	$(RUN_TESTS_COVERAGE) --testsuite=Integration
+integration-tests: setup-test-db ## Run integration tests (INTEGRATION_COVERAGE_CLOVER=<path> also writes a clover file)
+	$(RUN_TESTS_COVERAGE) --testsuite=Integration $(if $(INTEGRATION_COVERAGE_CLOVER),--coverage-clover $(INTEGRATION_COVERAGE_CLOVER))
 
 memory-tests: setup-test-db ## Run memory leak tests with 100% suite coverage and endpoint inventory enforcement
 	@echo "Running memory leak tests with strict inventory and coverage requirements..."
@@ -253,18 +243,7 @@ memory-tests: setup-test-db ## Run memory leak tests with 100% suite coverage an
 		echo "❌ TEST FAILURE: Some memory leak tests failed"; \
 		exit $$status; \
 	fi
-	@coverage=$$(sed 's/\x1b\[[0-9;]*m//g' /tmp/phpunit_memory_output.txt | grep -a "^  Lines:" | awk '{print $$2}' | sed 's/%//' | head -1); \
-	if [ -n "$$coverage" ]; then \
-		if [ $$(echo "$$coverage < 100" | bc -l) -eq 1 ]; then \
-			echo "❌ COVERAGE FAILURE: Memory suite line coverage is $$coverage%, but 100% is required. Please cover all memory test lines and keep endpoint inventory complete"; \
-			exit 1; \
-		else \
-			echo "✅ COVERAGE SUCCESS: Memory suite line coverage is $$coverage%"; \
-		fi; \
-	else \
-		echo "❌ ERROR: Could not parse memory suite coverage from output"; \
-		exit 1; \
-	fi
+	@./scripts/check-line-coverage.sh /tmp/phpunit_memory_output.txt "Memory suite"
 
 cache-performance-tests: setup-test-db ## Run cache performance integration tests
 	$(EXEC_ENV) $(PHPUNIT) tests/Integration/User/Infrastructure/Repository/CachePerformanceTest.php --testdox

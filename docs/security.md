@@ -391,7 +391,7 @@ paths differ.
 ### Accepted residual risk: CODECOV_TOKEN
 
 `CODECOV_TOKEN` is deliberately not in `PRIVILEGED_SECRETS`. It is upload-only and is used in the
-same job as the PR tests in `tests.yml` and `codecov.yml`, so PR code could misuse it only to
+same job as the PR tests in `tests.yml` (and the post-merge baseline run in `codecov.yml`), so PR code could misuse it only to
 upload fake coverage reports. It cannot write to the repository. This is an accepted residual
 risk.
 
