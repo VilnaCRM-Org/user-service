@@ -4,7 +4,7 @@ Bundle: `specs/573-k8s-migration-e14-e33/` · Reviewed artifacts: `research.md`,
 `prd.md`, `architecture.md`, `epics.md`, `run-summary.md` · Reviewed commit: `543dac3` (author draft) ·
 Date: 2026-12-06.
 
-Reviewer: an independent review agent (Claude Opus 5.5, run as a separate subagent by the orchestrator) that
+Reviewer: an independent review agent (run as a separate subagent by the orchestrator) that
 did not write any part of the bundle. It re-verified the bundle against the user-service tree at `543dac3`,
 the org bundle `specs/issue-307-k8s-native-platform/` (migration strategy, PRD, architecture, epics, org
 readiness report), the php-backend-sdlc plugin planning contract (`commands/sdlc-plan.md`) and the

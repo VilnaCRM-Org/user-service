@@ -26,15 +26,15 @@ run by the orchestrator as a separate subagent (section 2a) and was not faked.
 
 ### 2a. Subagent Execution Log
 
-| Phase                    | BMALPH command             | Agent                                         | Artifact owned                                                         |
-| ------------------------ | -------------------------- | --------------------------------------------- | ---------------------------------------------------------------------- |
-| Research                 | `analyst`                  | authoring worker                              | `research.md`                                                          |
-| Product brief            | `create-brief`             | authoring worker                              | `product-brief.md`                                                     |
-| PRD                      | `create-prd`               | authoring worker                              | `prd.md`                                                               |
-| Architecture             | `create-architecture`      | authoring worker                              | `architecture.md`                                                      |
-| Epics and stories        | `create-epics-stories`     | authoring worker                              | `epics.md`                                                             |
-| Implementation readiness | `implementation-readiness` | authoring worker (self-check, draft)          | first draft of `implementation-readiness.md`                           |
-| Independent review       | `implementation-readiness` | independent review subagent (Claude Opus 5.5) | final `implementation-readiness.md`; fixes in all five other artifacts |
+| Phase                    | BMALPH command             | Agent                                | Artifact owned                                                         |
+| ------------------------ | -------------------------- | ------------------------------------ | ---------------------------------------------------------------------- |
+| Research                 | `analyst`                  | authoring worker                     | `research.md`                                                          |
+| Product brief            | `create-brief`             | authoring worker                     | `product-brief.md`                                                     |
+| PRD                      | `create-prd`               | authoring worker                     | `prd.md`                                                               |
+| Architecture             | `create-architecture`      | authoring worker                     | `architecture.md`                                                      |
+| Epics and stories        | `create-epics-stories`     | authoring worker                     | `epics.md`                                                             |
+| Implementation readiness | `implementation-readiness` | authoring worker (self-check, draft) | first draft of `implementation-readiness.md`                           |
+| Independent review       | `implementation-readiness` | independent review subagent          | final `implementation-readiness.md`; fixes in all five other artifacts |
 
 ### 2b. Validation rounds
 
@@ -109,7 +109,7 @@ S21.1 in P0.
 | ----------------------------- | ------------------------------------------------------------------ |
 | `architecture.md`             | `f53819939e24cf619ce55a631b946ef660f6ce125356d976a3c79b516de85e60` |
 | `epics.md`                    | `27d6fb43da3ef0a5134dfc8ac845b26e8065153f191fbd5b8a292f14b634929c` |
-| `implementation-readiness.md` | `e91e2a40d0631b6111938f6c56b7c48a0eab34dbfaee6d539d59e0ba828d2a47` |
+| `implementation-readiness.md` | `c0cbfb412a45b4969c4a29d288a02124f75e365feb6ecf2e15ed1e435c8229a9` |
 | `prd.md`                      | `7ca7d5ac42dc87b8a4e3d500d875f229cd88919535e513d8d29bc8f1291a612f` |
 | `product-brief.md`            | `edafd2733424c80b6fb925af2cf222803af3f9d427d7ecca441aedf7576a0b0a` |
 | `research.md`                 | `7d07195c29b94b9d1b8ee1709c2bb48e7da99a5dad736391a9ddbbbdf7d3cd33` |
