@@ -62,9 +62,49 @@ AUTOFIX=".github/workflows/lint-autofix.yml"
   assert_failure
 }
 
-@test "no workflow commits the lint patch: the autofix patch is applied by the developer" {
-  run grep -rln -e 'workflow_run' -e 'lint-fixes-commit' .github/workflows
+# Lists the workflows that react to a pull request and can write to a repository branch.
+commit_capable_pull_request_workflows() {
+  python3 - "$1" <<'PY'
+import glob, os, re, sys
+patterns = [
+    r"\bgit\s+(?:-\S+\s+\S+\s+)*commit\b", r"\bgit\s+push\b", r"\bgit\s+am\b",
+    r"\bgit\s+apply\b[^\n]*--index", r"\bgit\s+apply\b[^\n]*--cached",
+    r"stefanzweifel/git-auto-commit-action", r"EndBug/add-and-commit",
+    r"peter-evans/create-pull-request", r"ad-m/github-push-action",
+]
+for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.y*ml"))):
+    text = open(path, encoding="utf-8").read()
+    on = re.search(r"^on:\s*\n((?:[ \t]+.*\n|\n)*)", text, re.M)
+    if not on or not re.search(r"^\s*pull_request\w*:", on.group(1), re.M):
+        continue
+    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    for pattern in patterns:
+        if re.search(pattern, code, re.I):
+            print(f"{os.path.basename(path)}: {pattern}")
+PY
+}
+
+@test "no pull_request workflow can commit, push or open a pull request" {
+  run commit_capable_pull_request_workflows .github/workflows
+  assert_success
+  assert_output ""
+}
+
+@test "the scan catches a pull_request workflow that commits and ignores scheduled ones" {
+  mkdir -p "$BATS_TEST_TMPDIR/wf"
+  printf 'name: x\non:\n  pull_request:\njobs:\n  a:\n    steps:\n      - run: git push origin HEAD\n      - uses: EndBug/add-and-commit@abc\n' > "$BATS_TEST_TMPDIR/wf/bad.yml"
+  printf 'name: y\non:\n  schedule:\n    - cron: "0 0 * * *"\njobs:\n  a:\n    steps:\n      - run: git push origin HEAD\n' > "$BATS_TEST_TMPDIR/wf/ok.yml"
+  run commit_capable_pull_request_workflows "$BATS_TEST_TMPDIR/wf"
+  assert_output --partial "bad.yml"
+  refute_output --partial "ok.yml"
+}
+
+@test "autorelease and template-sync are not pull_request workflows" {
+  run grep -E '^\s+pull_request' .github/workflows/autorelease.yml .github/workflows/template-sync.yml
   assert_failure
+}
+
+@test "the autofix workflow documents that the developer applies the patch with git apply" {
   run grep -F 'git apply' "$AUTOFIX"
   assert_success
 }

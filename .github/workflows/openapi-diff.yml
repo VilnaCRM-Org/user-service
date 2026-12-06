@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -50,8 +50,20 @@ jobs:
 
       - name: Fail when the committed openapi spec is stale
         run: |
-          if ! git diff --exit-code -- .github/openapi-spec/spec.yaml; then
-            echo "::error file=.github/openapi-spec/spec.yaml::The committed OpenAPI spec is out of date. Run 'make generate-openapi-spec' and commit .github/openapi-spec/spec.yaml."
+          spec=".github/openapi-spec/spec.yaml"
+          entries="$(git ls-files --stage -- "$spec")"
+          if [ "$(printf '%s\n' "$entries" | grep -c .)" -ne 1 ] || ! printf '%s\n' "$entries" | grep -q '^100644 '; then
+            echo "::error file=$spec::$spec must be one regular tracked file (mode 100644); it is deleted, a symlink or not tracked. Run 'make generate-openapi-spec' and commit it."
+            exit 1
+          fi
+          for part in .github .github/openapi-spec .github/openapi-spec/spec.yaml; do
+            if [ -L "$part" ]; then
+              echo "::error file=$spec::$part is a symlink; the spec must be a regular file in a regular directory."
+              exit 1
+            fi
+          done
+          if ! git diff --exit-code -- "$spec"; then
+            echo "::error file=$spec::The committed openapi spec is out of date. Run 'make generate-openapi-spec' and commit $spec."
             exit 1
           fi
 

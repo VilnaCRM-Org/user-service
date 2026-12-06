@@ -46,13 +46,23 @@ def triggers(document):
 rule, directory = sys.argv[1], sys.argv[2]
 paths = glob.glob(os.path.join(directory, "*.yml")) + glob.glob(os.path.join(directory, "*.yaml"))
 problems = []
+groups = {}
 for path in sorted(paths):
     workflow = os.path.basename(path)
     document = load_yaml(path) or {}
     if rule == "permissions" and "permissions" not in document:
         problems.append(f"{workflow}: no top-level permissions")
-    if rule == "concurrency" and not (document.get("concurrency") or {}).get("group"):
-        problems.append(f"{workflow}: no top-level concurrency group")
+    if rule in ("concurrency", "groups"):
+        concurrency = document.get("concurrency")
+        group = concurrency.get("group") if isinstance(concurrency, dict) else concurrency
+        if not group:
+            problems.append(f"{workflow}: no top-level concurrency group")
+        elif rule == "groups":
+            groups.setdefault(group, []).append(workflow)
+            if "github.workflow }}" in group.replace("github.workflow_ref }}", ""):
+                problems.append(f"{workflow}: the group uses the non-unique workflow name")
+            if "${{" in group and "github.workflow_ref" not in group and "github.ref" not in group:
+                problems.append(f"{workflow}: the group is not scoped to the workflow file or the ref")
     if rule == "timeouts":
         for job_id, job in (document.get("jobs") or {}).items():
             if "timeout-minutes" not in job:
@@ -61,6 +71,9 @@ for path in sorted(paths):
         for name in triggers(document):
             if name in ("workflow_run", "pull_request_target"):
                 problems.append(f"{workflow}: uses the {name} trigger")
+for group, files in groups.items():
+    if len(files) > 1 and "github.workflow_ref" not in group:
+        problems.append(f"{group}: shared by {files}")
 print("\n".join(problems))
 sys.exit(1 if problems else 0)
 PY
@@ -74,6 +87,23 @@ PY
 @test "every workflow declares a top-level concurrency group" {
   run python3 "$checker" concurrency "$workflows_dir"
   assert_success
+}
+
+@test "concurrency groups are unique per workflow file and the generic group uses github.workflow_ref" {
+  run python3 "$checker" groups "$workflows_dir"
+  assert_success
+  run grep -L 'github.workflow_ref' .github/workflows/*.y*ml
+  # only the three workflows with their own fixed group may lack workflow_ref
+  assert_output --partial "autorelease.yml"
+  refute_output --partial "psalm.yml"
+  refute_output --partial "phpinsights.yml"
+  run grep -rn 'github.workflow }}' .github/workflows
+  assert_failure
+}
+
+@test "no two workflows share a name that a concurrency group could be built from" {
+  run bash -c "grep -h '^name:' .github/workflows/*.y*ml | sort | uniq -d | grep -v '^name: code quality$'"
+  assert_failure
 }
 
 @test "every job declares timeout-minutes" {
@@ -112,6 +142,32 @@ YAML
   assert_success
   run grep -E '^  push:$' .github/workflows/workflow-lint.yml
   assert_success
+  run grep -F "    branches: ['main']" .github/workflows/workflow-lint.yml
+  assert_success
+  run grep -cF "    branches: ['main']" .github/workflows/workflow-lint.yml
+  assert_output "2"
+}
+
+@test "the drift checks require one tracked regular file and no symlinks" {
+  for wf in openapi-diff graphql-diff; do
+    run grep -F 'git ls-files --stage' ".github/workflows/$wf.yml"
+    assert_success
+    run grep -F "grep -q '^100644 '" ".github/workflows/$wf.yml"
+    assert_success
+    run grep -F 'if [ -L "$part" ]' ".github/workflows/$wf.yml"
+    assert_success
+    run grep -F 'git diff --exit-code -- "$spec"' ".github/workflows/$wf.yml"
+    assert_success
+  done
+}
+
+@test "CODEOWNERS covers the workflows and the lint gate" {
+  run grep -E '^/\.github/workflows/ @Kravalg @dmytrocraft$' .github/CODEOWNERS
+  assert_success
+  run grep -E '^/scripts/lint-workflows\.sh @Kravalg @dmytrocraft$' .github/CODEOWNERS
+  assert_success
+  run grep -E '^/scripts/workflow-lint/ @Kravalg @dmytrocraft$' .github/CODEOWNERS
+  assert_success
 }
 
 @test "the Workflow lint gate is read-only and does not persist credentials" {
@@ -121,8 +177,8 @@ YAML
   assert_failure
 }
 
-@test "the Workflow lint gate runs make lint-workflows" {
-  run grep -F 'run: make lint-workflows' .github/workflows/workflow-lint.yml
+@test "the Workflow lint gate runs the lint script directly" {
+  run grep -F 'run: bash scripts/lint-workflows.sh' .github/workflows/workflow-lint.yml
   assert_success
 }
 

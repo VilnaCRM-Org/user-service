@@ -1,7 +1,7 @@
 name: Workflow lint
 
 # Blocking gate for every workflow change (#450): actionlint and zizmor (--min-severity medium) run
-# through `make lint-workflows`, so a local run and CI use the same pinned versions
+# through scripts/lint-workflows.sh (also behind `make lint-workflows`), so a local run and CI use the same pinned versions
 # (scripts/lint-workflows.sh). It has no path filter so it can be a required check, and it is
 # read-only. zizmor runs its online audits with the read-only workflow token.
 on:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -31,6 +31,6 @@ jobs:
           persist-credentials: false
 
       - name: Lint workflows with actionlint and zizmor
-        run: make lint-workflows
+        run: bash scripts/lint-workflows.sh
         env:
           GH_TOKEN: ${{ github.token }}

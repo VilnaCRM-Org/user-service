@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -48,8 +48,20 @@ jobs:
 
       - name: Fail when the committed GraphQL spec is stale
         run: |
-          if ! git diff --exit-code -- .github/graphql-spec/spec; then
-            echo "::error file=.github/graphql-spec/spec::The committed GraphQL spec is out of date. Run 'make generate-graphql-spec' and commit .github/graphql-spec/spec."
+          spec=".github/graphql-spec/spec"
+          entries="$(git ls-files --stage -- "$spec")"
+          if [ "$(printf '%s\n' "$entries" | grep -c .)" -ne 1 ] || ! printf '%s\n' "$entries" | grep -q '^100644 '; then
+            echo "::error file=$spec::$spec must be one regular tracked file (mode 100644); it is deleted, a symlink or not tracked. Run 'make generate-graphql-spec' and commit it."
+            exit 1
+          fi
+          for part in .github .github/graphql-spec .github/graphql-spec/spec; do
+            if [ -L "$part" ]; then
+              echo "::error file=$spec::$part is a symlink; the spec must be a regular file in a regular directory."
+              exit 1
+            fi
+          done
+          if ! git diff --exit-code -- "$spec"; then
+            echo "::error file=$spec::The committed GraphQL spec is out of date. Run 'make generate-graphql-spec' and commit $spec."
             exit 1
           fi
 

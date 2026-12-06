@@ -242,27 +242,36 @@ workflow file of a `pull_request` run comes from the pull request itself, so a j
 workflow can never be made safe by its own steps: the PR can edit the job to print the secret.
 
 The repository therefore has **no privileged pull-request automation**. No workflow uses the
-`workflow_run` or `pull_request_target` trigger, and no workflow that reacts to a pull request
-holds a secret, a token-minting action or a write-capable token. Nothing commits to a contributor's
-branch. `tests/CLI/bats/workflow_hardening_tests.bats` enforces this.
+`workflow_run` or `pull_request_target` trigger. The guarantee for `pull_request` workflows is: no
+repository-write credential (`contents: write`, `packages: write`) and no token-minting secret (the
+GitHub App id and private key, a signing key). Nothing commits to a contributor's branch.
+`make check-workflow-secret-isolation` (part of `make ci`) enforces it, and
+`tests/CLI/bats/workflow_hardening_tests.bats` enforces the absence of `workflow_run` and
+`pull_request_target`. Three narrow exceptions exist, none of which can write repository content:
+
+- `tests.yml` passes the upload-only `CODECOV_TOKEN` to the Codecov upload (see
+  [Accepted residual risk: CODECOV_TOKEN](#accepted-residual-risk-codecov_token));
+- the GraphQL Inspector job of `graphql-diff.yml` holds `checks: write` to create a check run;
+- `psalm.yml` holds `security-events: write` to upload SARIF to code scanning.
 
 **Read-only pull_request workflows.** `graphql-diff.yml`, `code-lint-and-prettify.yml`,
 `lint-autofix.yml`, `openapi-diff.yml` and `workflow-lint.yml` run the PR's code (`composer`, `make`,
 `docker`, super-linter, `bin/console`). They have no secret, no token-minting action, no
 `contents: write` (at workflow or job level) and every `actions/checkout` sets
-`persist-credentials: false`. Narrow scopes such as `checks: write` for GraphQL Inspector are
-allowed.
+`persist-credentials: false`. Their only extra scope is `checks: write` for GraphQL Inspector.
 
 - **Generated specs are a drift check.** `openapi-diff.yml` and `graphql-diff.yml` regenerate the
   OpenAPI and GraphQL specs and fail with `git diff --exit-code` when the committed
-  `.github/openapi-spec/spec.yaml` or `.github/graphql-spec/spec` differs. The developer runs
+  `.github/openapi-spec/spec.yaml` or `.github/graphql-spec/spec` differs. They also fail unless the
+  spec is exactly one tracked regular file (mode 100644, so a deleted or symlinked spec is caught) and
+  neither the file nor a parent directory is a symlink. The developer runs
   `make generate-openapi-spec` or `make generate-graphql-spec` locally and commits the result;
   no bot pushes it.
 - **Lint fixes are a patch.** `code-lint-and-prettify.yml` only validates: its blocking `lint` job
   fails on a finding and never fixes or uploads anything. `lint-autofix.yml` runs only for a pull
   request that carries the `lint-autofix` label, is not a required check and uploads the fixes as
-  the `lint-fixes-patch` artifact. The developer downloads the artifact and runs `git apply` in
-  the branch. `scripts/validate-lint-patch.sh <patch-file> <repo-dir>` can check a downloaded patch
+  the `lint-fixes-patch` artifact (a zip holding `lint-fixes.patch`). The developer downloads and
+  extracts the artifact and runs `git apply lint-fixes.patch` in the branch. `scripts/validate-lint-patch.sh <patch-file> <repo-dir>` can check a downloaded patch
   first: it accepts only a git diff that modifies the content of existing regular files and
   rejects mode changes, symlinks, renames, copies, new and deleted files, paths under `.git` or
   `.github/workflows/`, absolute paths and `..`, and finally runs `git apply --check`.
@@ -270,10 +279,21 @@ allowed.
 **Workflow hardening gate.** `workflow-lint.yml` (job `workflow-lint`) runs on every pull request
 to `main` and every push to `main`, with no path filter, so it can be a required check. It runs
 [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://github.com/zizmorcore/zizmor)
-(`--min-severity medium`) through `make lint-workflows`, with the same pinned versions locally and
-in CI. A finding fails the job; there are no ignore comments and no config ignores, so fix the
-cause. Every workflow also declares top-level least-privilege `permissions:`, a `concurrency:`
-group that cancels superseded pull-request runs, and `timeout-minutes` on every job.
+(`--min-severity medium`) through `bash scripts/lint-workflows.sh`, which `make lint-workflows` also
+runs, with the same pinned versions locally and in CI. A finding fails the job; there are no ignore
+comments and no config ignores, so fix the cause. Every workflow also declares top-level
+least-privilege `permissions:`, a `concurrency:` group scoped to the workflow file
+(`github.workflow_ref`) and `timeout-minutes` on every job. The group cancels superseded
+pull-request runs, except in `memory-tests.yml`, which sets `cancel-in-progress: false` so a long
+soak run is never cut short by a newer push.
+
+**The gate runs the pull request's own copy.** A pull request can edit `workflow-lint.yml`,
+`scripts/lint-workflows.sh` or the pinned requirements and so weaken the gate that checks it. There
+is no trusted alternative without `pull_request_target` or `workflow_run`, which this repository
+does not use. `.github/CODEOWNERS` therefore lists `/.github/workflows/`, `/scripts/lint-workflows.sh`
+and `/scripts/workflow-lint/`, and the gate is only trustworthy when an administrator enables
+"Require review from Code Owners" in the branch protection of `main` and adds `Workflow lint` as a
+required check.
 
 ### What the checker enforces
 

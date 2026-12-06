@@ -183,13 +183,14 @@ Additionally, we use:
   JavaScript files with Super-Linter and blocks the pull request on a finding; it never fixes or
   pushes anything. The generated specs under `.github/openapi-spec/` and `.github/graphql-spec/`
   and the K6 scripts under `tests/Load/` (gated by the ESLint workflow) are excluded. To get the Prettier fixes as a patch, add the `lint-autofix`
-  label to the pull request, download the `lint-fixes-patch` artifact of the `Lint autofix` run and
-  apply it in your branch with `git apply lint-fixes.patch`, then commit the result. No bot commits to your branch (see
+  label to the pull request, download the `lint-fixes-patch` artifact (a zip) of the `Lint autofix` run, extract it to get
+  `lint-fixes.patch`, apply it in your branch with `git apply lint-fixes.patch`, then commit the result. No bot commits to your branch (see
   [CI credential isolation](security.md#ci-credential-isolation)). The `Lint autofix` workflow is not a required check.
 - **Generated specs** (blocking drift check): `openapi-diff` and `GraphQL spec backward comparability` regenerate the OpenAPI and GraphQL specs and fail when the committed
   `.github/openapi-spec/spec.yaml` or `.github/graphql-spec/spec` differs. After an API change run `make generate-openapi-spec` and
   `make generate-graphql-spec` locally and commit the result; the make targets produce the same bytes as CI.
-- **Workflow lint** (blocking): every pull request runs actionlint and zizmor (`--min-severity medium`) over `.github/workflows/`. Run
+- **Workflow lint**: every pull request to `main` and every push to `main` runs actionlint and zizmor (`--min-severity medium`) over `.github/workflows/`. It blocks merging only once an administrator adds `Workflow lint` as a required check
+  (see [CI credential isolation](security.md#ci-credential-isolation)). Run
   `make lint-workflows` locally before pushing a workflow change. A finding fails the job; fix the cause, there are no ignore comments.
   Every workflow also needs top-level `permissions:`, a `concurrency:` group and `timeout-minutes` on every job
   (`tests/CLI/bats/workflow_hardening_tests.bats`).
