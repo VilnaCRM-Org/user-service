@@ -27,15 +27,19 @@ if printf '%s\n' "$clean_output" | grep -aEq "FAILURES!|ERRORS!"; then
     exit 1
 fi
 
-coverage="$(printf '%s\n' "$clean_output" | grep -a "^  Lines:" | head -1 | awk '{print $2}' | sed 's/%//' || true)"
+lines_row="$(printf '%s\n' "$clean_output" | grep -a "^  Lines:" | head -1 || true)"
+coverage="$(printf '%s\n' "$lines_row" | awk '{print $2}' | sed 's/%//')"
+counts="$(printf '%s\n' "$lines_row" | sed -nE 's/.*\(([0-9]+)\/([0-9]+)\).*/\1 \2/p')"
+covered="${counts%% *}"
+total="${counts##* }"
 
-if ! printf '%s\n' "$coverage" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
+if ! printf '%s\n' "$coverage" | grep -Eq '^[0-9]+(\.[0-9]+)?$' || [ -z "$counts" ] || [ "$total" -eq 0 ]; then
     echo "❌ ERROR: Could not parse ${label:+$label }coverage from output"
     exit 1
 fi
 
-if awk -v c="$coverage" 'BEGIN { exit !(c < 100) }'; then
-    echo "❌ COVERAGE FAILURE: $subject is $coverage%, but 100% is required. Please cover all lines of code and achieve the 100% code coverage"
+if [ "$covered" -ne "$total" ] || awk -v c="$coverage" 'BEGIN { exit !(c < 100) }'; then
+    echo "❌ COVERAGE FAILURE: $subject is $coverage%, but 100% is required ($covered/$total lines covered). Please cover all lines of code and achieve the 100% code coverage"
     exit 1
 fi
 

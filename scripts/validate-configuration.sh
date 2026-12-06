@@ -117,6 +117,7 @@ check_git_changes_to_config() {
 
     local modified_files=()
     local comparison_successful=false
+    local base_commit="HEAD"
 
     if git rev-parse --is-shallow-repository 2>/dev/null | grep -q "true"; then
         print_info "  -> Shallow clone detected; attempting to fetch base ref..."
@@ -133,11 +134,13 @@ check_git_changes_to_config() {
             merge_base="$(git merge-base "$ref" HEAD 2>/dev/null || true)"
 
             if [ -n "$merge_base" ]; then
+                base_commit="$merge_base"
                 while IFS= read -r line; do
                     [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
                 done < <(git diff --name-only "$merge_base" HEAD 2>/dev/null || true)
             else
                 add_warning "Could not compute merge-base with $ref; falling back to $ref..HEAD diff"
+                base_commit="$ref"
                 while IFS= read -r line; do
                     [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
                 done < <(git diff --name-only "$ref" HEAD 2>/dev/null || true)
@@ -174,7 +177,11 @@ check_git_changes_to_config() {
     for modified_file in "${modified_files[@]}"; do
         for config_file in "${config_files[@]}"; do
             if [ "$modified_file" = "$config_file" ]; then
-                modified_config+=("$modified_file")
+                # A locked file that does not exist at the comparison base is being
+                # introduced, not modified; only existing locked files are protected.
+                if git cat-file -e "$base_commit:${modified_file#$PROJECT_ROOT/}" 2>/dev/null; then
+                    modified_config+=("$modified_file")
+                fi
                 break
             fi
         done

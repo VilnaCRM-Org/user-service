@@ -96,3 +96,31 @@ write_summary() {
 
   assert_failure
 }
+
+@test "coverage gate fails when the rounded percentage is 100.00% but a line is uncovered" {
+  write_summary "100.00%" "19999/20000"
+
+  run "$SCRIPT" "$OUTPUT_FILE"
+
+  assert_failure
+  assert_output --partial "COVERAGE FAILURE"
+  assert_output --partial "19999/20000"
+}
+
+@test "coverage gate fails when the Lines row has no covered/total counts" {
+  printf '  Lines:   100.00%%\n' > "$OUTPUT_FILE"
+
+  run "$SCRIPT" "$OUTPUT_FILE"
+
+  assert_failure
+  assert_output --partial "Could not parse coverage from output"
+}
+
+@test "coverage gate fails when there are zero executable lines" {
+  write_summary "100.00%" "0/0"
+
+  run "$SCRIPT" "$OUTPUT_FILE"
+
+  assert_failure
+  assert_output --partial "Could not parse coverage from output"
+}
