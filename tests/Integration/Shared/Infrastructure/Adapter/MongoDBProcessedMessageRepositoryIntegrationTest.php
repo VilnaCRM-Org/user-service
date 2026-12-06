@@ -79,13 +79,21 @@ final class MongoDBProcessedMessageRepositoryIntegrationTest extends SharedInteg
 
     public function testAnExpiredLeaseIsTakenOverAtomically(): void
     {
-        $stale = $this->repository->claim('Type', $this->messageId);
-        $this->expireLease('Type');
+        $this->collection()->dropIndex('expires_at_1');
 
-        $taken = $this->repository->claim('Type', $this->messageId);
+        try {
+            $this->insertStaleProcessingLease('Type');
+            $taken = $this->repository->claim('Type', $this->messageId);
+            $document = $this->collection()->findOne($this->idFilter('Type'));
+        } finally {
+            $this->documentManager->getSchemaManager()
+                ->ensureDocumentIndexes(ProcessedMessage::class);
+        }
 
         self::assertSame(ClaimResult::Claimed, $taken->result);
-        self::assertNotSame($stale->token, $taken->token);
+        self::assertNotSame('stale-token', $taken->token);
+        self::assertSame('stale', $document['fixture']);
+        self::assertSame($taken->token, $document['token']);
         self::assertSame(ClaimResult::Busy, $this->claimResult('Type'));
     }
 
@@ -215,6 +223,17 @@ final class MongoDBProcessedMessageRepositoryIntegrationTest extends SharedInteg
                 ],
             ]
         );
+    }
+
+    private function insertStaleProcessingLease(string $type): void
+    {
+        $this->collection()->insertOne([
+            '_id' => $type . ':' . $this->messageId,
+            'status' => 'processing',
+            'token' => 'stale-token',
+            'expires_at' => new UTCDateTime(new DateTimeImmutable('-1 minute')),
+            'fixture' => 'stale',
+        ]);
     }
 
     private function busWithHandler(callable $handler): MessageBus
