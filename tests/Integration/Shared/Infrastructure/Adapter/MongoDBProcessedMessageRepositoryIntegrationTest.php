@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Shared\Infrastructure\Adapter;
 
+use App\Shared\Application\Bus\Guard\BusyMessageRescheduler;
 use App\Shared\Application\Bus\Guard\IdempotentMessageGuard;
 use App\Shared\Application\Factory\DelayedEnvelopeFactory;
 use App\Shared\Domain\Entity\ProcessedMessage;
@@ -242,8 +243,10 @@ final class MongoDBProcessedMessageRepositoryIntegrationTest extends SharedInteg
             new IdempotentMessageMiddleware(
                 new IdempotentMessageGuard($this->repository, new NullLogger()),
                 new UuidFactory(),
-                $this->container->get(MessageBusInterface::class),
-                new DelayedEnvelopeFactory(300)
+                new BusyMessageRescheduler(
+                    $this->container->get(MessageBusInterface::class),
+                    new DelayedEnvelopeFactory(300)
+                )
             ),
             new HandleMessageMiddleware(
                 new HandlersLocator([IdempotentTestMessage::class => [$handler]])

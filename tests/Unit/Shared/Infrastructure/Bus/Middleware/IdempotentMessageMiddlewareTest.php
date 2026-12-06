@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Infrastructure\Bus\Middleware;
 
+use App\Shared\Application\Bus\Guard\BusyMessageRescheduler;
 use App\Shared\Application\Bus\Guard\IdempotentMessageGuard;
 use App\Shared\Application\Factory\DelayedEnvelopeFactory;
 use App\Shared\Domain\ValueObject\ClaimResult;
@@ -17,16 +18,13 @@ use App\Tests\Unit\UnitTestCase;
 use ArrayObject;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\NullLogger;
-use ReflectionClass;
 use RuntimeException;
 use stdClass;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
-use Symfony\Component\Messenger\Stamp\HandlerArgumentsStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
@@ -40,6 +38,7 @@ final class IdempotentMessageMiddlewareTest extends UnitTestCase
     private CountingTerminalMiddleware $terminal;
     private MessageBus $bus;
     private MessageBusInterface&MockObject $rescheduleBus;
+    private BusyMessageRescheduler $rescheduler;
 
     #[\Override]
     protected function setUp(): void
@@ -49,12 +48,15 @@ final class IdempotentMessageMiddlewareTest extends UnitTestCase
         $this->repository = new InMemoryProcessedMessageRepository();
         $this->terminal = new CountingTerminalMiddleware();
         $this->rescheduleBus = $this->createMock(MessageBusInterface::class);
+        $this->rescheduler = new BusyMessageRescheduler(
+            $this->rescheduleBus,
+            new DelayedEnvelopeFactory(self::LEASE_SECONDS)
+        );
         $this->bus = new MessageBus([
             new IdempotentMessageMiddleware(
                 new IdempotentMessageGuard($this->repository, new NullLogger()),
                 new UuidFactory(),
-                $this->rescheduleBus,
-                new DelayedEnvelopeFactory(self::LEASE_SECONDS)
+                $this->rescheduler
             ),
             $this->terminal,
         ]);
@@ -168,38 +170,41 @@ final class IdempotentMessageMiddlewareTest extends UnitTestCase
         self::assertNull($this->terminal->firstSeen()->last(IdempotencyStamp::class));
     }
 
-    public function testReceivedSelfGuardedMessageGetsItsRedeliveryAsAHandlerArgument(): void
+    public function testReceivedSelfGuardedMessageKeepsItsRetryCountWhenRescheduled(): void
     {
         $redelivery = new RedeliveryStamp(2);
+        $message = new SelfGuardedTestMessage();
+        $envelope = new Envelope($message, [new ReceivedStamp('async'), $redelivery]);
+        $dispatched = $this->captureRescheduled();
 
-        $this->bus->dispatch(new Envelope(new SelfGuardedTestMessage(), [
-            new ReceivedStamp('async'),
-            $redelivery,
-        ]));
+        $this->bus->dispatch($envelope);
+        $this->rescheduler->reschedule($message);
 
-        $stamps = $this->terminal->firstSeen()->all(HandlerArgumentsStamp::class);
-        self::assertCount(1, $stamps);
-        self::assertSame([$redelivery], $stamps[0]->getAdditionalArguments());
+        self::assertSame($message, $this->terminal->firstSeen()->getMessage());
+        self::assertCount(1, $dispatched);
+        self::assertSame([$redelivery], $dispatched[0]->all(RedeliveryStamp::class));
     }
 
-    public function testReceivedSelfGuardedMessageWithoutRedeliveryGetsNoHandlerArgument(): void
+    public function testReceivedSelfGuardedMessageWithoutRedeliveryRemembersNothing(): void
     {
-        $this->bus->dispatch(new Envelope(
-            new SelfGuardedTestMessage(),
-            [new ReceivedStamp('async')]
-        ));
+        $message = new SelfGuardedTestMessage();
+        $dispatched = $this->captureRescheduled();
 
-        self::assertSame([], $this->terminal->firstSeen()->all(HandlerArgumentsStamp::class));
+        $this->bus->dispatch(new Envelope($message, [new ReceivedStamp('async')]));
+        $this->rescheduler->reschedule($message);
+
+        self::assertSame([], $dispatched[0]->all(RedeliveryStamp::class));
     }
 
-    public function testDispatchedSelfGuardedMessageGetsNoHandlerArgument(): void
+    public function testDispatchedSelfGuardedMessageRemembersNoRetryCount(): void
     {
-        $this->bus->dispatch(new Envelope(
-            new SelfGuardedTestMessage(),
-            [new RedeliveryStamp(1)]
-        ));
+        $message = new SelfGuardedTestMessage();
+        $dispatched = $this->captureRescheduled();
 
-        self::assertSame([], $this->terminal->firstSeen()->all(HandlerArgumentsStamp::class));
+        $this->bus->dispatch(new Envelope($message, [new RedeliveryStamp(1)]));
+        $this->rescheduler->reschedule($message);
+
+        self::assertSame([], $dispatched[0]->all(RedeliveryStamp::class));
     }
 
     public function testDispatchedMessageWithoutKeyGetsAUuidStamp(): void
@@ -225,18 +230,6 @@ final class IdempotentMessageMiddlewareTest extends UnitTestCase
         $this->bus->dispatch(new Envelope(new IdempotentTestMessage($this->faker->uuid())));
 
         self::assertNull($this->terminal->firstSeen()->last(IdempotencyStamp::class));
-    }
-
-    public function testTheRescheduleBusIsLazyBecauseTheMiddlewareIsPartOfIt(): void
-    {
-        $parameter = (new ReflectionClass(IdempotentMessageMiddleware::class))
-            ->getConstructor()
-            ?->getParameters()[2];
-        $attributes = $parameter?->getAttributes(Autowire::class) ?? [];
-
-        self::assertCount(1, $attributes);
-        self::assertSame('bus', $parameter?->getName());
-        self::assertTrue($attributes[0]->newInstance()->lazy);
     }
 
     private function holdByAnotherWorker(IdempotentTestMessage $message): void

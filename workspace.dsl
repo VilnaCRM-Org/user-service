@@ -124,6 +124,9 @@ workspace {
                     idempotentMessageGuard = component "IdempotentMessageGuard" "Runs the work of a message while its lease is active and, once it succeeded, at most once: skips a processed message, reports a message held by another worker as busy (the caller reschedules it without spending a retry) and releases a failed one. The lease fences only the claim record, not side effects of a stalled worker" "Guard" {
                         tags "Item"
                     }
+                    busyMessageRescheduler = component "BusyMessageRescheduler" "Sends a message that another worker holds again after the lease, through the default bus (injected lazily because the idempotency middleware is part of it), keeping the remembered RedeliveryStamp so the retry count is not reset" "Rescheduler" {
+                        tags "Item"
+                    }
                     publishAccountNotificationMessageHandler = component "PublishAccountNotificationMessageHandler" "Writes a queued account notification to the Kafka bus; a failure makes Messenger retry it" "MessageHandler" {
                         tags "Item"
                     }
@@ -293,7 +296,8 @@ workspace {
                 messenger -> notificationEventsStream "stores and redelivers account notifications"
                 messenger -> idempotentMessageMiddleware "passes received messages through; messages without a key and self-guarded messages are not guarded here"
                 idempotentMessageMiddleware -> idempotentMessageGuard "runs received messages that have a key through"
-                idempotentMessageMiddleware -> messenger "re-dispatches a message held by another worker with a delay of the lease, without spending a retry"
+                idempotentMessageMiddleware -> busyMessageRescheduler "remembers the retry count of a received self-guarded message and asks to re-dispatch a message held by another worker"
+                busyMessageRescheduler -> messenger "re-dispatches a message held by another worker with a delay of the lease, without spending a retry"
                 idempotentMessageGuard -> mongoDBProcessedMessageRepository "claims message keys, then completes and releases them with the claim token, using"
                 mongoDBProcessedMessageRepository -> processedMessagesCollection "accesses data"
                 messenger -> publishAccountNotificationMessageHandler "delivers queued account notifications to"

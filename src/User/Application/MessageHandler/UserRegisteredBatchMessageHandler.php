@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\User\Application\MessageHandler;
 
+use App\Shared\Application\Bus\Guard\BusyMessageRescheduler;
 use App\Shared\Application\Bus\Guard\IdempotentMessageGuard;
-use App\Shared\Application\Factory\DelayedEnvelopeFactory;
 use App\Shared\Domain\Bus\Event\EventBusInterface;
 use App\Shared\Domain\ValueObject\GuardOutcome;
 use App\User\Application\Factory\UserRegisteredEventIdFactory;
@@ -15,8 +15,6 @@ use App\User\Domain\Repository\UserRepositoryInterface;
 use Symfony\Component\Messenger\Handler\Acknowledger;
 use Symfony\Component\Messenger\Handler\BatchHandlerInterface;
 use Symfony\Component\Messenger\Handler\BatchHandlerTrait;
-use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 
 /**
  * Registers a user once per message.
@@ -27,41 +25,28 @@ use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
  * IdempotentMessageMiddleware) skip it; the in-memory event bus does not (see issue #574).
  *
  * A message that another worker holds is not failed. It is sent again with a delay of the
- * lease, so it does not spend the retry budget of the transport, and acknowledged. The
- * RedeliveryStamp of the received message reaches the handler as an extra argument
- * (HandlerArgumentsStamp, added by IdempotentMessageMiddleware) and is kept on the sent
- * message, so its retry count is preserved and not reset.
+ * lease, so it does not spend the retry budget of the transport, and acknowledged.
+ * BusyMessageRescheduler keeps the RedeliveryStamp that IdempotentMessageMiddleware
+ * remembered for the message, so its retry count is preserved and not reset.
  */
 final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
 {
     use BatchHandlerTrait;
-
-    /**
-     * @var \WeakMap<UserRegisteredMessage, RedeliveryStamp>
-     */
-    private \WeakMap $redeliveries;
 
     public function __construct(
         private UserRepositoryInterface $userRepository,
         private EventBusInterface $eventBus,
         private UserRegisteredEventFactoryInterface $registeredEventFactory,
         private IdempotentMessageGuard $guard,
-        private MessageBusInterface $bus,
         private UserRegisteredEventIdFactory $eventIdFactory,
-        private DelayedEnvelopeFactory $delayedEnvelopeFactory,
+        private BusyMessageRescheduler $rescheduler,
     ) {
-        $this->redeliveries = new \WeakMap();
     }
 
     public function __invoke(
         UserRegisteredMessage $message,
-        Acknowledger $ack,
-        ?RedeliveryStamp $redelivery = null
+        Acknowledger $ack
     ): mixed {
-        if ($redelivery !== null) {
-            $this->redeliveries[$message] = $redelivery;
-        }
-
         return $this->handle($message, $ack);
     }
 
@@ -73,7 +58,6 @@ final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
     {
         foreach ($jobs as [$message, $ack]) {
             $this->handleJob($message, $ack);
-            unset($this->redeliveries[$message]);
         }
     }
 
@@ -89,7 +73,7 @@ final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
             );
 
             if ($outcome === GuardOutcome::Busy) {
-                $this->reschedule($message);
+                $this->rescheduler->reschedule($message);
             }
 
             $ack->ack($message->user);
@@ -107,15 +91,6 @@ final class UserRegisteredBatchMessageHandler implements BatchHandlerInterface
                 $user,
                 $this->eventIdFactory->create($message)
             )
-        );
-    }
-
-    private function reschedule(UserRegisteredMessage $message): void
-    {
-        $stamps = array_filter([$this->redeliveries[$message] ?? null]);
-
-        $this->bus->dispatch(
-            $this->delayedEnvelopeFactory->create($message, ...$stamps)
         );
     }
 }
