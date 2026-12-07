@@ -62,6 +62,8 @@ def check_effective(stages, stage, errors):
     """Reports ARG, unresolvable, wrong APP_ENV and enabled APP_DEBUG problems."""
     env, problems = effective_env(stages, stage)
     messages = [f"Dockerfile: {problem} ({stage})" for problem in problems]
+    if "APP_ENV" not in env:
+        messages.append(f"Dockerfile: stage {stage} must set APP_ENV=prod (not set)")
     app_env = env.get("APP_ENV", "prod")
     if app_env != "prod" and app_env is not UNRESOLVED:
         messages.append(

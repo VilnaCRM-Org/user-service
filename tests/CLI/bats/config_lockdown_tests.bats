@@ -731,6 +731,25 @@ PHP
   expect_lockdown_failure "Dockerfile: stage frankenphp_prod must run with APP_ENV=prod (effective dev)"
 }
 
+@test "app_workers built from an intermediate Dockerfile stage with APP_ENV dev fails" {
+  setup_lockdown_repo
+  sed -i 's/^FROM frankenphp_base AS app_workers/FROM frankenphp_dev AS app_workers/' "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage app_workers must run with APP_ENV=prod (effective dev)"
+}
+
+@test "both production stages built from an intermediate APP_ENV dev stage fail" {
+  setup_lockdown_repo
+  sed -i 's/^FROM frankenphp_base AS \(frankenphp_prod\|app_workers\)$/FROM frankenphp_dev AS \1/' "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage frankenphp_prod must run with APP_ENV=prod (effective dev)"
+  assert_output --partial "Dockerfile: stage app_workers must run with APP_ENV=prod (effective dev)"
+}
+
+@test "a production Dockerfile stage with no effective APP_ENV fails" {
+  setup_lockdown_repo
+  sed -i 's/^FROM frankenphp_base AS app_workers/FROM scratch AS app_workers/' "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage app_workers must set APP_ENV=prod (not set)"
+}
+
 @test "an APP_DEBUG resolved from an enabled ENV value in the Dockerfile fails" {
   setup_lockdown_repo
   printf '%s\n' "ENV DEBUG_VALUE=1" 'ENV APP_DEBUG=$DEBUG_VALUE' >> "$TEMP_REPO/Dockerfile"
