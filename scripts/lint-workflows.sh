@@ -11,7 +11,12 @@
 # - zizmor runs its online audits in GitHub Actions when GH_TOKEN is set (the workflow passes the
 #   read-only workflow token) and offline everywhere else.
 #
+# - check-pinning.py (#452): every `uses:` is a full-length commit SHA with a version comment, every
+#   image is pinned by digest, and no `git clone` follows a default branch. The stricter-than-zizmor
+#   rules run on the repository root and fail the run like any other finding.
+#
 # Usage: lint-workflows.sh [workflow-directory]   (default: .github/workflows)
+#   PINNING_ROOT (default: the repository root) selects the tree that check-pinning.py inspects.
 set -euo pipefail
 
 ACTIONLINT_VERSION="1.7.7"
@@ -95,5 +100,8 @@ if [ "${GITHUB_ACTIONS:-}" != "true" ] || [ -z "${GH_TOKEN:-}" ]; then
   zizmor_args+=(--offline)
 fi
 "$work/venv/bin/zizmor" "${zizmor_args[@]}" "${workflow_files[@]}" || status=1
+
+echo "== check-pinning (#452)"
+python3 "$root/scripts/workflow-lint/check-pinning.py" "${PINNING_ROOT:-$root}" || status=1
 
 exit "$status"

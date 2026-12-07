@@ -1,7 +1,7 @@
-FROM composer/composer:2.8-bin AS composer
-FROM mlocati/php-extension-installer:2.7 AS php_extension_installer
+FROM composer/composer:2.8-bin@sha256:f1a57d9cabfc04430058288eaab6c18967b19a3870b5fe71bf0c6afd67968653 AS composer
+FROM mlocati/php-extension-installer:2.7@sha256:18e80d092dc46b52ca0549909691071cbc2c7ca2dd2a95f752a7c78a3bbf934d AS php_extension_installer
 
-FROM dunglas/frankenphp:1.4-php8.4-alpine AS frankenphp_base
+FROM dunglas/frankenphp:1.4-php8.4-alpine@sha256:d2b19afd98280e149fcf20d2c273c7be3e4561116de7d3209a537f95aea5e104 AS frankenphp_base
 
 SHELL ["/bin/ash", "-e", "-o", "pipefail", "-c"]
 

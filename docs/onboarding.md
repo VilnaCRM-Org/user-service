@@ -192,6 +192,9 @@ Additionally, we use:
 - **Workflow lint**: every pull request to `main` and every push to `main` runs actionlint and zizmor (`--min-severity medium`) over `.github/workflows/`. It blocks merging only once an administrator adds `Workflow lint` as a required check
   (see [CI credential isolation](security.md#ci-credential-isolation)). Run
   `make lint-workflows` locally before pushing a workflow change. A finding fails the job; fix the cause, there are no ignore comments.
+  The same run enforces the pinning gate (`scripts/workflow-lint/check-pinning.py`): every `uses:` is a full-length commit SHA with a
+  `# vX.Y.Z` comment, every container image is `name:tag@sha256:<digest>` and a workflow `git clone` names a `--branch`;
+  Dependabot refreshes the pins weekly (`github-actions`, `docker`, `docker-compose`).
   Every workflow also needs top-level `permissions:`, a `concurrency:` group and `timeout-minutes` on every job
   (`tests/CLI/bats/workflow_hardening_tests.bats`).
 - **CodeRabbit** for code reviews and AI suggestions (final external check).
