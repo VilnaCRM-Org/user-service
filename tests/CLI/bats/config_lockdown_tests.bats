@@ -723,10 +723,15 @@ PHP
   expect_lockdown_success
 }
 
-@test "validation does not need php" {
+@test "validation never runs php" {
   setup_lockdown_repo
-  run_lockdown CONFIG_CHANGE_APPROVED=true PATH="$(dirname "$(command -v python3)"):$(dirname "$(command -v git)"):$(dirname "$(command -v bash)"):/usr/bin:/bin"
-  refute_output --partial "php is required"
+  shim_dir="$(mktemp -d)"
+  printf '%s\n' '#!/bin/sh' 'echo called >> "$(dirname "$0")/php-calls"' 'exit 1' > "$shim_dir/php"
+  chmod +x "$shim_dir/php"
+  run_lockdown CONFIG_CHANGE_APPROVED=true PATH="$shim_dir:$PATH"
+  assert_success
+  [ ! -e "$shim_dir/php-calls" ]
+  rm -rf "$shim_dir"
 }
 
 @test "a YAML merge key whose anchor disables APP_DEBUG passes" {
