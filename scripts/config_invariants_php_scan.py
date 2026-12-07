@@ -27,6 +27,14 @@ TOKEN_PATTERN = re.compile(
     re.VERBOSE | re.DOTALL,
 )
 CONSTANTS = {"true": True, "false": False, "null": None}
+DECLARE_TOKENS = (
+    ("punct", "("),
+    ("name", "strict_types"),
+    ("punct", "="),
+    ("int", "1"),
+    ("punct", ")"),
+    ("punct", ";"),
+)
 
 
 class PhpConfigError(ValueError):
@@ -83,8 +91,8 @@ class _Parser:
     def preamble(self):
         self.take("open")
         if self.accept("name", "declare"):
-            for part in ("(", "strict_types", "=", "1", ")", ";"):
-                self.take(self.peek()[0], part)
+            for kind, part in DECLARE_TOKENS:
+                self.take(kind, part)
         while self.accept("name", "use"):
             target = self.take("name").lstrip("\\")
             alias = target.rsplit("\\", 1)[-1]

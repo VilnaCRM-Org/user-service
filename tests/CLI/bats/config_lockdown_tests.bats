@@ -686,6 +686,12 @@ PHP
   expect_lockdown_failure "Invariant violated in phpinsights.php: min-complexity must not be lowered (minimum 94, found 50)"
 }
 
+@test "a phpinsights strict_types declaration with a string value fails" {
+  setup_lockdown_repo
+  sed -i 's/^<?php$/<?php\ndeclare(strict_types="1");/' "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
 @test "a spread entry in the phpinsights requirements fails" {
   setup_lockdown_repo
   sed -i "s/'min-style' => 100,/'min-style' => 100,\n    ...\$more,/" "$TEMP_REPO/phpinsights.php"
