@@ -667,3 +667,17 @@ write_pinned_tree() {
   assert_output --partial "line=8::git clone without --branch"
   assert_output --partial "line=9::git clone without --branch"
 }
+
+@test "nested quotes inside a quoted substitution do not hide a later --branch" {
+  write_workflow '      - run: |
+          out="$(git clone --branch v1.0.0 --depth "1" --branch main https://example.com/x.git)"
+          ok="$(git clone --branch v1.0.0 --depth "1" https://example.com/y.git)"
+          bash -c "git clone --branch v1.0.0 https://example.com/z.git"
+          bash -c '"'"'git clone --branch v1.0.0 https://example.com/w.git'"'"' && true'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=8::git clone --branch 'main' must be a literal version tag"
+  refute_output --partial "line=9::"
+  refute_output --partial "line=10::"
+  refute_output --partial "line=11::"
+}

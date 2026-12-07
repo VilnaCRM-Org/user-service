@@ -57,20 +57,25 @@ def starts_comment(text, pos, start):
 
 
 def segment(text, start):
-    """The text from `start` up to the first shell terminator, an unquoted comment or, when `start`
-    lies inside a quoted string, the quote that closes it. A terminator cuts even inside quotes: a
-    clone inside a quoted `$(...)` or `-c` body ends there, and a quoted option value holding one is
-    no literal version tag anyway, so cutting can only fail closed."""
+    """The text from `start` up to the first shell terminator or unquoted comment. A terminator cuts
+    even inside quotes: a clone inside a quoted `$(...)` or `-c` body ends there, and a quoted option
+    value holding one is no literal version tag anyway, so cutting can only fail closed. When `start`
+    lies inside a quoted string, nested quotes are kept (a `$(...)` opens a new quoting context);
+    only if the words then do not parse is the text cut at the last quote of the outer kind.
+    """
     outer = quote_state(text, start)
-    quote, escaped = outer, False
+    quote, escaped = None, False
+    end = len(text)
     for pos in range(start, len(text)):
         unquoted = not outer and not quote
         if text[pos] in TERMINATORS or (unquoted and starts_comment(text, pos, start)):
-            return text[start:pos]
+            end = pos
+            break
         quote, escaped = advance(quote, escaped, text[pos])
-        if outer and not quote:
-            return text[start:pos]
-    return text[start:]
+    raw = text[start:end]
+    if outer and words(raw) is None and outer in raw:
+        return raw[: raw.rindex(outer)]
+    return raw
 
 
 def words(text):
