@@ -56,6 +56,23 @@ def action_images(document):
         yield from values(runs, "image")
 
 
+def all_scalars(document):
+    """Yields every scalar node of a document, mapping keys and values and sequence items alike;
+    a node reached twice (an alias, a merge key, a cycle) is yielded once."""
+    seen, pending = set(), [document]
+    while pending:
+        node = pending.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, yaml.ScalarNode):
+            yield node
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(reversed(node.value))
+        elif isinstance(node, yaml.MappingNode):
+            pending.extend(part for pair in reversed(node.value) for part in pair[::-1])
+
+
 def workflow_runs(document):
     yield from step_values(jobs(document), "run")
 

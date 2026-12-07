@@ -1,31 +1,32 @@
-"""Shell text helpers of the supply-chain gate (#452): logical lines, quote state, command segments.
+"""Shell text helpers of the supply-chain gate (#452): logical-line joining and quote tracking.
 
-The gate does not model the shell: it inspects the text of every line, comments, here-documents and
-substitutions included.
+The clone scanner uses them to inspect comments, here-documents and substitutions, and the image
+scanner uses the quote tracking to strip comments. The gate does not model the shell.
 """
 
 
-def join_continuation(lines, index):
+def join_continuation(lines, index, sep=""):
     """Returns (text, next index): the line at `index` joined with its backslash continuations.
-    Bash does not continue a comment, so a comment line ending in a backslash ends there.
+    Bash does not continue a comment, so a comment line ending in a backslash ends there. A joined
+    line break becomes `sep` (empty, as in bash, unless the caller asks otherwise).
     """
     parts = []
     while index < len(lines):
         line = lines[index]
         index += 1
         comment = not parts and line.lstrip().startswith("#")
-        parts.append(line[:-1] if line.endswith("\\") and not comment else line)
+        parts.append(line[:-1] + sep if line.endswith("\\") and not comment else line)
         if comment or not line.endswith("\\"):
             break
     return "".join(parts), index
 
 
-def logical_lines(script):
+def logical_lines(script, sep=""):
     """Yields (index of the first physical line, text) of each backslash-joined line of a script."""
     lines, index = script.split("\n"), 0
     while index < len(lines):
         first = index
-        text, index = join_continuation(lines, index)
+        text, index = join_continuation(lines, index, sep)
         yield first, text
 
 

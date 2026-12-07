@@ -743,3 +743,82 @@ write_pinned_tree() {
     assert_output --partial "line=${line}::git clone must use the canonical form"
   done
 }
+
+@test "a line continuation that splits a canonical git clone fails" {
+  write_workflow '      - run: |
+          git cl\
+          one --branch v1.0.0 https://example.com/x.git
+          git clone --branch v1.0.0 \
+            https://example.com/y.git'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=8::git clone must use the canonical form"
+  refute_output --partial "line=10::"
+}
+
+@test "an escaped space does not start a shell comment" {
+  mkdir "$tree/scripts"
+  printf '%s\n' 'echo a\ #b; docker run alpine:latest' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "floating image reference 'alpine:latest'"
+  printf '%s\n' 'echo a\ #b; X_IMAGE=alpine:3.20' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "is not pinned by digest"
+}
+
+@test "a quoted workflow run naming :latest in a comment passes, an unquoted command fails" {
+  write_workflow "      - run: 'echo ready # was redis:latest'"
+  run python3 "$checker" "$tree"
+  assert_success
+  write_workflow '      - run: echo x; docker run alpine:latest'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "floating image reference 'alpine:latest'"
+}
+
+@test "a workflow env value naming :latest fails and a YAML comment naming it passes" {
+  write_workflow '      - run: echo
+        env:
+          FOO: redis:latest'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=9::floating image reference 'redis:latest'"
+  write_workflow '      - run: echo # was redis:latest
+        name: ready # was redis:latest'
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "Makefile comments follow Make semantics" {
+  printf 'X = 1 # see redis:latest\n' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_success
+  printf 'all:\n\tdocker run redis:latest\n' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=2::floating image reference 'redis:latest'"
+}
+
+@test "an ANSI-C quoted git word, a clone in a substitution and a split clone fail" {
+  write_workflow "      - run: |
+          git c\$'lone' https://example.com/x.git
+          git \$'\\x63lone' https://example.com/y.git
+          repo=\$(git clone --branch v1.0.0 https://example.com/x.git; printf x)
+          repo=\`git clone --branch v1.0.0 https://example.com/x.git; printf x\`
+          retry git clone --depth 1 --branch v0.3.0 https://github.com/bats-core/bats-support.git tests/CLI/bats/bats-support"
+  run python3 "$checker" "$tree"
+  assert_failure
+  for line in 8 9 10 11; do
+    assert_output --partial "line=${line}::git clone must use the canonical form"
+  done
+  refute_output --partial "line=12::"
+}
+
+@test "a PID dollar before a quote is not ANSI-C quoting" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "echo \$\$'x' # OLD_IMAGE=alpine:3.20" > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}
