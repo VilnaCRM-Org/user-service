@@ -713,7 +713,7 @@ write_pinned_tree() {
 
 @test "a trailing comment after an ANSI-C quoted string is still a comment" {
   mkdir "$tree/scripts"
-  printf '%s\n' "printf '%s\\n' \$'ok' # OLD_IMAGE=alpine:3.20" "printf '%s\\n' \$'it\\'s' # OLD_IMAGE=alpine:3.20" > "$tree/scripts/run.sh"
+  printf '%s\n' "printf '%s\\n' \$'ok' # OLD_IMAGE=alpine:3.20" "printf '%s\\n' \$'it\\'s' # OLD_IMAGE=alpine:3.20" "printf '%s\\n' \\\$'it\\' # OLD_IMAGE=alpine:3.20" > "$tree/scripts/run.sh"
   run python3 "$checker" "$tree"
   assert_success
 }
