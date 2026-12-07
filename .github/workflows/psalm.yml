@@ -43,6 +43,6 @@ jobs:
       # Dependabot PRs get a read-only token, so uploading SARIF (security-events: write) is skipped.
       - name: Upload Security Analysis results to GitHub
         if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
-        uses: github/codeql-action/upload-sarif@231aa2c8a89117b126725a0e11897209b7118144 # v1.1.39
+        uses: github/codeql-action/upload-sarif@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
         with:
           sarif_file: results.sarif

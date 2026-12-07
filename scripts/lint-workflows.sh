@@ -12,11 +12,11 @@
 #   read-only workflow token) and offline everywhere else.
 #
 # - check-pinning.py (#452): every `uses:` is a full-length commit SHA with a version comment, every
-#   image is pinned by digest, and no `git clone` follows a default branch. The stricter-than-zizmor
-#   rules run on the repository root and fail the run like any other finding.
+#   image is pinned by digest, and every `git clone` names a literal version tag. The stricter-than-zizmor
+#   rules always run on the repository root and fail the run like any other finding.
 #
 # Usage: lint-workflows.sh [workflow-directory]   (default: .github/workflows)
-#   PINNING_ROOT (default: the repository root) selects the tree that check-pinning.py inspects.
+
 set -euo pipefail
 
 ACTIONLINT_VERSION="1.7.7"
@@ -102,6 +102,6 @@ fi
 "$work/venv/bin/zizmor" "${zizmor_args[@]}" "${workflow_files[@]}" || status=1
 
 echo "== check-pinning (#452)"
-python3 "$root/scripts/workflow-lint/check-pinning.py" "${PINNING_ROOT:-$root}" || status=1
+python3 "$root/scripts/workflow-lint/check-pinning.py" "$root" || status=1
 
 exit "$status"

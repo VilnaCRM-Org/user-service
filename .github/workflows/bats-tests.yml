@@ -40,28 +40,27 @@ jobs:
       - name: Install Bats plugins
         run: |
           rm -rf tests/CLI/bats/bats-support tests/CLI/bats/bats-assert
-          # Each plugin is cloned at a release tag and its commit must equal the pinned full SHA.
-          for pin in bats-support:v0.3.0:24a72e14349690bcbf7c151b9d2d1cdd32d36eb1 bats-assert:v2.2.4:f1e9280eaae8f86cbe278a687e6ba755bc802c1a; do
-            plugin="${pin%%:*}"
-            rest="${pin#*:}"
-            tag="${rest%%:*}"
-            sha="${rest#*:}"
+          # Each plugin is cloned at a literal release tag and its commit must equal the pinned full SHA.
+          # These two pins are bumped by hand (Dependabot cannot see them): change the tag and the SHA together.
+          retry() {
             for attempt in 1 2 3; do
-              if git clone --depth 1 --branch "$tag" "https://github.com/bats-core/${plugin}.git" "tests/CLI/bats/${plugin}"; then
-                if [ "$(git -C "tests/CLI/bats/${plugin}" rev-parse HEAD)" != "$sha" ]; then
-                  echo "::error::${plugin} ${tag} does not match the pinned commit ${sha}"
-                  exit 1
-                fi
-                break
-              fi
-
+              "$@" && return 0
               if [ "$attempt" -eq 3 ]; then
-                exit 1
+                return 1
               fi
-
               sleep $((attempt * 10))
             done
-          done
+          }
+          verify() {
+            if [ "$(git -C "tests/CLI/bats/$1" rev-parse HEAD)" != "$2" ]; then
+              echo "::error::$1 does not match the pinned commit $2"
+              exit 1
+            fi
+          }
+          retry git clone --depth 1 --branch v0.3.0 https://github.com/bats-core/bats-support.git tests/CLI/bats/bats-support
+          verify bats-support 24a72e14349690bcbf7c151b9d2d1cdd32d36eb1
+          retry git clone --depth 1 --branch v2.2.4 https://github.com/bats-core/bats-assert.git tests/CLI/bats/bats-assert
+          verify bats-assert f1e9280eaae8f86cbe278a687e6ba755bc802c1a
 
       - name: Run Bats tests
         run: make bats

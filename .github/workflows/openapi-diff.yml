@@ -75,7 +75,7 @@ jobs:
           persist-credentials: false
 
       - name: Run OpenAPI Diff (from HEAD revision)
-        uses: docker://openapitools/openapi-diff@sha256:9b5bfb7ff04710ac605b1f8d12706b536682ff80c178a4db6b744024b93fccf5 # 2.1.7 (linux/amd64)
+        uses: docker://openapitools/openapi-diff@sha256:82291446e5554742d9c0725d7b315d18e93958c5526f9a663e8885227bdd6cb6 # 2.1.7
         with:
           args: '/github/workspace/.github/openapi-spec/spec.yaml /github/workspace/base/.github/openapi-spec/spec.yaml'
 

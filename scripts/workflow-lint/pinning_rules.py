@@ -5,11 +5,12 @@ import re
 SHA_USES = re.compile(r"^[\w.-]+/[\w.-]+(/[\w./-]+)?@[0-9a-f]{40}$")
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 VERSION_COMMENT = re.compile(r"^(v?\d[\w.+-]*|release-[\w.-]+)(\s|$)")
-VAR_DEFAULT = re.compile(r"\$\{[A-Za-z_]\w*(?::?-(?P<default>[^${}]*))?\}")
+VAR_DEFAULT = re.compile(r"\$\{[A-Za-z_]\w*(?::?-(?P<default>[^${}]*))\}")
 
 
 def resolve(value):
-    """Replaces every ${VAR:-default} by its default so the image that a fresh checkout runs is checked."""
+    """Replaces every ${VAR:-default} by its default so the image that a fresh checkout runs is checked;
+    any other `$` stays in the result, which image_problem rejects."""
     previous = None
     value = value.strip().strip("'\"")
     while previous != value:
@@ -20,6 +21,11 @@ def resolve(value):
 
 def image_problem(ref):
     ref = resolve(ref)
+    if "$" in ref:
+        return (
+            f"image '{ref}' is not resolvable; use a literal name:tag@sha256:<64 hex> "
+            "or ${VAR:-name:tag@sha256:<64 hex>}"
+        )
     if not DIGEST.search(ref):
         return f"image '{ref}' is not pinned by digest; use name:tag@sha256:<64 hex>"
     name = ref.rsplit("@", 1)[0]

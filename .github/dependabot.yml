@@ -45,7 +45,10 @@ updates:
       include: 'scope'
 
   - package-ecosystem: 'docker'
-    directory: '/'
+    directories:
+      - '/'
+      - '/docker/spectral'
+      - '/tests/Load'
     schedule:
       interval: 'weekly'
     reviewers:
