@@ -51,6 +51,8 @@ jobs:
             scripts/config_invariants_quality.py
             scripts/config_invariants_compose.py
             scripts/config_invariants_dockerfile.py
+            scripts/config_invariants_dockerfile_env.py
+            scripts/config_invariants_phpinsights.py
           sparse-checkout-cone-mode: false
 
       - name: Validate locked configuration

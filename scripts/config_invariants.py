@@ -13,6 +13,7 @@ from pathlib import Path
 
 from config_invariants_compose import check_compose
 from config_invariants_dockerfile import check_dockerfile
+from config_invariants_phpinsights import check_phpinsights
 from config_invariants_quality import (
     check_cors_config,
     check_dotenv,
@@ -28,6 +29,7 @@ def main(argv):
     root = Path(argv[1])
     errors = []
     check_infection(root, errors)
+    check_phpinsights(root, errors)
     check_cors_config(root, errors)
     check_dotenv(root, errors)
     check_compose(root, "docker-compose.yml", errors)

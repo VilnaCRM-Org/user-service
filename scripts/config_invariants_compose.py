@@ -7,8 +7,9 @@ from config_invariants_common import (
     CORS_FAIL_CLOSED,
     DEBUG_MESSAGE,
     as_text,
-    is_truthy,
+    is_disabled,
     load_strict_yaml,
+    unquote,
 )
 
 CORS_PASS_THROUGH = (
@@ -19,6 +20,7 @@ CORS_PASS_THROUGH = (
 BASE_COMPOSE = "docker-compose.yml"
 PROD_SERVICES = ("php", "app-prod")
 PROD_TARGET = "frankenphp_prod"
+DEBUG_INTERPOLATION = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^${}]*)\}")
 
 
 def service_environment(service):
@@ -49,15 +51,29 @@ def _services(document):
     return services if isinstance(services, dict) else {}
 
 
+def _debug_default(value):
+    """The default of a full-value ${NAME:-default}; None for any other `$` use."""
+    match = DEBUG_INTERPOLATION.fullmatch(unquote(value))
+    return match.group(1) if match else None
+
+
 def _check_debug(name, service_name, environment, errors):
     if "APP_DEBUG" not in environment:
         return
     value = environment["APP_DEBUG"]
-    if _inherits_from_host(value, "APP_DEBUG"):
-        errors.append(
-            f"{name}: service {service_name} must not inherit APP_DEBUG from the host"
-        )
-    elif is_truthy(value):
+    inherited = (
+        f"{name}: service {service_name} must not inherit APP_DEBUG from the host"
+    )
+    if value is None:
+        errors.append(inherited)
+        return
+    effective = value
+    if "$" in value:
+        effective = _debug_default(value)
+        if effective is None:
+            errors.append(inherited)
+            return
+    if not is_disabled(effective):
         errors.append(f"{name}: {DEBUG_MESSAGE}")
 
 

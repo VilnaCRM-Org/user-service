@@ -8,7 +8,7 @@ from config_invariants_common import (
     CORS_FAIL_CLOSED,
     DEBUG_MESSAGE,
     MISSING,
-    is_truthy,
+    is_disabled,
     load_strict_json5,
     load_strict_yaml,
 )
@@ -83,15 +83,22 @@ def check_cors_config(root, errors):
         )
 
 
+DOTENV_VALUE = re.compile(r"""(?:'([^']*)'|"([^"\\$]*)"|([^\s'"#\\$]*))(?:\s+\#.*)?""")
+
+
 def _dotenv_value(raw):
-    value = raw.strip()
-    if value[:1] in ("'", '"') and value.count(value[0]) >= 2:
-        return value[1 : value.index(value[0], 1)]
-    return re.sub(r"\s+#.*$", "", value).strip()
+    """The literal of one complete dotenv value, or None when it is not simple."""
+    match = DOTENV_VALUE.fullmatch(raw.strip())
+    if match is None:
+        return None
+    return next(group for group in match.groups() if group is not None)
 
 
 def parse_dotenv(path):
-    """Returns the (key, value) definitions of a dotenv file in order."""
+    """Returns the (key, value) definitions of a dotenv file in order.
+
+    The value is None when the right-hand side is not one complete literal.
+    """
     entries = []
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = re.sub(r"^export\s+", "", raw.strip())
@@ -120,5 +127,8 @@ def check_dotenv(root, errors):
         return
     entries = parse_dotenv(path)
     _check_dotenv_cors(entries, errors)
-    if any(key == "APP_DEBUG" and is_truthy(value) for key, value in entries):
+    if any(
+        key == "APP_DEBUG" and (value is None or not is_disabled(value))
+        for key, value in entries
+    ):
         errors.append(f".env: {DEBUG_MESSAGE}")

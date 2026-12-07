@@ -34,6 +34,8 @@ LOCKED_CONFIG_FILES=(
     "scripts/config_invariants_quality.py"
     "scripts/config_invariants_compose.py"
     "scripts/config_invariants_dockerfile.py"
+    "scripts/config_invariants_dockerfile_env.py"
+    "scripts/config_invariants_phpinsights.py"
 )
 
 REQUIRED_DIRS=(
@@ -247,7 +249,7 @@ forbid_pattern() {
     fi
 }
 
-# Structured files (JSON5, YAML, dotenv, Dockerfile) are checked by a parser, never by grep.
+# Structured files (JSON5, YAML, dotenv, Dockerfile, phpinsights.php; never executed) are checked by a parser, never by grep.
 validate_structured_invariants() {
     local output status=0
     output="$(python3 "$SCRIPT_DIR/config_invariants.py" "$PROJECT_ROOT" 2>&1)" || status=$?
@@ -260,50 +262,6 @@ validate_structured_invariants() {
             add_error "Invariant violated in $line"
         done <<< "$output"
     fi
-}
-
-# Reads the effective phpinsights requirements by evaluating the config with php, so comments
-# and computed keys cannot fool the check. Fails closed when php is missing.
-validate_phpinsights_thresholds() {
-    local insights_file min_complexity
-    if ! command -v php >/dev/null 2>&1; then
-        add_error "php is required to validate phpinsights thresholds"
-        INVARIANTS_OK=false
-        return
-    fi
-
-    for insights_file in phpinsights.php phpinsights-tests.php; do
-        min_complexity=94
-        [ "$insights_file" = "phpinsights-tests.php" ] && min_complexity=95
-
-        if [ ! -f "$PROJECT_ROOT/$insights_file" ]; then
-            add_error "Missing file required for invariant check: $insights_file (phpinsights thresholds)"
-            INVARIANTS_OK=false
-            continue
-        fi
-
-        local failures
-        failures="$(php -r '
-            $config = require $argv[1];
-            $requirements = is_array($config) ? ($config["requirements"] ?? null) : null;
-            $minimums = ["min-quality" => 100, "min-complexity" => (int) $argv[2], "min-architecture" => 100, "min-style" => 100];
-            foreach ($minimums as $key => $minimum) {
-                $value = is_array($requirements) ? ($requirements[$key] ?? null) : null;
-                if (!is_int($value) && !is_float($value)) {
-                    echo "$key must be defined as a number\n";
-                } elseif ($value < $minimum) {
-                    echo "$key must not be lowered (minimum $minimum, found $value)\n";
-                }
-            }
-        ' "$PROJECT_ROOT/$insights_file" "$min_complexity" 2>&1)" || failures="${failures:-the file could not be evaluated}"
-
-        if [ -n "$failures" ]; then
-            while IFS= read -r line; do
-                add_error "Invariant violated in $insights_file: $line"
-            done <<< "$failures"
-            INVARIANTS_OK=false
-        fi
-    done
 }
 
 validate_value_invariants() {
@@ -321,8 +279,6 @@ validate_value_invariants() {
         [ -f "$workflow" ] || continue
         forbid_pattern "${workflow#"$PROJECT_ROOT"/}" "$msi_override" "$msi_message"
     done
-
-    validate_phpinsights_thresholds
 
     validate_structured_invariants
 

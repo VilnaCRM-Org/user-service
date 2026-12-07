@@ -275,7 +275,8 @@ Preferred Codex trigger for this skill:
 `make validate-configuration` protects locked files, and the `Config lockdown` workflow runs the same script on every pull request to `main`:
 `phpinsights.php`, `phpinsights-tests.php`, `psalm.xml`, `deptrac.yaml`, `infection.json5`, `phpmd-strict.xml`, `phpmd.tests.xml`, `.php-cs-fixer.dist.php`, `codecov.yml`,
 `scripts/validate-configuration.sh`, `scripts/config_invariants.py`, `scripts/config_invariants_common.py`, `scripts/config_invariants_quality.py`, `scripts/config_invariants_compose.py`,
-`scripts/config_invariants_dockerfile.py`, `.github/workflows/config-lockdown.yml`.
+`scripts/config_invariants_dockerfile.py`, `scripts/config_invariants_dockerfile_env.py`, `scripts/config_invariants_phpinsights.py`,
+`.github/workflows/config-lockdown.yml`.
 A maintainer unlocks a reviewed change to these files with the `approved-config-change` label. The label never unlocks a lowered threshold (infection `minMsi`/`minCoveredMsi` 100, the phpinsights minimums) or a weakened production default (fail-closed `CORS_ALLOW_ORIGIN`, `APP_DEBUG` off): those checks fail regardless.
 
 If CI fails with `Modification of locked configuration file is not allowed`:

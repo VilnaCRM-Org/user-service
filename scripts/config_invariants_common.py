@@ -1,7 +1,6 @@
 """Shared strict parsers for the Config lockdown invariants (#451)."""
 
 import json
-import re
 import sys
 
 try:
@@ -12,10 +11,9 @@ except ImportError:  # pragma: no cover - exercised only without PyYAML
 
 CORS_ENV = "CORS_ALLOW_ORIGIN"
 CORS_FAIL_CLOSED = "(?!)"
-TRUTHY = {"1", "true", "yes", "on"}
+DISABLED = {"0", "false", "off", "no", ""}
 MISSING = "missing file required for invariant check"
 DEBUG_MESSAGE = "APP_DEBUG must not be enabled in production configuration"
-DEFAULT_PATTERN = re.compile(r"\$\{app_debug:?[-=]\s*['\"]?([^}'\"]*)['\"]?\}")
 
 
 class UniqueKeyLoader(yaml.SafeLoader):
@@ -25,11 +23,14 @@ class UniqueKeyLoader(yaml.SafeLoader):
 def _construct_unique_mapping(loader, node, deep=False):
     seen = set()
     for key_node, _ in node.value:
+        if key_node.tag == "tag:yaml.org,2002:merge":
+            continue
         key = loader.construct_object(key_node, deep=deep)
         if key in seen:
             line = key_node.start_mark.line + 1
             raise ValueError(f"duplicate key '{key}' (line {line})")
         seen.add(key)
+    loader.flatten_mapping(node)
     return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
 
 
@@ -47,10 +48,19 @@ def load_strict_yaml(root, name, errors, required=True):
         return None
     try:
         with open(path, encoding="utf-8") as handle:
-            return yaml.load(handle, Loader=UniqueKeyLoader)
+            document = yaml.load(handle, Loader=UniqueKeyLoader)
     except (yaml.YAMLError, ValueError) as error:
         errors.append(f"{name}: cannot be parsed strictly: {error}")
         return None
+    return require_mapping(name, document, errors)
+
+
+def require_mapping(name, document, errors):
+    """A parsed document must be a mapping; null and scalars are errors."""
+    if isinstance(document, dict):
+        return document
+    errors.append(f"{name}: must contain a mapping")
+    return None
 
 
 def reject_duplicates(pairs):
@@ -62,13 +72,21 @@ def reject_duplicates(pairs):
     return dict(pairs)
 
 
-def is_truthy(value):
-    """Tells whether an APP_DEBUG value, or its shell default, is enabled."""
-    text = str(value).strip().strip("'\"").lower()
-    if text in TRUTHY:
-        return True
-    match = DEFAULT_PATTERN.fullmatch(text)
-    return bool(match) and match.group(1).strip() in TRUTHY
+def unquote(value):
+    """Trims a value and strips one layer of matching quotes."""
+    text = str(value).strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        return text[1:-1]
+    return text
+
+
+def is_disabled(value):
+    """Tells whether an APP_DEBUG value is a known disabled spelling.
+
+    Symfony enables debug for any non-zero integer or boolean-like string, so
+    only an allowlist of disabled values is accepted.
+    """
+    return unquote(value).lower() in DISABLED
 
 
 def as_text(value):
@@ -122,10 +140,11 @@ def load_strict_json5(root, name, errors):
         errors.append(f"{name}: {MISSING}")
         return None
     try:
-        return json.loads(
+        document = json.loads(
             strip_json5(path.read_text(encoding="utf-8")),
             object_pairs_hook=reject_duplicates,
         )
     except ValueError as error:
         errors.append(f"{name}: cannot be parsed strictly: {error}")
         return None
+    return require_mapping(name, document, errors)

@@ -290,7 +290,7 @@ PY
   assert_output --partial "Invariant violated in phpinsights.php: min-complexity must not be lowered (minimum 94, found 50)"
 }
 
-@test "a commented phpinsights minimum does not hide a lower computed value" {
+@test "a commented phpinsights minimum next to a computed key fails" {
   setup_lockdown_repo
   sed -i "s|    'min-complexity' => 94,|    // 'min-complexity' => 94,\n    'min-' . 'complexity' => 50,|" "$TEMP_REPO/phpinsights.php"
   commit_all
@@ -298,7 +298,7 @@ PY
   run_lockdown CONFIG_CHANGE_APPROVED=true
 
   assert_failure
-  assert_output --partial "Invariant violated in phpinsights.php: min-complexity must not be lowered"
+  assert_output --partial "Invariant violated in phpinsights.php: must be a static array"
 }
 
 @test "a lowered phpinsights tests minimum fails even with approval" {
@@ -485,6 +485,274 @@ PY
   assert_output --partial "BASE_REF 'origin/does-not-exist' does not resolve"
 }
 
+# Helpers: append a line to a fixture file, then expect the lockdown to fail (or pass) with approval.
+expect_lockdown_failure() {
+  commit_all
+  run_lockdown CONFIG_CHANGE_APPROVED=true
+  assert_failure
+  assert_output --partial "$1"
+}
+
+expect_lockdown_success() {
+  commit_all
+  run_lockdown CONFIG_CHANGE_APPROVED=true
+  assert_success
+}
+
+@test "phpinsights code that swallows errors with ob_start is not executed and fails" {
+  setup_lockdown_repo
+  printf '%s\n' "<?php" "ob_start(fn() => '');" "return ['requirements' => [" "    'min-quality' => 100," \
+    "    'min-complexity' => 50 + 0," "    'min-architecture' => 100," "    'min-style' => 100," "]];" > "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "phpinsights code that exits early is not executed and fails" {
+  setup_lockdown_repo
+  printf '%s\n' "<?php" "exit(0);" "return ['requirements' => [" "    'min-quality' => 100," \
+    "    'min-complexity' => 94," "    'min-architecture' => 100," "    'min-style' => 100," "]];" > "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "a later requirements override in phpinsights.php fails" {
+  setup_lockdown_repo
+  printf '%s\n' "\$config['requirements'] = [];" >> "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "a concatenated requirements key in phpinsights.php fails" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'require' . 'ments' => ['min-' . 'quality' => 1]];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "a class-constant key in phpinsights.php fails" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], Keys::REQUIREMENTS => []];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "an interpolated double-quoted string in phpinsights.php fails" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], \"require{\$_SERVER['R']}\" => []];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "phpinsights comments and strings with dots or dollars still pass" {
+  setup_lockdown_repo
+  cat > "$TEMP_REPO/phpinsights.php" <<'PHP'
+<?php
+declare(strict_types=1);
+// note: a.b($c) and 'quoted' text in a comment
+/* block: $x . 'y' */
+return ['paths' => ['src/a.php', "x\"y.z", 'it\'s $ok'], 'requirements' => [
+    'min-quality' => 100,
+    'min-complexity' => 94,
+    'min-architecture' => 100,
+    'min-style' => 100,
+]];
+PHP
+  commit_all
+
+  run_lockdown CONFIG_CHANGE_APPROVED=true
+
+  assert_success
+  refute_output --partial "Invariant violated in phpinsights.php"
+}
+
+@test "a duplicated phpinsights key fails" {
+  setup_lockdown_repo
+  sed -i "s/'min-style' => 100,/'min-style' => 100,\n    'min-style' => 100,/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: min-style must be defined exactly once"
+}
+
+@test "a missing phpinsights key fails" {
+  setup_lockdown_repo
+  sed -i "/'min-style'/d" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: min-style must be defined exactly once"
+}
+
+@test "a phpinsights min key used outside requirements fails" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'other' => 'min-quality'];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: min-* keys must appear only inside requirements"
+}
+
+@test "a spread entry in the phpinsights requirements fails" {
+  setup_lockdown_repo
+  sed -i "s/'min-style' => 100,/'min-style' => 100,\n    ...\$more,/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "a non-literal phpinsights value fails" {
+  setup_lockdown_repo
+  sed -i "s/'min-complexity' => 94,/'min-complexity' => 94 + 0,/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements may only hold literal"
+}
+
+@test "phpinsights requirements without a trailing comma pass" {
+  setup_lockdown_repo
+  sed -i "s/'min-style' => 100,/'min-style' => 100/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_success
+}
+
+@test "validation does not need php" {
+  setup_lockdown_repo
+  run_lockdown CONFIG_CHANGE_APPROVED=true PATH="$(dirname "$(command -v python3)"):$(dirname "$(command -v git)"):$(dirname "$(command -v bash)"):/usr/bin:/bin"
+  refute_output --partial "php is required"
+}
+
+@test "a YAML merge key whose anchor disables APP_DEBUG passes" {
+  setup_lockdown_repo
+  printf '%s\n' "x-safe: &safe" "  APP_DEBUG: 0" "services:" "  php:" "    environment:" "      <<: *safe" "      APP_SECRET: x" > "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_success
+}
+
+@test "a YAML merge key whose anchor enables APP_DEBUG fails" {
+  setup_lockdown_repo
+  printf '%s\n' "x-unsafe: &unsafe" "  APP_DEBUG: 1" "services:" "  php:" "    environment:" "      <<: *unsafe" "      APP_SECRET: x" > "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_failure "Invariant violated in docker-compose.prod.yml: APP_DEBUG must not be enabled"
+}
+
+@test "an explicit key still overrides a merged key but a duplicate explicit key fails" {
+  setup_lockdown_repo
+  printf '%s\n' "x-safe: &safe" "  APP_DEBUG: 0" "services:" "  php:" "    environment:" "      <<: *safe" "      APP_SECRET: x" "      APP_SECRET: y" > "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_failure "Invariant violated in docker-compose.prod.yml: cannot be parsed strictly: duplicate key 'APP_SECRET'"
+}
+
+@test "an infection.json5 that parses to null fails" {
+  setup_lockdown_repo
+  echo "null" > "$TEMP_REPO/infection.json5"
+  expect_lockdown_failure "Invariant violated in infection.json5: must contain a mapping"
+}
+
+@test "an empty production compose file fails" {
+  setup_lockdown_repo
+  : > "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_failure "Invariant violated in docker-compose.prod.yml: must contain a mapping"
+}
+
+@test "APP_DEBUG=2 in .env fails" {
+  setup_lockdown_repo
+  echo "APP_DEBUG=2" >> "$TEMP_REPO/.env"
+  expect_lockdown_failure "Invariant violated in .env: APP_DEBUG must not be enabled"
+}
+
+@test "an unknown APP_DEBUG spelling in .env fails closed" {
+  setup_lockdown_repo
+  echo "APP_DEBUG=0x1" >> "$TEMP_REPO/.env"
+  expect_lockdown_failure "Invariant violated in .env: APP_DEBUG must not be enabled"
+}
+
+@test "APP_DEBUG=0 in .env passes" {
+  setup_lockdown_repo
+  echo "APP_DEBUG=0" >> "$TEMP_REPO/.env"
+  expect_lockdown_success
+}
+
+@test "a quoted APP_DEBUG false in .env passes" {
+  setup_lockdown_repo
+  echo "APP_DEBUG='false'" >> "$TEMP_REPO/.env"
+  expect_lockdown_success
+}
+
+@test "APP_DEBUG: 2 in the production compose file fails" {
+  setup_lockdown_repo
+  echo '      APP_DEBUG: 2' >> "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_failure "Invariant violated in docker-compose.prod.yml: APP_DEBUG must not be enabled"
+}
+
+@test "an APP_DEBUG interpolation with an enabled custom default fails" {
+  setup_lockdown_repo
+  echo "      APP_DEBUG: '\${DEBUG_DEFAULT:-1}'" >> "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_failure "Invariant violated in docker-compose.prod.yml: APP_DEBUG must not be enabled"
+}
+
+@test "an APP_DEBUG interpolation with a disabled custom default passes" {
+  setup_lockdown_repo
+  echo "      APP_DEBUG: '\${DEBUG_DEFAULT:-0}'" >> "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_success
+}
+
+@test "an APP_DEBUG interpolation with the + operator fails closed" {
+  setup_lockdown_repo
+  echo "      APP_DEBUG: '\${X:+1}'" >> "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_failure "service php must not inherit APP_DEBUG from the host"
+}
+
+@test "concatenated and bare APP_DEBUG interpolations fail closed" {
+  setup_lockdown_repo
+  echo "      APP_DEBUG: '0\${X:-0}'" >> "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_failure "service php must not inherit APP_DEBUG from the host"
+}
+
+@test "an APP_DEBUG \$NAME reference fails closed" {
+  setup_lockdown_repo
+  echo '      APP_DEBUG: $DEBUG_NAME' >> "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_failure "service php must not inherit APP_DEBUG from the host"
+}
+
+@test "an intermediate Dockerfile stage with APP_ENV dev that production builds from fails" {
+  setup_lockdown_repo
+  sed -i 's/^FROM frankenphp_base AS frankenphp_prod/FROM frankenphp_dev AS frankenphp_prod/' "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage frankenphp_prod must run with APP_ENV=prod (effective dev)"
+}
+
+@test "an APP_DEBUG resolved from an enabled ENV value in the Dockerfile fails" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV DEBUG_VALUE=1" 'ENV APP_DEBUG=$DEBUG_VALUE' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: APP_DEBUG must not be enabled in production configuration"
+}
+
+@test "an APP_DEBUG resolved from a disabled ENV value in the Dockerfile passes" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV DEBUG_VALUE=0" 'ENV APP_DEBUG=${DEBUG_VALUE}' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_success
+}
+
+@test "a Dockerfile ENV that reads its own pre-instruction value uses the earlier value" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV DEBUG_VALUE=1" 'ENV DEBUG_VALUE=0 APP_DEBUG=$DEBUG_VALUE' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: APP_DEBUG must not be enabled in production configuration"
+}
+
+@test "an ARG-driven APP_DEBUG in the Dockerfile fails" {
+  setup_lockdown_repo
+  printf '%s\n' "ARG APP_DEBUG=1" 'ENV APP_DEBUG=${APP_DEBUG}' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: ARG APP_DEBUG is forbidden"
+}
+
+@test "an APP_DEBUG referencing an unknown Dockerfile variable fails closed" {
+  setup_lockdown_repo
+  echo 'ENV APP_DEBUG=${UNKNOWN}' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: APP_DEBUG must be a literal or resolve to one from earlier ENV"
+}
+
+@test "an ARG APP_ENV in an ancestor of the production stage fails" {
+  setup_lockdown_repo
+  sed -i 's/^ENV APP_ENV=prod$/ARG APP_ENV=prod\nENV APP_ENV=${APP_ENV}/' "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: ARG APP_ENV is forbidden"
+}
+
+@test "a concatenated CORS_ALLOW_ORIGIN value in .env fails" {
+  setup_lockdown_repo
+  printf '%s\n' "APP_ENV=dev" "CORS_ALLOW_ORIGIN='(?!)''|.*'" > "$TEMP_REPO/.env"
+  expect_lockdown_failure "Invariant violated in .env: the CORS_ALLOW_ORIGIN default must stay fail-closed"
+}
+
+@test "a CORS_ALLOW_ORIGIN value with trailing characters in .env fails" {
+  setup_lockdown_repo
+  printf '%s\n' "APP_ENV=dev" "CORS_ALLOW_ORIGIN='(?!)'x" > "$TEMP_REPO/.env"
+  expect_lockdown_failure "Invariant violated in .env: the CORS_ALLOW_ORIGIN default must stay fail-closed"
+}
+
+@test "double-quoted, bare and commented fail-closed CORS_ALLOW_ORIGIN values pass" {
+  setup_lockdown_repo
+  printf '%s\n' "APP_ENV=dev" 'CORS_ALLOW_ORIGIN="(?!)"  # default' > "$TEMP_REPO/.env"
+  expect_lockdown_success
+  printf '%s\n' "APP_ENV=dev" "CORS_ALLOW_ORIGIN=(?!)" > "$TEMP_REPO/.env"
+  expect_lockdown_success
+}
+
 @test "the real repository satisfies every value-level invariant" {
   run env -u BASE_REF CONFIG_CHANGE_APPROVED=true ./scripts/validate-configuration.sh
 
@@ -569,6 +837,30 @@ if "BASE_REF" not in run["env"]:
     problems.append("BASE_REF env")
 print("\n".join(problems))
 sys.exit(1 if problems else 0)
+PY
+  assert_success
+}
+
+@test "every config_invariants module is locked, owned and checked out from the base branch" {
+  run python3 - . <<'PY'
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+modules = sorted(p.name for p in (root / "scripts").glob("config_invariants*.py"))
+lists = {
+    "validate-configuration.sh": (root / "scripts/validate-configuration.sh").read_text(),
+    "config-lockdown.yml": (root / ".github/workflows/config-lockdown.yml").read_text(),
+    "CODEOWNERS": (root / ".github/CODEOWNERS").read_text(),
+}
+missing = [
+    f"{name} lacks scripts/{module}"
+    for module in modules
+    for name, text in lists.items()
+    if f"scripts/{module}" not in text
+]
+print("\n".join(missing))
+sys.exit(1 if missing or not modules else 0)
 PY
   assert_success
 }
