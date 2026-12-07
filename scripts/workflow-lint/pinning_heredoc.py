@@ -64,7 +64,7 @@ class HereDocument:
     """The body of the oldest open here-document. An unquoted delimiter lets the outer shell join
     a backslash-newline in the body, so such lines are judged together. A quoted one does not,
     but a shell reading the body (`sh`, `bash`) may still join it, unless the backslash ends a
-    comment or stands in quotes, and the gate cannot tell such a reader from `cat`; so it fails
+    comment or stands in single quotes, and the gate cannot tell such a reader from `cat`; so it fails
     closed and judges a quoted body both joined and line by line. A quoted delimiter is matched on
     the line as written, since the outer shell does not join that body."""
 
