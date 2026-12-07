@@ -52,19 +52,20 @@ def quote_state(text, end):
     return quote
 
 
-def ends_comment_or_command(text, pos, start):
-    char = text[pos]
-    comment = char == "#" and (pos == start or text[pos - 1].isspace())
-    return char in TERMINATORS or comment
+def starts_comment(text, pos, start):
+    return text[pos] == "#" and (pos == start or text[pos - 1].isspace())
 
 
 def segment(text, start):
-    """The text from `start` up to the first unquoted shell terminator (or, when `start` lies inside
-    a quoted string, up to the quote that closes it)."""
+    """The text from `start` up to the first shell terminator, an unquoted comment or, when `start`
+    lies inside a quoted string, the quote that closes it. A terminator cuts even inside quotes: a
+    clone inside a quoted `$(...)` or `-c` body ends there, and a quoted option value holding one is
+    no literal version tag anyway, so cutting can only fail closed."""
     outer = quote_state(text, start)
     quote, escaped = outer, False
     for pos in range(start, len(text)):
-        if not outer and not quote and ends_comment_or_command(text, pos, start):
+        unquoted = not outer and not quote
+        if text[pos] in TERMINATORS or (unquoted and starts_comment(text, pos, start)):
             return text[start:pos]
         quote, escaped = advance(quote, escaped, text[pos])
         if outer and not quote:

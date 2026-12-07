@@ -647,3 +647,23 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "a compose service replaced by an explicit one of the same name reports only the explicit image" {
+  printf 'x-svc: &svc\n  a:\n    image: alpine:3.20\nservices:\n  <<: *svc\n  a:\n    image: alpine:3.20@%s\n' "$DIGEST" > "$tree/docker-compose.yml"
+  run python3 "$checker" "$tree"
+  assert_success
+  printf 'x-svc: &svc\n  a:\n    image: alpine:3.20\nservices:\n  <<: *svc\n  b:\n    image: alpine:3.20@%s\n' "$DIGEST" > "$tree/docker-compose.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "alpine:3.20"
+}
+
+@test "a command separator inside a quoted substitution ends the git clone" {
+  write_workflow '      - run: |
+          out="$(git clone https://example.com/x.git; echo --branch v1.0.0 )"
+          bash -c "git clone https://example.com/y.git && echo --branch v1.0.0"'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=8::git clone without --branch"
+  assert_output --partial "line=9::git clone without --branch"
+}

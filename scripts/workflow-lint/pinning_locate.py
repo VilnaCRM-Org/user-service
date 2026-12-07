@@ -5,7 +5,7 @@ GitHub Actions or Compose reads them: `env: {uses: x}` or `labels: {image: y}` a
 """
 
 import yaml
-from pinning_merge import entries, lookup
+from pinning_merge import effective_entries, entries, lookup
 
 
 def values(node, name):
@@ -66,13 +66,13 @@ def workflow_images(document):
         for container in values(job, "container"):
             yield from image_of(container)
         for services in values(job, "services"):
-            for _, service in entries(services):
+            for _, service in effective_entries(services):
                 yield from image_of(service)
 
 
 def compose_images(document):
     for services in values(document, "services"):
-        for _, service in entries(services):
+        for _, service in effective_entries(services):
             image = lookup(service, "image")
             if image is not None:
                 yield image
