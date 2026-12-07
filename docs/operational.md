@@ -43,7 +43,7 @@ The validator checks:
 1. Required project directory structure.
 2. Changes to locked configuration files (`phpinsights.php`, `phpinsights-tests.php`, `psalm.xml`, `deptrac.yaml`, `infection.json5`, `phpmd-strict.xml`, `phpmd.tests.xml`, `.php-cs-fixer.dist.php`,
    `codecov.yml`, and the gate itself: `scripts/validate-configuration.sh` and `.github/workflows/config-lockdown.yml`, the parser helper `scripts/config_invariants.py` and its modules
-   `scripts/config_invariants_common.py`, `scripts/config_invariants_quality.py`, `scripts/config_invariants_compose.py`, `scripts/config_invariants_dockerfile.py`, `scripts/config_invariants_dockerfile_env.py` and `scripts/config_invariants_phpinsights.py`).
+   `scripts/config_invariants_common.py`, `scripts/config_invariants_quality.py`, `scripts/config_invariants_compose.py`, `scripts/config_invariants_dockerfile.py`, `scripts/config_invariants_dockerfile_env.py`, `scripts/config_invariants_php_scan.py` and `scripts/config_invariants_phpinsights.py`).
 3. Value-level invariants, checked on every run:
    - `minMsi` and `minCoveredMsi` are 100 in `infection.json5`, and no `--min-msi` or `--min-covered-msi` flag overrides them in the `Makefile` or a workflow.
    - The phpinsights minimums are not lowered, checked statically (the PHP is never executed): each file needs one literal `'requirements' => [...]` block directly in its single returned array of integer `min-*` entries, each key once and nowhere else in the file (100/94/100/100 for `src`, 100/95/100/100 for tests).

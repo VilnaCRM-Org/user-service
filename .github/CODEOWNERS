@@ -12,6 +12,7 @@
 /scripts/config_invariants_compose.py @Kravalg @dmytrocraft
 /scripts/config_invariants_dockerfile.py @Kravalg @dmytrocraft
 /scripts/config_invariants_dockerfile_env.py @Kravalg @dmytrocraft
+/scripts/config_invariants_php_scan.py @Kravalg @dmytrocraft
 /scripts/config_invariants_phpinsights.py @Kravalg @dmytrocraft
 /Makefile @Kravalg @dmytrocraft
 /.env @Kravalg @dmytrocraft

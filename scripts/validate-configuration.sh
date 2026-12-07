@@ -35,6 +35,7 @@ LOCKED_CONFIG_FILES=(
     "scripts/config_invariants_compose.py"
     "scripts/config_invariants_dockerfile.py"
     "scripts/config_invariants_dockerfile_env.py"
+    "scripts/config_invariants_php_scan.py"
     "scripts/config_invariants_phpinsights.py"
 )
 
