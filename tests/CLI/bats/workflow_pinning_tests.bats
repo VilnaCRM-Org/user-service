@@ -818,7 +818,44 @@ write_pinned_tree() {
 
 @test "a PID dollar before a quote is not ANSI-C quoting" {
   mkdir "$tree/scripts"
-  printf '%s\n' "echo \$\$'x' # OLD_IMAGE=alpine:3.20" > "$tree/scripts/run.sh"
+  printf '%s\n' "echo \$\$'it\\' # OLD_IMAGE=alpine:3.20" > "$tree/scripts/run.sh"
   run python3 "$checker" "$tree"
   assert_success
+}
+
+@test "a workflow run continued by a backslash is checked as one command" {
+  write_workflow '      - run: |
+          docker run redis:\
+          latest'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=8::floating image reference 'redis:latest'"
+}
+
+@test "a hash inside a quoted argument that spans run lines is content" {
+  write_workflow "      - run: |
+          echo 'first
+          candidate # redis:latest'
+          echo done # was redis:latest"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=9::floating image reference 'redis:latest'"
+  refute_output --partial "line=10::"
+}
+
+@test "a hash in a non-run workflow value is content, not a comment" {
+  write_workflow "      - run: echo
+        env:
+          IMAGE_HINT: 'default # redis:latest'"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=9::floating image reference 'redis:latest'"
+}
+
+@test "a composite action run step naming :latest fails" {
+  mkdir -p "$tree/.github/actions/a"
+  printf 'runs:\n  using: composite\n  steps:\n    - run: docker run redis:latest\n      shell: bash\n' > "$tree/.github/actions/a/action.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/actions/a/action.yml,line=4::floating image reference 'redis:latest'"
 }
