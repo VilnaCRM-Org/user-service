@@ -55,7 +55,8 @@ def strip_make_comment(line):
 def shell_code_lines(text):
     """Yields (index of the first physical line, code) of each line of a shell text: comments
     removed, backslash continuations joined and quote state carried across lines, so a `#` in a
-    quoted argument that spans lines stays content."""
+    quoted argument that spans lines stays content; a text that ends inside a continuation still
+    yields its last line."""
     quote, escaped, dollar, boundary, comment = None, False, False, True, False
     index, start, code, before = 0, 0, [], True
     for char in text + "\n":
@@ -79,3 +80,5 @@ def shell_code_lines(text):
         before, boundary = boundary, plain and char in WORD_BREAK
         quote, escaped = advance(quote, escaped, char, dollar)
         dollar = plain and char == "$" and not dollar
+    if code:
+        yield start, "".join(code)

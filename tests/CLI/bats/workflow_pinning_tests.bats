@@ -899,3 +899,11 @@ write_pinned_tree() {
   assert_failure
   assert_output --partial "line=4::floating image reference 'redis:latest'"
 }
+
+@test "a run block that ends in a backslash continuation is still checked" {
+  write_workflow '      - run: |-
+          docker run redis:latest \'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=8::floating image reference 'redis:latest'"
+}
