@@ -16,7 +16,7 @@ SH_ASSIGN = re.compile(
     r"(?:^|[\s;&|(])(?:(?:export|readonly|declare|local|typeset)\s+(?:-\w+\s+)*)*"
     r"(?P<name>\w*_IMAGE\w*)=(?P<ref>\"[^\"]*\"|'[^']*'|[^\s;&|)]+)"
 )
-LATEST = re.compile(r"[\w./-]+:latest(?![\w.-])")
+LATEST = re.compile(r"(?<![\w./-])[\w./-]+:latest(?![\w.-])")
 OVERRIDABLE = (
     "an environment variable can override this image pin; "
     "assign it with readonly NAME_IMAGE=name:tag@sha256:<64 hex>"

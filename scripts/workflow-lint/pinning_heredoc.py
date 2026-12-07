@@ -89,21 +89,27 @@ class HereDocument:
         return self.take()
 
     def take(self):
-        """Returns the (start, text) pairs of the pending body text and starts a new line."""
+        """The (start, text) pairs of the pending body text, as `flush` yields them; starts a new
+        line, which leaves the buffers they are made from as they stand."""
         finished = self.flush()
         self.pending, self.lines = [], []
         return finished
 
     def flush(self):
-        """The (start, text) pairs of the pending body text: the joined text and, for a quoted
-        body joined over several lines, the text joined from each later line on, as a reader that
-        does not join at that break would start a new line there."""
-        if not self.pending:
-            return []
-        count = len(self.lines) if self.quoted else 1
-        return [
-            (self.lines[k][0], Code("".join(self.pending[k:]))) for k in range(count)
-        ]
+        """Yields the (start, text) pairs of the pending body text: the joined text and, for a
+        quoted body joined over several lines, the text joined from each later line on, as a
+        reader that does not join at that break would start a new line there. The pairs are
+        made one at a time from the buffers as they stand, so only one suffix is held at once.
+        """
+        return suffixes(self.pending, self.lines, self.quoted)
+
+
+def suffixes(pending, lines, quoted):
+    """Yields (start, text) of the joined body text and, when quoted, of each later suffix."""
+    if not pending:
+        return
+    for k in range(len(lines) if quoted else 1):
+        yield lines[k][0], Code("".join(pending[k:]))
 
 
 def ends(text, word, tabs):

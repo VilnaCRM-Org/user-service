@@ -1102,3 +1102,24 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "a long quoted here-document body is judged one suffix at a time" {
+  mkdir "$tree/scripts"
+  {
+    echo "sh <<'EOF'"
+    for _ in $(seq 1200); do printf 'echo %090d\\\n' 0; done
+    echo 'echo done'
+    echo 'EOF'
+  } > "$tree/scripts/run.sh"
+  run bash -c 'ulimit -v 400000 && python3 "$1" "$2"' _ "$checker" "$tree"
+  assert_success
+  assert_output --partial "0 finding(s)"
+}
+
+@test "a long word is scanned for a floating tag in linear time" {
+  mkdir "$tree/scripts"
+  printf 'echo %0200000d\n' 0 > "$tree/scripts/run.sh"
+  run timeout 20 python3 "$checker" "$tree"
+  assert_success
+  assert_output --partial "0 finding(s)"
+}
