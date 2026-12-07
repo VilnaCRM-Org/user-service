@@ -907,3 +907,32 @@ write_pinned_tree() {
   assert_failure
   assert_output --partial "line=8::floating image reference 'redis:latest'"
 }
+
+@test "a Makefile comment ending in two backslashes does not continue" {
+  printf '%s\n' '# note \\' 'X_IMAGE = redis:8.0.0' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=Makefile,line=2::"
+}
+
+@test "a recipe comment ending in a backslash does not hide the next recipe line" {
+  printf 'all:\n\t# explanation \\\n\tdocker run redis:latest\n' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=Makefile,line=3::floating image reference 'redis:latest'"
+}
+
+@test "a dollar before a line continuation still opens ANSI-C quoting" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "printf '%s\n' \$\\" "'it\\'s #'; X_IMAGE=alpine:latest" > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=scripts/run.sh,line=1::"
+}
+
+@test "a quote in a here-document body does not reach the commands after it" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "cat <<'EOF'" "don't" 'EOF' 'echo done # OLD_IMAGE=alpine:3.20' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}

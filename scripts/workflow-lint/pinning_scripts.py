@@ -7,7 +7,7 @@ from pinning_files import action_files, finding, read_lines, walk, workflow_file
 from pinning_locate import all_scalars
 from pinning_roles import ACTION, WORKFLOW, scalar_roles
 from pinning_rules import image_problem
-from pinning_text import make_lines, shell_code_lines, strip_make_comment
+from pinning_text import make_code, make_lines, shell_code_lines
 from pinning_yaml import scan_yaml
 
 IMAGE_VAR = re.compile(r"^(?:export\s+)?\w*_IMAGE\w*\s*[?:]?=\s*(?P<ref>\S+)")
@@ -30,8 +30,8 @@ def check_script_images(root):
     errors = 0
     scripts = os.path.join(root, "scripts")
     for path in filter(os.path.isfile, [os.path.join(root, "Makefile")]):
-        for index, line in make_lines(read_lines(path)):
-            for problem in text_problems(path, line):
+        for index, code in makefile_code(read_lines(path)):
+            for problem in code_problems(path, code):
                 errors += finding(root, path, index + 1, problem)
     for path in walk(scripts, lambda n: n.endswith(".sh")):
         for index, code in shell_code_lines("\n".join(read_lines(path))):
@@ -74,9 +74,15 @@ def line_problems(path, line):
     return [problem for problem in problems if problem]
 
 
-def text_problems(path, line):
-    """The distinct image problems of one Makefile line."""
-    return code_problems(path, strip_make_comment(line))
+def makefile_code(lines):
+    """Yields (index, code) of the Makefile: a recipe as shell text, any other line by Make rules."""
+    for first, text, recipe in make_lines(lines):
+        if recipe:
+            yield from (
+                (first + offset, code) for offset, code in shell_code_lines(text)
+            )
+        else:
+            yield first, make_code(text)
 
 
 def code_problems(path, code):

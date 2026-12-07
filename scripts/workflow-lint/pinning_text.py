@@ -8,77 +8,107 @@ from pinning_shell import advance
 
 WORD_BREAK = frozenset(" \t;&|(<>")
 MAKE_COMMENT = re.compile(r"(?<!\\)#")
+HEREDOC = re.compile(
+    r"(?<!<)<<(?!<)(?P<dash>-?)[ \t]*"
+    r"(?:(?P<q>['\"])(?P<quoted>[^'\"\n]+)(?P=q)|\\?(?P<bare>[^\s;&|<>()'\"]+))"
+)
+
+
+def continued(line):
+    """True when the line ends in an odd number of backslashes, which escape its line break."""
+    return (len(line) - len(line.rstrip("\\"))) % 2 == 1
 
 
 def make_lines(lines):
-    """Yields (index of the first physical line, text) of each Makefile line joined with its
-    backslash continuations: a recipe keeps shell semantics (the break and the next line's leading
-    tab vanish), any other line joins with one space, as Make does."""
+    """Yields (index of the first physical line, text, recipe) of each Makefile line joined with
+    its backslash continuations. A recipe keeps its line breaks and loses the leading tab of each
+    line, so the shell rules decide where its comments end; any other line joins with one space,
+    as Make does."""
     index = 0
     while index < len(lines):
         first, line = index, lines[index]
         index += 1
         recipe = line.startswith("\t")
-        while line.endswith("\\") and index < len(lines):
+        parts = [line[1:] if recipe else line]
+        while continued(parts[-1]) and index < len(lines):
             following = lines[index]
             index += 1
             if recipe:
-                line = line[:-1] + following.removeprefix("\t")
+                parts.append(following.removeprefix("\t"))
             else:
-                line = line[:-1].rstrip() + " " + following.lstrip()
-        yield first, line
+                parts[-1] = parts[-1][:-1].rstrip()
+                parts.append(following.lstrip())
+        yield first, ("\n" if recipe else " ").join(parts), recipe
 
 
-def strip_comment(line):
-    """The line without its trailing shell comment: an unquoted `#` that starts a word, that is at
-    the line start or follows a plain (unquoted, unescaped) word-break character."""
-    quote, escaped, dollar, boundary = None, False, False, True
-    for pos, char in enumerate(line):
-        plain = not quote and not escaped
-        if plain and char == "#" and boundary:
-            return line[:pos]
-        boundary = plain and char in WORD_BREAK
-        quote, escaped = advance(quote, escaped, char, dollar)
-        dollar = plain and char == "$" and not dollar
-    return line
-
-
-def strip_make_comment(line):
-    """Make semantics: a recipe line (tab first) is shell text, any other line ends at the first
-    `#` that no backslash escapes."""
-    if line.startswith("\t"):
-        return strip_comment(line)
+def make_code(line):
+    """A non-recipe Makefile line ends at the first `#` that no backslash escapes."""
     match = MAKE_COMMENT.search(line)
     return line[: match.start()] if match else line
 
 
+class ShellScanner:
+    """Comment stripping of shell text fed one physical line at a time. The quote state carries
+    across lines, and a backslash-newline outside single quotes joins the next line with the
+    word-start and `$` state it interrupted."""
+
+    def __init__(self):
+        self.quote, self.code = None, []
+        self.boundary, self.dollar = True, False
+
+    def feed(self, line):
+        """Consumes one physical line; returns its finished code, or None when it continues."""
+        boundary, dollar, escaped, before = self.boundary, self.dollar, False, None
+        for char in line:
+            plain = not self.quote and not escaped
+            if plain and char == "#" and boundary:
+                escaped = False
+                break
+            self.code.append(char)
+            before = (boundary, dollar)
+            boundary = plain and char in WORD_BREAK
+            self.quote, escaped = advance(self.quote, escaped, char, dollar)
+            dollar = plain and char == "$" and not dollar
+        if escaped and self.quote != "'":
+            self.code.pop()
+            self.boundary, self.dollar = before
+            return None
+        return self.finish()
+
+    def finish(self):
+        code, self.code = "".join(self.code), []
+        self.boundary, self.dollar = not self.quote, False
+        return code
+
+
+def heredocs(code):
+    """The (delimiter, strip tabs) of each here-document a line of code opens."""
+    return [
+        (match.group("quoted") or match.group("bare"), match.group("dash") == "-")
+        for match in HEREDOC.finditer(code)
+    ]
+
+
 def shell_code_lines(text):
     """Yields (index of the first physical line, code) of each line of a shell text: comments
-    removed, backslash continuations joined and quote state carried across lines, so a `#` in a
-    quoted argument that spans lines stays content; a text that ends inside a continuation still
-    yields its last line."""
-    quote, escaped, dollar, boundary, comment = None, False, False, True, False
-    index, start, code, before = 0, 0, [], True
-    for char in text + "\n":
-        if char == "\n":
-            index += 1
-            if escaped and not comment and quote != "'":
-                code.pop()
-                escaped, boundary = False, before
-                continue
-            yield start, "".join(code)
-            start, code, comment, escaped = index, [], False, False
-            boundary, dollar = not quote, False
+    removed, backslash continuations joined and quote state carried across lines. A
+    here-document body is data: each of its lines is yielded as written and its quotes do not
+    reach the commands after its delimiter. A text that ends inside a continuation still yields
+    its last line."""
+    scanner, bodies, start = ShellScanner(), [], None
+    for index, line in enumerate(text.split("\n")):
+        if bodies:
+            delimiter, tabs = bodies[0]
+            if (line.lstrip("\t") if tabs else line) == delimiter:
+                bodies.pop(0)
+            else:
+                yield index, line
             continue
-        if comment:
-            continue
-        plain = not quote and not escaped
-        if plain and char == "#" and boundary:
-            comment = True
-            continue
-        code.append(char)
-        before, boundary = boundary, plain and char in WORD_BREAK
-        quote, escaped = advance(quote, escaped, char, dollar)
-        dollar = plain and char == "$" and not dollar
-    if code:
-        yield start, "".join(code)
+        start = index if start is None else start
+        code = scanner.feed(line)
+        if code is not None:
+            yield start, code
+            bodies += heredocs(code)
+            start = None
+    if start is not None:
+        yield start, scanner.finish()
