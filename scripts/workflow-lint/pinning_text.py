@@ -10,8 +10,11 @@ WORD_BREAK = frozenset(" \t;&|(<>")
 MAKE_COMMENT = re.compile(r"(?<!\\)#")
 HEREDOC = re.compile(
     r"(?<!<)<<(?!<)(?P<dash>-?)[ \t]*"
-    r"(?:(?P<q>['\"])(?P<quoted>[^'\"\n]+)(?P=q)|\\?(?P<bare>[^\s;&|<>()'\"]+))"
+    r"(?P<word>(?:[^\s;&|<>()'\"\\]|\\.|'[^']*'|\"(?:[^\"\\]|\\.)*\")+)"
 )
+QUOTED_PART = re.compile(r"\\(.)|'([^']*)'|\"((?:[^\"\\]|\\.)*)\"")
+DOUBLE_ESCAPE = re.compile(r"\\([$`\"\\])")
+RECIPE_PREFIX = re.compile(r"^[@+\-\s]*")
 
 
 def continued(line):
@@ -23,13 +26,14 @@ def make_lines(lines):
     """Yields (index of the first physical line, text, recipe) of each Makefile line joined with
     its backslash continuations. A recipe keeps its line breaks and loses the leading tab of each
     line, so the shell rules decide where its comments end; any other line joins with one space,
-    as Make does."""
+    as Make does. The `@`, `-` and `+` prefixes of a recipe are Make's, not the shell's.
+    """
     index = 0
     while index < len(lines):
         first, line = index, lines[index]
         index += 1
         recipe = line.startswith("\t")
-        parts = [line[1:] if recipe else line]
+        parts = [RECIPE_PREFIX.sub("", line[1:]) if recipe else line]
         while continued(parts[-1]) and index < len(lines):
             following = lines[index]
             index += 1
@@ -85,13 +89,48 @@ class ShellScanner:
         return code
 
 
+def delimiter(word):
+    """The here-document delimiter a word names, after the shell's quote removal."""
+    return QUOTED_PART.sub(
+        lambda part: part.group(1)
+        or part.group(2)
+        or DOUBLE_ESCAPE.sub(r"\\1", part.group(3) or ""),
+        word,
+    )
+
+
+def arithmetic(code, plain):
+    """The indexes of a line of code inside `((...))` or `$((...))`, where `<<` is a shift."""
+    inside, index = set(), 0
+    while index < len(code):
+        index = code.find("((", index)
+        if index < 0:
+            break
+        opens = plain[index] and (index == 0 or code[index - 1] in WORD_BREAK | {"$"})
+        index = close_arithmetic(code, index, inside) if opens else index + 1
+    return inside
+
+
+def close_arithmetic(code, start, inside):
+    """Adds the indexes from `((` at start to its matching `))` and returns the index after it."""
+    depth = 0
+    for index in range(start, len(code)):
+        inside.add(index)
+        depth += {"(": 1, ")": -1}.get(code[index], 0)
+        if depth == 0:
+            return index + 1
+    return len(code)
+
+
 def heredocs(code, plain):
     """The (delimiter, strip tabs) of each here-document a line of code opens: a `<<` outside
-    quotes and escapes; a quoted `<<` is text."""
+    quotes, escapes and arithmetic; a quoted `<<` is text and an arithmetic `<<` a shift.
+    """
+    shifts = arithmetic(code, plain)
     return [
-        (match.group("quoted") or match.group("bare"), match.group("dash") == "-")
+        (delimiter(match.group("word")), match.group("dash") == "-")
         for match in HEREDOC.finditer(code)
-        if all(plain[match.start() : match.start() + 2])
+        if all(plain[match.start() : match.start() + 2]) and match.start() not in shifts
     ]
 
 

@@ -943,3 +943,23 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "an arithmetic shift is not a here-document" {
+  mkdir "$tree/scripts"
+  printf '%s\n' 'x=$((1<<2)); ((y=x<<1))' 'echo done # OLD_IMAGE=alpine:3.20' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "an escaped here-document delimiter closes at its unquoted word" {
+  mkdir "$tree/scripts"
+  printf '%s\n' 'cat <<E\OF' 'body' 'EOF' 'echo done # OLD_IMAGE=alpine:3.20' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a recipe comment behind a Make prefix is a comment" {
+  printf 'all:\n\t@# note redis:latest\n\t-+ # other alpine:latest\n' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_success
+}
