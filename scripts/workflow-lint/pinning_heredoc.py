@@ -65,7 +65,7 @@ class HereDocument:
     a backslash-newline in the body, so such lines are judged together. A quoted one does not,
     but a shell reading the body (`sh`, `bash`) may still join it, unless the backslash ends a
     comment or stands in single quotes, and the gate cannot tell such a reader from `cat`; so it fails
-    closed and judges a quoted body both joined and line by line. A quoted delimiter is matched on
+    closed and judges a quoted body joined, and again from each later line on. A quoted delimiter is matched on
     the line as written, since the outer shell does not join that body."""
 
     def __init__(self):
@@ -96,13 +96,14 @@ class HereDocument:
 
     def flush(self):
         """The (start, text) pairs of the pending body text: the joined text and, for a quoted
-        body joined over several lines, each of those lines as written."""
+        body joined over several lines, the text joined from each later line on, as a reader that
+        does not join at that break would start a new line there."""
         if not self.pending:
             return []
-        joined = [(self.lines[0][0], Code("".join(self.pending)))]
-        if self.quoted and len(self.lines) > 1:
-            joined += [(index, Code(line)) for index, line in self.lines]
-        return joined
+        count = len(self.lines) if self.quoted else 1
+        return [
+            (self.lines[k][0], Code("".join(self.pending[k:]))) for k in range(count)
+        ]
 
 
 def ends(text, word, tabs):
