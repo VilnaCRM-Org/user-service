@@ -28,9 +28,12 @@ TOKEN_PATTERN = re.compile(
 )
 CONSTANTS = {"true": True, "false": False, "null": None}
 INTEGER_KEY = re.compile(r"0|-?[1-9][0-9]*")
-# 64-bit PHP: a larger literal becomes a float and a larger numeric string key
-# stays a string, so values past this bound (either sign) are rejected.
-INT_LIMIT = 2**63 - 1
+# 64-bit PHP: a literal past PHP_INT_MAX becomes a float and a numeric string
+# key outside [PHP_INT_MIN, PHP_INT_MAX] stays a string, so both are rejected.
+INT_MIN, INT_MAX = -(2**63), 2**63 - 1
+# PHP's "no integer key yet" marker: the first positional key is then 0, and
+# after integer key k the next positional key is max(next, k + 1).
+NO_INT_KEY = INT_MIN - 1
 DECLARE_TOKENS = (
     ("punct", "("),
     ("name", "strict_types"),
@@ -72,7 +75,7 @@ def tokenize(text):
 def checked_int(text):
     """A decimal integer within 64-bit PHP's integer range."""
     number = int(text)
-    if abs(number) > INT_LIMIT:
+    if not INT_MIN <= number <= INT_MAX:
         raise PhpConfigError(f"integer {text} is outside the PHP integer range")
     return number
 
@@ -153,19 +156,20 @@ class _Parser:
     def element(self, result, state):
         first = self.value()
         if not self.accept("punct", "=>"):
-            key, value = state["next"] or 0, first
+            positional = {NO_INT_KEY: 0}.get(state["next"], state["next"])
+            key, value = checked_int(positional), first
         else:
             key, value = php_key(first), self.value()
         if key in result:
             raise PhpConfigError(f"duplicate key {key!r}")
         if isinstance(key, int):
             # PHP numbers the next positional element after the largest int key.
-            state["next"] = max(state["next"] or key + 1, key + 1)
+            state["next"] = max(state["next"], key + 1)
         result[key] = value
 
     def array(self):
         self.take("punct", "[")
-        result, state = {}, {"next": None}
+        result, state = {}, {"next": NO_INT_KEY}
         while not self.accept("punct", "]"):
             self.element(result, state)
             if not self.accept("punct", ","):

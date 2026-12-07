@@ -717,6 +717,30 @@ PHP
   expect_lockdown_failure "outside the PHP integer range"
 }
 
+@test "a phpinsights string key below PHP_INT_MIN fails" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'paths' => ['-9223372036854775809' => 'a']];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "outside the PHP integer range"
+}
+
+@test "a phpinsights PHP_INT_MIN string key passes" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'paths' => ['-9223372036854775808' => 'a']];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_success
+}
+
+@test "a phpinsights positional key after negative keys follows PHP numbering" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'paths' => ['-1' => 'a', '-5' => 'b', 'c', 0 => 'd']];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "duplicate key 0"
+}
+
+@test "a phpinsights positional key after PHP_INT_MAX fails" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'paths' => [9223372036854775807 => 'a', 'b']];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "integer 9223372036854775808 is outside the PHP integer range"
+}
+
 @test "a phpinsights explicit key that repeats a positional key is a duplicate" {
   setup_lockdown_repo
   sed -i "s/^]];$/], 'paths' => ['a', 0 => 'b']];/" "$TEMP_REPO/phpinsights.php"
