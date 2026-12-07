@@ -340,3 +340,185 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "a missing PyYAML fails closed with an install hint" {
+  mkdir "$BATS_TEST_TMPDIR/noyaml"
+  printf 'raise ImportError("hidden for the test")\n' > "$BATS_TEST_TMPDIR/noyaml/yaml.py"
+  PYTHONPATH="$BATS_TEST_TMPDIR/noyaml" run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "needs PyYAML"
+  assert_output --partial "python3-yaml"
+  assert_output --partial "PEP 668"
+  refute_output --partial "0 finding(s)"
+}
+
+@test "an unparsable workflow is reported at the line where parsing stopped" {
+  printf 'name: t\non: push\njobs:\n  j:\n    steps: [unclosed\n    runs-on: x\n' > "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/workflows/t.yml,line=6::invalid YAML"
+}
+
+@test "a uses key outside an invocation is not checked" {
+  write_workflow "      - run: echo ok
+        env:
+          uses: stable
+      - uses: actions/checkout@${SHA} # v4.4.0
+        with:
+          uses: x"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a reusable workflow job uses is checked" {
+  printf 'name: t\non: push\njobs:\n  j:\n    uses: owner/repo/.github/workflows/w.yml@main\n' > "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/workflows/t.yml,line=5::"
+}
+
+@test "a composite action step uses is checked and a with key of it is not" {
+  mkdir -p "$tree/.github/actions/a"
+  printf 'runs:\n  using: composite\n  steps:\n    - uses: actions/cache@%s # v4.0.0\n      with:\n        uses: stable\n    - uses: actions/cache@v4\n' "$SHA" > "$tree/.github/actions/a/action.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/actions/a/action.yml,line=7::"
+  refute_output --partial "line=6"
+}
+
+@test "an image key under compose labels is not an image" {
+  printf 'services:\n  a:\n    image: redis:8.0.0@%s\n    labels:\n      image: release-banner\nx-meta:\n  image: banner\n' "$DIGEST" > "$tree/docker-compose.yml"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "an unpinned scalar job container fails" {
+  write_workflow "      - run: echo ok"
+  sed -i 's/^    runs-on: ubuntu-latest/    runs-on: ubuntu-latest\n    container: node:20/' "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/workflows/t.yml,line=6::image 'node:20' is not pinned by digest"
+}
+
+@test "an unpinned mapping job container fails" {
+  write_workflow "      - run: echo ok"
+  sed -i 's/^    runs-on: ubuntu-latest/    runs-on: ubuntu-latest\n    container:\n      image: node:20/' "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/workflows/t.yml,line=7::"
+}
+
+@test "an unpinned service image fails in scalar and mapping form" {
+  write_workflow "      - run: echo ok"
+  sed -i 's/^    runs-on: ubuntu-latest/    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres:16\n      cache: redis:8/' "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/workflows/t.yml,line=8::image 'postgres:16'"
+  assert_output --partial "file=.github/workflows/t.yml,line=9::image 'redis:8'"
+}
+
+@test "an expression job container image fails closed" {
+  write_workflow "      - run: echo ok"
+  sed -i 's/^    runs-on: ubuntu-latest/    runs-on: ubuntu-latest\n    container:\n      image: ${{ matrix.image }}/' "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "is not resolvable"
+}
+
+@test "digest-pinned job container and service images pass" {
+  write_workflow "      - run: echo ok"
+  sed -i "s/^    runs-on: ubuntu-latest/    runs-on: ubuntu-latest\n    container: node:20@${DIGEST}\n    services:\n      db:\n        image: postgres:16@${DIGEST}/" "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a version comment after a flow mapping is accepted" {
+  write_workflow "      - {uses: actions/checkout@${SHA}} # v4.4.0
+      - {name: x, uses: actions/checkout@${SHA}} # v4.4.0"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a flow mapping without a version comment fails" {
+  write_workflow "      - {uses: actions/checkout@${SHA}}"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "needs a version comment"
+}
+
+@test "a comment line ending in a backslash does not swallow the next git clone" {
+  write_workflow '      - run: |
+          # note \
+          git clone https://example.com/x.git'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/workflows/t.yml,line=9::"
+}
+
+@test "here-document bodies are data, commands around them are checked" {
+  write_workflow "      - run: |
+          cat <<EOF > a.txt
+          git clone https://example.com/x.git
+          EOF
+          cat <<-'END'
+          git clone https://example.com/y.git
+          END
+          git clone https://example.com/z.git"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/workflows/t.yml,line=14::"
+  refute_output --partial "line=9::"
+  refute_output --partial "line=12::"
+}
+
+@test "an unterminated here-document opener does not hide later clones" {
+  write_workflow '      - run: |
+          echo $((1<<2))
+          git clone https://example.com/x.git'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/workflows/t.yml,line=9::"
+}
+
+@test "a git clone inside bash -c and sh -c bodies is checked" {
+  write_workflow "      - run: |
+          bash -c 'git clone --branch v1.0.0 https://example.com/x.git'
+          sh -ec \"git clone https://example.com/y.git\"
+          bash -o pipefail -c 'git clone --branch main https://example.com/z.git'"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=9::git clone without --branch"
+  assert_output --partial "line=10::git clone --branch 'main'"
+  refute_output --partial "line=8::"
+}
+
+@test "options end at -- for a git clone branch" {
+  write_workflow '      - run: git clone -- https://example.com/x.git --branch=v1.0.0'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "git clone without --branch"
+}
+
+@test "a git clone with --branch before -- passes" {
+  write_workflow '      - run: git clone --branch v1.0.0 -- https://example.com/x.git dir'
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "the last repeated --branch decides" {
+  write_workflow '      - run: git clone --branch v1.0.0 --branch main https://example.com/x.git'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "--branch 'main'"
+  write_workflow '      - run: git clone --branch main -b v1.0.0 https://example.com/x.git'
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "an environment-overridable image default in a script fails even when pinned" {
+  mkdir "$tree/scripts"
+  printf 'X_IMAGE=${X_IMAGE:-php:8.4@%s}\n' "$DIGEST" > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "can override this image pin"
+}

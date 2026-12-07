@@ -21,3 +21,19 @@ def walk(root, matcher):
         for name in files:
             if matcher(name):
                 yield os.path.join(current, name)
+
+
+YAML_SUFFIXES = (".yml", ".yaml")
+
+
+def workflow_files(root):
+    yield from walk(
+        os.path.join(root, ".github", "workflows"), lambda n: n.endswith(YAML_SUFFIXES)
+    )
+
+
+def action_files(root):
+    yield from walk(
+        os.path.join(root, ".github", "actions"),
+        lambda n: n in ("action.yml", "action.yaml"),
+    )

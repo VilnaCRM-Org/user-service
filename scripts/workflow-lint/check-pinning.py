@@ -6,14 +6,17 @@ Fails (exit 1, one `::error file=...,line=...::` annotation per finding) when:
 - a `uses:` in .github/workflows or .github/actions is not a local `./` path, a
   `docker://...@sha256:<64 hex>` reference or `owner/repo[/path]@<40 hex SHA>` followed by a
   `# vX.Y.Z` version comment;
-- an `image:` of a docker-compose file, a Dockerfile `FROM` (a reference to an earlier build
-  stage is fine) or a `*_IMAGE` default of the Makefile or scripts/*.sh is not `name:tag@sha256:<64 hex>`;
+- a job `container` or service `image` of a workflow, an `image:` of a docker-compose file, a Dockerfile
+  `FROM` (a reference to an earlier build stage is fine) or a `*_IMAGE` default of the Makefile or
+  scripts/*.sh is not `name:tag@sha256:<64 hex>`; a `${X_IMAGE:-default}` in scripts/*.sh is an
+  environment-overridable pin and fails too;
 - a `:latest` image reference appears in the Makefile, scripts/*.sh or a workflow;
 - a `git clone` in a workflow or action has no `--branch`/`-b`, or its value is not a literal
   version tag such as v1.2.3 (a default branch, a branch name or a variable is floating).
 
-YAML is parsed with PyYAML, so every spelling of a key is seen. The gate fails closed: it exits 1
-when PyYAML is missing, when the root is not a directory or has no .github/workflows/*.yml|*.yaml
+YAML is parsed with PyYAML, so every spelling of a key is seen, and only the places where GitHub Actions
+or Compose read a key are checked (`jobs.<id>.uses`, `steps[*].uses`, `runs.steps[*].uses`,
+`services.<n>.image`). The gate fails closed: it exits 1 when PyYAML is missing, when the root is not a directory or has no .github/workflows/*.yml|*.yaml
 file, and when a YAML file cannot be parsed. There is no ignore mechanism and no environment
 override: fix the cause.
 
@@ -26,13 +29,17 @@ import sys
 try:
     import yaml  # noqa: F401  (a missing parser must fail the gate, never pass it)
 except ImportError:
-    print("::error::check-pinning needs PyYAML (python3 -m pip install pyyaml)")
+    print(
+        "::error::check-pinning needs PyYAML: install python3-yaml, or pip install pyyaml "
+        "into a virtualenv (PEP 668-safe); make lint-workflows provisions it"
+    )
     sys.exit(1)
 
 from pinning_clone import check_git_clone
 from pinning_files import walk
-from pinning_images import check_compose, check_dockerfiles, check_script_images
-from pinning_scan import check_uses
+from pinning_images import check_compose, check_dockerfiles
+from pinning_scan import check_uses, check_workflow_images
+from pinning_scripts import check_script_images
 
 
 def has_workflows(root):
@@ -48,6 +55,7 @@ def main(argv):
         return 1
     checks = (
         check_uses,
+        check_workflow_images,
         check_git_clone,
         check_compose,
         check_dockerfiles,

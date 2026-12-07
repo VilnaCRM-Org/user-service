@@ -36,7 +36,9 @@ Both tools play a significant role in your development process:
 
 We regularly update project dependencies to mitigate vulnerabilities in third-party packages:
 
-- **Dependabot:** [Dependabot](https://github.com/dependabot) is a vital tool integrated into our GitHub repository to monitor the dependencies in `composer.json`, the `tests/Load` npm packages, the Dockerfiles (`/`, `docker/spectral`, `tests/Load`), the compose files and the workflows for known vulnerabilities. When Dependabot detects a vulnerable dependency, it automatically opens a pull request to update the dependency to a secure version, and we fix it ASAP.
+- **Dependabot:** [Dependabot](https://github.com/dependabot) is a vital tool integrated into our GitHub repository to monitor the dependencies in `composer.json`,
+  the `tests/Load` npm packages, the Dockerfiles (`/`, `docker/spectral`, `tests/Load`), the compose files and the workflows for known vulnerabilities.
+  When Dependabot detects a vulnerable dependency, it automatically opens a pull request to update the dependency to a secure version, and we fix it ASAP.
   Dependabot pull requests run every secret-free required workflow like any other pull request. The only
   guards left skip what a Dependabot pull request cannot do with its read-only token and no secrets: the
   Codecov coverage copy and upload (`secrets.CODECOV_TOKEN`), the Psalm SARIF upload (`security-events: write`)
@@ -301,17 +303,33 @@ Dockerfile `FROM` (a reference to an earlier build stage excepted), and every `*
 `Makefile` and `scripts/*.sh` (a default `${X_IMAGE:-...}` or a plain assignment such as
 `export X_IMAGE=...`) must be `name:tag@sha256:<64 hex>`, never `:latest`. An image reference that
 still holds a `$` after its `${VAR:-default}` parts are resolved (for example `${IMG:?msg}` or `${IMG}`)
-is rejected as unresolvable. A `git clone` in a workflow or action must name a literal version tag
-with `--branch`, `--branch=` or `-b` (`v0.3.0`, `2.2.4`; a branch name or a variable is rejected), and
-the `--branch` must belong to that clone's own command, not to a comment or another command. The two
-Bats plugins are cloned at literal tags and the step fails unless the commit equals the pinned SHA;
-those two pins are bumped by hand because Dependabot cannot see them. Scripts never let an environment
-variable override a pin (`readonly OPENAPI_DIFF_IMAGE=...`). YAML is parsed with PyYAML, so quoted keys,
-`uses :` and flow mappings are seen; the gate fails closed: it exits 1 when PyYAML is missing, when
-the root is not a directory or holds no `.github/workflows/*.yml|*.yaml` file, and when a YAML file
-cannot be parsed. Dependabot keeps the pins fresh every week through the
-`github-actions`, `docker` (`/`, `docker/spectral`, `tests/Load`) and `docker-compose` ecosystems of
-`.github/dependabot.yml`; it rewrites the SHA, the digest and the version comment together.
+is rejected as unresolvable. The job `container` (a string or a mapping with `image`) and every
+`services.<name>.image` of a workflow are checked the same way, so an expression such as
+`${{ matrix.image }}` is rejected as unresolvable. The checks are schema-aware: `uses` is read only at
+`jobs.<id>.uses`, `jobs.<id>.steps[*].uses` and `runs.steps[*].uses` of a composite action, and an
+image only at `services.<name>.image` of a compose file, so an `env: {uses: ...}` or a
+`labels: {image: ...}` entry is not mistaken for a reference. A `git clone` in a workflow or action
+must name a literal version tag with `--branch`, `--branch=` or `-b` (`v0.3.0`, `2.2.4`; a branch name
+or a variable is rejected). The `--branch` must belong to that clone's own command, not to a comment or
+another command; options end at `--`; when `--branch` is repeated the last value counts, as in git.
+Comment lines, here-document bodies and the literal bodies of `bash -c '...'` / `sh -c "..."` are parsed
+as shell, so a clone inside such a body is checked and a clone-looking line in a here-document is not.
+The two Bats plugins are cloned at literal tags and the step fails unless the commit equals the pinned SHA.
+Scripts never let an environment variable override a pin: the gate rejects a `${X_IMAGE:-default}` in
+`scripts/*.sh`, and the pins are fixed constants (`readonly OPENAPI_DIFF_IMAGE=...` in
+`scripts/openapi-diff.sh`, `readonly SCHEMATHESIS_IMAGE=...` in `scripts/schemathesis-validate.sh`).
+Dependabot refreshes only the action pins and the Dockerfile and compose image pins. These pins are
+bumped by hand, digest and tag together: `OPENAPI_DIFF_IMAGE` in `scripts/openapi-diff.sh`,
+`SCHEMATHESIS_IMAGE` in `scripts/schemathesis-validate.sh` (the `Makefile` passes none of them) and the
+two Bats plugin clone pins in `bats-tests.yml`. YAML is parsed with PyYAML, so quoted keys, `uses :`
+and flow mappings are seen; `scripts/lint-workflows.sh` installs PyYAML, pinned by hash in
+`scripts/workflow-lint/pinning-requirements.txt`, into the same throw-away virtual environment as
+zizmor and runs the gate with that Python. The gate fails closed: it exits 1 when PyYAML is missing,
+when the root is not a directory or holds no `.github/workflows/*.yml|*.yaml` file, and when a YAML
+file cannot be parsed (reported at the line where the parser stopped). Dependabot keeps its pins fresh
+every week through the `github-actions`, `docker` (`/`, `docker/spectral`, `tests/Load`) and
+`docker-compose` ecosystems of `.github/dependabot.yml`; it rewrites the SHA, the digest and the
+version comment together.
 `tests/CLI/bats/workflow_pinning_tests.bats` seeds each violation in a temporary tree and proves the
 gate fails, and that zizmor fails on a seeded unpinned third-party action.
 

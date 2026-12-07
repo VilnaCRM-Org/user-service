@@ -1,0 +1,55 @@
+"""Makefile, script and workflow-text image scanner of the supply-chain gate (#452)."""
+
+import os
+import re
+
+from pinning_files import finding, read_lines, walk, workflow_files
+from pinning_rules import image_problem
+
+IMAGE_VAR = re.compile(r"^(?:export\s+)?\w*_IMAGE\w*\s*[?:]?=\s*(?P<ref>\S+)")
+SH_DEFAULT = re.compile(r"\b\w*_IMAGE\w*:?-(?P<ref>[^}]+)\}")
+SH_ASSIGN = re.compile(
+    r"(?:^|[\s;&|(])(?:(?:export|readonly|declare|local|typeset)\s+(?:-\w+\s+)*)*"
+    r"\w*_IMAGE\w*=(?P<ref>\"[^\"]*\"|'[^']*'|\S+)"
+)
+LATEST = re.compile(r"[\w./-]+:latest(?![\w.-])")
+OVERRIDABLE = (
+    "an environment variable can override this image pin; "
+    "assign it with readonly NAME_IMAGE=name:tag@sha256:<64 hex>"
+)
+
+
+def check_script_images(root):
+    errors = 0
+    scripts = os.path.join(root, "scripts")
+    paths = [os.path.join(root, "Makefile")]
+    paths += list(walk(scripts, lambda n: n.endswith(".sh")))
+    paths += list(workflow_files(root))
+    for path in filter(os.path.isfile, paths):
+        for number, line in enumerate(read_lines(path), 1):
+            errors += check_script_line(root, path, number, line)
+    return errors
+
+
+def line_problems(path, line):
+    patterns = (SH_DEFAULT, SH_ASSIGN) if path.endswith(".sh") else (IMAGE_VAR,)
+    problems = [
+        image_problem(match.group("ref"))
+        for pattern in patterns
+        for match in pattern.finditer(line)
+    ]
+    if path.endswith(".sh") and SH_DEFAULT.search(line):
+        problems.append(OVERRIDABLE)
+    return [problem for problem in problems if problem]
+
+
+def check_script_line(root, path, number, line):
+    if line.lstrip().startswith("#"):
+        return 0
+    problems = line_problems(path, line)
+    latest = LATEST.search(line)
+    if latest and not problems:
+        problems.append(f"floating image reference '{latest.group(0)}'")
+    return sum(
+        finding(root, path, number, problem) for problem in dict.fromkeys(problems)
+    )

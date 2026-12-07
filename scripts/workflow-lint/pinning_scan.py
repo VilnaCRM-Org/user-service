@@ -1,17 +1,18 @@
-"""`uses:` scanner of the supply-chain gate (#452)."""
+"""`uses:` and workflow image scanners of the supply-chain gate (#452)."""
 
-import os
 import re
 
 import yaml
-from pinning_files import walk
+from pinning_files import action_files, workflow_files
+from pinning_images import judge_image
+from pinning_locate import action_uses, workflow_images, workflow_uses
 from pinning_rules import uses_problem
 from pinning_yaml import scan_yaml
 
-COMMENT = re.compile(r"\s*#\s*(?P<text>.*)")
+COMMENT = re.compile(r"[\s,}\]]*#\s*(?P<text>.*)")
 
 
-def judge_uses(_key, node, lines):
+def judge_uses(node, lines):
     number = node.start_mark.line + 1
     if not isinstance(node, yaml.ScalarNode):
         return [(number, "'uses' must be a single string reference")]
@@ -22,9 +23,18 @@ def judge_uses(_key, node, lines):
 
 
 def check_uses(root):
-    errors = 0
-    github = os.path.join(root, ".github")
-    for path in walk(github, lambda n: n.endswith((".yml", ".yaml"))):
-        if os.path.relpath(path, github).startswith(("workflows", "actions")):
-            errors += scan_yaml(root, path, {"uses"}, judge_uses)
-    return errors
+    errors = sum(
+        scan_yaml(root, path, workflow_uses, judge_uses)
+        for path in workflow_files(root)
+    )
+    return errors + sum(
+        scan_yaml(root, path, action_uses, judge_uses) for path in action_files(root)
+    )
+
+
+def check_workflow_images(root):
+    """Job containers and service containers of the workflows run an image like a compose service."""
+    return sum(
+        scan_yaml(root, path, workflow_images, judge_image)
+        for path in workflow_files(root)
+    )

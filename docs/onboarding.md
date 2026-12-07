@@ -195,8 +195,9 @@ Additionally, we use:
   The same run enforces the pinning gate (`scripts/workflow-lint/check-pinning.py`): a remote action (`owner/repo@...`) uses a
   full-length commit SHA with a version comment (for example `# vX.Y.Z`); local `./` actions and digest-pinned `docker://` actions
   are allowed; every container image is `name:tag@sha256:<digest>`; a workflow `git clone` names a literal version tag with `--branch`.
-  Dependabot refreshes the action and image pins weekly (`github-actions`, `docker`, `docker-compose`); the two Bats plugin clone
-  pins in `bats-tests.yml` are bumped by hand, tag and SHA together.
+  Dependabot refreshes the action pins and the Dockerfile and compose image pins weekly (`github-actions`, `docker`, `docker-compose`).
+  Bumped by hand, digest and tag (or tag and SHA) together: `OPENAPI_DIFF_IMAGE` in `scripts/openapi-diff.sh`, `SCHEMATHESIS_IMAGE` in
+  `scripts/schemathesis-validate.sh` and the two Bats plugin clone pins in `bats-tests.yml`.
   Every workflow also needs top-level `permissions:`, a `concurrency:` group and `timeout-minutes` on every job
   (`tests/CLI/bats/workflow_hardening_tests.bats`).
 - **CodeRabbit** for code reviews and AI suggestions (final external check).
