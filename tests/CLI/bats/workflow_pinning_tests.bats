@@ -1026,3 +1026,33 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "an image assignment in a quoted command substitution is checked" {
+  mkdir "$tree/scripts"
+  printf '%s\n' 'captured="$(X_IMAGE=redis:8; docker run "$X_IMAGE")"' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=scripts/run.sh,line=1::"
+}
+
+@test "an image assignment quoted inside a command substitution is text" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "captured=\"\$(echo 'X_IMAGE=redis:8')\"" > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a quoted paren in an arithmetic expression does not end it" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "x=\$(( \$(printf '))' >/dev/null; echo 1) << 2 ))" 'echo done # was redis:latest' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a here-document body ending in a continuation is still checked" {
+  mkdir "$tree/scripts"
+  printf '%s\n%s' 'sh <<EOF' 'docker run redis:latest; # trailing\' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=scripts/run.sh,line=2::floating image reference 'redis:latest'"
+}
