@@ -3,7 +3,8 @@
 Only a whitelist grammar is accepted: the open tag, an optional
 `declare(strict_types=1);`, plain `use` imports, then `return` with one array
 literal and `;`. Array elements may only be plain strings, integers, `true`,
-`false`, `null`, `Name::class` and nested arrays, so no expression (ternary,
+`false`, `null`, `Name::class` (resolved through the `use` imports, as PHP
+does) and nested arrays, so no expression (ternary,
 operator, call, variable, constant, interpolation) can change the value that
 PHP returns from the value read here. A line comment stops before `?>` (PHP
 leaves PHP mode there) and `#[` is an attribute, not a comment, so neither can
@@ -60,6 +61,7 @@ class _Parser:
     def __init__(self, tokens):
         self.tokens = tokens
         self.index = 0
+        self.imports = {}
 
     def peek(self, offset=0):
         position = self.index + offset
@@ -84,10 +86,24 @@ class _Parser:
             for part in ("(", "strict_types", "=", "1", ")", ";"):
                 self.take(self.peek()[0], part)
         while self.accept("name", "use"):
-            self.take("name")
+            target = self.take("name").lstrip("\\")
+            alias = target.rsplit("\\", 1)[-1]
             if self.accept("name", "as"):
-                self.take("name")
+                alias = self.take("name")
+            if alias.lower() in self.imports or "\\" in alias:
+                raise PhpConfigError(f"unsupported import alias {alias!r}")
+            self.imports[alias.lower()] = target
             self.take("punct", ";")
+
+    def resolve_class(self, name):
+        """Name::class as PHP resolves it in a file without a namespace."""
+        if name.startswith("\\"):
+            return name[1:]
+        first, _, rest = name.partition("\\")
+        if first.lower() in ("self", "static", "parent"):
+            raise PhpConfigError(f"unsupported class reference {name!r}")
+        target = self.imports.get(first.lower(), first)
+        return f"{target}\\{rest}" if rest else target
 
     def value(self):
         kind, value = self.peek()
@@ -102,7 +118,7 @@ class _Parser:
             return CONSTANTS[value.lower()]
         if kind == "name" and self.accept("punct", "::"):
             self.take("name", "class")
-            return value.lstrip("\\")
+            return self.resolve_class(value)
         raise PhpConfigError(f"unsupported value {value!r}")
 
     def element(self, result, position):

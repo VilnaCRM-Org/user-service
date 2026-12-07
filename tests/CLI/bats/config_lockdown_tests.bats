@@ -674,6 +674,18 @@ PHP
   expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
 }
 
+@test "a phpinsights ::class key aliased to requirements resolves to the imported class and fails" {
+  setup_lockdown_repo
+  sed -i "s/^<?php$/<?php\nuse Example\\\\Other as requirements;/; s/^return \['requirements' => \[$/return [requirements::class => [/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be defined exactly once"
+}
+
+@test "a lowered phpinsights threshold under a fully qualified requirements ::class key fails" {
+  setup_lockdown_repo
+  sed -i "s/^return \['requirements' => \[$/return [\\\\requirements::class => [/; s/'min-complexity' => 94,/'min-complexity' => 50,/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: min-complexity must not be lowered (minimum 94, found 50)"
+}
+
 @test "a spread entry in the phpinsights requirements fails" {
   setup_lockdown_repo
   sed -i "s/'min-style' => 100,/'min-style' => 100,\n    ...\$more,/" "$TEMP_REPO/phpinsights.php"

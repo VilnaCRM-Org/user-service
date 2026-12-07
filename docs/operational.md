@@ -47,7 +47,7 @@ The validator checks:
 3. Value-level invariants, checked on every run:
    - `minMsi` and `minCoveredMsi` are 100 in `infection.json5`, and no `--min-msi` or `--min-covered-msi` flag overrides them in the `Makefile` or a workflow.
    - The phpinsights minimums are not lowered, checked statically (the PHP is never executed): the top-level `requirements` entry of each file's returned array must hold the integer `min-*` entries, each key once (100/94/100/100 for `src`, 100/95/100/100 for tests).
-     Each file is parsed with a whitelist grammar: the open tag, an optional `declare(strict_types=1);` and `use` imports, then `return [...];` whose elements are only plain strings, integers, `true`, `false`, `null`, `Name::class` and nested arrays, with no duplicate keys.
+     Each file is parsed with a whitelist grammar: the open tag, an optional `declare(strict_types=1);` and `use` imports, then `return [...];` whose elements are only plain strings, integers, `true`, `false`, `null`, `Name::class` (resolved through the `use` imports, as PHP does) and nested arrays, with no duplicate keys.
      Anything else (variables, calls, operators, ternaries, heredocs, interpolated or escaped double-quoted strings, constants, attributes, `?>`) is rejected.
    - The structured files are read by the parser helper `scripts/config_invariants.py` and its modules (Python with PyYAML), never by grep, and a duplicate key at any level, or a comment in `infection.json5`, is an error.
    - The `CORS_ALLOW_ORIGIN` default in `.env` is defined once and stays fail-closed (`(?!)`); every `allow_origin` in `config/packages/nelmio_cors.yaml` (including each `when@*` block) reads it from the environment without a wildcard, and the compose files only pass it through.
