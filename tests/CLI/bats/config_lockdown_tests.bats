@@ -699,6 +699,24 @@ PHP
   assert_output --partial "duplicate key 1"
 }
 
+@test "a 19-digit phpinsights string key is the same integer key in PHP" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'paths' => ['1000000000000000000' => 'a', 1000000000000000000 => 'b']];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "duplicate key 1000000000000000000"
+}
+
+@test "a phpinsights integer outside the PHP integer range fails" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'paths' => ['9223372036854775808' => 'a']];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "outside the PHP integer range"
+}
+
+@test "a phpinsights integer literal outside the PHP integer range fails" {
+  setup_lockdown_repo
+  sed -i "s/'min-complexity' => 94,/'min-complexity' => 9223372036854775808,/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "outside the PHP integer range"
+}
+
 @test "a phpinsights explicit key that repeats a positional key is a duplicate" {
   setup_lockdown_repo
   sed -i "s/^]];$/], 'paths' => ['a', 0 => 'b']];/" "$TEMP_REPO/phpinsights.php"

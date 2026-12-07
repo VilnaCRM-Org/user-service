@@ -27,7 +27,10 @@ TOKEN_PATTERN = re.compile(
     re.VERBOSE | re.DOTALL,
 )
 CONSTANTS = {"true": True, "false": False, "null": None}
-INTEGER_KEY = re.compile(r"0|-?[1-9][0-9]{0,17}")
+INTEGER_KEY = re.compile(r"0|-?[1-9][0-9]*")
+# 64-bit PHP: a larger literal becomes a float and a larger numeric string key
+# stays a string, so values past this bound (either sign) are rejected.
+INT_LIMIT = 2**63 - 1
 DECLARE_TOKENS = (
     ("punct", "("),
     ("name", "strict_types"),
@@ -66,12 +69,20 @@ def tokenize(text):
     return tokens
 
 
+def checked_int(text):
+    """A decimal integer within 64-bit PHP's integer range."""
+    number = int(text)
+    if abs(number) > INT_LIMIT:
+        raise PhpConfigError(f"integer {text} is outside the PHP integer range")
+    return number
+
+
 def php_key(key):
     """The key PHP stores: a decimal integer string becomes that integer."""
     if isinstance(key, bool) or not isinstance(key, (str, int)):
         raise PhpConfigError(f"unsupported key {key!r}")
     if isinstance(key, str) and INTEGER_KEY.fullmatch(key):
-        return int(key)
+        return checked_int(key)
     return key
 
 
@@ -131,7 +142,7 @@ class _Parser:
         if kind == "string":
             return value
         if kind == "int":
-            return int(value)
+            return checked_int(value)
         if kind == "name" and value.lower() in CONSTANTS:
             return CONSTANTS[value.lower()]
         if kind == "name" and self.accept("punct", "::"):
