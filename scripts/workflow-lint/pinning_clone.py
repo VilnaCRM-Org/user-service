@@ -1,31 +1,51 @@
-"""`git clone` scanner of the supply-chain gate (#452): a workflow clone names a literal version tag."""
+"""`git clone` scanner of the supply-chain gate (#452): every clone names a literal version tag.
 
-import os
+Fail closed: every `git clone` in the run text counts, wherever it stands (comment, here-document,
+quoted string, substitution), and its words are read the way git reads them.
+"""
+
 import re
 
 from pinning_files import action_files, workflow_files
 from pinning_locate import action_runs, workflow_runs
-from pinning_shell import commands, logical_lines, shell_bodies, tokens
+from pinning_shell import logical_lines, segment, words
 from pinning_yaml import scan_yaml
 
-GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+GLOBAL_WITH_VALUE = r"(?:-C|-c|--git-dir|--work-tree|--namespace)\s+\S+"
+CLONE = re.compile(rf"\bgit(?:\s+(?:{GLOBAL_WITH_VALUE}|-\S+))*\s+clone\b")
 LITERAL_TAG = re.compile(r"^v?\d+(\.\d+){1,3}([-+][\w.]+)?$")
+LONG_WITH_VALUE = [
+    "--template",
+    "--origin",
+    "--branch",
+    "--upload-pack",
+    "--reference",
+    "--reference-if-able",
+    "--separate-git-dir",
+    "--depth",
+    "--shallow-since",
+    "--shallow-exclude",
+    "--config",
+    "--server-option",
+    "--filter",
+    "--jobs",
+    "--bundle-uri",
+    "--ref-format",
+    "--revision",
+]
+SHORT_WITH_VALUE = {"-o", "-b", "-u", "-c", "-j"}
 
 
-def clone_arguments(command):
-    """Yields the arguments that follow `clone` of every `git [global options] clone` in the command."""
-    for index, word in enumerate(command):
-        if os.path.basename(word) != "git":
-            continue
-        position = index + 1
-        while position < len(command) and command[position].startswith("-"):
-            position += 2 if command[position] in GLOBAL_WITH_VALUE else 1
-        if position < len(command) and command[position] == "clone":
-            yield command[position + 1 :]
+def takes_value(word):
+    """True for an option whose value is the next word (git also accepts unambiguous prefixes)."""
+    if word in SHORT_WITH_VALUE or word in LONG_WITH_VALUE:
+        return True
+    prefix = word.startswith("--") and "=" not in word and len(word) > 2
+    return prefix and any(name.startswith(word) for name in LONG_WITH_VALUE)
 
 
-def option_value(arguments, position):
-    """Returns (value, words used) of the --branch/-b option that starts at `position`, else None."""
+def branch_option(arguments, position):
+    """Returns (value, words used) when the word at `position` is --branch/-b, else None."""
     word = arguments[position]
     following = arguments[position + 1] if position + 1 < len(arguments) else ""
     if word in ("--branch", "-b"):
@@ -41,13 +61,17 @@ def branch_of(arguments):
     """The effective --branch value (git uses the last one); options end at `--`."""
     branch, position = None, 0
     while position < len(arguments) and arguments[position] != "--":
-        found = option_value(arguments, position)
-        branch = found[0] if found else branch
-        position += found[1] if found else 1
+        found = branch_option(arguments, position)
+        if found:
+            branch, position = found[0], position + found[1]
+        else:
+            position += 2 if takes_value(arguments[position]) else 1
     return branch
 
 
 def clone_problem(arguments):
+    if arguments is None:
+        return "git clone cannot be parsed; write it with plain quoting and a literal --branch tag"
     branch = branch_of(arguments)
     if branch is None:
         return "git clone without --branch clones a floating default branch"
@@ -60,12 +84,8 @@ def clone_problem(arguments):
 
 
 def clone_problems(text):
-    for command in commands(tokens(text)):
-        for arguments in clone_arguments(command):
-            yield clone_problem(arguments)
-        for body in shell_bodies(command):
-            for _, line in logical_lines(body):
-                yield from clone_problems(line)
+    for match in CLONE.finditer(text):
+        yield clone_problem(words(segment(text, match.end())))
 
 
 def judge_run(node, _lines):

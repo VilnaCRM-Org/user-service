@@ -309,20 +309,24 @@ is rejected as unresolvable. The job `container` (a string or a mapping with `im
 `jobs.<id>.uses`, `jobs.<id>.steps[*].uses` and `runs.steps[*].uses` of a composite action, the `runs.image` of a Docker
 action only when it is a `docker://` reference (a local `Dockerfile` path is exempt), and an
 image only at `services.<name>.image` of a compose file, so an `env: {uses: ...}` or a
-`labels: {image: ...}` entry is not mistaken for a reference. A `git clone` in a workflow or action
-must name a literal version tag with `--branch`, `--branch=` or `-b` (`v0.3.0`, `2.2.4`; a branch name
-or a variable is rejected). The `--branch` must belong to that clone's own command, not to a comment or
-another command; options end at `--`; when `--branch` is repeated the last value counts, as in git.
-Comment lines and here-document bodies are skipped; the literal bodies of `bash -c '...'` / `sh -c "..."` are
-parsed as shell, so a clone inside such a body is checked and a clone-looking line in a here-document is not.
+`labels: {image: ...}` entry is not mistaken for a reference. The clone check fails closed and does not model the shell: every `git clone` occurrence anywhere in
+run text, including comments, here-documents, quoted strings and substitutions, must name a literal
+version tag with `--branch`, `--branch=` or `-b` (`v0.3.0`, `2.2.4`; a branch name or a variable is
+rejected). The words after `clone` are cut at the first unquoted `;`, `&`, `|`, `)`, backtick or
+`#`, and read as git reads them: options end at `--`, options that take a value consume the next
+word (so `--template --branch=v1.0.0` has no branch), and the last `--branch` wins. A clone that
+cannot be parsed is a finding. A comment such as `# see git clone docs` therefore fails too.
 The two Bats plugins are cloned at literal tags and the step fails unless the commit equals the pinned SHA.
-Scripts never let an environment variable override a pin: the gate rejects a `${X_IMAGE:-default}` in
+Scripts never let an environment variable override a pin: the gate rejects a `${X_IMAGE:-default}` (also `:=`, `=`, `-`) in
 `scripts/*.sh`, and the pins are fixed constants (`readonly OPENAPI_DIFF_IMAGE=...` in
 `scripts/openapi-diff.sh`, `readonly SCHEMATHESIS_IMAGE=...` in `scripts/schemathesis-validate.sh`).
 Dependabot refreshes only the action pins and the Dockerfile and compose image pins. These pins are
 bumped by hand, digest and tag together: `OPENAPI_DIFF_IMAGE` in `scripts/openapi-diff.sh`,
-`SCHEMATHESIS_IMAGE` in `scripts/schemathesis-validate.sh` (the `Makefile` passes none of them) and the
-two Bats plugin clone pins in `bats-tests.yml`. YAML is parsed with PyYAML, so quoted keys, `uses :`
+`SCHEMATHESIS_IMAGE` in `scripts/schemathesis-validate.sh` (the `Makefile` passes none of them), the
+two Bats plugin clone pins in `bats-tests.yml` and the devcontainer base image in
+`.devcontainer/devcontainer.json`. The `docker://openapitools/openapi-diff` reference in
+`.github/workflows/openapi-diff.yml` is bumped together with `OPENAPI_DIFF_IMAGE`; Dependabot does not
+update `docker://` actions. YAML is parsed with PyYAML, so quoted keys, `uses :`
 and flow mappings are seen; `scripts/lint-workflows.sh` installs PyYAML, pinned by hash in
 `scripts/workflow-lint/pinning-requirements.txt`, into the same throw-away virtual environment as
 zizmor and runs the gate with that Python. The gate fails closed: it exits 1 when PyYAML is missing,

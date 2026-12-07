@@ -303,12 +303,18 @@ write_pinned_tree() {
   assert_output --partial "git clone without --branch"
 }
 
-@test "a commented-out git clone is ignored" {
+@test "a commented-out git clone with a literal tag passes and one without fails" {
   write_workflow '      - run: |
-          # git clone https://example.com/x.git
+          # git clone --branch v1.0.0 https://example.com/x.git
           echo ok'
   run python3 "$checker" "$tree"
   assert_success
+  write_workflow '      - run: |
+          # see git clone docs
+          echo ok'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=8::git clone without --branch"
 }
 
 @test "a git clone is numbered by the first line of its continuation" {
@@ -478,20 +484,65 @@ write_pinned_tree() {
   assert_output --partial "file=.github/workflows/t.yml,line=9::"
 }
 
-@test "here-document bodies are data, commands around them are checked" {
+@test "a git clone inside a here-document body is checked" {
   write_workflow "      - run: |
           cat <<EOF > a.txt
           git clone https://example.com/x.git
           EOF
-          cat <<-'END'
+          bash <<'EOF'
           git clone https://example.com/y.git
-          END
-          git clone https://example.com/z.git"
+          EOF
+          cat <<EOF
+          git clone --branch v1.0.0 https://example.com/z.git
+          EOF"
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "file=.github/workflows/t.yml,line=14::"
+  assert_output --partial "line=9::git clone without --branch"
+  assert_output --partial "line=12::git clone without --branch"
+  refute_output --partial "line=15::"
+}
+
+@test "a git clone inside a command substitution is checked" {
+  write_workflow '      - run: |
+          out="$(git clone https://example.com/x.git 2>&1)"
+          out2=$(git clone --branch v1.0.0 https://example.com/y.git)
+          out3=`git clone https://example.com/z.git`'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=8::git clone without --branch"
   refute_output --partial "line=9::"
-  refute_output --partial "line=12::"
+  assert_output --partial "line=10::git clone without --branch"
+}
+
+@test "an echoed here-document marker does not hide a git clone" {
+  write_workflow "      - run: |
+          for i in 1 2; do
+            echo '<<done'
+            git clone https://example.com/x.git
+          done"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=10::git clone without --branch"
+}
+
+@test "an option argument is not taken for the branch" {
+  write_workflow '      - run: git clone --template --branch=v1.0.0 https://example.com/x.git'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "git clone without --branch"
+  write_workflow '      - run: git clone --depth 1 --branch v1.0.0 https://example.com/x.git'
+  run python3 "$checker" "$tree"
+  assert_success
+  write_workflow '      - run: git clone --templ x -bv1.0.0 https://example.com/x.git'
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a git clone that cannot be parsed fails" {
+  write_workflow "      - run: git clone --branch 'v1.0.0 https://example.com/x.git"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "cannot be parsed"
 }
 
 @test "an unterminated here-document opener does not hide later clones" {
@@ -544,4 +595,55 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_failure
   assert_output --partial "can override this image pin"
+}
+
+@test "a trailing shell comment is not an image assignment" {
+  mkdir "$tree/scripts"
+  printf 'echo ready # OLD_IMAGE=alpine:3.20\n# OLD_IMAGE=alpine:3.20\n' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+  printf 'echo "#" X_IMAGE=alpine:3.20 # c\necho "# X_IMAGE=a:1"\n' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+}
+
+@test "an unquoted image assignment ends at a shell token boundary" {
+  mkdir "$tree/scripts"
+  printf 'readonly X_IMAGE=redis:8@%s; docker run "$X_IMAGE"\n' "$DIGEST" > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+  printf 'X_IMAGE=redis:8; docker run "$X_IMAGE"\n' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "redis:8"
+}
+
+@test "an assign-default image expansion in a script fails" {
+  mkdir "$tree/scripts"
+  for form in ':=' '=' '-'; do
+    printf 'echo ${X_IMAGE%sphp:8.4@%s}\n' "$form" "$DIGEST" > "$tree/scripts/run.sh"
+    run python3 "$checker" "$tree"
+    assert_failure
+    assert_output --partial "can override this image pin"
+  done
+  printf 'echo ${X_IMAGE:=php:8.4}\n' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "not pinned by digest"
+}
+
+@test "a compose service reports only its effective image" {
+  printf 'x-base: &base\n  image: alpine:3.20\nservices:\n  a:\n    <<: *base\n    image: alpine:3.20@%s\n' "$DIGEST" > "$tree/docker-compose.yml"
+  run python3 "$checker" "$tree"
+  assert_success
+  printf 'x-base: &base\n  image: alpine:3.20\nservices:\n  a:\n    <<: *base\n' > "$tree/docker-compose.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "alpine:3.20"
+}
+
+@test "within a compose merge sequence the earlier source wins" {
+  printf 'x-a: &a\n  image: alpine:3.20@%s\nx-b: &b\n  image: alpine:3.19\nservices:\n  s:\n    <<: [*a, *b]\n' "$DIGEST" > "$tree/docker-compose.yml"
+  run python3 "$checker" "$tree"
+  assert_success
 }

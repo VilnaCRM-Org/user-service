@@ -5,12 +5,13 @@ import re
 
 from pinning_files import finding, read_lines, walk, workflow_files
 from pinning_rules import image_problem
+from pinning_shell import advance
 
 IMAGE_VAR = re.compile(r"^(?:export\s+)?\w*_IMAGE\w*\s*[?:]?=\s*(?P<ref>\S+)")
-SH_DEFAULT = re.compile(r"\b\w*_IMAGE\w*:?-(?P<ref>[^}]+)\}")
+SH_DEFAULT = re.compile(r"\$\{\w*_IMAGE\w*:?[-=](?P<ref>[^}]+)\}")
 SH_ASSIGN = re.compile(
     r"(?:^|[\s;&|(])(?:(?:export|readonly|declare|local|typeset)\s+(?:-\w+\s+)*)*"
-    r"\w*_IMAGE\w*=(?P<ref>\"[^\"]*\"|'[^']*'|\S+)"
+    r"\w*_IMAGE\w*=(?P<ref>\"[^\"]*\"|'[^']*'|[^\s;&|)]+)"
 )
 LATEST = re.compile(r"[\w./-]+:latest(?![\w.-])")
 OVERRIDABLE = (
@@ -31,7 +32,20 @@ def check_script_images(root):
     return errors
 
 
+def strip_comment(line):
+    """The line without its trailing shell comment: an unquoted `#` at the start or after a blank."""
+    quote, escaped = None, False
+    for pos, char in enumerate(line):
+        comment = char == "#" and not quote and not escaped
+        if comment and (pos == 0 or line[pos - 1].isspace()):
+            return line[:pos]
+        quote, escaped = advance(quote, escaped, char)
+    return line
+
+
 def line_problems(path, line):
+    if path.endswith(".sh"):
+        line = strip_comment(line)
     patterns = (SH_DEFAULT, SH_ASSIGN) if path.endswith(".sh") else (IMAGE_VAR,)
     problems = [
         image_problem(match.group("ref"))

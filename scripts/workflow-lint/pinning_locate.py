@@ -5,22 +5,7 @@ GitHub Actions or Compose reads them: `env: {uses: x}` or `labels: {image: y}` a
 """
 
 import yaml
-
-MERGE = "tag:yaml.org,2002:merge"
-
-
-def entries(node, seen=frozenset()):
-    """Yields (key, value) of a mapping, `<<` merge keys expanded; nothing for any other node."""
-    if not isinstance(node, yaml.MappingNode) or id(node) in seen:
-        return
-    seen = seen | {id(node)}
-    for key, value in node.value:
-        if isinstance(key, yaml.ScalarNode) and key.tag == MERGE:
-            merged = value.value if isinstance(value, yaml.SequenceNode) else [value]
-            for item in merged:
-                yield from entries(item, seen)
-        else:
-            yield key, value
+from pinning_merge import entries, lookup
 
 
 def values(node, name):
@@ -88,4 +73,6 @@ def workflow_images(document):
 def compose_images(document):
     for services in values(document, "services"):
         for _, service in entries(services):
-            yield from values(service, "image")
+            image = lookup(service, "image")
+            if image is not None:
+                yield image
