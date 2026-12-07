@@ -953,7 +953,7 @@ write_pinned_tree() {
 
 @test "an escaped here-document delimiter closes at its unquoted word" {
   mkdir "$tree/scripts"
-  printf '%s\n' 'cat <<E\OF' 'body' 'EOF' 'echo done # OLD_IMAGE=alpine:3.20' > "$tree/scripts/run.sh"
+  printf '%s\n' 'cat <<E\OF' "don't" 'EOF' 'echo done # was redis:latest' > "$tree/scripts/run.sh"
   run python3 "$checker" "$tree"
   assert_success
 }
@@ -1000,7 +1000,7 @@ write_pinned_tree() {
 
 @test "an escaped dollar in a double-quoted delimiter closes the here-document" {
   mkdir "$tree/scripts"
-  printf '%s\n' 'cat <<"E\$OF"' 'body' 'E$OF' 'echo done # OLD_IMAGE=alpine:3.20' > "$tree/scripts/run.sh"
+  printf '%s\n' 'cat <<"E\$OF"' "don't" 'E$OF' 'echo done # was redis:latest' > "$tree/scripts/run.sh"
   run python3 "$checker" "$tree"
   assert_success
 }
