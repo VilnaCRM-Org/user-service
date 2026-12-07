@@ -936,3 +936,10 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "a quoted here-document operator is text, not a here-document" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "echo '<<EOF' \"<<END\"" 'echo done # OLD_IMAGE=alpine:3.20' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}

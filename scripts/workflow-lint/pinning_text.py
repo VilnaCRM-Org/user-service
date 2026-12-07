@@ -53,7 +53,8 @@ class ShellScanner:
     word-start and `$` state it interrupted."""
 
     def __init__(self):
-        self.quote, self.code = None, []
+        self.quote, self.code, self.plain = None, [], []
+        self.opened = []
         self.boundary, self.dollar = True, False
 
     def feed(self, line):
@@ -65,27 +66,32 @@ class ShellScanner:
                 escaped = False
                 break
             self.code.append(char)
+            self.plain.append(plain)
             before = (boundary, dollar)
             boundary = plain and char in WORD_BREAK
             self.quote, escaped = advance(self.quote, escaped, char, dollar)
             dollar = plain and char == "$" and not dollar
         if escaped and self.quote != "'":
             self.code.pop()
+            self.plain.pop()
             self.boundary, self.dollar = before
             return None
         return self.finish()
 
     def finish(self):
         code, self.code = "".join(self.code), []
+        self.opened, self.plain = heredocs(code, self.plain), []
         self.boundary, self.dollar = not self.quote, False
         return code
 
 
-def heredocs(code):
-    """The (delimiter, strip tabs) of each here-document a line of code opens."""
+def heredocs(code, plain):
+    """The (delimiter, strip tabs) of each here-document a line of code opens: a `<<` outside
+    quotes and escapes; a quoted `<<` is text."""
     return [
         (match.group("quoted") or match.group("bare"), match.group("dash") == "-")
         for match in HEREDOC.finditer(code)
+        if all(plain[match.start() : match.start() + 2])
     ]
 
 
@@ -108,7 +114,7 @@ def shell_code_lines(text):
         code = scanner.feed(line)
         if code is not None:
             yield start, code
-            bodies += heredocs(code)
+            bodies += scanner.opened
             start = None
     if start is not None:
         yield start, scanner.finish()
