@@ -711,6 +711,13 @@ write_pinned_tree() {
   assert_output --partial "file=scripts/run.sh,line=1"
 }
 
+@test "a trailing comment after an ANSI-C quoted string is still a comment" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "printf '%s\\n' \$'ok' # OLD_IMAGE=alpine:3.20" "printf '%s\\n' \$'it\\'s' # OLD_IMAGE=alpine:3.20" > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
 @test "a Makefile comment naming :latest after a pinned image passes" {
   printf 'X_IMAGE ?= redis:8@%s # was redis:latest\n' "$DIGEST" > "$tree/Makefile"
   run python3 "$checker" "$tree"

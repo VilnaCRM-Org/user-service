@@ -34,17 +34,13 @@ def check_script_images(root):
 
 
 def strip_comment(line):
-    """The line without its trailing shell comment: an unquoted `#` that starts a word.
-    A line with ANSI-C quoting (`$'...'`) is returned unchanged: its quotes are not modelled.
-    """
-    if "$'" in line:
-        return line
+    """The line without its trailing shell comment: an unquoted `#` that starts a word."""
     quote, escaped = None, False
     for pos, char in enumerate(line):
         comment = char == "#" and not quote and not escaped
         if comment and (pos == 0 or line[pos - 1] in WORD_BREAK):
             return line[:pos]
-        quote, escaped = advance(quote, escaped, char)
+        quote, escaped = advance(quote, escaped, char, line[pos - 1] if pos else "")
     return line
 
 

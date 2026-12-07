@@ -29,12 +29,16 @@ def logical_lines(script):
         yield first, text
 
 
-def advance(quote, escaped, char):
-    """Returns the (quote, escaped) state after `char`; quote is None, "'" or '"'."""
+def advance(quote, escaped, char, prev=""):
+    """Returns the (quote, escaped) state after `char`; quote is None, "'", '"' or "$'" (ANSI-C
+    quoting, where a backslash escapes the next character and `'` closes it). `prev` is the
+    character before `char`."""
     if escaped:
         return quote, False
     if char == "\\" and quote != "'":
         return quote, True
     if quote:
-        return (None if char == quote else quote), False
+        return (None if char == quote[-1] else quote), False
+    if char == "'" and prev == "$":
+        return "$'", False
     return (char if char in "'\"" else None), False
