@@ -859,3 +859,12 @@ write_pinned_tree() {
   assert_failure
   assert_output --partial "file=.github/actions/a/action.yml,line=4::floating image reference 'redis:latest'"
 }
+
+@test "a scalar an alias shares between a run and an env value is checked in both roles" {
+  write_workflow "      - run: &shared 'echo ok # redis:latest'
+        env:
+          IMAGE_HINT: *shared"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=7::floating image reference 'redis:latest'"
+}

@@ -2,7 +2,9 @@
 
 import os
 import re
+from collections import Counter
 
+import yaml
 from pinning_files import action_files, finding, read_lines, walk, workflow_files
 from pinning_locate import action_runs, all_scalars, workflow_runs
 from pinning_rules import image_problem
@@ -45,16 +47,47 @@ def check_script_images(root):
 
 
 def scan_text(root, path, runs):
-    """Judges every scalar of a YAML file; the scalars that `runs` locates are shell text."""
-    shell = set()
+    """Judges every scalar of a YAML file. A `run` scalar that only one place references is shell
+    text; a scalar an alias shares between a `run` and another value is judged both ways.
+    """
+    roles = {}
 
     def locate(document):
-        shell.update(id(node) for node in runs(document))
+        shared = references(document)
+        roles.update(
+            (id(node), ("shell",) if shared[id(node)] == 1 else ("shell", "value"))
+            for node in runs(document)
+        )
         return all_scalars(document)
 
-    return scan_yaml(
-        root, path, locate, lambda node, _: judge_scalar(node, id(node) in shell)
-    )
+    def judge(node, _lines):
+        return list(
+            dict.fromkeys(
+                pair
+                for role in roles.get(id(node), ("value",))
+                for pair in judge_scalar(node, role == "shell")
+            )
+        )
+
+    return scan_yaml(root, path, locate, judge)
+
+
+def references(document):
+    """How many mapping or sequence slots refer to each node; a collection is walked once."""
+    counts, seen, pending = Counter({id(document): 1}), set(), [document]
+    while pending:
+        node = pending.pop()
+        if id(node) in seen or isinstance(node, yaml.ScalarNode):
+            continue
+        seen.add(id(node))
+        children = (
+            node.value
+            if isinstance(node, yaml.SequenceNode)
+            else [part for pair in node.value for part in pair]
+        )
+        counts.update(id(child) for child in children)
+        pending.extend(children)
+    return counts
 
 
 def strip_comment(line):
