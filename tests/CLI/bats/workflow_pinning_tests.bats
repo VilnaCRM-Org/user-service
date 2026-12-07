@@ -1013,9 +1013,17 @@ write_pinned_tree() {
   assert_output --partial "file=scripts/run.sh,line=2::floating image reference 'redis:latest'"
 }
 
-@test "a quoted here-document body keeps its escaped newlines" {
+@test "a quoted here-document body is judged as its reader joins it" {
   mkdir "$tree/scripts"
-  printf '%s\n' "cat <<'EOF'" 'docker run redis:\' 'latest' 'EOF' > "$tree/scripts/run.sh"
+  printf '%s\n' "sh <<'EOF'" 'docker run redis:\' 'latest' 'EOF' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=scripts/run.sh,line=2::floating image reference 'redis:latest'"
+}
+
+@test "a quoted delimiter after an escaped newline still ends the body" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "cat <<'EOF'" 'text \' 'EOF' 'echo done # was redis:latest' > "$tree/scripts/run.sh"
   run python3 "$checker" "$tree"
   assert_success
 }
@@ -1057,10 +1065,13 @@ write_pinned_tree() {
   assert_output --partial "file=scripts/run.sh,line=2::floating image reference 'redis:latest'"
 }
 
-@test "a single-quoted image default is text" {
-  write_workflow "      - run: printf '%s\\n' '\${X_IMAGE:-redis:8}' '\${Y_IMAGE:-php:8.4@$DIGEST}'"
+@test "a single-quoted image default is still checked" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "bash -c 'docker run \"\${X_IMAGE:-redis:8}\"'" > "$tree/scripts/run.sh"
   run python3 "$checker" "$tree"
-  assert_success
+  assert_failure
+  assert_output --partial "image 'redis:8' is not pinned by digest"
+  assert_output --partial "can override this image pin"
 }
 
 @test "a double-quoted image default is still checked" {

@@ -61,9 +61,10 @@ def heredocs(code, depth):
 
 
 class HereDocument:
-    """The body of the oldest open here-document. An unquoted delimiter lets the shell join a
-    backslash-newline in the body, so such lines are judged together; a quoted one keeps each
-    line as written."""
+    """The body of the oldest open here-document. Whatever reads the body, often a shell, joins a
+    backslash-newline in it, so such lines are judged together whatever the delimiter quoting. A
+    quoted delimiter is still matched on the line as written, since the outer shell does not join
+    that body."""
 
     def __init__(self):
         self.pending, self.start = [], None
@@ -72,16 +73,30 @@ class HereDocument:
         """Consumes one body line; returns (start, text) of a finished body line or None."""
         word, tabs, quoted = bodies[0]
         self.start = index if self.start is None else self.start
-        if not quoted and continued(line):
+        if quoted and ends(line, word, tabs):
+            bodies.pop(0)
+            return self.take()
+        if continued(line):
             self.pending.append(line[:-1])
             return None
-        text = "".join(self.pending) + line
-        start, self.pending, self.start = self.start, [], None
-        if (text.lstrip("\t") if tabs else text) == word:
+        self.pending.append(line)
+        if not quoted and ends("".join(self.pending), word, tabs):
             bodies.pop(0)
+            self.pending, self.start = [], None
             return None
-        return start, Code(text)
+        return self.take()
+
+    def take(self):
+        """Returns (start, text) of the pending body text, or None, and starts a new line."""
+        finished = self.flush()
+        self.pending, self.start = [], None
+        return finished[0] if finished else None
 
     def flush(self):
         """The (start, text) of a body line still joined at the end of the text, if any."""
         return [(self.start, Code("".join(self.pending)))] if self.pending else []
+
+
+def ends(text, word, tabs):
+    """Whether a body line is the delimiter line of its here-document."""
+    return (text.lstrip("\t") if tabs else text) == word

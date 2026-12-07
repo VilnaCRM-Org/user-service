@@ -50,7 +50,7 @@ class ShellScanner:
     joins the next line with the word-start and `$` state it interrupted."""
 
     def __init__(self):
-        self.stack, self.code, self.plain, self.literal = [], [], [], []
+        self.stack, self.code, self.plain = [], [], []
         self.opened, self.depth = [], 0
         self.boundary, self.dollar = True, False
 
@@ -65,7 +65,6 @@ class ShellScanner:
                 break
             self.code.append(char)
             self.plain.append(plain)
-            self.literal.append(top in ("'", "$'"))
             before = (boundary, dollar)
             boundary = plain and char in WORD_BREAK
             was_escaped = escaped
@@ -86,14 +85,13 @@ class ShellScanner:
         if escaped:
             self.code.pop()
             self.plain.pop()
-            self.literal.pop()
             self.boundary, self.dollar = before
             return None
         return self.finish()
 
     def finish(self):
-        code = Code("".join(self.code), self.plain, self.literal)
-        self.code, self.plain, self.literal = [], [], []
+        code = Code("".join(self.code), self.plain)
+        self.code, self.plain = [], []
         self.opened, self.depth = heredocs(code, self.depth)
         self.boundary = context(self.stack) in (None, "$(")
         self.dollar = False

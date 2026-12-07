@@ -314,8 +314,8 @@ one service, for example) is rejected, because GitHub Actions and Compose reject
 would escape the checks. The image and `:latest` scan of a workflow and of a local action is YAML-aware: it parses the file
 and judges every scalar value, so a YAML comment never counts. A `run` value and `scripts/*.sh` are shell text: backslash
 continuations are joined, quotes carry across lines (a here-document that an unquoted `<<` opens is data and its body is
-checked as the shell reads it until its delimiter after quote removal; a `<<` inside `((...))` is a shift; a `$(`
-inside double quotes is shell code again, where a word and so a comment can start), image assignments count only where the name stands outside quotes, image defaults count only where the `$` stands outside single quotes, and a `#` starts a comment only at a word start outside quotes (an
+checked with its backslash-newlines joined, as a shell reading it would join them, until its delimiter after quote removal; a `<<` inside `((...))` is a shift; a `$(`
+inside double quotes is shell code again, where a word and so a comment can start), image assignments count only where the name stands outside quotes, image defaults count in any quotes, since single-quoted text can be the program of a child shell, and a `#` starts a comment only at a word start outside quotes (an
 escaped space does not), so `run: 'echo ready # was redis:latest'` passes while `run: echo x; docker run alpine:latest` and a
 `redis:\` continued by `latest` fail. Every other value is checked as decoded, so `FOO: redis:latest` and
 `HINT: 'default # redis:latest'` fail; a scalar is judged once for each role it is used in, through aliases
