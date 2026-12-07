@@ -1087,3 +1087,11 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "a quoted here-document body is also judged line by line" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "sh <<'EOF'" '#note\' 'X_IMAGE=redis:8; docker run "$X_IMAGE"' 'EOF' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=scripts/run.sh,line=3::image 'redis:8' is not pinned by digest"
+}

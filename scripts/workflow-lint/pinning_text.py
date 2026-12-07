@@ -108,8 +108,7 @@ def shell_code_lines(text):
     scanner, body, bodies, start = ShellScanner(), HereDocument(), [], None
     for index, line in enumerate(text.split("\n")):
         if bodies:
-            finished = body.feed(bodies, index, line)
-            yield from [finished] if finished else []
+            yield from body.feed(bodies, index, line)
             continue
         start = index if start is None else start
         code = scanner.feed(line)

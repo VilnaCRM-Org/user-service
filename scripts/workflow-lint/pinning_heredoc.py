@@ -62,40 +62,47 @@ def heredocs(code, depth):
 
 class HereDocument:
     """The body of the oldest open here-document. An unquoted delimiter lets the outer shell join
-    a backslash-newline in the body. A quoted one does not, but a shell reading the body (`sh`,
-    `bash`) still joins it, and the gate cannot tell such a reader from `cat`; so it fails closed
-    and judges joined lines together whatever the delimiter quoting. A quoted delimiter is still
-    matched on the line as written, since the outer shell does not join that body."""
+    a backslash-newline in the body, so such lines are judged together. A quoted one does not,
+    but a shell reading the body (`sh`, `bash`) may still join it, unless the backslash ends a
+    comment or stands in quotes, and the gate cannot tell such a reader from `cat`; so it fails
+    closed and judges a quoted body both joined and line by line. A quoted delimiter is matched on
+    the line as written, since the outer shell does not join that body."""
 
     def __init__(self):
-        self.pending, self.start = [], None
+        self.pending, self.lines, self.quoted = [], [], False
 
     def feed(self, bodies, index, line):
-        """Consumes one body line; returns (start, text) of a finished body line or None."""
-        word, tabs, quoted = bodies[0]
-        self.start = index if self.start is None else self.start
-        if quoted and ends(line, word, tabs):
+        """Consumes one body line; returns the (start, text) pairs of the body text it finishes."""
+        word, tabs, self.quoted = bodies[0]
+        if self.quoted and ends(line, word, tabs):
             bodies.pop(0)
             return self.take()
+        self.lines.append((index, line))
         if continued(line):
             self.pending.append(line[:-1])
-            return None
+            return []
         self.pending.append(line)
-        if not quoted and ends("".join(self.pending), word, tabs):
+        if not self.quoted and ends("".join(self.pending), word, tabs):
             bodies.pop(0)
-            self.pending, self.start = [], None
-            return None
+            self.pending, self.lines = [], []
+            return []
         return self.take()
 
     def take(self):
-        """Returns (start, text) of the pending body text, or None, and starts a new line."""
+        """Returns the (start, text) pairs of the pending body text and starts a new line."""
         finished = self.flush()
-        self.pending, self.start = [], None
-        return finished[0] if finished else None
+        self.pending, self.lines = [], []
+        return finished
 
     def flush(self):
-        """The (start, text) of a body line still joined at the end of the text, if any."""
-        return [(self.start, Code("".join(self.pending)))] if self.pending else []
+        """The (start, text) pairs of the pending body text: the joined text and, for a quoted
+        body joined over several lines, each of those lines as written."""
+        if not self.pending:
+            return []
+        joined = [(self.lines[0][0], Code("".join(self.pending)))]
+        if self.quoted and len(self.lines) > 1:
+            joined += [(index, Code(line)) for index, line in self.lines]
+        return joined
 
 
 def ends(text, word, tabs):
