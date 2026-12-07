@@ -5,8 +5,10 @@ import re
 from config_invariants_common import MISSING
 from config_invariants_dockerfile_env import (
     LITERAL_DOLLAR,
+    UNRESOLVABLE,
     check_effective,
     effective_env,
+    reference_marker,
 )
 
 PROD_STAGES = ("frankenphp_prod", "app_workers")
@@ -14,6 +16,10 @@ BASE_STAGE = "frankenphp_base"
 FROM_PATTERN = re.compile(r"FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", re.IGNORECASE)
 ENV_PATTERN = re.compile(r"ENV\s", re.IGNORECASE)
 ARG_PATTERN = re.compile(r"ARG\s", re.IGNORECASE)
+BRACED_NAME = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+# Docker reads a name over every letter, digit and `_`, Unicode included.
+NAME_RUN = re.compile(r"\w+")
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def _literal(char):
@@ -30,6 +36,20 @@ def _single_quoted(body, index, word):
     return end + 1
 
 
+def _reference(body, index, word):
+    """An expandable `$` at index: marks the reference Docker reads there."""
+    braced = BRACED_NAME.match(body, index + 1)
+    if braced:
+        word.append(reference_marker(braced.group(1)))
+        return braced.end()
+    name = NAME_RUN.match(body, index + 1)
+    if name and IDENTIFIER.fullmatch(name.group()):
+        word.append(reference_marker(name.group()))
+        return name.end()
+    word.append(UNRESOLVABLE)
+    return index + 1
+
+
 def _double_quoted(body, index, word):
     """Double quotes: a backslash escapes only `"`, `$` and itself."""
     index += 1
@@ -37,9 +57,11 @@ def _double_quoted(body, index, word):
         if body[index] == "\\" and body[index + 1 : index + 2] in ('"', "$", "\\"):
             word.append(_literal(body[index + 1]))
             index += 2
-            continue
-        word.append(body[index])
-        index += 1
+        elif body[index] == "$":
+            index = _reference(body, index, word)
+        else:
+            word.append(body[index])
+            index += 1
     if index >= len(body):
         raise ValueError("unterminated double quote")
     return index + 1
@@ -52,6 +74,8 @@ def _word_step(body, index, word):
         return _single_quoted(body, index, word)
     if char == '"':
         return _double_quoted(body, index, word)
+    if char == "$":
+        return _reference(body, index, word)
     if char == "\\" and index + 1 < len(body):
         word.append(_literal(body[index + 1]))
         return index + 2

@@ -933,6 +933,24 @@ PHP
   expect_lockdown_failure "Dockerfile: ARG APP_ENV is forbidden"
 }
 
+@test "a quote ends a Dockerfile reference name as in Docker" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV PREFIX1=prod PREFIX=dev" 'ENV APP_ENV=$PREFIX"1"' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage app_workers must run with APP_ENV=prod (effective dev1)"
+}
+
+@test "a braced Dockerfile reference followed by quoted text resolves as in Docker" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV PREFIX=pr" 'ENV APP_ENV=${PREFIX}"od"' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_success
+}
+
+@test "an unsupported Dockerfile expansion form for APP_ENV fails" {
+  setup_lockdown_repo
+  printf '%s\n' 'ENV APP_ENV=${UNSET:-prod}' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "APP_ENV must be a literal or resolve to one from earlier ENV"
+}
+
 @test "a double-quoted Dockerfile APP_ENV reference resolves and passes" {
   setup_lockdown_repo
   printf '%s\n' "ENV X=prod" 'ENV APP_ENV="$X"' >> "$TEMP_REPO/Dockerfile"

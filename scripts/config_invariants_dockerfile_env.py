@@ -5,11 +5,20 @@ import re
 from config_invariants_common import DEBUG_MESSAGE, is_disabled
 
 GUARDED = ("APP_ENV", "APP_DEBUG")
-REFERENCE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 UNRESOLVED = None
 # Stands for a `$` that Docker keeps literally (inside single quotes or escaped
 # as `\$`), so it is never resolved as a reference.
 LITERAL_DOLLAR = "\x00"
+# The lexer marks each `$NAME` or `${NAME}` reference where Docker reads it, so
+# quotes that end a name (`$A"B"`) are respected; any other `$` form becomes
+# UNRESOLVABLE, which fails closed for APP_ENV and APP_DEBUG.
+REFERENCE = re.compile("\x01([A-Za-z_][A-Za-z0-9_]*)\x02")
+UNRESOLVABLE = "\x03"
+
+
+def reference_marker(name):
+    """The marker the lexer writes for a `$NAME` or `${NAME}` reference."""
+    return f"\x01{name}\x02"
 
 
 def stage_chain(stages, stage):
@@ -22,26 +31,27 @@ def stage_chain(stages, stage):
 
 
 def resolve(value, env):
-    """Substitutes $NAME and ${NAME} from earlier ENV values; None if impossible."""
+    """Substitutes marked references from earlier ENV values; None if impossible."""
+    if UNRESOLVABLE in value:
+        return UNRESOLVED
 
     def lookup(match):
-        name = match.group(1) or match.group(2)
-        found = env.get(name, UNRESOLVED)
+        found = env.get(match.group(1), UNRESOLVED)
         if found is UNRESOLVED:
-            raise KeyError(name)
+            raise KeyError(match.group(1))
         return found
 
     try:
         text = REFERENCE.sub(lookup, value)
     except KeyError:
         return UNRESOLVED
-    return UNRESOLVED if "$" in text else text
+    return text
 
 
 def _apply_env(pairs, env, problems):
     snapshot = dict(env)
     for key, value in pairs:
-        resolved = resolve(value, snapshot) if "$" in value else value
+        resolved = resolve(value, snapshot)
         if resolved is UNRESOLVED and key in GUARDED:
             problems.append(
                 f"{key} must be a literal or resolve to one from earlier ENV"
