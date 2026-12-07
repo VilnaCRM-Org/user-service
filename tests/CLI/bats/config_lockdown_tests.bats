@@ -885,6 +885,30 @@ PHP
   expect_lockdown_failure "Dockerfile: stage app_workers must run with APP_ENV=prod (effective \$X)"
 }
 
+@test "an escaped quote before a single-quoted Dockerfile APP_ENV reference still fails" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV X=prod" "ENV NOISE=\\\" APP_ENV='\$X'" >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage app_workers must run with APP_ENV=prod (effective \$X)"
+}
+
+@test "an escaped dollar inside double quotes keeps a Dockerfile APP_ENV reference literal" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV X=prod" 'ENV APP_ENV="\$X"' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage app_workers must run with APP_ENV=prod (effective \$X)"
+}
+
+@test "an escaped quote inside double quotes does not hide a Dockerfile APP_ENV value" {
+  setup_lockdown_repo
+  printf '%s\n' 'ENV NOISE="a\" b" APP_ENV=dev' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage app_workers must run with APP_ENV=prod (effective dev)"
+}
+
+@test "an escaped quote does not hide a Dockerfile ARG APP_ENV" {
+  setup_lockdown_repo
+  printf '%s\n' "ARG NOISE=\\\" APP_ENV" >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: ARG APP_ENV is forbidden"
+}
+
 @test "a double-quoted Dockerfile APP_ENV reference resolves and passes" {
   setup_lockdown_repo
   printf '%s\n' "ENV X=prod" 'ENV APP_ENV="$X"' >> "$TEMP_REPO/Dockerfile"

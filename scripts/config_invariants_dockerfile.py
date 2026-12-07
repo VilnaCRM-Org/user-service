@@ -1,7 +1,6 @@
 """Production-default invariants for the Dockerfile."""
 
 import re
-import shlex
 
 from config_invariants_common import MISSING
 from config_invariants_dockerfile_env import (
@@ -17,32 +16,73 @@ ENV_PATTERN = re.compile(r"ENV\s", re.IGNORECASE)
 ARG_PATTERN = re.compile(r"ARG\s", re.IGNORECASE)
 
 
-def _escape_step(body, index, quote):
-    """(text, next index) for the character at index in the given quote state."""
+def _literal(char):
+    """A character Docker keeps as is; a kept `$` is never a reference."""
+    return LITERAL_DOLLAR if char == "$" else char
+
+
+def _single_quoted(body, index, word):
+    """Single quotes: everything up to the closing quote is literal."""
+    end = body.find("'", index + 1)
+    if end < 0:
+        raise ValueError("unterminated single quote")
+    word.extend(_literal(char) for char in body[index + 1 : end])
+    return end + 1
+
+
+def _double_quoted(body, index, word):
+    """Double quotes: a backslash escapes only `"`, `$` and itself."""
+    index += 1
+    while index < len(body) and body[index] != '"':
+        if body[index] == "\\" and body[index + 1 : index + 2] in ('"', "$", "\\"):
+            word.append(_literal(body[index + 1]))
+            index += 2
+            continue
+        word.append(body[index])
+        index += 1
+    if index >= len(body):
+        raise ValueError("unterminated double quote")
+    return index + 1
+
+
+def _word_step(body, index, word):
+    """Appends the next piece of an unquoted word; returns the next index."""
     char = body[index]
-    if quote != "'" and body.startswith("\\$", index):
-        return LITERAL_DOLLAR, index + 2
-    if quote == "'" and char == "$":
-        return LITERAL_DOLLAR, index + 1
-    return char, index + 1
+    if char == "'":
+        return _single_quoted(body, index, word)
+    if char == '"':
+        return _double_quoted(body, index, word)
+    if char == "\\" and index + 1 < len(body):
+        word.append(_literal(body[index + 1]))
+        return index + 2
+    word.append(char)
+    return index + 1
 
 
-def protect_literal_dollars(body):
-    """Marks each `$` Docker keeps literally before shlex drops the quotes."""
-    out, index, quote = [], 0, None
+def split_words(body):
+    """Splits an instruction body into words with Docker's quoting rules.
+
+    A `$` that Docker keeps literally (inside single quotes or escaped) is
+    replaced by LITERAL_DOLLAR so it is never resolved as a reference.
+    """
+    words, word, index = [], None, 0
     while index < len(body):
-        char = body[index]
-        if char in "'\"" and quote in (None, char):
-            quote = None if quote else char
-        text, index = _escape_step(body, index, quote)
-        out.append(text)
-    return "".join(out)
+        if body[index].isspace():
+            if word is not None:
+                words.append("".join(word))
+            word, index = None, index + 1
+            continue
+        word = [] if word is None else word
+        index = _word_step(body, index, word)
+    if word is not None:
+        words.append("".join(word))
+    return words
 
 
 def parse_env_instruction(body):
     """Parses `K=V K2=V2` and the legacy `K V` forms into pairs."""
     try:
-        tokens = shlex.split(protect_literal_dollars(body))
+        tokens = split_words(body)
     except ValueError:
         return []
     if tokens and "=" not in tokens[0]:
@@ -53,7 +93,7 @@ def parse_env_instruction(body):
 def parse_arg_names(body):
     """Names declared by an ARG instruction (`ARG A=1 B`)."""
     try:
-        tokens = shlex.split(body)
+        tokens = split_words(body)
     except ValueError:
         return []
     return [token.split("=", 1)[0] for token in tokens]
