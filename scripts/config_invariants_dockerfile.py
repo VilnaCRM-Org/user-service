@@ -1,10 +1,12 @@
 """Production-default invariants for the Dockerfile."""
 
 import re
+import unicodedata
 
 from config_invariants_common import MISSING
 from config_invariants_dockerfile_env import (
     LITERAL_DOLLAR,
+    RESERVED,
     UNRESOLVABLE,
     check_effective,
     effective_env,
@@ -16,15 +18,30 @@ BASE_STAGE = "frankenphp_base"
 FROM_PATTERN = re.compile(r"FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", re.IGNORECASE)
 ENV_PATTERN = re.compile(r"ENV\s", re.IGNORECASE)
 ARG_PATTERN = re.compile(r"ARG\s", re.IGNORECASE)
-BRACED_NAME = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-# Docker reads a name over every letter, digit and `_`, Unicode included.
-NAME_RUN = re.compile(r"\w+")
-IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _plain(char):
+    """A character as read; a reserved marker character fails closed."""
+    return UNRESOLVABLE if char in RESERVED else char
 
 
 def _literal(char):
     """A character Docker keeps as is; a kept `$` is never a reference."""
-    return LITERAL_DOLLAR if char == "$" else char
+    return LITERAL_DOLLAR if char == "$" else _plain(char)
+
+
+def _is_digit(char):
+    return unicodedata.category(char) == "Nd"
+
+
+def _name_end(body, start):
+    """End of a name as Docker reads it: Unicode letters, digits and `_`."""
+    end = start
+    while end < len(body) and (
+        body[end] == "_" or body[end].isalpha() or _is_digit(body[end])
+    ):
+        end += 1
+    return end
 
 
 def _single_quoted(body, index, word):
@@ -37,15 +54,18 @@ def _single_quoted(body, index, word):
 
 
 def _reference(body, index, word):
-    """An expandable `$` at index: marks the reference Docker reads there."""
-    braced = BRACED_NAME.match(body, index + 1)
-    if braced:
-        word.append(reference_marker(braced.group(1)))
-        return braced.end()
-    name = NAME_RUN.match(body, index + 1)
-    if name and IDENTIFIER.fullmatch(name.group()):
-        word.append(reference_marker(name.group()))
-        return name.end()
+    """An expandable `$` at index: marks the reference Docker reads there.
+
+    Only `$NAME` and `${NAME}` are marked; positional and special parameters,
+    modifiers such as `${NAME:-x}` and a bare `$` become UNRESOLVABLE.
+    """
+    braced = body.startswith("{", index + 1)
+    start = index + 2 if braced else index + 1
+    end = _name_end(body, start)
+    closed = not braced or body.startswith("}", end)
+    if end > start and not _is_digit(body[start]) and closed:
+        word.append(reference_marker(body[start:end]))
+        return end + 1 if braced else end
     word.append(UNRESOLVABLE)
     return index + 1
 
@@ -60,7 +80,7 @@ def _double_quoted(body, index, word):
         elif body[index] == "$":
             index = _reference(body, index, word)
         else:
-            word.append(body[index])
+            word.append(_plain(body[index]))
             index += 1
     if index >= len(body):
         raise ValueError("unterminated double quote")
@@ -79,7 +99,7 @@ def _word_step(body, index, word):
     if char == "\\" and index + 1 < len(body):
         word.append(_literal(body[index + 1]))
         return index + 2
-    word.append(char)
+    word.append(_plain(char))
     return index + 1
 
 

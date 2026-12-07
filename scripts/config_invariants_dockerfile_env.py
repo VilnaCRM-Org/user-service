@@ -12,8 +12,11 @@ LITERAL_DOLLAR = "\x00"
 # The lexer marks each `$NAME` or `${NAME}` reference where Docker reads it, so
 # quotes that end a name (`$A"B"`) are respected; any other `$` form becomes
 # UNRESOLVABLE, which fails closed for APP_ENV and APP_DEBUG.
-REFERENCE = re.compile("\x01([A-Za-z_][A-Za-z0-9_]*)\x02")
+REFERENCE = re.compile("\x01([^\x00-\x03]+)\x02")
 UNRESOLVABLE = "\x03"
+# The marker characters; the lexer turns any of them found in the Dockerfile
+# into UNRESOLVABLE, so file content can never imitate a marker.
+RESERVED = frozenset("\x00\x01\x02\x03")
 
 
 def reference_marker(name):

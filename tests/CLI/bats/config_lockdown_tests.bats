@@ -951,6 +951,25 @@ PHP
   expect_lockdown_failure "APP_ENV must be a literal or resolve to one from earlier ENV"
 }
 
+@test "a Dockerfile reference name with Unicode letters resolves as in Docker" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV ПРОД=prod" 'ENV APP_ENV=$ПРОД' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_success
+}
+
+@test "a Unicode letter continues a Dockerfile reference name as in Docker" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV P=prod Pé=dev" 'ENV APP_ENV=${P}é' 'ENV APP_ENV=$Pé' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage app_workers must run with APP_ENV=prod (effective dev)"
+}
+
+@test "raw marker control bytes in the Dockerfile cannot imitate a reference" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV X=prod" >> "$TEMP_REPO/Dockerfile"
+  printf 'ENV APP_ENV=\001X\002\n' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "APP_ENV must be a literal or resolve to one from earlier ENV"
+}
+
 @test "a double-quoted Dockerfile APP_ENV reference resolves and passes" {
   setup_lockdown_repo
   printf '%s\n' "ENV X=prod" 'ENV APP_ENV="$X"' >> "$TEMP_REPO/Dockerfile"
