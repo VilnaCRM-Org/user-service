@@ -3,7 +3,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# CONFIG_LOCKDOWN_ROOT lets a validator copy taken from the base branch validate another checkout.
+PROJECT_ROOT="${CONFIG_LOCKDOWN_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 
 ERROR_COUNT=0
 WARNING_COUNT=0
@@ -26,6 +27,16 @@ LOCKED_CONFIG_FILES=(
     "phpmd.tests.xml"
     ".php-cs-fixer.dist.php"
     "codecov.yml"
+    "scripts/validate-configuration.sh"
+    ".github/workflows/config-lockdown.yml"
+    "scripts/config_invariants.py"
+    "scripts/config_invariants_common.py"
+    "scripts/config_invariants_quality.py"
+    "scripts/config_invariants_compose.py"
+    "scripts/config_invariants_dockerfile.py"
+    "scripts/config_invariants_dockerfile_env.py"
+    "scripts/config_invariants_php_scan.py"
+    "scripts/config_invariants_phpinsights.py"
 )
 
 REQUIRED_DIRS=(
@@ -128,8 +139,13 @@ check_git_changes_to_config() {
         done
     fi
 
-    for ref in origin/main origin/master main master; do
-        if git rev-parse --verify "$ref" >/dev/null 2>&1; then
+    local candidate_refs=(origin/main origin/master main master)
+    if [ -n "${BASE_REF:-}" ]; then
+        candidate_refs=("$BASE_REF")
+    fi
+
+    for ref in "${candidate_refs[@]}"; do
+        if git rev-parse --verify "$ref^{commit}" >/dev/null 2>&1; then
             local merge_base=""
             merge_base="$(git merge-base "$ref" HEAD 2>/dev/null || true)"
 
@@ -137,13 +153,13 @@ check_git_changes_to_config() {
                 base_commit="$merge_base"
                 while IFS= read -r line; do
                     [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
-                done < <(git diff --name-only "$merge_base" HEAD 2>/dev/null || true)
+                done < <(git diff --no-renames --name-only "$merge_base" HEAD 2>/dev/null || true)
             else
                 add_warning "Could not compute merge-base with $ref; falling back to $ref..HEAD diff"
                 base_commit="$ref"
                 while IFS= read -r line; do
                     [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
-                done < <(git diff --name-only "$ref" HEAD 2>/dev/null || true)
+                done < <(git diff --no-renames --name-only "$ref" HEAD 2>/dev/null || true)
             fi
 
             comparison_successful=true
@@ -154,13 +170,17 @@ check_git_changes_to_config() {
 
     while IFS= read -r line; do
         [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
-    done < <(git diff --name-only HEAD 2>/dev/null || true)
+    done < <(git diff --no-renames --name-only HEAD 2>/dev/null || true)
 
     while IFS= read -r line; do
         [ -n "$line" ] && modified_files+=("$PROJECT_ROOT/$line")
     done < <(git diff --cached --name-only 2>/dev/null || true)
 
     if [ "$comparison_successful" = false ]; then
+        if [ -n "${BASE_REF:-}" ]; then
+            add_error "BASE_REF '$BASE_REF' does not resolve to a commit; cannot compare locked configuration files"
+            return 1
+        fi
         if [ "${CI:-}" = "true" ] || [ "${CI:-}" = "1" ]; then
             add_error "Could not find comparison reference branch; CI cannot validate locked config drift without base ref"
             return 1
@@ -191,11 +211,19 @@ check_git_changes_to_config() {
         modified_config=($(printf '%s\n' "${modified_config[@]}" | sort -u))
     fi
 
+    if [ ${#modified_config[@]} -gt 0 ] && [ "${CONFIG_CHANGE_APPROVED:-}" = "true" ]; then
+        for file in "${modified_config[@]}"; do
+            add_warning "Locked configuration file changed with approval (approved-config-change): ${file#$PROJECT_ROOT/}"
+        done
+        print_warning "  [APPROVED] ${#modified_config[@]} locked configuration file(s) changed with maintainer approval"
+        return 0
+    fi
+
     if [ ${#modified_config[@]} -gt 0 ]; then
         for file in "${modified_config[@]}"; do
             local rel_path="${file#$PROJECT_ROOT/}"
             add_error "Modification of locked configuration file is not allowed: $rel_path
-      Please discuss any configuration changes with the team first."
+      A maintainer must review the change and add the approved-config-change label to the pull request."
         done
         print_error "  [FAIL] Found ${#modified_config[@]} modified configuration file(s)"
         return 1
@@ -203,6 +231,65 @@ check_git_changes_to_config() {
 
     print_success "  [OK] No modifications to locked configuration files detected"
     return 0
+}
+
+# Value-level invariants. They are checked on every run, including when the
+# approved-config-change label is present: the label approves a reviewed
+# configuration change, never a lowered threshold or a weakened security default.
+forbid_pattern() {
+    local rel_path="$1"
+    local pattern="$2"
+    local message="$3"
+    local file_path="$PROJECT_ROOT/$rel_path"
+
+    [ -f "$file_path" ] || return 0
+
+    if grep -Eq -- "$pattern" "$file_path"; then
+        add_error "Invariant violated in $rel_path: $message"
+        INVARIANTS_OK=false
+    fi
+}
+
+# Structured files (JSON5, YAML, dotenv, Dockerfile, phpinsights.php; never executed) are checked by a parser, never by grep.
+validate_structured_invariants() {
+    local output status=0
+    output="$(python3 "$SCRIPT_DIR/config_invariants.py" "$PROJECT_ROOT" 2>&1)" || status=$?
+    if [ "$status" -ne 0 ]; then
+        INVARIANTS_OK=false
+        if [ -z "$output" ]; then
+            output="config_invariants.py failed with exit code $status"
+        fi
+        while IFS= read -r line; do
+            add_error "Invariant violated in $line"
+        done <<< "$output"
+    fi
+}
+
+validate_value_invariants() {
+    INVARIANTS_OK=true
+
+    print_info "-> Validating protected thresholds and production security defaults..."
+
+    local msi_override='--min-(covered-)?msi'
+    local msi_message="infection thresholds live only in infection.json5; do not override them on the command line"
+
+    forbid_pattern "Makefile" "$msi_override" "$msi_message"
+
+    local workflow
+    for workflow in "$PROJECT_ROOT"/.github/workflows/*.yml "$PROJECT_ROOT"/.github/workflows/*.yaml; do
+        [ -f "$workflow" ] || continue
+        forbid_pattern "${workflow#"$PROJECT_ROOT"/}" "$msi_override" "$msi_message"
+    done
+
+    validate_structured_invariants
+
+    if [ "$INVARIANTS_OK" = true ]; then
+        print_success "  [OK] Protected thresholds and production security defaults hold"
+        return 0
+    fi
+
+    print_error "  [FAIL] A protected threshold or production security default was weakened"
+    return 1
 }
 
 report_results() {
@@ -259,6 +346,10 @@ main() {
     fi
 
     if ! check_git_changes_to_config; then
+        validation_passed=false
+    fi
+
+    if ! validate_value_invariants; then
         validation_passed=false
     fi
 

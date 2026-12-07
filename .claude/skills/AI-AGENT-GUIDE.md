@@ -30,7 +30,7 @@ When the user requests a task, first determine which skill is most relevant.
 
 Read `.claude/skills/SKILL-DECISION-GUIDE.md` to choose the appropriate skill:
 
-```
+```text
 Quick Decision Tree:
 │
 ├─ Fix something broken
@@ -79,7 +79,7 @@ Each skill has a main `SKILL.md` file at `.claude/skills/{skill-name}/SKILL.md`
 
 **Example**: For CI workflow issues, read:
 
-```
+```text
 .claude/skills/ci-workflow/SKILL.md
 ```
 
@@ -110,7 +110,7 @@ make ci
 
 Complex skills have multi-file structure:
 
-```
+```text
 .claude/skills/{skill-name}/
 ├── SKILL.md              # Core workflow (start here)
 ├── reference/            # Detailed reference docs
@@ -272,8 +272,12 @@ Preferred Codex trigger for this skill:
 
 ## Locked Configuration Exception Policy (AI Agents)
 
-`make validate-configuration` protects locked files:
-`phpinsights.php`, `phpinsights-tests.php`, `psalm.xml`, `deptrac.yaml`, `infection.json5`, `phpmd-strict.xml`, `phpmd.tests.xml`, `.php-cs-fixer.dist.php`.
+`make validate-configuration` protects locked files, and the `Config lockdown` workflow runs the same script on every pull request to `main`:
+`phpinsights.php`, `phpinsights-tests.php`, `psalm.xml`, `deptrac.yaml`, `infection.json5`, `phpmd-strict.xml`, `phpmd.tests.xml`, `.php-cs-fixer.dist.php`, `codecov.yml`,
+`scripts/validate-configuration.sh`, `scripts/config_invariants.py`, `scripts/config_invariants_common.py`, `scripts/config_invariants_quality.py`, `scripts/config_invariants_compose.py`,
+`scripts/config_invariants_dockerfile.py`, `scripts/config_invariants_dockerfile_env.py`, `scripts/config_invariants_php_scan.py`, `scripts/config_invariants_phpinsights.py`,
+`.github/workflows/config-lockdown.yml`.
+A maintainer unlocks a reviewed change to these files with the `approved-config-change` label. The label never unlocks a lowered threshold (infection `minMsi`/`minCoveredMsi` 100, the phpinsights minimums) or a weakened production default (fail-closed `CORS_ALLOW_ORIGIN`, `APP_DEBUG` off): those checks fail regardless.
 
 If CI fails with `Modification of locked configuration file is not allowed`:
 
@@ -319,7 +323,7 @@ Never normalize "merge with red CI" as a general workflow. It is a human excepti
 
 ## File Structure Reference
 
-```
+```text
 .claude/skills/
 ├── AI-AGENT-GUIDE.md           # This file - start here
 ├── SKILL-DECISION-GUIDE.md     # Decision tree for choosing skills
