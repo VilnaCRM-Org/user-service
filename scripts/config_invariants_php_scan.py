@@ -27,6 +27,7 @@ TOKEN_PATTERN = re.compile(
     re.VERBOSE | re.DOTALL,
 )
 CONSTANTS = {"true": True, "false": False, "null": None}
+INTEGER_KEY = re.compile(r"0|-?[1-9][0-9]{0,17}")
 DECLARE_TOKENS = (
     ("punct", "("),
     ("name", "strict_types"),
@@ -63,6 +64,15 @@ def tokenize(text):
             kind, value = "string", value[1:-1]
         tokens.append((kind, value))
     return tokens
+
+
+def php_key(key):
+    """The key PHP stores: a decimal integer string becomes that integer."""
+    if isinstance(key, bool) or not isinstance(key, (str, int)):
+        raise PhpConfigError(f"unsupported key {key!r}")
+    if isinstance(key, str) and INTEGER_KEY.fullmatch(key):
+        return int(key)
+    return key
 
 
 class _Parser:
@@ -129,22 +139,24 @@ class _Parser:
             return self.resolve_class(value)
         raise PhpConfigError(f"unsupported value {value!r}")
 
-    def element(self, result, position):
+    def element(self, result, state):
         first = self.value()
         if not self.accept("punct", "=>"):
-            result[position] = first
-            return
-        if not isinstance(first, (str, int)) or isinstance(first, bool):
-            raise PhpConfigError(f"unsupported key {first!r}")
-        if first in result:
-            raise PhpConfigError(f"duplicate key {first!r}")
-        result[first] = self.value()
+            key, value = state["next"] or 0, first
+        else:
+            key, value = php_key(first), self.value()
+        if key in result:
+            raise PhpConfigError(f"duplicate key {key!r}")
+        if isinstance(key, int):
+            # PHP numbers the next positional element after the largest int key.
+            state["next"] = max(state["next"] or key + 1, key + 1)
+        result[key] = value
 
     def array(self):
         self.take("punct", "[")
-        result = {}
+        result, state = {}, {"next": None}
         while not self.accept("punct", "]"):
-            self.element(result, ("item", len(result)))
+            self.element(result, state)
             if not self.accept("punct", ","):
                 self.take("punct", "]")
                 break

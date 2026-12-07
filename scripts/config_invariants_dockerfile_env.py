@@ -7,6 +7,9 @@ from config_invariants_common import DEBUG_MESSAGE, is_disabled
 GUARDED = ("APP_ENV", "APP_DEBUG")
 REFERENCE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 UNRESOLVED = None
+# Stands for a `$` that Docker keeps literally (inside single quotes or escaped
+# as `\$`), so it is never resolved as a reference.
+LITERAL_DOLLAR = "\x00"
 
 
 def stage_chain(stages, stage):
@@ -66,8 +69,9 @@ def check_effective(stages, stage, errors):
         messages.append(f"Dockerfile: stage {stage} must set APP_ENV=prod (not set)")
     app_env = env.get("APP_ENV", "prod")
     if app_env != "prod" and app_env is not UNRESOLVED:
+        shown = app_env.replace(LITERAL_DOLLAR, "$")
         messages.append(
-            f"Dockerfile: stage {stage} must run with APP_ENV=prod (effective {app_env})"
+            f"Dockerfile: stage {stage} must run with APP_ENV=prod (effective {shown})"
         )
     debug = env.get("APP_DEBUG", "0")
     if debug is not UNRESOLVED and not is_disabled(debug):

@@ -692,6 +692,19 @@ PHP
   expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
 }
 
+@test "phpinsights keys that PHP treats as the same integer are duplicates" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'paths' => ['1' => 'a', 1 => 'b']];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+  assert_output --partial "duplicate key 1"
+}
+
+@test "a phpinsights explicit key that repeats a positional key is a duplicate" {
+  setup_lockdown_repo
+  sed -i "s/^]];$/], 'paths' => ['a', 0 => 'b']];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "duplicate key 0"
+}
+
 @test "a spread entry in the phpinsights requirements fails" {
   setup_lockdown_repo
   sed -i "s/'min-style' => 100,/'min-style' => 100,\n    ...\$more,/" "$TEMP_REPO/phpinsights.php"
@@ -835,6 +848,30 @@ PHP
   setup_lockdown_repo
   sed -i 's/^FROM frankenphp_base AS app_workers/FROM scratch AS app_workers/' "$TEMP_REPO/Dockerfile"
   expect_lockdown_failure "Dockerfile: stage app_workers must set APP_ENV=prod (not set)"
+}
+
+@test "a single-quoted Dockerfile APP_ENV reference stays literal and fails" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV X=prod" "ENV APP_ENV='\$X'" >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage app_workers must run with APP_ENV=prod (effective \$X)"
+}
+
+@test "an escaped Dockerfile APP_ENV reference stays literal and fails" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV X=prod" 'ENV APP_ENV=\$X' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: stage app_workers must run with APP_ENV=prod (effective \$X)"
+}
+
+@test "a double-quoted Dockerfile APP_ENV reference resolves and passes" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV X=prod" 'ENV APP_ENV="$X"' >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_success
+}
+
+@test "a single-quoted Dockerfile APP_DEBUG reference stays literal and fails" {
+  setup_lockdown_repo
+  printf '%s\n' "ENV X=0" "ENV APP_DEBUG='\$X'" >> "$TEMP_REPO/Dockerfile"
+  expect_lockdown_failure "Dockerfile: APP_DEBUG must not be enabled in production configuration"
 }
 
 @test "an APP_DEBUG resolved from an enabled ENV value in the Dockerfile fails" {

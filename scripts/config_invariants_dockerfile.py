@@ -4,7 +4,11 @@ import re
 import shlex
 
 from config_invariants_common import MISSING
-from config_invariants_dockerfile_env import check_effective, effective_env
+from config_invariants_dockerfile_env import (
+    LITERAL_DOLLAR,
+    check_effective,
+    effective_env,
+)
 
 PROD_STAGES = ("frankenphp_prod", "app_workers")
 BASE_STAGE = "frankenphp_base"
@@ -13,10 +17,32 @@ ENV_PATTERN = re.compile(r"ENV\s", re.IGNORECASE)
 ARG_PATTERN = re.compile(r"ARG\s", re.IGNORECASE)
 
 
+def _escape_step(body, index, quote):
+    """(text, next index) for the character at index in the given quote state."""
+    char = body[index]
+    if quote != "'" and body.startswith("\\$", index):
+        return LITERAL_DOLLAR, index + 2
+    if quote == "'" and char == "$":
+        return LITERAL_DOLLAR, index + 1
+    return char, index + 1
+
+
+def protect_literal_dollars(body):
+    """Marks each `$` Docker keeps literally before shlex drops the quotes."""
+    out, index, quote = [], 0, None
+    while index < len(body):
+        char = body[index]
+        if char in "'\"" and quote in (None, char):
+            quote = None if quote else char
+        text, index = _escape_step(body, index, quote)
+        out.append(text)
+    return "".join(out)
+
+
 def parse_env_instruction(body):
     """Parses `K=V K2=V2` and the legacy `K V` forms into pairs."""
     try:
-        tokens = shlex.split(body)
+        tokens = shlex.split(protect_literal_dollars(body))
     except ValueError:
         return []
     if tokens and "=" not in tokens[0]:
