@@ -14,11 +14,12 @@ def continued(line):
 
 class Code(str):
     """A line of shell code with, for each character, whether it stands outside quotes and
-    escapes."""
+    escapes (`plain`) and whether it stands inside single or `$'` quotes (`literal`)."""
 
-    def __new__(cls, text, plain=None):
+    def __new__(cls, text, plain=None, literal=None):
         code = super().__new__(cls, text)
         code.plain = list(plain) if plain is not None else [True] * len(text)
+        code.literal = list(literal) if literal is not None else [False] * len(text)
         return code
 
 

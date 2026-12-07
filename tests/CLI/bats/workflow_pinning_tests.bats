@@ -1056,3 +1056,16 @@ write_pinned_tree() {
   assert_failure
   assert_output --partial "file=scripts/run.sh,line=2::floating image reference 'redis:latest'"
 }
+
+@test "a single-quoted image default is text" {
+  write_workflow "      - run: printf '%s\\n' '\${X_IMAGE:-redis:8}' '\${Y_IMAGE:-php:8.4@$DIGEST}'"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a double-quoted image default is still checked" {
+  write_workflow "      - run: printf '%s\\n' \"\${X_IMAGE:-php:8.4@$DIGEST}\""
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "can override this image pin"
+}
