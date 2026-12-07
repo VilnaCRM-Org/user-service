@@ -878,3 +878,24 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "a mapping an alias shares between env and a step is checked in both roles" {
+  printf "name: t\non: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    env: &shared\n      run: 'echo ok # redis:latest'\n    steps:\n      - *shared\n" > "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=7::floating image reference 'redis:latest'"
+}
+
+@test "a scalar two run steps share through an alias is only shell text" {
+  write_workflow "      - run: &shared 'echo ok # redis:latest'
+      - run: *shared"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a run merged into a step from an extension key is checked in both roles" {
+  printf "name: t\non: push\nx-base: &base\n  run: 'echo ok # redis:latest'\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - <<: *base\n" > "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=4::floating image reference 'redis:latest'"
+}

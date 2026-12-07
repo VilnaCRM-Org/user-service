@@ -2,11 +2,10 @@
 
 import os
 import re
-from collections import Counter
 
-import yaml
 from pinning_files import action_files, finding, read_lines, walk, workflow_files
-from pinning_locate import action_runs, all_scalars, workflow_runs
+from pinning_locate import all_scalars
+from pinning_roles import ACTION, WORKFLOW, scalar_roles
 from pinning_rules import image_problem
 from pinning_text import make_lines, shell_code_lines, strip_make_comment
 from pinning_yaml import scan_yaml
@@ -38,54 +37,29 @@ def check_script_images(root):
         for index, code in shell_code_lines("\n".join(read_lines(path))):
             for problem in code_problems(path, code):
                 errors += finding(root, path, index + 1, problem)
-    errors += sum(scan_text(root, path, workflow_runs) for path in workflow_files(root))
-    return errors + sum(
-        scan_text(root, path, action_runs) for path in action_files(root)
-    )
+    errors += sum(scan_text(root, path, WORKFLOW) for path in workflow_files(root))
+    return errors + sum(scan_text(root, path, ACTION) for path in action_files(root))
 
 
-def scan_text(root, path, runs):
-    """Judges every scalar of a YAML file. A `run` scalar that only one place references is shell
-    text; a scalar an alias shares between a `run` and another value is judged both ways.
-    """
+def scan_text(root, path, table):
+    """Judges every scalar of a YAML file once per role: as shell text where it is used as `run`
+    text and as its decoded value where it is used anywhere else."""
     roles = {}
 
     def locate(document):
-        shared = references(document)
-        roles.update(
-            (id(node), ("shell",) if shared[id(node)] == 1 else ("shell", "value"))
-            for node in runs(document)
-        )
+        roles.update(scalar_roles(document, table))
         return all_scalars(document)
 
     def judge(node, _lines):
         return list(
             dict.fromkeys(
                 pair
-                for role in roles.get(id(node), ("value",))
+                for role in sorted(roles.get(id(node), {"value"}))
                 for pair in judge_scalar(node, role == "shell")
             )
         )
 
     return scan_yaml(root, path, locate, judge)
-
-
-def references(document):
-    """How many mapping or sequence slots refer to each node; a collection is walked once."""
-    counts, seen, pending = Counter({id(document): 1}), set(), [document]
-    while pending:
-        node = pending.pop()
-        if id(node) in seen or isinstance(node, yaml.ScalarNode):
-            continue
-        seen.add(id(node))
-        children = (
-            node.value
-            if isinstance(node, yaml.SequenceNode)
-            else [part for pair in node.value for part in pair]
-        )
-        counts.update(id(child) for child in children)
-        pending.extend(children)
-    return counts
 
 
 def line_problems(path, line):
