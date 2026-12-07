@@ -1,67 +1,141 @@
-"""Comment- and string-aware scan of a PHP file; the PHP is never executed."""
+"""Parses a static PHP config (`return [...];`) without executing it.
+
+Only a whitelist grammar is accepted: the open tag, an optional
+`declare(strict_types=1);`, plain `use` imports, then `return` with one array
+literal and `;`. Array elements may only be plain strings, integers, `true`,
+`false`, `null`, `Name::class` and nested arrays, so no expression (ternary,
+operator, call, variable, constant, interpolation) can change the value that
+PHP returns from the value read here. A line comment stops before `?>` (PHP
+leaves PHP mode there) and `#[` is an attribute, not a comment, so neither can
+hide code from this parser: both are rejected.
+"""
 
 import re
 
-# A string kept verbatim in the structure view: no quotes, brackets or escapes,
-# so a block written inside a string literal can never look like code.
-PLAIN_STRING = re.compile(r"[\w\-./:@ ]*")
+TOKEN_PATTERN = re.compile(
+    r"""
+    (?P<space>\s+)
+    | (?P<comment>(?://|\#(?!\[))(?:[^\n?]|\?(?!>))*|/\*.*?\*/)
+    | (?P<open><\?php\b)
+    | (?P<single>'(?:[^'\\]|\\.)*')
+    | (?P<double>"[^"$\\]*")
+    | (?P<int>0|[1-9][0-9]*)(?![\w.])
+    | (?P<name>[A-Za-z_\\][\w\\]*)
+    | (?P<punct>=>|::|[\[\](),;=])
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+CONSTANTS = {"true": True, "false": False, "null": None}
 
 
-def _skip_string(text, index):
-    """Returns the index just past the string literal that opens at index."""
-    quote = text[index]
-    index += 1
-    while index < len(text) and text[index] != quote:
-        index += 2 if text[index] == "\\" else 1
-    return index + 1
+class PhpConfigError(ValueError):
+    """The file is not a static array config."""
 
 
-def _skip_comment(text, index):
-    """Returns the index just past the comment that opens at index, or index."""
-    if text.startswith("/*", index):
-        end = text.find("*/", index + 2)
-        return len(text) if end == -1 else end + 2
-    if text.startswith("//", index) or text[index] == "#":
-        end = text.find("\n", index)
-        return len(text) if end == -1 else end
-    return index
+def _unescape_single(literal):
+    return re.sub(r"\\([\\'])", r"\1", literal[1:-1])
 
 
-def _string_token(literal):
-    """How a string literal reads in the static scan; dynamic ones stay visible."""
-    # A double-quoted string interpolates $variables and decodes escapes such as
-    # \x6d, so its value can differ from its source text: treat it as dynamic.
-    if literal[0] == '"' and ("$" in literal or "\\" in literal):
-        return "$"
-    return "''"
-
-
-def _structure_token(literal):
-    """A plain string as 'value'; any other string as an opaque ''."""
-    value = literal[1:-1]
-    return f"'{value}'" if PLAIN_STRING.fullmatch(value) else "''"
-
-
-def scan(text):
-    """Returns (code, structure) with comments dropped from both.
-
-    code replaces every string with a placeholder; structure keeps plain
-    strings as 'value' and hides the content of every other string.
-    """
-    code, structure, index = [], [], 0
+def tokenize(text):
+    """Returns [(kind, value)]; any character outside the grammar fails."""
+    tokens, index = [], 0
     while index < len(text):
-        if text[index] in "'\"":
-            end = _skip_string(text, index)
-            code.append(_string_token(text[index:end]))
-            structure.append(_structure_token(text[index:end]))
-            index = end
+        match = TOKEN_PATTERN.match(text, index)
+        if match is None:
+            raise PhpConfigError(f"unsupported syntax at offset {index}")
+        index = match.end()
+        kind = match.lastgroup
+        if kind in ("space", "comment"):
             continue
-        skipped = _skip_comment(text, index)
-        if skipped != index:
-            structure.append(" ")
-            index = skipped
-            continue
-        code.append(text[index])
-        structure.append(text[index])
-        index += 1
-    return "".join(code), "".join(structure)
+        value = match.group()
+        if kind == "single":
+            kind, value = "string", _unescape_single(value)
+        elif kind == "double":
+            kind, value = "string", value[1:-1]
+        tokens.append((kind, value))
+    return tokens
+
+
+class _Parser:
+    def __init__(self, tokens):
+        self.tokens = tokens
+        self.index = 0
+
+    def peek(self, offset=0):
+        position = self.index + offset
+        return self.tokens[position] if position < len(self.tokens) else (None, None)
+
+    def take(self, kind, value=None):
+        token = self.peek()
+        if token[0] != kind or (value is not None and token[1] != value):
+            raise PhpConfigError(f"expected {value or kind}, found {token[1]!r}")
+        self.index += 1
+        return token[1]
+
+    def accept(self, kind, value):
+        if self.peek() == (kind, value):
+            self.index += 1
+            return True
+        return False
+
+    def preamble(self):
+        self.take("open")
+        if self.accept("name", "declare"):
+            for part in ("(", "strict_types", "=", "1", ")", ";"):
+                self.take(self.peek()[0], part)
+        while self.accept("name", "use"):
+            self.take("name")
+            if self.accept("name", "as"):
+                self.take("name")
+            self.take("punct", ";")
+
+    def value(self):
+        kind, value = self.peek()
+        if (kind, value) == ("punct", "["):
+            return self.array()
+        self.index += 1
+        if kind == "string":
+            return value
+        if kind == "int":
+            return int(value)
+        if kind == "name" and value.lower() in CONSTANTS:
+            return CONSTANTS[value.lower()]
+        if kind == "name" and self.accept("punct", "::"):
+            self.take("name", "class")
+            return value.lstrip("\\")
+        raise PhpConfigError(f"unsupported value {value!r}")
+
+    def element(self, result, position):
+        first = self.value()
+        if not self.accept("punct", "=>"):
+            result[position] = first
+            return
+        if not isinstance(first, (str, int)) or isinstance(first, bool):
+            raise PhpConfigError(f"unsupported key {first!r}")
+        if first in result:
+            raise PhpConfigError(f"duplicate key {first!r}")
+        result[first] = self.value()
+
+    def array(self):
+        self.take("punct", "[")
+        result = {}
+        while not self.accept("punct", "]"):
+            self.element(result, ("item", len(result)))
+            if not self.accept("punct", ","):
+                self.take("punct", "]")
+                break
+        return result
+
+    def document(self):
+        self.preamble()
+        self.take("name", "return")
+        config = self.array()
+        self.take("punct", ";")
+        if self.peek() != (None, None):
+            raise PhpConfigError("nothing may follow the returned array")
+        return config
+
+
+def parse_config(text):
+    """The returned array as a dict; raises PhpConfigError on anything else."""
+    return _Parser(tokenize(text)).document()

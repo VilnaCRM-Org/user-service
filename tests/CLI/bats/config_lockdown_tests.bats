@@ -287,7 +287,7 @@ PY
   run_lockdown CONFIG_CHANGE_APPROVED=true
 
   assert_failure
-  assert_output --partial "Invariant violated in phpinsights.php: min-complexity must not be lowered (minimum 94, found 50)"
+  assert_output --partial "Invariant violated in phpinsights.php: must be a static array"
 }
 
 @test "a commented phpinsights minimum next to a computed key fails" {
@@ -596,7 +596,8 @@ PHP
 @test "a duplicated phpinsights key fails" {
   setup_lockdown_repo
   sed -i "s/'min-style' => 100,/'min-style' => 100,\n    'min-style' => 100,/" "$TEMP_REPO/phpinsights.php"
-  expect_lockdown_failure "Invariant violated in phpinsights.php: min-style must be defined exactly once"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+  assert_output --partial "duplicate key 'min-style'"
 }
 
 @test "a missing phpinsights key fails" {
@@ -605,10 +606,10 @@ PHP
   expect_lockdown_failure "Invariant violated in phpinsights.php: min-style must be defined exactly once"
 }
 
-@test "a phpinsights min key used outside requirements fails" {
+@test "a phpinsights min key string outside requirements is ignored" {
   setup_lockdown_repo
   sed -i "s/^]];$/], 'other' => 'min-quality'];/" "$TEMP_REPO/phpinsights.php"
-  expect_lockdown_failure "Invariant violated in phpinsights.php: min-* keys must appear only inside requirements"
+  expect_lockdown_success
 }
 
 @test "a phpinsights requirements block that only exists inside a string literal fails" {
@@ -628,25 +629,49 @@ PHP
 @test "a phpinsights requirements block nested below the returned array fails" {
   setup_lockdown_repo
   sed -i "s/^return \['requirements' => \[$/return ['paths' => ['requirements' => [/; s/^]];$/]]];/" "$TEMP_REPO/phpinsights.php"
-  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be a literal top-level"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be defined exactly once"
 }
 
 @test "a phpinsights returned array followed by a ternary fails" {
   setup_lockdown_repo
   sed -i 's/^]];$/]] ? [] : [];/' "$TEMP_REPO/phpinsights.php"
-  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be a literal top-level"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
 }
 
 @test "a phpinsights requirements block followed by a ternary fails" {
   setup_lockdown_repo
   sed -i 's/^]];$/] ? [] : []];/' "$TEMP_REPO/phpinsights.php"
-  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be a literal top-level"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
 }
 
 @test "a phpinsights statement before the returned array fails" {
   setup_lockdown_repo
   sed -i 's/^return \[/const X = 1;\nreturn [/' "$TEMP_REPO/phpinsights.php"
-  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be a literal top-level"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "a ternary in a phpinsights array key fails" {
+  setup_lockdown_repo
+  sed -i "s/^return \['requirements' => \[$/return [true ? 'other' : 'requirements' => [/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "a non-integer phpinsights threshold fails" {
+  setup_lockdown_repo
+  sed -i "s/'min-complexity' => 94,/'min-complexity' => '94',/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements may only hold literal"
+}
+
+@test "a phpinsights line comment that closes the PHP tag fails" {
+  setup_lockdown_repo
+  sed -i "s|    'min-complexity' => 94,|    'min-complexity' => 94, // ?> x <?php|" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "a phpinsights attribute is not treated as a comment" {
+  setup_lockdown_repo
+  sed -i "s|    'min-complexity' => 94,|    #[A] 'min-complexity' => 94,|" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
 }
 
 @test "a spread entry in the phpinsights requirements fails" {
@@ -658,7 +683,7 @@ PHP
 @test "a non-literal phpinsights value fails" {
   setup_lockdown_repo
   sed -i "s/'min-complexity' => 94,/'min-complexity' => 94 + 0,/" "$TEMP_REPO/phpinsights.php"
-  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements may only hold literal"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
 }
 
 @test "phpinsights requirements without a trailing comma pass" {

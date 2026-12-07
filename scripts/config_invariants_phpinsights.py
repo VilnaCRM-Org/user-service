@@ -1,128 +1,47 @@
 """Static phpinsights threshold invariants; the PHP files are never executed."""
 
-import re
-
 from config_invariants_common import MISSING
-from config_invariants_php_scan import scan
+from config_invariants_php_scan import PhpConfigError, parse_config
 
 CONFIGS = (("phpinsights.php", 94), ("phpinsights-tests.php", 95))
 KEYS = ("min-quality", "min-complexity", "min-architecture", "min-style")
-BLOCK_PATTERN = re.compile(r"'requirements'\s*=>\s*\[([^\[\]]*)\]")
-ENTRY_PATTERN = re.compile(r"\s*'(min-[a-z]+)'\s*=>\s*(0|[1-9][0-9]*)\s*")
-DECLARE = "declare(strict_types=1);"
-# Outside strings and comments the file must stay a static array: no variables,
-# calls, concatenation, heredocs, backticks or constants other than ::class.
-DYNAMIC_PATTERN = re.compile(r"[$(.`]|<<<|::(?!class\b)")
-RETURN_PATTERN = re.compile(r"\breturn\s*\[")
-# Before the returned array only the open tag, the strict-types declaration and
-# use imports may appear; after it, only the terminating semicolon.
-PREAMBLE_PATTERN = re.compile(
-    r"\s*<\?php\s*(?:declare\(strict_types=1\);\s*)?"
-    r"(?:use\s+[A-Za-z_\\][\w\\]*(?:\s+as\s+\w+)?\s*;\s*)*"
+STATIC_MESSAGE = (
+    "must be a static array (`return [...];` of plain strings, integers, "
+    "true/false/null, ::class names and nested arrays; no variables, calls, "
+    "operators, ternaries, interpolated or escaped strings, constants or "
+    "duplicate keys)"
 )
-TAIL_PATTERN = re.compile(r"\s*;\s*")
 
 
-def _is_static(code, errors, name):
-    """Fails when the config could compute or override values at runtime."""
-    code = code.replace(DECLARE, "", 1)
-    if code.lstrip().startswith("<?php"):
-        code = code.lstrip()[len("<?php") :]
-    if DYNAMIC_PATTERN.search(code):
-        errors.append(
-            f"{name}: must be a static array (no variables, calls, "
-            "concatenation, heredocs, escaped or interpolated strings "
-            "or constants other than ::class)"
-        )
-        return False
-    return True
-
-
-def _returned_array(text):
-    """(start, end) of the body of the single `return [...]` array, or None."""
-    match = RETURN_PATTERN.search(text)
-    if match is None or not PREAMBLE_PATTERN.fullmatch(text, 0, match.start()):
-        return None
-    depth = 0
-    for index in range(match.end() - 1, len(text)):
-        depth += {"[": 1, "]": -1}.get(text[index], 0)
-        if depth == 0:
-            # The array must be the whole return expression: no ternary,
-            # operator or second statement may follow it.
-            if TAIL_PATTERN.fullmatch(text, index + 1):
-                return match.end(), index
-            return None
-    return None
-
-
-def _is_top_level(text, span, position):
-    """True when position sits directly inside the returned array."""
-    start, end = span
-    if not start <= position < end:
-        return False
-    between = text[start:position]
-    return between.count("[") == between.count("]")
-
-
-def _ends_cleanly(text, end):
-    """True when the block's value is followed only by `,` or the closing `]`."""
-    rest = text[end:].lstrip()
-    return rest[:1] in (",", "]")
-
-
-def _block_body(text, errors, name):
-    """Returns the body of the single top-level requirements block, or None."""
-    if text.count("requirements") != 1:
+def _requirements(config, errors, name):
+    """The requirements mapping, or None after reporting why it is unusable."""
+    if "requirements" not in config:
         errors.append(f"{name}: requirements must be defined exactly once")
         return None
-    match = BLOCK_PATTERN.search(text)
-    span = _returned_array(text)
-    if (
-        match is None
-        or span is None
-        or not _is_top_level(text, span, match.start())
-        or not _ends_cleanly(text, match.end())
-    ):
+    requirements = config["requirements"]
+    valid = isinstance(requirements, dict) and all(
+        key in KEYS and type(value) is int for key, value in requirements.items()
+    )
+    if not valid:
         errors.append(
-            f"{name}: requirements must be a literal top-level "
-            "'requirements' => [...] block of 'min-*' => <int> entries "
-            "in the single returned array, and that array must be the "
-            "whole return expression"
+            f"{name}: requirements may only hold literal "
+            "'min-quality', 'min-complexity', 'min-architecture' and "
+            "'min-style' integer entries"
         )
         return None
-    return match.group(1)
+    return requirements
 
 
-def _parse_entries(body, errors, name):
-    """Parses the block body into (key, int) entries; None on any foreign token."""
-    parts = body.strip().removesuffix(",").split(",")
-    entries = []
-    for part in parts:
-        match = ENTRY_PATTERN.fullmatch(part)
-        if match is None or match.group(1) not in KEYS:
-            errors.append(
-                f"{name}: requirements may only hold literal "
-                "'min-quality', 'min-complexity', 'min-architecture' and "
-                "'min-style' integer entries"
-            )
-            return None
-        entries.append((match.group(1), int(match.group(2))))
-    return entries
-
-
-def _check_entries(entries, minimums, text, errors, name):
-    if sum(text.count(key) for key in KEYS) != len(entries):
-        errors.append(f"{name}: min-* keys must appear only inside requirements")
+def _check_minimums(requirements, complexity, errors, name):
     for key in KEYS:
-        values = [value for found, value in entries if found == key]
-        if len(values) != 1:
+        minimum = complexity if key == "min-complexity" else 100
+        if key not in requirements:
             errors.append(f"{name}: {key} must be defined exactly once")
-        for value in values:
-            if value < minimums[key]:
-                errors.append(
-                    f"{name}: {key} must not be lowered "
-                    f"(minimum {minimums[key]}, found {value})"
-                )
+        elif requirements[key] < minimum:
+            errors.append(
+                f"{name}: {key} must not be lowered "
+                f"(minimum {minimum}, found {requirements[key]})"
+            )
 
 
 def check_phpinsights_file(root, name, complexity, errors):
@@ -131,18 +50,14 @@ def check_phpinsights_file(root, name, complexity, errors):
     if not path.is_file():
         errors.append(f"{name}: {MISSING} (phpinsights thresholds)")
         return
-    # Comments are dropped and non-plain strings hidden first, so a block that
-    # only exists in a comment or inside a string literal never counts.
-    code, text = scan(path.read_text(encoding="utf-8"))
-    if not _is_static(code, errors, name):
+    try:
+        config = parse_config(path.read_text(encoding="utf-8"))
+    except PhpConfigError as error:
+        errors.append(f"{name}: {STATIC_MESSAGE}: {error}")
         return
-    body = _block_body(text, errors, name)
-    entries = _parse_entries(body, errors, name) if body is not None else None
-    if entries is None:
-        return
-    minimums = dict.fromkeys(KEYS, 100)
-    minimums["min-complexity"] = complexity
-    _check_entries(entries, minimums, text, errors, name)
+    requirements = _requirements(config, errors, name)
+    if requirements is not None:
+        _check_minimums(requirements, complexity, errors, name)
 
 
 def check_phpinsights(root, errors):
