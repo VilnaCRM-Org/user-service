@@ -61,10 +61,11 @@ def heredocs(code, depth):
 
 
 class HereDocument:
-    """The body of the oldest open here-document. Whatever reads the body, often a shell, joins a
-    backslash-newline in it, so such lines are judged together whatever the delimiter quoting. A
-    quoted delimiter is still matched on the line as written, since the outer shell does not join
-    that body."""
+    """The body of the oldest open here-document. An unquoted delimiter lets the outer shell join
+    a backslash-newline in the body. A quoted one does not, but a shell reading the body (`sh`,
+    `bash`) still joins it, and the gate cannot tell such a reader from `cat`; so it fails closed
+    and judges joined lines together whatever the delimiter quoting. A quoted delimiter is still
+    matched on the line as written, since the outer shell does not join that body."""
 
     def __init__(self):
         self.pending, self.start = [], None
