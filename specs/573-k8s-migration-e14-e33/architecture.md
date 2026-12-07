@@ -16,10 +16,11 @@ client -> API Gateway/ALB -> FrankenPHP         client -> gateway (route file) -
   EMF           -> CloudWatch (via stdout)         Messenger     -> shared Kafka transport (+ outbox)
   Symfony Mailer-> SES API (ECS task role)         Prometheus    -> /metrics (management port) -> VM
   cache/lockout/OAuth state/limiter -> Redis       SMTP (SES over 587, Secret) via MAILER_DSN
-  supervisord, 2 programs x 10 consumers       Valkey (standalone, ACL user) -- no code change
+  supervisord, 2 programs x 10 consumers       Valkey (standalone, TLS, ACL user)
   image runs as root, generates keys, bakes .env   workers x3 + outbox relay; PreSync migrate Job
   ECR (OIDC publish workflow)                      non-root read-only image; keys from SealedSecret
                                                    GHCR digest, cosign, deploy/prod promotion
+                                                   verify Jobs in TEST, reviewer on prod
 ```
 
 Request path in the target: caller (crm or website, flag `user-service.k8s-exposure`) -> gateway route
@@ -29,25 +30,29 @@ OAuth provider hosts on 443; nothing else (default-deny NetworkPolicy with posit
 
 ## 2. Component view (what changes where)
 
-| Layer                 | Component                                                                                                                                                                                                               | Change                                                                                                     | Story                                                                             |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Domain                | entities `User`, `AuthSession`, `AuthRefreshToken`, `PasswordResetToken`, `PendingTwoFactor`, `RecoveryCode`, `SocialIdentity`, `EmailChangeRequest`, `PasskeyChallenge`, `PasskeyCredential`, `UnlinkedSocialIdentity` | unchanged API; docblocks about ODM updated; no attributes added                                            | S33.3                                                                             |
-| Domain                | repository interfaces (11)                                                                                                                                                                                              | unchanged signatures                                                                                       | S33.4                                                                             |
-| Application           | handlers, subscribers, processors, providers                                                                                                                                                                            | idempotency declaration added; `UserCollectionProvider` unchanged                                          | S14.2                                                                             |
-| Infrastructure        | `MongoDB*Repository` x11 (nine in the User context, two in OAuth)                                                                                                                                                       | replaced by `Doctrine*Repository` (the `MongoDB` prefix becomes `Doctrine`; names fixed in S33.4)          | S33.4                                                                             |
-| Infrastructure        | `AssertPasskeyProductionReadinessCommand`, `AvatarUrlHydrationListener`, `CachedUserRepository` (ODM unit of work)                                                                                                      | ported to PostgreSQL index assertion, ORM `postLoad`, ORM `UnitOfWork`                                     | S33.3, S33.4                                                                      |
-| Infrastructure        | `MongoDBWriteResultCounter`                                                                                                                                                                                             | deleted with the MongoDB repositories; no Doctrine repository uses it; counts come from `executeStatement` | S33.10                                                                            |
-| Infrastructure        | five DoctrineTypes                                                                                                                                                                                                      | DBAL twins added; ODM classes deleted                                                                      | S33.3, S33.10                                                                     |
-| Infrastructure        | five League adapters                                                                                                                                                                                                    | ported                                                                                                     | S33.5                                                                             |
-| Infrastructure        | Backfill command trio and the has-password and 2FA-encryption backfills                                                                                                                                                 | deleted (legacy repair, run on the old release before an A1-false export), see `US-ADR-4`                  | S33.10                                                                            |
-| Shared Infrastructure | EMF observability (58 files)                                                                                                                                                                                            | replaced by Prometheus adapter; EMF removed                                                                | S14.4                                                                             |
-| Shared Infrastructure | `ResilientAsyncEventDispatcher`, `DomainEventMessageHandler`, `DomainEventEnvelope`                                                                                                                                     | outbox write plus relay; idempotent consumer                                                               | S14.2, S14.3                                                                      |
-| Infrastructure        | `PublishAccountNotificationMessage` handler, Redis relay transports `notification-events` and `failed-notification-events`, `RdKafkaBusEnvelopePublisher`                                                               | outbox row and relay to the topic `notifications` (US-ADR-9, F16)                                          | S14.3                                                                             |
-| Internal              | `DBCheckSubscriber`, `BrokerCheckSubscriber`                                                                                                                                                                            | `SELECT 1`; Kafka metadata                                                                                 | S33.10 (`DBCheckSubscriber`, T33.10.4), S14.4 (`BrokerCheckSubscriber`)           |
-| Config                | `doctrine_mongodb.yaml`                                                                                                                                                                                                 | replaced by `doctrine.yaml` and `doctrine_migrations.yaml`                                                 | S33.3 (`doctrine.yaml` added), S33.10 (`doctrine_mongodb.yaml` deleted, T33.10.2) |
-| Config                | `messenger.yaml`, `services.yaml`, `league_oauth2_server.yaml`                                                                                                                                                          | new transports, aliases, adapter wiring                                                                    | S14.3, S33.4                                                                      |
-| Ops                   | `Dockerfile`, compose files, `Makefile`, workflows, `infrastructure/**`                                                                                                                                                 | per stories                                                                                                | S14.1, S14.7, S14.9                                                               |
-| Deploy                | `deploy/**`                                                                                                                                                                                                             | new                                                                                                        | S14.6 to S14.8                                                                    |
+| Layer                 | Component                                                                                                                                                                                                                                                                                               | Change                                                                                                     | Story                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Domain                | entities `User`, `AuthSession`, `AuthRefreshToken`, `PasswordResetToken`, `PendingTwoFactor`, `RecoveryCode`, `SocialIdentity`, `EmailChangeRequest`, `PasskeyChallenge`, `PasskeyCredential`, `UnlinkedSocialIdentity`                                                                                 | unchanged API; docblocks about ODM updated; no attributes added                                            | S33.3                                                                             |
+| Domain                | repository interfaces (11)                                                                                                                                                                                                                                                                              | unchanged signatures                                                                                       | S33.4                                                                             |
+| Application           | handlers, subscribers, processors, providers                                                                                                                                                                                                                                                            | idempotency declaration added; `UserCollectionProvider` unchanged                                          | S14.2                                                                             |
+| Infrastructure        | `MongoDB*Repository` x11 (nine in the User context, two in OAuth)                                                                                                                                                                                                                                       | replaced by `Doctrine*Repository` (the `MongoDB` prefix becomes `Doctrine`; names fixed in S33.4)          | S33.4                                                                             |
+| Infrastructure        | `AssertPasskeyProductionReadinessCommand`, `AvatarUrlHydrationListener`, `CachedUserRepository` (ODM unit of work)                                                                                                                                                                                      | ported to PostgreSQL index assertion, ORM `postLoad`, ORM `UnitOfWork`                                     | S33.3, S33.4                                                                      |
+| Infrastructure        | `MongoDBWriteResultCounter`                                                                                                                                                                                                                                                                             | deleted with the MongoDB repositories; no Doctrine repository uses it; counts come from `executeStatement` | S33.10                                                                            |
+| Infrastructure        | five DoctrineTypes                                                                                                                                                                                                                                                                                      | DBAL twins added; ODM classes deleted                                                                      | S33.3, S33.10                                                                     |
+| Infrastructure        | five League adapters                                                                                                                                                                                                                                                                                    | ported                                                                                                     | S33.5                                                                             |
+| Infrastructure        | Backfill command trio and the has-password and 2FA-encryption backfills                                                                                                                                                                                                                                 | deleted (legacy repair, run on the old release before an A1-false export), see `US-ADR-4`                  | S33.10                                                                            |
+| Shared Infrastructure | EMF observability (58 files)                                                                                                                                                                                                                                                                            | replaced by Prometheus adapter; EMF removed                                                                | S14.4                                                                             |
+| Shared Infrastructure | `ResilientAsyncEventDispatcher`, `DomainEventMessageHandler`, `DomainEventEnvelope`                                                                                                                                                                                                                     | outbox write plus relay; idempotent consumer                                                               | S14.2, S14.3                                                                      |
+| Infrastructure        | `PublishAccountNotificationMessage` handler, Redis relay transports `notification-events` and `failed-notification-events`, `RdKafkaBusEnvelopePublisher`                                                                                                                                               | outbox row and relay to the topic `notifications` (US-ADR-9, F16)                                          | S14.3                                                                             |
+| Internal              | `DBCheckSubscriber`, `BrokerCheckSubscriber`                                                                                                                                                                                                                                                            | `SELECT 1`; Kafka metadata                                                                                 | S33.10 (`DBCheckSubscriber`, T33.10.4), S14.4 (`BrokerCheckSubscriber`)           |
+| Config                | `doctrine_mongodb.yaml`                                                                                                                                                                                                                                                                                 | replaced by `doctrine.yaml` and `doctrine_migrations.yaml`                                                 | S33.3 (`doctrine.yaml` added), S33.10 (`doctrine_mongodb.yaml` deleted, T33.10.2) |
+| Config                | `messenger.yaml`, `services.yaml`, `league_oauth2_server.yaml`                                                                                                                                                                                                                                          | new transports, aliases, adapter wiring                                                                    | S14.3, S33.4                                                                      |
+| Ops                   | `Dockerfile`, compose files, `Makefile`, workflows, `infrastructure/**`                                                                                                                                                                                                                                 | per stories                                                                                                | S14.1, S14.7, S14.9                                                               |
+| Deploy                | `deploy/**`                                                                                                                                                                                                                                                                                             | new                                                                                                        | S14.6 to S14.8                                                                    |
+| Test                  | `behat.yml.dist` suite `deployed-smoke`, `tests/Behat/DeployedSmokeContext/`, `features/deployed_smoke/`, `Dockerfile` stage `smoke_runner`, `Makefile` `ci-release`, `smoke-deployed*`, `schemathesis-deployed`, `*-load-tests-deployed`, `check-gate-lanes`, `.github/workflows/nightly-deployed.yml` | new; the full suites stay unchanged and binding                                                            | S14.7, S14.14                                                                     |
+| Application           | `AuthAuditLogEventSubscriber` (domain-event subscriber, channel `auth_audit`)                                                                                                                                                                                                                           | new                                                                                                        | S14.18                                                                            |
+| Infrastructure        | `RedisAccountLockoutProvider`, `AccountLockoutStorageException`, the lockout validators                                                                                                                                                                                                                 | connection errors map to a fail-closed 503; Redis DSN with TLS and ACL user                                | S14.16                                                                            |
+| Infrastructure        | `RedriveDeadLetterCommand` (`app:messenger:redrive`)                                                                                                                                                                                                                                                    | new                                                                                                        | S14.17                                                                            |
 
 ## 3. Relational schema (E33 design input, confirmed in S33.2)
 
@@ -109,15 +114,11 @@ custom types. Alternative rejected: attributes on entities (breaks layer rule).
 Decision: see section 3. `users.id` is native `uuid`; other identifiers stay strings because factories and
 test fixtures create ULIDs and non-UUID subjects. No foreign keys between User-context tables (parity with
 ODM, no cross-table lock behaviour change, deletion order stays in the command handlers); within OAuth, the
-two references become foreign keys with `CASCADE` (client to tokens and codes) and `SET NULL` (access token
-to refresh token), which replaces `unlinkRefreshTokens` and removes today's orphan tokens. This is a
-behaviour decision, not a port: S33.1 first observes on ODM what a token of a removed client does today
-(B19, T33.1.8). If it still validates today, the cascade is a deliberate security-tightening change and an
-explicit exception to US-NFR-2 that a maintainer approves (OQ-7) before S33.5; the pinning test then asserts
-the old outcome on ODM and the new outcome on ORM in two named, reviewed cases, and is never edited
-silently. If maintainers decline, the FK is created without `ON DELETE CASCADE` (`NO ACTION` would block
-`remove`, so the adapter deletes the client's tokens explicitly only when that matches B19, otherwise the
-column stays without FK). Alternatives rejected:
+client-to-token and client-to-code references get no foreign key, or a foreign key without `ON DELETE CASCADE`
+(`SET NULL` stays allowed for access token to refresh token). The owner decided OQ-7 on 2026-12-06, option A:
+no cascade. `ClientManager::remove` deletes no tokens explicitly; tokens of a removed client are removed only
+when they expire, as on ODM, and the pinning test B19 (T33.1.8) stays the guard on both implementations.
+Alternatives rejected:
 `citext` for e-mail (the repository already normalizes; no extension needed), PostgreSQL arrays for scopes
 (League models hydrate lists of value objects; jsonb keeps the round trip trivial).
 
@@ -200,9 +201,9 @@ adapter interfaces (`ClientManagerInterface` etc.) so it runs unchanged on both 
 
 ### US-ADR-7 Pooler safety rules
 
-Decision: runtime traffic uses the Pooler (`rw`, transaction mode); the PreSync migration Job and the
-export/verifier tools use the direct read-write service when the migration tooling takes session-level
-locks (to be confirmed by S21.5; if the migrator is lock-free the Pooler is used everywhere). Code rules,
+Decision: runtime traffic uses the Pooler (`rw`, transaction mode); the PreSync migration Job (and the
+export and verifier tools) always connect to the CNPG `-rw` service, never the Pooler (org decision C4). S21.5
+confirms the lock behaviour as evidence for that decision. Code rules,
 enforced by a static check (`make pg-pooler-check`): no `SET`/`RESET`, no `pg_advisory_*`, no `LISTEN`,
 no `PREPARE`/`DEALLOCATE` by hand, no `DECLARE CURSOR`, no `WITH HOLD`, no temp tables, no session-scoped
 `search_path` changes; transactions are short and always committed or rolled back before the request ends.
@@ -248,6 +249,10 @@ against `BusEnvelopeEncoder`; if the shared transport cannot reproduce that reco
 this route keeps `RdKafkaBusEnvelopePublisher` as its publisher behind the outbox. Because `notifications`
 is outside the `user.` prefix that `kafka-provision` enforces, the `kafka.acls` write grant on it is an
 explicit platform dependency (T14.3.5). No new worker Deployment is needed: the outbox relay serves both topics.
+
+Dead-letter retention and redrive (`US-ADR-19`): every `.dlq` topic keeps records at least 14 days, the retention of
+the two failure queues of the AWS stack (1,209,600 seconds in `messaging.py` of the legacy infrastructure
+repository); a dead-lettered record carries `x-error-class`, a scrubbed `x-error-message` and `x-attempts`.
 
 Outbox: the domain events recorded by an aggregate are inserted into `outbox_messages` inside the same
 transaction as the aggregate write (this replaces the never-throws dispatch of `ResilientAsyncEventDispatcher`
@@ -395,6 +400,49 @@ so tests exercise the migrations themselves, then `app:seed-test-oauth-client`. 
 SQL lives in integration tests (repository, adapter, guard, constraint, Pooler). Behat `EnvironmentKernel`
 swaps the database URL instead of the MongoDB connection definition. Memory tests reset the new service ids.
 
+### US-ADR-16 CD test gate: three layers, full lanes stay binding
+
+Decision: the release is gated in three layers, and no layer replaces a lane that ran before (org decision P-D6).
+L1: `publish.yml` passes `quality_target: ci-release`, a Make target that runs `make start`, the whole of `make ci`
+and `git diff --exit-code` on the exact merged SHA with no cloud or registry credentials; this keeps the gate of
+today's `publish-poc-images.yml`. L2: an Argo Rollouts pre-promotion analysis runs three Jobs in TEST (deployed
+Behat smoke, Schemathesis on the live contract, k6 smoke) and writes `deploy/verify`; a service that declares no
+verify Job fails. L3: in prod a read-only post-sync smoke is a canary analysis step beside the probes, and a failure
+rolls back. The deployed Behat smoke is a separate suite with an HTTP-only context because the existing contexts
+use the Symfony kernel and the database in process (F18); it is a subset, so the full Behat suite stays binding on
+every pull request and on the merged SHA, and the stateful Schemathesis run stays in `make ci`. `check-gate-lanes`
+fails when a lane disappears or is loosened. Consequences: a second image (`smoke_runner`) is built and signed
+from the same SHA (assumption A4); the prod suite cannot test authenticated flows (accepted residual).
+
+### US-ADR-17 Authentication audit events
+
+Decision: a domain-event subscriber (`AuthAuditLogEventSubscriber`) writes one structured line per authentication
+event to the Monolog channel `auth_audit` (`audit_event`, `user_id`, `source_ip`, `session_id`, `outcome`,
+`event_id`, `trace_id`). The events already carry `ipAddress`, so no request-time code is added. The user id is
+used when the account exists; for an unknown account the line holds the salted SHA-256 of the normalized e-mail,
+never the e-mail. Fields come from an allow-list, not from `toArray()`, and `SensitiveDataRedactionProcessor`
+runs on the channel. Vector routes the channel to the 400-day audit lane (S36.15); the hot store keeps 3 days.
+Trade-off: the subscriber runs in `worker-events`, so a consumer outage delays audit lines (they wait in the outbox
+and the topic and the lag alert fires) and a redelivery repeats a line with the same `event_id`; a request-time
+write was rejected because it would add a log dependency to every sign-in path.
+
+### US-ADR-18 Behaviour when Valkey is lost
+
+Decision: Valkey holds lockout counters and locks, OAuth state, the token store, rate-limiter state and caches.
+When the store is unreachable, sign-in and passkey sign-in fail closed: the provider maps a connection error to
+`AccountLockoutStorageException` and the API answers 503 with `Retry-After`, creates no session and never skips the
+lockout check. After a loss the counters and locks restart empty; the effect (an attacker gets a fresh attempt
+window) is accepted and bounded by the in-app sign-in limiters and the edge rate limit. The client uses `rediss://`
+with an ACL user (S36.42). Today's behaviour is observed first (F20) and the decision is checked against it.
+
+### US-ADR-19 Dead-letter retention and redrive
+
+Decision: every `.dlq` topic is declared with `retention.ms` of at least 1,209,600,000 (14 days); `app:messenger:redrive`
+republishes dead-lettered records to the source topic with the original `event_id` and consumers deduplicate by it,
+so a redriven or snapshot-restored record has one effect. Alerts fire for consumer lag, for any record sitting in a
+dead-letter topic and for the outbox backlog age. The broker stays a single node with replication factor 1 (P-D7);
+the outbox is what keeps events during an outage.
+
 ## 5. Deployment architecture and dependency map
 
 ```text
@@ -412,38 +460,51 @@ repo-level extra edges (not in the org file; IR-U03, IR-U04, RF-1):
   S14.7 -> S33.7     the CronJob template needs the chart (the command itself can merge first)
   S14.7 -> S33.12    the import Job template needs the chart
 S13.5 -> S14.4
+parity stories (org E14 and E36):
+  S14.8, S36.2 -> S14.14      verify Jobs after the workers and the template exist
+  S14.4, S36.19, S36.11 -> S14.15
+  S5.5, S36.42 -> S14.16
+  S14.3, S5.3 -> S14.17 -> S14.12 -> S14.13
+  S14.4, S36.15 -> S14.18
+  S14.14, S14.16, S14.17, S14.18, S36.44 -> S14.12 and S14.13
+repo-level additions (not in the org file): S36.1 -> T14.7.9, S36.41 -> T14.7.10, S36.28 and S36.32 -> T14.7.11,
+  S36.36 -> T14.10.5
 ```
 
-Phase P3 waves for this repository (from the org sequencing plan): wave 1 S33.1; wave 2 S33.2, S14.1;
-wave 3 S33.3, S14.2, S14.4, S14.6, S14.7; wave 4 S33.4, S33.6, S33.7, S14.3, S14.8, S14.10, S14.12;
-wave 5 S33.5, S33.8, S33.9, S33.11, S14.5; wave 6 S33.10, S33.12; wave 7 S14.9, S14.11; wave 8 S14.13.
-P0 wave: S21.1 (wave 1), S21.2, S21.3, S28.2 (wave 2), S21.5 (wave 4). With the repo-level extra edges,
-S14.2 starts once S33.3 is merged (late wave 3), S14.3 and S33.6 slide to wave 5 and S14.5 to wave 6; none of them is
-on the critical path (S14.5 finishes on day 26 of the 31-day repository path), so the org wave table needs
-no phase change, only the dependency annotations listed in `implementation-readiness.md`.
+Phase P3 waves for this repository (from the current org sequencing plan): wave 1 S33.1, S14.16; wave 2 S33.2,
+S14.1; wave 3 S33.3, S14.4, S14.6, S14.7; wave 4 S33.4, S33.6, S33.7, S14.2, S14.8, S14.10, S14.15, S14.18; wave 5
+S33.5, S33.8, S33.9, S33.11, S14.3, S14.14; wave 6 S33.10, S33.12, S14.5, S14.17; wave 7 S14.9, S14.11, S14.12;
+wave 8 S14.13. P0 wave: S21.1 (wave 1), S21.2, S21.3, S28.2 (wave 2), S21.5 (wave 4). With the repo-level extra
+edges only S33.6 moves, from wave 4 to wave 5. The critical path stays 31 days at the org sizes; the chain
+S33.4, S14.3, S14.17, S14.12, S14.13 ties with it (see `epics.md` section 4).
 
 ## 6. Risks and mitigations (repo level)
 
-| ID    | Risk                                                                                                                                                                                                                                                                                         | Likelihood / impact | Mitigation                                                                                                   | Story               |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------- |
-| R4    | ORM behaviour drift in adapters, guards, types, index, expiry                                                                                                                                                                                                                                | M / H               | pinning tests first; matrix of behaviours; P0 slices                                                         | S33.1, S21.3        |
-| R8    | duplicate side effects on redelivery; residual duplicate e-mail after the provider accepts and before the delivery record is marked (accepted)                                                                                                                                               | M / M               | idempotency per handler and subscriber; static check                                                         | S14.2               |
-| R36   | export loses or alters records                                                                                                                                                                                                                                                               | M / H               | export through the mapping, dual-read, checksums, rehearsal, old store kept                                  | S33.11, S33.12      |
-| R39   | schedule                                                                                                                                                                                                                                                                                     | M / M               | S21.6 reconciliation; compose-only tasks first                                                               | all                 |
-| US-R1 | closed `EntityManager` after a failed flush in a worker                                                                                                                                                                                                                                      | M / H               | reset policy and test                                                                                        | S33.4               |
-| US-R2 | 100 percent coverage and MSI make the rewrite of 102 test files the main cost                                                                                                                                                                                                                | H / M               | estimate reconciliation; keep unit tests thin, put SQL proof in integration tests                            | S33.4, S33.5        |
-| US-R3 | PgBouncer transaction mode breaks prepared statements or migrator locks                                                                                                                                                                                                                      | M / M               | S21.5; direct endpoint for the migration Job                                                                 | S21.5, S33.9        |
-| US-R4 | outbox plus idempotency add latency and a new failure mode to registration                                                                                                                                                                                                                   | M / M               | load test registration; relay lag alert; rollback by flag                                                    | S14.3, S14.13       |
-| US-R5 | key regeneration under A1-false invalidates tokens and 2FA                                                                                                                                                                                                                                   | L / H               | fingerprint check; human-only sealing                                                                        | S14.10              |
-| US-R6 | `make deptrac --fail-on-uncovered` needs new vendor layers (`Prometheus`, `OpenFeature`, the shared Kafka package) and the `Aws` layer becomes empty (or, if OQ-8 keeps the S3 client, is narrowed to the avatar-store paths and loses its `Application` entry); `deptrac.yaml` is protected | M / L               | one maintainer-labelled PR step, batched; stale `phpinsights.php` exempt entries are harmless and left alone | S14.4, S14.5, S14.6 |
-| US-R7 | `user.events.v1` leaks PII                                                                                                                                                                                                                                                                   | M / H               | field allow-list schema test, OQ-1                                                                           | S14.3               |
+| ID     | Risk                                                                                                                                                                                                                                                                                         | Likelihood / impact | Mitigation                                                                                                   | Story               |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------- |
+| R4     | ORM behaviour drift in adapters, guards, types, index, expiry                                                                                                                                                                                                                                | M / H               | pinning tests first; matrix of behaviours; P0 slices                                                         | S33.1, S21.3        |
+| R8     | duplicate side effects on redelivery; residual duplicate e-mail after the provider accepts and before the delivery record is marked (accepted)                                                                                                                                               | M / M               | idempotency per handler and subscriber; static check                                                         | S14.2               |
+| R36    | export loses or alters records                                                                                                                                                                                                                                                               | M / H               | export through the mapping, dual-read, checksums, rehearsal, old store kept                                  | S33.11, S33.12      |
+| R39    | schedule                                                                                                                                                                                                                                                                                     | M / M               | S21.6 reconciliation; compose-only tasks first                                                               | all                 |
+| US-R1  | closed `EntityManager` after a failed flush in a worker                                                                                                                                                                                                                                      | M / H               | reset policy and test                                                                                        | S33.4               |
+| US-R2  | 100 percent coverage and MSI make the rewrite of 102 test files the main cost                                                                                                                                                                                                                | H / M               | estimate reconciliation; keep unit tests thin, put SQL proof in integration tests                            | S33.4, S33.5        |
+| US-R3  | PgBouncer transaction mode breaks prepared statements or migrator locks                                                                                                                                                                                                                      | M / M               | S21.5; `-rw` service for the migration Job (org C4)                                                          | S21.5, S33.9        |
+| US-R4  | outbox plus idempotency add latency and a new failure mode to registration                                                                                                                                                                                                                   | M / M               | load test registration; relay lag alert; rollback by flag                                                    | S14.3, S14.13       |
+| US-R5  | key regeneration under A1-false invalidates tokens and 2FA                                                                                                                                                                                                                                   | L / H               | fingerprint check; human-only sealing                                                                        | S14.10              |
+| US-R6  | `make deptrac --fail-on-uncovered` needs new vendor layers (`Prometheus`, `OpenFeature`, the shared Kafka package) and the `Aws` layer becomes empty (or, if OQ-8 keeps the S3 client, is narrowed to the avatar-store paths and loses its `Application` entry); `deptrac.yaml` is protected | M / L               | one maintainer-labelled PR step, batched; stale `phpinsights.php` exempt entries are harmless and left alone | S14.4, S14.5, S14.6 |
+| US-R7  | `user.events.v1` leaks PII                                                                                                                                                                                                                                                                   | M / H               | field allow-list schema test, OQ-1                                                                           | S14.3               |
+| US-R8  | the deployed smoke is read as a replacement for a legacy lane                                                                                                                                                                                                                                | M / H               | test-gate map, `check-gate-lanes`, full Behat on every pull request and on the merged SHA (`US-ADR-16`)      | S14.14, S14.9       |
+| US-R9  | the deployed smoke leaves accounts in TEST or runs write calls in prod                                                                                                                                                                                                                       | M / M               | synthetic accounts, cleanup that fails the Job, read-only prod suite enforced by the template                | S14.14              |
+| US-R10 | audit lines keep a source address for 400 days (personal data)                                                                                                                                                                                                                               | M / M               | allow-listed fields, no e-mail, locked archive, OQ-11 privacy review                                         | S14.18              |
+| US-R11 | the prod reviewer gate slows an incident fix or is bypassed                                                                                                                                                                                                                                  | L / M               | expedited path keeps the reviewer and is logged; OQ-10                                                       | S14.7               |
+| US-R12 | single-zone outage is a rebuild with an RTO in hours, where the AWS stack used two zones                                                                                                                                                                                                     | L / H               | accepted by the owner (P-D7); measured RTO and RPO signed before any step above 5 percent                    | S14.13, S14.12      |
 
 ## 7. Quality attribute view
 
-Availability: canary, PDB, 2 replicas, expand-only migrations. Consistency: single database transaction for
+Availability: canary with verify Jobs in TEST and an analysis step in prod, PDB, 2 replicas, expand-only migrations; one zone only, an accepted trade-off (P-D7) with measured RTO and RPO. Consistency: single database transaction for
 aggregate plus outbox; guards atomic. Security: unchanged hashing and encryption, keys from Secrets, no AWS
 credentials, hardened pods. Performance: p95 budgets after P2; PgBouncer pooling; worker mode retained.
-Observability: metrics, JSON logs, trace id. Maintainability: Deptrac layers intact, no new class-type
+Observability: metrics, JSON logs, trace id, a Perses dashboard, alert rules with runbook links, Slack and issue routing, authentication audit lines in a 400-day archive. Maintainability: Deptrac layers intact, no new class-type
 directories without maintainer approval (`code-organization`). Portability: SMTP, Kafka, PostgreSQL,
 Valkey, no cloud SDK.
 
@@ -452,5 +513,5 @@ Valkey, no cloud SDK.
 `database-migrations` and `query-performance-analysis` need updating for PostgreSQL (the former still says
 MySQL); `cache-management` is unaffected; `observability-instrumentation` is rewritten for Prometheus;
 `structurizr-architecture-sync` (`workspace.dsl` has `sqs`, `ses`, `database` components) is run in S14.5
-and S33.10; `load-testing` runs in S14.13; `documentation-sync` runs at the end of every story. Editing
+and S33.10; `load-testing` runs in S14.13 and S14.14 (the deployed k6 smoke); `documentation-sync` runs at the end of every story. Editing
 `.claude/**` is a maintainer action and is not part of this planning PR.

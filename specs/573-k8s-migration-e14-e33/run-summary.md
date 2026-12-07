@@ -1,6 +1,6 @@
 # Run summary: user-service E14 and E33 bundle
 
-Bundle: `specs/573-k8s-migration-e14-e33/` · Branch `claude/vilnacrm-sdlc-orchestrator-xcu1qj` · Date: 2026-12-06 · Inventory baseline: 7b81574 (main merged) ·
+Bundle: `specs/573-k8s-migration-e14-e33/` · Branch: the working branch · Date: 2026-12-06 · Inventory baseline: 7b81574 (main merged) ·
 Plugin: php-backend-sdlc · Scope: planning only, no production code, protected config or steering file touched.
 
 ## 1. Objective
@@ -12,14 +12,14 @@ Org documents are referenced as `specs/issue-307-k8s-native-platform/<file>` in 
 
 ## 2. Stages
 
-| Stage                    | Artifact                      | Notes                                                                    |
-| ------------------------ | ----------------------------- | ------------------------------------------------------------------------ |
-| Research                 | `research.md`                 | ODM inventory, findings F1 to F17                                        |
-| Product brief            | `product-brief.md`            | scope, risks, open questions OQ-1 to OQ-8                                |
-| PRD                      | `prd.md`                      | 34 US-FR, 14 US-NFR, traceability to org FR/NFR                          |
-| Architecture             | `architecture.md`             | schema, US-ADR-1 to US-ADR-15, wave plan, risks                          |
-| Epics and stories        | `epics.md`                    | 30 stories, 175 tasks, behaviour matrix B1 to B34                        |
-| Implementation readiness | `implementation-readiness.md` | READY WITH CONDITIONS (plugin PASS); C1 closed by the independent review |
+| Stage                    | Artifact                      | Notes                                                                                   |
+| ------------------------ | ----------------------------- | --------------------------------------------------------------------------------------- |
+| Research                 | `research.md`                 | ODM inventory, findings F1 to F20                                                       |
+| Product brief            | `product-brief.md`            | scope, risks, open questions OQ-1 to OQ-12                                              |
+| PRD                      | `prd.md`                      | 45 US-FR, 18 US-NFR, traceability to org FR/NFR                                         |
+| Architecture             | `architecture.md`             | schema, US-ADR-1 to US-ADR-19, wave plan, risks                                         |
+| Epics and stories        | `epics.md`                    | 35 stories, 211 tasks, behaviour matrix B1 to B34, parity trace of 42 rows              |
+| Implementation readiness | `implementation-readiness.md` | READY WITH CONDITIONS (plugin PASS); C1 closed; parity amendment self-checked only (C6) |
 
 All stage drafts were written by one worker because no `Agent` tool was available. The independent review was
 then run by the orchestrator as a separate subagent (section 2a) and was not faked. That subagent produced the
@@ -87,21 +87,22 @@ Plugin skills:
 
 ## 4. Commands run
 
-| Command                                                              | Result                                                                |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| story and FR coverage scripts over `prd.md`, `epics.md`              | 30 of 30 org stories, 34 of 34 FR covered, 30 `AC:` blocks, 175 tasks |
-| path existence check for every path named in the bundle              | pass; only marked-new paths are missing                               |
-| `npx --yes prettier@3.9.10 --check specs/573-k8s-migration-e14-e33/` | Prettier 3.9.10: all files formatted (rerun after the review round)   |
-| `git diff --check`, `git status --short`                             | clean; only `specs/573-k8s-migration-e14-e33/` added                  |
-| `make ci`, `make ai-review-loop`, Deptrac, Psalm, tests              | not run: docs-only change, containers not started                     |
-| markdownlint, qlty                                                   | not run: not installed in this environment                            |
+| Command                                                              | Result                                                                                             |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| story and FR coverage scripts over `prd.md`, `epics.md`              | 30 of 30 org stories, 34 of 34 FR covered, 30 `AC:` blocks, 175 tasks                              |
+| path existence check for every path named in the bundle              | pass; only marked-new paths are missing                                                            |
+| `npx --yes prettier@3.9.10 --check specs/573-k8s-migration-e14-e33/` | Prettier 3.9.10: all files formatted (rerun after the review round)                                |
+| count and consistency script over the amended bundle (2026-12-07)    | 35 stories, 211 tasks, 45 US-FR, 18 US-NFR, ADR 1 to 19, trace 42 of 42, no missing task reference |
+| `git diff --check`, `git status --short`                             | clean; only `specs/573-k8s-migration-e14-e33/` added                                               |
+| `make ci`, `make ai-review-loop`, Deptrac, Psalm, tests              | not run: docs-only change, containers not started                                                  |
+| markdownlint, qlty                                                   | not run: not installed in this environment                                                         |
 
 ## 5. Open items
 
 C1 independent review: **done** (20 findings: 1 blocking, 6 major, 13 minor; all blocking and major fixed in
 the bundle). Still open: C2 maintainer confirmation of F1, F2, F12 and the dependency additions so the org
 `epics.md` can be corrected (list in `implementation-readiness.md` section 6), C3 protected-config approvals
-under `approved-config-change`, C4 OQ-7 (cascade on OAuth client removal) before S33.5, C5 OQ-8 (S3 client of the avatar store, F15) before S14.5, and the Prometheus
+under `approved-config-change`, C4 OQ-7 (cascade on OAuth client removal; decided 2026-12-06, option A, no cascade), C5 OQ-8 (S3 client of the avatar store, F15) before S14.5, and the Prometheus
 storage choice for CLI consumers (S14.4 spike). Recommended next step: open the planning-only PR, then start
 S21.1 in P0.
 
@@ -151,7 +152,7 @@ files), 11 `MongoDB*Repository` classes, 15 document tables plus the outbox, ide
 
 ### Reviewer corrections after the rebaseline (round 2, items 1 to 7)
 
-The independent reviewer did not confirm the rebaselined bundle. Counts do not change: 30 stories, 175 tasks,
+The independent reviewer did not confirm the rebaselined bundle. Counts at that round, unchanged by it: 30 stories, 175 tasks,
 34 US-FR, 14 US-NFR, B1 to B34, F1 to F17, OQ-1 to OQ-8. The bundle has no separate `README.md`; the counts live in
 the six artifacts and this file, which were all checked.
 
@@ -168,7 +169,7 @@ the six artifacts and this file, which were all checked.
 ### Round 3 (third independent review, 11 items)
 
 The third reviewer confirmed the seven corrections above and returned the 11 items below. Every fact was checked
-against the tree at `7b81574` first. Counts do not change: 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to B34,
+against the tree at `7b81574` first. Counts at that round, unchanged by it: 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to B34,
 F1 to F17, OQ-1 to OQ-8. No file outside `specs/` was touched.
 
 | Item                                        | What was done                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -188,7 +189,7 @@ F1 to F17, OQ-1 to OQ-8. No file outside `specs/` was touched.
 ### Round 4 (fourth independent review, 13 items)
 
 The fourth reviewer confirmed the 11 round-3 fixes and the counts. Each fact below was checked against the tree at
-`7b81574` first. Counts do not change: 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to B34, F1 to F17,
+`7b81574` first. Counts at that round, unchanged by it: 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to B34, F1 to F17,
 OQ-1 to OQ-8. Only files under `specs/` changed.
 
 | Item         | What was done                                                                                                                                                                                                                                                                                                                                                                                |
@@ -210,7 +211,7 @@ OQ-1 to OQ-8. Only files under `specs/` changed.
 ### Round 5 (fifth independent review, 4 blocking items and 3 follow-ups)
 
 The fifth reviewer confirmed 9 of the 13 round-4 items and the counts. Each fact was checked against the tree at
-`7b81574` first. Counts do not change: 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to B34, F1 to F17,
+`7b81574` first. Counts at that round, unchanged by it: 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to B34, F1 to F17,
 OQ-1 to OQ-8. Only files under `specs/` changed.
 
 | Item                    | What was done                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -226,7 +227,7 @@ OQ-1 to OQ-8. Only files under `specs/` changed.
 ### Round 6 (automated review of the head commit, 8 findings, and 5 follow-ups from round 5)
 
 An automated reviewer raised 8 comments on the head commit of the pull request. Each was checked against the
-repository and the other artifacts first. Counts do not change: 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to
+repository and the other artifacts first. Counts at that round, unchanged by it: 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to
 B34, F1 to F17, OQ-1 to OQ-8. Only files under `specs/` changed.
 
 | Finding                      | Disposition                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Where                                                                                                                              |
@@ -253,15 +254,33 @@ repository (no blocking defect). Two of its one-line suggestions were applied (t
 removed or narrowed; the P3-4 row excludes paths and the branch identifier); the remaining notes (US-ADR-4 wording, and
 naming the excluded user ids in the A1-false cutover decision of T33.12.1) are recorded as follow-ups.
 
-## 8. Artifact checksums
+## 8. Parity amendment of 2026-12-07
+
+Request: make the Kubernetes migration give user-service the same or better capability than the legacy AWS
+stack, following the org plan (E14 now 18 stories and 51 days, E36 parity stories, decisions P-D1 to P-D10).
+Only the bundle files were edited, names unchanged. No commit, push or GitHub comment was made.
+
+| Area                 | Change                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stories              | S14.14 to S14.18 added (3, 3, 1, 3, 2 days in the org plan); S14.3, S14.4, S14.7, S14.10, S14.12, S14.13 amended with new tasks             |
+| Test gate            | three layers in `epics.md` section 3: `ci-release` before publish, verify Job as pre-promotion analysis, prod post-sync smoke with rollback |
+| New ids              | US-FR-35 to 45, US-NFR-15 to 18, US-ADR-16 to 19, US-R8 to R12, OQ-9 to OQ-12, F18 to F20, A4, A5                                           |
+| Parity trace         | `epics.md` section 7: 42 audit rows, each mapped to a story, task or accepted residual                                                      |
+| Contradictions fixed | previews (P-D2), pager (P-D4), vmui (P-D5), environment name, wave table                                                                    |
+| Totals               | 35 stories, 211 tasks; E14 51 days, user-service 107 days, plus about 7 days of repo overage not agreed with the org                        |
+| Readiness            | self-check re-run (`implementation-readiness.md` section 2b); **an independent review of the amendment is still required (C6)**             |
+
+The checksum table below was regenerated after the final Prettier run. It has no line-count column.
+
+## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `6128729cda6a827323b3a4e285cdc76836f65985688fa63b26892677e9728779` |
-| `epics.md`                    | `59972da2e877f9b3b4a61b93abf6cee1d76151577f64b99641764ff2c82b94d2` |
-| `implementation-readiness.md` | `8c52ec65586b8b128cc73907f9329aa39a7674fa868c6380ace226950a0c8450` |
-| `prd.md`                      | `e8cf403687a2741b03c5ea58380fd0f9916c6d2d353d3446c5c30bc7af702546` |
-| `product-brief.md`            | `e709f817e076d0d1247413535c943855d737dd07a456d25f53bfd2b31d0946c6` |
-| `research.md`                 | `3c832cae4208fb226b7c6f1e40999fa239fa0c39b0dc200a91f813751df37312` |
+| `architecture.md`             | `161fcd20b03244fd5e58a9d70e7fd95fe9bd6267b0d9c5acb3f9788102cc9f55` |
+| `epics.md`                    | `4e9a49945100a3bf0a4ad0034c2bc6be09ff075d4c612208bc3414e24adf6e26` |
+| `implementation-readiness.md` | `a126c0cb1d0651335081e2c51e6e891014fe367efc86be7114008a0a7bc4fc43` |
+| `prd.md`                      | `3140ef2d51a4b4ce15306e434621f28b1921144e6de2d005685dfd11888ee590` |
+| `product-brief.md`            | `8284d04ec7907c9f7a20996d64940f876ceadb0f0c1d8c48524e25ed143a7615` |
+| `research.md`                 | `ebcf7a32116a818f28d0893d64510665fce0bb315f251a18fa22d5b72be4e665` |
 
 This file cannot contain its own hash.
