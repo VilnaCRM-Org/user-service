@@ -47,7 +47,7 @@ The validator checks:
 3. Value-level invariants, checked on every run:
    - `minMsi` and `minCoveredMsi` are 100 in `infection.json5`, and no `--min-msi` or `--min-covered-msi` flag overrides them in the `Makefile` or a workflow.
    - The phpinsights minimums are not lowered, checked statically (the PHP is never executed): each file needs one literal `'requirements' => [...]` block of integer `min-*` entries, each key once and nowhere else in the file (100/94/100/100 for `src`, 100/95/100/100 for tests).
-     Outside strings and comments the file may hold no variables, calls, concatenation, heredocs, interpolated strings or constants other than `::class`.
+     Comments are ignored, and outside strings the file may hold no variables, calls, concatenation, heredocs, double-quoted strings with `$` or escapes, or constants other than `::class`.
    - The structured files are read by the parser helper `scripts/config_invariants.py` and its modules (Python with PyYAML), never by grep, and a duplicate key at any level, or a comment in `infection.json5`, is an error.
    - The `CORS_ALLOW_ORIGIN` default in `.env` is defined once and stays fail-closed (`(?!)`); every `allow_origin` in `config/packages/nelmio_cors.yaml` (including each `when@*` block) reads it from the environment without a wildcard, and the compose files only pass it through.
    - Production keeps `APP_ENV=prod` in the `php` and `app-prod` compose services (both build `frankenphp_prod`), in `docker-compose.prod.yml` and in the Dockerfile `frankenphp_base`, `frankenphp_prod` and `app_workers` stages; `APP_DEBUG` must be a known disabled value (`0`, `false`, `off`, `no` or empty; any other value, such as `2`, enables Symfony debug) in `.env` and the compose files.

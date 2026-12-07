@@ -34,35 +34,46 @@ def _skip_comment(text, index):
     return index
 
 
-def code_outside_literals(text):
-    """The PHP source with string literals and comments removed."""
-    code, index = [], 0
+def _string_token(literal):
+    """How a string literal reads in the static scan; dynamic ones stay visible."""
+    # A double-quoted string interpolates $variables and decodes escapes such as
+    # \x6d, so its value can differ from its source text: treat it as dynamic.
+    if literal[0] == '"' and ("$" in literal or "\\" in literal):
+        return "$"
+    return "''"
+
+
+def scan(text):
+    """Returns (code, source): code drops strings and comments, source drops comments."""
+    code, source, index = [], [], 0
     while index < len(text):
         if text[index] in "'\"":
             end = _skip_string(text, index)
-            # A double-quoted string interpolates $variables, so it stays dynamic.
-            dynamic = text[index] == '"' and "$" in text[index:end]
-            code.append("$" if dynamic else "''")
+            code.append(_string_token(text[index:end]))
+            source.append(text[index:end])
             index = end
             continue
         skipped = _skip_comment(text, index)
         if skipped != index:
+            source.append(" ")
             index = skipped
             continue
         code.append(text[index])
+        source.append(text[index])
         index += 1
-    return "".join(code)
+    return "".join(code), "".join(source)
 
 
-def _is_static(text, errors, name):
+def _is_static(code, errors, name):
     """Fails when the config could compute or override values at runtime."""
-    code = code_outside_literals(text).replace(DECLARE, "", 1)
+    code = code.replace(DECLARE, "", 1)
     if code.lstrip().startswith("<?php"):
         code = code.lstrip()[len("<?php") :]
     if DYNAMIC_PATTERN.search(code):
         errors.append(
             f"{name}: must be a static array (no variables, calls, "
-            "concatenation, heredocs or constants other than ::class)"
+            "concatenation, heredocs, escaped or interpolated strings "
+            "or constants other than ::class)"
         )
         return False
     return True
@@ -121,8 +132,9 @@ def check_phpinsights_file(root, name, complexity, errors):
     if not path.is_file():
         errors.append(f"{name}: {MISSING} (phpinsights thresholds)")
         return
-    text = path.read_text(encoding="utf-8")
-    if not _is_static(text, errors, name):
+    # Comments are dropped first, so a commented-out block never counts.
+    code, text = scan(path.read_text(encoding="utf-8"))
+    if not _is_static(code, errors, name):
         return
     body = _block_body(text, errors, name)
     entries = _parse_entries(body, errors, name) if body is not None else None

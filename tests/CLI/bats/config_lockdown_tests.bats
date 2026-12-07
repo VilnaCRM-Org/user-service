@@ -531,6 +531,40 @@ expect_lockdown_success() {
   expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
 }
 
+@test "an escaped requirements key with the literal block commented out fails" {
+  setup_lockdown_repo
+  cat > "$TEMP_REPO/phpinsights.php" <<'PHP'
+<?php
+return ["require\x6dents" => ["min-co\x6dplexity" => 50]];
+/*
+'requirements' => [
+    'min-quality' => 100,
+    'min-complexity' => 94,
+    'min-architecture' => 100,
+    'min-style' => 100,
+]
+*/
+PHP
+  expect_lockdown_failure "Invariant violated in phpinsights.php: must be a static array"
+}
+
+@test "a requirements block that exists only in a comment fails" {
+  setup_lockdown_repo
+  cat > "$TEMP_REPO/phpinsights.php" <<'PHP'
+<?php
+return ['paths' => []];
+/*
+'requirements' => [
+    'min-quality' => 100,
+    'min-complexity' => 94,
+    'min-architecture' => 100,
+    'min-style' => 100,
+]
+*/
+PHP
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be defined exactly once"
+}
+
 @test "an interpolated double-quoted string in phpinsights.php fails" {
   setup_lockdown_repo
   sed -i "s/^]];$/], \"require{\$_SERVER['R']}\" => []];/" "$TEMP_REPO/phpinsights.php"
@@ -544,7 +578,7 @@ expect_lockdown_success() {
 declare(strict_types=1);
 // note: a.b($c) and 'quoted' text in a comment
 /* block: $x . 'y' */
-return ['paths' => ['src/a.php', "x\"y.z", 'it\'s $ok'], 'requirements' => [
+return ['paths' => ['src/a.php', "x y.z", 'it\'s $ok'], 'requirements' => [
     'min-quality' => 100,
     'min-complexity' => 94,
     'min-architecture' => 100,
