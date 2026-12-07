@@ -11,8 +11,9 @@ Fails (exit 1, one `::error file=...,line=...::` annotation per finding) when:
   Makefile or scripts/*.sh is not `name:tag@sha256:<64 hex>`; a `${X_IMAGE:-default}` in
   scripts/*.sh is an environment-overridable pin and fails too;
 - a `:latest` image reference appears in the Makefile, scripts/*.sh or a workflow;
-- a `git clone` in a workflow or action has no `--branch`/`-b`, or its value is not a literal
-  version tag such as v1.2.3 (a default branch, a branch name or a variable is floating).
+- the word `clone` appears in the run text of a workflow or action outside the canonical form
+  `git clone [--depth N] --branch <version tag such as v1.2.3> https://<url> [<dir>]` (a default
+  branch, a branch name, a variable, a quote, a substitution or a redirection fails closed).
 
 YAML is parsed with PyYAML, so every spelling of a key is seen, and only the places where GitHub
 Actions or Compose read a key are checked: `jobs.<id>.uses`, `steps[*].uses`, `runs.steps[*].uses`,

@@ -34,7 +34,11 @@ def check_script_images(root):
 
 
 def strip_comment(line):
-    """The line without its trailing shell comment: an unquoted `#` that starts a word."""
+    """The line without its trailing shell comment: an unquoted `#` that starts a word.
+    A line with ANSI-C quoting (`$'...'`) is returned unchanged: its quotes are not modelled.
+    """
+    if "$'" in line:
+        return line
     quote, escaped = None, False
     for pos, char in enumerate(line):
         comment = char == "#" and not quote and not escaped
@@ -59,8 +63,7 @@ def line_problems(path, line):
 def check_script_line(root, path, number, line):
     if line.lstrip().startswith("#"):
         return 0
-    if path.endswith(".sh"):
-        line = strip_comment(line)
+    line = strip_comment(line)
     problems = line_problems(path, line)
     latest = LATEST.search(line)
     if latest and not problems:

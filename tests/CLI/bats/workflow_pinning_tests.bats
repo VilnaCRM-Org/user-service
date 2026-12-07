@@ -139,11 +139,11 @@ write_pinned_tree() {
   assert_output --partial "floating image reference"
 }
 
-@test "a git clone without --branch fails" {
+@test "a git clone must use the canonical form fails" {
   write_workflow "      - run: git clone --depth 1 https://example.com/x.git"
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "git clone without --branch"
+  assert_output --partial "git clone must use the canonical form"
 }
 
 @test "a git clone with --branch on a continued line passes" {
@@ -270,20 +270,20 @@ write_pinned_tree() {
   write_workflow "      - run: git clone --depth 1 --branch main https://example.com/x.git"
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "must be a literal version tag"
+  assert_output --partial "git clone must use the canonical form"
 }
 
 @test "a git clone with a variable branch fails" {
   write_workflow '      - run: git clone --depth 1 --branch "$tag" https://example.com/x.git'
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "must be a literal version tag"
+  assert_output --partial "git clone must use the canonical form"
 }
 
 @test "a git clone with --branch= and -b literal tags passes" {
   write_workflow '      - run: |
           git clone --branch=v1.0.0 https://example.com/x.git
-          git -C dir clone -b 2.2.4 https://example.com/y.git'
+          git clone -b 2.2.4 https://example.com/y.git'
   run python3 "$checker" "$tree"
   assert_success
 }
@@ -293,14 +293,14 @@ write_pinned_tree() {
           git clone https://example.com/x.git # --branch v1.0.0'
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "git clone without --branch"
+  assert_output --partial "git clone must use the canonical form"
 }
 
 @test "a --branch of another command on the same line does not satisfy a git clone" {
   write_workflow '      - run: git clone https://example.com/x.git && git checkout --branch v1.0.0'
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "git clone without --branch"
+  assert_output --partial "git clone must use the canonical form"
 }
 
 @test "a commented-out git clone with a literal tag passes and one without fails" {
@@ -314,7 +314,7 @@ write_pinned_tree() {
           echo ok'
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "line=8::git clone without --branch"
+  assert_output --partial "line=8::git clone must use the canonical form"
 }
 
 @test "a git clone is numbered by the first line of its continuation" {
@@ -497,21 +497,9 @@ write_pinned_tree() {
           EOF"
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "line=9::git clone without --branch"
-  assert_output --partial "line=12::git clone without --branch"
+  assert_output --partial "line=9::git clone must use the canonical form"
+  assert_output --partial "line=12::git clone must use the canonical form"
   refute_output --partial "line=15::"
-}
-
-@test "a git clone inside a command substitution is checked" {
-  write_workflow '      - run: |
-          out="$(git clone https://example.com/x.git 2>&1)"
-          out2=$(git clone --branch v1.0.0 https://example.com/y.git)
-          out3=`git clone https://example.com/z.git`'
-  run python3 "$checker" "$tree"
-  assert_failure
-  assert_output --partial "line=8::git clone without --branch"
-  refute_output --partial "line=9::"
-  assert_output --partial "line=10::git clone without --branch"
 }
 
 @test "an echoed here-document marker does not hide a git clone" {
@@ -522,27 +510,7 @@ write_pinned_tree() {
           done"
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "line=10::git clone without --branch"
-}
-
-@test "an option argument is not taken for the branch" {
-  write_workflow '      - run: git clone --template --branch=v1.0.0 https://example.com/x.git'
-  run python3 "$checker" "$tree"
-  assert_failure
-  assert_output --partial "git clone without --branch"
-  write_workflow '      - run: git clone --depth 1 --branch v1.0.0 https://example.com/x.git'
-  run python3 "$checker" "$tree"
-  assert_success
-  write_workflow '      - run: git clone --templ x -bv1.0.0 https://example.com/x.git'
-  run python3 "$checker" "$tree"
-  assert_success
-}
-
-@test "a git clone that cannot be parsed fails" {
-  write_workflow "      - run: git clone --branch 'v1.0.0 https://example.com/x.git"
-  run python3 "$checker" "$tree"
-  assert_failure
-  assert_output --partial "cannot be parsed"
+  assert_output --partial "line=10::git clone must use the canonical form"
 }
 
 @test "an unterminated here-document opener does not hide later clones" {
@@ -554,39 +522,11 @@ write_pinned_tree() {
   assert_output --partial "file=.github/workflows/t.yml,line=9::"
 }
 
-@test "a git clone inside bash -c and sh -c bodies is checked" {
-  write_workflow "      - run: |
-          bash -c 'git clone --branch v1.0.0 https://example.com/x.git'
-          sh -ec \"git clone https://example.com/y.git\"
-          bash -o pipefail -c 'git clone --branch main https://example.com/z.git'"
-  run python3 "$checker" "$tree"
-  assert_failure
-  assert_output --partial "line=9::git clone without --branch"
-  assert_output --partial "line=10::git clone --branch 'main'"
-  refute_output --partial "line=8::"
-}
-
 @test "options end at -- for a git clone branch" {
   write_workflow '      - run: git clone -- https://example.com/x.git --branch=v1.0.0'
   run python3 "$checker" "$tree"
   assert_failure
-  assert_output --partial "git clone without --branch"
-}
-
-@test "a git clone with --branch before -- passes" {
-  write_workflow '      - run: git clone --branch v1.0.0 -- https://example.com/x.git dir'
-  run python3 "$checker" "$tree"
-  assert_success
-}
-
-@test "the last repeated --branch decides" {
-  write_workflow '      - run: git clone --branch v1.0.0 --branch main https://example.com/x.git'
-  run python3 "$checker" "$tree"
-  assert_failure
-  assert_output --partial "--branch 'main'"
-  write_workflow '      - run: git clone --branch main -b v1.0.0 https://example.com/x.git'
-  run python3 "$checker" "$tree"
-  assert_success
+  assert_output --partial "git clone must use the canonical form"
 }
 
 @test "an environment-overridable image default in a script fails even when pinned" {
@@ -659,30 +599,6 @@ write_pinned_tree() {
   assert_output --partial "alpine:3.20"
 }
 
-@test "a command separator inside a quoted substitution ends the git clone" {
-  write_workflow '      - run: |
-          out="$(git clone https://example.com/x.git; echo --branch v1.0.0 )"
-          bash -c "git clone https://example.com/y.git && echo --branch v1.0.0"'
-  run python3 "$checker" "$tree"
-  assert_failure
-  assert_output --partial "line=8::git clone without --branch"
-  assert_output --partial "line=9::git clone without --branch"
-}
-
-@test "nested quotes inside a quoted substitution do not hide a later --branch" {
-  write_workflow '      - run: |
-          out="$(git clone --branch v1.0.0 --depth "1" --branch main https://example.com/x.git)"
-          ok="$(git clone --branch v1.0.0 --depth "1" https://example.com/y.git)"
-          bash -c "git clone --branch v1.0.0 https://example.com/z.git"
-          bash -c '"'"'git clone --branch v1.0.0 https://example.com/w.git'"'"' && true'
-  run python3 "$checker" "$tree"
-  assert_failure
-  assert_output --partial "line=8::git clone --branch 'main' must be a literal version tag"
-  refute_output --partial "line=9::"
-  refute_output --partial "line=10::"
-  refute_output --partial "line=11::"
-}
-
 @test "a duplicate image key in a workflow service fails at the second key" {
   printf 'name: t\non: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    services:\n      db:\n        image: redis:8@%s\n        image: redis:latest\n    steps:\n      - run: echo\n' "$DIGEST" > "$tree/.github/workflows/t.yml"
   run python3 "$checker" "$tree"
@@ -711,4 +627,112 @@ write_pinned_tree() {
   assert_failure
   assert_output --partial "file=scripts/run.sh,line=1"
   assert_output --partial "alpine:latest"
+}
+
+@test "a git clone with a global option, a quoted word or an abbreviated option fails" {
+  write_workflow '      - run: |
+          git -C "my directory" clone --branch v1.0.0 https://example.com/x.git
+          git "clone" --branch v1.0.0 https://example.com/y.git
+          git clone --bran main https://example.com/z.git
+          git -C dir clone --branch v1.0.0 https://example.com/w.git'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "line=8::git clone must use the canonical form"
+  assert_output --partial "line=9::git clone must use the canonical form"
+  assert_output --partial "line=10::git clone must use the canonical form"
+  assert_output --partial "line=11::git clone must use the canonical form"
+}
+
+@test "a git clone with a redirection or a substitution among its options fails" {
+  write_workflow '      - run: |
+          git clone --branch v1.0.0 2>&1 --branch main https://example.com/x.git
+          git clone --branch v1.0.0 --depth $(printf 1) --branch main https://example.com/y.git
+          out="$(git clone --branch v1.0.0 https://example.com/z.git)"
+          bash -c "git clone --branch v1.0.0 https://example.com/w.git"
+          out2=`git clone --branch v1.0.0 https://example.com/v.git`'
+  run python3 "$checker" "$tree"
+  assert_failure
+  for line in 8 9 10 11 12; do
+    assert_output --partial "line=${line}::git clone must use the canonical form"
+  done
+}
+
+@test "a git clone with two branch options or with a quote around the tag fails" {
+  write_workflow '      - run: |
+          git clone --branch v1.0.0 --branch main https://example.com/x.git
+          git clone --branch main -b v1.0.0 https://example.com/y.git
+          git clone --branch "v1.0.0" https://example.com/z.git
+          git clone -- --branch v1.0.0 https://example.com/w.git'
+  run python3 "$checker" "$tree"
+  assert_failure
+  for line in 8 9 10 11; do
+    assert_output --partial "line=${line}::git clone must use the canonical form"
+  done
+}
+
+@test "canonical git clones pass, with retry, options, a directory and command boundaries" {
+  write_workflow '      - run: |
+          retry git clone --depth 1 --branch v0.3.0 https://github.com/a/b.git tests/b
+          git clone --depth=1 --single-branch --no-tags -q --branch=2.2.4 https://example.com/x.git dir
+          git clone -b v1.2.3-rc.1 https://user@example.com:8443/x.git && cd x
+          git clone --quiet --branch v1.0 https://example.com/y.git;
+          git clone --branch v1.0.0 https://example.com/z.git | cat
+          echo "the clone was cloned" # cloned later'
+  run python3 "$checker" "$tree"
+  assert_failure
+  refute_output --partial "line=8::"
+  refute_output --partial "line=9::"
+  refute_output --partial "line=10::"
+  refute_output --partial "line=11::"
+  refute_output --partial "line=12::"
+  assert_output --partial "line=13::git clone must use the canonical form"
+}
+
+@test "the word cloned does not trigger the clone check" {
+  write_workflow '      - run: |
+          # the repository is cloned by the next step
+          echo cloned'
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a git clone without a branch option fails" {
+  write_workflow '      - run: git clone --depth 1 https://example.com/x.git'
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "git clone must use the canonical form"
+}
+
+@test "an ANSI-C quoted string does not hide an image assignment" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "printf '%s\\n' \$'it\\'s #'; X_IMAGE=alpine:3.20" > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=scripts/run.sh,line=1"
+}
+
+@test "a Makefile comment naming :latest after a pinned image passes" {
+  printf 'X_IMAGE ?= redis:8@%s # was redis:latest\n' "$DIGEST" > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a workflow run line with a trailing comment naming :latest passes" {
+  write_workflow '      - run: echo ready # was redis:latest'
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a git clone word split by quotes, a backslash or a line continuation fails" {
+  write_workflow '      - run: |
+          git clo""ne https://example.com/x.git
+          git c'"'"'lone'"'"' https://example.com/y.git
+          git \clone https://example.com/z.git
+          git cl\
+          one https://example.com/w.git'
+  run python3 "$checker" "$tree"
+  assert_failure
+  for line in 8 9 10 11; do
+    assert_output --partial "line=${line}::git clone must use the canonical form"
+  done
 }

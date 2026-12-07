@@ -311,14 +311,13 @@ action only when it is a `docker://` reference (a local `Dockerfile` path is exe
 image only at `services.<name>.image` of a compose file, so an `env: {uses: ...}` or a
 `labels: {image: ...}` entry is not mistaken for a reference. A mapping that repeats an explicit key (two `image:` keys of
 one service, for example) is rejected, because GitHub Actions and Compose reject it and the later key
-would escape the checks. The clone check fails closed and does not model the shell: every `git clone` occurrence anywhere in
-run text, including comments, here-documents, quoted strings and substitutions, must name a literal
-version tag with `--branch`, `--branch=` or `-b` (`v0.3.0`, `2.2.4`; a branch name or a variable is
-rejected). The words after `clone` are cut at the first `;`, `&`, `|`, `)` or backtick (even inside
-quotes, so a quoted option value holding one is no literal tag anyway) and at an unquoted `#` that
-starts a comment, and read as git reads them: options end at `--`, options that take a value consume the next
-word (so `--template --branch=v1.0.0` has no branch), and the last `--branch` wins. A clone that
-cannot be parsed is a finding. A comment such as `# see git clone docs` therefore fails too.
+would escape the checks. The clone check is an allowlist and fails closed: it does not parse the shell. Every occurrence of the word `clone`
+in run text, including comments, here-documents, quoted strings and substitutions, must be the `clone` of text in the canonical form
+`git clone [options] https://<url> [<dir>]`. The options are `--depth N`, `--single-branch`, `--no-tags`, `--quiet`, `-q`
+and exactly one of `--branch <tag>`, `--branch=<tag>` or `-b <tag>`, where the tag is a literal version (`v0.3.0`, `2.2.4`).
+The URL and the optional directory use plain characters only, with no quotes, variables, substitutions or redirections,
+and the command ends at the end of the line or at `&&`, `||`, `;` or `|`. Anything else is a finding: `git -C dir clone`,
+`git "clone"`, an abbreviated `--bran`, a branch name, a variable tag and a comment such as `# see git clone docs`.
 The two Bats plugins are cloned at literal tags and the step fails unless the commit equals the pinned SHA.
 Scripts never let an environment variable override a pin: the gate rejects a `${X_IMAGE:-default}` (also `:=`, `=`, `-`) in
 `scripts/*.sh`, and the pins are fixed constants (`readonly OPENAPI_DIFF_IMAGE=...` in
