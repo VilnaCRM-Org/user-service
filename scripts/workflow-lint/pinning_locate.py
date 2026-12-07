@@ -34,7 +34,10 @@ def step_values(holders, name):
 
 def image_of(node):
     """The image of a container or service: the scalar itself, or the `image` of its mapping."""
-    return [node] if isinstance(node, yaml.ScalarNode) else list(values(node, "image"))
+    if isinstance(node, yaml.ScalarNode):
+        return [node]
+    image = lookup(node, "image")
+    return [] if image is None else [image]
 
 
 def workflow_uses(document):

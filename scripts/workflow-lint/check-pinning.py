@@ -17,7 +17,8 @@ Fails (exit 1, one `::error file=...,line=...::` annotation per finding) when:
 YAML is parsed with PyYAML, so every spelling of a key is seen, and only the places where GitHub
 Actions or Compose read a key are checked: `jobs.<id>.uses`, `steps[*].uses`, `runs.steps[*].uses`,
 `runs.image` of a Docker action, `jobs.<id>.container`, `jobs.<id>.services.<n>.image` and the
-`services.<n>.image` of a compose file. The gate fails closed: it exits 1 when PyYAML is missing,
+`services.<n>.image` of a compose file. A mapping that repeats an explicit key is a finding too
+(GitHub Actions and Compose reject it, and a later duplicate `image:` would escape the gate). The gate fails closed: it exits 1 when PyYAML is missing,
 when the root is not a directory or has no .github/workflows/*.yml|*.yaml file, and when a YAML
 file cannot be parsed. There is no ignore mechanism and no environment override: fix the cause.
 
@@ -37,6 +38,7 @@ except ImportError:
     sys.exit(1)
 
 from pinning_clone import check_git_clone
+from pinning_duplicates import check_duplicate_keys
 from pinning_files import walk
 from pinning_images import check_compose, check_dockerfiles
 from pinning_scan import check_uses, check_workflow_images
@@ -55,6 +57,7 @@ def main(argv):
         print(f"::error::{root} has no .github/workflows/*.yml|*.yaml file to check")
         return 1
     checks = (
+        check_duplicate_keys,
         check_uses,
         check_workflow_images,
         check_git_clone,

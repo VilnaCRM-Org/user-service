@@ -194,7 +194,7 @@ Additionally, we use:
   `make lint-workflows` locally before pushing a workflow change. A finding fails the job; fix the cause, there are no ignore comments.
   The same run enforces the pinning gate (`scripts/workflow-lint/check-pinning.py`): a remote action (`owner/repo@...`) uses a
   full-length commit SHA with a version comment (for example `# vX.Y.Z`); local `./` actions and digest-pinned `docker://` actions
-  are allowed; every container image is `name:tag@sha256:<digest>`; every `git clone` in run text, comments and here-documents included, names a literal version tag with `--branch`.
+  are allowed; every container image is `name:tag@sha256:<digest>`; every `git clone` in run text, comments and here-documents included, names a literal version tag with `--branch`; a mapping that repeats a key is rejected.
   Dependabot refreshes the action pins and the Dockerfile and compose image pins weekly (`github-actions`, `docker`, `docker-compose`).
   Bumped by hand, digest and tag (or tag and SHA) together: `OPENAPI_DIFF_IMAGE` in `scripts/openapi-diff.sh`, `SCHEMATHESIS_IMAGE` in
   `scripts/schemathesis-validate.sh`, the two Bats plugin clone pins in `bats-tests.yml` and the devcontainer base image in

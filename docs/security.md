@@ -309,11 +309,14 @@ is rejected as unresolvable. The job `container` (a string or a mapping with `im
 `jobs.<id>.uses`, `jobs.<id>.steps[*].uses` and `runs.steps[*].uses` of a composite action, the `runs.image` of a Docker
 action only when it is a `docker://` reference (a local `Dockerfile` path is exempt), and an
 image only at `services.<name>.image` of a compose file, so an `env: {uses: ...}` or a
-`labels: {image: ...}` entry is not mistaken for a reference. The clone check fails closed and does not model the shell: every `git clone` occurrence anywhere in
+`labels: {image: ...}` entry is not mistaken for a reference. A mapping that repeats an explicit key (two `image:` keys of
+one service, for example) is rejected, because GitHub Actions and Compose reject it and the later key
+would escape the checks. The clone check fails closed and does not model the shell: every `git clone` occurrence anywhere in
 run text, including comments, here-documents, quoted strings and substitutions, must name a literal
 version tag with `--branch`, `--branch=` or `-b` (`v0.3.0`, `2.2.4`; a branch name or a variable is
-rejected). The words after `clone` are cut at the first unquoted `;`, `&`, `|`, `)`, backtick or
-`#`, and read as git reads them: options end at `--`, options that take a value consume the next
+rejected). The words after `clone` are cut at the first `;`, `&`, `|`, `)` or backtick (even inside
+quotes, so a quoted option value holding one is no literal tag anyway) and at an unquoted `#` that
+starts a comment, and read as git reads them: options end at `--`, options that take a value consume the next
 word (so `--template --branch=v1.0.0` has no branch), and the last `--branch` wins. A clone that
 cannot be parsed is a finding. A comment such as `# see git clone docs` therefore fails too.
 The two Bats plugins are cloned at literal tags and the step fails unless the commit equals the pinned SHA.

@@ -3,7 +3,7 @@
 import re
 
 import yaml
-from pinning_files import finding, read_lines, walk
+from pinning_files import compose_files, finding, read_lines, walk
 from pinning_locate import compose_images
 from pinning_rules import image_problem
 from pinning_yaml import scan_yaml
@@ -24,7 +24,7 @@ def judge_image(node, _lines):
 def check_compose(root):
     return sum(
         scan_yaml(root, path, compose_images, judge_image)
-        for path in walk(root, lambda n: re.match(r"(docker-)?compose.*\.ya?ml$", n))
+        for path in compose_files(root)
     )
 
 

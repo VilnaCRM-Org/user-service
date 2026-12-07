@@ -1,6 +1,7 @@
 """File helpers shared by the supply-chain gate (#452) scanners."""
 
 import os
+import re
 
 SKIP_DIRS = {".git", "node_modules", "vendor", "var"}
 
@@ -37,3 +38,7 @@ def action_files(root):
         os.path.join(root, ".github", "actions"),
         lambda n: n in ("action.yml", "action.yaml"),
     )
+
+
+def compose_files(root):
+    yield from walk(root, lambda n: re.match(r"(docker-)?compose.*\.ya?ml$", n))

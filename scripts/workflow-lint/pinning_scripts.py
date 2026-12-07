@@ -13,7 +13,7 @@ SH_ASSIGN = re.compile(
     r"(?:^|[\s;&|(])(?:(?:export|readonly|declare|local|typeset)\s+(?:-\w+\s+)*)*"
     r"\w*_IMAGE\w*=(?P<ref>\"[^\"]*\"|'[^']*'|[^\s;&|)]+)"
 )
-WORD_BREAK = frozenset(" \t;&|()<>")
+WORD_BREAK = frozenset(" \t;&|(<>")
 LATEST = re.compile(r"[\w./-]+:latest(?![\w.-])")
 OVERRIDABLE = (
     "an environment variable can override this image pin; "

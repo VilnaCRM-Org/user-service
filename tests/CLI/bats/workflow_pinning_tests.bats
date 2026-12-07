@@ -605,6 +605,7 @@ write_pinned_tree() {
   printf 'echo "#" X_IMAGE=alpine:3.20 # c\necho "# X_IMAGE=a:1"\n' > "$tree/scripts/run.sh"
   run python3 "$checker" "$tree"
   assert_failure
+  assert_output --partial "file=scripts/run.sh,line=1"
 }
 
 @test "an unquoted image assignment ends at a shell token boundary" {
@@ -680,4 +681,34 @@ write_pinned_tree() {
   refute_output --partial "line=9::"
   refute_output --partial "line=10::"
   refute_output --partial "line=11::"
+}
+
+@test "a duplicate image key in a workflow service fails at the second key" {
+  printf 'name: t\non: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    services:\n      db:\n        image: redis:8@%s\n        image: redis:latest\n    steps:\n      - run: echo\n' "$DIGEST" > "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "::error file=.github/workflows/t.yml,line=9::duplicate key 'image' in one mapping"
+}
+
+@test "a duplicate image key in a compose file fails at the second key" {
+  printf 'services:\n  a:\n    image: redis:8@%s\n    image: redis:latest\n' "$DIGEST" > "$tree/docker-compose.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "::error file=docker-compose.yml,line=4::duplicate key 'image' in one mapping"
+}
+
+@test "an explicit pinned service image overrides an unpinned merged base" {
+  printf 'name: t\non: push\nx-base: &base\n  image: redis:8\njobs:\n  j:\n    runs-on: ubuntu-latest\n    services:\n      db:\n        <<: *base\n        image: redis:8@%s\n    steps:\n      - run: echo\n' "$DIGEST" > "$tree/.github/workflows/t.yml"
+  run python3 "$checker" "$tree"
+  assert_success
+  assert_output --partial "0 finding(s)"
+}
+
+@test "a hash after a closing parenthesis does not start a comment" {
+  mkdir "$tree/scripts"
+  printf 'docker run $(printf x)#text alpine:latest\n' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=scripts/run.sh,line=1"
+  assert_output --partial "alpine:latest"
 }
