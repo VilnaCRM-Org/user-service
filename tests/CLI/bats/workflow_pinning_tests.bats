@@ -868,3 +868,13 @@ write_pinned_tree() {
   assert_failure
   assert_output --partial "line=7::floating image reference 'redis:latest'"
 }
+
+@test "a Makefile line continued by a backslash is checked as one line" {
+  printf 'all:\n\tdocker run redis:\\\n\tlatest\n' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=Makefile,line=2::floating image reference 'redis:latest'"
+  printf 'X = 1 # see \\\nredis:latest\n' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_success
+}

@@ -33,9 +33,9 @@ def check_script_images(root):
     errors = 0
     scripts = os.path.join(root, "scripts")
     for path in filter(os.path.isfile, [os.path.join(root, "Makefile")]):
-        for number, line in enumerate(read_lines(path), 1):
+        for index, line in make_lines(read_lines(path)):
             for problem in text_problems(path, line):
-                errors += finding(root, path, number, problem)
+                errors += finding(root, path, index + 1, problem)
     for path in walk(scripts, lambda n: n.endswith(".sh")):
         for index, code in shell_code_lines("\n".join(read_lines(path))):
             for problem in code_problems(path, code):
@@ -44,6 +44,25 @@ def check_script_images(root):
     return errors + sum(
         scan_text(root, path, action_runs) for path in action_files(root)
     )
+
+
+def make_lines(lines):
+    """Yields (index of the first physical line, text) of each Makefile line joined with its
+    backslash continuations: a recipe keeps shell semantics (the break and the next line's leading
+    tab vanish), any other line joins with one space, as Make does."""
+    index = 0
+    while index < len(lines):
+        first, line = index, lines[index]
+        index += 1
+        recipe = line.startswith("\t")
+        while line.endswith("\\") and index < len(lines):
+            following = lines[index]
+            index += 1
+            if recipe:
+                line = line[:-1] + following.removeprefix("\t")
+            else:
+                line = line[:-1].rstrip() + " " + following.lstrip()
+        yield first, line
 
 
 def scan_text(root, path, runs):

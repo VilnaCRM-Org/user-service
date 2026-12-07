@@ -317,8 +317,8 @@ continuations are joined, quotes carry across lines, and a `#` starts a comment 
 escaped space does not), so `run: 'echo ready # was redis:latest'` passes while `run: echo x; docker run alpine:latest` and a
 `redis:\` continued by `latest` fail. Every other value is checked as decoded, so `FOO: redis:latest` and
 `HINT: 'default # redis:latest'` fail; a scalar that an alias shares between a `run` and another value is
-checked both ways. In the `Makefile` a recipe line (tab first) follows the shell rule and any other line
-ends at the first `#` that no backslash escapes.
+checked both ways. In the `Makefile` backslash continuations are joined as Make joins them; a recipe line (tab first) then
+follows the shell rule and any other line ends at the first `#` that no backslash escapes.
 The clone check is an allowlist and fails closed: it does not parse the shell. Every `clone` word in run text, including comments,
 here-documents, quoted strings and substitutions, must belong to a canonical command
 `git clone [--depth N|--depth=N] [--single-branch] [--no-tags] [--quiet|-q] (--branch TAG|--branch=TAG|-b TAG) https://<url> [<dir>]`.
