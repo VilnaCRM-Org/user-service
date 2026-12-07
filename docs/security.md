@@ -320,8 +320,8 @@ The clone check is an allowlist and fails closed: it does not parse the shell. E
 here-documents, quoted strings and substitutions, must belong to a canonical command
 `git clone [--depth N|--depth=N] [--single-branch] [--no-tags] [--quiet|-q] (--branch TAG|--branch=TAG|-b TAG) https://<url> [<dir>]`.
 There is exactly one branch option and the tag is a literal version (`v0.3.0`, `2.2.4`). The command has no quotes, variables,
-substitutions (it also is not inside one), ANSI-C quoting (`$'...'`) or redirections, and it ends at the end of the line or at
-`&&`, `||`, `;` or `|`. A backslash continuation that splits the word `clone` is a finding too. Anything else is a finding:
+substitutions (it also is not inside one), `$'...'` or `$"..."` quoting or redirections, and it ends at the end of the line or at
+`&&`, `||`, `;` or `|`. A backslash continuation that splits the word `clone` is a finding too, and so is any logical line that holds the word `git` together with `$'` or `$"`, even without a `clone` word, because such quoting can spell it. Anything else is a finding:
 `git -C dir clone`, `git "clone"`, an abbreviated `--bran`, a branch name, a variable tag and a comment such as `# see git clone docs`.
 The two Bats plugins are cloned at literal tags and the step fails unless the commit equals the pinned SHA.
 Scripts never let an environment variable override a pin: the gate rejects a `${X_IMAGE:-default}` (also `:=`, `=`, `-`) in
