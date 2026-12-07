@@ -1069,3 +1069,10 @@ write_pinned_tree() {
   assert_failure
   assert_output --partial "can override this image pin"
 }
+
+@test "a comment right after a quoted command substitution opens is a comment" {
+  mkdir "$tree/scripts"
+  printf '%s\n' 'x="$(# was redis:latest' 'echo hi)"' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}

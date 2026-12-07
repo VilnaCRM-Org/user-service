@@ -73,6 +73,7 @@ class ShellScanner:
             opens = (
                 char == "(" and dollar and not was_escaped and top not in ("'", "$'")
             )
+            boundary = boundary or opens  # a word starts after `$(` in any quotes
             self.plain[-1] = (
                 plain or opens
             )  # `$(` is shell syntax even inside double quotes
