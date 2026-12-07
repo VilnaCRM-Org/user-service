@@ -42,7 +42,10 @@ def make_lines(lines):
             else:
                 parts[-1] = parts[-1][:-1].rstrip()
                 parts.append(following.lstrip())
-        yield first, ("\n" if recipe else " ").join(parts), recipe
+        if recipe:
+            yield first, "\n".join(parts).replace("$$", "$"), recipe
+        else:
+            yield first, " ".join(parts), recipe
 
 
 def make_code(line):
@@ -51,14 +54,24 @@ def make_code(line):
     return line[: match.start()] if match else line
 
 
+class Code(str):
+    """A line of shell code with, for each character, whether it stands outside quotes and
+    escapes."""
+
+    def __new__(cls, text, plain=None):
+        code = super().__new__(cls, text)
+        code.plain = list(plain) if plain is not None else [True] * len(text)
+        return code
+
+
 class ShellScanner:
-    """Comment stripping of shell text fed one physical line at a time. The quote state carries
-    across lines, and a backslash-newline outside single quotes joins the next line with the
-    word-start and `$` state it interrupted."""
+    """Comment stripping of shell text fed one physical line at a time. The quote state and an
+    open arithmetic expression carry across lines, and a backslash-newline outside single quotes
+    joins the next line with the word-start and `$` state it interrupted."""
 
     def __init__(self):
         self.quote, self.code, self.plain = None, [], []
-        self.opened = []
+        self.opened, self.depth = [], 0
         self.boundary, self.dollar = True, False
 
     def feed(self, line):
@@ -83,71 +96,93 @@ class ShellScanner:
         return self.finish()
 
     def finish(self):
-        code, self.code = "".join(self.code), []
-        self.opened, self.plain = heredocs(code, self.plain), []
+        code = Code("".join(self.code), self.plain)
+        self.code, self.plain = [], []
+        self.opened, self.depth = heredocs(code, self.depth)
         self.boundary, self.dollar = not self.quote, False
         return code
 
 
 def delimiter(word):
-    """The here-document delimiter a word names, after the shell's quote removal."""
-    return QUOTED_PART.sub(
+    """The here-document delimiter a word names, after the shell's quote removal, and whether
+    any part of it was quoted, which keeps the body from expansion."""
+    unquoted = QUOTED_PART.sub(
         lambda part: part.group(1)
         or part.group(2)
-        or DOUBLE_ESCAPE.sub(r"\\1", part.group(3) or ""),
+        or DOUBLE_ESCAPE.sub(r"\1", part.group(3) or ""),
         word,
+    )
+    return unquoted, any(char in word for char in "'\"\\")
+
+
+def opens_arithmetic(code, index):
+    """True when an unquoted `((` at index starts a command or follows `$`."""
+    return (
+        code.plain[index]
+        and code.startswith("((", index)
+        and (index == 0 or code[index - 1] in WORD_BREAK | {"$"})
     )
 
 
-def arithmetic(code, plain):
-    """The indexes of a line of code inside `((...))` or `$((...))`, where `<<` is a shift."""
-    inside, index = set(), 0
-    while index < len(code):
-        index = code.find("((", index)
-        if index < 0:
-            break
-        opens = plain[index] and (index == 0 or code[index - 1] in WORD_BREAK | {"$"})
-        index = close_arithmetic(code, index, inside) if opens else index + 1
-    return inside
+def arithmetic(code, depth):
+    """The indexes of a line of code inside `((...))` or `$((...))`, where `<<` is a shift, and
+    the paren depth an expression left open carries to the next line."""
+    inside = set()
+    for index, char in enumerate(code):
+        if depth or opens_arithmetic(code, index):
+            inside.add(index)
+            depth += {"(": 1, ")": -1}.get(char, 0)
+    return inside, depth
 
 
-def close_arithmetic(code, start, inside):
-    """Adds the indexes from `((` at start to its matching `))` and returns the index after it."""
-    depth = 0
-    for index in range(start, len(code)):
-        inside.add(index)
-        depth += {"(": 1, ")": -1}.get(code[index], 0)
-        if depth == 0:
-            return index + 1
-    return len(code)
-
-
-def heredocs(code, plain):
-    """The (delimiter, strip tabs) of each here-document a line of code opens: a `<<` outside
-    quotes, escapes and arithmetic; a quoted `<<` is text and an arithmetic `<<` a shift.
-    """
-    shifts = arithmetic(code, plain)
-    return [
-        (delimiter(match.group("word")), match.group("dash") == "-")
+def heredocs(code, depth):
+    """The (delimiter, strip tabs, quoted) of each here-document a line of code opens, and the
+    arithmetic depth after it: a `<<` outside quotes, escapes and arithmetic opens one; a quoted
+    `<<` is text and an arithmetic `<<` a shift."""
+    shifts, depth = arithmetic(code, depth)
+    opened = [
+        (*delimiter(match.group("word")), match.group("dash") == "-")
         for match in HEREDOC.finditer(code)
-        if all(plain[match.start() : match.start() + 2]) and match.start() not in shifts
+        if all(code.plain[match.start() : match.start() + 2])
+        and match.start() not in shifts
     ]
+    return [(word, tabs, quoted) for word, quoted, tabs in opened], depth
+
+
+class HereDocument:
+    """The body of the oldest open here-document. An unquoted delimiter lets the shell join a
+    backslash-newline in the body, so such lines are judged together; a quoted one keeps each
+    line as written."""
+
+    def __init__(self):
+        self.pending, self.start = [], None
+
+    def feed(self, bodies, index, line):
+        """Consumes one body line; returns (start, text) of a finished body line or None."""
+        word, tabs, quoted = bodies[0]
+        self.start = index if self.start is None else self.start
+        if not quoted and continued(line):
+            self.pending.append(line[:-1])
+            return None
+        text = "".join(self.pending) + line
+        start, self.pending, self.start = self.start, [], None
+        if (text.lstrip("\t") if tabs else text) == word:
+            bodies.pop(0)
+            return None
+        return start, Code(text)
 
 
 def shell_code_lines(text):
     """Yields (index of the first physical line, code) of each line of a shell text: comments
-    removed, backslash continuations joined and quote state carried across lines. A
-    here-document body is data: each of its lines is yielded as written and its quotes do not
-    reach the commands after its delimiter. A text that ends inside a continuation still yields
-    its last line."""
-    scanner, bodies, start = ShellScanner(), [], None
+    removed, backslash continuations joined and quote and arithmetic state carried across lines.
+    Each code carries the quoting of its characters. A here-document body is data: each of its
+    lines is yielded as the shell reads it and its quotes do not reach the commands after its
+    delimiter. A text that ends inside a continuation still yields its last line."""
+    scanner, body, bodies, start = ShellScanner(), HereDocument(), [], None
     for index, line in enumerate(text.split("\n")):
         if bodies:
-            delimiter, tabs = bodies[0]
-            if (line.lstrip("\t") if tabs else line) == delimiter:
-                bodies.pop(0)
-            else:
-                yield index, line
+            finished = body.feed(bodies, index, line)
+            yield from [finished] if finished else []
             continue
         start = index if start is None else start
         code = scanner.feed(line)

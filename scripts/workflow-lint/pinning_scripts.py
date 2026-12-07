@@ -14,7 +14,7 @@ IMAGE_VAR = re.compile(r"^(?:export\s+)?\w*_IMAGE\w*\s*[?:]?=\s*(?P<ref>\S+)")
 SH_DEFAULT = re.compile(r"\$\{\w*_IMAGE\w*:?[-=](?P<ref>[^}]+)\}")
 SH_ASSIGN = re.compile(
     r"(?:^|[\s;&|(])(?:(?:export|readonly|declare|local|typeset)\s+(?:-\w+\s+)*)*"
-    r"\w*_IMAGE\w*=(?P<ref>\"[^\"]*\"|'[^']*'|[^\s;&|)]+)"
+    r"(?P<name>\w*_IMAGE\w*)=(?P<ref>\"[^\"]*\"|'[^']*'|[^\s;&|)]+)"
 )
 LATEST = re.compile(r"[\w./-]+:latest(?![\w.-])")
 OVERRIDABLE = (
@@ -24,18 +24,19 @@ OVERRIDABLE = (
 
 
 def check_script_images(root):
-    """Scans the Makefile line by line, scripts/*.sh as shell text and the workflows and local
-    actions YAML-aware: `run` scalars as shell text, every other scalar as its decoded value.
+    """Scans the Makefile with its recipes as shell text, scripts/*.sh as shell text and the
+    workflows and local actions YAML-aware: `run` scalars as shell text, every other scalar as
+    its decoded value. Shell text is judged by the shell assignment and default rules.
     """
     errors = 0
     scripts = os.path.join(root, "scripts")
     for path in filter(os.path.isfile, [os.path.join(root, "Makefile")]):
-        for index, code in makefile_code(read_lines(path)):
-            for problem in code_problems(path, code):
+        for index, code, shell in makefile_code(read_lines(path)):
+            for problem in code_problems(shell, code):
                 errors += finding(root, path, index + 1, problem)
     for path in walk(scripts, lambda n: n.endswith(".sh")):
         for index, code in shell_code_lines("\n".join(read_lines(path))):
-            for problem in code_problems(path, code):
+            for problem in code_problems(True, code):
                 errors += finding(root, path, index + 1, problem)
     errors += sum(scan_text(root, path, WORKFLOW) for path in workflow_files(root))
     return errors + sum(scan_text(root, path, ACTION) for path in action_files(root))
@@ -62,32 +63,41 @@ def scan_text(root, path, table):
     return scan_yaml(root, path, locate, judge)
 
 
-def line_problems(path, line):
-    patterns = (SH_DEFAULT, SH_ASSIGN) if path.endswith(".sh") else (IMAGE_VAR,)
-    problems = [
-        image_problem(match.group("ref"))
-        for pattern in patterns
-        for match in pattern.finditer(line)
+def line_problems(shell, line):
+    """The image problems of one line of code: shell assignments and defaults whose name stands
+    outside quotes when it is shell text, Make or YAML assignments otherwise."""
+    if not shell:
+        return [
+            problem
+            for match in IMAGE_VAR.finditer(line)
+            if (problem := image_problem(match.group("ref")))
+        ]
+    plain = getattr(line, "plain", None) or [True] * len(line)
+    matches = [
+        *SH_DEFAULT.finditer(line),
+        *(m for m in SH_ASSIGN.finditer(line) if plain[m.start("name")]),
     ]
-    if path.endswith(".sh") and SH_DEFAULT.search(line):
+    problems = [image_problem(match.group("ref")) for match in matches]
+    if SH_DEFAULT.search(line):
         problems.append(OVERRIDABLE)
     return [problem for problem in problems if problem]
 
 
 def makefile_code(lines):
-    """Yields (index, code) of the Makefile: a recipe as shell text, any other line by Make rules."""
+    """Yields (index, code, shell) of the Makefile: a recipe as shell text, any other line by
+    Make rules."""
     for first, text, recipe in make_lines(lines):
         if recipe:
             yield from (
-                (first + offset, code) for offset, code in shell_code_lines(text)
+                (first + offset, code, True) for offset, code in shell_code_lines(text)
             )
         else:
-            yield first, make_code(text)
+            yield first, make_code(text), False
 
 
-def code_problems(path, code):
+def code_problems(shell, code):
     """The distinct image problems of one line of code, comments already removed."""
-    problems = line_problems(path, code)
+    problems = line_problems(shell, code)
     latest = LATEST.search(code)
     if latest and not problems:
         problems.append(f"floating image reference '{latest.group(0)}'")
@@ -104,5 +114,5 @@ def judge_scalar(node, shell):
     return [
         (base + (0 if node.style == ">" else index), problem)
         for index, code in lines
-        for problem in code_problems(".yml", code)
+        for problem in code_problems(shell, code)
     ]

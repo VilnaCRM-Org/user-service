@@ -963,3 +963,59 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "a recipe assignment after a command is checked by the shell rules" {
+  printf 'all:\n\t@echo ready; X_IMAGE=redis:8; docker run "$$X_IMAGE"\n' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=Makefile,line=2::"
+}
+
+@test "a run assignment after a command is checked by the shell rules" {
+  printf '%s\n' 'jobs:' '  a:' '    steps:' '      - run: echo ready; X_IMAGE=redis:8' > "$tree/.github/workflows/ci.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/workflows/ci.yml,line=4::"
+}
+
+@test "a quoted recipe fragment is not an assignment" {
+  printf 'all:\n\tprintf %%s '"'"'note\\\n\tX_IMAGE=redis:8'"'"'\n' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a doubled dollar in a recipe reaches the shell as one dollar" {
+  printf 'all:\n\techo $$'"'"'it\\'"'"'s #'"'"'; docker run redis:latest\n' > "$tree/Makefile"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=Makefile,line=2::floating image reference 'redis:latest'"
+}
+
+@test "an arithmetic expression spanning lines keeps its shift" {
+  mkdir "$tree/scripts"
+  printf '%s\n' 'x=$((1' '  <<2))' 'echo done # OLD_IMAGE=alpine:3.20' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "an escaped dollar in a double-quoted delimiter closes the here-document" {
+  mkdir "$tree/scripts"
+  printf '%s\n' 'cat <<"E\$OF"' 'body' 'E$OF' 'echo done # OLD_IMAGE=alpine:3.20' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "an unquoted here-document body joins its escaped newlines" {
+  mkdir "$tree/scripts"
+  printf '%s\n' 'sh <<EOF' 'docker run redis:\' 'latest' 'EOF' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=scripts/run.sh,line=2::floating image reference 'redis:latest'"
+}
+
+@test "a quoted here-document body keeps its escaped newlines" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "cat <<'EOF'" 'docker run redis:\' 'latest' 'EOF' > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}

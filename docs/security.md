@@ -314,12 +314,13 @@ one service, for example) is rejected, because GitHub Actions and Compose reject
 would escape the checks. The image and `:latest` scan of a workflow and of a local action is YAML-aware: it parses the file
 and judges every scalar value, so a YAML comment never counts. A `run` value and `scripts/*.sh` are shell text: backslash
 continuations are joined, quotes carry across lines (a here-document that an unquoted `<<` opens is data and its body is
-checked line by line as written until its delimiter after quote removal; a `<<` inside `((...))` is a shift), and a `#` starts a comment only at a word start outside quotes (an
+checked as the shell reads it until its delimiter after quote removal; a `<<` inside `((...))` is a shift), image
+assignments count only where the name stands outside quotes, and a `#` starts a comment only at a word start outside quotes (an
 escaped space does not), so `run: 'echo ready # was redis:latest'` passes while `run: echo x; docker run alpine:latest` and a
 `redis:\` continued by `latest` fail. Every other value is checked as decoded, so `FOO: redis:latest` and
 `HINT: 'default # redis:latest'` fail; a scalar is judged once for each role it is used in, through aliases
 and merge keys too. In the `Makefile` an odd number of trailing backslashes continues a line as Make does; a recipe (tab first)
-is then shell text once Make strips its `@`, `-` and `+` prefixes, so a recipe comment still ends at its physical line, and any other line ends at the first `#` that no backslash escapes.
+is then shell text, judged by the same shell rules, once Make strips its `@`, `-` and `+` prefixes and turns `$$` into `$`, so a recipe comment still ends at its physical line, and any other line ends at the first `#` that no backslash escapes.
 The clone check is an allowlist and fails closed: it does not parse the shell. Every `clone` word in run text, including comments,
 here-documents, quoted strings and substitutions, must belong to a canonical command
 `git clone [--depth N|--depth=N] [--single-branch] [--no-tags] [--quiet|-q] (--branch TAG|--branch=TAG|-b TAG) https://<url> [<dir>]`.
