@@ -611,6 +611,26 @@ PHP
   expect_lockdown_failure "Invariant violated in phpinsights.php: min-* keys must appear only inside requirements"
 }
 
+@test "a phpinsights requirements block that only exists inside a string literal fails" {
+  setup_lockdown_repo
+  cat > "$TEMP_REPO/phpinsights.php" <<'PHP'
+<?php
+return ['paths' => ["'requirements' => [
+    'min-quality' => 100,
+    'min-complexity' => 94,
+    'min-architecture' => 100,
+    'min-style' => 100
+]"]];
+PHP
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be defined exactly once"
+}
+
+@test "a phpinsights requirements block nested below the returned array fails" {
+  setup_lockdown_repo
+  sed -i "s/^return \['requirements' => \[$/return ['paths' => ['requirements' => [/; s/^]];$/]]];/" "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be a literal top-level"
+}
+
 @test "a spread entry in the phpinsights requirements fails" {
   setup_lockdown_repo
   sed -i "s/'min-style' => 100,/'min-style' => 100,\n    ...\$more,/" "$TEMP_REPO/phpinsights.php"
@@ -647,7 +667,13 @@ PHP
   expect_lockdown_failure "Invariant violated in docker-compose.prod.yml: APP_DEBUG must not be enabled"
 }
 
-@test "an explicit key still overrides a merged key but a duplicate explicit key fails" {
+@test "an explicit APP_DEBUG overrides an enabled merged APP_DEBUG" {
+  setup_lockdown_repo
+  printf '%s\n' "x-unsafe: &unsafe" "  APP_DEBUG: 1" "services:" "  php:" "    environment:" "      <<: *unsafe" "      APP_DEBUG: 0" > "$TEMP_REPO/docker-compose.prod.yml"
+  expect_lockdown_success
+}
+
+@test "a duplicate explicit key next to a YAML merge key fails" {
   setup_lockdown_repo
   printf '%s\n' "x-safe: &safe" "  APP_DEBUG: 0" "services:" "  php:" "    environment:" "      <<: *safe" "      APP_SECRET: x" "      APP_SECRET: y" > "$TEMP_REPO/docker-compose.prod.yml"
   expect_lockdown_failure "Invariant violated in docker-compose.prod.yml: cannot be parsed strictly: duplicate key 'APP_SECRET'"

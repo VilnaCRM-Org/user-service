@@ -12,6 +12,10 @@ DECLARE = "declare(strict_types=1);"
 # Outside strings and comments the file must stay a static array: no variables,
 # calls, concatenation, heredocs, backticks or constants other than ::class.
 DYNAMIC_PATTERN = re.compile(r"[$(.`]|<<<|::(?!class\b)")
+# A string kept verbatim in the structure view: no quotes, brackets or escapes,
+# so a block written inside a string literal can never look like code.
+PLAIN_STRING = re.compile(r"[\w\-./:@ ]*")
+RETURN_PATTERN = re.compile(r"\breturn\s*\[")
 
 
 def _skip_string(text, index):
@@ -43,25 +47,35 @@ def _string_token(literal):
     return "''"
 
 
+def _structure_token(literal):
+    """A plain string as 'value'; any other string as an opaque ''."""
+    value = literal[1:-1]
+    return f"'{value}'" if PLAIN_STRING.fullmatch(value) else "''"
+
+
 def scan(text):
-    """Returns (code, source): code drops strings and comments, source drops comments."""
-    code, source, index = [], [], 0
+    """Returns (code, structure) with comments dropped from both.
+
+    code replaces every string with a placeholder; structure keeps plain
+    strings as 'value' and hides the content of every other string.
+    """
+    code, structure, index = [], [], 0
     while index < len(text):
         if text[index] in "'\"":
             end = _skip_string(text, index)
             code.append(_string_token(text[index:end]))
-            source.append(text[index:end])
+            structure.append(_structure_token(text[index:end]))
             index = end
             continue
         skipped = _skip_comment(text, index)
         if skipped != index:
-            source.append(" ")
+            structure.append(" ")
             index = skipped
             continue
         code.append(text[index])
-        source.append(text[index])
+        structure.append(text[index])
         index += 1
-    return "".join(code), "".join(source)
+    return "".join(code), "".join(structure)
 
 
 def _is_static(code, errors, name):
@@ -79,16 +93,41 @@ def _is_static(code, errors, name):
     return True
 
 
+def _returned_array(text):
+    """(start, end) of the body of the single `return [...]` array, or None."""
+    matches = RETURN_PATTERN.findall(text)
+    match = RETURN_PATTERN.search(text)
+    if len(matches) != 1 or match is None:
+        return None
+    depth = 0
+    for index in range(match.end() - 1, len(text)):
+        depth += {"[": 1, "]": -1}.get(text[index], 0)
+        if depth == 0:
+            return match.end(), index
+    return None
+
+
+def _is_top_level(text, span, position):
+    """True when position sits directly inside the returned array."""
+    start, end = span
+    if not start <= position < end:
+        return False
+    between = text[start:position]
+    return between.count("[") == between.count("]")
+
+
 def _block_body(text, errors, name):
-    """Returns the body of the single requirements block, or None."""
+    """Returns the body of the single top-level requirements block, or None."""
     if text.count("requirements") != 1:
         errors.append(f"{name}: requirements must be defined exactly once")
         return None
     match = BLOCK_PATTERN.search(text)
-    if match is None:
+    span = _returned_array(text)
+    if match is None or span is None or not _is_top_level(text, span, match.start()):
         errors.append(
-            f"{name}: requirements must be a literal "
-            "'requirements' => [...] block of 'min-*' => <int> entries"
+            f"{name}: requirements must be a literal top-level "
+            "'requirements' => [...] block of 'min-*' => <int> entries "
+            "in the single returned array"
         )
         return None
     return match.group(1)
@@ -132,7 +171,8 @@ def check_phpinsights_file(root, name, complexity, errors):
     if not path.is_file():
         errors.append(f"{name}: {MISSING} (phpinsights thresholds)")
         return
-    # Comments are dropped first, so a commented-out block never counts.
+    # Comments are dropped and non-plain strings hidden first, so a block that
+    # only exists in a comment or inside a string literal never counts.
     code, text = scan(path.read_text(encoding="utf-8"))
     if not _is_static(code, errors, name):
         return
