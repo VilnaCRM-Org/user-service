@@ -1019,3 +1019,10 @@ write_pinned_tree() {
   run python3 "$checker" "$tree"
   assert_success
 }
+
+@test "an escaped space does not start an image assignment" {
+  mkdir "$tree/scripts"
+  printf '%s\n' "printf '%s\\n' foo\\ X_IMAGE=redis:8" > "$tree/scripts/run.sh"
+  run python3 "$checker" "$tree"
+  assert_success
+}

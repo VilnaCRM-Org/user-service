@@ -64,8 +64,9 @@ def scan_text(root, path, table):
 
 
 def line_problems(shell, line):
-    """The image problems of one line of code: shell assignments and defaults whose name stands
-    outside quotes when it is shell text, Make or YAML assignments otherwise."""
+    """The image problems of one line of code: shell assignments and defaults whose separator and
+    name stand outside quotes and escapes when it is shell text, Make or YAML assignments
+    otherwise."""
     if not shell:
         return [
             problem
@@ -75,7 +76,11 @@ def line_problems(shell, line):
     plain = getattr(line, "plain", None) or [True] * len(line)
     matches = [
         *SH_DEFAULT.finditer(line),
-        *(m for m in SH_ASSIGN.finditer(line) if plain[m.start("name")]),
+        *(
+            m
+            for m in SH_ASSIGN.finditer(line)
+            if all(plain[m.start() : m.start("name") + 1])
+        ),
     ]
     problems = [image_problem(match.group("ref")) for match in matches]
     if SH_DEFAULT.search(line):
