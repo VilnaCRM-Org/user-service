@@ -13,6 +13,7 @@ SH_ASSIGN = re.compile(
     r"(?:^|[\s;&|(])(?:(?:export|readonly|declare|local|typeset)\s+(?:-\w+\s+)*)*"
     r"\w*_IMAGE\w*=(?P<ref>\"[^\"]*\"|'[^']*'|[^\s;&|)]+)"
 )
+WORD_BREAK = frozenset(" \t;&|()<>")
 LATEST = re.compile(r"[\w./-]+:latest(?![\w.-])")
 OVERRIDABLE = (
     "an environment variable can override this image pin; "
@@ -33,19 +34,17 @@ def check_script_images(root):
 
 
 def strip_comment(line):
-    """The line without its trailing shell comment: an unquoted `#` at the start or after a blank."""
+    """The line without its trailing shell comment: an unquoted `#` that starts a word."""
     quote, escaped = None, False
     for pos, char in enumerate(line):
         comment = char == "#" and not quote and not escaped
-        if comment and (pos == 0 or line[pos - 1].isspace()):
+        if comment and (pos == 0 or line[pos - 1] in WORD_BREAK):
             return line[:pos]
         quote, escaped = advance(quote, escaped, char)
     return line
 
 
 def line_problems(path, line):
-    if path.endswith(".sh"):
-        line = strip_comment(line)
     patterns = (SH_DEFAULT, SH_ASSIGN) if path.endswith(".sh") else (IMAGE_VAR,)
     problems = [
         image_problem(match.group("ref"))
@@ -60,6 +59,8 @@ def line_problems(path, line):
 def check_script_line(root, path, number, line):
     if line.lstrip().startswith("#"):
         return 0
+    if path.endswith(".sh"):
+        line = strip_comment(line)
     problems = line_problems(path, line)
     latest = LATEST.search(line)
     if latest and not problems:

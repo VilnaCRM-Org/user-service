@@ -599,7 +599,7 @@ write_pinned_tree() {
 
 @test "a trailing shell comment is not an image assignment" {
   mkdir "$tree/scripts"
-  printf 'echo ready # OLD_IMAGE=alpine:3.20\n# OLD_IMAGE=alpine:3.20\n' > "$tree/scripts/run.sh"
+  printf 'echo ready # OLD_IMAGE=alpine:3.20\n# OLD_IMAGE=alpine:3.20\necho ready # OLD_IMAGE=alpine:latest\necho ready;# OLD_IMAGE=alpine:3.20\n' > "$tree/scripts/run.sh"
   run python3 "$checker" "$tree"
   assert_success
   printf 'echo "#" X_IMAGE=alpine:3.20 # c\necho "# X_IMAGE=a:1"\n' > "$tree/scripts/run.sh"
