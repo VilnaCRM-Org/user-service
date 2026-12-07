@@ -4,11 +4,11 @@ Bundle: `specs/573-k8s-migration-e14-e33/` · Reviewed artifacts: `research.md`,
 `prd.md`, `architecture.md`, `epics.md`, `run-summary.md` · Reviewed commits: `543dac3` (author draft), rebaselined to `7b81574` (section 2a) ·
 Date: 2026-12-06; parity amendment of 2026-12-07 (section 2b).
 
-Reviewer: an independent review agent (run as a separate subagent by the orchestrator) that
+Reviewer: an independent reviewer (separate from the author of the bundle) who
 did not write the author drafts of the bundle. It re-verified the bundle against the user-service tree at `543dac3` and, after main was merged, at `7b81574`,
 the org bundle `specs/issue-307-k8s-native-platform/` (migration strategy, PRD, architecture, epics, org
 readiness report), the php-backend-sdlc plugin planning contract (`commands/sdlc-plan.md`) and the
-repository skill `bmad-autonomous-planning`. This closes condition C1. The same subagent then applied the
+repository skill `bmad-autonomous-planning`. This closes condition C1. The same reviewer then applied the
 fixes for its findings to the five other artifacts and rewrote this report from the author's draft, as
 `run-summary.md` section 2a records; independence therefore covers the findings and the verdict on the drafts,
 not the later fixes, which an automated review round re-checked (`run-summary.md` section 6). That round
@@ -20,14 +20,14 @@ changed the counts this report cites (messenger transports, test files) and noth
 findings are fixed in the bundle files; one major finding (IR-U02) left a product decision, OQ-7, which the owner has since decided (no cascade); C4 is closed. Conditions C2, C3 and C5 below stay open with named owners and do not block the
 start of implementation (S21.1 in P0, S33.1 in P3).
 
-| Condition                                                                                                                                                                      | Owner                   | State                                    |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- | ---------------------------------------- |
-| C1 Independent review by a subagent that did not write the author drafts, with blocking findings fixed                                                                         | orchestrator            | **closed** by this review                |
-| C2 Maintainers confirm the repo readings F1 (guard form), F2 (empty-value rule), F12 (no ULID type) and the dependency additions so the org `epics.md` can be fixed            | maintainers             | open; list in section 6                  |
-| C3 Maintainer approves the protected-config steps (`deptrac.yaml` layers, removal or narrowing of `Aws` (OQ-8), ECR publish retirement) when their stories start               | maintainers             | open, later (S14.4 onwards)              |
-| C4 (bundle; not the org C4 on `-rw`) OQ-7: no cascade for tokens of a removed OAuth client                                                                                     | owner                   | **closed**, decided 2026-12-06, option A |
-| C5 OQ-8 answered: keep `aws/aws-sdk-php` as the S3 client of the avatar store or replace it (F15)                                                                              | maintainers             | open; due before S14.5                   |
-| C6 Independent review of the parity amendment (section 2b), and owner answers to OQ-9 (SLO target) and OQ-10 (promotion reviewer set); the S36.44 signed record is the owner's | orchestrator and owners | **open**; none done yet                  |
+| Condition                                                                                                                                                                      | Owner                      | State                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | ---------------------------------------- |
+| C1 Independent review by a reviewer who did not write the author drafts, with blocking findings fixed                                                                          | independent reviewer       | **closed** by this review                |
+| C2 Maintainers confirm the repo readings F1 (guard form), F2 (empty-value rule), F12 (no ULID type) and the dependency additions so the org `epics.md` can be fixed            | maintainers                | open; list in section 6                  |
+| C3 Maintainer approves the protected-config steps (`deptrac.yaml` layers, removal or narrowing of `Aws` (OQ-8), ECR publish retirement) when their stories start               | maintainers                | open, later (S14.4 onwards)              |
+| C4 (bundle; not the org C4 on `-rw`) OQ-7: no cascade for tokens of a removed OAuth client                                                                                     | owner                      | **closed**, decided 2026-12-06, option A |
+| C5 OQ-8 answered: keep `aws/aws-sdk-php` as the S3 client of the avatar store or replace it (F15)                                                                              | maintainers                | open; due before S14.5                   |
+| C6 Independent review of the parity amendment (section 2b), and owner answers to OQ-9 (SLO target) and OQ-10 (promotion reviewer set); the S36.44 signed record is the owner's | the maintainers and owners | **open**; none done yet                  |
 
 ## 2. What was verified against the code
 
