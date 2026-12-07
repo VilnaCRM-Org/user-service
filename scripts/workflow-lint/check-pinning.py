@@ -19,13 +19,8 @@ Usage: check-pinning.py [repository-root]   (default: the repository containing 
 import os
 import sys
 
-from pinning_scan import (
-    check_compose,
-    check_dockerfiles,
-    check_git_clone,
-    check_script_images,
-    check_uses,
-)
+from pinning_images import check_compose, check_dockerfiles, check_script_images
+from pinning_scan import check_git_clone, check_uses
 
 
 def main(argv):
