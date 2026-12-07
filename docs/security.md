@@ -306,14 +306,15 @@ still holds a `$` after its `${VAR:-default}` parts are resolved (for example `$
 is rejected as unresolvable. The job `container` (a string or a mapping with `image`) and every
 `services.<name>.image` of a workflow are checked the same way, so an expression such as
 `${{ matrix.image }}` is rejected as unresolvable. The checks are schema-aware: `uses` is read only at
-`jobs.<id>.uses`, `jobs.<id>.steps[*].uses` and `runs.steps[*].uses` of a composite action, and an
+`jobs.<id>.uses`, `jobs.<id>.steps[*].uses` and `runs.steps[*].uses` of a composite action, the `runs.image` of a Docker
+action only when it is a `docker://` reference (a local `Dockerfile` path is exempt), and an
 image only at `services.<name>.image` of a compose file, so an `env: {uses: ...}` or a
 `labels: {image: ...}` entry is not mistaken for a reference. A `git clone` in a workflow or action
 must name a literal version tag with `--branch`, `--branch=` or `-b` (`v0.3.0`, `2.2.4`; a branch name
 or a variable is rejected). The `--branch` must belong to that clone's own command, not to a comment or
 another command; options end at `--`; when `--branch` is repeated the last value counts, as in git.
-Comment lines, here-document bodies and the literal bodies of `bash -c '...'` / `sh -c "..."` are parsed
-as shell, so a clone inside such a body is checked and a clone-looking line in a here-document is not.
+Comment lines and here-document bodies are skipped; the literal bodies of `bash -c '...'` / `sh -c "..."` are
+parsed as shell, so a clone inside such a body is checked and a clone-looking line in a here-document is not.
 The two Bats plugins are cloned at literal tags and the step fails unless the commit equals the pinned SHA.
 Scripts never let an environment variable override a pin: the gate rejects a `${X_IMAGE:-default}` in
 `scripts/*.sh`, and the pins are fixed constants (`readonly OPENAPI_DIFF_IMAGE=...` in

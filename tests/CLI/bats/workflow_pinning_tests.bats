@@ -162,6 +162,29 @@ write_pinned_tree() {
   assert_output --partial "file=.github/actions/a/action.yml,line=4"
 }
 
+@test "a Docker action image without a digest fails" {
+  mkdir -p "$tree/.github/actions/a"
+  printf 'runs:\n  using: docker\n  image: docker://alpine:3.8\n' > "$tree/.github/actions/a/action.yml"
+  run python3 "$checker" "$tree"
+  assert_failure
+  assert_output --partial "file=.github/actions/a/action.yml,line=3"
+  assert_output --partial "@sha256"
+}
+
+@test "a digest-pinned Docker action image passes" {
+  mkdir -p "$tree/.github/actions/a"
+  printf 'runs:\n  using: docker\n  image: docker://alpine:3.8@%s\n' "$DIGEST" > "$tree/.github/actions/a/action.yml"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
+@test "a local Dockerfile Docker action image passes" {
+  mkdir -p "$tree/.github/actions/a"
+  printf 'runs:\n  using: docker\n  image: Dockerfile\n' > "$tree/.github/actions/a/action.yml"
+  run python3 "$checker" "$tree"
+  assert_success
+}
+
 @test "zizmor through lint-workflows.sh fails on a seeded unpinned third-party action" {
   write_workflow "      - uses: someowner/someaction@v1"
   sed -i 's/^    runs-on: ubuntu-latest/    runs-on: ubuntu-latest\n    timeout-minutes: 5/' "$tree/.github/workflows/t.yml"

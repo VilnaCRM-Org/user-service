@@ -6,19 +6,20 @@ Fails (exit 1, one `::error file=...,line=...::` annotation per finding) when:
 - a `uses:` in .github/workflows or .github/actions is not a local `./` path, a
   `docker://...@sha256:<64 hex>` reference or `owner/repo[/path]@<40 hex SHA>` followed by a
   `# vX.Y.Z` version comment;
-- a job `container` or service `image` of a workflow, an `image:` of a docker-compose file, a Dockerfile
-  `FROM` (a reference to an earlier build stage is fine) or a `*_IMAGE` default of the Makefile or
-  scripts/*.sh is not `name:tag@sha256:<64 hex>`; a `${X_IMAGE:-default}` in scripts/*.sh is an
-  environment-overridable pin and fails too;
+- a job `container` or service `image` of a workflow, an `image:` of a docker-compose file, a
+  Dockerfile `FROM` (a reference to an earlier build stage is fine) or a `*_IMAGE` default of the
+  Makefile or scripts/*.sh is not `name:tag@sha256:<64 hex>`; a `${X_IMAGE:-default}` in
+  scripts/*.sh is an environment-overridable pin and fails too;
 - a `:latest` image reference appears in the Makefile, scripts/*.sh or a workflow;
 - a `git clone` in a workflow or action has no `--branch`/`-b`, or its value is not a literal
   version tag such as v1.2.3 (a default branch, a branch name or a variable is floating).
 
-YAML is parsed with PyYAML, so every spelling of a key is seen, and only the places where GitHub Actions
-or Compose read a key are checked (`jobs.<id>.uses`, `steps[*].uses`, `runs.steps[*].uses`,
-`services.<n>.image`). The gate fails closed: it exits 1 when PyYAML is missing, when the root is not a directory or has no .github/workflows/*.yml|*.yaml
-file, and when a YAML file cannot be parsed. There is no ignore mechanism and no environment
-override: fix the cause.
+YAML is parsed with PyYAML, so every spelling of a key is seen, and only the places where GitHub
+Actions or Compose read a key are checked: `jobs.<id>.uses`, `steps[*].uses`, `runs.steps[*].uses`,
+`runs.image` of a Docker action, `jobs.<id>.container`, `jobs.<id>.services.<n>.image` and the
+`services.<n>.image` of a compose file. The gate fails closed: it exits 1 when PyYAML is missing,
+when the root is not a directory or has no .github/workflows/*.yml|*.yaml file, and when a YAML
+file cannot be parsed. There is no ignore mechanism and no environment override: fix the cause.
 
 Usage: check-pinning.py [repository-root]   (default: the repository containing this script)
 """

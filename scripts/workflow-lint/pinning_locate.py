@@ -62,6 +62,12 @@ def action_uses(document):
     yield from step_values(values(document, "runs"), "uses")
 
 
+def action_images(document):
+    """The `runs.image` of a Docker container action (a `docker://` reference or a local path)."""
+    for runs in values(document, "runs"):
+        yield from values(runs, "image")
+
+
 def workflow_runs(document):
     yield from step_values(jobs(document), "run")
 
