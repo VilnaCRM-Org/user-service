@@ -16,6 +16,13 @@ DYNAMIC_PATTERN = re.compile(r"[$(.`]|<<<|::(?!class\b)")
 # so a block written inside a string literal can never look like code.
 PLAIN_STRING = re.compile(r"[\w\-./:@ ]*")
 RETURN_PATTERN = re.compile(r"\breturn\s*\[")
+# Before the returned array only the open tag, the strict-types declaration and
+# use imports may appear; after it, only the terminating semicolon.
+PREAMBLE_PATTERN = re.compile(
+    r"\s*<\?php\s*(?:declare\(strict_types=1\);\s*)?"
+    r"(?:use\s+[A-Za-z_\\][\w\\]*(?:\s+as\s+\w+)?\s*;\s*)*"
+)
+TAIL_PATTERN = re.compile(r"\s*;\s*")
 
 
 def _skip_string(text, index):
@@ -95,15 +102,18 @@ def _is_static(code, errors, name):
 
 def _returned_array(text):
     """(start, end) of the body of the single `return [...]` array, or None."""
-    matches = RETURN_PATTERN.findall(text)
     match = RETURN_PATTERN.search(text)
-    if len(matches) != 1 or match is None:
+    if match is None or not PREAMBLE_PATTERN.fullmatch(text, 0, match.start()):
         return None
     depth = 0
     for index in range(match.end() - 1, len(text)):
         depth += {"[": 1, "]": -1}.get(text[index], 0)
         if depth == 0:
-            return match.end(), index
+            # The array must be the whole return expression: no ternary,
+            # operator or second statement may follow it.
+            if TAIL_PATTERN.fullmatch(text, index + 1):
+                return match.end(), index
+            return None
     return None
 
 
@@ -116,6 +126,12 @@ def _is_top_level(text, span, position):
     return between.count("[") == between.count("]")
 
 
+def _ends_cleanly(text, end):
+    """True when the block's value is followed only by `,` or the closing `]`."""
+    rest = text[end:].lstrip()
+    return rest[:1] in (",", "]")
+
+
 def _block_body(text, errors, name):
     """Returns the body of the single top-level requirements block, or None."""
     if text.count("requirements") != 1:
@@ -123,11 +139,17 @@ def _block_body(text, errors, name):
         return None
     match = BLOCK_PATTERN.search(text)
     span = _returned_array(text)
-    if match is None or span is None or not _is_top_level(text, span, match.start()):
+    if (
+        match is None
+        or span is None
+        or not _is_top_level(text, span, match.start())
+        or not _ends_cleanly(text, match.end())
+    ):
         errors.append(
             f"{name}: requirements must be a literal top-level "
             "'requirements' => [...] block of 'min-*' => <int> entries "
-            "in the single returned array"
+            "in the single returned array, and that array must be the "
+            "whole return expression"
         )
         return None
     return match.group(1)

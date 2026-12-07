@@ -631,6 +631,24 @@ PHP
   expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be a literal top-level"
 }
 
+@test "a phpinsights returned array followed by a ternary fails" {
+  setup_lockdown_repo
+  sed -i 's/^]];$/]] ? [] : [];/' "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be a literal top-level"
+}
+
+@test "a phpinsights requirements block followed by a ternary fails" {
+  setup_lockdown_repo
+  sed -i 's/^]];$/] ? [] : []];/' "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be a literal top-level"
+}
+
+@test "a phpinsights statement before the returned array fails" {
+  setup_lockdown_repo
+  sed -i 's/^return \[/const X = 1;\nreturn [/' "$TEMP_REPO/phpinsights.php"
+  expect_lockdown_failure "Invariant violated in phpinsights.php: requirements must be a literal top-level"
+}
+
 @test "a spread entry in the phpinsights requirements fails" {
   setup_lockdown_repo
   sed -i "s/'min-style' => 100,/'min-style' => 100,\n    ...\$more,/" "$TEMP_REPO/phpinsights.php"
