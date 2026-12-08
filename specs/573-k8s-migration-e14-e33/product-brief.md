@@ -18,7 +18,8 @@ Flag and Argo CD with signed images.
 Make user-service a hardened, flag-controlled, Kafka-and-Prometheus service with no SQS or SES SDK transport (and no AWS SDK at all unless OQ-8 keeps it as the S3 client of the avatar store), and move its
 persistence from MongoDB to PostgreSQL 19 through Doctrine ORM, without changing any observable behaviour
 of the REST and GraphQL API, OAuth 2.0 (its contract; under A1-false user-bound OAuth tokens and codes are not carried over, so OAuth users sign in once, `US-ADR-14`), first-party sessions and refresh tokens, two-factor authentication or social
-sign-in (except for users excluded under `US-ADR-14` (b) and their dependents (c), whose sessions, refresh tokens and recovery codes are not exported). The move is protected by tests that pin today's behaviour before any code changes, by a P0 spike
+sign-in (except for users excluded under `US-ADR-14` (b) and their dependents (c): they lose the account itself (the `users` row, category (b)), its sessions, its refresh tokens through the session, password reset tokens, pending 2FA, recovery codes, social identities, social identity unlinks, email change requests, passkey credentials and passkey challenges, and the runbook,
+T14.11.1, e-mails them before the freeze). The move is protected by tests that pin today's behaviour before any code changes, by a P0 spike
 on the risky cases, and by a rehearsed data migration that is built even though the strategy assumes
 (A1-true) there is no live data.
 
@@ -28,7 +29,9 @@ on the risky cases, and by a rehearsed data migration that is built even though 
   - Need: the same endpoints, tokens and error formats
   - How this plan serves them: behaviour-pinning tests first (S33.1); contract diffs stay green (`openapi-diff`, GraphQL inspector, Schemathesis)
 - **Who:** Signed-in end users
-  - Need: first-party sessions, refresh tokens, 2FA and recovery codes survive the move, except for users excluded under the `US-ADR-14` maintainer decision (a plaintext 2FA secret, category (b)) and their dependents (category (c)), whose sessions, refresh tokens and recovery codes are not exported; under A1-false user-bound OAuth tokens and codes do not survive either and
+  - Need: first-party sessions, refresh tokens, 2FA and recovery codes survive the move, except for users excluded under the `US-ADR-14` maintainer decision (a plaintext 2FA secret, category (b)) and their dependents (category (c)), who lose the account itself (the `users` row, category (b)), its sessions, its refresh tokens through the session, password reset tokens, pending
+    2FA, recovery codes, social identities, social identity unlinks, email change requests, passkey credentials and passkey challenges; the exclusion report (T33.11.2, counted in T33.12.3) lists them for the maintainer decision, before the freeze the runbook (T14.11.1) e-mails each of them that the account is not carried over and how to register again or contact support; under
+    A1-false user-bound OAuth tokens and codes do not survive either and
     OAuth users sign in once (`US-ADR-14`)
   - How this plan serves them: keys are sealed and never regenerated (S14.10); atomic guards keep single-use semantics (S33.8)
 - **Who:** Service developers

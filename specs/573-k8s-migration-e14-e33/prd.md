@@ -90,8 +90,9 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Org ref: FR-58, FR-73, NFR-12
   - Stories: S14.10
 - **ID:** US-FR-15
-  - Requirement: If A1 is false, the service shall provide a rehearsed snapshot, freeze, drain (the freeze first, so no new registration is queued; the registration consumer `insert-user-batch` keeps running until its queue shows zero visible messages, is then stopped, and its in-flight jobs are acknowledged before the dump; `send-email`, `notification-events` and
-    `domain-events` empty and their failure queues reviewed before the switch, since they do not write the user store), export, import,
+  - Requirement: If A1 is false, the service shall provide a rehearsed snapshot, freeze, drain (the freeze first, so no new registration is queued; the registration consumer `insert-user-batch` keeps running until its queue shows zero visible messages, is then stopped, and its in-flight jobs are acknowledged before the dump; `domain-events` too, defensively (it is normally
+    empty today, but its handler would run subscribers that write the user store for a queued message or a later async bus): its old worker keeps consuming until zero visible and zero in-flight messages and `failed-domain-events` is reviewed and empty before the dump; `send-email` and `notification-events` empty and their failure queues reviewed before the switch only, since
+    they do not write the user store), export, import,
     dual-read and switch runbook with a measured freeze of 15 minutes or less. Rollback to the old store is allowed only while the freeze is held (no live application write
     reaches PostgreSQL then, only the migration writes); lifting the freeze after the post-switch
     checks is the point of no return, and later recovery is forward only.

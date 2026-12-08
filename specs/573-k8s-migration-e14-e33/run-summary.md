@@ -552,17 +552,43 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 15 (review of the dump gate and of what exclusion loses, 2 findings)
+
+1. `domain-events` exempted from the dump gate: VALID, as a defensive gate. `config/services.yaml` aliases
+   `EventBusInterface` to `InMemorySymfonyEventBus`, which runs subscribers inside the request, and nothing wires
+   `ResilientAsyncEventBus`, so the transport is normally empty today. But `DomainEventMessageHandler` runs every
+   `app.event_subscriber` subscriber for each envelope on it, so the gate covers a message already queued and a later
+   switch to the async bus. Subscribers that write the user store: `UserConfirmedEventSubscriber` (deletes a token through
+   `TokenRepositoryInterface`), `EmailChangeRequestedEventSubscriber` (`deleteByUserId` then `save`) and
+   `UserRegisteredEventSubscriber` (saves the confirmation token through `SendConfirmationEmailCommandHandler`,
+   `tokenRepository->save`). A message handled after the dump would change the old store and leave PostgreSQL behind.
+   `send-email` (the mailer
+   handler) and `notification-events` (`PublishAccountNotificationMessageHandler`, which publishes to the company bus)
+   do not write the store, so they stay switch-only. Now: the freeze stops the producers, the old worker consumes
+   `domain-events` until zero visible and zero in-flight messages, and `failed-domain-events` is reviewed and empty
+   before the dump. Changed: T14.11.1, T14.11.2 (Verify), the drain paragraph of `US-ADR-14`, US-FR-15 and the S14.11 AC.
+2. Exclusion understated in `product-brief.md`: VALID. Under `US-ADR-14` (b) the `users` row is never imported, so the
+   user loses the account itself, and (c) removes the dependents by logical user id: sessions, refresh tokens (through
+   the session), password reset tokens, pending 2FA, recovery codes, social identities, social identity unlinks, email
+   change requests, passkey credentials and challenges. Both brief entries now list them. Notification: the exclusion
+   report (T33.11.2, counted in T33.12.3) lists the records for the maintainer decision. No task told an excluded user,
+   so the existing T14.11.1 announcement is extended (no new task, counts unchanged): before the freeze the runbook
+   e-mails every user listed under (b) in the exclusion report that the account is not carried over and how to register
+   again or contact support. `US-ADR-14` states it next to the (b) maintainer decision, and the brief points to T14.11.1.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `e7c95b3647967384594023a4777d2e2b2c74942dee5990b5c98584b545a8fc29` |
-| `epics.md`                    | `36ca75aebfb077473c6f5bd35a6e7e12fb680002bfdb15b9709ce31ba13c4dd9` |
+| `architecture.md`             | `c406e88866207d5266221704d857b4d0871eecabff9a105b5c1ec825b5b4294f` |
+| `epics.md`                    | `62f852c8898efb0f3d24632fa10a8e25df09fa558839a24e55c379a8b24bd94d` |
 | `implementation-readiness.md` | `22062871066df6cb558ba8cecc212eb84faa61873ae1a18f44359a55b2527046` |
-| `prd.md`                      | `30d3ce1143c26fffc6b3e821bb9f38dc49a9f95fd59f438b87241d01d7a43cad` |
-| `product-brief.md`            | `8ced6f98e48459ff070312ab4cffd8439608004ae7c6356bd89e1c446262408c` |
+| `prd.md`                      | `77811cb20d8ea939286b17881b5299b2a3915c9d5ecda1789e100c5c5c5ec6dc` |
+| `product-brief.md`            | `fa57bb5dd869699c1ef90aab441795021c1c9353d4442779787a00758b027f63` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
 This file cannot contain its own hash.
