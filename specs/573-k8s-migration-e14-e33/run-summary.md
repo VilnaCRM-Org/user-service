@@ -673,16 +673,31 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 20 (automated review of 07812be, 2 findings)
+
+1. Raw token in the payload versus US-NFR-11: VALID. `PasswordResetToken` stores only a SHA-256 hash and its comment says
+   the plain token is never persisted, so the encrypted mail-intent payload would be the one place a raw token is stored.
+   The mail must carry the raw token, so this is recorded as a bounded exception rather than a redesign: US-NFR-11 and
+   US-FR-5 name the payload as the only place, with its controls (encrypted with the 2FA mechanism and key from the
+   mounted Secret, never logged, NULL at the mark, purged by `created_at` at the longest token lifetime), and the token
+   tables still hold only the hash. The residual risk (a holder of the 2FA key with read access to a pending row can
+   recover a live token until the send or the purge) is stated once, in the US-ADR-9 payload paragraph.
+2. Purge without an index: VALID. The purge filters by `created_at` and sent rows are retained. T14.2.3 now adds a partial
+   index on `created_at` where `status` is `pending` or `claimed` to its migration, and its Verify asserts the index and
+   that the purge query uses it; the US-ADR-9 column list mentions it.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `db9868a88622a2aad15882247a3c5c44d05f84110ff232e0076c0e5bf949939d` |
-| `epics.md`                    | `8184559347660a943edeca652b357474433210d4efe78fed3f86287502fe06a9` |
+| `architecture.md`             | `9e2268d3f49a8d1cdca114d73d05b0ef2102a2273b3c310577a6a200d83a636b` |
+| `epics.md`                    | `c13e5d6d46fe762da4e3a1877dc2ef7a468f6e6aa4330dd622ba7c1a82cc9382` |
 | `implementation-readiness.md` | `19a9cb4985892f6d0a4f4f3a090059069fe7ee4fac3f7eae09fb394e1388e5f1` |
-| `prd.md`                      | `3f37c1ca6278e675ac61d8f79aa9ec06159237a7c2913d0ce53014dcf2259bc7` |
+| `prd.md`                      | `babc3f138a44ef3fc6b6f9bea734b8708aa13023e7cdc383d528319c2fda77d1` |
 | `product-brief.md`            | `fa57bb5dd869699c1ef90aab441795021c1c9353d4442779787a00758b027f63` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 

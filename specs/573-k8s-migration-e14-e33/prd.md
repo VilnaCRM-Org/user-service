@@ -35,7 +35,8 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Stories: S14.1, S14.10
 - **ID:** US-FR-5
   - Requirement: Every Messenger handler and every domain-event subscriber shall be idempotent under redelivery, keyed by message or event id, and a static check shall fail the build for a handler without a declared idempotency strategy. Non-transactional effects (e-mail) shall in addition be claimed in a durable delivery record unique on `(event_id, event_type, subscriber,
-message_role)`, written as a pending intent in the same transaction as the token state (the encrypted payload: recipient, subject, body, template name and template context, rendered at send time, encrypted with the existing 2FA secret mechanism and key, never logged, cleared at the mark and purged by `created_at` after the longest token lifetime) and sent only from the
+message_role)`, written as a pending intent in the same transaction as the token state (the encrypted payload: recipient, subject, body, template name and template context, rendered at send time, encrypted with the existing 2FA secret mechanism and key, never logged, cleared at the mark and purged by `created_at` after the longest token lifetime; this payload is the only place
+    a raw token is stored, a bounded exception to the hashed tokens of US-NFR-11, and the token tables still hold only the hash) and sent only from the
     committed intent, by the handler or, when a redelivery is
     skipped as already processed, by a mail relay in the
     existing relay worker, then marked sent after the send, with a lease and a fencing token; SMTP delivery is
@@ -303,7 +304,7 @@ to a row of the parity audit (see `epics.md` section 7).
   - Measure: composer and grep gates; Tilt up
   - Org ref: NFR-24
 - **ID:** US-NFR-11
-  - Requirement: Security non-regression: Argon2id recovery codes, hashed reset and refresh tokens, 2FA secret encryption and constant-time comparisons are untouched; no PII in `user.events.v1` beyond the agreed fields.
+  - Requirement: Security non-regression: Argon2id recovery codes, hashed reset and refresh tokens (the token tables keep only the hash; the one exception is the encrypted mail-intent payload of US-FR-5, which holds the raw token until the mark or the purge), 2FA secret encryption and constant-time comparisons are untouched; no PII in `user.events.v1` beyond the agreed fields.
   - Measure: existing security specs' tests stay green; event schema test
   - Org ref: NFR-26
 - **ID:** US-NFR-12

@@ -609,8 +609,9 @@ Org: 3 days · P3 wave 3 · Depends on: S13.3 (repo adds S33.3 for the idempoten
   new task). The claim, the takeover, the mark and the release each run and commit in their own short
   transaction on a separate connection, after the handler transaction and never
   inside the `doctrine_transaction` of the message
-  - Files: `ConfirmationEmailSentEventSubscriber`, `PasswordResetEmailSentEventSubscriber`, `UserRegisteredEventSubscriber` and peers, `migrations/Version<timestamp>MailDeliveries.php` (new), `src/Shared/Infrastructure/Adapter/MailDeliveryRecord.php` (new, existing `Adapter` directory)
-  - Verify: a stored pending `payload` is not readable in plaintext (the stored ciphertext holds no raw token and no recipient address, including inside the template context), is absent from the logs and is NULL after the mark, a relay send renders the same HTML as the fast path, a crash after the intent commit with the redelivery skipped by `processed_messages` is sent once by
+  - Files: `ConfirmationEmailSentEventSubscriber`, `PasswordResetEmailSentEventSubscriber`, `UserRegisteredEventSubscriber` and peers, `migrations/Version<timestamp>MailDeliveries.php` (new, with a partial index on `created_at` where `status` is `pending` or `claimed` for the purge), `src/Shared/Infrastructure/Adapter/MailDeliveryRecord.php` (new, existing `Adapter` directory)
+  - Verify: the partial index on `created_at` exists (asserted from `pg_indexes`) and the purge query uses it (`EXPLAIN`); a stored pending `payload` is not readable in plaintext (the stored ciphertext holds no raw token and no recipient address, including inside the template context), is absent from the logs and is NULL after the mark, a relay send renders the same HTML as the
+    fast path, a crash after the intent commit with the redelivery skipped by `processed_messages` is sent once by
     the relay with the stored token, and the purge deletes only a row the relay could not send
     before the longest token
     lifetime, keeps a younger one and raises the alert; double-delivery test sends one mail per `message_role` (the e-mail change sends both its mails and a retry of each is suppressed once
