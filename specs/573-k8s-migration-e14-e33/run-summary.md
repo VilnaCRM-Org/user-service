@@ -578,16 +578,42 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 16 (review of the dump gate, 3 findings)
+
+1. In-flight requests during the dump: VALID. The freeze at the gateway route stops new requests, but requests the old
+   pods had already admitted can still write the user store synchronously while the dump runs. A gateway request count
+   has no provisioned source in the repository, so the gate is observed pod-side instead: after the freeze, in parallel
+   with the queue drain, the old release's web instances are stopped (scaled to zero) under graceful shutdown (SIGTERM,
+   the drain and grace period of US-NFR-3), and the dump requires zero running old web instances. A request that
+   outlives the grace period is never treated as done: the runbook aborts the cutover (old web instances restored,
+   freeze lifted, old store authoritative); the request timeout is only an alarm for that abort. Rollback while the
+   freeze is held also scales the old web instances back up (T14.11.3, architecture rollback paragraph).
+2. Shared worker: VALID. `infrastructure/supervisor/supervisord.conf:14-15` runs one `messenger-consume` program (10
+   processes) for `send-email`, `insert-user-batch` and `domain-events` together. The runbook keeps it running until
+   `insert-user-batch` and `domain-events` both show zero visible messages, `failed-domain-events` is reviewed and empty
+   and `send-email` is 0 too, then stops it with its in-flight jobs acknowledged before the dump. `notification-events`
+   is a separate program and stays switch-only. Changed: T14.11.1, T14.11.2 (Verify), T14.11.3, the drain and rollback
+   paragraphs of `US-ADR-14`, US-FR-15 and the S14.11 AC.
+3. Remaining switch-only wording: VALID. US-FR-15 still stopped the registration consumer alone at zero and called
+   `send-email` switch-only. It now matches T14.11.1 and `US-ADR-14`: the shared worker is stopped only when
+   `insert-user-batch`, `domain-events` and `send-email` are zero and `failed-domain-events` is reviewed and empty; only
+   `notification-events` (with the `failed-send-email` and `failed-notification-events` review) is switch-only. A
+   `send-email` backlog that does not clear is covered by the 15-minute freeze alarm and the rollback. The bundle was
+   grepped for other registration-consumer-only or `send-email` switch-only wording; the S14.11 AC switch Given stays
+   true (a message left on `send-email` still blocks the switch).
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `c406e88866207d5266221704d857b4d0871eecabff9a105b5c1ec825b5b4294f` |
-| `epics.md`                    | `62f852c8898efb0f3d24632fa10a8e25df09fa558839a24e55c379a8b24bd94d` |
+| `architecture.md`             | `f8143c1142529eb5ebd091a97b129beb703622539ce3887021dd2a2039573a1c` |
+| `epics.md`                    | `8e3340bce2b61f7513af5cd8d702f723fd3cc0c3ca6b36909816c796311c024b` |
 | `implementation-readiness.md` | `22062871066df6cb558ba8cecc212eb84faa61873ae1a18f44359a55b2527046` |
-| `prd.md`                      | `77811cb20d8ea939286b17881b5299b2a3915c9d5ecda1789e100c5c5c5ec6dc` |
+| `prd.md`                      | `98959e48ee012463687bc2acbb3c6d2680832b4c08e6787c3a61cc726f93ec9d` |
 | `product-brief.md`            | `fa57bb5dd869699c1ef90aab441795021c1c9353d4442779787a00758b027f63` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
