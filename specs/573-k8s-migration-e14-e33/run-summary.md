@@ -463,16 +463,28 @@ refresh token with a null `access_token` that must land in the exclusion report.
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 10 (fourth automated review of the parity commits, 2 findings)
+
+1. `US-ADR-14` listed exclusion categories (a) to (c) only, and (c) covers dependents of an excluded user, while the
+   OAuth rule excludes user-bound OAuth rows of every user: VALID. The OAuth rule is now its own category (d),
+   `ambiguous OAuth identity`, for every user, stated as the rule first and the reason after it. T33.11.1 lists (a) to
+   (d) in that order, US-FR-28 names the four categories, and the S33.11 and S33.12 AC refer to category (d); the
+   S33.12 Given now says "every OAuth refresh token", as T33.11.1 does.
+2. US-FR-28 was one run-on sentence: VALID. It now states the policy with its four categories, then the OAuth
+   exclusion (rule, then the e-mail reason, refresh tokens included), then the client-credentials carve-out.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `f2786b73b06b09cb5fd5811afbb00455cf6f74f108042a0018585b9600d6045e` |
-| `epics.md`                    | `82aff1d240c7499492056d38c59d52236514a402dc920b90032651f5efce4220` |
+| `architecture.md`             | `767aaba94282ad81403e11ddabbf4610e3f688a5cb8525cc35c7451f2e17ab6a` |
+| `epics.md`                    | `df588590cffea0d464335751e85e0225c8c56801818087cfbdb814681b75c152` |
 | `implementation-readiness.md` | `00e062ec79a8f310ea4fa6693eba86ec5b0f8105f24fb612b28c606506246639` |
-| `prd.md`                      | `4465705c8b8d1bcb5262b1ba662e15d1d5ea235ef116a338ca2bdec72a703b40` |
+| `prd.md`                      | `e959e9fe2d02f3500920ee31eb247a75c8c387f2a8101725ad59ba951c1ad4f3` |
 | `product-brief.md`            | `70770107187279775e4625609e06108a6451420ad60e33add531f4d9530d7791` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 

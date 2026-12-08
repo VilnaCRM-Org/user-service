@@ -454,11 +454,9 @@ mutation test and quality gates, When run, Then thresholds stay at or above curr
 Org: 5 days · P3 wave 5 · Depends on: S33.4 · Human-only: no · Traces: FR-73 · Repo req: US-FR-28
 
 - **Task:** T33.11.1 Read-only legacy source adapter over a MongoDB-compatible store (BSON to canonical arrays); `mongodb/mongodb` in `require-dev`, `ext-mongodb` stays in `frankenphp_base` until T33.10.1 moves it to the dev/test and `legacy_migration` stages, services registered only in the `legacy` Symfony environment (`US-ADR-14`); **[protected]** request through the label a
-  `deptrac.yaml` layer `MongoDB` (`^MongoDB\\.*`) allowed from Infrastructure, removed again by T14.11.4; the reader also owns the shared eligibility and exclusion policy of `US-ADR-14` (`classify`: eligible, or excluded with a reason: expired or consumed passkey challenge, plaintext 2FA secret, dependent of an excluded user by logical user id, transitively: sessions, reset
-  tokens, pending 2FA, recovery codes, social identities, e-mail change requests, passkey credentials and challenges, unlinks, refresh tokens through their session; user-bound OAuth access tokens and codes (a non-null `user_identifier`) and every OAuth refresh token (also one with a null or dangling `access_token`; the client-credentials grant issues none) are excluded as
-  `ambiguous OAuth identity`, while client-credentials access tokens (null `user_identifier`) are imported, because
-  `user_identifier` is the e-mail and nothing proves whose address it was when the token was issued, see
-  `US-ADR-14`; `US-ADR-14`), called by export and verify
+  `deptrac.yaml` layer `MongoDB` (`^MongoDB\\.*`) allowed from Infrastructure, removed again by T14.11.4; the reader also owns the shared eligibility and exclusion policy of `US-ADR-14` (`classify`: eligible, or excluded with a reason, in the order of `US-ADR-14`: (a) expired or consumed passkey challenge, (b) plaintext 2FA secret, (c) dependent of an excluded user by logical
+  user id, transitively: sessions, reset tokens, pending 2FA, recovery codes, social identities, e-mail change requests, passkey credentials and challenges, unlinks, refresh tokens through their session, (d) `ambiguous OAuth identity` for every user: user-bound OAuth access tokens and codes (a non-null `user_identifier`) and every OAuth refresh token (also one with a null or
+  dangling `access_token`; the client-credentials grant issues none); client-credentials access tokens (null `user_identifier`) are imported; the reason is that `user_identifier` is the e-mail and nothing proves whose address it was when the token was issued), called by export and verify
   - Files: `src/User/Infrastructure/Adapter/LegacyStoreReader.php` (existing `Adapter` directory), `composer.json` (`require-dev`), `Dockerfile` (`legacy_migration` stage), `config/services_legacy.yaml` (new), `config/services.yaml` (exclude the three files from the default scan), `deptrac.yaml`
   - Verify: fixture store reads all 15 collections, `make deptrac`
 - **Task:** T33.11.2 `app:export-legacy-store`: batches through the ORM mapping, computes `normalized_email`, reports collisions, resumable by collection and last id, `--dry-run`; writes only eligible records under the shared policy of T33.11.1 and an exclusion report
@@ -477,7 +475,7 @@ Org: 5 days · P3 wave 5 · Depends on: S33.4 · Human-only: no · Traces: FR-73
 AC: Given a fixture store, When exported and imported, Then counts equal and the dual-read finds no
 difference. Given a changed record, When verified, Then the verifier reports it. Given expired or consumed passkey challenges and a user with a plaintext 2FA secret, with a session, its refresh token, a recovery code, an access token keyed by the user's e-mail and a refresh token of that user, and with an excluded user's old address reassigned to an eligible user who has an
 OAuth access token still keyed by that address, and with a client-credentials access token (null `user_identifier`) and a refresh token whose `access_token` is null, in the fixture store, When exported and verified, Then they are absent from the eligible counts, hashes and checksum and present, counted and verified separately, in the exclusion report; every user-bound OAuth
-access token and code and every refresh token (the one with a null `access_token` included) is in the report as `ambiguous OAuth identity` and none is in the target, while the client-credentials token is imported and counted as eligible, and the verifier does
+access token and code and every OAuth refresh token (the one with a null `access_token` included) is in the report as category (d), `ambiguous OAuth identity` (the others as (a) to (c)), and none is in the target, while the client-credentials token is imported and counted as eligible, and the verifier does
 not count them as eligible. Sequencing note: S33.10
 removes the MongoDB driver from the production image, so the tools run from the separate `legacy_migration`
 image stage defined in T33.11.1 with `APP_ENV=legacy` and are not part of the runtime image (`US-ADR-14`);
@@ -496,7 +494,7 @@ FR-73 · Repo req: US-FR-29 (contributes to US-FR-15) · Conditional on A1-false
 | T33.12.4 Failure path: on mismatch the rehearsal fails and the old store stays authoritative                                               | runbook section                                  | exercised once with a planted difference |
 
 AC: Given the copy, When the rehearsal runs, Then counts, indexes and checksums match over the eligible set, the exclusion report is recorded, and the freeze
-duration is recorded. Given user-bound OAuth tokens, codes and refresh tokens in the copy, When the rehearsal report is written, Then it lists their count per table as excluded `ambiguous OAuth identity` and none is in the target. Given a mismatch, When verified, Then the rehearsal fails and the old store stays
+duration is recorded. Given user-bound OAuth access tokens and codes and every OAuth refresh token in the copy, When the rehearsal report is written, Then it lists their count per table as excluded category (d), `ambiguous OAuth identity` and none is in the target. Given a mismatch, When verified, Then the rehearsal fails and the old store stays
 authoritative.
 
 ## Section 3. E14 Run user-service on Kubernetes (#573)

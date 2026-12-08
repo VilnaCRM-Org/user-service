@@ -162,10 +162,9 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Org ref: FR-66
   - Stories: S33.10
 - **ID:** US-FR-28
-  - Requirement: A one-off export through the ORM mapping and a dual-read verifier (counts, per-record comparison, checksums over the eligible set) shall exist so a live MongoDB-compatible store with all 15 collections can be moved; both apply one eligibility and exclusion policy (expired or consumed passkey challenges, users with a plaintext 2FA secret, and every record that
-    depends on an excluded user by logical user id, transitively, through session and the other user-id references; user-bound OAuth access tokens and codes and every OAuth refresh token (also one with a null `access_token`) are excluded as ambiguous (client-credentials access tokens, which have no user, are imported, and that grant issues no refresh tokens), because the token
-    identity is an e-mail that nothing proves belonged to the same user when it was issued), and
-    the excluded records are counted and verified separately in an exclusion report.
+  - Requirement: A one-off export through the ORM mapping and a dual-read verifier (counts, per-record comparison, checksums over the eligible set) shall exist so a live MongoDB-compatible store with all 15 collections can be moved; both apply one eligibility and exclusion policy of four categories: (a) expired or consumed passkey challenges, (b) users with a plaintext 2FA
+    secret, (c) every record that depends on an excluded user by logical user id, transitively, through session and the other user-id references, and (d) `ambiguous OAuth identity`. Category (d) applies to every user: user-bound OAuth access tokens and codes and every OAuth refresh token (also one with a null `access_token`) are excluded, because the token identity is an e-mail
+    that nothing proves belonged to the same user when it was issued. Client-credentials access tokens, which have no user, are imported, and that grant issues no refresh tokens. The excluded records are counted and verified separately in an exclusion report.
   - Acceptance: fixture store round trip; mutated record reported
   - Org ref: FR-73
   - Stories: S33.11
