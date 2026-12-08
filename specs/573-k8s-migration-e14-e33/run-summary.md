@@ -518,17 +518,36 @@ Counts after this round: 35 stories, 213 tasks (no task added; T14.14.10 and T14
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 13 (automated review against 8b94d85, 3 findings, checked at 6b68b58)
+
+1. S33.11 AC fixture: VALID. One sentence mixed the excluded records with the imported client-credentials token. It now
+   names the excluded records by category ((a) challenges, (b) the plaintext 2FA user, (c) its session, refresh token and
+   recovery code, (d) the OAuth tokens and refresh tokens) and keeps the client-credentials token as imported, eligible
+   and compared by hash.
+2. "Drain queues to 0": VALID. `UserRegisteredBatchMessageHandler` calls `userRepository->save()` and only then
+   `$ack->ack()`, so a job in flight is not yet in the store. T14.11.1 now stops the registration consumer
+   (`insert-user-batch`) until the switch and defines the gate (zero visible messages, zero unacknowledged or in-flight
+   jobs) before the dump. The general drain stays: `config/packages/messenger.yaml` also routes `send-email`,
+   `notification-events` and `domain-events` with their failure queues, so those are drained to 0 and the failure queues
+   reviewed before the switch (they do not write the user store, so they need not hold the snapshot gate). The S14.11 AC
+   has a Given for each, and the drain paragraph of `US-ADR-14` and US-FR-15 say the same.
+3. Survival claim in `product-brief.md`: VALID. Sessions, refresh tokens and recovery codes of users excluded under the
+   maintainer decision (category (b)) and of their dependents (category (c)) are not exported. The cell now says so and
+   keeps the OAuth carve-out; the top-line sentence of the brief carries the same qualifier.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `550a5c23d3f5603b2b3f610ebde50f9845d1ca67bc9b55dfe71275a4ffb21022` |
-| `epics.md`                    | `f13ab2b3a7865799efa3a1653c3192ce54d3fb1febd7d246723b244b1c0e6b9a` |
+| `architecture.md`             | `284114aada99f0079a50f7e17f73ce839f487aec5f3a73802390c77ade712bff` |
+| `epics.md`                    | `e0fbd0a431f4632a7a1db0b57e58905dd98dd241bcd4a9d5199479782352ef86` |
 | `implementation-readiness.md` | `22062871066df6cb558ba8cecc212eb84faa61873ae1a18f44359a55b2527046` |
-| `prd.md`                      | `a3d0cd3fb81b6858b320728e72254207781bd96893e25c072b5479c518302cbb` |
-| `product-brief.md`            | `70770107187279775e4625609e06108a6451420ad60e33add531f4d9530d7791` |
+| `prd.md`                      | `f7727036316465d9f3bfef5bd4dbd67fbdb18fd808a6cd1b6e7d952afad2db06` |
+| `product-brief.md`            | `8ced6f98e48459ff070312ab4cffd8439608004ae7c6356bd89e1c446262408c` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
 This file cannot contain its own hash.

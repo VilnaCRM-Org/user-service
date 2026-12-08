@@ -18,22 +18,37 @@ Flag and Argo CD with signed images.
 Make user-service a hardened, flag-controlled, Kafka-and-Prometheus service with no SQS or SES SDK transport (and no AWS SDK at all unless OQ-8 keeps it as the S3 client of the avatar store), and move its
 persistence from MongoDB to PostgreSQL 19 through Doctrine ORM, without changing any observable behaviour
 of the REST and GraphQL API, OAuth 2.0 (its contract; under A1-false user-bound OAuth tokens and codes are not carried over, so OAuth users sign in once, `US-ADR-14`), first-party sessions and refresh tokens, two-factor authentication or social
-sign-in. The move is protected by tests that pin today's behaviour before any code changes, by a P0 spike
+sign-in (except for users excluded under `US-ADR-14` (b) and their dependents (c), whose sessions, refresh tokens and recovery codes are not exported). The move is protected by tests that pin today's behaviour before any code changes, by a P0 spike
 on the risky cases, and by a rehearsed data migration that is built even though the strategy assumes
 (A1-true) there is no live data.
 
 ## 3. Users and what they need
 
-| Who                                         | Need                                                                                                                                                                              | How this plan serves them                                                                                               |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| API consumers (CRM, website, third parties) | the same endpoints, tokens and error formats                                                                                                                                      | behaviour-pinning tests first (S33.1); contract diffs stay green (`openapi-diff`, GraphQL inspector, Schemathesis)      |
-| Signed-in end users                         | first-party sessions, refresh tokens, 2FA and recovery codes survive the move; under A1-false user-bound OAuth tokens and codes do not and OAuth users sign in once (`US-ADR-14`) | keys are sealed and never regenerated (S14.10); atomic guards keep single-use semantics (S33.8)                         |
-| Service developers                          | a repository that builds, tests and deploys by the platform pattern                                                                                                               | chart, Tiltfile, workflows, `make` targets (S14.7, S14.9)                                                               |
-| SRE and release manager                     | zero-downtime releases, bounded blast radius, a way back                                                                                                                          | expand-only migrations, canary, flag ladder, dark promotion (S14.8, S14.12, S14.13)                                     |
-| Product owner                               | a reversible cutover with a known freeze time and a cost under the platform budget                                                                                                | rehearsal with a 15-minute freeze limit (S14.11, S33.12); human-only gates                                              |
-| Security and maintainers                    | no weaker controls after the move                                                                                                                                                 | quality gates and protected config unchanged; unique and single-use guarantees pinned and preserved                     |
-| Operators and on-call                       | keep the views and alarms that the AWS stack gave, and be told in Slack and in a GitHub issue                                                                                     | dashboard, alert rules with runbook links, SLO burn rates, audit lines, dead-letter redrive (S14.15 to S14.18)          |
-| Release manager                             | a release proven on the running service before it reaches users, never less than today                                                                                            | full gate on the exact SHA before publish, deployed smoke in TEST, read-only smoke and rollback in prod (S14.7, S14.14) |
+- **Who:** API consumers (CRM, website, third parties)
+  - Need: the same endpoints, tokens and error formats
+  - How this plan serves them: behaviour-pinning tests first (S33.1); contract diffs stay green (`openapi-diff`, GraphQL inspector, Schemathesis)
+- **Who:** Signed-in end users
+  - Need: first-party sessions, refresh tokens, 2FA and recovery codes survive the move, except for users excluded under the `US-ADR-14` maintainer decision (a plaintext 2FA secret, category (b)) and their dependents (category (c)), whose sessions, refresh tokens and recovery codes are not exported; under A1-false user-bound OAuth tokens and codes do not survive either and
+    OAuth users sign in once (`US-ADR-14`)
+  - How this plan serves them: keys are sealed and never regenerated (S14.10); atomic guards keep single-use semantics (S33.8)
+- **Who:** Service developers
+  - Need: a repository that builds, tests and deploys by the platform pattern
+  - How this plan serves them: chart, Tiltfile, workflows, `make` targets (S14.7, S14.9)
+- **Who:** SRE and release manager
+  - Need: zero-downtime releases, bounded blast radius, a way back
+  - How this plan serves them: expand-only migrations, canary, flag ladder, dark promotion (S14.8, S14.12, S14.13)
+- **Who:** Product owner
+  - Need: a reversible cutover with a known freeze time and a cost under the platform budget
+  - How this plan serves them: rehearsal with a 15-minute freeze limit (S14.11, S33.12); human-only gates
+- **Who:** Security and maintainers
+  - Need: no weaker controls after the move
+  - How this plan serves them: quality gates and protected config unchanged; unique and single-use guarantees pinned and preserved
+- **Who:** Operators and on-call
+  - Need: keep the views and alarms that the AWS stack gave, and be told in Slack and in a GitHub issue
+  - How this plan serves them: dashboard, alert rules with runbook links, SLO burn rates, audit lines, dead-letter redrive (S14.15 to S14.18)
+- **Who:** Release manager
+  - Need: a release proven on the running service before it reaches users, never less than today
+  - How this plan serves them: full gate on the exact SHA before publish, deployed smoke in TEST, read-only smoke and rollback in prod (S14.7, S14.14)
 
 ## 4. Scope
 

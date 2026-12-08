@@ -474,9 +474,9 @@ Org: 5 days · P3 wave 5 · Depends on: S33.4 · Human-only: no · Traces: FR-73
 
 AC: Given a fixture store, When exported and imported, Then counts equal and the dual-read finds no
 difference. Given a changed record, When verified, Then the verifier reports it. Given expired or consumed passkey challenges and a user with a plaintext 2FA secret, with a session, its refresh token, a recovery code, an access token keyed by the user's e-mail and a refresh token of that user, and with an excluded user's old address reassigned to an eligible user who has an
-OAuth access token still keyed by that address, and with a client-credentials access token (null `user_identifier`) and a refresh token whose `access_token` is null, in the fixture store, When exported and verified, Then they are absent from the eligible counts, hashes and checksum and present, counted and verified separately, in the exclusion report; every user-bound OAuth
-access token and code and every OAuth refresh token (the one with a null `access_token` included) is in the report as category (d), `ambiguous OAuth identity` (the others as (a) to (c)), and none is in the target, while the client-credentials token is imported and counted as eligible, and the verifier does
-not count them as eligible. Sequencing note: S33.10
+OAuth access token still keyed by that address, and with a client-credentials access token (null `user_identifier`) and a refresh token whose `access_token` is null, in the fixture store, When exported and verified, Then these records are excluded: the expired or consumed challenges (category (a)); the user with the plaintext 2FA secret (b); that user's session, its refresh
+token and its recovery code (c); the access token keyed by that user's e-mail, the access token under the reassigned address and every OAuth refresh token, the one with a null `access_token` included (d, `ambiguous OAuth identity`). None of them is in the target or in the eligible counts, hashes and checksum, and the verifier counts none as eligible; each is present, counted
+and verified separately, by category, in the exclusion report. The client-credentials access token (null `user_identifier`) is not excluded: it is imported, counted as eligible and compared by hash. Sequencing note: S33.10
 removes the MongoDB driver from the production image, so the tools run from the separate `legacy_migration`
 image stage defined in T33.11.1 with `APP_ENV=legacy` and are not part of the runtime image (`US-ADR-14`);
 the S33.10 gates are scoped to production and runtime paths and carry the exact-path allow-list LT-1 to LT-9 of `US-ADR-14`, so they pass with the tooling present (independent review IR-U01); T14.11.4 deletes it.
@@ -848,7 +848,9 @@ ACL password under load, When it runs, Then no request fails.
 
 Org: 5 days · P3 wave 7 · Depends on: S33.12, S14.10 · Human-only: yes · Traces: FR-73 · Repo req: US-FR-15 · Conditional on A1-false
 
-- **Task:** T14.11.1 Runbook: snapshot, freeze at the gateway route, drain queues to 0, review DLQs, dump, import Job, dual-read, replay outbox, switch, post-switch checks (dual-read re-run and smoke on PostgreSQL), lift freeze (the point of no return, T14.11.3); before the freeze the runbook announces to OAuth client owners that user-bound OAuth tokens are not carried over and
+- **Task:** T14.11.1 Runbook: snapshot, freeze at the gateway route, stop the registration consumer from taking new work (it stays stopped until the switch) and hold the drain gate (zero visible messages and zero unacknowledged or in-flight jobs on `insert-user-batch`, the registration consumer; `UserRegisteredBatchMessageHandler` acknowledges a job only after `userRepository->save()`, so an
+  in-flight job is not yet in the store), start the dump only after the gate holds; the other queues do not write the user store, so they need not hold the snapshot gate, only the switch: drain `send-email`, `notification-events` and `domain-events` to 0 (the old workers keep consuming them; `config/packages/messenger.yaml`) and review `failed-send-email`, `failed-domain-events`
+  and `failed-notification-events` before the switch (review DLQs), import Job, dual-read, replay outbox, switch, post-switch checks (dual-read re-run and smoke on PostgreSQL), lift freeze (the point of no return, T14.11.3); before the freeze the runbook announces to OAuth client owners that user-bound OAuth tokens are not carried over and
   OAuth users sign in once after the switch (`US-ADR-14`)
   - Files: `docs/data-migration-runbook.md`
   - Verify: reviewed
@@ -867,7 +869,9 @@ Org: 5 days · P3 wave 7 · Depends on: S33.12, S14.10 · Human-only: yes · Tra
 
 AC: Given a restored snapshot copy, When the rehearsal runs, Then counts and checksums match and the freeze
 is recorded. Given a freeze over 15 minutes, When measured, Then the route is rolled back and the plan is
-revised. Given a rollback requested after the freeze is lifted, When the runbook is followed, Then it refuses a route back to MongoDB and prescribes the forward recovery. Given the production switch recorded on #572 (after S14.13), When T14.11.4 runs, Then the legacy tooling LT-1 to LT-9 is deleted and
+revised. Given a message left on `send-email`, `notification-events` or `domain-events` or an unreviewed failure queue, When the switch is checked, Then the switch does not happen. Given a registration job still in flight or unacknowledged, When the drain gate is checked, Then the dump does not start. Given a rollback requested after the freeze is lifted, When the runbook is
+followed, Then it refuses a route back to MongoDB and prescribes the forward recovery. Given the production switch recorded on #572 (after S14.13), When T14.11.4 runs, Then
+the legacy tooling LT-1 to LT-9 is deleted and
 the MongoDB gates run without exceptions.
 
 ### S14.12 Exposure ladder rehearsal
