@@ -466,9 +466,14 @@ conversion, normalization (`normalized_email`) and constraints are the productio
 verifier (`app:verify-legacy-store`) reads every record from both stores and compares counts, per-record
 canonical JSON hashes and a table-level checksum, at millisecond precision for dates. Both cover all 15 collections and apply one eligibility and exclusion policy, implemented once in `LegacyStoreReader` (allow-list LT-1) and called by both commands. A record is excluded when it is (a) a `passkey_challenges` row that is expired or consumed at the snapshot time (rows live for
 `PASSKEY_CHALLENGE_TTL_SECONDS`), (b) a `users` row with a plaintext 2FA secret (report-only: it is never imported, because the secret would break US-NFR-6; the runbook runs the encrypt backfill on the old release first, and the cutover gate requires zero such rows or a recorded maintainer decision), or (c) a row that logically depends on an excluded user. Dependents are found
-by logical user id, not by foreign key (US-ADR-2 has none between User-context tables), and transitively: `auth_sessions`, `password_reset_tokens`, `pending_two_factor`, `recovery_codes`, `social_identities`, `email_change_requests`, `passkey_credentials`, `passkey_challenges` (when `user_id` is set) and `social_identity_unlinks` by `user_id`; `oauth2_access_tokens` and
-`oauth2_authorization_codes` by `user_identifier`, which holds the user's e-mail in this codebase (`AuthorizationUserDto::getUserIdentifier()` returns the e-mail and `CredentialsRevoker` matches by it), so they are matched against the excluded user's e-mail and, if a row carries it, the user id, plus the earlier addresses recorded in `email_change_requests` (a residual: that
-table keeps only pending requests, so a token issued under an address changed earlier cannot be matched and is recorded in the exclusion report as unmatched, not silently imported); then `auth_refresh_tokens` through `session_id` of an excluded session and `oauth2_refresh_tokens` through `access_token` of an excluded access token. The dependent list lives once in
+by logical user id, not by foreign key (US-ADR-2 has none between User-context tables), and transitively: `auth_sessions`, `password_reset_tokens`, `pending_two_factor`, `recovery_codes`, `social_identities`, `email_change_requests`, `passkey_credentials`, `passkey_challenges` (when `user_id` is set) and `social_identity_unlinks` by `user_id`; `auth_refresh_tokens` through
+`session_id` of an excluded session. OAuth access tokens and authorization codes are different: their `user_identifier` holds the user's e-mail in this codebase (`AuthorizationUserDto::getUserIdentifier()` returns the e-mail and `CredentialsRevoker` matches by it), and nothing in the data proves whose address it was when the token was issued: the token has only `expiry` (no
+issue time), `users` has no address-start timestamp, and `email_change_requests` is deleted when a change is confirmed, so an excluded user's earlier address may now belong to an eligible user and a token under it would pass for theirs. Rows with a null `user_identifier` (client-credentials tokens, bound to a client and no user) are not ambiguous and are imported normally. The
+policy for user-bound rows is therefore the safe default: no `oauth2_access_tokens` or `oauth2_authorization_codes` row with a `user_identifier` is imported, and no `oauth2_refresh_tokens` row at all, whether its `access_token` is null, points at an absent token or points at a user-bound one: `clearExpired` (`AccessTokenManager`, kept by T33.5.3 with the `SET NULL` foreign key)
+nulls `access_token` on refresh tokens whose access token expired, so live user-bound refresh tokens often have a null `access_token`, and League reads their user (the e-mail) from the encrypted payload, which is the same ambiguity. The client-credentials grant issues no refresh tokens, so excluding every refresh token loses no client-credentials row. Each is an excluded record
+with the reason `ambiguous OAuth identity`, counted per
+table in the exclusion report; the verifier checks that none is in the target and that the counts equal the report, and does not count them as eligible. Tokens are short-lived, so the cost is that
+OAuth users sign in once after the switch (accepted; T14.11.1 announces it in the runbook and the report of T33.12.3 counts the excluded rows by reason). If maintainers find a reliable discriminator later, the one rule in `classify` is the only place to change. The dependent list lives once in
 `LegacyStoreReader::classify`, so export and verify cannot differ; the exclusion report names the excluded user as the reason of each dependent.
 The export
 writes only eligible records and an exclusion report (collection, id, reason, count per reason). The verifier compares counts, per-record hashes and the table checksum over the eligible set (the source filtered by the same policy against the target) and verifies the excluded set separately: the per-reason counts and id lists equal the exclusion report, no excluded id exists in
@@ -505,9 +510,10 @@ with their allow-list entries only after the production switch (after S14.13 and
 percent) is recorded on #572, or after the decommission of the tooling is recorded when A1 is true; from
 then on both gates run without exceptions.
 
-Rollback window: until the freeze is lifted PostgreSQL has accepted no write, so a route back to the unchanged old
-store loses nothing. Lifting the freeze, after the post-switch checks, is the point of no return: from then on
-PostgreSQL holds writes that the old store lacks, so the runbook (T14.11.3) allows no route back to it and
+Rollback window: while the freeze is held no live application write reaches PostgreSQL; only the migration
+writes (the import and the outbox replay) do, and those are copies of the old store, so a route back to the
+unchanged old store loses nothing. Lifting the freeze, after the post-switch checks, is the point of no return:
+from then on PostgreSQL holds live application writes that the old store lacks, so the runbook (T14.11.3) allows no route back to it and
 recovers forward (a fix or a PostgreSQL point-in-time restore). The old store stays snapshotted (US-NFR-12).
 
 ### US-ADR-15 Test architecture on PostgreSQL

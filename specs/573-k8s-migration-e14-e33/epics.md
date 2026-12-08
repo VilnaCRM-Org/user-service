@@ -455,8 +455,10 @@ Org: 5 days · P3 wave 5 · Depends on: S33.4 · Human-only: no · Traces: FR-73
 
 - **Task:** T33.11.1 Read-only legacy source adapter over a MongoDB-compatible store (BSON to canonical arrays); `mongodb/mongodb` in `require-dev`, `ext-mongodb` stays in `frankenphp_base` until T33.10.1 moves it to the dev/test and `legacy_migration` stages, services registered only in the `legacy` Symfony environment (`US-ADR-14`); **[protected]** request through the label a
   `deptrac.yaml` layer `MongoDB` (`^MongoDB\\.*`) allowed from Infrastructure, removed again by T14.11.4; the reader also owns the shared eligibility and exclusion policy of `US-ADR-14` (`classify`: eligible, or excluded with a reason: expired or consumed passkey challenge, plaintext 2FA secret, dependent of an excluded user by logical user id, transitively: sessions, reset
-  tokens, pending 2FA, recovery codes, social identities, e-mail change requests, passkey credentials and challenges, unlinks, OAuth access tokens and codes by `user_identifier` (the user's e-mail, not the id; also the id if a row carries it, and the earlier addresses of `email_change_requests`, with the residual of `US-ADR-14` for addresses no longer recorded), then refresh
-  tokens through their session or access token; `US-ADR-14`), called by export and verify
+  tokens, pending 2FA, recovery codes, social identities, e-mail change requests, passkey credentials and challenges, unlinks, refresh tokens through their session; user-bound OAuth access tokens and codes (a non-null `user_identifier`) and every OAuth refresh token (also one with a null or dangling `access_token`; the client-credentials grant issues none) are excluded as
+  `ambiguous OAuth identity`, while client-credentials access tokens (null `user_identifier`) are imported, because
+  `user_identifier` is the e-mail and nothing proves whose address it was when the token was issued, see
+  `US-ADR-14`; `US-ADR-14`), called by export and verify
   - Files: `src/User/Infrastructure/Adapter/LegacyStoreReader.php` (existing `Adapter` directory), `composer.json` (`require-dev`), `Dockerfile` (`legacy_migration` stage), `config/services_legacy.yaml` (new), `config/services.yaml` (exclude the three files from the default scan), `deptrac.yaml`
   - Verify: fixture store reads all 15 collections, `make deptrac`
 - **Task:** T33.11.2 `app:export-legacy-store`: batches through the ORM mapping, computes `normalized_email`, reports collisions, resumable by collection and last id, `--dry-run`; writes only eligible records under the shared policy of T33.11.1 and an exclusion report
@@ -473,9 +475,10 @@ Org: 5 days · P3 wave 5 · Depends on: S33.4 · Human-only: no · Traces: FR-73
   - Verify: `make unit-tests`; `tests/Integration/Migration` is excluded from the Integration suite in `phpunit.xml.dist` and run by a new make target `legacy-migration-tests` (`rehearsal-up`, `APP_ENV=legacy`), listed in LT-6
 
 AC: Given a fixture store, When exported and imported, Then counts equal and the dual-read finds no
-difference. Given a changed record, When verified, Then the verifier reports it. Given expired or consumed passkey challenges and a user with a plaintext 2FA secret, with a session, its refresh token, a recovery code, an access token keyed by the user's e-mail and a refresh token of that user, in the fixture store, When exported and verified, Then they are absent from the
-eligible counts, hashes and
-checksum and present, counted and verified separately, in the exclusion report. Sequencing note: S33.10
+difference. Given a changed record, When verified, Then the verifier reports it. Given expired or consumed passkey challenges and a user with a plaintext 2FA secret, with a session, its refresh token, a recovery code, an access token keyed by the user's e-mail and a refresh token of that user, and with an excluded user's old address reassigned to an eligible user who has an
+OAuth access token still keyed by that address, and with a client-credentials access token (null `user_identifier`) and a refresh token whose `access_token` is null, in the fixture store, When exported and verified, Then they are absent from the eligible counts, hashes and checksum and present, counted and verified separately, in the exclusion report; every user-bound OAuth
+access token and code and every refresh token (the one with a null `access_token` included) is in the report as `ambiguous OAuth identity` and none is in the target, while the client-credentials token is imported and counted as eligible, and the verifier does
+not count them as eligible. Sequencing note: S33.10
 removes the MongoDB driver from the production image, so the tools run from the separate `legacy_migration`
 image stage defined in T33.11.1 with `APP_ENV=legacy` and are not part of the runtime image (`US-ADR-14`);
 the S33.10 gates are scoped to production and runtime paths and carry the exact-path allow-list LT-1 to LT-9 of `US-ADR-14`, so they pass with the tooling present (independent review IR-U01); T14.11.4 deletes it.
@@ -485,15 +488,15 @@ the S33.10 gates are scoped to production and runtime paths and carry the exact-
 Org: 3 days · P3 wave 6 · Depends on: S33.11, S30.3 (repo adds S14.7 for the import Job template, IR-U04) · Human-only: yes (freeze and switch decisions) · Traces:
 FR-73 · Repo req: US-FR-29 (contributes to US-FR-15) · Conditional on A1-false
 
-| Task                                                                                         | Files                                            | Verify                                   |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------- |
-| T33.12.1 Runbook for the rehearsal (restore snapshot copy, export, import, verify, record)   | `docs/data-migration-runbook.md` (new)           | reviewed by a maintainer                 |
-| T33.12.2 Import Job template gated by `import.enabled=false` default                         | `deploy/chart/templates/job-import.yaml`, values | helm-unittest: absent by default         |
-| T33.12.3 Rehearsal execution and report (counts, indexes, checksums, freeze time)            | report attached to #572                          | sign-off by the product owner            |
-| T33.12.4 Failure path: on mismatch the rehearsal fails and the old store stays authoritative | runbook section                                  | exercised once with a planted difference |
+| Task                                                                                                                                       | Files                                            | Verify                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | ---------------------------------------- |
+| T33.12.1 Runbook for the rehearsal (restore snapshot copy, export, import, verify, record)                                                 | `docs/data-migration-runbook.md` (new)           | reviewed by a maintainer                 |
+| T33.12.2 Import Job template gated by `import.enabled=false` default                                                                       | `deploy/chart/templates/job-import.yaml`, values | helm-unittest: absent by default         |
+| T33.12.3 Rehearsal execution and report (counts, indexes, checksums, freeze time, and the excluded OAuth rows counted by reason and table) | report attached to #572                          | sign-off by the product owner            |
+| T33.12.4 Failure path: on mismatch the rehearsal fails and the old store stays authoritative                                               | runbook section                                  | exercised once with a planted difference |
 
 AC: Given the copy, When the rehearsal runs, Then counts, indexes and checksums match over the eligible set, the exclusion report is recorded, and the freeze
-duration is recorded. Given a mismatch, When verified, Then the rehearsal fails and the old store stays
+duration is recorded. Given user-bound OAuth tokens, codes and refresh tokens in the copy, When the rehearsal report is written, Then it lists their count per table as excluded `ambiguous OAuth identity` and none is in the target. Given a mismatch, When verified, Then the rehearsal fails and the old store stays
 authoritative.
 
 ## Section 3. E14 Run user-service on Kubernetes (#573)
@@ -844,13 +847,15 @@ ACL password under load, When it runs, Then no request fails.
 
 Org: 5 days · P3 wave 7 · Depends on: S33.12, S14.10 · Human-only: yes · Traces: FR-73 · Repo req: US-FR-15 · Conditional on A1-false
 
-- **Task:** T14.11.1 Runbook: snapshot, freeze at the gateway route, drain queues to 0, review DLQs, dump, import Job, dual-read, replay outbox, switch, post-switch checks (dual-read re-run and smoke on PostgreSQL), lift freeze (the point of no return, T14.11.3)
+- **Task:** T14.11.1 Runbook: snapshot, freeze at the gateway route, drain queues to 0, review DLQs, dump, import Job, dual-read, replay outbox, switch, post-switch checks (dual-read re-run and smoke on PostgreSQL), lift freeze (the point of no return, T14.11.3); before the freeze the runbook announces to OAuth client owners that user-bound OAuth tokens are not carried over and
+  OAuth users sign in once after the switch (`US-ADR-14`)
   - Files: `docs/data-migration-runbook.md`
   - Verify: reviewed
 - **Task:** T14.11.2 Timed rehearsal on a restored snapshot copy in test with a stopwatch log
   - Files: rehearsal record on #573
   - Verify: freeze 15 minutes or less
-- **Task:** T14.11.3 Rollback path and its window: until the freeze is lifted no write has reached PostgreSQL, so routing back to the unchanged MongoDB store (which stays authoritative) loses nothing; lifting the freeze is the point of no return, recorded on #572 after the post-switch checks, because PostgreSQL then accepts writes that MongoDB does not have and a route back
+- **Task:** T14.11.3 Rollback path and its window: while the freeze is held no live application write reaches PostgreSQL (only the migration writes, the import and the outbox replay, which copy the old store), so routing back to the unchanged MongoDB store (which stays authoritative) loses nothing; lifting the freeze is the point of no return, recorded on #572 after the
+  post-switch checks, because PostgreSQL then accepts live application writes that MongoDB does not have and a route back
   would drop them. After the lift there is no rollback to MongoDB: recovery is forward only (fix, or a PostgreSQL point-in-time restore), and the runbook says so. The old store stays snapshotted until a human tears it down (US-NFR-12)
   - Files: runbook
   - Verify: the rollback before the lift is exercised in the rehearsal (T14.11.2) and the runbook states the point of no return and the forward-only recovery after it
@@ -979,11 +984,13 @@ Org story: a user-service dashboard, alerts for login failure and token latency,
 - **Task:** T14.15.4 Availability SLO for `POST /api/signin` and `POST /api/users` (target OQ-9) with multi-window burn-rate rules (fast 1 h and 5 min, slow 6 h and 30 min) over the recording rules of S7.4; target and error budget written in the runbook
   - Files: `deploy/chart/values.yaml` (`alerts.slo`), `docs/operational.md`
   - Verify: rule unit tests with a synthetic error burst
-- **Task:** T14.15.5 Routing test: a severity-1 rule of this chart reaches Slack (S36.17) and opens a GitHub issue (S9.4); Slack down still opens the issue. No pager is added (P-D4)
+- **Task:** T14.15.5 Routing test over every alert rule of this chart, not one severity: the platform rule is that a runtime alert fires a Slack message and a GitHub issue (org S36.17: "a runtime alert, When it fires, Then a Slack message and a GitHub issue both exist"; S9.4), so a chart test renders all rules of `alerts`, checks that each has a `severity` and a `runbook_url`
+  that the routing tree of the platform matches, and the stub-webhook run fires one alert of each severity found and sees one message and one issue per alert; Slack down still opens the issue. No pager is added (P-D4)
   - Files: evidence record on #573 and the platform stub-webhook test run with this chart's rules
-  - Verify: stub webhook receives one message and one issue
+  - Verify: a rule with a `severity` that no route matches fails the chart test; stub webhook receives one message and one issue for each severity present, and the issue alone when Slack is down
 
-AC: Given the service, When the chart renders, Then its dashboard and alert rules exist. Given a rule without a runbook link, When CI runs, Then it fails. Given a burn rate above the fast-window threshold, When the rule runs, Then a severity-1 alert fires, reaches Slack and opens a GitHub issue.
+AC: Given the service, When the chart renders, Then its dashboard and alert rules exist. Given a rule without a runbook link, When CI runs, Then it fails. Given a burn rate above the fast-window threshold, When the rule runs, Then a severity-1 alert fires, reaches Slack and opens a GitHub issue. Given any alert rule of the chart, When the routing test runs, Then it reaches
+Slack and opens a GitHub issue, and a rule that no route matches fails the test.
 
 ### S14.16 Valkey lockout behaviour when the cache is lost
 

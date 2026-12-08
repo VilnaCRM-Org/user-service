@@ -87,15 +87,15 @@ Plugin skills:
 
 ## 4. Commands run
 
-| Command                                                                          | Result                                                                                                            |
-| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| story and FR coverage scripts over `prd.md`, `epics.md`                          | 35 of 35 org stories, 45 of 45 US-FR covered, 35 `AC:` blocks, 213 tasks (rerun 2026-12-08 on the amended bundle) |
-| path existence check for every path named in the bundle                          | pass; only marked-new paths are missing                                                                           |
-| `npx --yes prettier@3.8.4 --check specs/573-k8s-migration-e14-e33/`              | Prettier 3.8.4 (the version the CI linter runs): all files formatted (rerun after round 7)                        |
-| count and consistency script over the amended bundle (rerun 2026-12-08, round 8) | 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, ADR 1 to 19, trace 42 of 42, no missing task reference                |
-| `git diff --check`, `git status --short`                                         | clean; only `specs/573-k8s-migration-e14-e33/` added                                                              |
-| `make ci`, `make ai-review-loop`, Deptrac, Psalm, tests                          | not run: docs-only change, containers not started                                                                 |
-| markdownlint-cli 0.49.0, default rules, MD013 at 400                             | 0 errors on the seven files; qlty not run: not installed in this environment                                      |
+| Command                                                                          | Result                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| story and FR coverage scripts over `prd.md`, `epics.md`                          | 35 of 35 org stories, 45 of 45 US-FR covered, 35 `AC:` blocks, 213 tasks (rerun 2026-12-08 on the amended bundle)                                                                                                                                                                                       |
+| path existence check for every path named in the bundle                          | pass; only marked-new paths are missing                                                                                                                                                                                                                                                                 |
+| `npx --yes prettier@3.8.4 --check specs/573-k8s-migration-e14-e33/`              | Prettier 3.8.4, the version printed by the log of the lint job of the repository's lint workflow (`.github/workflows/code-lint-and-prettify.yml`, line `[MARKDOWN_PRETTIER] prettier: 3.8.4`): all files formatted. With the `Makefile` pin 3.5.3 only two blank lines after lists in `epics.md` differ |
+| count and consistency script over the amended bundle (rerun 2026-12-08, round 8) | 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, ADR 1 to 19, trace 42 of 42, no missing task reference                                                                                                                                                                                                      |
+| `git diff --check`, `git status --short`                                         | clean; only `specs/573-k8s-migration-e14-e33/` added                                                                                                                                                                                                                                                    |
+| `make ci`, `make ai-review-loop`, Deptrac, Psalm, tests                          | not run: docs-only change, containers not started                                                                                                                                                                                                                                                       |
+| markdownlint-cli 0.49.0, default rules, MD013 at 400                             | 0 errors on the seven files; qlty not run: not installed in this environment                                                                                                                                                                                                                            |
 
 ## 5. Open items
 
@@ -426,11 +426,42 @@ Each finding was checked against the bundle at the head commit and, where it cit
    its AC and US-FR-28 are aligned.
 
 Follow-up on 9: `user_identifier` holds the e-mail (`AuthorizationUserDto::getUserIdentifier()`,
-`CredentialsRevoker`), so OAuth tokens and codes are matched by e-mail and id plus earlier addresses; the fixture
-gains an access token keyed by e-mail, and unmatched older addresses are a recorded residual.
+`CredentialsRevoker`); the matching rule for OAuth tokens was then replaced in round 9 (item 4).
 
 Counts after this round: 35 stories, 213 tasks (T14.14.10 and T14.18.5 added), 45 US-FR, 18 US-NFR, 19 US-ADR,
 12 OQ, 20 F, 34 B. The command table of section 4 renders as a table again (two cells on every row).
+
+### Round 9 (third automated review of the parity commits, 3 findings and a re-opened one)
+
+1. US-NFR-18 against S14.15: VALID. The platform rule (org S36.17) is that a runtime alert gives a Slack message and a
+   GitHub issue, for every alert, so the NFR is right and the test was too narrow. T14.15.5 is now a routing test over
+   every alert rule of the chart (severity and `runbook_url` matched by the platform routing tree, one message and
+   one issue per severity, Slack down still opens the issue) and the S14.15 AC has a Given for it. No task added.
+2. Rollback paragraph of `US-ADR-14`: VALID. The import and the outbox replay write to PostgreSQL before the lift. The
+   wording now separates migration writes (copies of the old store) from live application writes (none while the freeze
+   is held); T14.11.3 and US-FR-15 say the same.
+3. Prettier claim in section 4: VALID. The `Makefile` pins `prettier@3.5.3` for the OpenAPI spec only. The lint job log
+   prints `[MARKDOWN_PRETTIER] prettier: 3.8.4` for the repository's lint workflow (`.github/workflows/code-lint-and-prettify.yml`),
+   so the row cites that log. Run with 3.5.3 the files differ by two blank lines after lists in `epics.md`; with 3.8.4
+   they pass.
+4. Re-opened exclusion finding (`US-ADR-14`): VALID. An access token has `expiry` but no issue time, `users` has no
+   address-start timestamp, and `email_change_requests` is deleted on confirmation, so no data separates an excluded
+   user's old address from an eligible user's current one. Safe default chosen: no user-bound OAuth access token, code or refresh
+   token is imported; each is an excluded record with the reason `ambiguous OAuth identity`, counted in the exclusion
+   report; verify checks none is in the target and does not count them as eligible. Cost: OAuth users sign in once.
+   `US-ADR-14`, T33.11.1, the S33.11 AC fixture (a reassigned old address with a token) and US-FR-28 are aligned.
+
+Amendments to item 4 after review: only user-bound rows are excluded (a client-credentials token has a null
+`user_identifier`, is not ambiguous and is imported, and the fixture has one); the product brief now says that
+user-bound OAuth tokens and codes are not carried over under A1-false; T14.11.1 announces the one-time sign-in and
+T33.12.3 and its AC report the excluded OAuth rows by reason. The Prettier row now cites the `[MARKDOWN_PRETTIER]` line.
+
+Second amendment to item 4: `AccessTokenManager::clearExpired` nulls `accessToken` on refresh tokens whose access
+token expired, so many live user-bound refresh tokens have no access token to follow. Every `oauth2_refresh_tokens`
+row is now excluded as `ambiguous OAuth identity` (the client-credentials grant issues none), and the fixture has a
+refresh token with a null `access_token` that must land in the exclusion report.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
@@ -438,11 +469,11 @@ The checksum table below was regenerated after the final Prettier run. It has no
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `f4e99cd95fd2a9ecb80eeff37d918f53f84465326eddf3f36d7d2260bccb7212` |
-| `epics.md`                    | `c8ad1bfb983e47ce0b579ec12797584625e6810dedff7e2698228d972380fdc3` |
+| `architecture.md`             | `f2786b73b06b09cb5fd5811afbb00455cf6f74f108042a0018585b9600d6045e` |
+| `epics.md`                    | `82aff1d240c7499492056d38c59d52236514a402dc920b90032651f5efce4220` |
 | `implementation-readiness.md` | `00e062ec79a8f310ea4fa6693eba86ec5b0f8105f24fb612b28c606506246639` |
-| `prd.md`                      | `cf85a9bb774b2e6a969724d65bf0e6d30b2ccbcb2aa5cce548060795f1e4af18` |
-| `product-brief.md`            | `b1d26a7141e56ccf3e7170253676e67dfacbd4be38e6da11aa6e880f391cd3ba` |
+| `prd.md`                      | `4465705c8b8d1bcb5262b1ba662e15d1d5ea235ef116a338ca2bdec72a703b40` |
+| `product-brief.md`            | `70770107187279775e4625609e06108a6451420ad60e33add531f4d9530d7791` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
 This file cannot contain its own hash.
