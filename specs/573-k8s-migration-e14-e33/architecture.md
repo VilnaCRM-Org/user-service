@@ -387,27 +387,25 @@ E-mail is not transactional with the database, and a deterministic message id al
 delivery idempotent: a crash between `send()` and the commit of `processed_messages` would send the mail a
 second time. Subscribers with non-transactional effects therefore use a durable delivery record, the table
 `mail_deliveries` (`event_id`, `event_type`, `subscriber`, `status` in `claimed` or `sent`, `lease_token`,
-`lease_expires_at`, `sent_at`) with a unique key on `(event_id, event_type, subscriber)` (every `WHERE event_id = :e` below also filters on `event_type = :t`):
+`lease_expires_at`, `sent_at`) with a unique key on `(event_id, event_type, subscriber)`:
 
 1. Claim before send: `INSERT ... ON CONFLICT (event_id, event_type, subscriber) DO NOTHING` with a fresh random
    `lease_token` and `lease_expires_at = now() + lease`. One row inserted means the claim is won. Zero rows
    means the row is read: `sent` acknowledges the message without sending; `claimed` with a live lease
    fails the message so the Messenger retry returns later; `claimed` with an expired lease is taken over by
-   `UPDATE mail_deliveries SET lease_token = :new, lease_expires_at = :new_expiry WHERE event_id = :e AND
-subscriber = :s AND status = 'claimed' AND lease_expires_at < now()` (one row: taken over; zero rows: lost
+   `UPDATE mail_deliveries SET lease_token = :new, lease_expires_at = :new_expiry WHERE event_id = :e AND event_type = :t AND subscriber = :s AND status = 'claimed' AND lease_expires_at < now()` (one row: taken over; zero rows: lost
    the race, retry later). The claim, the takeover, the mark and the release each run and commit in their own
    short transaction on a separate connection (or before and after the handler transaction), never inside the
-   `doctrine_transaction` of the message. If zero rows are inserted and the follow-up read finds no row (the
+   `doctrine_transaction` of the message. If zero rows are inserted and the follow-up read (by `event_id`, `event_type` and `subscriber`) finds no row (the
    claim was just released), retry the claim at once. The retry schedule of `user.mail.v1` and of every
    subscriber that uses `mail_deliveries` must be longer in total than the lease (first retry delay at least
    the lease, or a live-lease result that does not use up a retry). This is asserted by a configuration
    test in T14.2.6.
 2. Send with the deterministic header `Message-ID: <sha256(event_id . event_type . subscriber)@user-service>`, the same on
    every attempt.
-3. Mark after send: `UPDATE mail_deliveries SET status = 'sent', sent_at = now() WHERE event_id = :e AND
-subscriber = :s AND lease_token = :token`. The token is the fencing check: a worker whose lease was taken
+3. Mark after send: `UPDATE mail_deliveries SET status = 'sent', sent_at = now() WHERE event_id = :e AND event_type = :t AND subscriber = :s AND lease_token = :token`. The token is the fencing check: a worker whose lease was taken
    over updates zero rows and records a metric. A send that fails before the provider accepts the mail
-   releases the claim by `DELETE ... WHERE event_id = :e AND subscriber = :s AND lease_token = :token`, so
+   releases the claim by `DELETE ... WHERE event_id = :e AND event_type = :t AND subscriber = :s AND lease_token = :token`, so
    the retry can claim at once.
 
 The lease is longer than the SMTP timeout of US-FR-3 plus a margin. Delivery is **at-least-once**, not
@@ -553,7 +551,7 @@ from the same SHA (assumption A4); the prod suite cannot test authenticated flow
 
 Decision: a domain-event subscriber (`AuthAuditLogEventSubscriber`) writes one structured line per authentication
 event to the Monolog channel `auth_audit` (`audit_event`, `user_id`, `source_ip`, `session_id`, `outcome`,
-`event_id`, `trace_id`). The events already carry `ipAddress`, so no request-time code is added. The user id is
+`event_id`, `event_type`, `trace_id`). The events already carry `ipAddress`, so no request-time code is added. The user id is
 used when the account exists; for an unknown account the line holds the salted SHA-256 of the normalized e-mail,
 never the e-mail. Fields come from an allow-list, not from `toArray()`, and `SensitiveDataRedactionProcessor`
 runs on the channel. Vector routes the channel to the 400-day audit lane (S36.15); the hot store keeps 3 days.

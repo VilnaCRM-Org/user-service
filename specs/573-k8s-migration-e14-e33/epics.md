@@ -1045,7 +1045,7 @@ Org story: sign-in, lockout, token and password-reset events written as audit li
   - Files: `docs/security.md` (table: event name, domain event, fields)
   - Verify: reviewed
 - **Task:** T14.18.2 Logger (`US-ADR-17`): `AuthAuditLogEventSubscriber` writes one line per event to the Monolog channel `auth_audit` with `audit_event`, `user_id` (for an unknown account the salted SHA-256 of the normalized e-mail, never the e-mail), `source_ip` (from the events: `SignInFailedEvent` already carries `ipAddress`; `AccountLockedOutEvent` and
-  `RefreshTokenRotatedEvent` get it in T14.18.5), `session_id`, `outcome`, `event_id` and `trace_id`; fields come from an
+  `RefreshTokenRotatedEvent` get it in T14.18.5), `session_id`, `outcome`, `event_id`, `event_type` and `trace_id`; fields come from an
   allow-list and never from `toArray()`; Vector routes the channel to the 400-day lane of S36.15
   - Files: `src/User/Application/EventSubscriber/AuthAuditLogEventSubscriber.php` (new), `config/packages/monolog.yaml` (channel `auth_audit`), `config/services.yaml` (tag), `tests/Unit/User/Application/EventSubscriber/AuthAuditLogEventSubscriberTest.php`
   - Verify: unit tests for every event type, including the three of T14.18.5; a duplicate delivery repeats the same `event_id`

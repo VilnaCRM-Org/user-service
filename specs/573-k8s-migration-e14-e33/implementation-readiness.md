@@ -258,23 +258,23 @@ superseded by IR-U10.
 | NFR-33          | US-FR-37, US-FR-44, US-NFR-15, US-NFR-16                   | S14.14, S14.9, S14.13, S14.12 (US-NFR-16: trace table of `epics.md` section 7) |
 | NFR-34          | US-NFR-17                                                  | S14.18                                                                         |
 
-| Repo NFR                          | Where it is verified                                                         |
-| --------------------------------- | ---------------------------------------------------------------------------- |
-| US-NFR-1 gates not lowered        | definition of done of every story; S33.10, S14.9 full `make ci`              |
-| US-NFR-2 behaviour parity         | S33.1 matrix B1 to B34, S33.5, openapi-diff, GraphQL inspector, Schemathesis |
-| US-NFR-3 zero downtime            | S14.8 (PreSync, expand-only lint), S14.13                                    |
-| US-NFR-4 data isolation           | S21.5 T21.5.5, S14.13 egress                                                 |
-| US-NFR-5 supply chain             | S14.7 workflows, S14.1 image test and Trivy, S14.3 multi-arch build          |
-| US-NFR-6 secrets                  | S14.1 T14.1.5, S14.10                                                        |
-| US-NFR-7 hardening                | S14.1, S14.7 admission fixtures, S14.13 egress                               |
-| US-NFR-8 observability            | S14.4                                                                        |
-| US-NFR-9 performance and capacity | S14.13, `make memory-tests` in S33.4 and S33.10                              |
-| US-NFR-10 portability             | S14.5 `no-aws-check`                                                         |
-| US-NFR-11 security non-regression | S33.1 pinning, S14.3 event schema PII test                                   |
-| US-NFR-12 reversibility           | S33.12, S14.11                                                               |
-| US-NFR-13 shard-ready             | S33.2 T33.2.4                                                                |
-| US-NFR-14 governance              | conventions in `epics.md`, protected tasks marked                            |
-| US-NFR-15 to US-NFR-18 parity     | `epics.md` section 7 trace, S14.14 to S14.18, test-gate map in section 3     |
+| Repo NFR                                                       | Where it is verified                                                         |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| US-NFR-1 gates not lowered                                     | definition of done of every story; S33.10, S14.9 full `make ci`              |
+| US-NFR-2 behaviour parity                                      | S33.1 matrix B1 to B34, S33.5, openapi-diff, GraphQL inspector, Schemathesis |
+| US-NFR-3 zero downtime                                         | S14.8 (PreSync, expand-only lint), S14.13                                    |
+| US-NFR-4 data isolation                                        | S21.5 T21.5.5, S14.13 egress                                                 |
+| US-NFR-5 supply chain                                          | S14.7 workflows, S14.1 image test and Trivy, S14.3 multi-arch build          |
+| US-NFR-6 secrets                                               | S14.1 T14.1.5, S14.10                                                        |
+| US-NFR-7 hardening                                             | S14.1, S14.7 admission fixtures, S14.13 egress                               |
+| US-NFR-8 observability                                         | S14.4                                                                        |
+| US-NFR-9 performance and capacity                              | S14.13, `make memory-tests` in S33.4 and S33.10                              |
+| US-NFR-10 portability                                          | S14.5 `no-aws-check`                                                         |
+| US-NFR-11 security non-regression                              | S33.1 pinning, S14.3 event schema PII test                                   |
+| US-NFR-12 reversibility                                        | S33.12, S14.11                                                               |
+| US-NFR-13 shard-ready (OAuth token tables: recorded exception) | S33.2 T33.2.4                                                                |
+| US-NFR-14 governance                                           | conventions in `epics.md`, protected tasks marked                            |
+| US-NFR-15 to US-NFR-18 parity                                  | `epics.md` section 7 trace, S14.14 to S14.18, test-gate map in section 3     |
 
 ## 5. Effort reconciliation with the org plan
 

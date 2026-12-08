@@ -230,7 +230,8 @@ to a row of the parity audit (see `epics.md` section 7).
   - Org ref: FR-92, FR-58
   - Stories: S14.17, S14.3
 - **ID:** US-FR-42
-  - Requirement: Sign-in, failed sign-in, lockout, token refresh and reuse, two-factor results, recovery-code use, password reset and session revocation shall write structured audit lines (`audit_event=auth.*`, user id or the hash of an unknown e-mail, source address, trace id, no password, token or e-mail) on a separate log channel that Vector ships to the 400-day archive.
+  - Requirement: Sign-in, failed sign-in, lockout, token refresh and reuse, two-factor results, recovery-code use, password reset and session revocation shall write structured audit lines (`audit_event=auth.*`, user id or the hash of an unknown e-mail, source address, event id and event type, trace id, no password, token or e-mail) on a separate log channel that Vector ships to
+    the 400-day archive.
   - Acceptance: unit, Behat and redaction tests; archive count check (org)
   - Org ref: FR-84, FR-92
   - Stories: S14.18
@@ -301,7 +302,8 @@ to a row of the parity audit (see `epics.md` section 7).
   - Measure: rehearsal and runbook records
   - Org ref: NFR-17, FR-73
 - **ID:** US-NFR-13
-  - Requirement: Shard-ready design: every tenant-scoped table carries the user or organisation id as its distribution (shard) key column, indexed (alone or as the leading column of a composite index) so that rows can be co-located by it, while primary keys stay the entity ids; no table is keyed by a customer tenant.
+  - Requirement: Shard-ready design: every tenant-scoped table carries the user or organisation id as its distribution (shard) key column, indexed (alone or as the leading column of a composite index) so that rows can be co-located by it, while primary keys stay the entity ids; no table is keyed by a customer tenant. The OAuth token tables are the recorded exception of US-FR-19
+    (`architecture.md` section 3): they are keyed by `user_identifier`, the e-mail, and `oauth2_refresh_tokens` has no user column.
   - Measure: design review
   - Org ref: NFR-22
 - **ID:** US-NFR-14

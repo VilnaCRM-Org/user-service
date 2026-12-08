@@ -505,16 +505,29 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 Counts after this round: 35 stories, 213 tasks (no task added; T14.14.10 and T14.3.7 were extended), 45 US-FR, 18 US-NFR,
 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 12 (review of the round 11 commit, 3 findings)
+
+1. `mail_deliveries` predicates (`architecture.md`, US-ADR-9): VALID. The takeover, mark and release statements and the
+   follow-up read filtered on `event_id` and `subscriber` only, so a second event of one command could touch the first
+   one's record. Each now names `event_type = :t`, the `ON CONFLICT` target already had it, and the blanket
+   parenthetical is gone.
+2. Audit line fields: VALID. The Event identity paragraph says the audit line uses the pair, but the field lists did not
+   carry `event_type`. It is added to the US-ADR-17 list, T14.18.2 and the audit requirement of `prd.md` (US-FR-42).
+3. US-NFR-13: VALID. It still said every tenant-scoped table carries the user id. It now points to the OAuth token table
+   exception recorded for US-FR-19, and the readiness row says the same; the epics task T33.2.4 already states it.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `d71214e01bc62a8838c620a42817c0d2879d19dc18425455171abbdf121db5d3` |
-| `epics.md`                    | `abc5fd9a8b58bffb92d450a825d27692053ca5b1c3322f9d1a327571a4da5fec` |
-| `implementation-readiness.md` | `699302bedf3d1cb478c416272a72d1f2b011aa8a41fb47f5888615f51e498d1d` |
-| `prd.md`                      | `762f8ecc0a5d645ea9ba0e6be9bdbe4c463ac01b1876b7203a546391a0d56278` |
+| `architecture.md`             | `550a5c23d3f5603b2b3f610ebde50f9845d1ca67bc9b55dfe71275a4ffb21022` |
+| `epics.md`                    | `f13ab2b3a7865799efa3a1653c3192ce54d3fb1febd7d246723b244b1c0e6b9a` |
+| `implementation-readiness.md` | `22062871066df6cb558ba8cecc212eb84faa61873ae1a18f44359a55b2527046` |
+| `prd.md`                      | `a3d0cd3fb81b6858b320728e72254207781bd96893e25c072b5479c518302cbb` |
 | `product-brief.md`            | `70770107187279775e4625609e06108a6451420ad60e33add531f4d9530d7791` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
