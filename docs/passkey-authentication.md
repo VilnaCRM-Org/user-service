@@ -421,9 +421,9 @@ Pull-request CI runs `make smoke-load-tests`. The full suite (`make load-tests`:
 smoke, average, stress, and spike profiles, including the passkey option
 scenarios) runs nightly and on manual `workflow_dispatch` of the Load testing
 workflow.
-The load-test compose file defaults to `MONGODB_VERSION=8.0`; local hosts that
-cannot run MongoDB 8 can pass the Make override, for example
-`make MONGODB_VERSION=7.0 load-tests`, without changing the target.
+The load-test compose file defaults to a digest-pinned MongoDB 8.0 image; local hosts that
+cannot run MongoDB 8 can override the whole image reference, for example
+`MONGODB_IMAGE=mongo:7.0.48@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 make load-tests`, without changing the target.
 
 Full sign-up, registration, and sign-in completion require browser-created
 WebAuthn attestation or assertion payloads. k6 does not provide an authenticator,

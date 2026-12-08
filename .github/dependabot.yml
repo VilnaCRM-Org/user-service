@@ -29,3 +29,48 @@ updates:
       prefix: 'feat'
       prefix-development: 'chore'
       include: 'scope'
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    reviewers:
+      - 'Kravalg'
+    groups:
+      all-actions:
+        patterns:
+          - '*'
+    commit-message:
+      prefix: 'ci'
+      include: 'scope'
+
+  - package-ecosystem: 'docker'
+    directories:
+      - '/'
+      - '/docker/spectral'
+      - '/tests/Load'
+    schedule:
+      interval: 'weekly'
+    reviewers:
+      - 'Kravalg'
+    groups:
+      all-images:
+        patterns:
+          - '*'
+    commit-message:
+      prefix: 'build'
+      include: 'scope'
+
+  - package-ecosystem: 'docker-compose'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    reviewers:
+      - 'Kravalg'
+    groups:
+      all-images:
+        patterns:
+          - '*'
+    commit-message:
+      prefix: 'build'
+      include: 'scope'

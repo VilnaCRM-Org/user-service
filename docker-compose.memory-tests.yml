@@ -38,13 +38,13 @@ services:
     profiles: ['manual']
 
   mailer:
-    image: schickling/mailcatcher
+    image: schickling/mailcatcher:master@sha256:55ed289525a565f7587b138a423705267eb34eda1ec8d35acd6dc7966a933e84
     ports:
       - '${MAILCATCHER_SMTP_PORT:-1025}:1025'
       - '${MAILCATCHER_HTTP_PORT:-1080}:1080'
 
   localstack:
-    image: localstack/localstack:3.4.0
+    image: localstack/localstack:3.4.0@sha256:54fcf172f6ff70909e1e26652c3bb4587282890aff0d02c20aa7695469476ac0
     ports:
       - '${LOCALSTACK_PORT:-4566}:4566'
     environment:

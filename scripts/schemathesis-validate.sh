@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-SCHEMATHESIS_IMAGE=${SCHEMATHESIS_IMAGE:-schemathesis/schemathesis:4.9.5}
+# Pinned by digest (#452) and not overridable from the environment; bump it here, by hand.
+readonly SCHEMATHESIS_IMAGE=schemathesis/schemathesis:4.9.5@sha256:08eb19b03c1bc845f34b93c59582db0af1c02ea3e0ddd3d650164c154c201e77
 SCHEMATHESIS_API_PORT=${SCHEMATHESIS_API_PORT:-8081}
 SCHEMATHESIS_BASE_URL=${SCHEMATHESIS_BASE_URL:-http://localhost:${SCHEMATHESIS_API_PORT}}
 SCHEMATHESIS_REPORT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/schemathesis-report.XXXXXX")
@@ -23,7 +24,6 @@ SCHEMATHESIS_RATE_LIMIT=${SCHEMATHESIS_RATE_LIMIT:-30/s}
 export FRANKENPHP_LOOP_MAX="${FRANKENPHP_LOOP_MAX:--1}"
 
 readonly ROOT_DIR
-readonly SCHEMATHESIS_IMAGE
 readonly SCHEMATHESIS_API_PORT
 readonly SCHEMATHESIS_BASE_URL
 readonly SCHEMATHESIS_REPORT_DIR

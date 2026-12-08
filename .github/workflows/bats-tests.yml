@@ -18,11 +18,11 @@ jobs:
     name: Run Bats Core Tests
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc
+      - uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc # 2.37.1
         with:
           php-version: ${{ vars.PHP_VERSION }}
 
@@ -40,19 +40,27 @@ jobs:
       - name: Install Bats plugins
         run: |
           rm -rf tests/CLI/bats/bats-support tests/CLI/bats/bats-assert
-          for plugin in bats-support bats-assert; do
+          # Each plugin is cloned at a literal release tag and its commit must equal the pinned full SHA.
+          # These two pins are bumped by hand (Dependabot cannot see them): change the tag and the SHA together.
+          retry() {
             for attempt in 1 2 3; do
-              if git clone --depth 1 "https://github.com/bats-core/${plugin}.git" "tests/CLI/bats/${plugin}"; then
-                break
-              fi
-
+              "$@" && return 0
               if [ "$attempt" -eq 3 ]; then
-                exit 1
+                return 1
               fi
-
               sleep $((attempt * 10))
             done
-          done
+          }
+          verify() {
+            if [ "$(git -C "tests/CLI/bats/$1" rev-parse HEAD)" != "$2" ]; then
+              echo "::error::$1 does not match the pinned commit $2"
+              exit 1
+            fi
+          }
+          retry git clone --depth 1 --branch v0.3.0 https://github.com/bats-core/bats-support.git tests/CLI/bats/bats-support
+          verify bats-support 24a72e14349690bcbf7c151b9d2d1cdd32d36eb1
+          retry git clone --depth 1 --branch v2.2.4 https://github.com/bats-core/bats-assert.git tests/CLI/bats/bats-assert
+          verify bats-assert f1e9280eaae8f86cbe278a687e6ba755bc802c1a
 
       - name: Run Bats tests
         run: make bats

@@ -30,8 +30,7 @@ DOCKER_COMPOSE = docker compose
 DOCKER_COMPOSE_LOAD_TEST = LOAD_TEST_API_PORT=$(LOAD_TEST_API_PORT) LOAD_TEST_MAILCATCHER_SMTP_PORT=$(LOAD_TEST_MAILCATCHER_SMTP_PORT) LOAD_TEST_MAILCATCHER_HTTP_PORT=$(LOAD_TEST_MAILCATCHER_HTTP_PORT) $(DOCKER_COMPOSE) -p $(LOAD_TEST_COMPOSE_PROJECT) -f docker-compose.load-tests.yml
 LOAD_TEST_RUNTIME_RECOVERY_ENV = LOAD_TEST_DELAY_BETWEEN_SCENARIOS="$(LOAD_TEST_DELAY_BETWEEN_SCENARIOS)" LOAD_TEST_RECOVERY_AFTER_SCENARIOS="$(LOAD_TEST_RECOVERY_AFTER_SCENARIOS)" LOAD_TEST_RECOVERY_SETTLE_SECONDS="$(LOAD_TEST_RECOVERY_SETTLE_SECONDS)" LOAD_TEST_RESET_BEFORE_SCENARIOS="$(LOAD_TEST_RESET_BEFORE_SCENARIOS)" LOAD_TEST_COMPOSE_PROJECT="$(LOAD_TEST_COMPOSE_PROJECT)" LOAD_TEST_CONFIG_FILE="$(LOAD_TEST_CONFIG)" LOAD_TEST_API_HOST="$(LOAD_TEST_API_HOST)" LOAD_TEST_API_PORT="$(LOAD_TEST_API_PORT)"
 DOCKER_COMPOSE_SCHEMATHESIS = $(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.schemathesis.yml
-# Pinned Schemathesis image to avoid CI drift
-SCHEMATHESIS_IMAGE = schemathesis/schemathesis:4.9.5
+# The Schemathesis image is pinned by digest inside scripts/schemathesis-validate.sh (single source of truth)
 SCHEMATHESIS_API_PORT ?= 8081
 SCHEMATHESIS_BASE_URL ?= http://localhost:$(SCHEMATHESIS_API_PORT)
 SCHEMATHESIS_CLIENT_ID ?= dc0bc6323f16fecd4224a3860ca894c5
@@ -608,7 +607,7 @@ openapi-diff: generate-openapi-spec ## Compare the generated OpenAPI spec agains
 	./scripts/openapi-diff.sh $(or $(base_ref),origin/main)
 
 schemathesis-validate: reset-db generate-openapi-spec ## Validate the running API against the OpenAPI spec with Schemathesis
-	SCHEMATHESIS_IMAGE=$(SCHEMATHESIS_IMAGE) SCHEMATHESIS_API_PORT=$(SCHEMATHESIS_API_PORT) SCHEMATHESIS_BASE_URL=$(SCHEMATHESIS_BASE_URL) ./scripts/schemathesis-validate.sh
+	SCHEMATHESIS_API_PORT=$(SCHEMATHESIS_API_PORT) SCHEMATHESIS_BASE_URL=$(SCHEMATHESIS_BASE_URL) ./scripts/schemathesis-validate.sh
 
 generate-graphql-spec: ## Regenerate .github/graphql-spec/spec exactly as the CI drift check does (commit the result)
 	$(EXEC_PHP) php bin/console api:graphql:export --output=.github/graphql-spec/spec

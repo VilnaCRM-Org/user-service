@@ -63,9 +63,10 @@ mapped search indexes, seeds the OAuth client, and ensures JWT keys exist.
 Pull-request CI runs `make smoke-load-tests`; the full `make load-tests` suite
 (smoke, average, stress, and spike profiles for the passkey option scenarios)
 runs nightly and on manual dispatch.
-The load-test compose file defaults to `MONGODB_VERSION=8.0`; local hosts that
-cannot run MongoDB 8 can pass the Make override, for example
-`make MONGODB_VERSION=7.0 load-tests`, without changing the target.
+The load-test compose file defaults to a digest-pinned MongoDB 8.0 image; local hosts that
+cannot run MongoDB 8 can override the whole image reference, for example
+`MONGODB_IMAGE=mongo:7.0.48@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 make load-tests`,
+without changing the target.
 
 An earlier cold run without the repository load-test database setup failed the
 signup stress threshold at p99 `6.14s`. The fix was procedural: run the existing

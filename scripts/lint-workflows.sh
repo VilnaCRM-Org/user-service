@@ -11,7 +11,14 @@
 # - zizmor runs its online audits in GitHub Actions when GH_TOKEN is set (the workflow passes the
 #   read-only workflow token) and offline everywhere else.
 #
+# - check-pinning.py (#452) runs with the Python of that same virtual environment, which also holds PyYAML
+#   (pinned by hash in scripts/workflow-lint/pinning-requirements.txt), so it never depends on the system Python.
+#   It checks: every `uses:` is a full-length commit SHA with a version comment, every
+#   image is pinned by digest, and every `git clone` names a literal version tag. The stricter-than-zizmor
+#   rules always run on the repository root and fail the run like any other finding.
+#
 # Usage: lint-workflows.sh [workflow-directory]   (default: .github/workflows)
+
 set -euo pipefail
 
 ACTIONLINT_VERSION="1.7.7"
@@ -72,7 +79,8 @@ if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)';
 fi
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install --quiet --disable-pip-version-check --only-binary=:all: \
-  --require-hashes --requirement "$root/scripts/workflow-lint/zizmor-requirements.txt"
+  --require-hashes --requirement "$root/scripts/workflow-lint/zizmor-requirements.txt" \
+  --requirement "$root/scripts/workflow-lint/pinning-requirements.txt"
 
 cd "$root"
 
@@ -95,5 +103,8 @@ if [ "${GITHUB_ACTIONS:-}" != "true" ] || [ -z "${GH_TOKEN:-}" ]; then
   zizmor_args+=(--offline)
 fi
 "$work/venv/bin/zizmor" "${zizmor_args[@]}" "${workflow_files[@]}" || status=1
+
+echo "== check-pinning (#452)"
+"$work/venv/bin/python" "$root/scripts/workflow-lint/check-pinning.py" "$root" || status=1
 
 exit "$status"

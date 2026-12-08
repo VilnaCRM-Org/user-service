@@ -44,7 +44,7 @@ services:
       start_period: 60s
 
   database:
-    image: ${MONGODB_IMAGE:-mongo:${MONGODB_VERSION:-8.0}}
+    image: ${MONGODB_IMAGE:-mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4}
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:-root}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:-secret}
@@ -69,16 +69,16 @@ services:
       retries: 10
 
   redis:
-    image: redis:8.0.0-alpine
+    image: redis:8.0.0-alpine@sha256:0779069b3c24a47a2f681855c1c01d046793e7c5f7d2b079c2aa0652c42eaf0e
 
   mailer:
-    image: schickling/mailcatcher
+    image: schickling/mailcatcher:master@sha256:55ed289525a565f7587b138a423705267eb34eda1ec8d35acd6dc7966a933e84
     ports:
       - '${LOAD_TEST_MAILCATCHER_SMTP_PORT:-1125}:1025'
       - '${LOAD_TEST_MAILCATCHER_HTTP_PORT:-1180}:1080'
 
   localstack:
-    image: localstack/localstack:3.4.0
+    image: localstack/localstack:3.4.0@sha256:54fcf172f6ff70909e1e26652c3bb4587282890aff0d02c20aa7695469476ac0
     environment:
       - SERVICES=sqs
       - DEBUG=1
@@ -99,7 +99,7 @@ services:
   # notification-service reads one topic with exactly one partition, so new
   # topics get one partition.
   kafka:
-    image: ${KAFKA_IMAGE:-apache/kafka:4.1.1}
+    image: ${KAFKA_IMAGE:-apache/kafka:4.1.1@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40}
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller

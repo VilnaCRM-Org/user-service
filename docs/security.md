@@ -36,7 +36,9 @@ Both tools play a significant role in your development process:
 
 We regularly update project dependencies to mitigate vulnerabilities in third-party packages:
 
-- **Dependabot:** [Dependabot](https://github.com/dependabot) is a vital tool integrated into our GitHub repository to monitor the dependencies defined in `composer.json`, `Dockerfile`, and other configuration files for known vulnerabilities. When Dependabot detects a vulnerable dependency, it automatically opens a pull request to update the dependency to a secure version, and we fix it ASAP.
+- **Dependabot:** [Dependabot](https://github.com/dependabot) is a vital tool integrated into our GitHub repository to monitor the dependencies in `composer.json`,
+  the `tests/Load` npm packages, the Dockerfiles (`/`, `docker/spectral`, `tests/Load`), the compose files and the workflows for known vulnerabilities.
+  When Dependabot detects a vulnerable dependency, it automatically opens a pull request to update the dependency to a secure version, and we fix it ASAP.
   Dependabot pull requests run every secret-free required workflow like any other pull request. The only
   guards left skip what a Dependabot pull request cannot do with its read-only token and no secrets: the
   Codecov coverage copy and upload (`secrets.CODECOV_TOKEN`), the Psalm SARIF upload (`security-events: write`)
@@ -289,6 +291,64 @@ pull request, so a newer push cancels the superseded run, except in `memory-test
 `main`, a schedule, a manual run) gets its own group from `github.run_id`, so it is never cancelled
 or replaced while pending. Only `autorelease.yml` and `publish-poc-images.yml` keep a fixed group,
 to run one release or one image publication at a time.
+
+**Pinning gate (supply chain).** `scripts/workflow-lint/check-pinning.py` runs at the end of
+`scripts/lint-workflows.sh`, so `make lint-workflows` and the `Workflow lint` job both enforce it, and
+any finding fails the run with an `::error file=...,line=...::` annotation. It has no ignore mechanism.
+Every `uses:` in `.github/workflows` and `.github/actions` must be a local `./` path, a
+`docker://image@sha256:<64 hex>` reference or `owner/repo[/path]@<40-hex commit SHA>` followed by a
+version comment such as `# v4.4.0`; a tag or branch is rejected even for official actions. Every
+`image:` of a `docker-compose*.yml` file (the default of a `${VAR:-default}` reference included), every
+Dockerfile `FROM` (a reference to an earlier build stage excepted), and every `*_IMAGE` default of the
+`Makefile` and `scripts/*.sh` (a default `${X_IMAGE:-...}` or a plain assignment such as
+`export X_IMAGE=...`) must be `name:tag@sha256:<64 hex>`, never `:latest`. An image reference that
+still holds a `$` after its `${VAR:-default}` parts are resolved (for example `${IMG:?msg}` or `${IMG}`)
+is rejected as unresolvable. The job `container` (a string or a mapping with `image`) and every
+`services.<name>.image` of a workflow are checked the same way, so an expression such as
+`${{ matrix.image }}` is rejected as unresolvable. The checks are schema-aware: `uses` is read only at
+`jobs.<id>.uses`, `jobs.<id>.steps[*].uses` and `runs.steps[*].uses` of a composite action, the `runs.image` of a Docker
+action only when it is a `docker://` reference (a local `Dockerfile` path is exempt), and an
+image only at `services.<name>.image` of a compose file, so an `env: {uses: ...}` or a
+`labels: {image: ...}` entry is not mistaken for a reference. A mapping that repeats an explicit key (two `image:` keys of
+one service, for example) is rejected, because GitHub Actions and Compose reject it and the later key
+would escape the checks. The image and `:latest` scan of a workflow and of a local action is YAML-aware: it parses the file
+and judges every scalar value, so a YAML comment never counts. A `run` value and `scripts/*.sh` are shell text: backslash
+continuations are joined, quotes carry across lines (a here-document that an unquoted `<<` opens is data and its body is
+checked with its backslash-newlines joined, and under a quoted delimiter again from each later line on, since a shell reading it may join them or end a comment there, until its delimiter after quote removal; a `<<` inside `((...))` is a shift; a `$(`
+inside double quotes is shell code again, where a word and so a comment can start), image assignments count only where the name stands outside quotes, image defaults count in any quotes, since single-quoted text can be the program of a child shell, and a `#` starts a comment only at a word start outside quotes (an
+escaped space does not), so `run: 'echo ready # was redis:latest'` passes while `run: echo x; docker run alpine:latest` and a
+`redis:\` continued by `latest` fail. Every other value is checked as decoded, so `FOO: redis:latest` and
+`HINT: 'default # redis:latest'` fail; a scalar is judged once for each role it is used in, through aliases
+and merge keys too. In the `Makefile` an odd number of trailing backslashes continues a line as Make does; a recipe (tab first)
+is then shell text, judged by the same shell rules, once Make strips its `@`, `-` and `+` prefixes and turns `$$` into `$`, so a recipe comment still ends at its physical line, and any other line ends at the first `#` that no backslash escapes.
+The clone check is an allowlist and fails closed: it does not parse the shell. Every `clone` word in run text, including comments,
+here-documents, quoted strings and substitutions, must belong to a canonical command
+`git clone [--depth N|--depth=N] [--single-branch] [--no-tags] [--quiet|-q] (--branch TAG|--branch=TAG|-b TAG) https://<url> [<dir>]`.
+There is exactly one branch option and the tag is a literal version (`v0.3.0`, `2.2.4`). The command has no quotes, variables,
+substitutions (it also is not inside one), `$'...'` or `$"..."` quoting or redirections, and it ends at the end of the line or at
+`&&`, `||`, `;` or `|`. A backslash continuation that splits the word `clone` is a finding too, and so is any logical line that holds the word `git` together with `$'` or `$"`, even without a `clone` word, because such quoting can spell it. Anything else is a finding:
+`git -C dir clone`, `git "clone"`, an abbreviated `--bran`, a branch name, a variable tag and a comment such as `# see git clone docs`.
+The two Bats plugins are cloned at literal tags and the step fails unless the commit equals the pinned SHA.
+Scripts never let an environment variable override a pin: the gate rejects a `${X_IMAGE:-default}` (also `:=`, `=`, `-`) in
+`scripts/*.sh`, and the pins are fixed constants (`readonly OPENAPI_DIFF_IMAGE=...` in
+`scripts/openapi-diff.sh`, `readonly SCHEMATHESIS_IMAGE=...` in `scripts/schemathesis-validate.sh`).
+Dependabot refreshes only the action pins and the Dockerfile and compose image pins. These pins are
+bumped by hand, digest and tag together: `OPENAPI_DIFF_IMAGE` in `scripts/openapi-diff.sh`,
+`SCHEMATHESIS_IMAGE` in `scripts/schemathesis-validate.sh` (the `Makefile` passes none of them), the
+two Bats plugin clone pins in `bats-tests.yml` and the devcontainer base image in
+`.devcontainer/devcontainer.json`. The `docker://openapitools/openapi-diff` reference in
+`.github/workflows/openapi-diff.yml` is bumped together with `OPENAPI_DIFF_IMAGE`; Dependabot does not
+update `docker://` actions. YAML is parsed with PyYAML, so quoted keys, `uses :`
+and flow mappings are seen; `scripts/lint-workflows.sh` installs PyYAML, pinned by hash in
+`scripts/workflow-lint/pinning-requirements.txt`, into the same throw-away virtual environment as
+zizmor and runs the gate with that Python. The gate fails closed: it exits 1 when PyYAML is missing,
+when the root is not a directory or holds no `.github/workflows/*.yml|*.yaml` file, and when a YAML
+file cannot be parsed (reported at the line where the parser stopped). Dependabot keeps its pins fresh
+every week through the `github-actions`, `docker` (`/`, `docker/spectral`, `tests/Load`) and
+`docker-compose` ecosystems of `.github/dependabot.yml`; it rewrites the SHA, the digest and the
+version comment together.
+`tests/CLI/bats/workflow_pinning_tests.bats` seeds each violation in a temporary tree and proves the
+gate fails, and that zizmor fails on a seeded unpinned third-party action.
 
 **The gate runs the pull request's own copy.** A pull request can edit `workflow-lint.yml`,
 `scripts/lint-workflows.sh` or the pinned requirements and so weaken the gate that checks it. There
