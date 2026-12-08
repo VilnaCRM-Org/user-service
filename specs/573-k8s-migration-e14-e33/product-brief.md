@@ -173,7 +173,7 @@ Out of scope (owned elsewhere or deferred):
   - Question: Who runs `league:oauth2-server:clear-expired-tokens` and a cleanup for other expiring rows?
   - Default used in this plan: nobody does today; add to the same CronJob as an optional follow-up, not in scope
 - **ID:** OQ-6
-  - Question: Names of the two internal topics (`user.mail.v1`, `user.registrations.v1`) beyond `user.events.v1`?
+  - Question: Name of the internal topic `user.registrations.v1` beyond `user.events.v1` (there is no `user.mail.v1`: mail goes through `mail_deliveries`)?
   - Default used in this plan: those names, `user.` prefix per FR-31; maintainers confirm in the S14.3 review
 - **ID:** OQ-7
   - Question: If B19 shows that tokens of a removed OAuth client still validate on ODM, may the ORM tighten this with `ON DELETE CASCADE`?

@@ -205,7 +205,7 @@ files), 11 `MongoDB*Repository` classes, 15 document tables plus the outbox, ide
 - **Item:** C. Mail claim transactions
   - What was done: US-ADR-9 step 1 and T14.2.3: claim, takeover, mark and release each commit in their own short transaction on a separate connection, never inside `doctrine_transaction`; a claim that inserts zero rows and finds no row is retried at once.
 - **Item:** D. Lease versus retry budget
-  - What was done: US-ADR-9 step 1 and T14.2.6: the retry schedule of `user.mail.v1` and of every `mail_deliveries` subscriber is longer in total than the lease, asserted by a configuration test.
+  - What was done: US-ADR-9 step 1 and T14.2.6: the retry schedule of every `mail_deliveries` subscriber (the `user.mail.v1` topic is retired, round 21f) is longer in total than the lease, asserted by a configuration test.
 - **Item:** E. Where `ext-mongodb` lives
   - What was done: LT-5, T33.11.1, T33.10.1 and US-ADR-14 now say: dev/test and `legacy_migration` stages only, never `frankenphp_prod` or the worker stages (today the extension is installed in `frankenphp_base`, which every stage inherits); `mongodb/mongodb` in `require-dev` and `packages-dev` of the lock.
 - **Item:** F. T14.11.4 timing
@@ -688,17 +688,116 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 21 (automated review of 40d30e6, 2 findings and the follow-up threads)
+
+1. "Only place a raw token is stored": VALID, and two earlier fixes were rejected. Three events carry a plaintext token:
+   `PasswordResetRequestedEvent` (`token`), `PasswordResetEmailSentEvent` and `ConfirmationEmailSentEvent` (`tokenValue`),
+   all in `src/User/Domain/Event/`; `UserConfirmedEvent.tokenValue` is a SHA-256 digest and `EmailChangeRequestedEvent`
+   carries no token. Today they travel on the in-memory bus, so excluding them from `user.events.v1` would have stopped all
+   reset and confirmation mail, and mail on `send-email` (`user.mail.v1`) would carry the token through a broker. Final
+   design: the token never enters an event or a broker. The reset token is created and saved by
+   `RequestPasswordResetCommandHandler`, so that handler is the reset writer; `SendConfirmationEmailCommandHandler` is the
+   confirmation writer; `EmailChangeRequestedEventSubscriber` is the e-mail change writer. Each writes the encrypted
+   `mail_deliveries` intent in the same transaction as the token save. The three events drop the token and flow through
+   the outbox and `user.events.v1` like any other event; `PasswordResetRequestedEventSubscriber` and
+   `SendPasswordResetEmailCommandHandler` are removed. Request-time writers (the reset request, and the resend paths
+   `ResendEmailProcessor` and `ResendEmailMutationResolver`) use a transaction of their own and skip the fast path, so the
+   uniform 204 of the reset request keeps its constant response time (CWE-208) and the relay sends. For command-handler
+   writers the step-0 lookup is a no-op (the event id is minted per attempt) and recovery relies on the transaction plus
+   the relay. The send goes over SMTP through the Symfony Mailer `TransportInterface` (US-FR-9 `MAILER_DSN`, the SMTP
+   timeout of US-FR-3), never through `send-email` or `user.mail.v1`. The encrypted payload is the one raw-token store, with
+   its own clearing rule (NULL at the mark, purge by `created_at`). T14.2.3 owns the change and its Verify (one mail per
+   reset or confirmation, no raw token in any outbox row, topic message, DLQ entry or log line, and an unchanged reset
+   response time for existing and unknown users); no task is added. `PasswordResetEmailSentEvent` had no producer left
+   (only `SendPasswordResetEmailCommandHandler` called `PasswordResetEmail::send`), so `RequestPasswordResetCommandHandler`
+   records it with a token-free payload in the transaction of the token save and the intent, with the intent's `event_id`;
+   `SendPasswordResetEmailCommand`, its factory and interface, `SendPasswordResetEmailCommandHandler`,
+   `PasswordResetRequestedEventSubscriber` and `PasswordResetEmailSentEventSubscriber` are removed (the latter only sent and
+   logged), and `ConfirmationEmailSentEventSubscriber` loses the send (its currency check and log line move to the
+   relay). The Behat token source `PasswordResetTokenRecorder` read `PasswordResetRequestedEvent->token`; it is replaced
+   by a reader of the MailCatcher service already in the compose files, parsing the token from the reset link, so
+   `password_reset.feature` stays pinned. The deployed smoke suite only requests a reset (204) and needs no token, and
+   deployed test and prod mail goes to SES, so no sink is used there. The unit tests of the removed and changed classes
+   are listed in the T14.2.3 Files.
+2. Sent rows without retention: VALID. The purge now also deletes `sent` rows by `sent_at` after a fixed 30-day window,
+   never below the 14-day dead-letter retention of US-ADR-19 (the longest redrive horizon in the bundle, which defines no
+   `processed_messages` retention). T14.2.3 adds a partial index on `sent_at` where `status` is `sent`, and the Verify
+   asserts both partial indexes, their use and the retention delete.
+
+3. Confirmation currency check (follow-up): VALID. `mail_deliveries` gains a nullable `token_hash` (the SHA-256 digest of the
+   token the mail carries, set at the intent insert) and the terminal status `skipped` (`pending`, `claimed`, `sent`,
+   `skipped`, listed the same way everywhere). Before step 2 the fast path and the relay run a currency check; a token that
+   is no longer current makes the row `skipped` with `payload` and `sent_at` NULL and the log line `Skipped a confirmation
+e-mail whose token is no longer current`. The purge selects `skipped` rows by `created_at` without counting them, and
+   the partial indexes follow. T14.2.3 (text and Verify) and T14.2.6 test a resend between the intent and the send: the old
+   intent ends `skipped` and only the new mail goes out.
+4. Behat and the relay: VALID. The Behat kernel runs in-process against the test database and the compose workers use the dev
+   database, so the Behat reset step runs the mail relay once through the relay console command with `--once` before it
+   polls MailCatcher. T14.3.3 names the option; T14.2.3 Files and Verify use it. MailCatcher is the compose `mailer`
+   service (`docker-compose.override.yml`, `MAILER_DSN=smtp://mailer:1025`), up in the E2E path (`make start`, then
+   `make behat`).
+5. Reset status: VALID. `features/password_reset.feature` expects 204, so the "(202)" of the T14.2.3 Verify, of the T14.14
+   smoke list and of the round 21 entry above is now 204.
+6. Thread 4838652168 (Valkey and PostgreSQL in one transaction): VALID. The confirmation token lives in Valkey
+   (`RedisTokenRepository`, 24 h TTL), so no PostgreSQL transaction covers it. US-ADR-9 step 0 now states the order per
+   token kind: reset tokens and e-mail change requests are PostgreSQL tables written in the intent transaction; the
+   confirmation token is saved first and the intent committed after it. A failed save writes nothing; a failed commit leaves
+   an orphan token that expires and no mail; a token that vanishes later ends `skipped`.
+7. Thread 4838652182 (currency check for every role): VALID. The relay picks the store from `subscriber` and `message_role`:
+   the Valkey store, `password_reset_tokens` by `token_value`, `email_change_requests` by the confirmation hash
+   (`confirm_new_address`) or the cancellation hash (`notice_old_address`). A superseded, used or gone token ends `skipped`.
+8. Thread 4838652201 (expiry): VALID. The check also rejects an expired token by the store's own expiry (the Valkey TTL,
+   `isExpired()` on `PasswordResetToken` and `EmailChangeRequest`, both verified in `src`); the `created_at` purge stays
+   as a backstop.
+9. Thread 4838652212 (token-free notices): VALID. The mails of `PasswordChangedEventSubscriber`,
+   `EmailChangedEventSubscriber`, `PasswordResetConfirmedEventSubscriber` and the OAuth `SocialIdentityNotificationSubscriber` carry no token, so `token_hash` is NULL. They
+   are never skipped or purged while unsent, they retry with backoff under the `oldest_due_age` alert, and `sent` rows keep
+   the 30-day `sent_at` retention. The unsent partial index adds `AND token_hash IS NOT NULL`.
+10. Thread 4838652219 (partial batch order): VALID. A buffered registration is in flight until it is saved and
+    acknowledged, so it is saved and acknowledged before the two zero reads, not after the stop. T14.11.1, the T14.11.2
+    Verify, the S14.11 AC and US-ADR-14 say so, and the dump still waits for the acknowledgement.
+11. Threads 4838652157 and 4838652234 (token-free outbox row, who generates the token): VALID. T14.3.3 and T14.3.4 state
+    that the outbox row and the envelope are built from the token-free event, so there is nothing to filter. US-ADR-9
+    step 0 states that `ConfirmationTokenFactory` generates the raw token (called by `UserRegisteredEventSubscriber` and the
+    two resend paths) and that it travels only in memory inside the `ConfirmationEmail` of the synchronous
+    `SendConfirmationEmailCommand` to `SendConfirmationEmailCommandHandler`. `UserConfirmedEvent.tokenValue` stays a digest.
+12. Thread 4837351586 (delayed count and two reads): already stated in T14.11.1, the T14.11.2 Verify, US-ADR-14 and
+    US-FR-15; the S14.11 AC named only "one zero read", so it now also names two reads less than 240 s apart.
+13. Thread 4838683671 (worker stopped before its in-flight jobs finish): VALID. A job that finishes after the stop can
+    enqueue a delayed retry. After the worker stops and its in-flight jobs have finished or been acknowledged, the three
+    counts (visible, in-flight, delayed) are read once more; if any is above zero the worker is started again, the drain
+    resumes and the two reads at least 240 s apart are repeated. The dump starts only when that recheck reads zero (T14.11.1,
+    T14.11.2 Verify, the AC, US-ADR-14, US-FR-15).
+
+14. Reviewer finding, all application mail (round 21f): VALID. Architecture "Mail decision" still said token-free mail stays in
+    the `user.mail.v1` consumer. All application mail, token-free notices included, now goes through `mail_deliveries` and the
+    mail relay, so no application mail is on Kafka and `user.mail.v1` is not created. Changed: the mail decision, the
+    transport-mapping row (`send-email` is retired, its legacy SQS queue is still drained at cutover, T14.11.1), the T14.17.1
+    DLQ topic list, the T14.2.1 note on the `SendEmailMessage` handler, the open question in the product brief and the
+    retry-schedule line of the earlier round. No story or task was added or removed.
+15. `SocialIdentityNotificationSubscriber`: VALID. `SocialIdentityLinkedNotificationSubscriber` and
+    `SocialIdentityUnlinkedNotificationSubscriber` extend it and send a mail built from translator parameters only
+    (`provider`), so it joins the token-free notice list in US-ADR-9 and item 9.
+16. Nit, "reset and confirmation token tables": VALID. Confirmation tokens are in Valkey, so the US-ADR-9 payload paragraph
+    now says "the reset token table and the Valkey confirmation store keep only the hash".
+17. Follow-up review, orphan `worker-mail`: VALID. With `send-email` retired, US-ADR-13 and T14.8.1 no longer plan a
+    `worker-mail` Deployment; the workers are `worker-registrations`, `worker-events` and `worker-outbox`, which also runs
+    the mail relay loop. The before/after diagram (architecture.md) now says "workers x2 + outbox relay" and US-FR-12
+    (prd.md) lists batch, domain events and the outbox relay.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `9e2268d3f49a8d1cdca114d73d05b0ef2102a2273b3c310577a6a200d83a636b` |
-| `epics.md`                    | `c13e5d6d46fe762da4e3a1877dc2ef7a468f6e6aa4330dd622ba7c1a82cc9382` |
+| `architecture.md`             | `aa4dc77b1e013a407cd661974143ca285b1fba07b40f3c0daba0c202458706ec` |
+| `epics.md`                    | `9de37b1d0599689321f01c36a6ce8a38ed30758e240200adb4b58f9d3f67963c` |
 | `implementation-readiness.md` | `19a9cb4985892f6d0a4f4f3a090059069fe7ee4fac3f7eae09fb394e1388e5f1` |
-| `prd.md`                      | `babc3f138a44ef3fc6b6f9bea734b8708aa13023e7cdc383d528319c2fda77d1` |
-| `product-brief.md`            | `fa57bb5dd869699c1ef90aab441795021c1c9353d4442779787a00758b027f63` |
+| `prd.md`                      | `d2dae2898d96181a6bf1812d278c5a239f402a6be600a35526a7b2dfb76ec350` |
+| `product-brief.md`            | `f45ead5969c808cf42ecc804d9a4b01f9525d2ba63fe4ebb57d9243a326be686` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
 This file cannot contain its own hash.

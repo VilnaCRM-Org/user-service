@@ -35,9 +35,11 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Stories: S14.1, S14.10
 - **ID:** US-FR-5
   - Requirement: Every Messenger handler and every domain-event subscriber shall be idempotent under redelivery, keyed by message or event id, and a static check shall fail the build for a handler without a declared idempotency strategy. Non-transactional effects (e-mail) shall in addition be claimed in a durable delivery record unique on `(event_id, event_type, subscriber,
-message_role)`, written as a pending intent in the same transaction as the token state (the encrypted payload: recipient, subject, body, template name and template context, rendered at send time, encrypted with the existing 2FA secret mechanism and key, never logged, cleared at the mark and purged by `created_at` after the longest token lifetime; this payload is the only place
-    a raw token is stored, a bounded exception to the hashed tokens of US-NFR-11, and the token tables still hold only the hash) and sent only from the
-    committed intent, by the handler or, when a redelivery is
+message_role)`, written as a pending intent by the writer that creates or saves the token (`RequestPasswordResetCommandHandler`, `SendConfirmationEmailCommandHandler`, or `EmailChangeRequestedEventSubscriber`), in the same transaction as the token state for the PostgreSQL token tables (a transaction of its own for a request-time writer, which leaves the send to the relay; the
+    confirmation token lives in Valkey, so it is saved first and the intent is committed after it, and an orphaned token expires harmlessly), (the encrypted payload: recipient,
+    subject, body, template name and template context, rendered at send time, encrypted with the existing 2FA secret mechanism and key, never logged, cleared at the mark and purged by `created_at` after the longest token lifetime (token mail only; a token-free security notice is never skipped or purged while unsent), with `sent` rows purged by
+    `sent_at` after a fixed 30-day window; this payload is the only place a raw token is stored (the events carry no token and the mail never goes through a queue or topic), a bounded exception to the hashed tokens of US-NFR-11, and the token tables still hold only the hash) and sent only from the committed intent, after a currency check against the token's own store (a token that
+    is gone, replaced, used or expired ends the row `skipped` and is not sent), by the handler or, when a redelivery is
     skipped as already processed, by a mail relay in the
     existing relay worker, then marked sent after the send, with a lease and a fencing token; SMTP delivery is
     at-least-once in the residual window after the provider accepts and before the mark, mitigated by a deterministic `Message-ID`.
@@ -79,7 +81,7 @@ message_role)`, written as a pending intent in the same transaction as the token
   - Org ref: FR-41, FR-43, FR-45, FR-35, FR-40, FR-58, NFR-28
   - Stories: S14.7, S14.13
 - **ID:** US-FR-12
-  - Requirement: Background work shall run as separate worker Deployments (mail, batch, domain events and the outbox relay) with fixed replicas, graceful shutdown and a downstream-free liveness; migrations shall run as an expand-only PreSync Job.
+  - Requirement: Background work shall run as separate worker Deployments (batch, domain events and the outbox relay, which also runs the mail relay loop) with fixed replicas, graceful shutdown and a downstream-free liveness; migrations shall run as an expand-only PreSync Job.
   - Acceptance: chart render test; migration-lint rejects a contract step
   - Org ref: FR-43, FR-58
   - Stories: S14.8
@@ -97,7 +99,8 @@ message_role)`, written as a pending intent in the same transaction as the token
 - **ID:** US-FR-15
   - Requirement: If A1 is false, the service shall provide a rehearsed snapshot, freeze, drain (the freeze first, so no new request is accepted; the old release's web instances are then stopped under graceful shutdown so every request admitted before the freeze finishes, and the dump waits for zero running old web instances; a request that outlives the grace period aborts the
     cutover instead of being ignored, restarting the shared worker, then restoring the old web instances, and lifting the freeze only when both are healthy; only after the web instances are at zero does the shared worker (one `messenger-consume` program that consumes `send-email`, `insert-user-batch` and `domain-events` together) do its final drain, until `insert-user-batch`,
-    `domain-events` and `send-email` count zero (visible, in-flight and delayed, on two reads at least 240 s apart) and `failed-domain-events` is reviewed and empty, and only then is it stopped and its in-flight jobs acknowledged before the dump; `domain-events` is in the gate defensively (it is normally empty today, but its handler would run subscribers that write the user
+    `domain-events` and `send-email` count zero (visible, in-flight and delayed, on two reads at least 240 s apart) and `failed-domain-events` is reviewed and empty (a buffered registration is saved and acknowledged before those reads can pass), and only then is it stopped and its in-flight jobs finish or are acknowledged, after which the three counts are read once more and, if any
+    is above zero, the worker is started again, the drain resumes and the two reads are repeated, so the dump starts only when that post-stop recheck reads zero; `domain-events` is in the gate defensively (it is normally empty today, but its handler would run subscribers that write the user
     store for a queued message or a later async bus); only `notification-events` is empty before the switch alone, with `failed-send-email` and `failed-notification-events` reviewed before it, since it does not write the user store), export, import,
     dual-read and switch runbook with a measured freeze of 15 minutes or less. Rollback to the old store is allowed only while the freeze is held and restarts the shared worker, then the old web instances, before the route goes back (no live application write
     reaches PostgreSQL then, only the migration writes); lifting the freeze after the post-switch
@@ -304,7 +307,8 @@ to a row of the parity audit (see `epics.md` section 7).
   - Measure: composer and grep gates; Tilt up
   - Org ref: NFR-24
 - **ID:** US-NFR-11
-  - Requirement: Security non-regression: Argon2id recovery codes, hashed reset and refresh tokens (the token tables keep only the hash; the one exception is the encrypted mail-intent payload of US-FR-5, which holds the raw token until the mark or the purge), 2FA secret encryption and constant-time comparisons are untouched; no PII in `user.events.v1` beyond the agreed fields.
+  - Requirement: Security non-regression: Argon2id recovery codes, hashed reset and refresh tokens (the token tables keep only the hash; the one exception is the encrypted mail-intent payload of US-FR-5, which holds the raw token until the mark or the purge), 2FA secret
+    encryption and constant-time comparisons are untouched; no PII in `user.events.v1` beyond the agreed fields.
   - Measure: existing security specs' tests stay green; event schema test
   - Org ref: NFR-26
 - **ID:** US-NFR-12
