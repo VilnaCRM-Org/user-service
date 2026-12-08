@@ -454,7 +454,9 @@ mutation test and quality gates, When run, Then thresholds stay at or above curr
 Org: 5 days · P3 wave 5 · Depends on: S33.4 · Human-only: no · Traces: FR-73 · Repo req: US-FR-28
 
 - **Task:** T33.11.1 Read-only legacy source adapter over a MongoDB-compatible store (BSON to canonical arrays); `mongodb/mongodb` in `require-dev`, `ext-mongodb` stays in `frankenphp_base` until T33.10.1 moves it to the dev/test and `legacy_migration` stages, services registered only in the `legacy` Symfony environment (`US-ADR-14`); **[protected]** request through the label a
-  `deptrac.yaml` layer `MongoDB` (`^MongoDB\\.*`) allowed from Infrastructure, removed again by T14.11.4; the reader also owns the shared eligibility and exclusion policy of `US-ADR-14` (`classify`: eligible, or excluded with a reason: expired or consumed passkey challenge, plaintext 2FA secret, dependent of an excluded user), called by export and verify
+  `deptrac.yaml` layer `MongoDB` (`^MongoDB\\.*`) allowed from Infrastructure, removed again by T14.11.4; the reader also owns the shared eligibility and exclusion policy of `US-ADR-14` (`classify`: eligible, or excluded with a reason: expired or consumed passkey challenge, plaintext 2FA secret, dependent of an excluded user by logical user id, transitively: sessions, reset
+  tokens, pending 2FA, recovery codes, social identities, e-mail change requests, passkey credentials and challenges, unlinks, OAuth access tokens and codes by `user_identifier` (the user's e-mail, not the id; also the id if a row carries it, and the earlier addresses of `email_change_requests`, with the residual of `US-ADR-14` for addresses no longer recorded), then refresh
+  tokens through their session or access token; `US-ADR-14`), called by export and verify
   - Files: `src/User/Infrastructure/Adapter/LegacyStoreReader.php` (existing `Adapter` directory), `composer.json` (`require-dev`), `Dockerfile` (`legacy_migration` stage), `config/services_legacy.yaml` (new), `config/services.yaml` (exclude the three files from the default scan), `deptrac.yaml`
   - Verify: fixture store reads all 15 collections, `make deptrac`
 - **Task:** T33.11.2 `app:export-legacy-store`: batches through the ORM mapping, computes `normalized_email`, reports collisions, resumable by collection and last id, `--dry-run`; writes only eligible records under the shared policy of T33.11.1 and an exclusion report
@@ -471,7 +473,9 @@ Org: 5 days · P3 wave 5 · Depends on: S33.4 · Human-only: no · Traces: FR-73
   - Verify: `make unit-tests`; `tests/Integration/Migration` is excluded from the Integration suite in `phpunit.xml.dist` and run by a new make target `legacy-migration-tests` (`rehearsal-up`, `APP_ENV=legacy`), listed in LT-6
 
 AC: Given a fixture store, When exported and imported, Then counts equal and the dual-read finds no
-difference. Given a changed record, When verified, Then the verifier reports it. Given expired or consumed passkey challenges and a user with a plaintext 2FA secret in the fixture store, When exported and verified, Then they are absent from the eligible counts, hashes and checksum and present, counted and verified separately, in the exclusion report. Sequencing note: S33.10
+difference. Given a changed record, When verified, Then the verifier reports it. Given expired or consumed passkey challenges and a user with a plaintext 2FA secret, with a session, its refresh token, a recovery code, an access token keyed by the user's e-mail and a refresh token of that user, in the fixture store, When exported and verified, Then they are absent from the
+eligible counts, hashes and
+checksum and present, counted and verified separately, in the exclusion report. Sequencing note: S33.10
 removes the MongoDB driver from the production image, so the tools run from the separate `legacy_migration`
 image stage defined in T33.11.1 with `APP_ENV=legacy` and are not part of the runtime image (`US-ADR-14`);
 the S33.10 gates are scoped to production and runtime paths and carry the exact-path allow-list LT-1 to LT-9 of `US-ADR-14`, so they pass with the tooling present (independent review IR-U01); T14.11.4 deletes it.
@@ -513,7 +517,7 @@ The CD test gate has three layers plus the lanes that already exist. A layer nev
   - Where it runs: Argo Rollouts pre-promotion analysis in TEST, three Jobs against the deployed release
   - What runs: the `deployed-smoke` Behat suite (`make smoke-deployed`), Schemathesis on the live contract (`make schemathesis-deployed`), the k6 smoke with budgets (`make smoke-load-tests-deployed`)
   - Binding effect: a red, late or undeclared Job aborts the Rollout, `deploy/verify` is failure and `deploy/prod` does not advance; a service without the Job fails
-  - Story: S14.14 T14.14.1 to T14.14.6
+  - Story: S14.14 T14.14.1 to T14.14.6, T14.14.10
 - **Layer:** L2 org end-to-end
   - Where it runs: S36.3 suite after each promotion in TEST
   - What runs: registration, token, a call through the gateway and a notification event
@@ -840,15 +844,16 @@ ACL password under load, When it runs, Then no request fails.
 
 Org: 5 days · P3 wave 7 · Depends on: S33.12, S14.10 · Human-only: yes · Traces: FR-73 · Repo req: US-FR-15 · Conditional on A1-false
 
-- **Task:** T14.11.1 Runbook: snapshot, freeze at the gateway route, drain queues to 0, review DLQs, dump, import Job, dual-read, replay outbox, switch, lift freeze
+- **Task:** T14.11.1 Runbook: snapshot, freeze at the gateway route, drain queues to 0, review DLQs, dump, import Job, dual-read, replay outbox, switch, post-switch checks (dual-read re-run and smoke on PostgreSQL), lift freeze (the point of no return, T14.11.3)
   - Files: `docs/data-migration-runbook.md`
   - Verify: reviewed
 - **Task:** T14.11.2 Timed rehearsal on a restored snapshot copy in test with a stopwatch log
   - Files: rehearsal record on #573
   - Verify: freeze 15 minutes or less
-- **Task:** T14.11.3 Rollback path: route back and old store authoritative
+- **Task:** T14.11.3 Rollback path and its window: until the freeze is lifted no write has reached PostgreSQL, so routing back to the unchanged MongoDB store (which stays authoritative) loses nothing; lifting the freeze is the point of no return, recorded on #572 after the post-switch checks, because PostgreSQL then accepts writes that MongoDB does not have and a route back
+  would drop them. After the lift there is no rollback to MongoDB: recovery is forward only (fix, or a PostgreSQL point-in-time restore), and the runbook says so. The old store stays snapshotted until a human tears it down (US-NFR-12)
   - Files: runbook
-  - Verify: exercised
+  - Verify: the rollback before the lift is exercised in the rehearsal (T14.11.2) and the runbook states the point of no return and the forward-only recovery after it
 - **Task:** T14.11.4 Follow-up, does not block closing S14.11: run only after the production switch (after S14.13 and the exposure ladder at 100 percent) is recorded on #572, or after the decommission is recorded when A1 is true; delete the legacy tooling LT-1 to LT-9 (including the `legacy-migration-tests` target and the `tests/Integration/Migration` exclusion of
   `phpunit.xml.dist`) and their allow-list entries (`no-odm-check`, `no-legacy-store-check`); remove the **[protected]** `MongoDB` layer of `deptrac.yaml` requested in T33.11.1 (through the label); both gates then run without exceptions (`US-ADR-14`)
   - Files: `src/User/Infrastructure/{Adapter,Command}/*Legacy*`, `config/services_legacy.yaml`, `Dockerfile`, `composer.json`, `docker-compose.rehearsal.yml`, `Makefile`, `deploy/chart/templates/job-import.yaml`, `docs/data-migration-runbook.md`, `deptrac.yaml`, `phpunit.xml.dist`
@@ -856,7 +861,7 @@ Org: 5 days · P3 wave 7 · Depends on: S33.12, S14.10 · Human-only: yes · Tra
 
 AC: Given a restored snapshot copy, When the rehearsal runs, Then counts and checksums match and the freeze
 is recorded. Given a freeze over 15 minutes, When measured, Then the route is rolled back and the plan is
-revised. Given the production switch recorded on #572 (after S14.13), When T14.11.4 runs, Then the legacy tooling LT-1 to LT-9 is deleted and
+revised. Given a rollback requested after the freeze is lifted, When the runbook is followed, Then it refuses a route back to MongoDB and prescribes the forward recovery. Given the production switch recorded on #572 (after S14.13), When T14.11.4 runs, Then the legacy tooling LT-1 to LT-9 is deleted and
 the MongoDB gates run without exceptions.
 
 ### S14.12 Exposure ladder rehearsal
@@ -926,7 +931,7 @@ id>@smoke.invalid`
   - Files: `tests/Behat/DeployedSmokeContext/HttpSmokeContext.php`
   - Verify: unit test of the hook; test run leaves zero `smoke-*` accounts
 - **Task:** T14.14.4 k6 smoke with its budget: the scenarios `health`, `signin`, `createUser`, `getUser`, `refreshToken`, `oauth` of `tests/Load/scripts/rest-api` against the test route, with the `smoke` thresholds of `tests/Load/config.json.dist` times a documented factor for the cluster, at most 2; a p95 or error-rate breach exits non-zero
-  - Files: `tests/Load/config.deployed.json.dist` (new), `Makefile` `smoke-load-tests-deployed` (new; no compose start, it calls `tests/Load/run-smoke-load-tests.sh` with `LOAD_TEST_CONFIG_FILE`)
+  - Files: `tests/Load/config.deployed.json.dist` (new), `Makefile` `smoke-load-tests-deployed` (new; no compose start, it calls the deployed runner of T14.14.10 with `LOAD_TEST_CONFIG_FILE`)
   - Verify: seeded 500 ms delay fails the target; green run on k3d
 - **Task:** T14.14.5 Schemathesis against the deployed contract: safe operations and negative inputs only, every case against the synthetic accounts; the stateful run stays in `make schemathesis-validate`, which is part of `make ci`
   - Files: `Makefile` `schemathesis-deployed` (new), `scripts/schemathesis-deployed.sh` (new)
@@ -945,7 +950,14 @@ id>@smoke.invalid`
   - Files: `scripts/check_gate_lanes.sh` (new), `Makefile` `check-gate-lanes` (new), `tests/CLI/bats/make_gate_lanes_tests.bats` (new)
   - Verify: fixture that drops `make behat` from a workflow fails the check
 
-AC: Given a broken token endpoint in test, When the verify Jobs run, Then `deploy/verify` is failure and the release stops. Given the smoke suite, When it runs, Then it changes only its own accounts and removes them. Given a k6 smoke run whose p95 or error rate breaches its budget, When the verify Jobs end, Then `deploy/verify` is failure. Given a chart with no verify Job
+- **Task:** T14.14.10 Deployed k6 runner: `tests/Load/run-smoke-load-tests.sh` runs every discovered scenario and `tests/Load/execute-load-test.sh` needs `docker compose exec` and the JWT private key (`generate-service-token.sh`), none of which exist in the compose-free verify Job, so a new `tests/Load/run-deployed-load-tests.sh` takes an explicit scenario list (default the six
+  of T14.14.4), reads `API_HOST`, `API_PORT` and the scheme from the Job environment, and never calls `docker`. Fixtures and credentials are explicit: the runner registers its synthetic `smoke-` accounts through the public API and signs them in, uses a dedicated test OAuth client whose id and secret come from a sealed Secret of the verify Job (no signing key in the
+  `smoke_runner` image), and deletes the accounts at the end like T14.14.3; a missing or rejected credential fails the Job with a message that names it
+  - Files: `tests/Load/run-deployed-load-tests.sh` (new), `tests/Load/config.deployed.json.dist`, `deploy/chart/values-test.yaml` (the Secret reference), `tests/CLI/bats/deployed_load_runner_tests.bats` (new)
+  - Verify: bats: a scenario outside the list is not run, no `docker` call, a missing credential exits non-zero; green run on k3d that leaves zero `smoke-` accounts
+
+AC: Given a broken token endpoint in test, When the verify Jobs run, Then `deploy/verify` is failure and the release stops. Given the smoke suite, When it runs, Then it changes only its own accounts and removes them. Given the verify Job, When the k6 smoke starts, Then only the named scenarios run, with no `docker` call, using the fixtures and credentials it created or was
+given, and a missing credential fails the Job. Given a k6 smoke run whose p95 or error rate breaches its budget, When the verify Jobs end, Then `deploy/verify` is failure. Given a chart with no verify Job
 declared, When `promote.yml` runs, Then `deploy/verify` is failure. Given a prod sync whose read-only smoke fails, When the canary runs, Then it aborts and the Rollout rolls back. Given a change that removes a full lane (for example `make behat` from `E2Etests.yml`), When `make ci` runs, Then `check-gate-lanes` fails.
 
 ### S14.15 Operability pack for user-service
@@ -1020,10 +1032,11 @@ Org story: sign-in, lockout, token and password-reset events written as audit li
   `auth.2fa.enabled` and `auth.2fa.disabled`, `auth.recovery_code.used`, `auth.password.reset_requested` and `auth.password.reset_confirmed`, `auth.password.changed`, `auth.session.revoked` and `auth.session.revoked_all`
   - Files: `docs/security.md` (table: event name, domain event, fields)
   - Verify: reviewed
-- **Task:** T14.18.2 Logger (`US-ADR-17`): `AuthAuditLogEventSubscriber` writes one line per event to the Monolog channel `auth_audit` with `audit_event`, `user_id` (for an unknown account the salted SHA-256 of the normalized e-mail, never the e-mail), `source_ip` (the events already carry `ipAddress`), `session_id`, `outcome`, `event_id` and `trace_id`; fields come from an
+- **Task:** T14.18.2 Logger (`US-ADR-17`): `AuthAuditLogEventSubscriber` writes one line per event to the Monolog channel `auth_audit` with `audit_event`, `user_id` (for an unknown account the salted SHA-256 of the normalized e-mail, never the e-mail), `source_ip` (from the events: `SignInFailedEvent` already carries `ipAddress`; `AccountLockedOutEvent` and
+  `RefreshTokenRotatedEvent` get it in T14.18.5), `session_id`, `outcome`, `event_id` and `trace_id`; fields come from an
   allow-list and never from `toArray()`; Vector routes the channel to the 400-day lane of S36.15
   - Files: `src/User/Application/EventSubscriber/AuthAuditLogEventSubscriber.php` (new), `config/packages/monolog.yaml` (channel `auth_audit`), `config/services.yaml` (tag), `tests/Unit/User/Application/EventSubscriber/AuthAuditLogEventSubscriberTest.php`
-  - Verify: unit tests for every event; a duplicate delivery repeats the same `event_id`
+  - Verify: unit tests for every event type, including the three of T14.18.5; a duplicate delivery repeats the same `event_id`
 - **Task:** T14.18.3 Redaction test: no password, token, recovery code, secret, authorization value or e-mail in any audit line; the existing `SensitiveDataRedactionProcessor` runs on the channel
   - Files: `tests/Unit/Shared/Infrastructure/Observability/Processor/` (extended), `features/auth_audit.feature` (new), a test log handler step
   - Verify: Behat: failed sign-in produces one line with user id and source address and no secret
@@ -1031,7 +1044,14 @@ Org story: sign-in, lockout, token and password-reset events written as audit li
   - Files: `docs/design-and-architecture.md` (the T14.2.1 table)
   - Verify: reviewed
 
-AC: Given a failed sign-in, When it happens, Then an audit line with the user id (or the hashed e-mail for an unknown account) and the source address exists in the log store. Given an audit line, When it is written, Then it holds no password, token or e-mail. Given a day end, When the archive shipper runs (S36.15), Then the lines are in the 400-day bucket.
+- **Task:** T14.18.5 Supply the audit fields the events lack, additively (checked in `src/User/Domain/Event`): `AccountLockedOutEvent` carries only `email`, the counters and the duration, and `RefreshTokenRotatedEvent` carries only `sessionId` and `userId`, so both gain a `string $ipAddress` (empty string when unknown, optional in `fromPrimitives` so an older payload still
+  loads); `SignInFailedEvent` carries `email` but no user id, so it gains a nullable `?string $userId` (null for an unknown account, where the subscriber logs the salted SHA-256 of the normalized e-mail and never the e-mail). `SignInEventFactory` and `RefreshTokenEventFactory` take the values from the places that already hold them: the client address and the resolved user at
+  the sign-in and lockout call sites, the request context at the refresh call site. The allow-list and the redaction rule of T14.18.2 and T14.18.3 stay as they are
+  - Files: `src/User/Domain/Event/{AccountLockedOutEvent,RefreshTokenRotatedEvent,SignInFailedEvent}.php`, `src/User/Domain/Factory/Event/{SignInEventFactory,RefreshTokenEventFactory}*.php`, the call sites of the factories, `tests/Unit/User/Domain/Event/**`, `tests/Unit/User/Domain/Factory/Event/**`
+  - Verify: unit tests per event type: `source_ip` present on lockout and refresh, `user_id` present for a known account and the hash (never the e-mail) for an unknown one, an old payload without the new fields still loads; `make unit-tests`, `make infection`
+
+AC: Given a failed sign-in, When it happens, Then an audit line with the user id (or the hashed e-mail for an unknown account) and the source address exists in the log store. Given an audit line, When it is written, Then it holds no password, token or e-mail. Given a lockout or a token rotation, When the audit line is written, Then it carries the source address, and given a
+failed sign-in for a known or an unknown account, When the audit line is written, Then it carries the user id or the salted hash. Given a day end, When the archive shipper runs (S36.15), Then the lines are in the 400-day bucket.
 
 ## Section 4. Wave order and critical path for this repository
 
@@ -1159,7 +1179,7 @@ repository task is delivered by an org story that this repository only consumes.
 | US-P-2    | OpenAPI and GraphQL diff, Schemathesis, spec commit                             | parity        | S14.1 AC, S14.9; T14.14.5 adds the deployed contract check                                                 | none                                                                                                                            |
 | US-P-3    | Memory, soak and cache-performance gates                                        | parity        | S14.9 T14.9.1 (now names `cache-performance-tests.yml`), S14.13 T14.13.1                                   | none                                                                                                                            |
 | US-P-4    | Publish precondition: `make ci` and `git diff --exit-code` on the SHA           | GAP           | S14.7 T14.7.9 (`ci-release`), T14.14.9 (lane check); org S36.1                                             | org S36.1 does not state the clean-tree check or the credential-free job; asked of the org (readiness section 6)                |
-| US-P-5    | Functional smoke on the running service before promotion                        | GAP           | S14.14 T14.14.1 to T14.14.8; org S36.2, S36.3, S36.4, S36.6                                                | none today either; now better than today                                                                                        |
+| US-P-5    | Functional smoke on the running service before promotion                        | GAP           | S14.14 T14.14.1 to T14.14.10; org S36.2, S36.3, S36.4, S36.6                                               | none today either; now better than today                                                                                        |
 | US-P-6    | Nightly full load test, PR smoke load test                                      | parity        | `load-tests.yml` unchanged (S14.9 T14.9.1); T14.14.8 adds the deployed nightly; S14.13 T14.13.1            | none                                                                                                                            |
 | US-P-7    | Release strategy                                                                | better        | S14.7 (Rollout canary)                                                                                     | none                                                                                                                            |
 | US-P-8    | Automatic rollback                                                              | better        | org S8.8; T14.14.7 adds rollback on a failed prod smoke                                                    | none                                                                                                                            |
@@ -1184,7 +1204,7 @@ repository task is delivered by an org story that this repository only consumes.
 | US-P-27   | Alerting                                                                        | better        | S14.15 T14.15.1, T14.15.5; org S36.17 (Slack), S9.4 (issue)                                                | no pager: Slack and GitHub issue are the chosen channels (P-D4)                                                                 |
 | US-P-28   | SLO and burn-rate alerts                                                        | parity        | S14.15 T14.15.4 (adds an availability SLO)                                                                 | none today; now better                                                                                                          |
 | US-P-29   | Dashboards                                                                      | weaker        | S14.15 T14.15.2; org S36.18, S36.19 (Perses, P-D5)                                                         | none                                                                                                                            |
-| US-P-30   | Log retention, access and audit logs                                            | weaker        | S14.18 T14.18.1 to T14.18.4; org S36.15, S36.43, S36.10, S36.13                                            | residual: hot store keeps 3 days; older lines are searched through the archive runbook, not a live query (P-D3)                 |
+| US-P-30   | Log retention, access and audit logs                                            | weaker        | S14.18 T14.18.1 to T14.18.5; org S36.15, S36.43, S36.10, S36.13                                            | residual: hot store keeps 3 days; older lines are searched through the archive runbook, not a live query (P-D3)                 |
 | US-P-31   | Distributed tracing                                                             | parity        | S14.4 T14.4.5 (trace id on JSON lines)                                                                     | none                                                                                                                            |
 | US-P-32   | Synthetic and external checks                                                   | better        | org S9.8, S36.4; T14.14.7                                                                                  | none                                                                                                                            |
 | US-P-33   | Preview environments                                                            | parity        | none for this service (P-D2 covers crm and website); S14.7 T14.7.5 (Tilt) and T14.7.11 (k3d install)       | none                                                                                                                            |

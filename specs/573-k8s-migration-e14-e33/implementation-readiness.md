@@ -20,14 +20,14 @@ changed the counts this report cites (messenger transports, test files) and noth
 findings are fixed in the bundle files; one major finding (IR-U02) left a product decision, OQ-7, which the owner has since decided (no cascade); C4 is closed. Conditions C2, C3 and C5 below stay open with named owners and do not block the
 start of implementation (S21.1 in P0, S33.1 in P3).
 
-| Condition                                                                                                                                                                      | Owner                      | State                                    |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | ---------------------------------------- |
-| C1 Independent review by a reviewer who did not write the author drafts, with blocking findings fixed                                                                          | independent reviewer       | **closed** by this review                |
-| C2 Maintainers confirm the repo readings F1 (guard form), F2 (empty-value rule), F12 (no ULID type) and the dependency additions so the org `epics.md` can be fixed            | maintainers                | open; list in section 6                  |
-| C3 Maintainer approves the protected-config steps (`deptrac.yaml` layers, removal or narrowing of `Aws` (OQ-8), ECR publish retirement) when their stories start               | maintainers                | open, later (S14.4 onwards)              |
-| C4 (bundle; not the org C4 on `-rw`) OQ-7: no cascade for tokens of a removed OAuth client                                                                                     | owner                      | **closed**, decided 2026-12-06, option A |
-| C5 OQ-8 answered: keep `aws/aws-sdk-php` as the S3 client of the avatar store or replace it (F15)                                                                              | maintainers                | open; due before S14.5                   |
-| C6 Independent review of the parity amendment (section 2b), and owner answers to OQ-9 (SLO target) and OQ-10 (promotion reviewer set); the S36.44 signed record is the owner's | the maintainers and owners | **open**; none done yet                  |
+| Condition                                                                                                                                                                                                                      | Owner                      | State                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | ---------------------------------------- |
+| C1 Independent review by a reviewer who did not write the author drafts, with blocking findings fixed                                                                                                                          | independent reviewer       | **closed** by this review                |
+| C2 Maintainers confirm the repo readings F1 (guard form), F2 (empty-value rule), F12 (no ULID type) and the dependency additions so the org `epics.md` can be fixed                                                            | maintainers                | open; list in section 6                  |
+| C3 Maintainer approves the protected-config steps (`deptrac.yaml` layers, removal or narrowing of `Aws` (OQ-8), ECR publish retirement) when their stories start                                                               | maintainers                | open, later (S14.4 onwards)              |
+| C4 (bundle; not the org C4 on `-rw`) OQ-7: no cascade for tokens of a removed OAuth client                                                                                                                                     | owner                      | **closed**, decided 2026-12-06, option A |
+| C5 OQ-8 answered: keep `aws/aws-sdk-php` as the S3 client of the avatar store or replace it (F15)                                                                                                                              | maintainers                | open; due before S14.5                   |
+| C6 Independent review of the parity amendment (section 2b), and owner answers to OQ-9 (SLO target, before S14.15) and OQ-10 (promotion reviewer set, before the first prod promotion); the S36.44 signed record is the owner's | the maintainers and owners | **open**; none done yet                  |
 
 ## 2. What was verified against the code
 
@@ -111,7 +111,7 @@ committed `.env` secrets) and still hold.
 
 The amendment adds stories S14.14 to S14.18, tasks, FR/NFR/ADR/risk/open-question ids and a parity trace so
 that the Kubernetes platform gives user-service the same or better capability than the legacy AWS stack. It
-changes the bundle from 30 stories and 175 tasks to 35 stories and 211 tasks. New ids: US-FR-35 to US-FR-45,
+changes the bundle from 30 stories and 175 tasks to 35 stories and 213 tasks. New ids: US-FR-35 to US-FR-45,
 US-NFR-15 to US-NFR-18, US-ADR-16 to US-ADR-19, US-R8 to US-R12, OQ-9 to OQ-12, findings F18 to F20 and
 assumptions A4 and A5.
 
@@ -125,7 +125,7 @@ Readiness check re-run on the amended bundle:
 | Check                                                             | Result                                                                                                                                                                                   |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Story count, header and body                                      | 35 stories, 35 acceptance blocks                                                                                                                                                         |
-| Unique task ids                                                   | 211, and every task reference in a story, the trace or the checklist resolves                                                                                                            |
+| Unique task ids                                                   | 213, and every task reference in a story, the trace or the checklist resolves                                                                                                            |
 | US-FR, US-NFR, US-ADR, finding and open-question ranges           | 45, 18, 19, F1 to F20, OQ-1 to OQ-12; no gap and no duplicate                                                                                                                            |
 | Parity trace (`epics.md` section 7)                               | 42 of 42 audit rows mapped to a story, a task or an accepted residual                                                                                                                    |
 | Counts across brief, PRD, epics, this report and run summary      | consistent                                                                                                                                                                               |
@@ -155,7 +155,7 @@ Self-check findings of the amendment:
 - **ID:** IR-U02
   - Severity: MAJOR
   - Finding: `US-ADR-2` prejudged B19 ("after `ClientManager::remove` a token no longer validates") although S33.1 must pass on ODM and S33.5 must preserve every pinned outcome; if orphan tokens validate today, `ON DELETE CASCADE` is an unacknowledged behaviour change against US-NFR-2
-  - Status: **fixed** in the bundle (`US-ADR-2` made conditional, F14, OQ-7, B19); decision **open** as C4 (maintainers and product owner, before S33.5)
+  - Status: **fixed** in the bundle (`US-ADR-2` made conditional, F14, OQ-7, B19); decision **closed**: the owner decided OQ-7 on 2026-12-06, option A, no cascade (C4 closed; B19 stays the guard)
 - **ID:** IR-U03
   - Severity: MAJOR
   - Finding: S14.3 writes the outbox row in the aggregate's PostgreSQL transaction, but aggregates reach PostgreSQL only in S33.4, and the org places both in wave 4 without an edge

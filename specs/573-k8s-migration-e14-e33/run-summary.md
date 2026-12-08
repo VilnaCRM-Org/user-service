@@ -18,7 +18,7 @@ Org documents are referenced as `specs/issue-307-k8s-native-platform/<file>` in 
 | Product brief            | `product-brief.md`            | scope, risks, open questions OQ-1 to OQ-12                                              |
 | PRD                      | `prd.md`                      | 45 US-FR, 18 US-NFR, traceability to org FR/NFR                                         |
 | Architecture             | `architecture.md`             | schema, US-ADR-1 to US-ADR-19, wave plan, risks                                         |
-| Epics and stories        | `epics.md`                    | 35 stories, 211 tasks, behaviour matrix B1 to B34, parity trace of 42 rows              |
+| Epics and stories        | `epics.md`                    | 35 stories, 213 tasks, behaviour matrix B1 to B34, parity trace of 42 rows              |
 | Implementation readiness | `implementation-readiness.md` | READY WITH CONDITIONS (plugin PASS); C1 closed; parity amendment self-checked only (C6) |
 
 All stage drafts were written by the author of the bundle, in one pass. The independent review was
@@ -87,15 +87,15 @@ Plugin skills:
 
 ## 4. Commands run
 
-| Command                                                             | Result                                                                                                            |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| story and FR coverage scripts over `prd.md`, `epics.md`             | 35 of 35 org stories, 45 of 45 US-FR covered, 35 `AC:` blocks, 211 tasks (rerun 2026-12-08 on the amended bundle) |
-| path existence check for every path named in the bundle             | pass; only marked-new paths are missing                                                                           |
-| `npx --yes prettier@3.8.4 --check specs/573-k8s-migration-e14-e33/` | Prettier 3.8.4 (the version the CI linter runs): all files formatted (rerun after round 7)                        |
-| count and consistency script over the amended bundle (2026-12-07)   | 35 stories, 211 tasks, 45 US-FR, 18 US-NFR, ADR 1 to 19, trace 42 of 42, no missing task reference                |
-| `git diff --check`, `git status --short`                            | clean; only `specs/573-k8s-migration-e14-e33/` added                                                              |
-| `make ci`, `make ai-review-loop`, Deptrac, Psalm, tests             | not run: docs-only change, containers not started                                                                 |
-| markdownlint-cli 0.49.0, default rules, MD013 at 400                |                                                                                                                   | 0 errors on the seven files; qlty not run: not installed in this environment |
+| Command                                                                          | Result                                                                                                            |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| story and FR coverage scripts over `prd.md`, `epics.md`                          | 35 of 35 org stories, 45 of 45 US-FR covered, 35 `AC:` blocks, 213 tasks (rerun 2026-12-08 on the amended bundle) |
+| path existence check for every path named in the bundle                          | pass; only marked-new paths are missing                                                                           |
+| `npx --yes prettier@3.8.4 --check specs/573-k8s-migration-e14-e33/`              | Prettier 3.8.4 (the version the CI linter runs): all files formatted (rerun after round 7)                        |
+| count and consistency script over the amended bundle (rerun 2026-12-08, round 8) | 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, ADR 1 to 19, trace 42 of 42, no missing task reference                |
+| `git diff --check`, `git status --short`                                         | clean; only `specs/573-k8s-migration-e14-e33/` added                                                              |
+| `make ci`, `make ai-review-loop`, Deptrac, Psalm, tests                          | not run: docs-only change, containers not started                                                                 |
+| markdownlint-cli 0.49.0, default rules, MD013 at 400                             | 0 errors on the seven files; qlty not run: not installed in this environment                                      |
 
 ## 5. Open items
 
@@ -104,8 +104,8 @@ the bundle). Closed since: C4 (OQ-7, decided 2026-12-06, option A, no cascade). 
 and the dependency additions so the org
 `epics.md` can be corrected (list in `implementation-readiness.md` section 6), C3 protected-config approvals
 under `approved-config-change`, C5 OQ-8 (S3 client of the avatar store, F15) before S14.5, the Prometheus
-storage choice for CLI consumers (S14.4 spike), and C6 (independent review of the parity amendment, owner answers to OQ-9
-and OQ-10). Recommended next step: open the planning-only PR, then start S21.1 in P0.
+storage choice for CLI consumers (S14.4 spike), and C6 (independent review of the parity amendment, owner answer to OQ-9 before S14.15 and to OQ-10 before the first
+prod promotion). Recommended next step: open the planning-only PR, then start S21.1 in P0.
 
 ## 6. Review round (automated reviewer, 14 findings)
 
@@ -377,7 +377,7 @@ Only the bundle files were edited, names unchanged. No commit, push or GitHub co
 | New ids              | US-FR-35 to 45, US-NFR-15 to 18, US-ADR-16 to 19, US-R8 to R12, OQ-9 to OQ-12, F18 to F20, A4, A5                                           |
 | Parity trace         | `epics.md` section 7: 42 audit rows, each mapped to a story, task or accepted residual                                                      |
 | Contradictions fixed | previews (P-D2), pager (P-D4), vmui (P-D5), environment name, wave table                                                                    |
-| Totals               | 35 stories, 211 tasks; E14 51 days, user-service 107 days, plus about 7 days of repo overage not agreed with the org                        |
+| Totals               | 35 stories, 213 tasks; E14 51 days, user-service 107 days, plus about 7 days of repo overage not agreed with the org                        |
 | Readiness            | self-check re-run (`implementation-readiness.md` section 2b); **an independent review of the amendment is still required (C6)**             |
 
 ### Round 7 (automated review of the parity commits, 7 findings, and the line-length failure)
@@ -397,16 +397,51 @@ Formatting: the seven files keep every line within 400 characters (the markdown 
 repository linter). Tables whose padded rows exceeded it are written as lists, one item per row, with the same
 ids, counts and cross-references; Prettier and markdownlint pass on the seven files.
 
+### Round 8 (second automated review of the parity commits, 9 findings)
+
+Each finding was checked against the bundle at the head commit and, where it cites code, the user-service tree.
+
+1. Client foreign key (`architecture.md`, US-ADR-2): VALID at 1007c5a, fixed in the previous round. The client
+   reference has no foreign key and no cascade; no "foreign key without cascade" alternative remains.
+2. `research.md` F6: VALID at 1007c5a, fixed in the previous round (no cascade, OQ-7 option A).
+3. Parity mappings of `implementation-readiness.md`: VALID at 1007c5a, fixed in the previous round from the PRD rows.
+4. C6 in the open items: VALID, listed; this round adds the deadlines (OQ-9 before S14.15, OQ-10 before the first prod
+   promotion).
+5. IR-U02 row of `implementation-readiness.md`: VALID. It still said the decision was open as C4. It now says
+   closed, decided 2026-12-06, option A, no cascade.
+6. Rollback after the freeze is lifted (`epics.md` T14.11.3): VALID. After the lift PostgreSQL holds writes that the
+   old store lacks. Chosen option: the rollback window ends when the freeze is lifted (point of no return, recorded
+   on #572); later recovery is forward only. Changed: T14.11.1, T14.11.3 and its AC, `US-ADR-14` rollback paragraph,
+   US-FR-15.
+7. Load runner in the verify Job: VALID. `tests/Load/run-smoke-load-tests.sh` runs every scenario through
+   `run-scenario-suite.sh`, and `execute-load-test.sh` uses `docker compose exec` and the JWT private key
+   (`generate-service-token.sh`). New task T14.14.10 (deployed runner with scenario list, API-created fixtures, sealed
+   OAuth client secret, bats tests) and a Given; T14.14.4 points at it.
+8. Audit fields: VALID. `AccountLockedOutEvent` has `email` and counters only, `RefreshTokenRotatedEvent` has
+   `sessionId` and `userId`, `SignInFailedEvent` has `email` and `ipAddress` but no user id. New task T14.18.5 adds
+   `ipAddress` to the first two and a nullable `userId` to the third, keeps the allow-list and the salted hash, and
+   tests the three event types; T14.18.2 and the AC are aligned.
+9. Legacy export exclusion: VALID. `US-ADR-14` rule (c) now lists the dependents by logical user id, transitively
+   (sessions to refresh tokens, access tokens to refresh tokens), once in `LegacyStoreReader::classify`; T33.11.1,
+   its AC and US-FR-28 are aligned.
+
+Follow-up on 9: `user_identifier` holds the e-mail (`AuthorizationUserDto::getUserIdentifier()`,
+`CredentialsRevoker`), so OAuth tokens and codes are matched by e-mail and id plus earlier addresses; the fixture
+gains an access token keyed by e-mail, and unmatched older addresses are a recorded residual.
+
+Counts after this round: 35 stories, 213 tasks (T14.14.10 and T14.18.5 added), 45 US-FR, 18 US-NFR, 19 US-ADR,
+12 OQ, 20 F, 34 B. The command table of section 4 renders as a table again (two cells on every row).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `344734f5411d74c408db9967969c63a149d3e7fc00e285d02f56e8b1c8639034` |
-| `epics.md`                    | `a4cd1895cb88684545c7caa89ef2ce361acd16c1bfd6babd1937ec855da14abd` |
-| `implementation-readiness.md` | `18013d94068781769c1b710b33ab9ca5080ddf29a4b500ea51145240dc3d8d82` |
-| `prd.md`                      | `273689cd703c3e0e86b6f3e39029f335cdec1f3280f82cdb00bbccadd5bf304c` |
+| `architecture.md`             | `f4e99cd95fd2a9ecb80eeff37d918f53f84465326eddf3f36d7d2260bccb7212` |
+| `epics.md`                    | `c8ad1bfb983e47ce0b579ec12797584625e6810dedff7e2698228d972380fdc3` |
+| `implementation-readiness.md` | `00e062ec79a8f310ea4fa6693eba86ec5b0f8105f24fb612b28c606506246639` |
+| `prd.md`                      | `cf85a9bb774b2e6a969724d65bf0e6d30b2ccbcb2aa5cce548060795f1e4af18` |
 | `product-brief.md`            | `b1d26a7141e56ccf3e7170253676e67dfacbd4be38e6da11aa6e880f391cd3ba` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 

@@ -90,7 +90,7 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Org ref: FR-58, FR-73, NFR-12
   - Stories: S14.10
 - **ID:** US-FR-15
-  - Requirement: If A1 is false, the service shall provide a rehearsed snapshot, freeze, drain, export, import, dual-read and switch runbook with a measured freeze of 15 minutes or less.
+  - Requirement: If A1 is false, the service shall provide a rehearsed snapshot, freeze, drain, export, import, dual-read and switch runbook with a measured freeze of 15 minutes or less. Rollback to the old store is allowed only while the freeze is held; lifting the freeze after the post-switch checks is the point of no return, and later recovery is forward only.
   - Acceptance: rehearsal report
   - Org ref: FR-73
   - Stories: S14.11, S33.12
@@ -161,7 +161,8 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Org ref: FR-66
   - Stories: S33.10
 - **ID:** US-FR-28
-  - Requirement: A one-off export through the ORM mapping and a dual-read verifier (counts, per-record comparison, checksums over the eligible set) shall exist so a live MongoDB-compatible store with all 15 collections can be moved; both apply one eligibility and exclusion policy (expired or consumed passkey challenges, users with a plaintext 2FA secret, their dependents), and
+  - Requirement: A one-off export through the ORM mapping and a dual-read verifier (counts, per-record comparison, checksums over the eligible set) shall exist so a live MongoDB-compatible store with all 15 collections can be moved; both apply one eligibility and exclusion policy (expired or consumed passkey challenges, users with a plaintext 2FA secret, and every record that
+    depends on an excluded user by logical user id, transitively, through session, access token (matched by the user's e-mail, which is the OAuth `user_identifier`) and the other user-id references), and
     the excluded records are counted and verified separately in an exclusion report.
   - Acceptance: fixture store round trip; mutated record reported
   - Org ref: FR-73
