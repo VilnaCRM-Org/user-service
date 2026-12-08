@@ -537,16 +537,31 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 14 (review of the drain gate, 1 finding)
+
+1. The gate stopped the `insert-user-batch` consumer first and then asked for zero visible messages: VALID. With the
+   consumer stopped, nothing can empty the queue, so the gate could never hold. The sequence is now: the freeze stops new
+   registrations; the consumer keeps running until the queue shows zero visible messages; it is then stopped and stays
+   stopped until the switch; its in-flight jobs finish and are acknowledged; the gate holds on two zero counts (visible
+   messages, unacknowledged or in-flight jobs); only then does the dump start. The handler is a batch handler that
+   acknowledges after `save()` when its batch is flushed (`UserRegisteredBatchMessageHandler`), so the runbook waits for
+   no in-flight job rather than assuming a flush, and the rehearsal task T14.11.2 (Verify) and a Given of the S14.11 AC check a batch smaller than the batch size (the
+   flush rule of the Messenger batch trait is not readable in this checkout, which has no vendor tree, so it is left to
+   that rehearsal check; no flush rule is stated as fact). Changed: T14.11.1, T14.11.2, the drain paragraph of `US-ADR-14`,
+   US-FR-15 and the S14.11 AC.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `284114aada99f0079a50f7e17f73ce839f487aec5f3a73802390c77ade712bff` |
-| `epics.md`                    | `e0fbd0a431f4632a7a1db0b57e58905dd98dd241bcd4a9d5199479782352ef86` |
+| `architecture.md`             | `e7c95b3647967384594023a4777d2e2b2c74942dee5990b5c98584b545a8fc29` |
+| `epics.md`                    | `36ca75aebfb077473c6f5bd35a6e7e12fb680002bfdb15b9709ce31ba13c4dd9` |
 | `implementation-readiness.md` | `22062871066df6cb558ba8cecc212eb84faa61873ae1a18f44359a55b2527046` |
-| `prd.md`                      | `f7727036316465d9f3bfef5bd4dbd67fbdb18fd808a6cd1b6e7d952afad2db06` |
+| `prd.md`                      | `30d3ce1143c26fffc6b3e821bb9f38dc49a9f95fd59f438b87241d01d7a43cad` |
 | `product-brief.md`            | `8ced6f98e48459ff070312ab4cffd8439608004ae7c6356bd89e1c446262408c` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 

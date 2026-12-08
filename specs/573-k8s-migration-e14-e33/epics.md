@@ -848,15 +848,17 @@ ACL password under load, When it runs, Then no request fails.
 
 Org: 5 days · P3 wave 7 · Depends on: S33.12, S14.10 · Human-only: yes · Traces: FR-73 · Repo req: US-FR-15 · Conditional on A1-false
 
-- **Task:** T14.11.1 Runbook: snapshot, freeze at the gateway route, stop the registration consumer from taking new work (it stays stopped until the switch) and hold the drain gate (zero visible messages and zero unacknowledged or in-flight jobs on `insert-user-batch`, the registration consumer; `UserRegisteredBatchMessageHandler` acknowledges a job only after `userRepository->save()`, so an
-  in-flight job is not yet in the store), start the dump only after the gate holds; the other queues do not write the user store, so they need not hold the snapshot gate, only the switch: drain `send-email`, `notification-events` and `domain-events` to 0 (the old workers keep consuming them; `config/packages/messenger.yaml`) and review `failed-send-email`, `failed-domain-events`
+- **Task:** T14.11.1 Runbook: snapshot, freeze at the gateway route, in this order: the freeze stops new registrations, so no new `insert-user-batch` message is produced; the registration consumer keeps running until `insert-user-batch` shows zero visible messages; the consumer is then stopped from taking new work and stays stopped until the switch; wait until its in-flight
+  jobs are finished and acknowledged (`UserRegisteredBatchMessageHandler` is a batch handler and acknowledges a job only after `userRepository->save()`, when its batch is flushed, so a buffered job is not yet in the store; the runbook waits for the consumer to report no in-flight job instead of assuming a flush, and the rehearsal T14.11.2 checks a batch smaller than the batch
+  size); the gate holds when both counts are zero (zero visible messages, zero unacknowledged or in-flight jobs); start the dump only after the gate holds; the other queues do not write the user store, so they need not hold the snapshot gate, only the switch: drain `send-email`, `notification-events` and `domain-events` to 0 (the old workers keep consuming them;
+  `config/packages/messenger.yaml`) and review `failed-send-email`, `failed-domain-events`
   and `failed-notification-events` before the switch (review DLQs), import Job, dual-read, replay outbox, switch, post-switch checks (dual-read re-run and smoke on PostgreSQL), lift freeze (the point of no return, T14.11.3); before the freeze the runbook announces to OAuth client owners that user-bound OAuth tokens are not carried over and
   OAuth users sign in once after the switch (`US-ADR-14`)
   - Files: `docs/data-migration-runbook.md`
   - Verify: reviewed
 - **Task:** T14.11.2 Timed rehearsal on a restored snapshot copy in test with a stopwatch log
   - Files: rehearsal record on #573
-  - Verify: freeze 15 minutes or less
+  - Verify: freeze 15 minutes or less; a registration batch smaller than the batch size, queued before the freeze, is saved and acknowledged after the consumer stops taking new work, and the visible and in-flight counts both reach zero before the dump
 - **Task:** T14.11.3 Rollback path and its window: while the freeze is held no live application write reaches PostgreSQL (only the migration writes, the import and the outbox replay, which copy the old store), so routing back to the unchanged MongoDB store (which stays authoritative) loses nothing; lifting the freeze is the point of no return, recorded on #572 after the
   post-switch checks, because PostgreSQL then accepts live application writes that MongoDB does not have and a route back
   would drop them. After the lift there is no rollback to MongoDB: recovery is forward only (fix, or a PostgreSQL point-in-time restore), and the runbook says so. The old store stays snapshotted until a human tears it down (US-NFR-12)
@@ -869,7 +871,9 @@ Org: 5 days · P3 wave 7 · Depends on: S33.12, S14.10 · Human-only: yes · Tra
 
 AC: Given a restored snapshot copy, When the rehearsal runs, Then counts and checksums match and the freeze
 is recorded. Given a freeze over 15 minutes, When measured, Then the route is rolled back and the plan is
-revised. Given a message left on `send-email`, `notification-events` or `domain-events` or an unreviewed failure queue, When the switch is checked, Then the switch does not happen. Given a registration job still in flight or unacknowledged, When the drain gate is checked, Then the dump does not start. Given a rollback requested after the freeze is lifted, When the runbook is
+revised. Given a message left on `send-email`, `notification-events` or `domain-events` or an unreviewed failure queue, When the switch is checked, Then the switch does not happen. Given a message still visible on `insert-user-batch`, a registration job still in flight or an unacknowledged job, When the drain gate is checked, Then the dump does not start; and Given the freeze
+is held, When the consumer has emptied the queue, Then it is stopped only after that and the gate holds on the two zero counts. Given a partial registration batch buffered when the consumer stops taking new work, When the rehearsal runs, Then its jobs are saved and acknowledged and both counts reach zero before the dump; otherwise the runbook is revised. Given a rollback
+requested after the freeze is lifted, When the runbook is
 followed, Then it refuses a route back to MongoDB and prescribes the forward recovery. Given the production switch recorded on #572 (after S14.13), When T14.11.4 runs, Then
 the legacy tooling LT-1 to LT-9 is deleted and
 the MongoDB gates run without exceptions.

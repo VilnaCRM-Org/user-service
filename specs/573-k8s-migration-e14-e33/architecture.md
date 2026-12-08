@@ -518,7 +518,9 @@ with their allow-list entries only after the production switch (after S14.13 and
 percent) is recorded on #572, or after the decommission of the tooling is recorded when A1 is true; from
 then on both gates run without exceptions.
 
-Drain gate: the freeze stops the registration consumer from taking new work until the switch. The dump starts only when the gate holds: zero visible messages and zero unacknowledged or in-flight jobs on the registration consumer (`UserRegisteredBatchMessageHandler` acknowledges a job only after `userRepository->save()`), so no registration is half-written when the snapshot is
+Drain gate, in this order: the freeze at the gateway route stops new registrations, so no new `insert-user-batch` message is produced; the registration consumer keeps running until the queue shows zero visible messages, because only it can empty the queue; it is then stopped from taking new work and stays stopped until the switch; the in-flight jobs finish and are acknowledged
+(`UserRegisteredBatchMessageHandler` is a batch handler that acknowledges a job only after `userRepository->save()`, when its batch is flushed, so a buffered job is not yet in the store; the runbook waits for no in-flight job and the rehearsal checks a batch smaller than the batch size). The dump starts only when both counts are zero, visible messages and unacknowledged or
+in-flight jobs on the registration consumer, so no registration is half-written when the snapshot is
 read (the transport is `insert-user-batch` in `config/packages/messenger.yaml`). The other transports (`send-email`, `notification-events`, `domain-events` and their failure queues) do not write the user store, so they need not hold that gate, only the switch: they are drained to 0 by the old workers and the failure queues are reviewed before it, or messages left on them would
 be stranded.
 
