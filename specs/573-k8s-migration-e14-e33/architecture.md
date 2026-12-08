@@ -132,8 +132,8 @@ to the millisecond and the verifier compares at millisecond precision).
   - Indexes and constraints: `(user_id, revoked_at)`, `(expires_at)`, `(revoked_at)`
 - **Table (from):** `auth_refresh_tokens`
   - Primary key: `id varchar(64)`
-  - Columns and types: `session_id varchar(64)`, `token_hash char(64)`, `rotated_at NULL`, `grace_used bool`, `revoked_at NULL`, `expires_at`
-  - Indexes and constraints: unique `(token_hash)`; `(session_id, revoked_at)`; `(expires_at)`
+  - Columns and types: `session_id varchar(64)`, `user_id varchar(255) NULL` (new: copied from the owning session when the row is written, so the table has the user key that US-FR-19 asks for; NULL only for a legacy row whose session is gone, which can never be used), `token_hash char(64)`, `rotated_at NULL`, `grace_used bool`, `revoked_at NULL`, `expires_at`
+  - Indexes and constraints: unique `(token_hash)`; `(session_id, revoked_at)`; `(user_id)`; `(expires_at)`
 - **Table (from):** `password_reset_tokens`
   - Primary key: `token_value char(64)`
   - Columns and types: `user_id varchar(255)`, `expires_at`, `created_at`, `is_used bool`
@@ -190,7 +190,9 @@ created by a migration in S14.2).
 Column widths are initial values; S33.2 confirms them against factories, fixtures and the A1 inventory
 (for example `user_id` must accept service-principal subjects used by integration tests, which are not
 UUIDs, so it stays `varchar`). The 15 document tables above are the 15 collections of the ODM mapping (the four new ones are `email_change_requests`, `passkey_challenges`, `passkey_credentials`, `social_identity_unlinks`). Every table that holds per-user data carries `user_id` (or `user_identifier`) as an indexed column, the distribution key a later shard split would use; the
-OAuth client registry is global reference data, and `outbox_messages` and `mail_deliveries` are keyed by event id. No customer-tenant key exists on any table (US-NFR-13).
+OAuth client registry is global reference data, and `outbox_messages` and `mail_deliveries` are keyed by event id. Two recorded points on the token tables: `auth_refresh_tokens` gets its own `user_id` (a first-party refresh token has no user column in the ODM document, only `session_id`), filled by the repository from the session and by the export from `auth_sessions.user_id`;
+the OAuth tables are keyed by `user_identifier`, which is the user's e-mail, not the id (access tokens and codes), and `oauth2_refresh_tokens` has no user column at all (the League model keeps the user only in the encrypted payload). That is a justified exception to the id-keyed rule of US-FR-19, because those rows are short-lived, reached through the access token or the
+client, and are user-bound ambiguous rows that the A1-false export excludes (US-ADR-14, category (d)); T33.2.4 records it. No customer-tenant key exists on any table (US-NFR-13).
 
 ### 3.1 Type mapping
 
@@ -363,22 +365,31 @@ Outbox: the domain events recorded by an aggregate are inserted into `outbox_mes
 transaction as the aggregate write (this replaces the never-throws dispatch of `ResilientAsyncEventDispatcher`
 and its `SqsDispatchFailureMetric`); a relay worker publishes and marks rows. An event is written to the outbox once, atomically with the
 aggregate, and is published to Kafka at least once: a crash between the broker acknowledgement and the
-`published_at` update publishes the row again. A duplicate carries the same `event_id` (UUID v7), and every
-consumer deduplicates by it. The relay producer sets `enable.idempotence=true` to remove duplicates caused
+`published_at` update publishes the row again. A duplicate carries the same `event_id` (UUID v7) and the same `event_type` (the event class of the envelope), and every consumer deduplicates by that pair (see Event identity below). The relay producer sets `enable.idempotence=true` to remove duplicates caused
 by producer retries; this narrows the duplicate window but does not make publication exactly-once.
-Idempotency of transactional effects: the E13 middleware records `(consumer, event_id)` in
+Idempotency of transactional effects: the E13 middleware records `(consumer, event_id, event_type)` in
 `processed_messages` inside the handler's transaction, so a redelivered message changes the database once.
 
 Atomicity window before S33.4: S14.2 can merge before S33.4 (wave 3 against wave 4), and until then `processed_messages` commits in PostgreSQL while aggregate effects are still written to MongoDB, so the marker and the effect are not one transaction. The window is bounded: it ends when S33.4 merges (S14.3 waits for both); no production switch happens inside it (S14.13 needs
 S33.10 through S14.9); inside it the handlers keep today's at-least-once behaviour, so a crash between the two writes repeats the effect exactly as it does today and never does worse; and the aggregate-effect double-delivery cases of T14.2.6 run once S33.4 has merged, while the mail-claim and PostgreSQL-effect cases run at S14.2.
 
+Event identity: one command can publish several events under one `event_id`. `ConfirmEmailChangeCommandHandler`
+generates a single id and passes it to the e-mail change event, the user update event and the session revocation
+event (`src/User/Application/CommandHandler/ConfirmEmailChangeCommandHandler.php`, `completeChange`), and
+`DomainEventEnvelopeFactory` copies it into the envelope. `event_id` alone is therefore not a delivery identity: a
+consumer that deduplicated by it would skip the second and third event. The identity of a delivery is the pair
+`(event_id, event_type)`, with `event_type` the event class of the envelope. The outbox row, `processed_messages`,
+`mail_deliveries`, the redrive (US-ADR-19), the audit line and the Message-ID all use the pair, and wherever this
+document or the plan says "deduplicate by `event_id`" it means the pair. Tests: all three events of that command
+are processed, and a redelivery of each is suppressed.
+
 E-mail is not transactional with the database, and a deterministic message id alone does not make SMTP
 delivery idempotent: a crash between `send()` and the commit of `processed_messages` would send the mail a
 second time. Subscribers with non-transactional effects therefore use a durable delivery record, the table
-`mail_deliveries` (`event_id`, `subscriber`, `status` in `claimed` or `sent`, `lease_token`,
-`lease_expires_at`, `sent_at`) with a unique key on `(event_id, subscriber)`:
+`mail_deliveries` (`event_id`, `event_type`, `subscriber`, `status` in `claimed` or `sent`, `lease_token`,
+`lease_expires_at`, `sent_at`) with a unique key on `(event_id, event_type, subscriber)` (every `WHERE event_id = :e` below also filters on `event_type = :t`):
 
-1. Claim before send: `INSERT ... ON CONFLICT (event_id, subscriber) DO NOTHING` with a fresh random
+1. Claim before send: `INSERT ... ON CONFLICT (event_id, event_type, subscriber) DO NOTHING` with a fresh random
    `lease_token` and `lease_expires_at = now() + lease`. One row inserted means the claim is won. Zero rows
    means the row is read: `sent` acknowledges the message without sending; `claimed` with a live lease
    fails the message so the Messenger retry returns later; `claimed` with an expired lease is taken over by
@@ -391,7 +402,7 @@ subscriber = :s AND status = 'claimed' AND lease_expires_at < now()` (one row: t
    subscriber that uses `mail_deliveries` must be longer in total than the lease (first retry delay at least
    the lease, or a live-lease result that does not use up a retry). This is asserted by a configuration
    test in T14.2.6.
-2. Send with the deterministic header `Message-ID: <sha256(event_id . subscriber)@user-service>`, the same on
+2. Send with the deterministic header `Message-ID: <sha256(event_id . event_type . subscriber)@user-service>`, the same on
    every attempt.
 3. Mark after send: `UPDATE mail_deliveries SET status = 'sent', sent_at = now() WHERE event_id = :e AND
 subscriber = :s AND lease_token = :token`. The token is the fencing check: a worker whose lease was taken
@@ -564,7 +575,7 @@ with an ACL user (S36.42). Today's behaviour is observed first (F20) and the dec
 ### US-ADR-19 Dead-letter retention and redrive
 
 Decision: every `.dlq` topic is declared with `retention.ms` of at least 1,209,600,000 (14 days); `app:messenger:redrive`
-republishes dead-lettered records to the source topic with the original `event_id` and consumers deduplicate by it,
+republishes dead-lettered records to the source topic with the original `event_id` and `event_type`, and consumers deduplicate by the pair,
 so a redriven or snapshot-restored record has one effect. Alerts fire for consumer lag, for any record sitting in a
 dead-letter topic and for the outbox backlog age. The broker stays a single node with replication factor 1 (P-D7);
 the outbox is what keeps events during an outage.

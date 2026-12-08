@@ -197,7 +197,7 @@ Org: 3 days · P3 wave 2 · Depends on: S33.1 · Human-only: no · Traces: FR-66
 - **Task:** T33.2.3 Decide repo OQ-3 (foreign keys; not the org OQ-3 on malformed cursors) and the redundant `social_identities(user_id)` index; the client reference of access tokens and codes has no foreign key (OQ-7 option A)
   - Files: same document
   - Verify: decision recorded
-- **Task:** T33.2.4 Tenant-key review: every table with per-user data has an indexed user-id column usable as distribution key; no table keyed by a customer tenant
+- **Task:** T33.2.4 Tenant-key review: every table with per-user data has an indexed user-id column usable as distribution key (`auth_refresh_tokens` gets `user_id` copied from its session; the OAuth tables keep `user_identifier`, the e-mail, and `oauth2_refresh_tokens` has none, a recorded exception of `architecture.md` section 3); no table keyed by a customer tenant
   - Files: same document
   - Verify: checklist signed
 
@@ -595,7 +595,8 @@ Org: 3 days · P3 wave 3 · Depends on: S13.3 (repo adds S33.3 for the idempoten
 - **Task:** T14.2.2 Declare strategy through the E13 contract (`IdempotentHandlerInterface` or attribute) on every handler and subscriber
   - Files: `src/**/MessageHandler/*`, `src/**/EventSubscriber/*`, `src/Shared/Infrastructure/Bus/Event/Async/DomainEventMessageHandler.php`, `migrations/Version<timestamp>ProcessedMessages.php` (new, shape from the E13 package)
   - Verify: unit tests
-- **Task:** T14.2.3 Durable mail-delivery record for non-transactional effects (e-mail): table `mail_deliveries` unique on `(event_id, subscriber)`; claim by `INSERT ... ON CONFLICT DO NOTHING` before send, stale-lease takeover by a conditional `UPDATE`, mark sent or release with a lease-token check (fencing); deterministic `Message-ID` `sha256(eventId . subscriber)` on every
+- **Task:** T14.2.3 Durable mail-delivery record for non-transactional effects (e-mail): table `mail_deliveries` unique on `(event_id, event_type, subscriber)`; claim by `INSERT ... ON CONFLICT DO NOTHING` before send, stale-lease takeover by a conditional `UPDATE`, mark sent or release with a lease-token check (fencing); deterministic `Message-ID` `sha256(eventId . eventType .
+subscriber)` on every
   attempt (`US-ADR-9`). The claim, the takeover, the mark and the release each run and commit in their own short transaction on a separate connection (or before and after the handler transaction), never inside the `doctrine_transaction` of the message. If zero rows are inserted and the follow-up read finds no row (the claim was just released), retry the claim at once
   - Files: `ConfirmationEmailSentEventSubscriber`, `PasswordResetEmailSentEventSubscriber`, `UserRegisteredEventSubscriber` and peers, `migrations/Version<timestamp>MailDeliveries.php` (new), `src/Shared/Infrastructure/Adapter/MailDeliveryRecord.php` (new, existing `Adapter` directory)
   - Verify: double-delivery test sends one mail; takeover and stale-token tests; the residual at-least-once window is documented; `tests/Integration/Persistence/SchemaTest.php` extended with `processed_messages` and `mail_deliveries`
@@ -639,19 +640,21 @@ story slides to wave 5 with no critical-path effect, finding F13, IR-U03) · Hum
   - Files: `docker-compose.override.yml`, `docker-compose.load-tests.yml`, `infrastructure/docker/php/init-aws.sh`, `Makefile` service lists, `.github/workflows/infection.yml`, `docker-compose.schemathesis.yml`, `docker-compose.memory-tests.yml` (their `localstack` services and the `init-aws.sh` mount), `scripts/schemathesis-validate.sh` (line 157: drop `localstack` from the
     `up --detach --wait` service list)
   - Verify: `make start`, `make behat`, `make schemathesis-validate`, `make memory-tests`; `.github/workflows/memory-tests.yml` (it sets `COMPOSE_FILE=docker-compose.yml:docker-compose.memory-tests.yml` and runs `make memory-tests`)
-- **Task:** T14.3.7 Tests with Kafka: key equals user id, retry and DLQ routing, outbox row written once per event in the aggregate transaction, relay at-least-once with a stable `event_id`, consumer deduplicates by `event_id`
+- **Task:** T14.3.7 Tests with Kafka: key equals user id, retry and DLQ routing, outbox row written once per event in the aggregate transaction, relay at-least-once with a stable `event_id`, consumer deduplicates by the pair `(event_id, event_type)` (`US-ADR-9`, Event identity); a command that publishes several events under one `event_id` (the confirm e-mail change command:
+  three events) has every event processed, and a redelivery of each is suppressed
   - Files: `tests/Integration/Messaging/*`, `features/user_operations.feature` (event observed)
   - Verify: green
 - **Task:** T14.3.8 Map `notification-events` and `failed-notification-events` onto the shared transport and the outbox (`US-ADR-9`, F16): `PublishAccountNotificationMessage` becomes an outbox row, the relay writes the `notifications` record unchanged (JSON `BusEnvelope`, key = user id, 64 KiB limit, UUID v5 envelope id), drop the Redis relay transports, the two Redis DSN keys,
   the `messenger-consume-notification-events` supervisor program and `RdKafkaBusEnvelopePublisher` unless it stays the publisher behind the outbox for this route; keep `ACCOUNT_NOTIFICATIONS_ENABLED`
   - Files: `config/packages/messenger.yaml`, `config/packages/load_test/messenger.yaml`, `config/services.yaml` (lines 101 to 138), `src/User/Application/MessageHandler/PublishAccountNotificationMessageHandler.php`, `src/Shared/Infrastructure/Bus/Event/Kafka/*`, `infrastructure/supervisor/supervisord.conf`, `.env`, `.env.test`
   - Verify: record contract test against `BusEnvelopeEncoder`; a broker outage test (request succeeds, row published after recovery); kill switch test
-- **Task:** T14.3.9 Broker outage and restore tests (audit row US-P-15): with the broker stopped for 15 minutes, registrations still succeed, `outbox_messages` accumulates and the relay publishes every row in order when the broker returns; consumers deduplicate by `event_id` when a volume snapshot of the topics (S29.7) is restored and the same records arrive again
+- **Task:** T14.3.9 Broker outage and restore tests (audit row US-P-15): with the broker stopped for 15 minutes, registrations still succeed, `outbox_messages` accumulates and the relay publishes every row in order when the broker returns; consumers deduplicate by `(event_id, event_type)` when a volume snapshot of the topics (S29.7) is restored and the same records arrive again
   - Files: `tests/Integration/Messaging/BrokerOutageTest.php` (new), `tests/Integration/Messaging/SnapshotReplayTest.php` (new)
-  - Verify: no event lost, order kept, one effect per `event_id`
+  - Verify: no event lost, order kept, one effect per `(event_id, event_type)`
 
 AC: Given a user change, When saved, Then `user.events.v1` carries the event with the user id as key. Given an account notification event, When saved with `ACCOUNT_NOTIFICATIONS_ENABLED` on, Then the topic `notifications` receives the same record as today and a broker outage does not fail the request. Given
-a crash before publish, When the relay restarts, Then the event is published (none lost) and any duplicate carries the same `event_id`, which consumers deduplicate. Given the broker down for 15 minutes, When users register, Then every registration succeeds and the relay publishes all events in order afterwards (T14.3.9). Dead-letter retention and the redrive command belong to S14.17.
+a crash before publish, When the relay restarts, Then the event is published (none lost) and any duplicate carries the same `event_id` and `event_type`, which consumers deduplicate as a pair; Given a command that publishes three events under one `event_id`, When they are consumed, Then all three are processed and a redelivery of each is suppressed. Given the broker down for 15
+minutes, When users register, Then every registration succeeds and the relay publishes all events in order afterwards (T14.3.9). Dead-letter retention and the redrive command belong to S14.17.
 
 ### S14.4 Prometheus metrics, health check and JSON logs
 
@@ -892,7 +895,7 @@ Org: 3 days · P3 wave 8 · Depends on: S14.8, S14.9, S14.12, S4.9, S14.14, S14.
 - **Task:** T14.13.2 p95 budget alert values after P2 capacity data
   - Files: `deploy/chart/values-prod.yaml` (`PrometheusRule`)
   - Verify: helm-unittest
-- **Task:** T14.13.3 Positive egress tests under enforced NetworkPolicy: Pooler (runtime), the `-rw` service (migrate Job), Valkey, Kafka, SMTP 587, OAuth provider hosts, relay
+- **Task:** T14.13.3 Positive egress tests under enforced NetworkPolicy: Pooler (runtime), the `-rw` service (migrate Job), Valkey, Kafka, SMTP 587, the avatar object store endpoint (the S3 host of `S3ClientFactory`, US-NFR-7), OAuth provider hosts, relay
   - Files: `scripts/egress_tests.py` (new), `Makefile` `egress-test`
   - Verify: all destinations reachable, one denied probe
 - **Task:** T14.13.4 **[protected]** retire ECR publishing after the first GHCR publish: `.github/workflows/publish-poc-images.yml`, `scripts/poc_image_publisher.py`, `scripts/poc_release_manifest.py`, `.github/deploy.md`, `docs/poc-image-publishing.md`, `make test-poc-publisher` and its Bats tests
@@ -933,7 +936,8 @@ id>@smoke.invalid`
 - **Task:** T14.14.3 Cleanup: an `AfterScenario` hook deletes each synthetic account through its own token; a failed cleanup fails the Job and prints the ids; the suite never changes a flag, never touches the QA cohort of `user-service.k8s-exposure` and never uses an account it did not create
   - Files: `tests/Behat/DeployedSmokeContext/HttpSmokeContext.php`
   - Verify: unit test of the hook; test run leaves zero `smoke-*` accounts
-- **Task:** T14.14.4 k6 smoke with its budget: the scenarios `health`, `signin`, `createUser`, `getUser`, `refreshToken`, `oauth` of `tests/Load/scripts/rest-api` against the test route, with the `smoke` thresholds of `tests/Load/config.json.dist` times a documented factor for the cluster, at most 2; a p95 or error-rate breach exits non-zero
+- **Task:** T14.14.4 k6 smoke with its budget: the scenarios `health`, `signin`, `getUser`, `refreshToken`, `oauth` of `tests/Load/scripts/rest-api` against the test route (`createUser` is left out of the deployed list: it registers random accounts and keeps no identity, so it cannot be cleaned up; the runner registers its own `smoke-` accounts, see T14.14.10, and the
+  registration load stays in the compose `make load-tests` of `load-tests.yml`), with the `smoke` thresholds of `tests/Load/config.json.dist` times a documented factor for the cluster, at most 2; a p95 or error-rate breach exits non-zero
   - Files: `tests/Load/config.deployed.json.dist` (new), `Makefile` `smoke-load-tests-deployed` (new; no compose start, it calls the deployed runner of T14.14.10 with `LOAD_TEST_CONFIG_FILE`)
   - Verify: seeded 500 ms delay fails the target; green run on k3d
 - **Task:** T14.14.5 Schemathesis against the deployed contract: safe operations and negative inputs only, every case against the synthetic accounts; the stateful run stays in `make schemathesis-validate`, which is part of `make ci`
@@ -953,14 +957,17 @@ id>@smoke.invalid`
   - Files: `scripts/check_gate_lanes.sh` (new), `Makefile` `check-gate-lanes` (new), `tests/CLI/bats/make_gate_lanes_tests.bats` (new)
   - Verify: fixture that drops `make behat` from a workflow fails the check
 
-- **Task:** T14.14.10 Deployed k6 runner: `tests/Load/run-smoke-load-tests.sh` runs every discovered scenario and `tests/Load/execute-load-test.sh` needs `docker compose exec` and the JWT private key (`generate-service-token.sh`), none of which exist in the compose-free verify Job, so a new `tests/Load/run-deployed-load-tests.sh` takes an explicit scenario list (default the six
-  of T14.14.4), reads `API_HOST`, `API_PORT` and the scheme from the Job environment, and never calls `docker`. Fixtures and credentials are explicit: the runner registers its synthetic `smoke-` accounts through the public API and signs them in, uses a dedicated test OAuth client whose id and secret come from a sealed Secret of the verify Job (no signing key in the
-  `smoke_runner` image), and deletes the accounts at the end like T14.14.3; a missing or rejected credential fails the Job with a message that names it
-  - Files: `tests/Load/run-deployed-load-tests.sh` (new), `tests/Load/config.deployed.json.dist`, `deploy/chart/values-test.yaml` (the Secret reference), `tests/CLI/bats/deployed_load_runner_tests.bats` (new)
-  - Verify: bats: a scenario outside the list is not run, no `docker` call, a missing credential exits non-zero; green run on k3d that leaves zero `smoke-` accounts
+- **Task:** T14.14.10 Deployed k6 runner: `tests/Load/run-smoke-load-tests.sh` runs every discovered scenario and `tests/Load/execute-load-test.sh` needs `docker compose exec` and the JWT private key (`generate-service-token.sh`), none of which exist in the compose-free verify Job, so a new `tests/Load/run-deployed-load-tests.sh` takes an explicit scenario list (default the
+  five of T14.14.4) and never calls `docker`. Scheme: `tests/Load/utils/utils.js` builds `this.baseUrl` with a hardcoded `http://` from `API_HOST` and `API_PORT`, so it gains a variable `API_SCHEME` (default `http`, local runs unchanged) and builds `${scheme}://${host}:${port}/api`; the runner sets `API_SCHEME`, `API_HOST` and `API_PORT` from the Job environment (chart values
+  `verify.k6.scheme`, `host`, `port`; `https` for the test route). Fixtures and credentials are explicit: the runner registers its synthetic `smoke-` accounts through the public API and signs them in, and deletes them at the end like T14.14.3 (the `createUser` scenario is not run). The scenarios `signin`, `getUser` and `refreshToken` read a users file (`/loadTests/` plus
+  `usersFileName`, `users.json` in `tests/Load/config.json.dist`), which `execute-load-test.sh` normally fills for every scenario that `scenario_requires_seeded_users` accepts (`prepareUsers.js` registers the users with the service token, then `app:load-test:attach-access-tokens` writes JWT access tokens into the file through `docker compose exec`, which needs the signing key);
+  the deployed runner runs neither, and writes that file itself from its own `smoke-` accounts and the tokens it got by signing them in, so no account outside its own exists; `oauth.js` rotates through a pool of 20 client ids (`oauthClientPoolSize`, suffixes `-1` to
+  `-19`), so it reads the pool size from `OAUTH_CLIENT_POOL_SIZE` (default 20, local runs unchanged) and the runner sets it to 1 with the one dedicated test OAuth client whose id and secret come from a sealed Secret of the verify Job (no signing key in the `smoke_runner` image); a missing or rejected credential fails the Job with a message that names it
+  - Files: `tests/Load/run-deployed-load-tests.sh` (new), `tests/Load/utils/utils.js`, `tests/Load/scripts/rest-api/oauth.js`, `tests/Load/config.deployed.json.dist`, `deploy/chart/values-test.yaml` (the Secret reference and `verify.k6`), `tests/CLI/bats/deployed_load_runner_tests.bats` (new)
+  - Verify: bats: a scenario outside the list is not run, no `docker` call, `API_SCHEME=https` produces an `https://` base URL and the default stays `http://`, a pool size of 1 uses one client, a missing credential exits non-zero; green run on k3d that leaves zero `smoke-` accounts
 
-AC: Given a broken token endpoint in test, When the verify Jobs run, Then `deploy/verify` is failure and the release stops. Given the smoke suite, When it runs, Then it changes only its own accounts and removes them. Given the verify Job, When the k6 smoke starts, Then only the named scenarios run, with no `docker` call, using the fixtures and credentials it created or was
-given, and a missing credential fails the Job. Given a k6 smoke run whose p95 or error rate breaches its budget, When the verify Jobs end, Then `deploy/verify` is failure. Given a chart with no verify Job
+AC: Given a broken token endpoint in test, When the verify Jobs run, Then `deploy/verify` is failure and the release stops. Given the smoke suite, When it runs, Then it changes only its own accounts and removes them. Given the verify Job, When the k6 smoke starts, Then only the named scenarios run, over the configured scheme, with no `docker` call and a single OAuth client,
+using the fixtures and credentials it created or was given, a missing credential fails the Job, and no account is left behind. Given a k6 smoke run whose p95 or error rate breaches its budget, When the verify Jobs end, Then `deploy/verify` is failure. Given a chart with no verify Job
 declared, When `promote.yml` runs, Then `deploy/verify` is failure. Given a prod sync whose read-only smoke fails, When the canary runs, Then it aborts and the Rollout rolls back. Given a change that removes a full lane (for example `make behat` from `E2Etests.yml`), When `make ci` runs, Then `check-gate-lanes` fails.
 
 ### S14.15 Operability pack for user-service
@@ -1018,7 +1025,7 @@ Org story: a dead-letter topic with 14 days retention, a redrive command and a l
 - **Task:** T14.17.1 Topic settings: every `.dlq` topic declared in T14.3.5 (`user.events.v1.dlq`, `user.mail.v1.dlq`, `user.registrations.v1.dlq`, `user.notifications.v1.dlq`) gets `retention.ms` of at least 1,209,600,000 (14 days); a DLQ record carries `x-error-class`, a scrubbed `x-error-message` and `x-attempts`
   - Files: `deploy/chart/values.yaml` (`kafka.topics`), `config/packages/messenger.yaml`, `deploy/chart/tests/kafka_test.yaml`
   - Verify: helm-unittest asserts retention of at least 14 days on every `.dlq` topic; integration test reads the headers
-- **Task:** T14.17.2 Redrive command: `app:messenger:redrive --topic --limit --dry-run` republishes dead-lettered records to the source topic with the same `event_id`, so the consumer deduplicates (processed once); records restored from a volume snapshot (S29.7) are deduplicated the same way
+- **Task:** T14.17.2 Redrive command: `app:messenger:redrive --topic --limit --dry-run` republishes dead-lettered records to the source topic with the same `event_id` and `event_type`, so the consumer deduplicates by the pair (processed once); records restored from a volume snapshot (S29.7) are deduplicated the same way
   - Files: `src/Shared/Infrastructure/Command/RedriveDeadLetterCommand.php` (new directory, acknowledged in the PR), `Makefile` `redrive-dlq` (new), `docs/operational.md`
   - Verify: integration test: redrive twice, one effect; replay of a snapshot copy, one effect
 - **Task:** T14.17.3 Lag and dead-letter rules: consumer lag above the limit for 10 minutes, any record in a DLQ for 15 minutes, outbox backlog age above the limit (shared with T14.15.1)

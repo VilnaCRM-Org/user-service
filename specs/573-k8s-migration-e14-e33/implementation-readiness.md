@@ -65,13 +65,13 @@ start of implementation (S21.1 in P0, S33.1 in P3).
   - Evidence at `7b81574` (line numbers re-checked): `.claude/php-sdlc.yml` lines 13, 14, 77
   - Result: confirmed
 - **Claim:** Org inheritance: 35 stories, ids, titles, sizes, dependencies
-  - Evidence at `7b81574` (line numbers re-checked): script over both `epics.md` files
+  - Evidence on this bundle at the head of the pull request (amended 2026-12-07; the code facts of section 2a stay at `7b81574`): script over both `epics.md` files
   - Result: 35 of 35 (30 original plus S14.14 to S14.18); sizes equal except the amended overage; repo-level extra edges: S33.4 before S33.6, S14.4 before S14.3, S33.3 before S14.2, S33.4 before S14.3, S14.7 before S33.7 and S33.12, and the edges of section 6
 - **Claim:** Dependencies acyclic
-  - Evidence at `7b81574` (line numbers re-checked): DFS over org plus repo-level edges
+  - Evidence on this bundle at the head of the pull request (amended 2026-12-07; the code facts of section 2a stay at `7b81574`): DFS over org plus repo-level edges
   - Result: acyclic
 - **Claim:** Every story has Given/When/Then AC
-  - Evidence at `7b81574` (line numbers re-checked): 35 `AC:` blocks, each with Given, When and Then
+  - Evidence on this bundle at the head of the pull request (amended 2026-12-07; the code facts of section 2a stay at `7b81574`): 35 `AC:` blocks, each with Given, When and Then
   - Result: pass
 - **Claim:** Every US-FR covered by a story; every US-FR and US-NFR mapped to an org FR or NFR
   - Evidence at `7b81574` (line numbers re-checked): script over `prd.md` and `epics.md`
@@ -235,28 +235,28 @@ superseded by IR-U10.
 
 ## 4. Requirement to story coverage
 
-| Org requirement | Repo requirements                                | Stories                                                                        |
-| --------------- | ------------------------------------------------ | ------------------------------------------------------------------------------ |
-| FR-52           | US-FR-10, US-FR-34                               | S14.6, S28.2                                                                   |
-| FR-53           | US-FR-16 (refines; org traces S14.12 to FR-75)   | S14.12                                                                         |
-| FR-54           | US-FR-7, US-FR-9                                 | S14.4, S14.5                                                                   |
-| FR-58           | US-FR-1 to US-FR-14, US-FR-35, US-FR-41          | S14.1 to S14.10, S14.17                                                        |
-| FR-65           | US-FR-30 to US-FR-33 (and US-FR-23 to US-FR-26)  | S21.1, S21.2, S21.3, S21.5                                                     |
-| FR-66           | US-FR-18 to US-FR-27, US-NFR-2                   | S33.1 to S33.10, S14.9                                                         |
-| FR-73           | US-FR-14, US-FR-15, US-FR-28, US-FR-29           | S14.10, S14.11, S33.11, S33.12                                                 |
-| FR-75           | US-FR-16, US-FR-17                               | S14.6, S14.12, S14.13                                                          |
-| NFR-21          | US-NFR-9                                         | S14.13                                                                         |
-| NFR-28          | US-FR-11                                         | S14.7, S14.13                                                                  |
-| FR-81           | US-FR-35, US-FR-36, US-FR-37, US-NFR-15          | S14.7, S14.14, S14.9                                                           |
-| FR-84           | US-FR-42                                         | S14.18                                                                         |
-| FR-85           | US-FR-39, US-NFR-18                              | S14.15, S14.4                                                                  |
-| FR-86           | US-FR-45                                         | S14.7                                                                          |
-| FR-88           | US-FR-38, US-FR-45                               | S14.7                                                                          |
-| FR-89           | US-FR-43                                         | S14.10                                                                         |
-| FR-90           | US-FR-44                                         | S14.13, S14.12                                                                 |
-| FR-92           | US-FR-36, US-FR-39, US-FR-40, US-FR-41, US-FR-42 | S14.14, S14.15, S14.4, S14.16, S14.17, S14.3, S14.18                           |
-| NFR-33          | US-FR-37, US-FR-44, US-NFR-15, US-NFR-16         | S14.14, S14.9, S14.13, S14.12 (US-NFR-16: trace table of `epics.md` section 7) |
-| NFR-34          | US-NFR-17                                        | S14.18                                                                         |
+| Org requirement | Repo requirements                                          | Stories                                                                        |
+| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| FR-52           | US-FR-10, US-FR-34                                         | S14.6, S28.2                                                                   |
+| FR-53           | US-FR-16 (refines; org traces S14.12 to FR-75)             | S14.12                                                                         |
+| FR-54           | US-FR-7, US-FR-9                                           | S14.4, S14.5                                                                   |
+| FR-58           | US-FR-1 to US-FR-14, US-FR-35, US-FR-41                    | S14.1 to S14.10, S14.17                                                        |
+| FR-65           | US-FR-22 to US-FR-26, US-FR-30 to US-FR-33                 | S33.5 to S33.9, S21.1, S21.2, S21.3, S21.5                                     |
+| FR-66           | US-FR-13, US-FR-18 to US-FR-27, US-NFR-2                   | S14.9, S21.1, S33.1 to S33.10                                                  |
+| FR-73           | US-FR-4, US-FR-14, US-FR-15, US-FR-28, US-FR-29, US-NFR-12 | S14.1, S14.10, S14.11, S33.11, S33.12                                          |
+| FR-75           | US-FR-16, US-FR-17                                         | S14.6, S14.12, S14.13                                                          |
+| NFR-21          | US-FR-17, US-NFR-9                                         | S14.13                                                                         |
+| NFR-28          | US-FR-11                                                   | S14.7, S14.13                                                                  |
+| FR-81           | US-FR-35, US-FR-36, US-FR-37, US-NFR-15                    | S14.7, S14.14, S14.9                                                           |
+| FR-84           | US-FR-42                                                   | S14.18                                                                         |
+| FR-85           | US-FR-39, US-NFR-18                                        | S14.15, S14.4                                                                  |
+| FR-86           | US-FR-45                                                   | S14.7                                                                          |
+| FR-88           | US-FR-38, US-FR-45                                         | S14.7                                                                          |
+| FR-89           | US-FR-43                                                   | S14.10                                                                         |
+| FR-90           | US-FR-44                                                   | S14.13, S14.12                                                                 |
+| FR-92           | US-FR-36, US-FR-39, US-FR-40, US-FR-41, US-FR-42           | S14.14, S14.15, S14.4, S14.16, S14.17, S14.3, S14.18                           |
+| NFR-33          | US-FR-37, US-FR-44, US-NFR-15, US-NFR-16                   | S14.14, S14.9, S14.13, S14.12 (US-NFR-16: trace table of `epics.md` section 7) |
+| NFR-34          | US-NFR-17                                                  | S14.18                                                                         |
 
 | Repo NFR                          | Where it is verified                                                         |
 | --------------------------------- | ---------------------------------------------------------------------------- |

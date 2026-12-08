@@ -34,7 +34,7 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Org ref: FR-58, FR-73, NFR-12
   - Stories: S14.1, S14.10
 - **ID:** US-FR-5
-  - Requirement: Every Messenger handler and every domain-event subscriber shall be idempotent under redelivery, keyed by message or event id, and a static check shall fail the build for a handler without a declared idempotency strategy. Non-transactional effects (e-mail) shall in addition be claimed in a durable delivery record unique on `(event_id, subscriber)` before the
+  - Requirement: Every Messenger handler and every domain-event subscriber shall be idempotent under redelivery, keyed by message or event id, and a static check shall fail the build for a handler without a declared idempotency strategy. Non-transactional effects (e-mail) shall in addition be claimed in a durable delivery record unique on `(event_id, event_type, subscriber)` before the
     send and marked sent after it, with a lease and a fencing token; SMTP delivery is at-least-once in the residual window after the provider accepts and before the mark, mitigated by a deterministic `Message-ID`.
   - Acceptance: PHPUnit double-delivery test per handler; static-check test; claim, takeover and stale-token tests of the delivery record
   - Org ref: FR-58 (#531), FR-32
@@ -43,7 +43,7 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Requirement: Messaging shall use the shared Kafka Messenger transport (package from php-service-template E13) with retry and DLQ topics (dead-letter retention and redrive are US-FR-41), keyed by user id; domain events shall be written to a transactional outbox in the same PostgreSQL transaction as the aggregate and relayed to `user.events.v1` at least once (the relay
     producer sets `enable.idempotence=true` to reduce retry duplicates; publication is not exactly-once); account notifications (`notification-events`, `failed-notification-events`) shall use the same transport and outbox and keep writing the existing Kafka topic `notifications` with an unchanged record, so no Redis relay transport remains; no SQS transport, `SqsClient` or
     LocalStack shall remain.
-  - Acceptance: integration test with Kafka: key equals user id; after a relay crash and restart no event is lost and any duplicate carries the same `event_id`; consumer test proves deduplication by `event_id`; notification record contract test against `BusEnvelopeEncoder`
+  - Acceptance: integration test with Kafka: key equals user id; after a relay crash and restart no event is lost and any duplicate carries the same `event_id`; consumer test proves deduplication by `(event_id, event_type)`, including a command that publishes three events under one `event_id`; notification record contract test against `BusEnvelopeEncoder`
   - Org ref: FR-58, FR-32, FR-33
   - Stories: S14.3
 - **ID:** US-FR-7
@@ -115,7 +115,8 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Org ref: FR-66, R4
   - Stories: S33.1
 - **ID:** US-FR-19
-  - Requirement: One agreed schema shall map 15 collections and the superclass to tables with keys and index plans; every table that holds per-user data carries the user (or organisation) id as an indexed column that can serve as its distribution key, while each table keeps its own entity primary key; no table is keyed by a customer tenant.
+  - Requirement: One agreed schema shall map 15 collections and the superclass to tables with keys and index plans; every table that holds per-user data carries the user (or organisation) id as an indexed column that can serve as its distribution key, while each table keeps its own entity primary key; no table is keyed by a customer tenant. Exception, recorded in
+    `architecture.md` section 3: the OAuth token tables are keyed by `user_identifier` (the e-mail) and `oauth2_refresh_tokens` has no user column; `auth_refresh_tokens` gets `user_id`.
   - Acceptance: design review; deptrac stays green
   - Org ref: FR-66, NFR-22
   - Stories: S33.2
@@ -326,29 +327,29 @@ to a row of the parity audit (see `epics.md` section 7).
 
 ## 3. Traceability to org requirements
 
-| Org requirement                                            | Repo requirements                                                        |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------ |
-| FR-52 flags                                                | US-FR-10, US-FR-34                                                       |
-| FR-53 exposure ladder and guardrails                       | US-FR-16                                                                 |
-| FR-54 external probes and EMF removal                      | US-FR-7, US-FR-9                                                         |
-| FR-81 three test-gate layers                               | US-FR-35, US-FR-36, US-FR-37, US-NFR-15                                  |
-| FR-84 log archive and audit trail                          | US-FR-42                                                                 |
-| FR-85 Slack, Perses, alert parity                          | US-FR-39, US-NFR-18                                                      |
-| FR-86 service pull-request preview and ephemeral cluster   | US-FR-45                                                                 |
-| FR-88 reviewer gate, rendered diff, stateful safety        | US-FR-38, US-FR-45                                                       |
-| FR-89 secret rotation cadence                              | US-FR-43                                                                 |
-| FR-90 availability and recovery record                     | US-FR-44                                                                 |
-| FR-92 backend parity (gate, dashboard, Valkey, DLQ, audit) | US-FR-36, US-FR-39, US-FR-40, US-FR-41, US-FR-42                         |
-| NFR-33 no weaker test gate, parity traceability            | US-FR-37, US-FR-44, US-NFR-15, US-NFR-16                                 |
-| NFR-34 retention and audit                                 | US-NFR-17                                                                |
-| FR-58 user-service P3 scope                                | US-FR-1 to US-FR-14, US-FR-35, US-FR-41                                  |
-| FR-65 spike E21                                            | US-FR-30 to US-FR-33 and the matching story rows of US-FR-23 to US-FR-26 |
-| FR-66 ORM move                                             | US-FR-18 to US-FR-27                                                     |
-| FR-73 A1-false data move                                   | US-FR-14, US-FR-15, US-FR-28, US-FR-29                                   |
-| FR-75 exposure ladder                                      | US-FR-16, US-FR-17                                                       |
-| NFR-21 performance budget                                  | US-NFR-9                                                                 |
-| NFR-5, 11, 12, 13, 14, 15, 17, 19, 22, 24, 25, 26, 27, 29  | US-NFR-1 to US-NFR-14 as mapped above                                    |
-| NFR-28 layout and thin charts                              | US-FR-11                                                                 |
+| Org requirement                                            | Repo requirements                                          |
+| ---------------------------------------------------------- | ---------------------------------------------------------- |
+| FR-52 flags                                                | US-FR-10, US-FR-34                                         |
+| FR-53 exposure ladder and guardrails                       | US-FR-16                                                   |
+| FR-54 external probes and EMF removal                      | US-FR-7, US-FR-9                                           |
+| FR-81 three test-gate layers                               | US-FR-35, US-FR-36, US-FR-37, US-NFR-15                    |
+| FR-84 log archive and audit trail                          | US-FR-42                                                   |
+| FR-85 Slack, Perses, alert parity                          | US-FR-39, US-NFR-18                                        |
+| FR-86 service pull-request preview and ephemeral cluster   | US-FR-45                                                   |
+| FR-88 reviewer gate, rendered diff, stateful safety        | US-FR-38, US-FR-45                                         |
+| FR-89 secret rotation cadence                              | US-FR-43                                                   |
+| FR-90 availability and recovery record                     | US-FR-44                                                   |
+| FR-92 backend parity (gate, dashboard, Valkey, DLQ, audit) | US-FR-36, US-FR-39, US-FR-40, US-FR-41, US-FR-42           |
+| NFR-33 no weaker test gate, parity traceability            | US-FR-37, US-FR-44, US-NFR-15, US-NFR-16                   |
+| NFR-34 retention and audit                                 | US-NFR-17                                                  |
+| FR-58 user-service P3 scope                                | US-FR-1 to US-FR-14, US-FR-35, US-FR-41                    |
+| FR-65 spike E21                                            | US-FR-22 to US-FR-26 and US-FR-30 to US-FR-33              |
+| FR-66 ORM move                                             | US-FR-13, US-FR-18 to US-FR-27, US-NFR-2                   |
+| FR-73 A1-false data move                                   | US-FR-4, US-FR-14, US-FR-15, US-FR-28, US-FR-29, US-NFR-12 |
+| FR-75 exposure ladder                                      | US-FR-16, US-FR-17                                         |
+| NFR-21 performance budget                                  | US-FR-17, US-NFR-9                                         |
+| NFR-5, 11, 12, 13, 14, 15, 17, 19, 22, 24, 25, 26, 27, 29  | US-NFR-1 to US-NFR-14 as mapped above                      |
+| NFR-28 layout and thin charts                              | US-FR-11                                                   |
 
 Org FR-35, FR-39, FR-40, FR-41, FR-43, FR-45 and FR-32 are platform requirements that this repository
 only consumes; they are listed as references in the rows above and are not re-specified here.

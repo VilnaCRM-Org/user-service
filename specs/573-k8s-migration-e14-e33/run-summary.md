@@ -475,16 +475,46 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 11 (fifth automated review, 8 findings, checked against the head 8b94d85)
+
+1. Distribution key of the token tables (`architecture.md` section 3): VALID. US-FR-19 asks every per-user table for an
+   indexed user id; `auth_refresh_tokens` has only `session_id` (`config/doctrine/User/AuthRefreshToken.mongodb.xml`).
+   It now gets `user_id` (copied from the session, indexed). The OAuth tables keep `user_identifier` (the e-mail) and
+   `oauth2_refresh_tokens` has no user column: recorded as a justified exception (rows are short-lived and the user-bound
+   ones are excluded at the A1-false switch); T33.2.4 and US-FR-19 say so.
+2. One `event_id` for three events: VALID. `ConfirmEmailChangeCommandHandler::completeChange` passes one generated id to
+   the three events and `DomainEventEnvelopeFactory` copies it. A delivery is now identified by `(event_id, event_type)`
+   (Event identity paragraph of `US-ADR-9`); `processed_messages`, `mail_deliveries`, the Message-ID, `US-ADR-19`
+   (redrive), T14.2.3, T14.3.7 (with the three-event test), T14.3.9, T14.17.2, the S14.3 AC and US-FR-5 and the
+   acceptance of US-FR-6 use the pair.
+3. Egress test without the avatar store: VALID (US-NFR-7 lists it). T14.13.3 now includes the S3 endpoint.
+4. Scheme in the deployed runner: VALID. `tests/Load/utils/utils.js:18` hardcodes `http://`. T14.14.10 adds `API_SCHEME`
+   (default `http`), set by the runner from `verify.k6.scheme`, and names `utils.js` in its files.
+5. `createUser` accounts never deleted: VALID (`createUser.js` keeps no identity; the teardown only clears MailCatcher).
+   The deployed list leaves `createUser` out (T14.14.4, five scenarios) and the runner registers and deletes its own
+   `smoke-` accounts; registration load stays in the compose load tests. The MailCatcher cleanup is untouched.
+   The runner also writes the users file of `signin`, `getUser` and `refreshToken` itself from its own sign-ins and runs
+   neither `prepareUsers.js` nor `app:load-test:attach-access-tokens` (`execute-load-test.sh`), so no other account exists.
+6. `oauth.js` pool of 20 clients: VALID (`oauthClientPoolSize = 20`). The scenario reads `OAUTH_CLIENT_POOL_SIZE`
+   (default 20) and the runner sets it to 1 with the single test client.
+7. Evidence revision in `implementation-readiness.md`: VALID. The three checks of the amended bundle now say "on this
+   bundle at the head of the pull request"; the code facts stay at `7b81574`.
+8. Org mapping rows: VALID. FR-65, FR-66, FR-73 and NFR-21 now list every requirement and story that the PRD maps
+   (US-FR-22, US-FR-13, US-FR-4, US-NFR-12, US-FR-17, with their stories), in `prd.md` section 3 and the readiness table.
+
+Counts after this round: 35 stories, 213 tasks (no task added; T14.14.10 and T14.3.7 were extended), 45 US-FR, 18 US-NFR,
+19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `767aaba94282ad81403e11ddabbf4610e3f688a5cb8525cc35c7451f2e17ab6a` |
-| `epics.md`                    | `df588590cffea0d464335751e85e0225c8c56801818087cfbdb814681b75c152` |
-| `implementation-readiness.md` | `00e062ec79a8f310ea4fa6693eba86ec5b0f8105f24fb612b28c606506246639` |
-| `prd.md`                      | `e959e9fe2d02f3500920ee31eb247a75c8c387f2a8101725ad59ba951c1ad4f3` |
+| `architecture.md`             | `d71214e01bc62a8838c620a42817c0d2879d19dc18425455171abbdf121db5d3` |
+| `epics.md`                    | `abc5fd9a8b58bffb92d450a825d27692053ca5b1c3322f9d1a327571a4da5fec` |
+| `implementation-readiness.md` | `699302bedf3d1cb478c416272a72d1f2b011aa8a41fb47f5888615f51e498d1d` |
+| `prd.md`                      | `762f8ecc0a5d645ea9ba0e6be9bdbe4c463ac01b1876b7203a546391a0d56278` |
 | `product-brief.md`            | `70770107187279775e4625609e06108a6451420ad60e33add531f4d9530d7791` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
