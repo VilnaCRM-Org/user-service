@@ -137,7 +137,7 @@ Self-check findings of the amendment:
 
 | ID   | Finding                                                                                                                                                   | State                            |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| PA-1 | The repo sizes exceed the org sizes by about 7 days in total (section 5)                                                                                  | open, reported to the org        |
+| PA-1 | The repo sizes exceed the org sizes by about 8 days in total (section 5)                                                                                  | open, reported to the org        |
 | PA-2 | Org S36.1 does not require `git diff --exit-code` or a credential-free gate; `ci-release` carries both                                                    | open, org change in section 6    |
 | PA-3 | A deployed smoke needs an HTTP-only suite because the Behat contexts use the in-process kernel and the database (F18); the full Behat suite stays binding | handled by T14.14.1 and T14.14.9 |
 | PA-4 | The prod smoke is read-only (org S36.4), so authenticated prod flows are an accepted residual                                                             | accepted residual                |
@@ -290,7 +290,7 @@ inside the 7 to 9 week phase; the repo-level edges add no critical-path days.
 
 Parity amendment: E14 grows from 39 to 51 days (org: 18 stories and 51 days) and the user-service total
 is 107 days. The org sizes S14.14 to S14.18 at 3, 3, 1, 3 and 2 days. The repo plan sizes the same work about
-7 days larger in total (S14.3 +0.5, S14.7 +1, S14.10 +0.5, S14.13 +0.5, S14.14 +2, S14.15 +1, S14.16 +1,
+8 days larger in total (S14.2 +1, S14.3 +0.5, S14.7 +1, S14.10 +0.5, S14.13 +0.5, S14.14 +2, S14.15 +1, S14.16 +1,
 S14.18 +0.5) because the audit sized the fixes larger. The overage is shown in `epics.md` section 5 as a
 separate "Parity amendment" row and is not agreed with the org. The critical path stays at 31 days; a second
 chain (S33.4, S14.3, S14.17, S14.12, S14.13) ties with it, so the overage can move the path if it lands on
@@ -314,15 +314,15 @@ that chain.
 
 Parity amendment additions:
 
-| Org story or item                                            | Change                                                                                                             | Source       |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------ |
-| S36.1                                                        | add `git diff --exit-code` after the gate and require that the gate needs no credentials (carried by `ci-release`) | US-FR-35     |
-| S14.7                                                        | add dependencies S36.1, S36.41, S36.28, S36.32 and trace FR-81, FR-88                                              | US-FR-36, 42 |
-| S14.10                                                       | add dependency S36.36 and trace FR-89                                                                              | US-FR-44     |
-| S14.3, S14.7, S14.10, S14.13, S14.14, S14.15, S14.16, S14.18 | confirm or correct the sizes; the repo plan is about 7 days larger in total                                        | section 5    |
-| Shared publish workflow                                      | confirm that a second image (`smoke_runner`) can be published (A4)                                                 | A4           |
-| S36.44                                                       | name the location of the signed record and say whether `flags-lint` is a platform or a repo script (A5)            | A5           |
-| S33.6                                                        | wave 5 in this bundle, wave 4 in the org table                                                                     | PA-8         |
+| Org story or item                                                   | Change                                                                                                             | Source       |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
+| S36.1                                                               | add `git diff --exit-code` after the gate and require that the gate needs no credentials (carried by `ci-release`) | US-FR-35     |
+| S14.7                                                               | add dependencies S36.1, S36.41, S36.28, S36.32 and trace FR-81, FR-88                                              | US-FR-36, 42 |
+| S14.10                                                              | add dependency S36.36 and trace FR-89                                                                              | US-FR-44     |
+| S14.2, S14.3, S14.7, S14.10, S14.13, S14.14, S14.15, S14.16, S14.18 | confirm or correct the sizes; the repo plan is about 8 days larger in total                                        | section 5    |
+| Shared publish workflow                                             | confirm that a second image (`smoke_runner`) can be published (A4)                                                 | A4           |
+| S36.44                                                              | name the location of the signed record and say whether `flags-lint` is a platform or a repo script (A5)            | A5           |
+| S33.6                                                               | wave 5 in this bundle, wave 4 in the org table                                                                     | PA-8         |
 
 No org change is needed for F3, F6, F10 or the estimate (IR-17 already covers it).
 
