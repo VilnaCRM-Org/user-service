@@ -787,16 +787,61 @@ e-mail whose token is no longer current`. The purge selects `skipped` rows by `c
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 22 (automated review of 949e7dc, 1 finding, and the blocking follow-up)
+
+1. Token-free notices retry forever (thread 4839196571): VALID. A permanently rejected recipient was never given up on. The
+   status enum is now `pending`, `claimed`, `sent`, `skipped`, `failed`, and a row of any kind (token-bearing or token-free)
+   ends `failed` on a permanent 5xx rejection (`5.1.x` recipient or address errors) or when a release would make `attempts`
+   reach `MAIL_DELIVERY_MAX_ATTEMPTS` (default 20; with the existing backoff the waits are `backoff(1)` to `backoff(19)`, at
+   most `19 * cap`). A failed row has `payload` NULL, `sent_at` NULL and a new `failed_at`, logs `Gave up delivering an
+e-mail` without the address or token, and increments `user_service_mail_deliveries_failed_total{subscriber,message_role,reason}`
+   (`permanent_rejection`, `max_attempts` or, from item 2, `lease_expired`). A temporary 4xx keeps retrying, and token-free notices are still never skipped or
+   age-purged while unsent. `failed` rows are purged by `failed_at` after the 30-day window, with a third partial index on
+   `failed_at` where `status` is `failed`. Changed: US-ADR-9 (column list, token-free paragraph, step 3, relay paragraph,
+   purge paragraph), US-FR-5, T14.2.3 (text, Verify, migration index), T14.2.6, the S14.2 AC, T14.4.10 (the counter) and
+   T14.15.1 (an alert on any increase). No story or task was added or removed.
+
+2. Lease takeover never counted (reviewer, blocking): VALID. The takeover only renewed the lease, so a row whose send
+   crashed, ran out of memory or hung past the lease looped forever. The takeover `UPDATE` now also sets
+   `attempts = attempts + 1` and adds `AND attempts + 1 < :max`; a takeover that would reach `MAIL_DELIVERY_MAX_ATTEMPTS`
+   is replaced by the failed `UPDATE` with `reason` `lease_expired` (predicate `status = 'claimed' AND lease_expires_at < now()
+AND attempts + 1 >= :max` in place of the lease token, the exact complement of the takeover), with the log line and the counter. A takeover counts as an attempt without a backoff, so
+   the backoff-span sentence now says it adds no wait and the lease lengths come on top. Mirrored in step 1 and the
+   relay rules and relay paragraph of US-ADR-9, US-FR-5, T14.2.3 (text and Verify), T14.2.6, the S14.2 AC and the
+   T14.4.10 reason values.
+3. Failed `UPDATE` and attempts (nit): VALID. The failed `UPDATE` also sets `attempts = attempts + 1`, so a `max_attempts` row
+   stores the configured maximum; T14.2.3 Verify and T14.2.6 assert it.
+4. Where the settings live (minor): `MAIL_DELIVERY_MAX_ATTEMPTS`, `MAIL_DELIVERY_BACKOFF_BASE_SECONDS` and
+   `MAIL_DELIVERY_BACKOFF_CAP_SECONDS` are non-secret environment variables with defaults in `.env` and `.env.test` and the
+   chart value `env` rendered into the ConfigMap of T14.7.2 (the way the bundle states its other non-secret settings),
+   read as `config/services.yaml` parameters. Stated in the US-ADR-9 relay rules and in the T14.2.3 Files.
+
+5. Fencing after `lease_expired` (reviewer, blocking): VALID. The `lease_expired` failed `UPDATE` did not rotate the lease
+   token, so the stale holder's late mark or release, fenced only by `lease_token = :token`, could turn `failed` back into
+   `sent` or `pending`. The `lease_expired` failed `UPDATE` now also sets `lease_token = NULL`, and the mark, the release,
+   the skip and the permanent and `max_attempts` failed updates all add `AND status = 'claimed'` next to
+   `lease_token = :token`. The stale holder's late mark or release then updates zero rows and records the existing
+   fencing metric, as after a takeover. The failed log line and `user_service_mail_deliveries_failed_total` fire only
+   when the `UPDATE` changes exactly one row, so two relays racing on one expired row give one failure and one increment.
+   Mirrored in US-ADR-9 steps 1 to 3, T14.2.3 (text and Verify) and T14.2.6 (a stale late mark or release leaves the row
+   `failed`; two racing relays give one increment). Nit: the exact backoff formula is for the takeover-free case, and
+   `19 * cap` is the bound that always holds.
+6. Complement predicate (reviewer, blocking): VALID. The `lease_expired` failed `UPDATE` also matches only
+   `attempts + 1 >= :max`, the exact complement of the takeover's `attempts + 1 < :max`, so the relay runs the takeover and
+   then the failure with no read in between and a row with few attempts can never end `lease_expired`. Mirrored in T14.2.3.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `aa4dc77b1e013a407cd661974143ca285b1fba07b40f3c0daba0c202458706ec` |
-| `epics.md`                    | `9de37b1d0599689321f01c36a6ce8a38ed30758e240200adb4b58f9d3f67963c` |
+| `architecture.md`             | `b8f57cb7cfc899fdff350910441cc22d113e894395a5546cf80771ba8937772a` |
+| `epics.md`                    | `a6b47cba79f4672566f46467d93558827966ee6df2f26a102e86d7d9e6c069f0` |
 | `implementation-readiness.md` | `19a9cb4985892f6d0a4f4f3a090059069fe7ee4fac3f7eae09fb394e1388e5f1` |
-| `prd.md`                      | `d2dae2898d96181a6bf1812d278c5a239f402a6be600a35526a7b2dfb76ec350` |
+| `prd.md`                      | `8db7d22b5212d3fbe46aa2f998ae679285420bacea6a2579d8cd4abcf0683834` |
 | `product-brief.md`            | `f45ead5969c808cf42ecc804d9a4b01f9525d2ba63fe4ebb57d9243a326be686` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 

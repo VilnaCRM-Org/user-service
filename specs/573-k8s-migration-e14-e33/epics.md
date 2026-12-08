@@ -611,15 +611,21 @@ Org: 3 days · P3 wave 3 · Depends on: S13.3 (repo adds S33.3 for the idempoten
   takeover by a conditional `UPDATE`, mark sent (clearing
   `payload`) or release back to `pending` with a lease-token check (fencing);
   every predicate carries `event_id`, `event_type`, `subscriber` and `message_role`; deterministic `Message-ID` `sha256(eventId . eventType . subscriber . messageRole)` on every attempt (`US-ADR-9`). `payload` is stored encrypted with the existing 2FA secret mechanism (`TwoFactorSecretEncryptorInterface`, key `TWO_FACTOR_ENCRYPTION_KEY` from the mounted Secret), is never logged
-  and is set to NULL at the mark; the table has `status` in `pending`, `claimed`, `sent` or `skipped`, a nullable `token_hash` (the SHA-256 digest of the token the mail carries, set for every token mail and NULL for a security notice; the relay reads the store from `subscriber` and `message_role`), `attempts`, `next_attempt_at` and an immutable `created_at` (new rows start at the
-  commit time for both; a release sets `status = 'pending'`, `attempts = attempts + 1` and `next_attempt_at = now() + backoff(attempts + 1)` on the old row, with `backoff(n) = min(base * 2^(n-1), cap)` as defined in `US-ADR-9`), and a mail relay loop in
+  and is set to NULL at the mark; the table has `status` in `pending`, `claimed`, `sent`, `skipped` or `failed`, a nullable `token_hash` (the SHA-256 digest of the token the mail carries, set for every token mail and NULL for a security notice; the relay reads the store from `subscriber` and `message_role`), `attempts`, `next_attempt_at`, a nullable `failed_at` (set when the row
+  ends `failed`) and an immutable `created_at` (new rows start at the
+  commit time for both; a release sets `status = 'pending'`, `attempts = attempts + 1` and `next_attempt_at = now() + backoff(attempts + 1)` on the old row, with `backoff(n) = min(base * 2^(n-1), cap)` as defined in `US-ADR-9`), a row of any kind ends `failed` (`payload` and `sent_at` NULL, `failed_at` set, a log line without the address or token, and
+  `user_service_mail_deliveries_failed_total{subscriber,message_role,reason}` incremented) on a permanent 5xx rejection (`reason` `permanent_rejection`) or when a release would make `attempts` reach `MAIL_DELIVERY_MAX_ATTEMPTS` (default 20, `reason` `max_attempts`, over the waits `backoff(1)` to `backoff(19)`, at most 19 times `cap`) or when a lease takeover would (`reason`
+  `lease_expired`: the takeover is a conditional `UPDATE` that also sets `attempts = attempts + 1`, counts as an attempt without a backoff and so ends a send that keeps crashing or hanging past the lease), the failed `UPDATE` also sets `attempts = attempts + 1` so a `max_attempts` row stores the maximum, the `lease_expired` one also sets `lease_token = NULL` and matches only
+  `attempts + 1 >= :max` (the exact complement of the takeover, so the relay runs both with no read in between), the mark, release,
+  skip and failed updates all add `AND status = 'claimed'` to the lease-token check so that a stale holder's late mark or release updates zero rows and records the fencing metric, the failed log line and counter fire only when exactly one row changes, while a temporary 4xx keeps retrying, and a
+  mail relay loop in
   the existing outbox relay worker of
   T14.3.3 polls due `pending` rows and `claimed` rows with an expired lease and runs claim, send and mark, with a
   lease longer than the worst-case send time and a capped doubling backoff, so delivery does not depend on a redelivery that `processed_messages` would skip, and the handler's own send after the commit is the fast
   path; a bounded purge, a third cleanup command `app:cleanup-stale-mail-deliveries` run by the existing cleanup CronJob of T33.7.2, deletes `pending`, `claimed` and `skipped` rows with a `token_hash` selected by `created_at` older than the longest token lifetime, a backstop for the currency check (the relay could not send a `pending` or `claimed` row in time, a `skipped` row is
-  a terminal outcome and is not counted; a token-free notice is never skipped or purged while unsent and retries with backoff under the `oldest_due_age` alert), and `sent` rows selected by `sent_at` older than the fixed 30-day retention window (never below
+  a terminal outcome and is not counted; a token-free notice is never skipped or purged while unsent and retries with backoff under the `oldest_due_age` alert until it is sent or ends `failed`), and `sent` rows selected by `sent_at` and `failed` rows selected by `failed_at` older than the fixed 30-day retention window (never below
   the 14-day dead-letter retention of `US-ADR-19`), increments `user_service_mail_deliveries_purged_total` for each `pending` or `claimed` row and is covered by the alert of T14.15.1,
-  which also fires on `user_service_mail_delivery_oldest_due_age_seconds` (no
+  which also fires on `user_service_mail_delivery_oldest_due_age_seconds` and on any increase of `user_service_mail_deliveries_failed_total` (no
   new task). The claim, the takeover, the mark and the release each run and commit in their own short
   transaction on a separate connection, after the handler transaction and never
   inside the `doctrine_transaction` of the message
@@ -629,13 +635,16 @@ Org: 3 days · P3 wave 3 · Depends on: S13.3 (repo adds S33.3 for the idempoten
     replaced by a mail-sink reader that polls the MailCatcher service of the compose files (`mailer`, `MAILER_DSN=smtp://mailer:1025`) and parses the token from the reset link, wired in `config/services_test.yaml` in place of the recorder (`UserPasswordResetRequestContext` keeps its steps, so `password_reset.feature` stays pinned and green); the Behat reset step first runs the mail
     relay once inside the test kernel through the relay console command with `--once`, because the Behat kernel runs in-process against the test database and the compose workers use the dev database and never see test rows, and then polls the sink for a bounded time; MailCatcher is the compose `mailer` service (`docker-compose.override.yml`, `MAILER_DSN=smtp://mailer:1025`) and
     runs in the E2E CI path (`make start`, then `make behat`), `UserRegisteredEventSubscriber` and
-    peers, `migrations/Version<timestamp>MailDeliveries.php` (new, with a partial index on `created_at` where `status` is `pending`, `claimed` or `skipped` and `token_hash` is not null and a partial index on `sent_at` where `status` is `sent`, both for the purge),
-    `src/Shared/Infrastructure/Adapter/MailDeliveryRecord.php` (new, existing `Adapter` directory)
+    peers, `migrations/Version<timestamp>MailDeliveries.php` (new, with a partial index on `created_at` where `status` is `pending`, `claimed` or `skipped` and `token_hash` is not null, a partial index on `sent_at` where `status` is `sent` and a partial index on `failed_at` where `status` is `failed`, all three for the purge),
+    `src/Shared/Infrastructure/Adapter/MailDeliveryRecord.php` (new, existing `Adapter` directory), `.env` and `.env.test` (`MAIL_DELIVERY_MAX_ATTEMPTS`, `MAIL_DELIVERY_BACKOFF_BASE_SECONDS`, `MAIL_DELIVERY_BACKOFF_CAP_SECONDS`: non-secret, with `cap` well below the shortest token lifetime), `deploy/chart/values.yaml` (`env`, rendered into the ConfigMap of T14.7.2)
   - Verify: `password_reset.feature` stays green with the relay run once through `--once` and the token read from the mail sink (the deployed smoke suite only requests a reset (204) and needs no token, and the deployed test and prod mail goes to SES, so no sink is used there); a password reset and a confirmation each produce exactly one mail end to end, and no outbox row, topic
     message, DLQ entry or log line contains
     the raw token; the reset response time does not differ between existing and unknown users because of mail (request-time writers do not send inline); a resend between the intent and the send makes the old confirmation intent `skipped` (`payload` and `sent_at` NULL) and only the new mail goes out; a reset token or an e-mail change request that is replaced, used or expired before
-    the send ends `skipped` and sends nothing; a token-free notice is neither skipped nor purged while unsent; both partial indexes exist (asserted from `pg_indexes`) and the purge
-    queries use them (`EXPLAIN`); the purge deletes a `sent` row older than the retention window and keeps a younger one; a stored pending
+    the send ends `skipped` and sends nothing; a token-free notice is neither skipped nor purged while unsent and ends `failed` only on a permanent 5xx rejection or after `MAIL_DELIVERY_MAX_ATTEMPTS` attempts, with `payload` and `sent_at` NULL, a log line without the address or token and `user_service_mail_deliveries_failed_total` incremented with the right `reason`, while a
+    temporary 4xx keeps retrying; repeated lease expiry (a send that crashes or hangs past the lease) increments `attempts` on each takeover without a backoff and ends the row `failed` with `reason` `lease_expired` when the next takeover would reach the maximum, and a `max_attempts` row stores the maximum in `attempts`; a stale holder's late mark or release after a `lease_expired`
+    failure updates zero rows and the row stays `failed`, and two relays racing on one expired row give one failure and one counter increment; all three partial indexes exist (asserted from `pg_indexes`)
+    and the purge
+    queries use them (`EXPLAIN`); the purge deletes a `sent` row (by `sent_at`) and a `failed` row (by `failed_at`) older than the retention window and keeps a younger one; a stored pending
     `payload` is not readable in plaintext (the stored ciphertext holds no raw token and no recipient address, including inside the template context), is absent from
     the logs and is NULL after the mark, a relay send renders the same HTML as the
     fast path, a crash after the intent commit with the redelivery skipped by `processed_messages` is sent once by
@@ -652,7 +661,10 @@ Org: 3 days · P3 wave 3 · Depends on: S13.3 (repo adds S33.3 for the idempoten
   - Verify: fails on a fixture without a declaration
 - **Task:** T14.2.6 Double-delivery tests with the real database and in-memory transport, including both mails of the e-mail change with their retries, a crash after the intent commit whose redelivery is skipped by `processed_messages` (the relay sends the committed payload once), a crash before the handler commit (no token, no intent, no mail), a crash after the commit and
   before the send (the relay sends the committed payload, tokens unchanged), a resend between the intent and the send (the old confirmation intent ends `skipped`, with `payload` NULL and `sent_at` NULL, and only the new mail goes out), an expired or used reset token and an expired or replaced e-mail change request ending `skipped` unsent, a confirmation token saved to Valkey
-  whose PostgreSQL commit fails (no mail, the token expires), a token-free notice that is neither skipped nor purged while unsent, and a crash between `send()` and the mark (the second attempt after lease expiry sends again and carries the same `Message-ID`: asserted as the accepted residual), a fast-path handler that finds a live lease or a lost claim race and only acknowledges,
+  whose PostgreSQL commit fails (no mail, the token expires), a token-free notice that is neither skipped nor purged while unsent, a permanent 5xx rejection that ends the row `failed` at once (a token mail and a token-free notice alike), a row that reaches `MAIL_DELIVERY_MAX_ATTEMPTS` and ends `failed` with the existing backoff (storing the maximum in `attempts`), a row whose
+  send keeps outliving the lease, each takeover incrementing `attempts` without a backoff, that ends `failed` with `reason` `lease_expired` when the next takeover would reach the maximum, a stale holder's late mark or release after that failure updating zero rows and leaving the row `failed`, two relays racing on one expired row giving one failure and one increment, a temporary
+  4xx that keeps retrying, the failed
+  counter incrementing with its `reason`, and a crash between `send()` and the mark (the second attempt after lease expiry sends again and carries the same `Message-ID`: asserted as the accepted residual), a fast-path handler that finds a live lease or a lost claim race and only acknowledges,
   and relay-rule tests: the lease is longer than the
   SMTP timeout plus a margin, the first release waits `backoff(1) = base`, each later release doubles and the wait stops at the cap (`next_attempt_at = now() + backoff(attempts + 1)` on the old row), and the relay polls only due `pending` rows and expired `claimed` rows
   - Files: `tests/Integration/Messaging/DoubleDeliveryTest.php`
@@ -660,7 +672,8 @@ Org: 3 days · P3 wave 3 · Depends on: S13.3 (repo adds S33.3 for the idempoten
 
 AC: Given a message delivered twice, When handled, Then the database effect happens once and the mail-delivery claim sends no second mail while the record is `sent` or its lease is live. E-mail delivery is at-least-once in the residual crash window (accepted risk R8). Given an e-mail change that sends a confirmation to the new address and a notice to the old one, When the first
 is marked sent, Then the second is still sent, and Given a crash before the intent commit, When the message is retried, Then step 0 runs again and the mail is sent with a token that matches the stored one, and Given a crash after the intent commit, When the retry is skipped as already processed, Then the relay sends the committed mail once with the stored token. Given a stored
-pending payload, When the table is read directly, Then it is not readable in plaintext. Given a handler without an
+pending payload, When the table is read directly, Then it is not readable in plaintext. Given a recipient that the SMTP server rejects permanently (5xx) a row that reaches `MAIL_DELIVERY_MAX_ATTEMPTS`, or a row whose send keeps outliving the lease, When the relay sends or takes over, Then the row ends `failed`, no further attempt is made and the failed counter increments. Given
+a handler without an
 idempotency key, When the static check runs, Then it fails. Given S14.2 merged before S33.4, When the aggregate-effect double-delivery cases of T14.2.6 are due, Then they run once S33.4 has merged (the atomicity window of `US-ADR-9`: bounded by that merge, no production switch inside it, at-least-once as today).
 
 ### S14.3 Kafka through the shared transport and `user.events.v1`
@@ -738,7 +751,7 @@ Org: 3 days · P3 wave 3 · Depends on: S13.5 · Human-only: no · Traces: FR-58
   - Files: run summary of the PR
   - Verify: noted
 - **Task:** T14.4.10 Operability metrics for S14.15: `user_service_outbox_pending`, `user_service_outbox_oldest_age_seconds`, `user_service_mail_delivery_backlog` (claims older than the lease), `user_service_mail_delivery_oldest_due_age_seconds` (age in seconds of the oldest due `pending` or expired `claimed` row), `user_service_mail_deliveries_purged_total` (rows deleted by
-  the mail purge), `user_service_worker_heartbeat_age_seconds`, `user_service_signin_total{outcome}`, `user_service_lockouts_total`; bounded labels, no user id
+  the mail purge), `user_service_mail_deliveries_failed_total{subscriber,message_role,reason}` (rows that end `failed`, `reason` `permanent_rejection`, `max_attempts` or `lease_expired`), `user_service_worker_heartbeat_age_seconds`, `user_service_signin_total{outcome}`, `user_service_lockouts_total`; bounded labels, no user id
   - Files: `src/Shared/Infrastructure/Observability/Emitter/`, `src/Shared/Infrastructure/Observability/EventSubscriber/`
   - Verify: metric names and labels asserted
 
@@ -1055,7 +1068,7 @@ Org: 3 days · P3 wave 4 · Depends on: S14.4, S36.19, S36.11 · Human-only: no 
 Org story: a user-service dashboard, alerts for login failure and token latency, and a runbook, so that operators keep the views and alarms of today (audit rows US-P-27, US-P-28, US-P-29, US-P-41).
 
 - **Task:** T14.15.1 Alerts as `PrometheusRule` values: sign-in failure ratio, token endpoint p95 above the S14.13 budget, 5xx ratio, outbox oldest row age, Kafka consumer lag, mail-delivery backlog (claims older than the lease; also `user_service_mail_delivery_oldest_due_age_seconds` above a threshold well below the token lifetime and any increase of
-  `user_service_mail_deliveries_purged_total`), worker heartbeat stale, readiness failing on key material. Each rule has a `severity` and a `runbook_url` that points to an anchor of
+  `user_service_mail_deliveries_purged_total` or of `user_service_mail_deliveries_failed_total`), worker heartbeat stale, readiness failing on key material. Each rule has a `severity` and a `runbook_url` that points to an anchor of
   `docs/operational.md`
   - Files: `deploy/chart/values.yaml` (`alerts`), `deploy/chart/tests/rules/*.test.yaml`, `Makefile` `alert-test` (new)
   - Verify: rule unit tests; a rule without `runbook_url` fails `chart-lint`
