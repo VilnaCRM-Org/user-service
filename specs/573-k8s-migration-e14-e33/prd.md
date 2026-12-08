@@ -91,11 +91,12 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Stories: S14.10
 - **ID:** US-FR-15
   - Requirement: If A1 is false, the service shall provide a rehearsed snapshot, freeze, drain (the freeze first, so no new registration is queued; the old release's web instances are then stopped under graceful shutdown so every request admitted before the freeze finishes, the dump waits for zero running old web instances, and a request that outlives the grace period aborts
-    the cutover instead of being ignored; the shared worker (one `messenger-consume` program that consumes `send-email`, `insert-user-batch` and `domain-events` together) keeps running until `insert-user-batch` and `domain-events` show zero visible messages, `failed-domain-events` is reviewed and empty and `send-email` is 0, and only then is it stopped and its in-flight jobs
+    the cutover instead of being ignored, restarting the shared worker, then restoring the old web instances, and lifting the freeze only when both are healthy; the shared worker (one `messenger-consume` program that consumes `send-email`, `insert-user-batch` and `domain-events` together) keeps running until `insert-user-batch` and `domain-events` show zero visible messages,
+    `failed-domain-events` is reviewed and empty and `send-email` is 0, and only then is it stopped and its in-flight jobs
     acknowledged before the dump; `domain-events` too, defensively (it is normally
     empty today, but its handler would run subscribers that write the user store for a queued message or a later async bus): it holds zero visible and zero in-flight messages and an empty reviewed `failed-domain-events` before the dump; only `notification-events` is empty before the switch alone, with `failed-send-email` and `failed-notification-events` reviewed before it, since it
     does not write the user store), export, import,
-    dual-read and switch runbook with a measured freeze of 15 minutes or less. Rollback to the old store is allowed only while the freeze is held (no live application write
+    dual-read and switch runbook with a measured freeze of 15 minutes or less. Rollback to the old store is allowed only while the freeze is held and restarts the shared worker, then the old web instances, before the route goes back (no live application write
     reaches PostgreSQL then, only the migration writes); lifting the freeze after the post-switch
     checks is the point of no return, and later recovery is forward only.
   - Acceptance: rehearsal report

@@ -604,16 +604,29 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 17 (review of the abort and rollback path, 1 finding)
+
+1. Abort leaves the shared worker stopped: VALID. The drain gate stops the shared `messenger-consume` worker before the
+   dump, but the abort clause only restored the old web instances and lifted the freeze, so `send-email`,
+   `insert-user-batch` and `domain-events` would stay unprocessed. On an abort, and on a rollback while the freeze is
+   held, the order is now: restart the worker and confirm it is consuming, restore the old web instances, confirm both
+   are healthy, then lift the freeze or route back, so no traffic is accepted while background processing is down; the
+   old store stays authoritative. The T14.11.2 Verify and the S14.11 AC check that the worker is consuming again before
+   the freeze is lifted. Changed: the `US-ADR-14` abort clause and rollback paragraph, T14.11.1, T14.11.2, T14.11.3, the
+   S14.11 AC and US-FR-15.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `f8143c1142529eb5ebd091a97b129beb703622539ce3887021dd2a2039573a1c` |
-| `epics.md`                    | `8e3340bce2b61f7513af5cd8d702f723fd3cc0c3ca6b36909816c796311c024b` |
+| `architecture.md`             | `6031cda4e84be362a6c139de25c3b96570435f48aa9e1f2aedf7d8dbe538382b` |
+| `epics.md`                    | `e7c3c20454d800bcf0168b6ca27a781e8c97636737c9d7f669f89e10a3a3d8bf` |
 | `implementation-readiness.md` | `22062871066df6cb558ba8cecc212eb84faa61873ae1a18f44359a55b2527046` |
-| `prd.md`                      | `98959e48ee012463687bc2acbb3c6d2680832b4c08e6787c3a61cc726f93ec9d` |
+| `prd.md`                      | `9afc0c4f2808483d987ba456dd5571b41f314e9994fbd5a24ec0fd2955b91dc0` |
 | `product-brief.md`            | `fa57bb5dd869699c1ef90aab441795021c1c9353d4442779787a00758b027f63` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
