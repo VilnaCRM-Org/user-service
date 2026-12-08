@@ -240,7 +240,7 @@ superseded by IR-U10.
 | FR-52           | US-FR-10, US-FR-34                                         | S14.6, S28.2                                                                   |
 | FR-53           | US-FR-16 (refines; org traces S14.12 to FR-75)             | S14.12                                                                         |
 | FR-54           | US-FR-7, US-FR-9                                           | S14.4, S14.5                                                                   |
-| FR-58           | US-FR-1 to US-FR-14, US-FR-35, US-FR-41                    | S14.1 to S14.10, S14.17                                                        |
+| FR-58           | US-FR-1 to US-FR-14, US-FR-35, US-FR-41                    | S14.1 to S14.10, S14.13, S14.17, S21.1, S28.2, S33.10                          |
 | FR-65           | US-FR-22 to US-FR-26, US-FR-30 to US-FR-33                 | S33.5 to S33.9, S21.1, S21.2, S21.3, S21.5                                     |
 | FR-66           | US-FR-13, US-FR-18 to US-FR-27, US-NFR-2                   | S14.9, S21.1, S33.1 to S33.10                                                  |
 | FR-73           | US-FR-4, US-FR-14, US-FR-15, US-FR-28, US-FR-29, US-NFR-12 | S14.1, S14.10, S14.11, S33.11, S33.12                                          |

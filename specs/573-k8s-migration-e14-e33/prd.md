@@ -34,8 +34,10 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Org ref: FR-58, FR-73, NFR-12
   - Stories: S14.1, S14.10
 - **ID:** US-FR-5
-  - Requirement: Every Messenger handler and every domain-event subscriber shall be idempotent under redelivery, keyed by message or event id, and a static check shall fail the build for a handler without a declared idempotency strategy. Non-transactional effects (e-mail) shall in addition be claimed in a durable delivery record unique on `(event_id, event_type, subscriber)` before the
-    send and marked sent after it, with a lease and a fencing token; SMTP delivery is at-least-once in the residual window after the provider accepts and before the mark, mitigated by a deterministic `Message-ID`.
+  - Requirement: Every Messenger handler and every domain-event subscriber shall be idempotent under redelivery, keyed by message or event id, and a static check shall fail the build for a handler without a declared idempotency strategy. Non-transactional effects (e-mail) shall in addition be claimed in a durable delivery record unique on `(event_id, event_type, subscriber,
+message_role)`, written as a pending intent in the same transaction as the token state (its rendered payload encrypted with the existing 2FA secret mechanism and key, never logged, cleared at the mark and purged after the longest token lifetime) and sent only from the committed intent, by the handler or, when a redelivery is skipped as already processed, by a mail relay in the
+    existing relay worker, then marked sent after the send, with a lease and a fencing token; SMTP delivery is
+    at-least-once in the residual window after the provider accepts and before the mark, mitigated by a deterministic `Message-ID`.
   - Acceptance: PHPUnit double-delivery test per handler; static-check test; claim, takeover and stale-token tests of the delivery record
   - Org ref: FR-58 (#531), FR-32
   - Stories: S14.2
@@ -90,12 +92,10 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Org ref: FR-58, FR-73, NFR-12
   - Stories: S14.10
 - **ID:** US-FR-15
-  - Requirement: If A1 is false, the service shall provide a rehearsed snapshot, freeze, drain (the freeze first, so no new registration is queued; the old release's web instances are then stopped under graceful shutdown so every request admitted before the freeze finishes, the dump waits for zero running old web instances, and a request that outlives the grace period aborts
-    the cutover instead of being ignored, restarting the shared worker, then restoring the old web instances, and lifting the freeze only when both are healthy; the shared worker (one `messenger-consume` program that consumes `send-email`, `insert-user-batch` and `domain-events` together) keeps running until `insert-user-batch` and `domain-events` show zero visible messages,
-    `failed-domain-events` is reviewed and empty and `send-email` is 0, and only then is it stopped and its in-flight jobs
-    acknowledged before the dump; `domain-events` too, defensively (it is normally
-    empty today, but its handler would run subscribers that write the user store for a queued message or a later async bus): it holds zero visible and zero in-flight messages and an empty reviewed `failed-domain-events` before the dump; only `notification-events` is empty before the switch alone, with `failed-send-email` and `failed-notification-events` reviewed before it, since it
-    does not write the user store), export, import,
+  - Requirement: If A1 is false, the service shall provide a rehearsed snapshot, freeze, drain (the freeze first, so no new request is accepted; the old release's web instances are then stopped under graceful shutdown so every request admitted before the freeze finishes, and the dump waits for zero running old web instances; a request that outlives the grace period aborts the
+    cutover instead of being ignored, restarting the shared worker, then restoring the old web instances, and lifting the freeze only when both are healthy; only after the web instances are at zero does the shared worker (one `messenger-consume` program that consumes `send-email`, `insert-user-batch` and `domain-events` together) do its final drain, until `insert-user-batch`,
+    `domain-events` and `send-email` count zero (visible, in-flight and delayed, on two reads at least 240 s apart) and `failed-domain-events` is reviewed and empty, and only then is it stopped and its in-flight jobs acknowledged before the dump; `domain-events` is in the gate defensively (it is normally empty today, but its handler would run subscribers that write the user
+    store for a queued message or a later async bus); only `notification-events` is empty before the switch alone, with `failed-send-email` and `failed-notification-events` reviewed before it, since it does not write the user store), export, import,
     dual-read and switch runbook with a measured freeze of 15 minutes or less. Rollback to the old store is allowed only while the freeze is held and restarts the shared worker, then the old web instances, before the route goes back (no live application write
     reaches PostgreSQL then, only the migration writes); lifting the freeze after the post-switch
     checks is the point of no return, and later recovery is forward only.

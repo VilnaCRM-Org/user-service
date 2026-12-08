@@ -617,16 +617,57 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 18 (automated review of 926d357, 5 findings)
+
+1. Delivery identity of the e-mail change: VALID. `EmailChangeRequestedEventSubscriber::__invoke` calls
+   `mailer->send` twice, the confirmation to `newEmail` and the notice with the cancellation link to `oldEmail`, so one
+   `(event_id, event_type, subscriber)` key would suppress the second mail once the first is `sent`. `mail_deliveries` now
+   has a stable `message_role` (`confirm_new_address`, `notice_old_address`, `default`; never an address) in the unique
+   key, every predicate and the `Message-ID` hash. Changed: `US-ADR-9`, `US-ADR-19`, T14.2.3, T14.2.6, the S14.2 AC and
+   US-FR-5.
+2. Tokens and the sent mark in different transactions: VALID. The subscriber creates two random tokens, calls
+   `deleteByUserId` and `save` (store writes) and only then sends, and the plan marks `sent` on a separate connection,
+   so a rollback of the handler after a committed mark would suppress the retry while the stored tokens differ from the
+   delivered link. The token state and a `pending` intent row with the rendered payload now commit in one transaction,
+   mail is sent only from the committed intent, and a retry reuses it and never regenerates tokens. The payload holds raw
+   link tokens, so it is stored encrypted with the existing 2FA secret mechanism (`TwoFactorSecretEncryptorInterface`,
+   `TWO_FACTOR_ENCRYPTION_KEY` from the mounted Secret, both in the repository and in the key rules of `prd.md`), never
+   logged and set to NULL at the mark. Because `processed_messages` commits in the same transaction as the intent rows, a
+   redelivery after a crash following the commit is skipped and would strand the row, so a mail relay loop in the existing
+   outbox relay worker (T14.3.3) sends due `pending` rows and expired `claimed` rows; the handler's own send is the fast
+   path and only acknowledges when it loses the claim. The table has `attempts` and `next_attempt_at` (a release sets
+   `pending`, `attempts = attempts + 1` and `next_attempt_at = now() + backoff(attempts + 1)` on the old row, with `backoff(n) = min(base * 2^(n-1), cap)`). The purge (a third cleanup command added to the CronJob of
+   T33.7.2, part of T14.2.3, no new task) deletes only rows the relay could not send before the longest token lifetime. T14.4.10 adds
+   `user_service_mail_delivery_oldest_due_age_seconds` and `user_service_mail_deliveries_purged_total`, and the T14.15.1 alert fires on the age passing a
+   threshold well below the token lifetime and on any increase of the counter. `mail_deliveries` lives in the PostgreSQL
+   store, not in the old store being cut over, so the cutover drain needs no relay rule. Tests and an AC cover crash
+   before commit (the retry re-runs step 0), crash after send and crash after commit with the redelivery skipped (the
+   relay sends). T14.11.2 now records a time budget per step. The S33.7 task table is kept as a table (the wording of
+   T33.7.2 was shortened so the row stays within the line limit).
+3. Delayed messages: VALID. `config/packages/messenger.yaml` gives `send-email` and `domain-events` a retry strategy of 3
+   retries from 60 s with multiplier 2 (60, 120, 240 s), and research records both on SQS, where a delayed message is
+   neither visible nor in flight. Every gate count is now visible plus in-flight plus delayed, read on two consecutive
+   reads at least 240 s apart because SQS counts are approximate. Changed: T14.11.1, T14.11.2, the S14.11 AC, `US-ADR-14`
+   and US-FR-15.
+4. FR-58 row of the readiness table: VALID. `prd.md` maps US-FR-8 to S33.10, US-FR-10 to S28.2, US-FR-11 to S14.13 and
+   US-FR-13 to S21.1 besides the S14.x stories. The row now lists S14.13, S21.1, S28.2 and S33.10.
+5. Web shutdown in parallel with the drain: VALID. A request admitted before the freeze (a password reset) could enqueue
+   `send-email` after the worker stopped. The order is now: freeze; old web instances stopped and observed at zero;
+   only then the final worker drain to zero counts; worker stopped with in-flight jobs acknowledged; dump. The worker may
+   run during the web shutdown, but its final stop follows it. The abort and rollback order of round 17 is unchanged.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `6031cda4e84be362a6c139de25c3b96570435f48aa9e1f2aedf7d8dbe538382b` |
-| `epics.md`                    | `e7c3c20454d800bcf0168b6ca27a781e8c97636737c9d7f669f89e10a3a3d8bf` |
-| `implementation-readiness.md` | `22062871066df6cb558ba8cecc212eb84faa61873ae1a18f44359a55b2527046` |
-| `prd.md`                      | `9afc0c4f2808483d987ba456dd5571b41f314e9994fbd5a24ec0fd2955b91dc0` |
+| `architecture.md`             | `9832f2b6d10ad0f701494235f913a7ff238e7113e5c0f0ba1069d25f4091e108` |
+| `epics.md`                    | `b0b75c65117c2fe7008963f5fdb3963ff5a7ba78b3c4c6cc00abd43b4146e84d` |
+| `implementation-readiness.md` | `19a9cb4985892f6d0a4f4f3a090059069fe7ee4fac3f7eae09fb394e1388e5f1` |
+| `prd.md`                      | `68425426f9312bf8e89fe5bb628262a231c075ea3b5c0382e8d27ba45bd53883` |
 | `product-brief.md`            | `fa57bb5dd869699c1ef90aab441795021c1c9353d4442779787a00758b027f63` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
