@@ -658,16 +658,31 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 19 (automated review of a92cba1, 4 findings)
+
+1. Payload lacks the recipient: VALID. `EmailFactory::create()` (`src/User/Infrastructure/Factory/EmailFactory.php`) takes
+   `$sendTo`, the subject, the content and the template, so a payload of subject and body could not rebuild the mail after
+   `processed_messages` skips a redelivery. The encrypted payload now also holds the recipient address and the template
+   name and the template context (`additionalContext`, which carries the link and the raw token, for example `token`, `resetUrl` and `confirmationUrl`); it stays encrypted with the 2FA mechanism, never logged and NULL at the mark, and the mail is rendered at send time.
+2. Purge without an immutable age: VALID. `next_attempt_at` moves on every release. `mail_deliveries` gains an immutable
+   `created_at` (set at the intent insert) and the purge selects `pending` and `claimed` rows by it.
+3. Message-ID identity: VALID. The Event identity paragraph said the Message-ID uses the pair; it now states
+   `sha256(event_id . event_type . subscriber . message_role)`.
+4. "Defensively" clause of T14.2.3: VALID. It is replaced by the step-0 lookup that reuses committed intents whenever they
+   exist and never regenerates tokens.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `9832f2b6d10ad0f701494235f913a7ff238e7113e5c0f0ba1069d25f4091e108` |
-| `epics.md`                    | `b0b75c65117c2fe7008963f5fdb3963ff5a7ba78b3c4c6cc00abd43b4146e84d` |
+| `architecture.md`             | `db9868a88622a2aad15882247a3c5c44d05f84110ff232e0076c0e5bf949939d` |
+| `epics.md`                    | `8184559347660a943edeca652b357474433210d4efe78fed3f86287502fe06a9` |
 | `implementation-readiness.md` | `19a9cb4985892f6d0a4f4f3a090059069fe7ee4fac3f7eae09fb394e1388e5f1` |
-| `prd.md`                      | `68425426f9312bf8e89fe5bb628262a231c075ea3b5c0382e8d27ba45bd53883` |
+| `prd.md`                      | `3f37c1ca6278e675ac61d8f79aa9ec06159237a7c2913d0ce53014dcf2259bc7` |
 | `product-brief.md`            | `fa57bb5dd869699c1ef90aab441795021c1c9353d4442779787a00758b027f63` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 

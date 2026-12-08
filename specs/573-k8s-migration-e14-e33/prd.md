@@ -35,7 +35,9 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Stories: S14.1, S14.10
 - **ID:** US-FR-5
   - Requirement: Every Messenger handler and every domain-event subscriber shall be idempotent under redelivery, keyed by message or event id, and a static check shall fail the build for a handler without a declared idempotency strategy. Non-transactional effects (e-mail) shall in addition be claimed in a durable delivery record unique on `(event_id, event_type, subscriber,
-message_role)`, written as a pending intent in the same transaction as the token state (its rendered payload encrypted with the existing 2FA secret mechanism and key, never logged, cleared at the mark and purged after the longest token lifetime) and sent only from the committed intent, by the handler or, when a redelivery is skipped as already processed, by a mail relay in the
+message_role)`, written as a pending intent in the same transaction as the token state (the encrypted payload: recipient, subject, body, template name and template context, rendered at send time, encrypted with the existing 2FA secret mechanism and key, never logged, cleared at the mark and purged by `created_at` after the longest token lifetime) and sent only from the
+    committed intent, by the handler or, when a redelivery is
+    skipped as already processed, by a mail relay in the
     existing relay worker, then marked sent after the send, with a lease and a fencing token; SMTP delivery is
     at-least-once in the residual window after the provider accepts and before the mark, mitigated by a deterministic `Message-ID`.
   - Acceptance: PHPUnit double-delivery test per handler; static-check test; claim, takeover and stale-token tests of the delivery record
