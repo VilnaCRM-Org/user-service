@@ -949,11 +949,11 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
    resends that both fail made one restore the other's never-mailed token, and a Valkey error during the restore lost
    the earlier link. Replaced by retain until replaced: a resend writes the new digest key and owner key and keeps the
    previous digest key; a link is valid when its token is unused, unexpired and either owner-current or the token on the
-   latest committed confirmation intent of the user in `mail_deliveries` (new `user_id` column and the `confirmation_intent_heads` table, see pass 3); the writer deletes the superseded digest key after the commit, best effort. `restoreIfCurrent`,
+   latest committed confirmation intent of the user in `mail_deliveries` (new `user_id` column and the `confirmation_intent_heads` table, see pass 3) (the owner-current clause is superseded in round 28); the writer deletes the superseded digest key after the commit, best effort. `restoreIfCurrent`,
    the `PTTL` read, the Lua script, the double-failure residual and the two restore metrics are removed (US-ADR-9 step 0
    and step 2, T14.2.3, T14.2.6, T14.4.10, T14.15.1). Tests: a failed commit, two concurrent failed commits and a Valkey
    error keep the mailed link working, and a successful resend rejects the older link. Confirming a link whose token is not
-   owner-current costs one indexed PostgreSQL read.
+   owner-current costs one indexed PostgreSQL read (superseded in round 28).
 2. Failed-delivery alert window: VALID. The alert on `last_failed_timestamp_seconds > time() - 600` could expire before
    anyone looked, and the window variable had no owner. Replaced by a durable alert: the nullable column
    `mail_deliveries.acknowledged_at`, the gauge `user_service_mail_deliveries_failed_unacknowledged` (rows `failed` with
@@ -989,7 +989,7 @@ Pass 2 of round 24 (independent review of the first pass, all findings applied):
    table gains an identity `id`, `user_id` is `varchar(255) NULL`, and the latest intent is the maximum `id` (not
    `created_at`) for the user, the confirmation handler and the role `default`. The superseded key is the `token_hash` of the
    intent that was latest before this one, read under the lock; the writer deletes it after the commit and never deletes the
-   digest of the owner-current token or of the latest intent. A test covers P mailed, R1 and R2 committing out of save
+   digest of the owner-current token or of the latest intent (superseded in round 28). A test covers P mailed, R1 and R2 committing out of save
    order and R3 failing. The Valkey-error test is now the post-commit delete (the old key stays, the old link is rejected),
    and the two-concurrent-resends test is restated under the per-user order. `RedisTokenRepository` and the new
    `ConfirmationTokenCurrencyValidator` (application `Validator` directory) are in the T14.2.3 Files; the repository does not
@@ -1014,7 +1014,7 @@ Pass 3 of round 24 (re-review of pass 2, all findings applied):
    `confirmation_intent_heads` (`user_id varchar(255) PRIMARY KEY`, `latest_intent_id`, `token_hash`), created in the T14.2.3
    migration. The writer reads the old head `FOR UPDATE` first (absent on a first registration), inserts the intent, then
    upserts the head; the old head's `token_hash` is the superseded key deleted after the commit. The currency rule reads
-   the head by primary key. The `(user_id, id)` index is dropped (four partial indexes plus the head table). The writer
+   the head by primary key. The `(user_id, id)` index is dropped (four partial indexes plus the head table (superseded in round 28): five). The writer
    locks the head before a delivery row and the relay only reads the head, by primary key, without a lock.
 2. `worker-outbox.yaml` is specified in T14.2.3: fixed replicas, a grace period longer than one relay pass plus the lease,
    `preStop`, resources, a heartbeat-file exec liveness probe touched by the relay loop each pass, a helm-unittest in the
@@ -1040,7 +1040,7 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
    the lookup for erasure and export. The wording that it orders the intents is removed (architecture section 3 and
    US-ADR-9, T14.2.3 text and migration). The tenant-key note lists `confirmation_intent_heads` (primary key `user_id`, one
    row per user, never purged, removed with the user on erasure). The index count is four partial indexes plus the
-   `user_id` index.
+   `user_id` index (superseded in round 28: five partial indexes).
 3. `--event-id` matched every role: VALID. `--event-id` acknowledges every unacknowledged `failed` row of the event (all
    message roles) and `--message-role` narrows it (see pass 2 of round 25); mirrored in US-ADR-9, T14.2.3, T14.2.6, T14.15.1 and T14.15.3.
 4. Round 24 wording: the entry now says "the `confirmation_intent_heads` table" instead of a partial index on a head table.
@@ -1058,7 +1058,7 @@ Pass 2 of round 25 (independent review of the first pass, all findings applied):
    `permanent_rejection`"; US-ADR-9 states the residual that during an open breaker a mail gives up after about
    `MAIL_DELIVERY_MAX_ATTEMPTS` passes, with the `max_attempts` page as the safety net.
 2. Cutover residual: confirmation tokens mailed before S14.2 have no head row, so a failed resend commit can invalidate such
-   a link; the window is the 24 h TTL around the cutover and the user can resend. Stated in US-ADR-9 and T14.2.3.
+   a link; the window is the 24 h TTL around the cutover and the user can resend. Stated in US-ADR-9 and T14.2.3 (superseded in round 28).
 3. Erasure: the new `UserDeletedMailRecordsSubscriber` (User `EventSubscriber`, next to `UserDeletedCacheInvalidationSubscriber`;
    `DeleteUserCommandHandler` already records `UserDeletedEvent`) deletes the user's `confirmation_intent_heads` row and
    `mail_deliveries` rows by `user_id`; it is in the T14.2.3 Files and has a T14.2.6 case. Export stays "the key a later
@@ -1179,7 +1179,7 @@ Automated review comments:
    the key-rotation drain until it is acknowledged or requeued, and the runbook handles those rows first. (superseded in round 27)
 4. A failed `saveOwner()` after a successful resend leaves the previous token valid beside the new head until its 24 h
    TTL (superseded in round 28: the head is authoritative, so the previous link is rejected). The residual is stated in US-ADR-9, counted by `user_service_confirmation_owner_write_failures_total`, and
-   T14.2.6 asserts "older link rejected" only when the owner write succeeds, with a test for the failed-write case.
+   T14.2.6 asserts "older link rejected" only when the owner write succeeds, with a test for the failed-write case (superseded in round 28).
 5. The breaker-row statements of rounds 25 and 25 pass 2 are marked "(superseded in round 26)".
 6. The PRD terminal-failure list names all five reasons and points to US-ADR-9.
 7. OQ-8: `async-aws/s3` is an S3-protocol client used against R2 with no AWS credentials. The org v1.3 row "keep the AWS
@@ -1246,14 +1246,26 @@ acknowledged_at IS NULL AND payload IS NOT NULL AND token_hash IS NOT NULL` serv
 
 Counts after this round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
 
+Round 28 follow-up (independent review):
+
+1. US-ADR-17 and T14.18.2 no longer say the gateway never uses its peer address. It falls back to it only when the
+   edge-set header is missing, empty, a list, malformed or from an untrusted peer, and the gateway rule counts every
+   fallback. On the edge path the peer is the edge pod, so clients that hit the fallback share one address; this is an
+   accepted residual for the audit `source_ip` and the sign-in limiter, bounded because the case is counted.
+2. Older entries whose rule statements the round reversed are marked "(superseded in round 28)": the owner-current
+   validity rule, the cost of confirming a non-owner-current link, the cleanup of the owner-current digest, the count of
+   four partial indexes, the pre-S14.2 residual and the failed-owner-write test.
+3. The sentence that commits out of save order never invalidate a mailed link now says that the link on the latest
+   committed intent always stays valid, with the stated save A, save B, commit and mail B, commit A residual excepted.
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `f2a29d53fbb988b166f69395beae85abc6b016a1c9e75541d47a042967202f9a` |
-| `epics.md`                    | `beac1bfdde18a3922ddafd21ecdf9aab56a946a135c30e300f24d0545aedf04f` |
+| `architecture.md`             | `4267b0ae8d6a3da4e62e06ca3aa06b37cfbb678cd8c60f113a491783ab8a6d53` |
+| `epics.md`                    | `381d9fe479ebf67e7777f24c9531a7cbd6d131650ce075ac3faf27c4cdbbd2c8` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
