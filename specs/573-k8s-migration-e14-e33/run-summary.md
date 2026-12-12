@@ -1338,7 +1338,8 @@ The follow-up on thread 4897618972 (user-service PR #577) was checked against th
    no request, pause, and replace a newer request that committed meanwhile. The subscriber now takes
    `SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE` before the own-rows lookup, the comparison and the replace, so the
    subscribers of one user serialise; the other writers keep `FOR KEY SHARE`, which does not conflict with it. The request-row
-   `FOR UPDATE` was removed in this round: ordering comes from the user-row counter (item 2), so the final design has no request-row lock. The lock order (user row first, then the request row the writer changes) matches `findForUpdate()` of T14.3.3, so there is no deadlock.
+   `FOR UPDATE` was removed in this round: ordering comes from the user-row counter (item 2), so the final design has no request-row lock. The subscriber takes the user row first and the request row it writes second, as `findForUpdate()` of T14.3.3 does; the consume of cancel and confirm is a separate transaction that commits before they lock the user row (round 34), so there is no
+   cycle and no deadlock.
    The `FOR KEY SHARE` statement of round 31 for this subscriber is superseded in round 32. The general `FOR KEY SHARE` rule of US-ADR-9 and T14.2.3 now names this exception. T14.2.6 gains the interleaving.
 2. A follow-up (automated review) on the confirm path: VALID. Confirm and cancel consume the request with `DELETE ... RETURNING` in a
    transaction that commits before the user update, so a delayed older event could read the old `users.email` and no request
@@ -1346,7 +1347,7 @@ The follow-up on thread 4897618972 (user-service PR #577) was checked against th
    `sequence` is below `users.email_change_seq` (read under its `FOR NO KEY UPDATE` lock), or whose `oldEmail` is no longer
    `users.email`. The counter is incremented before an event is published, so it equals the
    `sequence` of the latest event only while no cancel or withdrawal has happened since, and any older event is rejected even when the request row is gone; this also removes `email_change_requests.request_seq`
-   and its NULL rules (round 31 item 3 and its legacy cases are superseded in round 32). The counter also increments on a
+   and its NULL rules (reintroduced in round 35 as `NOT NULL DEFAULT 0`, for the cancel and confirm guard) (round 31 item 3 and its legacy cases are superseded in round 32). The counter also increments on a
    withdrawal and on the cancel path (the token consume stays in the resolver; `CancelEmailChangeCommandHandler` re-reads the user with `findForUpdate()` and `User::cancelEmailChange()` increments the counter in the command transaction), so a late event of
    a withdrawn or cancelled request is skipped. The confirm handler re-reads the user with `findForUpdate()` and applies `completeEmailChange()` only while `users.email` equals the request's `oldEmail` and `users.pending_email` equals its `newEmail`, else it throws `EmailChangeSupersededException` (round 33: a delayed confirm could overwrite a newer pending change). A legacy event (0)
    is processed while the counter
@@ -1372,7 +1373,7 @@ Each finding was checked against the text and `ConfirmEmailChangeCommandHandler`
    `completeEmailChange()` does not bump the counter. The text "the confirm path is unchanged" of round 32 is superseded in
    round 33. T14.2.6 gains the delayed confirm case, with the expired and duplicate-address variants and the 409 assertion; the handler and the exception (mapped to 409, next to `EmailChangeTokenExpiredException`, which maps to 400) join the T14.3.3 Files list.
 2. Contradictory request-row lock text: VALID. The final design has no request-row lock (the subscriber and the handlers lock
-   the user row, then change the request row they write); ordering comes from the user-row counter. The round 32 sentence
+   the user row, then change the request row they write, superseded for the consume in round 34); ordering comes from the user-row counter. The round 32 sentence
    that the request-row `FOR UPDATE` stays is replaced accordingly (superseded in round 33).
 3. The counter equals the latest sequence only until a cancel or withdrawal: VALID. The text now says the counter is at least
    the sequence of every published event and equals it only while no cancel or withdrawal has happened since the latest
@@ -1381,14 +1382,50 @@ Each finding was checked against the text and `ConfirmEmailChangeCommandHandler`
 No wave, dependency or task count changes, so the waves, the schedule and the critical path are unchanged. Counts after this
 round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
 
+### Round 34 (automated review of 564264e)
+
+Each finding was checked against `CancelEmailChangeCommandHandler`, `CancelEmailChangeCommand` (it carries `$request`) and
+`AbstractEmailChangeTokenMutationResolver` before the fix.
+
+1. A stale cancel could clear a newer pending change: VALID. The resolver consumes the cancellation token first, and the
+   handler only locked the user and cancelled. It now re-reads the user with `findForUpdate()` and checks first that
+   `users.email` equals the consumed request's `oldEmail` and `users.pending_email` equals its `newEmail`; otherwise it throws
+   `EmailChangeSupersededException` (409) and changes nothing (no counter bump, no delete). Only then does
+   `User::cancelEmailChange()` run and increment the counter. T14.2.6 gains the stale cancel case, including the window in
+   which the newer event is not yet processed. The cancel wording of rounds 32 and 33 is superseded in round 34, and its address-only guard in round 35.
+2. Lock-order text: VALID. The consume (`DELETE ... RETURNING`) runs in the resolver, outside the command transaction, and
+   commits before the handler locks the user row, so cancel and confirm never wait for the user row while holding a
+   request-row lock. The paragraph in US-ADR-19, the T14.2.3 sentence and the round 32 and 33 sentences are reworded; the
+   statement of round 33 item 2 that the handlers lock the user row and then the request row is superseded in round 34.
+3. No wave, dependency or task count changes, so the waves, the schedule and the critical path are unchanged. Counts after
+   this round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
+
+### Round 35 (independent review of d754fe9)
+
+1. The address-only guard of cancel and confirm missed a repeat request to the same new address: it bumps the counter and
+   replaces the request row, yet `users.email` and `users.pending_email` still match, so a stale cancel or a stale expired or
+   duplicate-address confirm passed and `deleteByUserId()` deleted the newer row. VALID. The guard is now a sequence check:
+   the subscriber stores the event's `sequence` in `email_change_requests.request_seq bigint NOT NULL DEFAULT 0` (the column
+   removed in round 32 for the stale-event rule is reintroduced for this other purpose; the stale-event rule still compares
+   with `users.email_change_seq`), and the cancel and confirm handlers, after `findForUpdate()` and before the expiry and
+   duplicate-address branches, require `users.email` equal to the request's `oldEmail` and `users.email_change_seq` equal to
+   its `request_seq`, else `EmailChangeSupersededException` (409) with nothing changed. A legacy or imported row has `request_seq` 0 and is
+   written only while the counter is 0, so plain equality accepts it until the first request, withdrawal or cancel and rejects it
+   after; no separate fallback is needed. T14.2.6 gains a legacy request case.
+2. The consume has already deleted the consumed row, and after the guard no newer row can exist, so `deleteByUserId()` deletes
+   nothing and stays only as a cleanup; the earlier "saves the user and deletes the request" wording is corrected.
+   T33.3.3, T33.3.4, the T14.2.3 Files list and T14.2.6 (the same-address repeat request, both windows, 409) are updated.
+3. No task, wave or dependency changes, so the waves, the schedule, the critical path and the counts are unchanged (35 stories,
+   213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `92045ed1229ac4913aafdec579a0424ed8100b3e38c06b5fcbfd9841b006c66f` |
-| `epics.md`                    | `0287991cd6ac53b8ea24ace8a96d65c1f8103db8b373118b99e59ba1ee1cc4f0` |
+| `architecture.md`             | `ba1c90448034f34b51d9ec39f3fdbe73720d7bc9b4c12b4e6264cba3862c4b0a` |
+| `epics.md`                    | `157675618637bbf34445aeaa59e0ec928e737730b81f8c3b6c181fada12d0045` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |

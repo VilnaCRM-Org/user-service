@@ -160,7 +160,7 @@ bigint NOT NULL DEFAULT 0` (the sequence of the latest e-mail change request or 
   - Indexes and constraints: unique `(provider, provider_id)`; unique `(user_id, provider)`; `(user_id)` (redundant with the unique pair prefix; dropped if S33.2 review agrees)
 - **Table (from):** `email_change_requests` (EmailChangeRequest)
   - Primary key: `confirmation_token_hash char(64)`
-  - Columns and types: `cancellation_token_hash char(64)`, `user_id varchar(255)`, `old_email varchar(255)`, `new_email varchar(255)`, `expires_at`, `created_at`
+  - Columns and types: `cancellation_token_hash char(64)`, `request_seq bigint NOT NULL DEFAULT 0` (the `sequence` of the event that wrote the row; 0 for a legacy or imported row), `user_id varchar(255)`, `old_email varchar(255)`, `new_email varchar(255)`, `expires_at`, `created_at`
   - Indexes and constraints: unique `(cancellation_token_hash)`; unique `(user_id)` (one pending request per user, a newer event replaces the older by delete then insert, an older one is skipped by the stale-event rule of US-ADR-19); `(expires_at)`
 - **Table (from):** `passkey_challenges` (PasskeyChallenge)
   - Primary key: `id varchar(64)`
@@ -771,19 +771,25 @@ from the outbox (the stated bound of the RPO).
 Stale e-mail change events. The order is a per-user counter, not a timestamp, because `occurredOn` has a resolution of one second (`DateTimeInterface::ATOM`). `users.email_change_seq bigint NOT NULL DEFAULT 0` is incremented by `User::requestEmailChange()` for every request and every withdrawal of a pending change. `UpdateUserCommandHandler` re-reads the user row inside the command
 transaction with
 `UserRepositoryInterface::findForUpdate()` (`SELECT ... FOR UPDATE`; `$command->user` is already loaded) before it applies the update, and the event is recorded in the outbox in that transaction. The cancel path keeps the token consume (`consumeByCancellationToken`, `DELETE ... RETURNING`) in the resolver, before the dispatch; `CancelEmailChangeCommandHandler` then re-reads the user
-with `findForUpdate()` and `User::cancelEmailChange()` increments the counter in the command transaction, which also saves the user and deletes the request. The transaction and the outbox come with T14.3.3 and the ORM `User` with S33.4,
+with `findForUpdate()` and checks first that `users.email` equals the consumed request's `oldEmail` and `users.email_change_seq` equals its `request_seq`, meaning no request, withdrawal or cancel since this one; a legacy or imported row has `request_seq` 0 and is written only while the counter is 0, so the same equality accepts it until the first request, withdrawal or cancel and
+rejects it after; otherwise it throws
+`EmailChangeSupersededException` (409 Conflict) and changes nothing, with no counter bump and no delete. Only then does `User::cancelEmailChange()` run and increment the counter in the command transaction, which also saves the user; the consume has already deleted the consumed row and, once the guard has passed, no newer row can exist, so `deleteByUserId()` deletes nothing and stays
+only as a cleanup. The transaction and the outbox come with T14.3.3 and the ORM `User` with S33.4,
 so the rule takes effect once both have merged; until then events carry 0. Concurrent requests of one user serialise, so the counter is strictly increasing in commit order. `EmailChangeRequestedEvent` carries the value as `sequence` in `toPrimitives()` (a payload without it reads as 0), so it survives the outbox, the topic, a redrive and `app:replay-outbox`.
 `EmailChangeRequestedEventSubscriber`, in its writer transaction, takes the exclusive per-user lock `SELECT email, email_change_seq FROM users WHERE id = :id FOR NO KEY UPDATE` first (not `FOR KEY SHARE`, which does not conflict with itself, so two subscribers of one user could interleave). `FOR NO KEY UPDATE` conflicts with itself, so the subscribers of one user serialise, and it still
 allows the plain
 foreign-key inserts and the `FOR KEY SHARE` reads of the other writers. A redelivery of the same event first finds its own rows and writes nothing: it does not recreate the request, mint a token or send a mail again, and the consumer deduplication on `(event_id, event_type)` also catches it, so a replay of the latest event after confirm and before the user update commits writes nothing.
-Otherwise the subscriber skips the event, with no token state, no intent row and no mail, when `users.email` no longer equals the event's `oldEmail`, or when `sequence < users.email_change_seq`; otherwise it replaces the request. A skip is logged.
+Otherwise the subscriber skips the event, with no token state, no intent row and no mail, when `users.email` no longer equals the event's `oldEmail`, or when `sequence < users.email_change_seq`; otherwise it replaces the request and stores `request_seq = sequence`. A skip is logged.
 The counter is read from the user row, not from the request row, so it still rejects an older event after the request row was consumed. Confirm and cancel delete the request in a transaction of their own that commits before the user update, and a delayed older event that read the old e-mail in that gap finds no request row, but its sequence is below the counter of any newer request, so
 it is skipped.
 The counter is incremented before an event is published, so it is at least the sequence of every published event, and equals it only while no cancel or withdrawal has happened since the latest request; an event of any older request is always below it. `ConfirmEmailChangeCommandHandler` re-reads the user with `findForUpdate()` in its command transaction and checks first, before the
-expiry and duplicate-address branches, that `users.email` equals the consumed request's `oldEmail` and `users.pending_email` equals its `newEmail`; otherwise it throws `EmailChangeSupersededException` (409 Conflict) and changes nothing. The expiry and duplicate-address branches, which cancel the pending change, run only after that check, on the locked user. `completeEmailChange()` does
+expiry and duplicate-address branches, that `users.email` equals the consumed request's `oldEmail` and `users.email_change_seq` equals its `request_seq`, meaning no request, withdrawal or cancel since this one; a legacy or imported row has `request_seq` 0 and is written only while the counter is 0, so the same equality accepts it until the first request, withdrawal or cancel and rejects
+it after; otherwise it throws
+`EmailChangeSupersededException` (409 Conflict) and changes nothing. The expiry and duplicate-address branches, which cancel the pending change, run only after that check, on the locked user. `completeEmailChange()` does
 not bump the counter. A legacy event (0) is processed while the counter is 0, so two legacy events keep today's behaviour (the last
 processed wins), and it is skipped once a real request has incremented the counter.
-The lock order is consistent: `findForUpdate()` of `UpdateUserCommandHandler` (T14.3.3), the cancel command handler, the confirm command handler and this subscriber all take the user row first and the request row they write second, with no separate request-row lock, so they cannot deadlock.
+The lock order is consistent: `findForUpdate()` of `UpdateUserCommandHandler` (T14.3.3) and this subscriber take the user row first and the request row they write second. The cancel and confirm paths delete the request row first (the token consume), in a transaction that commits before they lock the user row, so they never hold a request-row lock while waiting for the user row; no cycle
+is possible, so there is no deadlock.
 
 ## 5. Deployment architecture and dependency map
 
