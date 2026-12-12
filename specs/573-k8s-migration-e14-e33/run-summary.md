@@ -1411,9 +1411,9 @@ Each finding was checked against `CancelEmailChangeCommandHandler`, `CancelEmail
    duplicate-address branches, require `users.email` equal to the request's `oldEmail` and `users.email_change_seq` equal to
    its `request_seq`, else `EmailChangeSupersededException` (409) with nothing changed. A legacy or imported row has `request_seq` 0 and is
    written only while the counter is 0, so plain equality accepts it until the first request, withdrawal or cancel and rejects it
-   after; no separate fallback is needed. T14.2.6 gains a legacy request case.
+   after; no separate fallback is needed (superseded in round 36). T14.2.6 gains a legacy request case.
 2. The consume has already deleted the consumed row, and after the guard no newer row can exist, so `deleteByUserId()` deletes
-   nothing and stays only as a cleanup; the earlier "saves the user and deletes the request" wording is corrected.
+   nothing and stays only as a cleanup (superseded in round 36); the earlier "saves the user and deletes the request" wording is corrected.
    T33.3.3, T33.3.4, the T14.2.3 Files list and T14.2.6 (the same-address repeat request, both windows, 409) are updated.
 3. No task, wave or dependency changes, so the waves, the schedule, the critical path and the counts are unchanged (35 stories,
    213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
@@ -1422,15 +1422,15 @@ Each finding was checked against `CancelEmailChangeCommandHandler`, `CancelEmail
 
 1. Expired and duplicate-address confirm rejections: VALID. The handler cancelled the pending change and then threw, so the
    command transaction rolled the cancellation back after the resolver's consume had committed, leaving a pending address with
-   no request. The handler now cancels, saves and returns a `ConfirmEmailChangeOutcome`; the resolver reads it after the
+   no request. The handler now cancels, saves and returns a `ConfirmEmailChangeCommandResponse` (`src/User/Application/DTO/`, implementing `CommandResponseInterface`); the resolver reads it after the
    synchronous dispatch and throws `EmailChangeTokenExpiredException` or `DuplicateEmailException`, so the cancellation commits
    before the error response and survives it. A verification case is added.
 2. Legacy A consumed, legacy B stored: VALID. Both carry `request_seq` 0 and the counter stays 0, so A's cancel or confirm
    passed the equality and the user-wide cleanup deleted B. Resolution: every new store follows a counter bump, so a row from
    an event with a sequence has `request_seq` of at least 1 and never reads as 0; a legacy row (event without a sequence) is
    accepted only while the counter is 0 and `users.pending_email` equals its `newEmail`, which rejects A when B has another
-   address; and cancel and confirm clean up by the consumed row's token hash, never by user, so B is not deleted. The legacy
-   same-address case in the deploy window is the accepted residual. Round 35's statement of the legacy rule is superseded in
+   address; and the handlers no longer delete by user (the consumed row is already gone, so a token-hash cleanup is a no-op), so B is untouched. The
+   same-address legacy case in the deploy window is the accepted residual: if A is confirmed, the address is applied and B's link then fails the guard with 409, harmlessly; if A is cancelled, the pending change is cleared, the counter goes to 1 and B is rejected with 409, so the user asks again. Round 35's statement of the legacy rule is superseded in
    round 36. T14.2.6 gains "legacy A consumed, legacy B stored, A's cancel or confirm: B unchanged".
 3. Both resend paths: VALID. `ResendEmailMutationResolver` also read `findByUserId`. The REST `ResendEmailProcessor` and the
    GraphQL resolver now both load the throttle state from the committed head; T14.2.6 runs the failed-owner-write case through
@@ -1443,8 +1443,8 @@ The checksum table below was regenerated after the final Prettier run. It has no
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `387c7939c3b121ca0ba188fc6eb4ddd052301f42faf6cf62e959743bd35197ce` |
-| `epics.md`                    | `3942444edbd05bc1ae4285a934f808328eb1092fc2f8109fd0e8913b9d955fbc` |
+| `architecture.md`             | `60f39af45f87cdb804a2bc210c5b5259686aeebdb8351b963c9fb470089d8c05` |
+| `epics.md`                    | `8678151fd5810d6191b9402c1b800c87178d0b2d24f640f79a295edf15fc2460` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
