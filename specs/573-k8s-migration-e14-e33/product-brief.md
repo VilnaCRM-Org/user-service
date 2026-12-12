@@ -15,7 +15,7 @@ Flag and Argo CD with signed images.
 
 ## 2. The change in one paragraph
 
-Make user-service a hardened, flag-controlled, Kafka-and-Prometheus service with no SQS or SES SDK transport (and no AWS SDK at all unless OQ-8 keeps it as the S3 client of the avatar store), and move its
+Make user-service a hardened, flag-controlled, Kafka-and-Prometheus service with no SQS or SES SDK transport (and no AWS SDK at all: the avatar store uses `async-aws/s3`, OQ-8), and move its
 persistence from MongoDB to PostgreSQL 19 through Doctrine ORM, without changing any observable behaviour
 of the REST and GraphQL API, OAuth 2.0 (its contract; under A1-false user-bound OAuth tokens and codes are not carried over, so OAuth users sign in once, `US-ADR-14`), first-party sessions and refresh tokens, two-factor authentication or social
 sign-in (except for users excluded under `US-ADR-14` (b) and their dependents (c): they lose the account itself (the `users` row, category (b)), its sessions, its refresh tokens through the session, password reset tokens, pending 2FA, recovery codes, social identities, social identity unlinks, email change requests, passkey credentials and passkey challenges, and the runbook,
@@ -58,7 +58,7 @@ on the risky cases, and by a rehearsed data migration that is built even though 
 In scope (this repository):
 
 1. E14 stories S14.1 to S14.18: image, probes, timeouts, keys, idempotent consumers, Kafka and outbox,
-   `user.events.v1`, Prometheus metrics and JSON logs, SMTP mail, removal of the SQS and SES transports (and of `aws/aws-sdk-php` unless OQ-8 keeps it for the S3 avatar store), OpenFeature
+   `user.events.v1`, Prometheus metrics and JSON logs, SMTP mail, removal of the SQS and SES transports (and of `aws/aws-sdk-php`, the S3 avatar store moving to `async-aws/s3`), OpenFeature
    with GO Feature Flag, chart and values, Tilt fragment, route file, CORS, workflows and promotion
    plumbing, workers, PreSync migrations, suites on PostgreSQL 19, sealed keys, A1-false rehearsal,
    exposure ladder, dark promotion and egress tests, and the parity stories S14.14 to S14.18 (post-deploy gate in TEST and prod, dashboard, alerts and runbook, Valkey loss behaviour, dead-letter retention and redrive, authentication audit events), with the repository parts of the publish precondition, the reviewer gate and the secret register in S14.7 and S14.10.
@@ -89,7 +89,7 @@ Out of scope (owned elsewhere or deferred):
 ## 5. Success criteria
 
 - **Criterion:** No AWS or MongoDB left
-  - Measure: `composer.json` has no `aws/*` (except `aws/aws-sdk-php` as the S3 avatar client if OQ-8 keeps it), `symfony/amazon-*`, `mongodb/*`, `doctrine/mongodb-odm*`, `api-platform/doctrine-odm`; CI grep gates for `Emf`, `Aws\`, `DocumentManager` pass; `docker-compose.yml`, `docker-compose.override.yml` and `docker-compose.load-tests.yml` have no MongoDB or LocalStack.
+  - Measure: `composer.json` has no `aws/*` (`async-aws/s3`, the avatar client, is not an `aws/*` package), `symfony/amazon-*`, `mongodb/*`, `doctrine/mongodb-odm*`, `api-platform/doctrine-odm`; CI grep gates for `Emf`, `Aws\`, `DocumentManager` pass; `docker-compose.yml`, `docker-compose.override.yml` and `docker-compose.load-tests.yml` have no MongoDB or LocalStack.
     These criteria are scoped to production and runtime images, production Composer requirements and the normal CI and compose paths; the isolated A1-false legacy tooling (allow-list LT-1 to LT-9 of `US-ADR-14`, including `mongodb/mongodb` in `require-dev`, the `legacy_migration` stage and `docker-compose.rehearsal.yml`) is excepted until the follow-up T14.11.4 deletes it after
     the production switch is recorded or, when A1 is true, after the decommission is recorded
   - Source: FR-58, FR-66
@@ -153,7 +153,7 @@ Out of scope (owned elsewhere or deferred):
 | US-R9  | the deployed smoke changes data in TEST or, if mis-pointed, in prod                                                                                                                | synthetic accounts only, cleanup that fails the Job, a read-only prod suite that the template enforces                                                                 |
 | US-R10 | audit lines hold a source address for 400 days (personal data)                                                                                                                     | allow-listed fields, no e-mail, OQ-11, locked archive with write-only roles                                                                                            |
 | US-R11 | a required reviewer on prod promotion conflicts with automatic promotion and can slow an incident fix                                                                              | the expedited path keeps the reviewer; OQ-10 lets the owner choose the set                                                                                             |
-| US-R12 | loss of the whole EU site becomes a restore onto the rehearsal node, where the legacy AWS stack used two zones                                                                     | accepted by the owner (P-D7); RTO and RPO measured and signed (T14.13.6, S36.44) before any step above 5 percent                                                       |
+| US-R12 | loss of one node is absorbed by the three-node HA cluster, and loss of the whole EU site becomes a restore onto the rehearsal node, where the legacy AWS stack used two zones      | P-D7 settled in favour of HA, the site-loss residual accepted by the owner; RTO and RPO measured and signed (T14.13.6, S36.44) before any step above 5 percent         |
 
 ## 8. Open questions (recorded, defaults chosen)
 
@@ -179,8 +179,8 @@ Out of scope (owned elsewhere or deferred):
   - Question: If B19 shows that tokens of a removed OAuth client still validate on ODM, may the ORM tighten this with `ON DELETE CASCADE`?
   - Default used in this plan: Decided 2026-12-06, option A: no cascade. Tokens of a removed client are removed only when they expire, and B19 stays the guard (`US-ADR-2`, F14)
 - **ID:** OQ-8
-  - Question: After SQS and SES are gone, `aws/aws-sdk-php` is still used by the S3 avatar store (`S3ClientFactory`, F15). Keep it for that, or move the avatar store to a non-AWS S3 client?
-  - Default used in this plan: keep `aws/aws-sdk-php` for `S3ClientFactory` only, with an exact-path exception in `no-aws-check` and an `Aws` Deptrac layer reduced to S3, until maintainers decide; answered before S14.5
+  - Question: After SQS and SES are gone, `aws/aws-sdk-php` is still used by the S3 avatar store (`S3ClientFactory`, F15). Keep it for that, or move the avatar store to a non-AWS S3 client? Closed in round 26 pass 2.
+  - Default used in this plan: closed by the org plan v1.3 row for user-service (keep the AWS SDK out of the service): the avatar store uses `async-aws/s3`, which requires only `php`, a few `ext-*` and `async-aws/core`, so `aws/aws-sdk-php` is removed, `no-aws-check` has no exception and the `Aws` Deptrac layer is replaced by an `AsyncAws` layer narrowed to the avatar-store paths
 - **ID:** OQ-9
   - Question: What availability target do the sign-in and registration SLOs of S14.15 use?
   - Default used in this plan: proposal only: 99.5 percent over 30 days for `POST /api/signin` and `POST /api/users`. No document of this bundle derives it, and the platform bundle (`bootstrap-infrastructure`, `specs/issue-307-k8s-native-platform/prd.md`, NFR-1) calls the same number a planning assumption, not a strategy value; the owner sets the target before S14.15 merges

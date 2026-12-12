@@ -24,9 +24,9 @@ start of implementation (S21.1 in P0, S33.1 in P3).
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | ---------------------------------------- |
 | C1 Independent review by a reviewer who did not write the author drafts, with blocking findings fixed                                                                                                                          | independent reviewer       | **closed** by this review                |
 | C2 Maintainers confirm the repo readings F1 (guard form), F2 (empty-value rule), F12 (no ULID type) and the dependency additions so the org `epics.md` can be fixed                                                            | maintainers                | open; list in section 6                  |
-| C3 Maintainer approves the protected-config steps (`deptrac.yaml` layers, removal or narrowing of `Aws` (OQ-8), ECR publish retirement) when their stories start                                                               | maintainers                | open, later (S14.4 onwards)              |
+| C3 Maintainer approves the protected-config steps (`deptrac.yaml` layers, removal of `Aws` and the narrow `AsyncAws` layer (OQ-8 closed), ECR publish retirement) when their stories start                                     | maintainers                | open, later (S14.4 onwards)              |
 | C4 (bundle; not the org C4 on `-rw`) OQ-7: no cascade for tokens of a removed OAuth client                                                                                                                                     | owner                      | **closed**, decided 2026-12-06, option A |
-| C5 OQ-8 answered: keep `aws/aws-sdk-php` as the S3 client of the avatar store or replace it (F15)                                                                                                                              | maintainers                | open; due before S14.5                   |
+| C5 OQ-8 closed by the org v1.3 rule: the avatar store (F15) moves to `async-aws/s3`                                                                                                                                            | maintainers                | closed, round 26 pass 2                  |
 | C6 Independent review of the parity amendment (section 2b), and owner answers to OQ-9 (SLO target, before S14.15) and OQ-10 (promotion reviewer set, before the first prod promotion); the S36.44 signed record is the owner's | the maintainers and owners | **open**; none done yet                  |
 
 ## 2. What was verified against the code
@@ -100,7 +100,7 @@ is planned in the bundle; the verdict and the findings of section 3 are unchange
 | Test files touching ODM or MongoDB                                 | 73                                                                             | 102                                                                                                                    | S33.1, S33.4, S33.10         |
 | New TTL index and atomic guards                                    | none                                                                           | `passkey_challenges.expires_at` TTL; passkey claim, passkey record update, e-mail change consume, supersede, tombstone | T33.7.4, T33.8.6, B27 to B33 |
 | ODM-bound classes the first inventory missed                       | none                                                                           | `CachedUserRepository`, `AvatarUrlHydrationListener`, the passkey readiness command, two more backfill commands        | T33.4.10, T33.3.9, T33.10.3  |
-| `aws/aws-sdk-php` after SQS and SES                                | removable                                                                      | still used by the S3 avatar client                                                                                     | OQ-8, C5, T14.5.1            |
+| `aws/aws-sdk-php` after SQS and SES                                | removable                                                                      | still used by the S3 avatar client until T14.5.1 ports it to `async-aws/s3` (OQ-8 closed)                              | OQ-8, C5, T14.5.1            |
 | Bundle counts                                                      | 30 stories, 166 tasks, 34 US-FR, 14 US-NFR, B1 to B26, F1 to F14, OQ-1 to OQ-7 | 30 stories, 175 tasks, 34 US-FR, 14 US-NFR, B1 to B34, F1 to F17, OQ-1 to OQ-8                                         | all                          |
 
 Not re-verified line by line in this rebaseline: research sections 4 (probes, keys, CORS) and 8; they were
@@ -135,17 +135,17 @@ Readiness check re-run on the amended bundle:
 
 Self-check findings of the amendment:
 
-| ID   | Finding                                                                                                                                                                            | State                            |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| PA-1 | The repo sizes exceed the org sizes by about 8 days in total (section 5)                                                                                                           | open, reported to the org        |
-| PA-2 | Org S36.1 does not require `git diff --exit-code` or a credential-free gate; `ci-release` carries both                                                                             | open, org change in section 6    |
-| PA-3 | A deployed smoke needs an HTTP-only suite because the Behat contexts use the in-process kernel and the database (F18); the full Behat suite stays binding                          | handled by T14.14.1 and T14.14.9 |
-| PA-4 | The prod smoke is read-only (org S36.4), so authenticated prod flows are an accepted residual                                                                                      | accepted residual                |
-| PA-5 | A second image for the smoke runner needs the shared workflow to publish it (A4)                                                                                                   | assumption, org confirmation     |
-| PA-6 | Where the signed S36.44 record lives and whether `flags-lint` is a platform or repo script (A5)                                                                                    | assumption, owner decision       |
-| PA-7 | OQ-7 default said cascade; org decided option A, no cascade (independent review B1)                                                                                                | closed, bundle fixed             |
-| PA-8 | S33.6 reaches wave 5 in this bundle and wave 4 in the org table                                                                                                                    | open, reported to the org        |
-| PA-9 | Hosting target of org plan 1.3 (Contabo k3s, Cloudflare Tunnel, R2 backups, SES only on AWS) replaces the EC2, EBS and S3 assumptions; the avatar store endpoint on R2 awaits OQ-8 | handled in round 26              |
+| ID   | Finding                                                                                                                                                                                                                    | State                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| PA-1 | The repo sizes exceed the org sizes by about 8 days in total (section 5)                                                                                                                                                   | open, reported to the org        |
+| PA-2 | Org S36.1 does not require `git diff --exit-code` or a credential-free gate; `ci-release` carries both                                                                                                                     | open, org change in section 6    |
+| PA-3 | A deployed smoke needs an HTTP-only suite because the Behat contexts use the in-process kernel and the database (F18); the full Behat suite stays binding                                                                  | handled by T14.14.1 and T14.14.9 |
+| PA-4 | The prod smoke is read-only (org S36.4), so authenticated prod flows are an accepted residual                                                                                                                              | accepted residual                |
+| PA-5 | A second image for the smoke runner needs the shared workflow to publish it (A4)                                                                                                                                           | assumption, org confirmation     |
+| PA-6 | Where the signed S36.44 record lives and whether `flags-lint` is a platform or repo script (A5)                                                                                                                            | assumption, owner decision       |
+| PA-7 | OQ-7 default said cascade; org decided option A, no cascade (independent review B1)                                                                                                                                        | closed, bundle fixed             |
+| PA-8 | S33.6 reaches wave 5 in this bundle and wave 4 in the org table                                                                                                                                                            | open, reported to the org        |
+| PA-9 | Hosting target of org plan 1.3 (Contabo k3s, Cloudflare Tunnel, R2 backups, SES only on AWS) replaces the EC2, EBS and S3 assumptions; the avatar store endpoint on R2 is served by `async-aws/s3` (OQ-8 closed in pass 2) | handled in round 26              |
 
 ## 3. Findings of the independent review
 
@@ -329,15 +329,15 @@ No org change is needed for F3, F6, F10 or the estimate (IR-17 already covers it
 
 ## 7. Open risks carried into implementation
 
-| ID              | Risk                                                                                                                                    | Owner story      |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| R4, US-R2       | the pinning suite is only as good as its matrix (appendix A, B1 to B34); B19 and B23 are observed first                                 | S33.1            |
-| US-R1           | worker-mode manager lifecycle                                                                                                           | S33.4            |
-| US-R3           | Pooler and migrator behaviour unknown until S21.5                                                                                       | S21.5            |
-| US-R4           | outbox latency on registration                                                                                                          | S14.3, S14.13    |
-| R39             | schedule: 43 days of E33 against 3 to 4 weeks, accepted as org IR-17, reconciled by S21.6; E14 is 51 days                               | S21.6            |
-| US-R8 to US-R12 | parity risks (deployed smoke, gate lanes, signed record, DLQ retention, alert tests), see `architecture.md`                             | S14.14 to S14.18 |
-| OQ-1 to OQ-12   | recorded in `product-brief.md`, each with a default; OQ-7 is decided (no cascade), OQ-8 before S14.5, OQ-9 and OQ-10 by the owners (C6) | named stories    |
+| ID              | Risk                                                                                                                                               | Owner story      |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| R4, US-R2       | the pinning suite is only as good as its matrix (appendix A, B1 to B34); B19 and B23 are observed first                                            | S33.1            |
+| US-R1           | worker-mode manager lifecycle                                                                                                                      | S33.4            |
+| US-R3           | Pooler and migrator behaviour unknown until S21.5                                                                                                  | S21.5            |
+| US-R4           | outbox latency on registration                                                                                                                     | S14.3, S14.13    |
+| R39             | schedule: 43 days of E33 against 3 to 4 weeks, accepted as org IR-17, reconciled by S21.6; E14 is 51 days                                          | S21.6            |
+| US-R8 to US-R12 | parity risks (deployed smoke, gate lanes, signed record, DLQ retention, alert tests), see `architecture.md`                                        | S14.14 to S14.18 |
+| OQ-1 to OQ-12   | recorded in `product-brief.md`, each with a default; OQ-7 is decided (no cascade), OQ-8 closed (`async-aws/s3`), OQ-9 and OQ-10 by the owners (C6) | named stories    |
 
 ## 8. Author findings fixed during authoring (re-checked by this review)
 

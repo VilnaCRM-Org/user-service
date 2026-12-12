@@ -601,11 +601,14 @@ Org: 3 days · P3 wave 4 · Depends on: S13.3 (repo adds S33.3 for the idempoten
   `EmailChangeRequestedEventSubscriber` for the e-mail change; a request-time writer, that is the reset request and the resend paths `ResendEmailProcessor` and `ResendEmailMutationResolver`, uses a transaction of its own and skips the fast path, leaving the send to the relay, so no SMTP latency enters the uniform 204 response; the remaining database-write difference between a
   known and an unknown reset account is closed by a response floor, `PASSWORD_RESET_MIN_RESPONSE_MS`, set above the known-account p99 and applied to both branches, the tail above that p99 is the stated residual, and the gateway rate limit is the outer bound); the reset token and the e-mail change request
   are PostgreSQL tables written in the same transaction as the intent, while the confirmation token lives in Valkey, so its writer saves it first and then commits the intent with its `token_hash` (a failed save writes nothing, a failed commit of a first send leaves an orphan token that expires and no mail, and a token that later vanishes is caught by the currency check and ends
-  `skipped`; on a resend `RedisTokenRepository::save()` writes the new digest key and owner key but does not delete the previous digest key (retain until replaced; the resend path stops calling `deleteSupersededTokenValue` before the commit, and the Redis repository does not read PostgreSQL), a confirmation link is valid when its token, found by digest, is unused and unexpired
+  `skipped`; on a resend the writer writes the new digest key before the transaction through `RedisTokenRepository::saveDigest()` (the writer checks that the write returned success and aborts the intent transaction otherwise, because `save()` ignored the per-key results) and writes the owner key only after the commit through `saveOwner()` (best effort, the head covers a failed
+  write), so a failed commit never touches the owner key and a mailed link stays valid until a newer intent commits (residual: save A, save B, commit and mail B, then commit A makes A the head and B's link is rejected), and it does not delete the previous digest key (retain until replaced; the resend path stops calling `deleteSupersededTokenValue` before the commit, and the
+  Redis repository does not read PostgreSQL), a confirmation link is valid when its token, found by digest, is unused and unexpired
   and is either the owner-current token (`findByUserId`) or the token whose `token_hash` is on the head intent (the latest committed confirmation intent) of the user, decided by the application-level `ConfirmationTokenCurrencyValidator`;
   the latest committed intent of a user is the head row of the new table `confirmation_intent_heads` (`user_id varchar(255) PRIMARY KEY`, `latest_intent_id bigint NOT NULL`, `token_hash` NOT NULL; advisory locks are forbidden behind the Pooler), which the writer, in the intent transaction, first reads with `SELECT ... FROM confirmation_intent_heads WHERE user_id = :u FOR
   UPDATE` (absent on a first registration), then inserts the intent (the identity `id` is database assigned and omitted from the insert) and then upserts with `INSERT ... ON CONFLICT (user_id) DO UPDATE`;
-  every intent writer first reads the user row `FOR SHARE` in its transaction and skips a user that no longer exists (the primary mechanism against an orphan head row; the cleanup command also deletes head rows whose user is gone, as a safety net), the writer locks the user row, then the head, and only then inserts a delivery row, and the relay only reads the head, by primary
+  every intent writer first reads the user row `FOR KEY SHARE` in its transaction (it conflicts only with `DELETE` and key updates, so ordinary user updates are not blocked) and skips a user that no longer exists, token-free notice writers (the subscriber of `PasswordChangedEvent` and the like) and the redrive path included (the primary mechanism against an orphan head row;
+  the cleanup command also deletes head rows whose user is gone, as a safety net), the writer locks the user row, then the head, and only then inserts a delivery row, and the relay only reads the head, by primary
   key, without a lock, `latest_intent_id` has no foreign key to `mail_deliveries` (the purge deletes delivery rows and the validator uses the head's `token_hash`), and when no head row exists a registration and an immediate resend both insert and the later commit wins the
   head through the primary key, so the earlier link stays valid only while owner-current (accepted residual: tokens mailed before S14.2 have no head row, so a failed resend commit can invalidate such a link within the 24 h TTL around the cutover, and the user can request another resend); the superseded key is the `token_hash` of the old head, and after the commit the writer
   deletes that digest key,
@@ -645,7 +648,7 @@ $command, array $codes)`, derives the stage from the command verb (AUTH, MAIL FR
   I/O happens while the lock is held and the release to `rcpt_breaker` after a trip runs in the same transaction; a
   partial relay-wide cause such as one provider blocklisting one domain is an accepted residual, mitigated by the failed-delivery alert and a per-domain dashboard panel), and the state lives in the single-row table `mail_relay_state` (`id = 1` with `CHECK (id = 1)`, inserted by the migration; `rcpt_breaker_opened_at`, `last_rcpt_accepted_at`, written with database event times
   as `GREATEST(column, clock_timestamp())`; open while `rcpt_breaker_opened_at IS NOT NULL AND rcpt_breaker_opened_at > COALESCE(last_rcpt_accepted_at, '-infinity')`), so it survives across passes and pods; on the fast path a recipient-specific rejection at `RCPT TO` never ends the row: the handler releases it to `pending` without `attempts + 1` and with `next_attempt_at =
-now()`, and the relay classifies it inside a pass under the breaker) never ends a row `failed` or clears its payload (the class `rcpt_breaker` is the exception: at the attempt cap it ends `failed` with `max_attempts` and clears the payload): it releases the row to `pending` with `next_attempt_at = now() + cap` and no `attempts + 1` (except the class `rcpt_breaker`, which adds
+now()`, and the relay classifies it inside a pass under the breaker) never ends a row `failed` or clears its payload (the class `rcpt_breaker` is the exception: at the attempt cap it ends `failed` with `rcpt_breaker_exhausted`, keeps the payload and pages): it releases the row to `pending` with `next_attempt_at = now() + cap` and no `attempts + 1` (except the class `rcpt_breaker`, which adds
   `attempts + 1`), increments `user_service_mail_relay_errors_total{class}` and recovers once the credentials are fixed, and a
   mail relay loop, the console command `app:relay-mail-deliveries` with its `--once` option, created here in S14.2 and run in the compose workers, in the legacy supervisord worker image and in the `mail-relay` container of the `worker-outbox` Deployment that T14.2.3 creates, which the outbox relay of S14.3 shares (T14.3.3), polls due `pending` rows and `claimed` rows with an
   expired lease and runs claim, send and mark, with a
@@ -653,7 +656,8 @@ now()`, and the relay classifies it inside a pass under the breaker) never ends 
   path; a bounded purge, a third cleanup command `app:cleanup-stale-mail-deliveries` run by the existing cleanup CronJob of T33.7.2, deletes `pending`, `claimed` and `skipped` rows with a `token_hash` selected by `created_at` older than the longest token lifetime, a backstop for the currency check (the relay could not send a `pending` or `claimed` row in time, a `skipped` row is
   a terminal outcome and is not counted; a token-free notice is never skipped or purged while unsent and retries with backoff under the `oldest_due_age` alert until it is sent or ends `failed`), and `sent` rows selected by `sent_at` and `failed` rows with `acknowledged_at` set, selected by `failed_at`, older than the fixed 30-day retention window (never below
   the 14-day dead-letter retention of `US-ADR-19`; neither the purge nor the erasure deletes a `failed` row with `acknowledged_at IS NULL`), increments `user_service_mail_deliveries_purged_total` for each `pending` or `claimed` row and is covered by the alert of T14.15.1,
-  which also fires on `user_service_mail_delivery_oldest_due_age_seconds`, while the durable gauge `user_service_mail_deliveries_failed_unacknowledged{reason}` is above 0 (non-paging, `severity: ticket`, for `permanent_rejection` and `message_rejected`, paging for `max_attempts` and `lease_expired`; the count of `failed` rows with `acknowledged_at IS NULL` per `failed_reason`,
+  which also fires on `user_service_mail_delivery_oldest_due_age_seconds`, while the durable gauge `user_service_mail_deliveries_failed_unacknowledged{reason}` is above 0 (non-paging, `severity: ticket`, for `permanent_rejection` and `message_rejected`, paging for `max_attempts`, `lease_expired` and `rcpt_breaker_exhausted`; the count of `failed` rows with `acknowledged_at IS
+  NULL` per `failed_reason`,
   exported on each relay pass, so a relay that crashes after the `failed` commit and before the counter increment, or is down longer than any window, is still
   alerted until an operator runs `app:acknowledge-mail-failures`, documented in the runbook), and on any increase of
   `user_service_mail_relay_errors_total`, while `user_service_mail_deliveries_failed_total` is not alerted (no
@@ -666,20 +670,22 @@ now()`, and the relay classifies it inside a pass under the breaker) never ends 
     replaced by a mail-sink reader that polls the MailCatcher service of the compose files (`mailer`, `MAILER_DSN=smtp://mailer:1025`) and parses the token from the reset link, wired in `config/services_test.yaml` in place of the recorder (`UserPasswordResetRequestContext` keeps its steps, so `password_reset.feature` stays pinned and green); the Behat reset step first runs the mail
     relay once inside the test kernel through the relay console command with `--once`, because the Behat kernel runs in-process against the test database and the compose workers use the dev database and never see test rows, and then polls the sink for a bounded time; MailCatcher is the compose `mailer` service (`docker-compose.override.yml`, `MAILER_DSN=smtp://mailer:1025`) and
     runs in the E2E CI path (`make start`, then `make behat`), `UserRegisteredEventSubscriber` and
-    peers, `migrations/Version<timestamp>MailDeliveries.php` (new, with the nullable `failed_reason` column and a CHECK on the four reasons `permanent_rejection`, `message_rejected`, `max_attempts` and `lease_expired`, the identity `id` column, `user_id varchar(255) NOT NULL` with its btree index and the nullable `acknowledged_at`, the table `confirmation_intent_heads`, the single-row
+    peers, `migrations/Version<timestamp>MailDeliveries.php` (new, with the nullable `failed_reason` column and a CHECK on the five reasons `permanent_rejection`, `message_rejected`, `max_attempts`, `lease_expired` and `rcpt_breaker_exhausted`, the identity `id` column, `user_id varchar(255) NOT NULL` with its btree index and the nullable `acknowledged_at`, the table
+    `confirmation_intent_heads`, the single-row
     `mail_relay_state` table of the circuit breaker (`id =
 1` with `CHECK (id = 1)`, the row
     inserted by the migration with both timestamps NULL), and a partial index on
     `created_at` where `status` is `pending`, `claimed` or `skipped` and `token_hash` is not null, a partial index on `sent_at` where `status` is `sent` and a partial index on `failed_at` where `status` is `failed` (all three for the purge and the retention) and a partial index on `failed_at` where `status = 'failed' AND acknowledged_at IS NULL` for the unacknowledged count,
     and the table `confirmation_intent_heads`),
     `src/Shared/Infrastructure/Adapter/MailDeliveryRecord.php` (new, existing `Adapter` directory), `src/User/Infrastructure/Command/RelayMailDeliveriesCommand.php` (new, `app:relay-mail-deliveries` with `--once`), `src/User/Infrastructure/Command/AcknowledgeMailFailuresCommand.php` (new, `app:acknowledge-mail-failures`: `--event-id` acknowledges every unacknowledged `failed`
-    row of that event, all message roles; `--message-role` is valid only with `--event-id` and narrows the match to the rows of that event and role, one per subscriber),
-    `src/User/Infrastructure/Repository/RedisTokenRepository.php` (`save()` without the superseded delete, plus the post-commit delete of the superseded digest key; it does not read PostgreSQL), `src/User/Application/Validator/ConfirmationTokenCurrencyValidator.php` (new, in the existing `Validator` directory: owner-current or head intent, used by the confirmation lookup and
+    row of that event, all message roles; `--message-role` is valid only with `--event-id` and narrows the match to the rows of that event and role, one per subscriber; `--requeue`, valid only with `--event-id`, resets `rcpt_breaker_exhausted` rows to `pending` with `attempts = 0`, while a plain acknowledgement clears the payload),
+    `src/User/Infrastructure/Repository/RedisTokenRepository.php` (`saveDigest()` with its result checked before the transaction, `saveOwner()` after the commit, no superseded delete in either, plus the post-commit delete of the superseded digest key; it does not read PostgreSQL), `src/User/Application/Validator/ConfirmationTokenCurrencyValidator.php` (new, in the existing
+    `Validator` directory: owner-current or head intent, used by the confirmation lookup and
     the relay; it depends on the port), `src/User/Domain/Repository/ConfirmationIntentHeadRepositoryInterface.php` (new: `findLatestConfirmationTokenHash(string $userId): ?string`, `deleteByUserId(string $userId): void`, `deleteOrphaned(): int` for the cleanup safety net, plus the locking read and the upsert of the writer) and
-    `src/User/Infrastructure/Repository/DbalConfirmationIntentHeadRepository.php` (new, the DBAL implementation), `src/User/Domain/Repository/MailDeliveryRepositoryInterface.php` (new: `deleteByUserId(string $userId): void`, which keeps unacknowledged `failed` rows, and `clearPayloadsOfUnacknowledgedFailedByUserId(string $userId): void`) with
+    `src/User/Infrastructure/Repository/DbalConfirmationIntentHeadRepository.php` (new, the DBAL implementation), `src/User/Domain/Repository/MailDeliveryRepositoryInterface.php` (new: `deleteByUserIdExceptUnacknowledgedFailures(string $userId): void` and `clearPayloadsOfUnacknowledgedRcptBreakerExhaustedByUserId(string $userId): void`) with
     `src/User/Infrastructure/Repository/DbalMailDeliveryRepository.php` (new),
     `src/User/Application/EventSubscriber/UserDeletedMailRecordsSubscriber.php` (new, next to `UserDeletedCacheInvalidationSubscriber`: on the `UserDeletedEvent` that `DeleteUserCommandHandler` already records it depends only on the two ports, deletes the user's `confirmation_intent_heads` row and every `mail_deliveries` row of the user except an unacknowledged `failed` row,
-    clears the payload and any other personal data of those rows and keeps them until acknowledged, idempotent and retryable, declared in the T14.2.1 inventory),
+    which it keeps and, for an `rcpt_breaker_exhausted` row, clears of its payload (it then holds only the user id and metadata) until it is acknowledged and purged, idempotent and retryable, declared in the T14.2.1 inventory),
     `src/Shared/Infrastructure/Adapter/{MailPayloadEncryptor,StageTaggingEsmtpTransport,StageTaggingEsmtpTransportFactory}.php` (new, the factory registered for the
     `smtp` scheme), `docker-compose.yml` and `docker-compose.override.yml` (a `mail-relay` worker service running the command for the compose files), `infrastructure/supervisor/supervisord.conf` and `infrastructure/supervisor/worker-healthcheck` (each gains the `mail-relay` program, `numprocs = 1`; several processes would also be safe because of the leases) (the program next to
     the `messenger:consume` programs, the runner of the legacy worker image: `.github/workflows/publish-poc-images.yml` only builds and publishes the production web and worker image targets and the repository holds no other deploy job, and the worker target starts its processes from that file) and `deploy/chart/templates/worker-outbox.yaml` (new: the `worker-outbox` Deployment
@@ -720,20 +726,24 @@ now()`, and the relay classifies it inside a pass under the breaker) never ends 
   relay-wide and pending, a `552 5.3.4` and a `552 5.2.3` at the end-of-data dot that each end the row `failed` with `message_rejected` at once and are not counted by the breaker, a `554 5.7.1` at DATA that stays relay-wide and pending with `user_service_mail_relay_errors_total` `class` `config` incremented, the circuit breaker that counts `permanent_rejection` failures over
   the 600-second window across passes and turns the fifth into a relay-wide stop that leaves the
   row `pending`, the breaker that stays open across passes and pods (`mail_relay_state`) until a `RCPT TO` is accepted, with every rejection released as
-  `rcpt_breaker` meanwhile, a row with the breaker open and no `RCPT TO` ever accepted that reaches `failed` with `max_attempts`, and at most four rows failed with `permanent_rejection` per window while `RCPT TO` acceptances continue elsewhere, two relay pods rejecting concurrently that never fail more than `MAIL_RELAY_RCPT_REJECTION_BREAKER − 1` rows with
+  `rcpt_breaker` meanwhile, a row with the breaker open and no `RCPT TO` ever accepted that reaches `failed` with `rcpt_breaker_exhausted` and keeps its payload, `app:acknowledge-mail-failures --requeue` that resets it to `pending` with `attempts = 0` and a plain acknowledgement that clears the payload, and at most four rows failed with `permanent_rejection` per window while
+  `RCPT TO` acceptances continue elsewhere, two relay pods rejecting concurrently that never fail more than `MAIL_RELAY_RCPT_REJECTION_BREAKER − 1` rows with
   `permanent_rejection` per window (the decision serialised by `SELECT ...
   FOR UPDATE` on `mail_relay_state`), the single row `id = 1` present after the migration, and a late
   commit of an older event that cannot reorder the two timestamps (`GREATEST`), a recipient rejection on the fast path that releases the row to `pending` without `attempts + 1` and with `next_attempt_at
 = now()` and is then classified by the relay under the breaker, a 535 authentication failure at AUTH (which stays retryable), a 530 or 534 reply, a TLS or connection error and an undecryptable payload that keep the row `pending` with its `payload` intact, `attempts` unchanged and `user_service_mail_relay_errors_total` incremented, and the same row sent after the credentials
   are fixed, a crash after the
   `failed` commit and before the counter increment that still raises the alert through `user_service_mail_deliveries_failed_unacknowledged`, including after a relay outage longer than any window, with `app:acknowledge-mail-failures` clearing it (`--event-id` clears every role of the event, `--message-role` with `--event-id` narrows it to the rows of that role, and
-  `--message-role` alone is rejected) and the purge keeping an unacknowledged
+  `--message-role` alone is rejected; `--requeue` without `--event-id` is rejected too) and the purge keeping an unacknowledged
   `failed` row, a resend A whose PostgreSQL commit fails after an
-  earlier link was sent (failure injection: the earlier link still confirms the user, because its digest key was never deleted),
+  earlier link was sent (failure injection: the owner key is never written, the earlier link still confirms the user and its digest key was never deleted), a failed digest write that aborts the intent transaction with nothing committed and no mail, a failed post-commit owner write after which the link on the head intent still confirms, the sequence save A, save B, commit and
+  mail B, commit A in which A becomes the head and the link of B is rejected (the stated residual),
   two concurrent resends that both fail their commits (failure injection: the originally mailed link still confirms the user), a Valkey error in the post-commit delete of a successful resend (the old key stays and the old link is rejected, because it is neither owner-current nor on the latest intent), a successful resend after which the older link is rejected,
   the interleaving P mailed, R1 and R2 commit out of their save order and R3 fails its commit (the head row lock serialises the intents, a mailed link, the one on the head intent, still confirms the user, and the digest of the owner-current token or of the latest intent is never deleted), a `UserDeletedEvent` that deletes the user's `confirmation_intent_heads` row and
-  `mail_deliveries` rows but keeps an unacknowledged `failed` row with its payload cleared until it is acknowledged and then purged (a second delivery is a no-op and another user's rows stay), a pending row of a deleted user that the relay ends `skipped` before the subscriber has run and a `claimed` row mid-send that still goes out (the residual), a writer that skips a user
-  which no longer exists, a delete racing a writer (the `FOR SHARE` read makes the delete wait, so no orphan head row remains) and the cleanup safety net that removes a head row whose user is gone, the no-head race (a registration and an immediate resend with no head row both insert,
+  `mail_deliveries` rows but keeps an unacknowledged `failed` row, which holds only its user id and metadata (an `rcpt_breaker_exhausted` row has its kept payload cleared), until it is acknowledged and then purged (a second delivery is a no-op and another user's rows stay), a pending row of a deleted user that the relay ends `skipped` before the subscriber has run and a
+  `claimed` row mid-send that still goes out (the residual), a writer that skips a user
+  which no longer exists, an event (the `PasswordChangedEvent` notice included) that is redriven after the user's delete and writes no row, a delete racing a writer (the `FOR KEY SHARE` read makes the delete wait, so no orphan head row remains) and the cleanup safety net that removes a head row whose user is gone, the no-head race (a registration and an immediate resend with
+  no head row both insert,
   the later commit wins the head and the earlier link stays valid only while owner-current), a concurrent successful resend B between the save and the
   failed commit of A (B stays current, its mail is sent and its digest key is not deleted),
   two concurrent resends whose intents commit under the head row lock, where the row whose intent is no longer the head and whose token is not owner-current ends `skipped`, a payload encrypted under the previous mail key that is still decrypted and sent after the swap, the relay start-up and readiness check that fails while a row carries a key id with no configured key (so
@@ -774,7 +784,7 @@ story slides to wave 5 with no critical-path effect, finding F13, IR-U03) · Hum
 - **Task:** T14.3.4 `user.events.v1` payload and schema contract (envelope from `contracts/event-envelope/`), allow-list of fields (OQ-1), UUID v7 event id; the envelope is built from the token-free events, so there is nothing to filter and the three token events have no token field
   - Files: `src/Shared/Infrastructure/Bus/Event/Async/DomainEventEnvelopeFactory.php`, `contracts/user.events.v1.schema.json` (new)
   - Verify: schema contract test; PII test (the envelopes of the three token events hold no token)
-- **Task:** T14.3.5 Topics declared for the `kafka-provision` Job, with replication factor 3 and `min.insync.replicas` 2 on the three-broker platform Kafka (producers use `acks=all`; there is no Kafka backup, disaster recovery is the outbox replay)
+- **Task:** T14.3.5 Topics declared for the `kafka-provision` Job, with replication factor and `min.insync.replicas` taken from values per environment, as the provision Job reads them: prod 3 and 2 on the three brokers, test 1 and 1 on the one broker (producers use `acks=all`; there is no Kafka backup, disaster recovery is the outbox replay)
   - Files: `deploy/chart/values.yaml` (`kafka.topics`, `kafka.acls` prefix `user.` plus a write grant on the existing topic `notifications`, a platform dependency; retry and DLQ topics `user.notifications.v1.retry` and `.dlq`)
   - Verify: helm-unittest
 - **Task:** T14.3.6 Keep the existing compose Kafka (KRaft, `apache/kafka:4.1.1`), pin it by digest, add the provisioning script; delete LocalStack service and `init-aws.sh`; the SQS references that stay until T14.5.2 are not touched here: the `when@dev` `SqsClient` block of `config/services.yaml` (lines 790 to 809, `LOCALSTACK_PORT`), `AWS_SQS_ENDPOINT_BASE` and
@@ -830,7 +840,8 @@ Org: 3 days · P3 wave 3 · Depends on: S13.5 · Human-only: no · Traces: FR-58
   - Files: run summary of the PR
   - Verify: noted
 - **Task:** T14.4.10 Operability metrics for S14.15: `user_service_outbox_pending`, `user_service_outbox_oldest_age_seconds`, `user_service_mail_delivery_backlog` (claims older than the lease), `user_service_mail_delivery_oldest_due_age_seconds` (age in seconds of the oldest due `pending` or expired `claimed` row), `user_service_mail_deliveries_purged_total` (rows deleted by
-  the mail purge), `user_service_mail_deliveries_failed_total{subscriber,message_role,reason}` (rows that end `failed`, `reason` `permanent_rejection`, `message_rejected`, `max_attempts` or `lease_expired`), the gauge `user_service_mail_deliveries_failed_unacknowledged{reason}` (count of rows `status = 'failed' AND acknowledged_at IS NULL` per `failed_reason`, read on each
+  the mail purge), `user_service_mail_deliveries_failed_total{subscriber,message_role,reason}` (rows that end `failed`, `reason` `permanent_rejection`, `message_rejected`, `max_attempts`, `lease_expired` or `rcpt_breaker_exhausted`), the gauge `user_service_mail_deliveries_failed_unacknowledged{reason}` (count of rows `status = 'failed' AND acknowledged_at IS NULL` per
+  `failed_reason`, read on each
   relay pass; the alert source) and
   `user_service_mail_relay_errors_total{class}` (`auth`, `config`, `connection`, `decrypt`, `rcpt_breaker`),
   `user_service_worker_heartbeat_age_seconds`, `user_service_signin_total{outcome}`, `user_service_lockouts_total`; bounded labels, no user id
@@ -844,9 +855,11 @@ the grep gate runs, Then CI fails.
 
 Org: 3 days · P3 wave 6 · Depends on: S14.3 · Human-only: no · Traces: FR-58, FR-54 · Repo req: US-FR-9
 
-- **Task:** T14.5.1 Remove `symfony/amazon-sqs-messenger`, `symfony/amazon-mailer` and, unless OQ-8 keeps it for the S3 avatar client (`S3ClientFactory`, F15), `aws/aws-sdk-php`
+- **Task:** T14.5.1 Remove `symfony/amazon-sqs-messenger`, `symfony/amazon-mailer` and `aws/aws-sdk-php`, add `async-aws/s3` and port `S3ClientFactory` and `S3AvatarStorage` (F15) to it; OQ-8 is closed by the org v1.3 rule that keeps the AWS SDK out of the service, and `async-aws/s3` requires only `php`, a few `ext-*` and `async-aws/core`, so it does not pull in
+  `aws/aws-sdk-php` and it serves Cloudflare R2
   - Files: `composer.json`, `composer.lock`
-  - Verify: `composer audit`, composer gate
+    - Verify: `composer audit`, composer gate; `composer why aws/aws-sdk-php` prints nothing
+
 - **Task:** T14.5.2 Remove `Aws\Sqs\SqsClient` services (default and three local test variants) and AWS env keys
   - Files: `config/services.yaml` (line 635 and lines 790 to 809), `.env` (`AWS_SQS_ENDPOINT_BASE`, `LOCALSTACK_PORT`), `.env.test`, `tests/Unit/Config/SqsClientConfigTest.php`
   - Verify: boot clean
@@ -856,10 +869,10 @@ Org: 3 days · P3 wave 6 · Depends on: S14.3 · Human-only: no · Traces: FR-58
 - **Task:** T14.5.4 Remove LocalStack and AWS service lists from make targets and workflows
   - Files: `Makefile`, `docker-compose.override.yml`, `.github/workflows/*.yml`
   - Verify: `make ci`
-- **Task:** T14.5.5 **[protected]** `deptrac.yaml`: remove the `Application -> Aws` ruleset entry and, unless OQ-8 keeps the S3 client, the whole `Aws` layer and the `Infrastructure -> Aws` entry; if OQ-8 keeps it, narrow the layer to the avatar-store paths (`S3ClientFactory`, `S3AvatarStorage`); requested through the label
+- **Task:** T14.5.5 **[protected]** `deptrac.yaml`: remove the `Application -> Aws` ruleset entry, the whole `Aws` layer and the `Infrastructure -> Aws` entry, and add an `AsyncAws` layer narrowed to the avatar-store paths (`S3ClientFactory`, `S3AvatarStorage`); requested through the label
   - Files: `deptrac.yaml`
   - Verify: `make deptrac`
-- **Task:** T14.5.6 Gate `no-aws-check`: no `aws/`, `Aws\`, `amazon-`, `AWS_`, `ecr` in composer, src, config, compose (workflow exceptions are removed in S14.13; if OQ-8 keeps the S3 client, the only exceptions are `aws/aws-sdk-php` and the exact paths `src/User/Infrastructure/Factory/S3ClientFactory.php` and `src/User/Infrastructure/Adapter/S3AvatarStorage.php`)
+- **Task:** T14.5.6 Gate `no-aws-check`: no `aws/`, `Aws\`, `amazon-`, `AWS_`, `ecr` in composer, src, config, compose (workflow exceptions are removed in S14.13; the gate has no exception, and its patterns are anchored so that `async-aws/*` and `AsyncAws\` do not match while `aws/aws-sdk-php` and `Aws\` do: `"aws/` with its opening quote in the composer files and `\bAws\\` in PHP)
   - Files: `Makefile`
   - Verify: fails on fixtures
 - **Task:** T14.5.7 `workspace.dsl`: replace `sqs` and `ses` components by Kafka and SMTP
@@ -890,7 +903,8 @@ Org: 3 days · P3 wave 3 · Depends on: S7.11, S14.1, S7.7 (repo adds the earlie
 - **Task:** T14.7.1 Thin chart over `vilna-service` (dependency pinned by version and digest in `Chart.lock`)
   - Files: `deploy/chart/Chart.yaml`, `Chart.lock`, `templates/all.yaml`
   - Verify: `helm template` passes admission fixtures
-- **Task:** T14.7.2 Values and typed schema: web Rollout, resources sized for the shared three-node cluster (three Cloud VPS 8 nodes of 8 vCPU and 24 GB shared by every service, with the namespace quota), the namespaces `user-service` and `user-service-test`, the NetworkPolicy ingress from the gateway only (the gateway sets the client address from `CF-Connecting-IP`), HPA
+- **Task:** T14.7.2 Values and typed schema: web Rollout, resources sized for the shared three-node cluster (three Cloud VPS 8 nodes of 8 vCPU and 24 GB shared by every service, with the namespace quota), the namespaces `user-service` and `user-service-test`, the NetworkPolicy ingress to the web pods only from the `api-gateway` namespace, plus the metrics scrape from
+  `observability` and the service's own verify and smoke Jobs (the edge overwrites the client address from `CF-Connecting-IP`, the gateway writes `X-Forwarded-For`, and `TRUSTED_PROXIES` holds the cluster pod CIDR), HPA
   bounds, probes `/healthz`, `/api/health`, env (non-secret), Secret refs, `frontendBaseUrl`, kafka topics, flags relay URL
   - Files: `deploy/chart/values.yaml`, `values-{local,test,prod}.yaml`, `values.schema.json`
   - Verify: missing key fails render
@@ -935,7 +949,7 @@ When the chart tests run, Then they fail.
 
 ### S14.8 Workers and PreSync migrations
 
-Org: 3 days · P3 wave 4 · Depends on: S14.7, S33.3 · Human-only: no · Traces: FR-58 · Repo req: US-FR-12
+Org: 3 days · P3 wave 4 · Depends on: S14.7, S33.3 (repo adds S14.2 for T14.8.4, which removes the supervisor files that T14.2.3 edits; T14.8.4 starts after S14.2, so either story order merges cleanly) · Human-only: no · Traces: FR-58 · Repo req: US-FR-12
 
 | Task                                                                                                                                                                                     | Files                                                                           | Verify                             |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------- |
@@ -1073,9 +1087,10 @@ Org: 3 days · P3 wave 8 · Depends on: S14.8, S14.9, S14.12, S4.9, S14.14, S14.
 - **Task:** T14.13.2 p95 budget alert values after P2 capacity data
   - Files: `deploy/chart/values-prod.yaml` (`PrometheusRule`)
   - Verify: helm-unittest
-- **Task:** T14.13.3 Positive egress tests under enforced NetworkPolicy: Pooler (runtime), the `-rw` service (migrate Job), Valkey, Kafka, SMTP 587 to the SES SMTP endpoint only, the avatar object store endpoint (the S3 host of `S3ClientFactory`, Cloudflare R2 on the target platform, US-NFR-7), OAuth provider hosts, relay
+- **Task:** T14.13.3 Positive egress tests under enforced NetworkPolicy: Pooler (runtime), the `-rw` service (migrate Job), Valkey, Kafka, SMTP 587 from the relay pod (the `vilna.io/egress=external` label is on the web pods and on the `worker-outbox` relay pod), the avatar object store endpoint (the S3 host of `S3ClientFactory`, Cloudflare R2 on the target platform, US-NFR-7),
+  OAuth provider hosts, relay
   - Files: `scripts/egress_tests.py` (new), `Makefile` `egress-test`
-  - Verify: all destinations reachable, one denied probe
+    - Verify: 587 reachable from the relay pod, the other destinations reachable, and a probe to an RFC1918 address and one to a link-local address both denied
 - **Task:** T14.13.4 **[protected]** retire ECR publishing after the first GHCR publish: `.github/workflows/publish-poc-images.yml`, `scripts/poc_image_publisher.py`, `scripts/poc_release_manifest.py`, `.github/deploy.md`, `docs/poc-image-publishing.md`, `make test-poc-publisher` and its Bats tests
   - Files: listed files
   - Verify: `no-aws-check` clean for workflows
@@ -1156,8 +1171,9 @@ Org: 3 days · P3 wave 4 · Depends on: S14.4, S36.19, S36.11 · Human-only: no 
 Org story: a user-service dashboard, alerts for login failure and token latency, and a runbook, so that operators keep the views and alarms of today (audit rows US-P-27, US-P-28, US-P-29, US-P-41).
 
 - **Task:** T14.15.1 Alerts as `PrometheusRule` values: sign-in failure ratio, token endpoint p95 above the S14.13 budget, 5xx ratio, outbox oldest row age, Kafka consumer lag, mail-delivery backlog (claims older than the lease; also `user_service_mail_delivery_oldest_due_age_seconds` above a threshold well below the token lifetime and any increase of
-  `user_service_mail_deliveries_purged_total`, the gauge `user_service_mail_deliveries_failed_unacknowledged{reason}` above 0 (`severity: ticket` for `permanent_rejection` and `message_rejected`, a page for `max_attempts` and `lease_expired`), cleared by `app:acknowledge-mail-failures` (`--event-id` for every role of an event, `--message-role` with `--event-id` for the rows of
-  one role) as the runbook
+  `user_service_mail_deliveries_purged_total`, the gauge `user_service_mail_deliveries_failed_unacknowledged{reason}` above 0 (`severity: ticket` for `permanent_rejection` and `message_rejected`, a page for `max_attempts`, `lease_expired` and `rcpt_breaker_exhausted`), cleared by `app:acknowledge-mail-failures` (`--event-id` for every role of an event, `--message-role` with
+  `--event-id` for the rows of
+  one role, `--requeue` to put `rcpt_breaker_exhausted` rows back to `pending`) as the runbook
   `docs/operational.md` describes, and any increase of
   `user_service_mail_relay_errors_total`; the counter `user_service_mail_deliveries_failed_total` is not alerted), worker heartbeat stale, readiness failing on
   key material. Each rule has a `severity` and a `runbook_url` that points to an anchor of
@@ -1167,7 +1183,8 @@ Org story: a user-service dashboard, alerts for login failure and token latency,
 - **Task:** T14.15.2 Dashboard values for the one Perses dashboard of S36.19: request rate, errors, p95, sign-in outcomes, lockouts, outbox lag, consumer lag, mail backlog, PgBouncer pool saturation, worker restarts, canary state. Kept as code in git (P-D5)
   - Files: `deploy/chart/values.yaml` (`dashboard.panels`), `deploy/chart/tests/dashboard_test.yaml`
   - Verify: helm-unittest: dashboard object renders; every metric name exists in `/metrics` (T14.4.2, T14.4.10)
-- **Task:** T14.15.3 Incident runbook: login failures, lockout storms, mail backlog, failed mail deliveries (the `user_service_mail_deliveries_failed_unacknowledged{reason}` alert, a ticket for `permanent_rejection` and `message_rejected` and a page for `max_attempts` and `lease_expired`: inspect the failed rows, then clear them with `app:acknowledge-mail-failures`, optionally
+- **Task:** T14.15.3 Incident runbook: login failures, lockout storms, mail backlog, failed mail deliveries (the `user_service_mail_deliveries_failed_unacknowledged{reason}` alert, a ticket for `permanent_rejection` and `message_rejected` and a page for `max_attempts`, `lease_expired` and `rcpt_breaker_exhausted`: inspect the failed rows, then clear them with
+  `app:acknowledge-mail-failures` (`--requeue` for `rcpt_breaker_exhausted` once the relay-wide cause is fixed, a plain acknowledgement otherwise), optionally
   `--event-id` for every role of an event, narrowed to one role with `--message-role`, which requires `--event-id`), outbox lag, dead-letter replay (S14.17), key mismatch (S14.10), Valkey loss (S14.16), red post-deploy
   gate, rollback. Replaces the stale "Release SLOs And Alerts" text, which points at a central log dashboard this repository does not own
   - Files: `docs/operational.md`
@@ -1196,7 +1213,7 @@ Org story: a defined behaviour when Valkey is down (lockout state fails closed f
 - **Task:** T14.16.2 Scenarios: Valkey unreachable gives 503 with `Retry-After`, no session and no lockout bypass; after the keys are flushed, 19 failures do not lock and the 20th does (the counter restarted)
   - Files: `features/account_lockout.feature`, a Behat step in `tests/Behat/UserContext/SignInSecurityContext.php`
   - Verify: Behat green
-- **Task:** T14.16.3 Client side of S36.42: `REDIS_URL` uses `rediss://`, an ACL user and a Sentinel-aware DSN in test and prod (compose keeps plain Valkey); a wrong password fails readiness and a plain connection is refused
+- **Task:** T14.16.3 Client side of S36.42: `REDIS_URL` uses `rediss://` and an ACL user in test and prod, with a Sentinel-aware DSN in prod (a replica plus three Sentinels) and a single instance with a plain DSN in test (compose keeps plain Valkey); a wrong password fails readiness and a plain connection is refused
   - Files: `.env`, `config/packages/cache.yaml`, `config/services.yaml` (the `Redis` services), `deploy/chart/values.yaml` (Secret refs), `tests/Unit/Config/RedisDsnConfigTest.php` (new)
   - Verify: config test; k3d refusal test of S36.42
 
@@ -1246,7 +1263,8 @@ Org story: sign-in, lockout, token and password-reset events written as audit li
   loads); `SignInFailedEvent` carries `email` but no user id, so it gains a nullable `?string $userId` (null for an unknown account, where the subscriber logs the salted SHA-256 of the normalized e-mail and never the e-mail). `SignInEventFactory` and `RefreshTokenEventFactory` take the values from the places that already hold them: the client address and the resolved user at
   the sign-in and lockout call sites, the request context at the refresh call site. The allow-list and the redaction rule of T14.18.2 and T14.18.3 stay as they are
   - Files: `src/User/Domain/Event/{AccountLockedOutEvent,RefreshTokenRotatedEvent,SignInFailedEvent}.php`, `src/User/Domain/Factory/Event/{SignInEventFactory,RefreshTokenEventFactory}*.php`, the call sites of the factories, `tests/Unit/User/Domain/Event/**`, `tests/Unit/User/Domain/Factory/Event/**`
-  - Verify: unit tests per event type: `source_ip` present on lockout and refresh, `user_id` present for a known account and the hash (never the e-mail) for an unknown one, `source_ip` the address the gateway forwards from `CF-Connecting-IP` and never a caller-supplied `X-Forwarded-For`, an old payload without the new fields still loads; `make unit-tests`, `make infection`
+  - Verify: unit tests per event type: `source_ip` present on lockout and refresh, `user_id` present for a known account and the hash (never the e-mail) for an unknown one, `source_ip` read from the `X-Forwarded-For` that the gateway writes (trusted through `TRUSTED_PROXIES`, the pod CIDR) and never from one a caller supplies, an old payload without the new fields still loads;
+    `make unit-tests`, `make infection`
 
 AC: Given a failed sign-in, When it happens, Then an audit line with the user id (or the hashed e-mail for an unknown account) and the source address exists in the log store. Given an audit line, When it is written, Then it holds no password, token or e-mail. Given a lockout or a token rotation, When the audit line is written, Then it carries the source address, and given a
 failed sign-in for a known or an unknown account, When the audit line is written, Then it carries the user id or the salted hash. Given a day end, When the archive shipper runs (S36.15), Then the lines are in the 400-day bucket.

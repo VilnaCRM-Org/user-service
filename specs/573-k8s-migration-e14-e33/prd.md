@@ -38,12 +38,13 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
 message_role)`, written as a pending intent by the writer that creates or saves the token (`RequestPasswordResetCommandHandler`, `SendConfirmationEmailCommandHandler`, or `EmailChangeRequestedEventSubscriber`), in the same transaction as the token state for the PostgreSQL token tables (a transaction of its own for a request-time writer, which leaves the send to the relay; the
     confirmation token lives in Valkey, so it is saved first and the intent is committed after it, and an orphaned token expires harmlessly), (the encrypted payload: recipient,
     subject, body, template name and template context, rendered at send time, encrypted with the AES-256-GCM scheme of the 2FA secret under its own mail payload key, never logged, cleared at the mark and purged by `created_at` after the longest token lifetime (token mail only; a token-free security notice is never skipped or purged while unsent), with `sent` rows purged by
-    `sent_at` and `failed` rows by
-    `failed_at` after a fixed 30-day window; this payload is the only place a raw token is stored (the events carry no token and the mail never goes through a queue or topic), a bounded exception to the hashed tokens of US-NFR-11, and the token tables still hold only the hash) and sent only from the committed intent, after a currency check against the token's own store (a token
+    `sent_at` and acknowledged `failed` rows by
+    `failed_at` after a fixed 30-day window (an unacknowledged `failed` row is never purged); this payload is the only place a raw token is stored (the events carry no token and the mail never goes through a queue or topic), a bounded exception to the hashed tokens of US-NFR-11, and the token tables still hold only the hash) and sent only from the committed intent, after a
+    currency check against the token's own store (a token
     that
     is gone, replaced, used or expired ends the row `skipped` and is not sent), by the handler or, when a redelivery is
     skipped as already processed, by a mail relay in the
-    existing relay worker, then marked sent after the send (or `failed`, with a counter and an alert, on a recipient-specific permanent rejection or after `MAIL_DELIVERY_MAX_ATTEMPTS` attempts, each lease takeover counting as one), with a lease and a fencing token; SMTP delivery is
+    existing relay worker, then marked sent after the send (or `failed`, with a counter and an alert, on a recipient-specific permanent rejection, a per-message permanent rejection at `DATA` (`message_rejected`) or after `MAIL_DELIVERY_MAX_ATTEMPTS` attempts, each lease takeover counting as one), with a lease and a fencing token; SMTP delivery is
     at-least-once in the residual window after the provider accepts and before the mark, mitigated by a deterministic `Message-ID`.
   - Acceptance: PHPUnit double-delivery test per handler; static-check test; claim, takeover and stale-token tests of the delivery record
   - Org ref: FR-58 (#531), FR-32
@@ -66,8 +67,8 @@ message_role)`, written as a pending intent by the writer that creates or saves 
   - Org ref: FR-58
   - Stories: S14.4, S33.10
 - **ID:** US-FR-9
-  - Requirement: Mail shall be delivered through `MAILER_DSN` (SES over SMTP in test and prod, MailCatcher locally); `symfony/amazon-sqs-messenger` and `symfony/amazon-mailer` shall be removed with the SQS and SES services, env keys and compose services. If OQ-8 keeps `aws/aws-sdk-php` as the S3 client of the avatar store (finding F15), the `Application -> Aws` ruleset entry is
-    removed and the `Aws` Deptrac layer stays only for the avatar-store paths (`S3ClientFactory`, `S3AvatarStorage`); otherwise `aws/aws-sdk-php`, the whole `Aws` layer and both ruleset entries are removed. `deptrac.yaml` is protected: it changes only through maintainer approval (the `approved-config-change` label).
+  - Requirement: Mail shall be delivered through `MAILER_DSN` (SES over SMTP in test and prod, MailCatcher locally); `symfony/amazon-sqs-messenger` and `symfony/amazon-mailer` shall be removed with the SQS and SES services, env keys and compose services. OQ-8 is closed: the avatar store (finding F15) uses `async-aws/s3`, as the org plan v1.3 keeps the AWS SDK out of the
+    service, so `aws/aws-sdk-php`, the whole `Aws` layer and both ruleset entries are removed and an `AsyncAws` layer narrowed to the avatar-store paths (`S3ClientFactory`, `S3AvatarStorage`) is added. `deptrac.yaml` is protected: it changes only through maintainer approval (the `approved-config-change` label).
   - Acceptance: mail integration test; composer gate; `make deptrac` green after the maintainer-approved layer removal
   - Org ref: FR-58, FR-54, NFR-24
   - Stories: S14.5
@@ -305,7 +306,7 @@ to a row of the parity audit (see `epics.md` section 7).
   - Measure: k6; `make memory-tests`; soak
   - Org ref: NFR-21, NFR-19
 - **ID:** US-NFR-10
-  - Requirement: Portability: no AWS SDK (except the S3 client of the avatar store if OQ-8 keeps it), no ECR reference, mail by SMTP, runs on any conformant cluster and in k3d.
+  - Requirement: Portability: no AWS SDK (the avatar store uses `async-aws/s3`, OQ-8 closed), no ECR reference, mail by SMTP, runs on any conformant cluster and in k3d.
   - Measure: composer and grep gates; Tilt up
   - Org ref: NFR-24
 - **ID:** US-NFR-11
@@ -383,4 +384,4 @@ probe in prod, and bounce and complaint handling for mail (absent today).
 
 Cursor note (org OQ-3, not the repo OQ-3 on foreign keys): a malformed cursor on the `UserCollectionProvider` GraphQL cursor collection never returns a 500. S33.1 observes today's response and the ORM provider of S33.4 keeps it (US-NFR-2); changing it to the org OQ-3 400 rule, which is a core-service decision, would be a contract change that needs an owner-confirmed exception.
 
-OQ-1 to OQ-12 in `product-brief.md` section 8. Each has a default, none blocks planning; OQ-7 is decided (2026-12-06, option A, no cascade); OQ-8 must be answered before S14.5; OQ-9 before S14.15, OQ-10 before the first prod promotion and OQ-11 before S14.18 reaches prod.
+OQ-1 to OQ-12 in `product-brief.md` section 8. Each has a default, none blocks planning; OQ-7 is decided (2026-12-06, option A, no cascade); OQ-8 is decided (org plan v1.3, `async-aws/s3`); OQ-9 before S14.15, OQ-10 before the first prod promotion and OQ-11 before S14.18 reaches prod.

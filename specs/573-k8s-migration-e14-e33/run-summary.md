@@ -1116,17 +1116,67 @@ Sentinel, and only SES, the state bucket and its key, Budgets, EventBridge, Clou
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Pass 2 of round 26 (review of 83fc11e, with the CodeRabbit comments on 9c93634)
+
+Citations of the platform plan refer to its `migration-strategy.md`.
+
+1. SMTP egress (section 3.5): the k3s network policy controller supports only CIDR, selector and port rules, and the SES
+   addresses are unstable, so US-ADR-11 adopts egress class 3 (`0.0.0.0/0` minus RFC1918, link-local and the node IPs, on
+   443 and 587, enabled by the label `vilna.io/egress=external`). The web pods and the outbox relay worker carry the
+   label. The residual is stated: any labelled pod can reach 587, but only the relay worker mounts the SES SMTP
+   SealedSecret. An FQDN-capable CNI is a future org decision. T14.13.3 asserts 587 from the relay pod and the denial of
+   an RFC1918 and a link-local probe. "SES only" and "no other pod can reach 587" are gone.
+2. Kafka (section 3.9): replication factor and minimum ISR are per environment and come from values (prod 3 and 2 on
+   three brokers, test 1 and 1 on one broker); the architecture hosting paragraph, US-ADR-19 and T14.3.5 say so.
+3. Client address (section 3.6): the edge overwrites the header from `CF-Connecting-IP`, the gateway strips client-address
+   headers and writes `X-Forwarded-For`, the service reads that header, `TRUSTED_PROXIES` holds the pod CIDR, and the
+   NetworkPolicy admits the web pods only from `api-gateway`, plus the `observability` scrape and the service's own
+   verify and smoke Jobs. US-ADR-17, T14.7.2 and T14.18.2 use "never from one a caller supplies".
+4. The writer's user-row read is `FOR KEY SHARE`, which conflicts only with `DELETE` and key updates, so ordinary user
+   updates are not blocked (US-ADR-9, T14.2.3, T14.2.6). The lock order is unchanged.
+5. A failed row already has `payload = NULL`, so the method `clearPayloadsOfUnacknowledgedFailedByUserId` is dropped and
+   `MailDeliveryRepositoryInterface::deleteByUserId` is renamed `deleteByUserIdExceptUnacknowledgedFailures`; item D
+   below adds one narrower clear method.
+6. OQ-8 is closed by the org v1.3 rule for user-service (keep the AWS SDK out of the service): the avatar store uses
+   `async-aws/s3`, which requires only `php`, a few `ext-*` and `async-aws/core` (checked on Packagist), so it does not
+   depend on `aws/aws-sdk-php`. T14.5.1 removes the SDK and ports `S3ClientFactory` and `S3AvatarStorage`; T14.5.5 removes
+   the `Aws` layer and adds an `AsyncAws` layer narrowed to the avatar-store paths; the T14.5.6 gate has no exception and
+   its patterns are anchored so that `async-aws/*` does not match. PRD, brief, readiness (C3, C5, PA-9) follow.
+7. T14.16.3 and US-ADR-18: the Valkey DSN is Sentinel-aware in prod (a replica and three Sentinels) and a plain DSN on
+   a single instance in test.
+8. Brief US-R12 now reads "P-D7 settled in favour of HA".
+
+CodeRabbit comments:
+
+- A (review body, epics T14.2.3 and T14.2.6): the owner key is written only after the intent transaction commits (best
+  effort, the head covers a failed write); the digest key is written before and must succeed. A failed commit never
+  touches the owner key. Residual: a save that commits later supersedes (save A, save B, commit and mail B, commit A).
+- B (4896950454): the writer checks the digest write result and aborts the transaction otherwise (`saveDigest()`);
+  `saveOwner()` runs after the commit. Named in T14.2.3.
+- C (4896950451): the user-row rule covers the token-free notice writers and the redrive path; T14.2.6 gains a case.
+- D (4896950461): an `rcpt_breaker` release at the attempt cap ends `failed` with the new reason
+  `rcpt_breaker_exhausted`, keeps its encrypted payload and pages; `app:acknowledge-mail-failures --requeue` (with
+  `--event-id`, optionally `--message-role`) resets it to `pending` with `attempts = 0`; a plain acknowledgement clears
+  the payload and the purge clears it as usual. The gauge reasons, the paging alert, the CHECK, the erasure text and
+  the tests follow. This reverses the drop of item 5: `clearPayloadsOfUnacknowledgedRcptBreakerExhaustedByUserId` clears
+  the kept payload of such rows on erasure.
+- E (4896950448): the mail payload key rotates in two rolls (new key as previous, then the switch of the current key).
+- F (4896950463): S14.8 gains the dependency on S14.2 for T14.8.4, so the supervisor files that T14.2.3 edits are
+  removed after it; both merge orders stay valid.
+- G (4896950470) and H (4896950467): the PRD delivery requirement lists `message_rejected` at `DATA`, and the 30-day
+  purge applies to acknowledged failed rows only.
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `593e13831bdf78f1af3b47b687064d9ebd04865d97870a928df7319029ad1f36` |
-| `epics.md`                    | `3ec9a2b90ac0a02344b632a70f46edfe5a4132aca2b9d74908db3bcbcae0e1aa` |
-| `implementation-readiness.md` | `f301284adbc05e9ac0a8286b17b218e7c15bce5cc8420561a0add8b5d6eadcb1` |
-| `prd.md`                      | `8c1543476c709d8707da071434f66b5c48d19e6d4e317359dd088a369404b1c1` |
-| `product-brief.md`            | `7a5a92fca9d85c1eb65dc762f28022f977c3c0aa0faba2ced262bbc25c1d5095` |
+| `architecture.md`             | `134a6f9bcae376ed27b8855c94395cf616875b8afec9ad3172885bbf0b577f2a` |
+| `epics.md`                    | `c84a6427e84520bf0246b8f8b728fcfd4eb92694e1e111f74b9531d4fe0aaff8` |
+| `implementation-readiness.md` | `a57bd4a56f0dc5a3275525de6ab922f08eabe492dc5fb400ba8cb1d124753d30` |
+| `prd.md`                      | `2a6f8fed8681a93e835214d54bdec70bff1e4ded6b4bd5cec369fbef0cc12678` |
+| `product-brief.md`            | `85d01d2df0de493f80f7f14caf1ff7c35008445db82e9494e8bc63ae70eb0735` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
 This file cannot contain its own hash.
