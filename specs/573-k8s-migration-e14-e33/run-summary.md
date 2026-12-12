@@ -1187,6 +1187,11 @@ Automated review comments:
    confirmation. The anchored `no-aws-check` patterns let `async-aws` through on purpose. PRD, T14.5.1, T14.5.6, C5 and
    PA-9 say so.
 
+### Pass 4 of round 26 (automated review of a1425db)
+
+1. T14.2.3: the breaker cap now ends a row `failed` with `rcpt_breaker_exhausted`, not `max_attempts`, matching the exception stated below it.
+2. US-NFR-11 (prd.md): the raw-token exception also names an unacknowledged `rcpt_breaker_exhausted` row, kept until the acknowledgement clears it, as in US-FR-5.
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
@@ -1194,9 +1199,9 @@ The checksum table below was regenerated after the final Prettier run. It has no
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
 | `architecture.md`             | `9335a1c4eb8a6abc4d74b46927bc4e05ef1ef0b04f3bc12fa0084fd0ebc30949` |
-| `epics.md`                    | `bcb714b78cdfa64addc41bc6dfc8239aece69d7cbaa2548a0fa8e3c4e79035e4` |
+| `epics.md`                    | `98b8b923a38722373c53c770b785b0a4184261b8c8ef3d3c82f04c8fd17baa9f` |
 | `implementation-readiness.md` | `a571de18a36347054997b03f4dc1551ad7bebd5d8c258c43b63fed8f8f80c6b1` |
-| `prd.md`                      | `50c718b8c1b9a735b30ac3c15066a113111c843adb38174cb579989361acd8df` |
+| `prd.md`                      | `ca231ba881344c39d2562249f620a73e8ef5ed122840ceb20f42868750c09f8b` |
 | `product-brief.md`            | `85d01d2df0de493f80f7f14caf1ff7c35008445db82e9494e8bc63ae70eb0735` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 

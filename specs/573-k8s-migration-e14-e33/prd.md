@@ -313,7 +313,7 @@ to a row of the parity audit (see `epics.md` section 7).
   - Measure: composer and grep gates; Tilt up
   - Org ref: NFR-24
 - **ID:** US-NFR-11
-  - Requirement: Security non-regression: Argon2id recovery codes, hashed reset and refresh tokens (the token tables keep only the hash; the one exception is the encrypted mail-intent payload of US-FR-5, which holds the raw token until the mark or the purge), 2FA secret
+  - Requirement: Security non-regression: Argon2id recovery codes, hashed reset and refresh tokens (the token tables keep only the hash; the one exception is the encrypted mail-intent payload of US-FR-5, which holds the raw token until the mark or the purge, or on an unacknowledged `rcpt_breaker_exhausted` row until the acknowledgement clears it), 2FA secret
     encryption and constant-time comparisons are untouched; no PII in `user.events.v1` beyond the agreed fields.
   - Measure: existing security specs' tests stay green; event schema test
   - Org ref: NFR-26
