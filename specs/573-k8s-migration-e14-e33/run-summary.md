@@ -1412,8 +1412,7 @@ Each finding was checked against `CancelEmailChangeCommandHandler`, `CancelEmail
    its `request_seq`, else `EmailChangeSupersededException` (409) with nothing changed. A legacy or imported row has `request_seq` 0 and is
    written only while the counter is 0, so plain equality accepts it until the first request, withdrawal or cancel and rejects it
    after; no separate fallback is needed (superseded in round 36). T14.2.6 gains a legacy request case.
-2. The consume has already deleted the consumed row, and after the guard no newer row can exist, so `deleteByUserId()` deletes
-   nothing and stays only as a cleanup (superseded in round 36); the earlier "saves the user and deletes the request" wording is corrected.
+2. The consume has already deleted the consumed row, and after the guard the cleanup could delete nothing (superseded in rounds 36 and 37: a same-address legacy row can still exist, so the handlers no longer delete by user); the earlier "saves the user and deletes the request" wording is corrected.
    T33.3.3, T33.3.4, the T14.2.3 Files list and T14.2.6 (the same-address repeat request, both windows, 409) are updated.
 3. No task, wave or dependency changes, so the waves, the schedule, the critical path and the counts are unchanged (35 stories,
    213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
@@ -1423,8 +1422,7 @@ Each finding was checked against `CancelEmailChangeCommandHandler`, `CancelEmail
 1. Expired and duplicate-address confirm rejections: VALID. The handler cancelled the pending change and then threw, so the
    command transaction rolled the cancellation back after the resolver's consume had committed, leaving a pending address with
    no request. The handler now cancels, saves and returns a `ConfirmEmailChangeCommandResponse` (`src/User/Application/DTO/`, implementing `CommandResponseInterface`, always returned with an outcome of applied, expired or duplicate address); `ConfirmEmailChangeMutationResolver` narrows it with `CommandResponseTypeGuard::expect()`, as `SignInCommandDispatcher` does, and throws for the
-   two rejections; the shared resolver base ignores the dispatch result today, so the confirm resolver needs its own override or a hook; the resolver reads it after the
-   synchronous dispatch and throws `EmailChangeTokenExpiredException` or `DuplicateEmailException`, so the cancellation commits
+   two rejections; the shared resolver base ignores the dispatch result today, so the confirm resolver needs its own override or a hook; the resolver then throws `EmailChangeTokenExpiredException` or `DuplicateEmailException`, so the cancellation commits
    before the error response and survives it. A verification case is added.
 2. Legacy A consumed, legacy B stored: VALID. Both carry `request_seq` 0 and the counter stays 0, so A's cancel or confirm
    passed the equality and the user-wide cleanup deleted B. Resolution: every new store follows a counter bump, so a row from
@@ -1438,14 +1436,26 @@ Each finding was checked against `CancelEmailChangeCommandHandler`, `CancelEmail
    both. No task, wave or dependency changes, so the waves, the critical path and the counts are unchanged (35 stories, 213
    tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
 
+### Round 37 (automated review of a3e568e)
+
+1. "No newer row can exist after the guard": VALID wording defect. A same-address legacy row can exist (both rows carry
+   `request_seq` 0 and the same `pending_email`). The text now says the guard rejects any newer sequenced request and any
+   legacy request to a different address, and that the same-address legacy case is the recorded residual; the claim is removed
+   from US-ADR-19, T14.3.3 and round 35 item 2. A grep of the bundle finds no other "no newer row" wording.
+2. T14.2.6 legacy case: "B's request and link are unchanged" now holds when B is to a different address; in the same-address
+   case B's link returns 409 after A is confirmed or cancelled, as the residual states.
+3. Round 36 item 1 no longer repeats that the resolver reads the response after the synchronous dispatch.
+4. No task, wave or dependency changes, so the waves, the critical path and the counts are unchanged (35 stories, 213 tasks,
+   45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `bb28cf431e8a8043ade489f76b27440261990240b1bb44345f7d2d885cb2aeb9` |
-| `epics.md`                    | `c477110ba8cb9b594f1f3489e6368681fa1bdd116ec3efb9cd5c0fc0d3bfa834` |
+| `architecture.md`             | `a0017e510a0119db19cb8563ea27b41fee9305822b69e798eec2eb37c8f9507e` |
+| `epics.md`                    | `fe8ee0fbba7ec8bc7d382eb6f3b6dccefbfffda2d3792cfb3b053f60219f969c` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
