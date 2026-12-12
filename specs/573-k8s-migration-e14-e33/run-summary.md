@@ -1269,7 +1269,7 @@ Each finding was checked against the text before the fix.
    the user through `GetUserQueryHandler`, which fails with not found for a deleted user; user ids are not reused. The
    stray key is inert and expires with its 24 h TTL. US-ADR-9 and T14.2.3 state this, and T14.2.6 gains the interleaving
    (the subscriber deletes the head, the delayed write recreates the owner key, nothing validates).
-2. T33.7.2 and the outbox purge: S33.7 does not depend on S14.3, so T33.7.2 now runs the three cleanup commands that
+2. T33.7.2 and the outbox purge: S33.7 does not depend on S14.3, so T33.7.2 now runs the three cleanup commands (superseded in round 30) that
    exist when S33.7 ships (T33.7.1, T33.7.4, the T14.2.3 mail purge) and T14.3.3 adds the fourth, the outbox purge, to the
    cleanup values once S14.3 has shipped. S14.3 gains the repo dependency on S33.7 (header and the list of effective
    waves). S33.7 is wave 4 and S14.3 wave 5, so no wave moves and the schedule and the critical path are unchanged.
@@ -1282,6 +1282,22 @@ Each finding was checked against the text before the fix.
 
 Counts after this round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
 
+### Round 30 (automated review of deb520d)
+
+The finding was checked against the text before the fix.
+
+1. T33.7.2 ran the T14.2.3 mail purge, but S33.7 had no dependency on S14.2 and both stories sit in wave 4. The finding is
+   valid: S14.2 depends on S13.3, S33.3 and S14.7, S33.7 depends on S33.3 and S21.6, and nothing orders S14.2 before S33.7.
+   Adding S14.2 to S33.7, or S33.7 to S14.2, would move a story to wave 5 (and S14.3 to wave 6 in the first case), so the
+   fix follows the outbox purge of round 29. T33.7.2 runs only the two commands S33.7 owns (T33.7.1 and T33.7.4). T14.2.3
+   creates `app:cleanup-stale-mail-deliveries` and adds no CronJob entry. T14.3.3, in S14.3 (wave 5, which already depends
+   on S14.2 and S33.7), adds the mail purge and the outbox purge entries to the cleanup values. The S33.7 and S14.3
+   headers and the list of effective waves say so; S14.2 gains no dependency, so its header is unchanged. The mail purge is a backstop, so it runs once S14.3 has shipped.
+   The round 29 statement that T33.7.2 runs three commands, the mail purge among them, is superseded in round 30.
+2. No wave and no dependency edge changes, so the waves, the schedule and the critical path are unchanged.
+
+Counts after this round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
@@ -1289,7 +1305,7 @@ The checksum table below was regenerated after the final Prettier run. It has no
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
 | `architecture.md`             | `f9559e9efa248ffc9c461b1f0a34f387d3e80033e79d1c713d0ed4bde3714f6f` |
-| `epics.md`                    | `513d5366f18f944c9822148894c1531e0f53eb37d6bc1afbc1646b27ad69267f` |
+| `epics.md`                    | `abd40186355cb3c215b92646f227eab306348a1e375aff0879a99875effacf55` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
