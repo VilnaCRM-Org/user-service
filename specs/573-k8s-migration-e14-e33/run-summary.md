@@ -1141,7 +1141,7 @@ Citations of the platform plan refer to its `migration-strategy.md`.
    `async-aws/s3`, which requires only `php`, a few `ext-*` and `async-aws/core` (checked on Packagist), so it does not
    depend on `aws/aws-sdk-php`. T14.5.1 removes the SDK and ports `S3ClientFactory` and `S3AvatarStorage`; T14.5.5 removes
    the `Aws` layer and adds an `AsyncAws` layer narrowed to the avatar-store paths; the T14.5.6 gate has no exception and
-   its patterns are anchored so that `async-aws/*` does not match. PRD, brief, readiness (C3, C5, PA-9) follow.
+   its patterns are anchored so that `async-aws/*` does not match. PRD, brief, readiness (C3, C5, PA-9) follow. (superseded in round 27)
 7. T14.16.3 and US-ADR-18: the Valkey DSN is Sentinel-aware in prod (a replica and three Sentinels) and a plain DSN on
    a single instance in test.
 8. Brief US-R12 now reads "P-D7 settled in favour of HA".
@@ -1176,7 +1176,7 @@ Automated review comments:
 3. Raw-token bound (US-NFR-11): the exception is limited to the encrypted column, cleared at the mark, purged by
    `created_at`, or kept on an unacknowledged `rcpt_breaker_exhausted` row until the acknowledgement clears it. A token in
    such a row has long expired, so `--requeue` ends a token-mail row `skipped` by the currency check. Such a row blocks
-   the key-rotation drain until it is acknowledged or requeued, and the runbook handles those rows first.
+   the key-rotation drain until it is acknowledged or requeued, and the runbook handles those rows first. (superseded in round 27)
 4. A failed `saveOwner()` after a successful resend leaves the previous token valid beside the new head until its 24 h
    TTL. The residual is stated in US-ADR-9, counted by `user_service_confirmation_owner_write_failures_total`, and
    T14.2.6 asserts "older link rejected" only when the owner write succeeds, with a test for the failed-write case.
@@ -1185,13 +1185,13 @@ Automated review comments:
 7. OQ-8: `async-aws/s3` is an S3-protocol client used against R2 with no AWS credentials. The org v1.3 row "keep the AWS
    SDK out" is read as excluding `aws/aws-sdk-php`; the reading is reported to the org, and OQ-8 is closed pending that
    confirmation. The anchored `no-aws-check` patterns let `async-aws` through on purpose. PRD, T14.5.1, T14.5.6, C5 and
-   PA-9 say so.
+   PA-9 say so. (superseded in round 27)
 
 ### Pass 4 of round 26 (automated review of a1425db)
 
 1. T14.2.3: the breaker cap now ends a row `failed` with `rcpt_breaker_exhausted`, not `max_attempts`, matching the exception stated below it.
 2. US-ADR-9 residual (architecture.md): the safety net during an open breaker is the paging `rcpt_breaker_exhausted` alert.
-3. US-NFR-11 (prd.md): the raw-token exception also names an unacknowledged `rcpt_breaker_exhausted` row, kept until the acknowledgement clears it, as in US-FR-5.
+3. US-NFR-11 (prd.md): the raw-token exception also names an unacknowledged `rcpt_breaker_exhausted` row, kept until the acknowledgement clears it, as in US-FR-5. (superseded in round 27)
 
 ### Round 27 (automated review of a1425db)
 
