@@ -1032,7 +1032,7 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 ### Round 25 (automated review of e448c18, 4 findings and the carried nits)
 
 1. Open breaker could retry forever: VALID. A release to `rcpt_breaker` now adds `attempts + 1`, so a row that keeps meeting
-   an open breaker ends `failed` with `max_attempts` at the cap (the paging alert). The other relay-wide releases (`auth`,
+   an open breaker ends `failed` with `max_attempts` at the cap (the paging alert) (superseded in round 26). The other relay-wide releases (`auth`,
    `config`, `connection`, `decrypt`) consume no attempt, as before, and wait for a fix under the errors counter alert.
    T14.2.6 gains a case: breaker open, no `RCPT TO` ever accepted, the row reaches `failed` with `max_attempts`.
 2. `mail_deliveries.user_id` NULL and unindexed: VALID. The column is `NOT NULL`, written for every kind (confirmation,
@@ -1053,7 +1053,7 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 Pass 2 of round 25 (independent review of the first pass, all findings applied):
 
 1. Breaker wording: the sentences that said a relay-wide failure never ends a row `failed` or clears its payload now make
-   `rcpt_breaker` the exception (at the cap it ends `failed` with `max_attempts` and clears the payload); every cap of
+   `rcpt_breaker` the exception (at the cap it ends `failed` with `max_attempts` and clears the payload) (superseded in round 26); every cap of
    "at most `MAIL_RELAY_RCPT_REJECTION_BREAKER - 1` rows per window" and its T14.2.6 assertions say "rows that fail with
    `permanent_rejection`"; US-ADR-9 states the residual that during an open breaker a mail gives up after about
    `MAIL_DELIVERY_MAX_ATTEMPTS` passes, with the `max_attempts` page as the safety net.
@@ -1116,7 +1116,7 @@ Sentinel, and only SES, the state bucket and its key, Budgets, EventBridge, Clou
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
-### Pass 2 of round 26 (review of 83fc11e, with the CodeRabbit comments on 9c93634)
+### Pass 2 of round 26 (review of 83fc11e, with the automated review comments on 9c93634)
 
 Citations of the platform plan refer to its `migration-strategy.md`.
 
@@ -1146,7 +1146,7 @@ Citations of the platform plan refer to its `migration-strategy.md`.
    a single instance in test.
 8. Brief US-R12 now reads "P-D7 settled in favour of HA".
 
-CodeRabbit comments:
+Automated review comments:
 
 - A (review body, epics T14.2.3 and T14.2.6): the owner key is written only after the intent transaction commits (best
   effort, the head covers a failed write); the digest key is written before and must succeed. A failed commit never
@@ -1166,16 +1166,37 @@ CodeRabbit comments:
 - G (4896950470) and H (4896950467): the PRD delivery requirement lists `message_rejected` at `DATA`, and the 30-day
   purge applies to acknowledged failed rows only.
 
+### Pass 3 of round 26 (review of 925df0e)
+
+1. Fast-path SMTP egress: `worker-registrations` and `worker-events` send right after the commit (US-ADR-9), so both carry
+   `vilna.io/egress=external` and mount the SES SMTP SealedSecret (`MAILER_DSN`), as `worker-outbox` does. The web pods
+   never mount it. US-ADR-11 states the residual for the three workers; T14.13.3 and its Verify line assert 587 from the
+   two message workers and the relay pod, and the RFC1918 and link-local denial still holds.
+2. The new entries no longer name the review tool; they say "automated review".
+3. Raw-token bound (US-NFR-11): the exception is limited to the encrypted column, cleared at the mark, purged by
+   `created_at`, or kept on an unacknowledged `rcpt_breaker_exhausted` row until the acknowledgement clears it. A token in
+   such a row has long expired, so `--requeue` ends a token-mail row `skipped` by the currency check. Such a row blocks
+   the key-rotation drain until it is acknowledged or requeued, and the runbook handles those rows first.
+4. A failed `saveOwner()` after a successful resend leaves the previous token valid beside the new head until its 24 h
+   TTL. The residual is stated in US-ADR-9, counted by `user_service_confirmation_owner_write_failures_total`, and
+   T14.2.6 asserts "older link rejected" only when the owner write succeeds, with a test for the failed-write case.
+5. The breaker-row statements of rounds 25 and 25 pass 2 are marked "(superseded in round 26)".
+6. The PRD terminal-failure list names all five reasons and points to US-ADR-9.
+7. OQ-8: `async-aws/s3` is an S3-protocol client used against R2 with no AWS credentials. The org v1.3 row "keep the AWS
+   SDK out" is read as excluding `aws/aws-sdk-php`; the reading is reported to the org, and OQ-8 is closed pending that
+   confirmation. The anchored `no-aws-check` patterns let `async-aws` through on purpose. PRD, T14.5.1, T14.5.6, C5 and
+   PA-9 say so.
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `134a6f9bcae376ed27b8855c94395cf616875b8afec9ad3172885bbf0b577f2a` |
-| `epics.md`                    | `c84a6427e84520bf0246b8f8b728fcfd4eb92694e1e111f74b9531d4fe0aaff8` |
-| `implementation-readiness.md` | `a57bd4a56f0dc5a3275525de6ab922f08eabe492dc5fb400ba8cb1d124753d30` |
-| `prd.md`                      | `2a6f8fed8681a93e835214d54bdec70bff1e4ded6b4bd5cec369fbef0cc12678` |
+| `architecture.md`             | `9335a1c4eb8a6abc4d74b46927bc4e05ef1ef0b04f3bc12fa0084fd0ebc30949` |
+| `epics.md`                    | `bcb714b78cdfa64addc41bc6dfc8239aece69d7cbaa2548a0fa8e3c4e79035e4` |
+| `implementation-readiness.md` | `a571de18a36347054997b03f4dc1551ad7bebd5d8c258c43b63fed8f8f80c6b1` |
+| `prd.md`                      | `50c718b8c1b9a735b30ac3c15066a113111c843adb38174cb579989361acd8df` |
 | `product-brief.md`            | `85d01d2df0de493f80f7f14caf1ff7c35008445db82e9494e8bc63ae70eb0735` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 

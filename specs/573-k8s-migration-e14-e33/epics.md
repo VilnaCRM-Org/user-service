@@ -602,7 +602,8 @@ Org: 3 days · P3 wave 4 · Depends on: S13.3 (repo adds S33.3 for the idempoten
   known and an unknown reset account is closed by a response floor, `PASSWORD_RESET_MIN_RESPONSE_MS`, set above the known-account p99 and applied to both branches, the tail above that p99 is the stated residual, and the gateway rate limit is the outer bound); the reset token and the e-mail change request
   are PostgreSQL tables written in the same transaction as the intent, while the confirmation token lives in Valkey, so its writer saves it first and then commits the intent with its `token_hash` (a failed save writes nothing, a failed commit of a first send leaves an orphan token that expires and no mail, and a token that later vanishes is caught by the currency check and ends
   `skipped`; on a resend the writer writes the new digest key before the transaction through `RedisTokenRepository::saveDigest()` (the writer checks that the write returned success and aborts the intent transaction otherwise, because `save()` ignored the per-key results) and writes the owner key only after the commit through `saveOwner()` (best effort, the head covers a failed
-  write), so a failed commit never touches the owner key and a mailed link stays valid until a newer intent commits (residual: save A, save B, commit and mail B, then commit A makes A the head and B's link is rejected), and it does not delete the previous digest key (retain until replaced; the resend path stops calling `deleteSupersededTokenValue` before the commit, and the
+  write; a failed write leaves the previous token valid until its 24 h TTL and increments `user_service_confirmation_owner_write_failures_total`), so a failed commit never touches the owner key and a mailed link stays valid until a newer intent commits (residual: save A, save B, commit and mail B, then commit A makes A the head and B's link is rejected), and it does not delete
+  the previous digest key (retain until replaced; the resend path stops calling `deleteSupersededTokenValue` before the commit, and the
   Redis repository does not read PostgreSQL), a confirmation link is valid when its token, found by digest, is unused and unexpired
   and is either the owner-current token (`findByUserId`) or the token whose `token_hash` is on the head intent (the latest committed confirmation intent) of the user, decided by the application-level `ConfirmationTokenCurrencyValidator`;
   the latest committed intent of a user is the head row of the new table `confirmation_intent_heads` (`user_id varchar(255) PRIMARY KEY`, `latest_intent_id bigint NOT NULL`, `token_hash` NOT NULL; advisory locks are forbidden behind the Pooler), which the writer, in the intent transaction, first reads with `SELECT ... FROM confirmation_intent_heads WHERE user_id = :u FOR
@@ -736,7 +737,8 @@ now()`, and the relay classifies it inside a pass under the breaker) never ends 
   `failed` commit and before the counter increment that still raises the alert through `user_service_mail_deliveries_failed_unacknowledged`, including after a relay outage longer than any window, with `app:acknowledge-mail-failures` clearing it (`--event-id` clears every role of the event, `--message-role` with `--event-id` narrows it to the rows of that role, and
   `--message-role` alone is rejected; `--requeue` without `--event-id` is rejected too) and the purge keeping an unacknowledged
   `failed` row, a resend A whose PostgreSQL commit fails after an
-  earlier link was sent (failure injection: the owner key is never written, the earlier link still confirms the user and its digest key was never deleted), a failed digest write that aborts the intent transaction with nothing committed and no mail, a failed post-commit owner write after which the link on the head intent still confirms, the sequence save A, save B, commit and
+  earlier link was sent (failure injection: the owner key is never written, the earlier link still confirms the user and its digest key was never deleted), a failed digest write that aborts the intent transaction with nothing committed and no mail, a failed post-commit owner write after which the link on the head intent still confirms, the previous link P stays valid until its
+  TTL (the stated residual, so "older link rejected" is asserted only when the owner write succeeds) and `user_service_confirmation_owner_write_failures_total` is incremented, the sequence save A, save B, commit and
   mail B, commit A in which A becomes the head and the link of B is rejected (the stated residual),
   two concurrent resends that both fail their commits (failure injection: the originally mailed link still confirms the user), a Valkey error in the post-commit delete of a successful resend (the old key stays and the old link is rejected, because it is neither owner-current nor on the latest intent), a successful resend after which the older link is rejected,
   the interleaving P mailed, R1 and R2 commit out of their save order and R3 fails its commit (the head row lock serialises the intents, a mailed link, the one on the head intent, still confirms the user, and the digest of the owner-current token or of the latest intent is never deleted), a `UserDeletedEvent` that deletes the user's `confirmation_intent_heads` row and
@@ -840,7 +842,8 @@ Org: 3 days · P3 wave 3 · Depends on: S13.5 · Human-only: no · Traces: FR-58
   - Files: run summary of the PR
   - Verify: noted
 - **Task:** T14.4.10 Operability metrics for S14.15: `user_service_outbox_pending`, `user_service_outbox_oldest_age_seconds`, `user_service_mail_delivery_backlog` (claims older than the lease), `user_service_mail_delivery_oldest_due_age_seconds` (age in seconds of the oldest due `pending` or expired `claimed` row), `user_service_mail_deliveries_purged_total` (rows deleted by
-  the mail purge), `user_service_mail_deliveries_failed_total{subscriber,message_role,reason}` (rows that end `failed`, `reason` `permanent_rejection`, `message_rejected`, `max_attempts`, `lease_expired` or `rcpt_breaker_exhausted`), the gauge `user_service_mail_deliveries_failed_unacknowledged{reason}` (count of rows `status = 'failed' AND acknowledged_at IS NULL` per
+  the mail purge), `user_service_mail_deliveries_failed_total{subscriber,message_role,reason}` (rows that end `failed`, `reason` `permanent_rejection`, `message_rejected`, `max_attempts`, `lease_expired` or `rcpt_breaker_exhausted`), `user_service_confirmation_owner_write_failures_total` (failed post-commit owner writes), the gauge
+  `user_service_mail_deliveries_failed_unacknowledged{reason}` (count of rows `status = 'failed' AND acknowledged_at IS NULL` per
   `failed_reason`, read on each
   relay pass; the alert source) and
   `user_service_mail_relay_errors_total{class}` (`auth`, `config`, `connection`, `decrypt`, `rcpt_breaker`),
@@ -855,8 +858,8 @@ the grep gate runs, Then CI fails.
 
 Org: 3 days · P3 wave 6 · Depends on: S14.3 · Human-only: no · Traces: FR-58, FR-54 · Repo req: US-FR-9
 
-- **Task:** T14.5.1 Remove `symfony/amazon-sqs-messenger`, `symfony/amazon-mailer` and `aws/aws-sdk-php`, add `async-aws/s3` and port `S3ClientFactory` and `S3AvatarStorage` (F15) to it; OQ-8 is closed by the org v1.3 rule that keeps the AWS SDK out of the service, and `async-aws/s3` requires only `php`, a few `ext-*` and `async-aws/core`, so it does not pull in
-  `aws/aws-sdk-php` and it serves Cloudflare R2
+- **Task:** T14.5.1 Remove `symfony/amazon-sqs-messenger`, `symfony/amazon-mailer` and `aws/aws-sdk-php`, add `async-aws/s3` and port `S3ClientFactory` and `S3AvatarStorage` (F15) to it; `async-aws/s3` is an S3-protocol client used against Cloudflare R2 with no AWS credentials; the org v1.3 row "keep the AWS SDK out" is read as excluding `aws/aws-sdk-php`, a reading reported
+  to the org for confirmation, so OQ-8 is closed pending that confirmation; it requires only `php`, a few `ext-*` and `async-aws/core`, so it does not pull in `aws/aws-sdk-php`
   - Files: `composer.json`, `composer.lock`
     - Verify: `composer audit`, composer gate; `composer why aws/aws-sdk-php` prints nothing
 
@@ -872,7 +875,8 @@ Org: 3 days · P3 wave 6 · Depends on: S14.3 · Human-only: no · Traces: FR-58
 - **Task:** T14.5.5 **[protected]** `deptrac.yaml`: remove the `Application -> Aws` ruleset entry, the whole `Aws` layer and the `Infrastructure -> Aws` entry, and add an `AsyncAws` layer narrowed to the avatar-store paths (`S3ClientFactory`, `S3AvatarStorage`); requested through the label
   - Files: `deptrac.yaml`
   - Verify: `make deptrac`
-- **Task:** T14.5.6 Gate `no-aws-check`: no `aws/`, `Aws\`, `amazon-`, `AWS_`, `ecr` in composer, src, config, compose (workflow exceptions are removed in S14.13; the gate has no exception, and its patterns are anchored so that `async-aws/*` and `AsyncAws\` do not match while `aws/aws-sdk-php` and `Aws\` do: `"aws/` with its opening quote in the composer files and `\bAws\\` in PHP)
+- **Task:** T14.5.6 Gate `no-aws-check`: no `aws/`, `Aws\`, `amazon-`, `AWS_`, `ecr` in composer, src, config, compose (workflow exceptions are removed in S14.13; the gate has no exception, and its patterns are anchored so that `async-aws/*` and `AsyncAws\` do not match while `aws/aws-sdk-php` and `Aws\` do: `"aws/` with its opening quote in the composer files and `\bAws\\` in
+  PHP; the anchors let `async-aws/s3` through on purpose, because it is the S3-protocol client with no AWS credentials that the reading above allows)
   - Files: `Makefile`
   - Verify: fails on fixtures
 - **Task:** T14.5.7 `workspace.dsl`: replace `sqs` and `ses` components by Kafka and SMTP
@@ -951,13 +955,13 @@ When the chart tests run, Then they fail.
 
 Org: 3 days · P3 wave 4 · Depends on: S14.7, S33.3 (repo adds S14.2 for T14.8.4, which removes the supervisor files that T14.2.3 edits; T14.8.4 starts after S14.2, so either story order merges cleanly) · Human-only: no · Traces: FR-58 · Repo req: US-FR-12
 
-| Task                                                                                                                                                                                     | Files                                                                           | Verify                             |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------- |
-| T14.8.1 Worker Deployments `worker-registrations` and `worker-events` (`worker-outbox` is T14.2.3) with fixed replicas, `--time-limit`, `--memory-limit`, termination grace              | `deploy/chart/templates/workers.yaml`, values                                   | helm-unittest: one Deployment each |
-| T14.8.2 Downstream-free liveness: heartbeat file touched by a Messenger worker listener; exec probe                                                                                      | `src/Shared/Infrastructure/EventSubscriber/WorkerHeartbeatSubscriber.php` (new) | unit test                          |
-| T14.8.3 PreSync Job `migrate` with expand-only enforcement; the DSN host is `<cluster>-rw`, never the Pooler (org C4, `US-ADR-7`); a helm-unittest fails if the Job points at the Pooler | `deploy/chart/templates/job-migrate.yaml`                                       | render test; lint fixtures         |
-| T14.8.4 Retire supervisord image stage and files after the chart exists                                                                                                                  | `Dockerfile` (`app_workers`), `infrastructure/supervisor/**`                    | `make build`                       |
-| T14.8.5 Contract-step rejection in review: `migration-lint` fails a drop or rename in a release that also needs the old column                                                           | `scripts/migration_lint.py`                                                     | fixture                            |
+| Task                                                                                                                                                                                                                                                                | Files                                                                           | Verify                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------- |
+| T14.8.1 Worker Deployments `worker-registrations` and `worker-events` (`worker-outbox` is T14.2.3) with fixed replicas, `--time-limit`, termination grace, the label `vilna.io/egress=external` and the SES SMTP SealedSecret (`MAILER_DSN`) for the fast-path send | `deploy/chart/templates/workers.yaml`, values                                   | helm-unittest: one Deployment each |
+| T14.8.2 Downstream-free liveness: heartbeat file touched by a Messenger worker listener; exec probe                                                                                                                                                                 | `src/Shared/Infrastructure/EventSubscriber/WorkerHeartbeatSubscriber.php` (new) | unit test                          |
+| T14.8.3 PreSync Job `migrate` with expand-only enforcement; the DSN host is `<cluster>-rw`, never the Pooler (org C4, `US-ADR-7`); a helm-unittest fails if the Job points at the Pooler                                                                            | `deploy/chart/templates/job-migrate.yaml`                                       | render test; lint fixtures         |
+| T14.8.4 Retire supervisord image stage and files after the chart exists                                                                                                                                                                                             | `Dockerfile` (`app_workers`), `infrastructure/supervisor/**`                    | `make build`                       |
+| T14.8.5 Contract-step rejection in review: `migration-lint` fails a drop or rename in a release that also needs the old column                                                                                                                                      | `scripts/migration_lint.py`                                                     | fixture                            |
 
 T14.2.3 creates `deploy/chart/templates/worker-outbox.yaml` with the `worker-outbox` Deployment and its `mail-relay` container; T14.8.1 creates `workers.yaml` for `worker-registrations` and `worker-events` only, so neither story depends on the other's merge order.
 
@@ -1087,10 +1091,11 @@ Org: 3 days · P3 wave 8 · Depends on: S14.8, S14.9, S14.12, S4.9, S14.14, S14.
 - **Task:** T14.13.2 p95 budget alert values after P2 capacity data
   - Files: `deploy/chart/values-prod.yaml` (`PrometheusRule`)
   - Verify: helm-unittest
-- **Task:** T14.13.3 Positive egress tests under enforced NetworkPolicy: Pooler (runtime), the `-rw` service (migrate Job), Valkey, Kafka, SMTP 587 from the relay pod (the `vilna.io/egress=external` label is on the web pods and on the `worker-outbox` relay pod), the avatar object store endpoint (the S3 host of `S3ClientFactory`, Cloudflare R2 on the target platform, US-NFR-7),
+- **Task:** T14.13.3 Positive egress tests under enforced NetworkPolicy: Pooler (runtime), the `-rw` service (migrate Job), Valkey, Kafka, SMTP 587 from the two message workers and the relay pod (the `vilna.io/egress=external` label is on the web pods, `worker-registrations`, `worker-events` and `worker-outbox`, and only the three workers mount the SES SMTP SealedSecret), the
+  avatar object store endpoint (the S3 host of `S3ClientFactory`, Cloudflare R2 on the target platform, US-NFR-7),
   OAuth provider hosts, relay
   - Files: `scripts/egress_tests.py` (new), `Makefile` `egress-test`
-    - Verify: 587 reachable from the relay pod, the other destinations reachable, and a probe to an RFC1918 address and one to a link-local address both denied
+    - Verify: 587 reachable from the two message workers and the relay pod, the other destinations reachable, and a probe to an RFC1918 address and one to a link-local address both denied
 - **Task:** T14.13.4 **[protected]** retire ECR publishing after the first GHCR publish: `.github/workflows/publish-poc-images.yml`, `scripts/poc_image_publisher.py`, `scripts/poc_release_manifest.py`, `.github/deploy.md`, `docs/poc-image-publishing.md`, `make test-poc-publisher` and its Bats tests
   - Files: listed files
   - Verify: `no-aws-check` clean for workflows
@@ -1184,7 +1189,7 @@ Org story: a user-service dashboard, alerts for login failure and token latency,
   - Files: `deploy/chart/values.yaml` (`dashboard.panels`), `deploy/chart/tests/dashboard_test.yaml`
   - Verify: helm-unittest: dashboard object renders; every metric name exists in `/metrics` (T14.4.2, T14.4.10)
 - **Task:** T14.15.3 Incident runbook: login failures, lockout storms, mail backlog, failed mail deliveries (the `user_service_mail_deliveries_failed_unacknowledged{reason}` alert, a ticket for `permanent_rejection` and `message_rejected` and a page for `max_attempts`, `lease_expired` and `rcpt_breaker_exhausted`: inspect the failed rows, then clear them with
-  `app:acknowledge-mail-failures` (`--requeue` for `rcpt_breaker_exhausted` once the relay-wide cause is fixed, a plain acknowledgement otherwise), optionally
+  `app:acknowledge-mail-failures` (`--requeue` for `rcpt_breaker_exhausted` once the relay-wide cause is fixed, a plain acknowledgement otherwise; those rows are handled first in a mail payload key rotation, because they block its drain), optionally
   `--event-id` for every role of an event, narrowed to one role with `--message-role`, which requires `--event-id`), outbox lag, dead-letter replay (S14.17), key mismatch (S14.10), Valkey loss (S14.16), red post-deploy
   gate, rollback. Replaces the stale "Release SLOs And Alerts" text, which points at a central log dashboard this repository does not own
   - Files: `docs/operational.md`

@@ -39,12 +39,14 @@ message_role)`, written as a pending intent by the writer that creates or saves 
     confirmation token lives in Valkey, so it is saved first and the intent is committed after it, and an orphaned token expires harmlessly), (the encrypted payload: recipient,
     subject, body, template name and template context, rendered at send time, encrypted with the AES-256-GCM scheme of the 2FA secret under its own mail payload key, never logged, cleared at the mark and purged by `created_at` after the longest token lifetime (token mail only; a token-free security notice is never skipped or purged while unsent), with `sent` rows purged by
     `sent_at` and acknowledged `failed` rows by
-    `failed_at` after a fixed 30-day window (an unacknowledged `failed` row is never purged); this payload is the only place a raw token is stored (the events carry no token and the mail never goes through a queue or topic), a bounded exception to the hashed tokens of US-NFR-11, and the token tables still hold only the hash) and sent only from the committed intent, after a
+    `failed_at` after a fixed 30-day window (an unacknowledged `failed` row is never purged); this payload is the only place a raw token is stored (the events carry no token and the mail never goes through a queue or topic), a bounded exception to the hashed tokens of US-NFR-11, limited to this encrypted column and cleared at the mark, purged by `created_at`, or kept on an
+    unacknowledged `rcpt_breaker_exhausted` row until the acknowledgement clears it, and the token tables still hold only the hash) and sent only from the committed intent, after a
     currency check against the token's own store (a token
     that
     is gone, replaced, used or expired ends the row `skipped` and is not sent), by the handler or, when a redelivery is
     skipped as already processed, by a mail relay in the
-    existing relay worker, then marked sent after the send (or `failed`, with a counter and an alert, on a recipient-specific permanent rejection, a per-message permanent rejection at `DATA` (`message_rejected`) or after `MAIL_DELIVERY_MAX_ATTEMPTS` attempts, each lease takeover counting as one), with a lease and a fencing token; SMTP delivery is
+    existing relay worker, then marked sent after the send (or `failed`, with a counter and an alert, for one of five reasons: `permanent_rejection` (recipient-specific), `message_rejected` (a per-message permanent rejection at `DATA`), `max_attempts` (`MAIL_DELIVERY_MAX_ATTEMPTS`), `lease_expired` (each lease takeover counting as one attempt) and `rcpt_breaker_exhausted`, as
+    US-ADR-9 defines), with a lease and a fencing token; SMTP delivery is
     at-least-once in the residual window after the provider accepts and before the mark, mitigated by a deterministic `Message-ID`.
   - Acceptance: PHPUnit double-delivery test per handler; static-check test; claim, takeover and stale-token tests of the delivery record
   - Org ref: FR-58 (#531), FR-32
@@ -67,8 +69,9 @@ message_role)`, written as a pending intent by the writer that creates or saves 
   - Org ref: FR-58
   - Stories: S14.4, S33.10
 - **ID:** US-FR-9
-  - Requirement: Mail shall be delivered through `MAILER_DSN` (SES over SMTP in test and prod, MailCatcher locally); `symfony/amazon-sqs-messenger` and `symfony/amazon-mailer` shall be removed with the SQS and SES services, env keys and compose services. OQ-8 is closed: the avatar store (finding F15) uses `async-aws/s3`, as the org plan v1.3 keeps the AWS SDK out of the
-    service, so `aws/aws-sdk-php`, the whole `Aws` layer and both ruleset entries are removed and an `AsyncAws` layer narrowed to the avatar-store paths (`S3ClientFactory`, `S3AvatarStorage`) is added. `deptrac.yaml` is protected: it changes only through maintainer approval (the `approved-config-change` label).
+  - Requirement: Mail shall be delivered through `MAILER_DSN` (SES over SMTP in test and prod, MailCatcher locally); `symfony/amazon-sqs-messenger` and `symfony/amazon-mailer` shall be removed with the SQS and SES services, env keys and compose services. OQ-8 is closed pending org confirmation: the avatar store (finding F15) uses `async-aws/s3`, an S3-protocol client used
+    against R2 with no AWS credentials, because the org plan v1.3 row "keep the AWS SDK out" is read as excluding `aws/aws-sdk-php` (this reading is reported to the org), so `aws/aws-sdk-php`, the whole `Aws` layer and both ruleset entries are removed and an `AsyncAws` layer narrowed to the avatar-store paths (`S3ClientFactory`, `S3AvatarStorage`) is added. `deptrac.yaml` is
+    protected: it changes only through maintainer approval (the `approved-config-change` label).
   - Acceptance: mail integration test; composer gate; `make deptrac` green after the maintainer-approved layer removal
   - Org ref: FR-58, FR-54, NFR-24
   - Stories: S14.5
