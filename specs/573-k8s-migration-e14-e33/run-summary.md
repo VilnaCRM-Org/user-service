@@ -1042,13 +1042,31 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
    row per user, never purged, removed with the user on erasure). The index count is four partial indexes plus the
    `user_id` index.
 3. `--event-id` matched every role: VALID. `--event-id` acknowledges every unacknowledged `failed` row of the event (all
-   message roles) and `--message-role` narrows it to one row; mirrored in US-ADR-9, T14.2.3, T14.2.6, T14.15.1 and T14.15.3.
+   message roles) and `--message-role` narrows it (see pass 2 of round 25); mirrored in US-ADR-9, T14.2.3, T14.2.6, T14.15.1 and T14.15.3.
 4. Round 24 wording: the entry now says "the `confirmation_intent_heads` table" instead of a partial index on a head table.
 5. Carried nits: the relay only reads the head, by primary key, without a lock; the no-head race is documented and has a
    T14.2.6 case (the later commit wins the head, the earlier link stays valid only while owner-current);
    `latest_intent_id` has no foreign key to `mail_deliveries`; each relay pass refreshes
    `user_service_worker_heartbeat_age_seconds`, so the heartbeat-stale alert covers `worker-outbox`; the third-review entry
    on the shared `workers.yaml` is marked as superseded for that part.
+
+Pass 2 of round 25 (independent review of the first pass, all findings applied):
+
+1. Breaker wording: the sentences that said a relay-wide failure never ends a row `failed` or clears its payload now make
+   `rcpt_breaker` the exception (at the cap it ends `failed` with `max_attempts` and clears the payload); every cap of
+   "at most `MAIL_RELAY_RCPT_REJECTION_BREAKER - 1` rows per window" and its T14.2.6 assertions say "rows that fail with
+   `permanent_rejection`"; US-ADR-9 states the residual that during an open breaker a mail gives up after about
+   `MAIL_DELIVERY_MAX_ATTEMPTS` passes, with the `max_attempts` page as the safety net.
+2. Cutover residual: confirmation tokens mailed before S14.2 have no head row, so a failed resend commit can invalidate such
+   a link; the window is the 24 h TTL around the cutover and the user can resend. Stated in US-ADR-9 and T14.2.3.
+3. Erasure: the new `UserDeletedMailRecordsSubscriber` (User `EventSubscriber`, next to `UserDeletedCacheInvalidationSubscriber`;
+   `DeleteUserCommandHandler` already records `UserDeletedEvent`) deletes the user's `confirmation_intent_heads` row and
+   `mail_deliveries` rows by `user_id`; it is in the T14.2.3 Files and has a T14.2.6 case. Export stays "the key a later
+   export would use".
+4. Step 0 of US-ADR-9 lists `user_id` among the columns written at the intent insert.
+5. `--message-role` requires `--event-id` and matches the rows of that event and role, one per subscriber; US-ADR-9, T14.2.3,
+   T14.2.6, T14.15.1 and T14.15.3 match, and `--message-role` alone is rejected.
+6. US-ADR-9 names T14.15.3 as the runbook task of the acknowledge command.
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
@@ -1058,8 +1076,8 @@ The checksum table below was regenerated after the final Prettier run. It has no
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `792643f95f25b4d4981dc827eda697c548557c7fa5da71a32482b7273e2392b8` |
-| `epics.md`                    | `432feeed4b2f631e8d010aee861756ea8e094ef967c471d0d2682c20d74c3154` |
+| `architecture.md`             | `9ddf0bccfefab6ef1d072b263bd0fe005b2e14069ebc3438cf60ce54baeac851` |
+| `epics.md`                    | `fd78be9be9350215da91d99dd1911bdec1ef116461070087150e829c72bc10a6` |
 | `implementation-readiness.md` | `f9c3d84a77b7fc22c763194c1e620fbab525d20c9c874c74830d1ea203a4f513` |
 | `prd.md`                      | `8c1543476c709d8707da071434f66b5c48d19e6d4e317359dd088a369404b1c1` |
 | `product-brief.md`            | `f45ead5969c808cf42ecc804d9a4b01f9525d2ba63fe4ebb57d9243a326be686` |
