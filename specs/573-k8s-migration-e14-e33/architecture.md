@@ -8,25 +8,30 @@ VilnaCRM-Org/bootstrap-infrastructure#311 (ADR-4 is the Pooler decision). Repo A
 ## 1. Current and target at a glance
 
 ```text
-CURRENT (AWS)                                   TARGET (Kubernetes, in the cluster)
+LEGACY (AWS)                                        TARGET (Kubernetes, in the cluster)
 -------------------------------------------     -------------------------------------------------
-client -> API Gateway/ALB -> FrankenPHP         client -> gateway (route file) -> Rollout (canary)
+client -> API Gateway/ALB -> FrankenPHP         client -> Cloudflare Tunnel -> gateway -> Rollout
   Doctrine ODM  -> MongoDB / DocumentDB            Doctrine ORM -> PgBouncer (CNPG Pooler, txn mode)
   Messenger     -> SQS (+ LocalStack in dev)                      -> PostgreSQL 19 database `users`
   EMF           -> CloudWatch (via stdout)         Messenger     -> shared Kafka transport (+ outbox)
   Symfony Mailer-> SES API (ECS task role)         Prometheus    -> /metrics (management port) -> VM
-  cache/lockout/OAuth state/limiter -> Redis       SMTP (SES over 587, Secret) via MAILER_DSN
-  supervisord, 2 programs x 10 consumers       Valkey (standalone, TLS, ACL user)
+  cache/lockout/OAuth state/limiter -> Redis       SMTP (SES over 587, SealedSecret) via MAILER_DSN
+  supervisord, 2 programs x 10 consumers       Valkey (Sentinel, TLS, ACL user)
   image runs as root, generates keys, bakes .env   workers x2 + outbox relay; PreSync migrate Job
   ECR (OIDC publish workflow)                      non-root read-only image; keys from SealedSecret
                                                    GHCR digest, cosign, deploy/prod promotion
                                                    verify Jobs in TEST, reviewer on prod
 ```
 
-Request path in the target: caller (crm or website, flag `user-service.k8s-exposure`) -> gateway route
+Request path in the target: caller (crm or website, flag `user-service.k8s-exposure`) -> Cloudflare Tunnel (the only public entry; the edge is a ClusterIP Service) -> gateway route
 `deploy/routes/user-service.json` -> `user-service` Service -> Rollout pods (FrankenPHP worker mode, 2 in
-prod, 1 in test). Pods reach PgBouncer (`rw` Pooler), Valkey, Kafka, the relay proxy (flags), SMTP, the avatar object store (an S3-compatible endpoint, 443) and
+prod, 1 in test). Pods reach PgBouncer (`rw` Pooler), Valkey, Kafka, the relay proxy (flags), SMTP (the SES SMTP endpoint, 587), the avatar object store (an S3-compatible endpoint, 443: Cloudflare R2 on the target platform, because no AWS bucket remains besides the Pulumi state bucket) and
 OAuth provider hosts on 443; nothing else (default-deny NetworkPolicy with positive egress tests).
+
+Hosting target (org decision of 2026-12-12, plan version 1.3, issue #307): one HA k3s cluster on three Contabo Cloud VPS 8 nodes (8 vCPU and 24 GB each) in the EU, with embedded etcd and flannel `wireguard-native`, shared by every service. Test and prod are namespaces of it, `user-service` and `user-service-test`, isolated by quotas, a lower PriorityClass for test and a
+default-deny NetworkPolicy. A rehearsal node in a second region takes cluster upgrades first, restores the PostgreSQL backups every week and is the warm standby for the loss of the EU site. Cloudflare Tunnel is the only public entry and the edge runs as a ClusterIP Service; cert-manager issues origin certificates with DNS-01; storage is `local-path` on NVMe, claimed only by
+the platform's CloudNativePG, Kafka and Valkey volumes. PostgreSQL runs on CloudNativePG with backups to Cloudflare R2, Kafka has three KRaft brokers with replication factor 3 and no backup (disaster recovery is the outbox replay) and Valkey runs behind Sentinel. What remains on AWS is Amazon SES (mail stays SES over SMTP), the Pulumi state bucket with its KMS key, Budgets,
+EventBridge, CloudTrail and Access Analyzer; the service holds no AWS credentials.
 
 ## 2. Component view (what changes where)
 
@@ -428,12 +433,15 @@ its message, with no token state.
    intent of a user is kept in a head table, `confirmation_intent_heads` (`user_id varchar(255) PRIMARY KEY`, `latest_intent_id bigint NOT NULL`, `token_hash` NOT NULL), created in the T14.2.3 migration, because the bundle forbids advisory locks behind the Pooler (`make pg-pooler-check`).
    In the confirmation intent transaction the writer first reads the old head, `SELECT latest_intent_id, token_hash FROM confirmation_intent_heads WHERE user_id = :u FOR UPDATE` (absent on a first registration), which serialises the resends of one user on that row, then inserts the intent row (the identity `id` is assigned by the database), then upserts the head with `INSERT
 ... ON CONFLICT (user_id) DO UPDATE SET latest_intent_id = :id, token_hash = :hash`.
-   The lock order is fixed: the writer locks the head row and only then inserts a delivery row, and the relay only reads the head, by primary key, without a lock, so the two cannot deadlock. `latest_intent_id` has no foreign key to `mail_deliveries`, because the purge deletes delivery rows and the validator uses the head's `token_hash`, never the delivery row. When no head row
+   Every intent writer first reads the user row with `SELECT 1 FROM users WHERE id = :u FOR SHARE` inside its transaction and skips a user that no longer exists (no token state, no head, no intent); a delete that commits later waits for the writer, so the subscriber's delete below sees the writer's rows. This is the primary mechanism against an orphan head row; the cleanup
+   command also deletes `confirmation_intent_heads` rows whose user is gone, as a safety net only. The lock order is fixed: the writer locks the user row, then the head row, and only then inserts a delivery row, and the relay only reads the head, by primary key, without a lock, so the two cannot deadlock. `latest_intent_id` has no foreign key to `mail_deliveries`, because the
+   purge deletes delivery rows and the validator uses the head's `token_hash`, never the delivery row. When no head row
    exists yet, a registration and an immediate resend can both insert: the `FOR UPDATE` read locks nothing, both transactions insert their intent, the primary key serialises the two upserts and the later commit wins the head, so the earlier link stays valid only while its token is owner-current. Accepted residual: confirmation tokens mailed before S14.2 have no head row, so a
    resend whose commit fails can invalidate a link mailed before the deploy; the window is the 24 h token TTL around the cutover, and the user can request another resend. The latest committed intent is the head, read by primary key through
    `findLatestConfirmationTokenHash(string $userId): ?string` of the User Domain port `ConfirmationIntentHeadRepositoryInterface`, on which the
-   validator depends; the head of a rolled-back transaction never exists. On a user delete, `DeleteUserCommandHandler` already records `UserDeletedEvent`, and the new subscriber `UserDeletedMailRecordsSubscriber` (next to the existing `UserDeletedCacheInvalidationSubscriber`, retryable and idempotent) deletes the user's `confirmation_intent_heads` row and `mail_deliveries`
-   rows by `user_id`, so a pending mail of a deleted user is dropped.
+   validator depends; the head of a rolled-back transaction never exists. On a user delete, `DeleteUserCommandHandler` already records `UserDeletedEvent`, and the new subscriber `UserDeletedMailRecordsSubscriber` (next to the existing `UserDeletedCacheInvalidationSubscriber`, retryable and idempotent) depends only on ports:
+   `ConfirmationIntentHeadRepositoryInterface::deleteByUserId(string $userId): void` and `MailDeliveryRepositoryInterface`. It deletes the user's `confirmation_intent_heads` row and every `mail_deliveries` row of the user except an unacknowledged `failed` row, whose `payload` and any other personal data it clears instead, keeping the row until `app:acknowledge-mail-failures`
+   acknowledges it, after which the purge removes it as usual, so a pending mail of a deleted user is dropped and no failure goes unseen. Its deletes do not touch `user_service_mail_deliveries_purged_total`.
    The superseded key is the `token_hash` of the old head read under that lock; after the commit the writer deletes that digest key, best effort, but never the digest of the owner-current token or of the new head (a leftover key is rejected by the rule above and expires with its TTL).
    A failed commit, two concurrent resends whose commits both fail, resends whose commits come out of their save order and a Valkey error after the failed commit therefore never invalidate a link that was actually mailed (the link on the latest committed intent stays valid), and no restore step, no `PTTL` read and no Lua script exist: the token of a failed resend was never
    mailed and nobody holds it. Confirming a link whose token is not owner-current costs one PostgreSQL read of the head row by primary key.
@@ -458,7 +466,8 @@ SET lease_token = :new, lease_expires_at = :new_expiry, attempts = attempts + 1 
    `confirm_new_address`
    `email_change_requests` by `confirmation_token_hash` and with
    the role `notice_old_address` by `cancellation_token_hash`. A token is current only when its store returns it, it is unused
-   (`is_used` is false for a reset token) and the store's own expiry has not passed (the Valkey TTL, `PasswordResetToken::isExpired()` on `expires_at`, `EmailChangeRequest::isExpired()` on `expires_at`). A token that is gone, superseded, used or expired turns the row into the terminal status `skipped` by `UPDATE mail_deliveries SET status = 'skipped', payload = NULL WHERE event_id
+   (`is_used` is false for a reset token) and the store's own expiry has not passed (the Valkey TTL, `PasswordResetToken::isExpired()` on `expires_at`, `EmailChangeRequest::isExpired()` on `expires_at`). For every row, token-free notices included, the relay and the fast path also read the user by primary key, and a user that no longer exists is not current: the row ends
+   `skipped` with `payload` NULL, so mail does not reach a deleted user in the gap before the subscriber's delete runs; the residual is that a row already `claimed` and mid-send still goes out. A token that is gone, superseded, used or expired turns the row into the terminal status `skipped` by `UPDATE mail_deliveries SET status = 'skipped', payload = NULL WHERE event_id
 = :e AND event_type = :t AND subscriber = :s AND message_role = :r AND status = 'claimed' AND lease_token = :token`, with `sent_at` left NULL, and logs `Skipped a confirmation e-mail whose token is no longer current` (the same line with `password reset` or `e-mail change` for the other kinds); nothing is sent. Otherwise send the `payload` of the claimed row over SMTP directly
    (the mail
    decision above, `MAILER_DSN` of US-FR-9, with the SMTP timeout of US-FR-3, called through the Symfony Mailer `TransportInterface` or a mailer built without a message bus, because `MailerInterface::send()` with Messenger routing would dispatch `SendEmailMessage` onto `user.mail.v1`; called by the fast path or
@@ -512,7 +521,8 @@ an attempt (step 1). Each relay pass touches the heartbeat file and refreshes `u
 are only the fast path. The purge
 is a cutoff for the rows the relay could not send before the longest token lifetime: it selects `pending`, `claimed` and `skipped` rows with a `token_hash` by the immutable `created_at` (not by `next_attempt_at`, which moves on every release) older than that lifetime, a backstop for the currency check, which already skips an expired token; a row without a token is never
 selected. The same purge applies the retention rule: `sent` rows are purged by `sent_at` and `failed` rows with `acknowledged_at` set by `failed_at` once older than a fixed window of 30 days (a configured value
-that is never below the 14-day dead-letter retention of US-ADR-19, the longest redrive horizon the bundle defines; the bundle defines no `processed_messages` retention, so none is longer; an unacknowledged `failed` row is never deleted) and deletes them, so the table does not grow without bound; each deleted `pending` or `claimed` row (not a `skipped` one, which is a normal
+that is never below the 14-day dead-letter retention of US-ADR-19, the longest redrive horizon the bundle defines; the bundle defines no `processed_messages` retention, so none is longer; neither the purge nor the erasure ever deletes an unacknowledged `failed` row) and deletes them, so the table does not grow without bound; each deleted `pending` or `claimed` row (not a
+`skipped` one, which is a normal
 terminal outcome, and not a `sent` or `failed` one,
 which is counted when it ends) increments
 `user_service_mail_deliveries_purged_total`, and the mail-delivery alert of T14.15.1 fires on any
@@ -556,9 +566,10 @@ never contain user id, e-mail or token. Logs: Monolog JSON formatter on stdout a
 
 ### US-ADR-11 Mail by SMTP
 
-Decision: `MAILER_DSN=smtp://<user>:<pass>@email-smtp.<region>.amazonaws.com:587` supplied by a SealedSecret
+Decision: `MAILER_DSN=smtp://<user>:<pass>@email-smtp.<region>.amazonaws.com:587` supplied by a SealedSecret (sealed with the shared cluster key, one per namespace)
 in test and prod, `smtp://mailer:1025` locally; `symfony/amazon-mailer` is removed. The egress policy allows
-587 only for pods labelled `vilna.io/egress=external` (FR-29). All application mail, token-free notices included, is written as a `mail_deliveries` intent and sent over SMTP by the mail relay or its fast path from the committed intent (US-ADR-9); none of it goes through `send-email` or a Kafka topic, so `user.mail.v1` is not created.
+587 only for pods labelled `vilna.io/egress=external` (FR-29), and only to the SES SMTP endpoint (the destination is an `ipBlock` or an FQDN rule, whichever the platform's NetworkPolicy offers, kept in the chart values), so the pods that send, the workers and `worker-outbox` with the mail relay, carry the label and no other pod can reach 587; T14.13.3 holds the positive and
+the denied probe. All application mail, token-free notices included, is written as a `mail_deliveries` intent and sent over SMTP by the mail relay or its fast path from the committed intent (US-ADR-9); none of it goes through `send-email` or a Kafka topic, so `user.mail.v1` is not created.
 
 ### US-ADR-12 Flags
 
@@ -581,7 +592,8 @@ third worker (`worker-outbox`, which also runs the mail relay loop; its Deployme
 for the other's merge); a PreSync Job `migrate` (`php bin/console doctrine:migrations:migrate
 --no-interaction --all-or-nothing`); a cleanup CronJob; startup and liveness probe `/healthz`, readiness
 `/api/health`; `preStop` sleep and a grace period longer than drain; resources sized from the P2 capacity
-data; `values.schema.json` makes missing keys fail the render. Worker replicas are fixed (no HPA) because
+data and bounded by the shared cluster (three Cloud VPS 8 nodes of 8 vCPU and 24 GB, shared by every service and by the `-test` namespace, so requests stay small and the namespace quota and the lower test PriorityClass decide), the chart names no storage class and holds no PVC (the platform's volumes use `local-path` on NVMe), web pods are spread over the nodes;
+`values.schema.json` makes missing keys fail the render. Worker replicas are fixed (no HPA) because
 Kafka partitions bound consumer scaling; the web Rollout uses HPA bounds inside the fixed nodes.
 
 ### US-ADR-14 Data move tooling (A1-false)
@@ -655,7 +667,7 @@ Rollback window: while the freeze is held no live application write reaches Post
 writes (the import and the outbox replay) do, and those are copies of the old store, so a route back to the unchanged old store loses nothing, provided the shared `messenger-consume` worker is restarted and confirmed consuming and the old web instances are scaled back up and healthy before the route goes back or the freeze is lifted. Lifting the freeze, after the post-switch
 checks, is the point of no return:
 from then on PostgreSQL holds live application writes that the old store lacks, so the runbook (T14.11.3) allows no route back to it and
-recovers forward (a fix or a PostgreSQL point-in-time restore). The old store stays snapshotted (US-NFR-12).
+recovers forward (a fix or a PostgreSQL point-in-time restore from the pgBackRest backups in Cloudflare R2; a CloudNativePG on-demand backup is taken at the freeze and again once the import verify passes, so the restore points are known, and the weekly restore drill on the rehearsal node proves the path). The old store stays snapshotted (US-NFR-12).
 
 ### US-ADR-15 Test architecture on PostgreSQL
 
@@ -684,7 +696,8 @@ from the same SHA (assumption A4); the prod suite cannot test authenticated flow
 
 Decision: a domain-event subscriber (`AuthAuditLogEventSubscriber`) writes one structured line per authentication
 event to the Monolog channel `auth_audit` (`audit_event`, `user_id`, `source_ip`, `session_id`, `outcome`,
-`event_id`, `event_type`, `trace_id`). The events already carry `ipAddress`, so no request-time code is added. The user id is
+`event_id`, `event_type`, `trace_id`). The events already carry `ipAddress`, so no request-time code is added. `source_ip` is the client address that the gateway forwards: Cloudflare Tunnel is the only entry, the gateway sets the address from `CF-Connecting-IP`, and the service takes it from the gateway only (a NetworkPolicy ingress rule lets only the gateway reach the
+`user-service` Service and the trusted-proxy setting names only the gateway), never from a `Forwarded` or `X-Forwarded-For` header that a caller supplies. The user id is
 used when the account exists; for an unknown account the line holds the salted SHA-256 of the normalized e-mail,
 never the e-mail. Fields come from an allow-list, not from `toArray()`, and `SensitiveDataRedactionProcessor`
 runs on the channel. Vector routes the channel to the 400-day audit lane (S36.15); the hot store keeps 3 days.
@@ -701,14 +714,14 @@ lockout check. After a loss the counters and locks restart empty; the effect (an
 window) is accepted. The in-app limiters keep their state in the same store (`cache.app` in `config/packages/rate_limiter.yaml`),
 so they restart empty too and are no mitigation; the bound is the edge rate limit of the API gateway, which keeps its own
 state, and the fail-closed rule above. The client uses `rediss://`
-with an ACL user (S36.42). Today's behaviour is observed first (F20) and the decision is checked against it.
+with an ACL user (S36.42) and a Sentinel-aware DSN, so it follows a promotion of the replica. Today's behaviour is observed first (F20) and the decision is checked against it.
 
 ### US-ADR-19 Dead-letter retention and redrive
 
 Decision: every `.dlq` topic is declared with `retention.ms` of at least 1,209,600,000 (14 days); `app:messenger:redrive`
 republishes dead-lettered records to the source topic with the original `event_id` and `event_type`, and consumers deduplicate by the pair (an e-mail subscriber then checks each `message_role` row of its pair on its own, and a stranded role row of a redriven record that `processed_messages` skips is sent by the mail relay, not by the redelivery),
 so a redriven or snapshot-restored record has one effect. Alerts fire for consumer lag, for any record sitting in a
-dead-letter topic and for the outbox backlog age. The broker stays a single node with replication factor 1 (P-D7);
+dead-letter topic and for the outbox backlog age. The platform's Kafka has three KRaft brokers with replication factor 3 and minimum ISR 2 (org decision of 2026-12-12, which settles P-D7 in favour of HA), producers use `acks=all`, and there is no Kafka backup: disaster recovery is the replication plus the outbox replay;
 the outbox is what keeps events during an outage.
 
 ## 5. Deployment architecture and dependency map
@@ -825,16 +838,16 @@ S33.4, S14.3, S14.17, S14.12, S14.13 ties with it (see `epics.md` section 4).
   - Mitigation: expedited path keeps the reviewer and is logged; OQ-10
   - Story: S14.7
 - **ID:** US-R12
-  - Risk: single-zone outage is a rebuild with an RTO in hours, where the AWS stack used two zones
+  - Risk: loss of the whole EU site is a restore onto the rehearsal node with a measured RTO, where the legacy AWS stack used two zones
   - Likelihood / impact: L / H
   - Mitigation: accepted by the owner (P-D7); measured RTO and RPO signed before any step above 5 percent
   - Story: S14.13, S14.12
 
 ## 7. Quality attribute view
 
-Availability: canary with verify Jobs in TEST and an analysis step in prod, PDB, 2 replicas, expand-only migrations; one zone only, an accepted trade-off (P-D7) with measured RTO and RPO. Consistency: single database transaction for
+Availability: canary with verify Jobs in TEST and an analysis step in prod, PDB, 2 replicas, expand-only migrations; three nodes of one provider region with a rehearsal node in a second region, so the loss of the EU site is a restore onto the rehearsal node (P-D7, settled in favour of HA by the org decision) with measured RTO and RPO. Consistency: single database transaction for
 aggregate plus outbox; guards atomic. Security: unchanged hashing and encryption, keys from Secrets, no AWS
-credentials, hardened pods. Performance: p95 budgets after P2; PgBouncer pooling; worker mode retained.
+credentials (the SES SMTP credentials are a SealedSecret), hardened pods. Performance: p95 budgets after P2; PgBouncer pooling; worker mode retained.
 Observability: metrics, JSON logs, trace id, a Perses dashboard, alert rules with runbook links, Slack and issue routing, authentication audit lines in a 400-day archive. Maintainability: Deptrac layers intact, no new class-type
 directories without maintainer approval (`code-organization`). Portability: SMTP, Kafka, PostgreSQL,
 Valkey, no cloud SDK.

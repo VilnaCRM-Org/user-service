@@ -1070,17 +1070,63 @@ Pass 2 of round 25 (independent review of the first pass, all findings applied):
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 26 (carried review items and the hosting alignment of org plan 1.3)
+
+Carried items:
+
+1. Mail to a deleted user: the relay and the fast path read the user by primary key for every row, token-free notices
+   included; a missing user is not current and the row ends `skipped`. The residual is stated: a row already `claimed`
+   and mid-send still goes out.
+2. Orphan head row: the primary mechanism is that every intent writer reads the user row `FOR SHARE` in its transaction
+   and skips a user that no longer exists, so a later delete waits for the writer and the subscriber sees its rows. The
+   cleanup command also deletes head rows whose user is gone, as a safety net only. The lock order is user row, head
+   row, delivery row.
+3. Erasure and unacknowledged failures: `UserDeletedMailRecordsSubscriber` does not delete an unacknowledged `failed`
+   row; it clears its payload and other personal data and keeps it until acknowledged, then the purge removes it. The
+   rule is scoped to the purge and the erasure in US-ADR-9 and T14.2.3.
+4. The subscriber's deletes do not touch `user_service_mail_deliveries_purged_total` (stated once, in US-ADR-9).
+5. Ports: `ConfirmationIntentHeadRepositoryInterface` gains `deleteByUserId(string $userId): void` and `deleteOrphaned(): int`;
+   the new `MailDeliveryRepositoryInterface` has `deleteByUserId` and `clearPayloadsOfUnacknowledgedFailedByUserId`, with a
+   DBAL implementation. The subscriber depends only on ports. T14.2.6 gains the cases.
+
+Hosting alignment (org plan version 1.3, issue #307, section 10.6 of its migration strategy): one HA k3s cluster on
+three Contabo Cloud VPS 8 nodes in the EU, namespaces `user-service` and `user-service-test`, a rehearsal node in a second
+region, Cloudflare Tunnel as the only public entry, cert-manager with DNS-01, `local-path` storage on NVMe, CloudNativePG
+with backups to Cloudflare R2 and a weekly restore drill, Kafka with replication factor 3 and no backup, Valkey with
+Sentinel, and only SES, the state bucket and its key, Budgets, EventBridge, CloudTrail and Access Analyzer left on AWS.
+
+1. Architecture section 1: the diagram column is marked legacy (AWS), the target path runs through the tunnel, and a new
+   hosting paragraph states the decision. The avatar store is an S3-compatible endpoint, Cloudflare R2 on the target
+   (OQ-8 still decides the client library).
+2. US-ADR-11: the SES SMTP credentials are a SealedSecret per namespace; the egress rule allows 587 only to the SES SMTP
+   endpoint for the sending pods. T14.13.3 names the SES endpoint and R2.
+3. US-ADR-17 and T14.18.2: the client address is the one the gateway forwards from `CF-Connecting-IP`; a NetworkPolicy
+   ingress lets only the gateway reach the service, and a caller-supplied `X-Forwarded-For` is never used. T14.7.2 holds the
+   ingress rule.
+4. US-ADR-13 and T14.7.2, T14.7.12: resources are sized for the shared nodes (8 vCPU and 24 GB each), the namespaces are
+   named, and the chart names no storage class (`local-path` on NVMe is the platform's).
+5. US-ADR-18 and T14.16.3: a Sentinel-aware Valkey DSN. US-ADR-19 and T14.3.5: replication factor 3, minimum ISR 2,
+   `acks=all`, no Kafka backup. T14.3.1: the arm64 note is replaced (images stay multi-arch).
+6. Backups and the E33 cutover: the point-in-time restore comes from the pgBackRest backups in R2, with CloudNativePG
+   on-demand backups at the freeze and after the import verify (architecture section 5, T14.11.1); T14.13.6 records the
+   restore on the rehearsal node.
+7. The availability wording that assumed one zone (US-R12, the risk row, the quality view, US-P-11, US-P-12, US-P-14 and
+   US-P-15 rows) now describes the three-node cluster and the rehearsal node; P-D7 is settled in favour of HA.
+8. implementation-readiness.md gains the finding PA-9.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `9ddf0bccfefab6ef1d072b263bd0fe005b2e14069ebc3438cf60ce54baeac851` |
-| `epics.md`                    | `fd78be9be9350215da91d99dd1911bdec1ef116461070087150e829c72bc10a6` |
-| `implementation-readiness.md` | `f9c3d84a77b7fc22c763194c1e620fbab525d20c9c874c74830d1ea203a4f513` |
+| `architecture.md`             | `593e13831bdf78f1af3b47b687064d9ebd04865d97870a928df7319029ad1f36` |
+| `epics.md`                    | `3ec9a2b90ac0a02344b632a70f46edfe5a4132aca2b9d74908db3bcbcae0e1aa` |
+| `implementation-readiness.md` | `f301284adbc05e9ac0a8286b17b218e7c15bce5cc8420561a0add8b5d6eadcb1` |
 | `prd.md`                      | `8c1543476c709d8707da071434f66b5c48d19e6d4e317359dd088a369404b1c1` |
-| `product-brief.md`            | `f45ead5969c808cf42ecc804d9a4b01f9525d2ba63fe4ebb57d9243a326be686` |
+| `product-brief.md`            | `7a5a92fca9d85c1eb65dc762f28022f977c3c0aa0faba2ced262bbc25c1d5095` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
 This file cannot contain its own hash.

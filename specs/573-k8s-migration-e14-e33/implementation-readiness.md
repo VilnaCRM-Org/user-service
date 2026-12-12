@@ -135,16 +135,17 @@ Readiness check re-run on the amended bundle:
 
 Self-check findings of the amendment:
 
-| ID   | Finding                                                                                                                                                   | State                            |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| PA-1 | The repo sizes exceed the org sizes by about 8 days in total (section 5)                                                                                  | open, reported to the org        |
-| PA-2 | Org S36.1 does not require `git diff --exit-code` or a credential-free gate; `ci-release` carries both                                                    | open, org change in section 6    |
-| PA-3 | A deployed smoke needs an HTTP-only suite because the Behat contexts use the in-process kernel and the database (F18); the full Behat suite stays binding | handled by T14.14.1 and T14.14.9 |
-| PA-4 | The prod smoke is read-only (org S36.4), so authenticated prod flows are an accepted residual                                                             | accepted residual                |
-| PA-5 | A second image for the smoke runner needs the shared workflow to publish it (A4)                                                                          | assumption, org confirmation     |
-| PA-6 | Where the signed S36.44 record lives and whether `flags-lint` is a platform or repo script (A5)                                                           | assumption, owner decision       |
-| PA-7 | OQ-7 default said cascade; org decided option A, no cascade (independent review B1)                                                                       | closed, bundle fixed             |
-| PA-8 | S33.6 reaches wave 5 in this bundle and wave 4 in the org table                                                                                           | open, reported to the org        |
+| ID   | Finding                                                                                                                                                                            | State                            |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| PA-1 | The repo sizes exceed the org sizes by about 8 days in total (section 5)                                                                                                           | open, reported to the org        |
+| PA-2 | Org S36.1 does not require `git diff --exit-code` or a credential-free gate; `ci-release` carries both                                                                             | open, org change in section 6    |
+| PA-3 | A deployed smoke needs an HTTP-only suite because the Behat contexts use the in-process kernel and the database (F18); the full Behat suite stays binding                          | handled by T14.14.1 and T14.14.9 |
+| PA-4 | The prod smoke is read-only (org S36.4), so authenticated prod flows are an accepted residual                                                                                      | accepted residual                |
+| PA-5 | A second image for the smoke runner needs the shared workflow to publish it (A4)                                                                                                   | assumption, org confirmation     |
+| PA-6 | Where the signed S36.44 record lives and whether `flags-lint` is a platform or repo script (A5)                                                                                    | assumption, owner decision       |
+| PA-7 | OQ-7 default said cascade; org decided option A, no cascade (independent review B1)                                                                                                | closed, bundle fixed             |
+| PA-8 | S33.6 reaches wave 5 in this bundle and wave 4 in the org table                                                                                                                    | open, reported to the org        |
+| PA-9 | Hosting target of org plan 1.3 (Contabo k3s, Cloudflare Tunnel, R2 backups, SES only on AWS) replaces the EC2, EBS and S3 assumptions; the avatar store endpoint on R2 awaits OQ-8 | handled in round 26              |
 
 ## 3. Findings of the independent review
 
