@@ -1235,7 +1235,7 @@ Each finding was checked against the text before the fix. All four were valid.
    distinct in the audit `source_ip` and in the sign-in limiter keys. (The "never from its own peer address" clause is superseded by the round 28 follow-up: counted peer-address fallback.)
 3. Outbox replay: published `outbox_messages` rows are kept for `OUTBOX_PUBLISHED_RETENTION_DAYS` (default 14, the
    recovery window of the 14-day dead-letter retention) and purged by a fourth cleanup command,
-   `app:cleanup-published-outbox` (T33.7.2 now runs four). The new command `app:replay-outbox --from --to` republishes
+   `app:cleanup-published-outbox` (T33.7.2 now runs four; superseded in round 29). The new command `app:replay-outbox --from --to` republishes
    the rows of a `published_at` window with the original `event_id`, `event_type` and key, leaving `published_at`
    unchanged; consumers deduplicate. The text is in T14.3.3 (with tests), the DR paragraph of US-ADR-19, the PRD recovery
    record and T14.13.6. No id was added, so the counts are unchanged.
@@ -1258,14 +1258,33 @@ Round 28 follow-up (independent review):
 3. The sentence that commits out of save order never invalidate a mailed link now says that the link on the latest
    committed intent always stays valid, with the stated save A, save B, commit and mail B, commit A residual excepted.
 
+### Round 29 (automated review of 15bdbb4)
+
+Each finding was checked against the text before the fix.
+
+1. Delayed owner write after a user delete: the head check of `saveOwner()` is not atomic with the delete of the head and
+   the owner key, so the write can recreate an owner key for a deleted user. The finding is not a hole, so no fence
+   (generation, tombstone or cutoff) is added: no consumer accepts a token without its user. The relay and the fast path
+   read the user row by primary key and end the row `skipped` for a missing user, and `ConfirmUserCommandHandler` loads
+   the user through `GetUserQueryHandler`, which fails with not found for a deleted user; user ids are not reused. The
+   stray key is inert and expires with its 24 h TTL. US-ADR-9 and T14.2.3 state this, and T14.2.6 gains the interleaving
+   (the subscriber deletes the head, the delayed write recreates the owner key, nothing validates).
+2. T33.7.2 and the outbox purge: S33.7 does not depend on S14.3, so T33.7.2 now runs the three cleanup commands that
+   exist when S33.7 ships (T33.7.1, T33.7.4, the T14.2.3 mail purge) and T14.3.3 adds the fourth, the outbox purge, to the
+   cleanup values once S14.3 has shipped. S14.3 gains the repo dependency on S33.7 (header and the list of effective
+   waves). S33.7 is wave 4 and S14.3 wave 5, so no wave moves and the schedule and the critical path are unchanged.
+   The earlier round 28 statement that T33.7.2 runs four commands is superseded in round 29.
+
+Counts after this round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `1870ef585af01e30d23e332730c6f015c1f36e9ad97627966bf72150d2f33f5d` |
-| `epics.md`                    | `381d9fe479ebf67e7777f24c9531a7cbd6d131650ce075ac3faf27c4cdbbd2c8` |
+| `architecture.md`             | `a73911c025a806e4f3b4e0f4872ab5c9e9eb739919859a5d41d660d1875696d5` |
+| `epics.md`                    | `eb6e98bfbc60ff71520ae4f53f37665871af77d5008f34ddda6e8ed05ccba947` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
