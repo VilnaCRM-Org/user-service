@@ -1152,7 +1152,7 @@ Automated review comments:
   effort, the head covers a failed write); the digest key is written before and must succeed. A failed commit never
   touches the owner key. Residual: a save that commits later supersedes (save A, save B, commit and mail B, commit A) (the owner-key fallback is superseded in round 28: the head is authoritative).
 - B (4896950454): the writer checks the digest write result and aborts the transaction otherwise (`saveDigest()`);
-  `saveOwner()` runs after the commit. Named in T14.2.3.
+  `saveOwner()` runs after the commit. Named in T14.2.3 (resend only; registration included from round 31, superseded in round 31).
 - C (4896950451): the user-row rule covers the token-free notice writers and the redrive path; T14.2.6 gains a case.
 - D (4896950461): an `rcpt_breaker` release at the attempt cap ends `failed` with the new reason
   `rcpt_breaker_exhausted`, keeps its encrypted payload and pages; `app:acknowledge-mail-failures --requeue` (with
@@ -1298,14 +1298,45 @@ The finding was checked against the text before the fix.
 
 Counts after this round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
 
+### Round 31 (automated review of 6be6b67)
+
+Each finding was checked against the text and the repository code before the fix.
+
+1. Resend throttle after a failed owner write (4897618957): VALID. `ResendEmailProcessor::process()` reads the previous token
+   with `findByUserId()` (the owner key) and `ConfirmationTokenFactory::rotate()` copies its `timesSent` and
+   `allowedToSendAfter`. After a committed resend B whose `saveOwner()` failed, the owner key still holds the older token, so a
+   later resend copies the older cooldown and can pass before B's ends. US-ADR-9, T14.2.3 and T14.2.6 now read the throttle
+   state from the committed head: `findByHash` on the head hash, with a fallback to `findByUserId` only with no head row or an
+   expired head digest. A test covers a failed `saveOwner()` followed by a second resend.
+2. Delayed registration save against a resend (4897618966): VALID. The registration path is `UserRegisteredEventSubscriber`,
+   which runs after the user row commits, through the outbox, retries and redrive, and the resend needs only the user row
+   (its id is in the registration response), so the two can overlap. `RedisTokenRepository::save()` calls
+   `deleteSupersededTokenValue()`, which deletes the owner's digest key. Registration now uses the same digest-first,
+   post-commit owner protocol as a resend (`saveDigest()`, `saveOwner()`, no superseded delete). The earlier text that
+   scoped this protocol to a resend is superseded in round 31. T14.2.6 gains the case: resend B commits
+   and mails, then registration A fails its commit, and B's link, digest key and head stay valid.
+3. Stale `EmailChangeRequestedEvent` (4897618972): VALID. `EmailChangeRequestedEventSubscriber::__invoke()` runs
+   `deleteByUserId` and `save` with no ordering check, so a redriven or replayed older event replaces a newer request. The
+   rule is a per-user sequence (a timestamp rule was rejected, because `occurredOn` has a resolution of one
+   second, so two requests of one second cannot be ordered): `users.email_change_seq bigint NOT NULL DEFAULT 0` is
+   incremented under the user-row write lock (of T14.3.3), the event carries it as `sequence`, and `email_change_requests.request_seq`
+   (nullable, NULL counts as older) stores it. The writer skips an event whose `sequence` is at most the stored
+   `request_seq`, or whose `oldEmail` is no longer `users.email`. The columns come from T33.3.3 and T33.3.4, so T14.2.3
+   adds no ALTER TABLE; the ODM mappings stay unchanged. Sequence 0 (a legacy event) is stored as NULL, and the skip rule is `request_seq` not NULL and `request_seq >= sequence`: two legacy events keep the last-processed-wins behaviour, a late legacy event against a stored real sequence is skipped and a real sequence against a stored NULL is processed. The row lock is
+   `UserRepositoryInterface::findForUpdate()` in `UpdateUserCommandHandler`, wired in T14.3.3, so the rule takes effect once S33.4 and S14.3 have merged, with no new edge and no wave
+   change. T14.2.6 gains a late older event case, a same-second case, a two-legacy-events case and a late-legacy-event case.
+
+The waves, the dependencies and the critical path are unchanged. Counts after this round: unchanged (35 stories, 213 tasks,
+45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `f9559e9efa248ffc9c461b1f0a34f387d3e80033e79d1c713d0ed4bde3714f6f` |
-| `epics.md`                    | `abd40186355cb3c215b92646f227eab306348a1e375aff0879a99875effacf55` |
+| `architecture.md`             | `feb1aae51489df2a2dc9360257bf4f7f6ceb2e233e4881a2a2af6b972aee4b7a` |
+| `epics.md`                    | `0eac0948311306f6f079acbc915c15107588de2dd0807b4241801ab93eac0938` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
