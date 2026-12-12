@@ -779,8 +779,11 @@ foreign-key inserts and the `FOR KEY SHARE` reads of the other writers. A redeli
 Otherwise the subscriber skips the event, with no token state, no intent row and no mail, when `users.email` no longer equals the event's `oldEmail`, or when `sequence < users.email_change_seq`; otherwise it replaces the request. A skip is logged.
 The counter is read from the user row, not from the request row, so it still rejects an older event after the request row was consumed. Confirm and cancel delete the request in a transaction of their own that commits before the user update, and a delayed older event that read the old e-mail in that gap finds no request row, but its sequence is below the counter of any newer request, so
 it is skipped.
-The counter is incremented before an event is published, so it is at least the sequence of every published event. Only the latest event has `sequence` equal to the counter. A legacy event (0) is processed while the counter is 0, so two legacy events keep today's behaviour (the last processed wins), and it is skipped once a real request has incremented the counter.
-The lock order is consistent: `findForUpdate()` of `UpdateUserCommandHandler` (T14.3.3), the cancel command handler and this subscriber all take the user row first and the request row second, so they cannot deadlock.
+The counter is incremented before an event is published, so it is at least the sequence of every published event, and equals it only while no cancel or withdrawal has happened since the latest request; an event of any older request is always below it. `ConfirmEmailChangeCommandHandler` re-reads the user with `findForUpdate()` in its command transaction and checks first, before the
+expiry and duplicate-address branches, that `users.email` equals the consumed request's `oldEmail` and `users.pending_email` equals its `newEmail`; otherwise it throws `EmailChangeSupersededException` (409 Conflict) and changes nothing. The expiry and duplicate-address branches, which cancel the pending change, run only after that check, on the locked user. `completeEmailChange()` does
+not bump the counter. A legacy event (0) is processed while the counter is 0, so two legacy events keep today's behaviour (the last
+processed wins), and it is skipped once a real request has incremented the counter.
+The lock order is consistent: `findForUpdate()` of `UpdateUserCommandHandler` (T14.3.3), the cancel command handler, the confirm command handler and this subscriber all take the user row first and the request row they write second, with no separate request-row lock, so they cannot deadlock.
 
 ## 5. Deployment architecture and dependency map
 
