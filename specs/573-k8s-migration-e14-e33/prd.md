@@ -37,10 +37,11 @@ Notation: `US-FR-n` and `US-NFR-n` are user-service requirements. `Sx.y` are org
   - Requirement: Every Messenger handler and every domain-event subscriber shall be idempotent under redelivery, keyed by message or event id, and a static check shall fail the build for a handler without a declared idempotency strategy. Non-transactional effects (e-mail) shall in addition be claimed in a durable delivery record unique on `(event_id, event_type, subscriber,
 message_role)`, written as a pending intent by the writer that creates or saves the token (`RequestPasswordResetCommandHandler`, `SendConfirmationEmailCommandHandler`, or `EmailChangeRequestedEventSubscriber`), in the same transaction as the token state for the PostgreSQL token tables (a transaction of its own for a request-time writer, which leaves the send to the relay; the
     confirmation token lives in Valkey, so it is saved first and the intent is committed after it, and an orphaned token expires harmlessly), (the encrypted payload: recipient,
-    subject, body, template name and template context, rendered at send time, encrypted with the AES-256-GCM scheme of the 2FA secret under its own mail payload key, never logged, cleared at the mark and purged by `created_at` after the longest token lifetime (token mail only; a token-free security notice is never skipped or purged while unsent), with `sent` rows purged by
+    subject, body, template name and template context, rendered at send time, encrypted with the AES-256-GCM scheme of the 2FA secret under its own mail payload key, never logged, cleared at the mark and purged by `created_at` after the longest token lifetime (token mail only; a token-free security notice is never skipped (except when the user no longer exists) or purged while
+    unsent), with `sent` rows purged by
     `sent_at` and acknowledged `failed` rows by
     `failed_at` after a fixed 30-day window (an unacknowledged `failed` row is never purged); this payload is the only place a raw token is stored (the events carry no token and the mail never goes through a queue or topic), a bounded exception to the hashed tokens of US-NFR-11, limited to this encrypted column and cleared at the mark, purged by `created_at`, or kept on an
-    unacknowledged `rcpt_breaker_exhausted` row until the acknowledgement clears it, and the token tables still hold only the hash) and sent only from the committed intent, after a
+    unacknowledged `rcpt_breaker_exhausted` row at most until the longest token lifetime, after which the purge clears it, and the token tables still hold only the hash) and sent only from the committed intent, after a
     currency check against the token's own store (a token
     that
     is gone, replaced, used or expired ends the row `skipped` and is not sent), by the handler or, when a redelivery is
@@ -69,8 +70,10 @@ message_role)`, written as a pending intent by the writer that creates or saves 
   - Org ref: FR-58
   - Stories: S14.4, S33.10
 - **ID:** US-FR-9
-  - Requirement: Mail shall be delivered through `MAILER_DSN` (SES over SMTP in test and prod, MailCatcher locally); `symfony/amazon-sqs-messenger` and `symfony/amazon-mailer` shall be removed with the SQS and SES services, env keys and compose services. OQ-8 is closed pending org confirmation: the avatar store (finding F15) uses `async-aws/s3`, an S3-protocol client used
-    against R2 with no AWS credentials, because the org plan v1.3 row "keep the AWS SDK out" is read as excluding `aws/aws-sdk-php` (this reading is reported to the org), so `aws/aws-sdk-php`, the whole `Aws` layer and both ruleset entries are removed and an `AsyncAws` layer narrowed to the avatar-store paths (`S3ClientFactory`, `S3AvatarStorage`) is added. `deptrac.yaml` is
+  - Requirement: Mail shall be delivered through `MAILER_DSN` (SES over SMTP in test and prod, MailCatcher locally); `symfony/amazon-sqs-messenger` and `symfony/amazon-mailer` shall be removed with the SQS and SES services, env keys and compose services. OQ-8 is open pending org confirmation, and the plan proceeds meanwhile: the avatar store (finding F15) uses `async-aws/s3`,
+    an S3-protocol client used
+    against R2 with no AWS IAM credentials (it authenticates with a per-namespace R2 S3 API token held in a SealedSecret and an endpoint env, wired through the chart values for the web pods only; the goal is to remove the AWS SDK and IAM credentials, not every storage credential), because the org plan v1.3 row "keep the AWS SDK out" is read as excluding `aws/aws-sdk-php` (this
+    reading is reported to the org), so `aws/aws-sdk-php`, the whole `Aws` layer and both ruleset entries are removed and an `AsyncAws` layer narrowed to the avatar-store paths (`S3ClientFactory`, `S3AvatarStorage`) is added. `deptrac.yaml` is
     protected: it changes only through maintainer approval (the `approved-config-change` label).
   - Acceptance: mail integration test; composer gate; `make deptrac` green after the maintainer-approved layer removal
   - Org ref: FR-58, FR-54, NFR-24
@@ -309,11 +312,11 @@ to a row of the parity audit (see `epics.md` section 7).
   - Measure: k6; `make memory-tests`; soak
   - Org ref: NFR-21, NFR-19
 - **ID:** US-NFR-10
-  - Requirement: Portability: no AWS SDK (the avatar store uses `async-aws/s3`, OQ-8 closed), no ECR reference, mail by SMTP, runs on any conformant cluster and in k3d.
+  - Requirement: Portability: no AWS SDK (the avatar store uses `async-aws/s3`, OQ-8 open pending org confirmation), no ECR reference, mail by SMTP, runs on any conformant cluster and in k3d.
   - Measure: composer and grep gates; Tilt up
   - Org ref: NFR-24
 - **ID:** US-NFR-11
-  - Requirement: Security non-regression: Argon2id recovery codes, hashed reset and refresh tokens (the token tables keep only the hash; the one exception is the encrypted mail-intent payload of US-FR-5, which holds the raw token until the mark or the purge, or on an unacknowledged `rcpt_breaker_exhausted` row until the acknowledgement clears it), 2FA secret
+  - Requirement: Security non-regression: Argon2id recovery codes, hashed reset and refresh tokens (the token tables keep only the hash; the one exception is the encrypted mail-intent payload of US-FR-5, which holds the raw token until the mark or the purge, or on an unacknowledged `rcpt_breaker_exhausted` row at most until the longest token lifetime, after which the purge clears it), 2FA secret
     encryption and constant-time comparisons are untouched; no PII in `user.events.v1` beyond the agreed fields.
   - Measure: existing security specs' tests stay green; event schema test
   - Org ref: NFR-26
@@ -387,4 +390,4 @@ probe in prod, and bounce and complaint handling for mail (absent today).
 
 Cursor note (org OQ-3, not the repo OQ-3 on foreign keys): a malformed cursor on the `UserCollectionProvider` GraphQL cursor collection never returns a 500. S33.1 observes today's response and the ORM provider of S33.4 keeps it (US-NFR-2); changing it to the org OQ-3 400 rule, which is a core-service decision, would be a contract change that needs an owner-confirmed exception.
 
-OQ-1 to OQ-12 in `product-brief.md` section 8. Each has a default, none blocks planning; OQ-7 is decided (2026-12-06, option A, no cascade); OQ-8 is decided (org plan v1.3, `async-aws/s3`); OQ-9 before S14.15, OQ-10 before the first prod promotion and OQ-11 before S14.18 reaches prod.
+OQ-1 to OQ-12 in `product-brief.md` section 8. Each has a default, none blocks planning; OQ-7 is decided (2026-12-06, option A, no cascade); OQ-8 is open pending org confirmation (the plan uses `async-aws/s3`); OQ-9 before S14.15, OQ-10 before the first prod promotion and OQ-11 before S14.18 reaches prod.

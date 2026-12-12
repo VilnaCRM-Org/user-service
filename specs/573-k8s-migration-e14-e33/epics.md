@@ -655,7 +655,8 @@ now()`, and the relay classifies it inside a pass under the breaker) never ends 
   expired lease and runs claim, send and mark, with a
   lease longer than the worst-case send time and a capped doubling backoff, so delivery does not depend on a redelivery that `processed_messages` would skip, and the handler's own send after the commit is the fast
   path; a bounded purge, a third cleanup command `app:cleanup-stale-mail-deliveries` run by the existing cleanup CronJob of T33.7.2, deletes `pending`, `claimed` and `skipped` rows with a `token_hash` selected by `created_at` older than the longest token lifetime, a backstop for the currency check (the relay could not send a `pending` or `claimed` row in time, a `skipped` row is
-  a terminal outcome and is not counted; a token-free notice is never skipped or purged while unsent and retries with backoff under the `oldest_due_age` alert until it is sent or ends `failed`), and `sent` rows selected by `sent_at` and `failed` rows with `acknowledged_at` set, selected by `failed_at`, older than the fixed 30-day retention window (never below
+  a terminal outcome and is not counted; a token-free notice is never skipped (except when the user no longer exists) or purged while unsent and retries with backoff under the `oldest_due_age` alert until it is sent or ends `failed`; the purge also clears, by setting NULL, the `payload` of an unacknowledged `rcpt_breaker_exhausted` row with a `token_hash` once `created_at` is
+  older than the longest token lifetime, keeping the row for the gauge and the alert), and `sent` rows selected by `sent_at` and `failed` rows with `acknowledged_at` set, selected by `failed_at`, older than the fixed 30-day retention window (never below
   the 14-day dead-letter retention of `US-ADR-19`; neither the purge nor the erasure deletes a `failed` row with `acknowledged_at IS NULL`), increments `user_service_mail_deliveries_purged_total` for each `pending` or `claimed` row and is covered by the alert of T14.15.1,
   which also fires on `user_service_mail_delivery_oldest_due_age_seconds`, while the durable gauge `user_service_mail_deliveries_failed_unacknowledged{reason}` is above 0 (non-paging, `severity: ticket`, for `permanent_rejection` and `message_rejected`, paging for `max_attempts`, `lease_expired` and `rcpt_breaker_exhausted`; the count of `failed` rows with `acknowledged_at IS
   NULL` per `failed_reason`,
@@ -679,7 +680,7 @@ now()`, and the relay classifies it inside a pass under the breaker) never ends 
     `created_at` where `status` is `pending`, `claimed` or `skipped` and `token_hash` is not null, a partial index on `sent_at` where `status` is `sent` and a partial index on `failed_at` where `status` is `failed` (all three for the purge and the retention) and a partial index on `failed_at` where `status = 'failed' AND acknowledged_at IS NULL` for the unacknowledged count,
     and the table `confirmation_intent_heads`),
     `src/Shared/Infrastructure/Adapter/MailDeliveryRecord.php` (new, existing `Adapter` directory), `src/User/Infrastructure/Command/RelayMailDeliveriesCommand.php` (new, `app:relay-mail-deliveries` with `--once`), `src/User/Infrastructure/Command/AcknowledgeMailFailuresCommand.php` (new, `app:acknowledge-mail-failures`: `--event-id` acknowledges every unacknowledged `failed`
-    row of that event, all message roles; `--message-role` is valid only with `--event-id` and narrows the match to the rows of that event and role, one per subscriber; `--requeue`, valid only with `--event-id`, resets `rcpt_breaker_exhausted` rows to `pending` with `attempts = 0`, while a plain acknowledgement clears the payload),
+    row of that event, all message roles; `--message-role` is valid only with `--event-id` and narrows the match to the rows of that event and role, one per subscriber; `--requeue`, valid only with `--event-id`, resets `rcpt_breaker_exhausted` rows to `pending` with `attempts = 0` (it refuses a row whose payload is already NULL), while a plain acknowledgement clears the payload),
     `src/User/Infrastructure/Repository/RedisTokenRepository.php` (`saveDigest()` with its result checked before the transaction, `saveOwner()` after the commit, no superseded delete in either, plus the post-commit delete of the superseded digest key; it does not read PostgreSQL), `src/User/Application/Validator/ConfirmationTokenCurrencyValidator.php` (new, in the existing
     `Validator` directory: owner-current or head intent, used by the confirmation lookup and
     the relay; it depends on the port), `src/User/Domain/Repository/ConfirmationIntentHeadRepositoryInterface.php` (new: `findLatestConfirmationTokenHash(string $userId): ?string`, `deleteByUserId(string $userId): void`, `deleteOrphaned(): int` for the cleanup safety net, plus the locking read and the upsert of the writer) and
@@ -727,7 +728,8 @@ now()`, and the relay classifies it inside a pass under the breaker) never ends 
   relay-wide and pending, a `552 5.3.4` and a `552 5.2.3` at the end-of-data dot that each end the row `failed` with `message_rejected` at once and are not counted by the breaker, a `554 5.7.1` at DATA that stays relay-wide and pending with `user_service_mail_relay_errors_total` `class` `config` incremented, the circuit breaker that counts `permanent_rejection` failures over
   the 600-second window across passes and turns the fifth into a relay-wide stop that leaves the
   row `pending`, the breaker that stays open across passes and pods (`mail_relay_state`) until a `RCPT TO` is accepted, with every rejection released as
-  `rcpt_breaker` meanwhile, a row with the breaker open and no `RCPT TO` ever accepted that reaches `failed` with `rcpt_breaker_exhausted` and keeps its payload, `app:acknowledge-mail-failures --requeue` that resets it to `pending` with `attempts = 0` and a plain acknowledgement that clears the payload, and at most four rows failed with `permanent_rejection` per window while
+  `rcpt_breaker` meanwhile, a row with the breaker open and no `RCPT TO` ever accepted that reaches `failed` with `rcpt_breaker_exhausted` and keeps its payload, `app:acknowledge-mail-failures --requeue` that resets it to `pending` with `attempts = 0` and a plain acknowledgement that clears the payload, a purge that clears the payload of an unacknowledged
+  `rcpt_breaker_exhausted` token-mail row older than the longest token lifetime and keeps the row for the gauge, a `--requeue` that refuses such a NULL-payload row, a token-free notice row that stays requeueable, and at most four rows failed with `permanent_rejection` per window while
   `RCPT TO` acceptances continue elsewhere, two relay pods rejecting concurrently that never fail more than `MAIL_RELAY_RCPT_REJECTION_BREAKER − 1` rows with
   `permanent_rejection` per window (the decision serialised by `SELECT ...
   FOR UPDATE` on `mail_relay_state`), the single row `id = 1` present after the migration, and a late
@@ -858,8 +860,9 @@ the grep gate runs, Then CI fails.
 
 Org: 3 days · P3 wave 6 · Depends on: S14.3 · Human-only: no · Traces: FR-58, FR-54 · Repo req: US-FR-9
 
-- **Task:** T14.5.1 Remove `symfony/amazon-sqs-messenger`, `symfony/amazon-mailer` and `aws/aws-sdk-php`, add `async-aws/s3` and port `S3ClientFactory` and `S3AvatarStorage` (F15) to it; `async-aws/s3` is an S3-protocol client used against Cloudflare R2 with no AWS credentials; the org v1.3 row "keep the AWS SDK out" is read as excluding `aws/aws-sdk-php`, a reading reported
-  to the org for confirmation, so OQ-8 is closed pending that confirmation; it requires only `php`, a few `ext-*` and `async-aws/core`, so it does not pull in `aws/aws-sdk-php`
+- **Task:** T14.5.1 Remove `symfony/amazon-sqs-messenger`, `symfony/amazon-mailer` and `aws/aws-sdk-php`, add `async-aws/s3` and port `S3ClientFactory` and `S3AvatarStorage` (F15) to it; `async-aws/s3` is an S3-protocol client used against Cloudflare R2 with no AWS IAM credentials (it authenticates to R2 with an R2 S3 API token, and the goal is to remove the AWS SDK and the
+  IAM credentials, not every storage credential); the org v1.3 row "keep the AWS SDK out" is read as excluding `aws/aws-sdk-php`, a reading reported
+  to the org for confirmation, so OQ-8 stays open pending that confirmation and the plan proceeds with `async-aws/s3` meanwhile; it requires only `php`, a few `ext-*` and `async-aws/core`, so it does not pull in `aws/aws-sdk-php`
   - Files: `composer.json`, `composer.lock`
     - Verify: `composer audit`, composer gate; `composer why aws/aws-sdk-php` prints nothing
 
@@ -876,7 +879,7 @@ Org: 3 days · P3 wave 6 · Depends on: S14.3 · Human-only: no · Traces: FR-58
   - Files: `deptrac.yaml`
   - Verify: `make deptrac`
 - **Task:** T14.5.6 Gate `no-aws-check`: no `aws/`, `Aws\`, `amazon-`, `AWS_`, `ecr` in composer, src, config, compose (workflow exceptions are removed in S14.13; the gate has no exception, and its patterns are anchored so that `async-aws/*` and `AsyncAws\` do not match while `aws/aws-sdk-php` and `Aws\` do: `"aws/` with its opening quote in the composer files and `\bAws\\` in
-  PHP; the anchors let `async-aws/s3` through on purpose, because it is the S3-protocol client with no AWS credentials that the reading above allows)
+  PHP; the anchors let `async-aws/s3` through on purpose, because it is the S3-protocol client with no AWS IAM credentials that the reading above allows)
   - Files: `Makefile`
   - Verify: fails on fixtures
 - **Task:** T14.5.7 `workspace.dsl`: replace `sqs` and `ses` components by Kafka and SMTP
@@ -907,8 +910,9 @@ Org: 3 days · P3 wave 3 · Depends on: S7.11, S14.1, S7.7 (repo adds the earlie
 - **Task:** T14.7.1 Thin chart over `vilna-service` (dependency pinned by version and digest in `Chart.lock`)
   - Files: `deploy/chart/Chart.yaml`, `Chart.lock`, `templates/all.yaml`
   - Verify: `helm template` passes admission fixtures
-- **Task:** T14.7.2 Values and typed schema: web Rollout, resources sized for the shared three-node cluster (three Cloud VPS 8 nodes of 8 vCPU and 24 GB shared by every service, with the namespace quota), the namespaces `user-service` and `user-service-test`, the NetworkPolicy ingress to the web pods only from the `api-gateway` namespace, plus the metrics scrape from
-  `observability` and the service's own verify and smoke Jobs (the edge overwrites the client address from `CF-Connecting-IP`, the gateway writes `X-Forwarded-For`, and `TRUSTED_PROXIES` holds the cluster pod CIDR), HPA
+- **Task:** T14.7.2 Values and typed schema: web Rollout, resources sized for the shared three-node cluster (three Cloud VPS 8 nodes of 8 vCPU and 24 GB shared by every service, with the namespace quota), the namespaces `user-service` and `user-service-test`, the avatar-store settings of the web pods only (the R2 account endpoint in an endpoint env and one bucket per
+  namespace, with the per-namespace R2 S3 API token as a SealedSecret holding the access key id and secret), the NetworkPolicy ingress to the web pods only from the `api-gateway` namespace, plus the metrics scrape from
+  `observability` and the service's own verify and smoke Jobs (an accepted residual: they reach the auth routes with synthetic accounts in the service's own namespace, so any `source_ip` they produce is not a real client; the edge overwrites the client address from `CF-Connecting-IP`, the gateway writes `X-Forwarded-For`, and `TRUSTED_PROXIES` holds the cluster pod CIDR), HPA
   bounds, probes `/healthz`, `/api/health`, env (non-secret), Secret refs, `frontendBaseUrl`, kafka topics, flags relay URL
   - Files: `deploy/chart/values.yaml`, `values-{local,test,prod}.yaml`, `values.schema.json`
   - Verify: missing key fails render
@@ -927,7 +931,7 @@ Org: 3 days · P3 wave 3 · Depends on: S7.11, S14.1, S7.7 (repo adds the earlie
 - **Task:** T14.7.7 Chart tests
   - Files: `deploy/chart/tests/*.yaml` (helm-unittest), `Makefile` `chart-test`, `chart-lint` (new)
   - Verify: green
-- **Task:** T14.7.8 Sealed secret placeholders and README for sealing (values only; sealing is S14.10)
+- **Task:** T14.7.8 Sealed secret placeholders and README for sealing (values only; sealing is S14.10; the placeholders include the per-namespace R2 S3 API token of the web pods)
   - Files: `deploy/chart/sealed/{test,prod}/README.md`
   - Verify: n/a
 - **Task:** T14.7.9 Publish precondition (audit row US-P-4): target `ci-release` runs `make start`, then `$(MAKE) ci`, then `git diff --exit-code`, which keeps the gate of `publish-poc-images.yml` (`make start; make ci; git diff --exit-code`); `publish.yml` passes `quality_target: ci-release`; the quality job has no cloud or registry credentials; a caller that omits the input
@@ -1189,7 +1193,7 @@ Org story: a user-service dashboard, alerts for login failure and token latency,
   - Files: `deploy/chart/values.yaml` (`dashboard.panels`), `deploy/chart/tests/dashboard_test.yaml`
   - Verify: helm-unittest: dashboard object renders; every metric name exists in `/metrics` (T14.4.2, T14.4.10)
 - **Task:** T14.15.3 Incident runbook: login failures, lockout storms, mail backlog, failed mail deliveries (the `user_service_mail_deliveries_failed_unacknowledged{reason}` alert, a ticket for `permanent_rejection` and `message_rejected` and a page for `max_attempts`, `lease_expired` and `rcpt_breaker_exhausted`: inspect the failed rows, then clear them with
-  `app:acknowledge-mail-failures` (`--requeue` for `rcpt_breaker_exhausted` once the relay-wide cause is fixed, a plain acknowledgement otherwise; those rows are handled first in a mail payload key rotation, because they block its drain), optionally
+  `app:acknowledge-mail-failures` (`--requeue` for `rcpt_breaker_exhausted` once the relay-wide cause is fixed, a plain acknowledgement otherwise; those rows are handled first in a mail payload key rotation, because a token-free one blocks its drain until it is acknowledged or requeued, and a requeue is refused once the purge has cleared the payload), optionally
   `--event-id` for every role of an event, narrowed to one role with `--message-role`, which requires `--event-id`), outbox lag, dead-letter replay (S14.17), key mismatch (S14.10), Valkey loss (S14.16), red post-deploy
   gate, rollback. Replaces the stale "Release SLOs And Alerts" text, which points at a central log dashboard this repository does not own
   - Files: `docs/operational.md`

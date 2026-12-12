@@ -179,8 +179,9 @@ Out of scope (owned elsewhere or deferred):
   - Question: If B19 shows that tokens of a removed OAuth client still validate on ODM, may the ORM tighten this with `ON DELETE CASCADE`?
   - Default used in this plan: Decided 2026-12-06, option A: no cascade. Tokens of a removed client are removed only when they expire, and B19 stays the guard (`US-ADR-2`, F14)
 - **ID:** OQ-8
-  - Question: After SQS and SES are gone, `aws/aws-sdk-php` is still used by the S3 avatar store (`S3ClientFactory`, F15). Keep it for that, or move the avatar store to a non-AWS S3 client? Closed in round 26 pass 2.
-  - Default used in this plan: closed by the org plan v1.3 row for user-service (keep the AWS SDK out of the service): the avatar store uses `async-aws/s3`, which requires only `php`, a few `ext-*` and `async-aws/core`, so `aws/aws-sdk-php` is removed, `no-aws-check` has no exception and the `Aws` Deptrac layer is replaced by an `AsyncAws` layer narrowed to the avatar-store paths
+  - Question: After SQS and SES are gone, `aws/aws-sdk-php` is still used by the S3 avatar store (`S3ClientFactory`, F15). Keep it for that, or move the avatar store to a non-AWS S3 client? Open pending org confirmation; the plan proceeds with the answer below (round 27).
+  - Default used in this plan: on the reading that the org plan v1.3 row for user-service (keep the AWS SDK out of the service) excludes `aws/aws-sdk-php`, and pending org confirmation: the avatar store uses `async-aws/s3`, which requires only `php`, a few `ext-*` and `async-aws/core`, so `aws/aws-sdk-php` is removed, `no-aws-check` has no exception and the `Aws` Deptrac layer
+    is replaced by an `AsyncAws` layer narrowed to the avatar-store paths
 - **ID:** OQ-9
   - Question: What availability target do the sign-in and registration SLOs of S14.15 use?
   - Default used in this plan: proposal only: 99.5 percent over 30 days for `POST /api/signin` and `POST /api/users`. No document of this bundle derives it, and the platform bundle (`bootstrap-infrastructure`, `specs/issue-307-k8s-native-platform/prd.md`, NFR-1) calls the same number a planning assumption, not a strategy value; the owner sets the target before S14.15 merges

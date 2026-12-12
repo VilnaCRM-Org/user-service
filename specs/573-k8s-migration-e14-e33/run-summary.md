@@ -1077,7 +1077,7 @@ Carried items:
 1. Mail to a deleted user: the relay and the fast path read the user by primary key for every row, token-free notices
    included; a missing user is not current and the row ends `skipped`. The residual is stated: a row already `claimed`
    and mid-send still goes out.
-2. Orphan head row: the primary mechanism is that every intent writer reads the user row `FOR SHARE` in its transaction
+2. Orphan head row: the primary mechanism is that every intent writer reads the user row `FOR SHARE` (superseded by pass 2 item 4: `FOR KEY SHARE`) in its transaction
    and skips a user that no longer exists, so a later delete waits for the writer and the subscriber sees its rows. The
    cleanup command also deletes head rows whose user is gone, as a safety net only. The lock order is user row, head
    row, delivery row.
@@ -1193,17 +1193,41 @@ Automated review comments:
 2. US-ADR-9 residual (architecture.md): the safety net during an open breaker is the paging `rcpt_breaker_exhausted` alert.
 3. US-NFR-11 (prd.md): the raw-token exception also names an unacknowledged `rcpt_breaker_exhausted` row, kept until the acknowledgement clears it, as in US-FR-5.
 
+### Round 27 (automated review of a1425db)
+
+Each finding was checked against the text before the fix.
+
+1. Avatar store credentials: `async-aws/s3` removes the AWS SDK and the IAM credentials, but R2 still needs an S3 API
+   access key id and secret. The wording "no AWS credentials" became "no AWS IAM credentials" in T14.5.1, T14.5.6, the
+   PRD, readiness C5 and the product brief. T14.7.2 adds the avatar settings of the web pods only (the R2 account
+   endpoint in an endpoint env, one bucket per namespace, and a per-namespace SealedSecret with the access key id and
+   secret); T14.7.8 and US-ADR-11 name the secret.
+2. Raw-token bound: an `rcpt_breaker_exhausted` row could keep a live token, because the backoff cap is shorter than
+   the token lifetime and unacknowledged failed rows are never purged. The purge of T14.2.3 now also sets `payload` to
+   NULL on such a token-mail row once `created_at` is older than the longest token lifetime, and the row stays for the
+   gauge and the alert. `--requeue` refuses a row whose payload is NULL (the operator acknowledges it instead); a
+   token-free notice stays requeueable. US-NFR-11, the PRD, the key-rotation drain note, T14.2.6 and T14.15.3 say so,
+   and the claim that the token "has long expired" is removed.
+3. A token-free notice is never skipped except when the user no longer exists (US-ADR-9, T14.2.3, the PRD).
+4. `source_ip`: the verify and smoke Jobs do reach the auth routes with synthetic accounts, and `TRUSTED_PROXIES` covers
+   the pod CIDR. The claim "never reach the auth routes" is removed and an accepted residual is stated; callers outside
+   the namespace other than the gateway stay blocked.
+5. Architecture section 1 now states the egress class 3 rule, names the labelled pods (the web pods and the three
+   mail-sending workers) and the residual that kube-router has no FQDN rules.
+6. Round 26 item 2 is marked "(superseded by pass 2 item 4: `FOR KEY SHARE`)".
+7. C5 and OQ-8 stay open pending org confirmation; the readiness row, the PRD, the brief and PA-9 agree.
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `24979683dddcac015db512f628c06a8d71b3e496e8a5e987f8eeccf81f28298e` |
-| `epics.md`                    | `98b8b923a38722373c53c770b785b0a4184261b8c8ef3d3c82f04c8fd17baa9f` |
-| `implementation-readiness.md` | `a571de18a36347054997b03f4dc1551ad7bebd5d8c258c43b63fed8f8f80c6b1` |
-| `prd.md`                      | `ca231ba881344c39d2562249f620a73e8ef5ed122840ceb20f42868750c09f8b` |
-| `product-brief.md`            | `85d01d2df0de493f80f7f14caf1ff7c35008445db82e9494e8bc63ae70eb0735` |
+| `architecture.md`             | `7e9f5609312df4994cd4cff93d8460c6a26660a9fbb9433b35e9f88eaff7b1f1` |
+| `epics.md`                    | `060516387864cf46539487e4287e1cbcf19be3b8b969faf8fe2c02add4204839` |
+| `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
+| `prd.md`                      | `0fbeb3a8d5691e5b42715c15e58205ec297ca92e369701a09dff8e56be8990ce` |
+| `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
 This file cannot contain its own hash.
