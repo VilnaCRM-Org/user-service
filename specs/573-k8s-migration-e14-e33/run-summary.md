@@ -1320,14 +1320,41 @@ Each finding was checked against the text and the repository code before the fix
    rule is a per-user sequence (a timestamp rule was rejected, because `occurredOn` has a resolution of one
    second, so two requests of one second cannot be ordered): `users.email_change_seq bigint NOT NULL DEFAULT 0` is
    incremented under the user-row write lock (of T14.3.3), the event carries it as `sequence`, and `email_change_requests.request_seq`
-   (nullable, NULL counts as older) stores it. The writer skips an event whose `sequence` is at most the stored
+   (nullable, NULL counts as older) stores it (the stored `request_seq` is superseded in round 32: the rule compares with `users.email_change_seq`). The writer skips an event whose `sequence` is at most the stored
    `request_seq`, or whose `oldEmail` is no longer `users.email`. The columns come from T33.3.3 and T33.3.4, so T14.2.3
-   adds no ALTER TABLE; the ODM mappings stay unchanged. Sequence 0 (a legacy event) is stored as NULL, and the skip rule is `request_seq` not NULL and `request_seq >= sequence`: two legacy events keep the last-processed-wins behaviour, a late legacy event against a stored real sequence is skipped and a real sequence against a stored NULL is processed. The row lock is
+   adds no ALTER TABLE; the ODM mappings stay unchanged. (Superseded in round 32:) Sequence 0 (a legacy event) is stored as NULL, and the skip rule is `request_seq` not NULL and `request_seq >= sequence`: two legacy events keep the last-processed-wins behaviour, a late legacy event against a stored real sequence is skipped and a real sequence against a stored NULL is processed. The row lock is
    `UserRepositoryInterface::findForUpdate()` in `UpdateUserCommandHandler`, wired in T14.3.3, so the rule takes effect once S33.4 and S14.3 have merged, with no new edge and no wave
    change. T14.2.6 gains a late older event case, a same-second case, a two-legacy-events case and a late-legacy-event case.
 
 The waves, the dependencies and the critical path are unchanged. Counts after this round: unchanged (35 stories, 213 tasks,
 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
+
+### Round 32 (automated review of 94d04a7)
+
+The follow-up on thread 4897618972 (user-service PR #577) was checked against the text before the fix.
+
+1. Concurrent e-mail change subscribers: VALID. The subscriber took the user row `FOR KEY SHARE`, which does not conflict with
+   itself, and `FOR UPDATE` on the request row locks nothing when no row exists. Under READ COMMITTED an older event could read
+   no request, pause, and replace a newer request that committed meanwhile. The subscriber now takes
+   `SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE` before the own-rows lookup, the comparison and the replace, so the
+   subscribers of one user serialise; the other writers keep `FOR KEY SHARE`, which does not conflict with it. The request-row
+   `FOR UPDATE` stays (dropped in item 2, which compares with the user row). The lock order (user row, then request row) matches `findForUpdate()` of T14.3.3, so there is no deadlock.
+   The `FOR KEY SHARE` statement of round 31 for this subscriber is superseded in round 32. The general `FOR KEY SHARE` rule of US-ADR-9 and T14.2.3 now names this exception. T14.2.6 gains the interleaving.
+2. A follow-up (automated review) on the confirm path: VALID. Confirm and cancel consume the request with `DELETE ... RETURNING` in a
+   transaction that commits before the user update, so a delayed older event could read the old `users.email` and no request
+   row, and recreate the request. The option chosen is the counter on the user row: the subscriber skips an event whose
+   `sequence` is below `users.email_change_seq` (read under its `FOR NO KEY UPDATE` lock), or whose `oldEmail` is no longer
+   `users.email`. The counter is incremented before an event is published, so only the latest event has `sequence` equal to
+   it, and any older event is rejected even when the request row is gone; this also removes `email_change_requests.request_seq`
+   and its NULL rules (round 31 item 3 and its legacy cases are superseded in round 32). The counter also increments on a
+   withdrawal and on the cancel path (the token consume stays in the resolver; `CancelEmailChangeCommandHandler` re-reads the user with `findForUpdate()` and `User::cancelEmailChange()` increments the counter in the command transaction), so a late event of
+   a withdrawn or cancelled request is skipped; the confirm path is unchanged. A legacy event (0) is processed while the counter
+   is 0 and skipped after a real request. The other option, moving the confirm delete into the update transaction, was not
+   taken: it changes the confirm and cancel resolvers and still needs the guard for a withdrawal. `users` gains
+   `email_change_seq` in the section 3 columns line. A redelivery whose own rows exist writes nothing (no request, no token, no mail). T14.2.6 gains the confirm interleaving and the replay of the latest event after confirm.
+3. No wave, dependency or task count changes, so the waves, the schedule and the critical path are unchanged.
+
+Counts after this round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
 
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
@@ -1335,8 +1362,8 @@ The checksum table below was regenerated after the final Prettier run. It has no
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `feb1aae51489df2a2dc9360257bf4f7f6ceb2e233e4881a2a2af6b972aee4b7a` |
-| `epics.md`                    | `0eac0948311306f6f079acbc915c15107588de2dd0807b4241801ab93eac0938` |
+| `architecture.md`             | `8081e52dd19754e5cdd6036862545fd8c8dcf90042a976e22d7b221717bb8bb0` |
+| `epics.md`                    | `266ec906c5f48ab7fc2ecd2d481f24e326c1c78c7cec547a20953d4b346a604b` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
