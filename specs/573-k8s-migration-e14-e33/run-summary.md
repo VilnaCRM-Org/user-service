@@ -838,7 +838,7 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
    the lookup key of the user's previous token before it writes the new one, so a failed PostgreSQL commit left the earlier
    link dead. The writer now reads the previous token document before the save and restores it when the commit fails;
    a failed restore is logged and counted. T14.2.6 gains a failure-injection case (commit failure after an earlier link
-   was sent: the earlier link still works).
+   was sent: the earlier link still works). (superseded in round 24)
 2. SMTP 5xx on an authentication failure (T14.2.3, US-ADR-9 step 3): VALID. Only recipient-specific rejections (550, 551,
    553 on `RCPT TO`) end a row `failed`; 535, 530, 534, other relay-wide 5xx replies, TLS, connection, configuration and
    decryption errors keep the row `pending` with its payload and `attempts` unchanged, count in
@@ -853,7 +853,7 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
    because the command moves inside the existing repository-level extra.
 5. Failed alert missed after a crash (US-ADR-9 step 3, T14.4.10, T14.15.1): VALID. The alert now reads the durable gauge
    `user_service_mail_deliveries_failed_recent` (rows `failed` inside `MAIL_DELIVERY_FAILED_ALERT_WINDOW_SECONDS`, exported on
-   each relay pass); the counter stays for rates. Test: a crash after the `failed` commit still raises the alert.
+   each relay pass); the counter stays for rates. Test: a crash after the `failed` commit still raises the alert. (superseded in round 24)
 6. Superseded digest after concurrent resends (US-ADR-9 step 2, T14.2.3): VALID. `find()` requires the token found by digest
    to be the owner's current one (`findByUserId`), `findByHash` does not. The relay and the fast path now apply the same
    check and skip a superseded digest, keeping the unused and expiry checks. Test added to T14.2.6.
@@ -874,17 +874,17 @@ Review of the round 23 commit (independent review, 11 findings), all fixed in th
 2. Restore race: VALID. An unconditional restore could overwrite a newer token, and `save()` would delete the newer
    digest. Replaced by `restoreIfCurrent(ConfirmationToken $previous, string $failedDigest)`, one Lua script on the raw
    connection, with the `PTTL` of the owner key read before the save (chosen over adding an expiry field); a failed
-   compare is a no-op counted as superseded. T14.2.6 asserts the restore and a newer-token-wins case.
+   compare is a no-op counted as superseded. T14.2.6 asserts the restore and a newer-token-wins case. (superseded in round 24)
 3. Connection failure grouping: VALID. Only a temporary 4xx keeps the plain release; connection and TLS errors are
    relay-wide.
 4. SMTP classification: VALID. A `StageTaggingEsmtpTransport` subclass of `EsmtpTransport` tags the stage; terminal only for 550, 551, 553 at
    `RCPT TO` with `5.1.x` (`5.2.1`, `5.2.2` by policy); `5.7.x` at `RCPT TO` is relay-wide; DATA-stage 5xx count toward
-   `max_attempts`; a breaker (`MAIL_RELAY_RCPT_REJECTION_BREAKER`, default 5) makes the rejection relay-wide (counted over a cross-pass window, see the second review). Tests added.
+   `max_attempts`; a breaker (`MAIL_RELAY_RCPT_REJECTION_BREAKER`, default 5) makes the rejection relay-wide (counted over a cross-pass window, see the second review). Tests added. (superseded in round 24)
 5. Timing: VALID. The dummy transaction is dropped (foreign key and unique constraints); the floor stays with a concrete
    nightly test (N = 200 per branch, floor, median difference below 5 ms, KS p above 0.01).
 6. Re-encrypt command and refusal: VALID. The command clause is dropped and the refusal is the start-up and readiness check.
 7. Covered by 2.
-8. Alerts: VALID. The alert fires on a delta of the durable gauge; the failed counter is not alerted.
+8. Alerts: VALID. The alert fires on a delta of the durable gauge; the failed counter is not alerted. (superseded in round 24)
 9. Compose and interim runner: VALID. T14.2.3 Files add the compose `mail-relay` service, and S14.2 is not released to a
    deployed environment before S14.3 has merged.
 10. Overage: VALID. S14.2 +1 day: the repository-level overage rows and the readiness reconciliation say about 8 days.
@@ -896,9 +896,9 @@ Second review of the round 23 commit (9 findings), all fixed in the same commit:
    overrides `executeCommand`, derives the stage from the command verb and is built by a factory for the `smtp` scheme.
 2. `restoreIfCurrent`: VALID. The script gets namespaced keys and marshalled values as ARGV, compares by the 64-hex digest,
    sets both keys with `PX <pttl>` and runs only when `PTTL` > 0; the previous document and `PTTL` are read together. The
-   double-failure residual is stated.
+   double-failure residual is stated. (superseded in round 24)
 3. Alert: VALID. The alert reads `changes()` of `user_service_mail_deliveries_last_failed_timestamp_seconds`;
-   `failed_recent` is for dashboards.
+   `failed_recent` is for dashboards. (superseded in round 24)
 4. Fast path: VALID. A `RCPT TO` rejection on the fast path is released without `attempts + 1`; T14.2.6 has the case.
 5. Checksum sentence: restored.
 6. Runner: the chart runs the relay command in the existing worker Deployment from S14.2 on; T14.3.3 reuses it.
@@ -911,10 +911,10 @@ Third review of the round 23 commit (5 findings), all fixed in the same commit:
 
 1. `failed_reason` written nowhere: VALID. The column list, the failed `UPDATE` (and the `lease_expired` variant of step 1)
    and the T14.2.3 migration (nullable column with a CHECK on the three reasons) now carry it; the breaker count uses the
-   existing `failed_at` partial index.
+   existing `failed_at` partial index. (superseded in round 24)
 2. Relay runner: option (a) picked, because option (b) would pull S14.8, and with it S14.7, into S14.2 and move its wave.
    T14.2.3 creates `deploy/chart/templates/workers.yaml` with the `worker-outbox` Deployment and its `mail-relay`
-   container; T14.8.1 extends it and S14.3 shares it. Legacy platform: the workflows only build images
+   container; T14.8.1 extends it and S14.3 shares it. (superseded in round 24) Legacy platform: the workflows only build images
    (`publish-poc-images.yml`, "Build explicit production web and worker targets"; no deploy job), and the worker image
    starts its processes from `infrastructure/supervisor/supervisord.conf`, so T14.2.3 adds a `mail-relay` program there.
    US-ADR-13, T14.8.1, T14.3.3 and PRD line 85 match. One repo-level dependency added (see the fourth review); no wave or critical-path figure changed.
@@ -922,7 +922,7 @@ Third review of the round 23 commit (5 findings), all fixed in the same commit:
    is released as `rcpt_breaker` meanwhile, at most 4 rows fail per incident; the state is in `mail_relay_state`
    (`rcpt_breaker_opened_at`, `last_rcpt_accepted_at`). T14.2.6 has the stays-open case.
 4. Typos in T14.2.3: fixed.
-5. Alert: `user_service_mail_deliveries_last_failed_timestamp_seconds > time() - 600` everywhere.
+5. Alert: `user_service_mail_deliveries_last_failed_timestamp_seconds > time() - 600` everywhere. (superseded in round 24)
 
 Fourth review of the round 23 commit (2 material and 3 other findings), all fixed in the same commit:
 
@@ -933,7 +933,7 @@ Fourth review of the round 23 commit (2 material and 3 other findings), all fixe
    blocklisting one domain) is an accepted residual with the failed-delivery alert and a per-domain panel as mitigation.
    T14.2.6 matches.
 2. T14.8.1 and T14.2.3 are symmetric: each creates `workers.yaml` if absent or extends the other's, so neither depends on
-   the other's merge order.
+   the other's merge order. (reversed in round 24)
 3. S14.7 is added before the chart parts of S14.2 (Depends line, repo-level extra dependencies, architecture edge list).
    Checked: S14.7 is in wave 3 and S14.2 in wave 4, so no wave moves, and S14.7 is off the 31-day critical path and
    the second chain; no wave or critical-path figure changed.
@@ -943,16 +943,103 @@ Fourth review of the round 23 commit (2 material and 3 other findings), all fixe
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 24 (automated review of b181268, 7 findings on the mail relay and the schedule)
+
+1. Earlier link lost on a failed resend (two review threads): VALID. The restore mechanism had two gaps: two concurrent
+   resends that both fail made one restore the other's never-mailed token, and a Valkey error during the restore lost
+   the earlier link. Replaced by retain until replaced: a resend writes the new digest key and owner key and keeps the
+   previous digest key; a link is valid when its token is unused, unexpired and either owner-current or the token on the
+   latest committed confirmation intent of the user in `mail_deliveries` (new nullable `user_id` column and a partial index
+   on a head table `confirmation_intent_heads`, see pass 3); the writer deletes the superseded digest key after the commit, best effort. `restoreIfCurrent`,
+   the `PTTL` read, the Lua script, the double-failure residual and the two restore metrics are removed (US-ADR-9 step 0
+   and step 2, T14.2.3, T14.2.6, T14.4.10, T14.15.1). Tests: a failed commit, two concurrent failed commits and a Valkey
+   error keep the mailed link working, and a successful resend rejects the older link. Confirming a link whose token is not
+   owner-current costs one indexed PostgreSQL read.
+2. Failed-delivery alert window: VALID. The alert on `last_failed_timestamp_seconds > time() - 600` could expire before
+   anyone looked, and the window variable had no owner. Replaced by a durable alert: the nullable column
+   `mail_deliveries.acknowledged_at`, the gauge `user_service_mail_deliveries_failed_unacknowledged` (rows `failed` with
+   `acknowledged_at IS NULL`, exported on each relay pass), the alert while it is above 0, the console command
+   `app:acknowledge-mail-failures` (optional `--event-id`, in the runbook of T14.15.3), and a purge that never deletes an
+   unacknowledged `failed` row. The gauges `last_failed_timestamp_seconds` and `failed_recent` and
+   `MAIL_DELIVERY_FAILED_ALERT_WINDOW_SECONDS` are removed. T14.2.6 asserts that a crash after the `failed` commit and
+   before the counter increment, also after a relay outage longer than any window, still raises the alert and that
+   acknowledging clears it. The older entries of round 23 that describe the old alert are marked as superseded.
+3. `worker-outbox` owner: VALID. One owner: T14.2.3 creates the `worker-outbox` Deployment and its `mail-relay` container
+   (needed before the S14.2 gate) in the separate file `deploy/chart/templates/worker-outbox.yaml`; S14.3 runs the outbox
+   relay in it; T14.8.1 creates `workers.yaml` for `worker-registrations` and `worker-events` only. This reverses the
+   fourth-review entry above, which had both stories create or extend one `workers.yaml`: separate files remove the
+   merge-order dependency without a new edge. US-ADR-13, T14.2.3, T14.3.3, T14.8.1 and the note under the S14.8 table say
+   the same.
+4. S14.2 wave: VALID. The header now says P3 wave 4, matching the wave table, and states that S14.7 sits in wave 3, before
+   S14.2 in wave 4.
+5. RCPT TO tests: VALID. T14.2.6 adds `550 5.2.1` and `550 5.2.2` at `RCPT TO` (both end `failed` with
+   `permanent_rejection`) and names the 535 at AUTH as retryable.
+6. 552 at DATA: VALID. A 5xx not tied to one recipient is relay-wide with no `attempts + 1`, so the old test could loop.
+   A 5xx reply to `DATA` or to the end-of-data dot with enhanced status `5.2.3`, `5.3.4` or `5.6.x` is now a per-message permanent
+   rejection: the row ends `failed` with the new `failed_reason` `message_rejected` (added to the CHECK and to the `reason`
+   label values) and the breaker does not count it; other 5xx at DATA stay relay-wide. T14.2.6 asserts a `552 5.3.4` and a
+   `552 5.2.3` at end-of-data and a `554 5.7.1` at DATA.
+7. Breaker atomicity: VALID. Counting the failures of the window and committing the next one were not atomic across relay
+   pods. The relay now classifies a recipient rejection in one transaction that first takes `SELECT ... FROM
+mail_relay_state WHERE id = 1 FOR UPDATE`, then counts, then commits the `failed` `UPDATE` or trips the breaker. T14.2.6
+   asserts that two pods rejecting concurrently never fail more than `MAIL_RELAY_RCPT_REJECTION_BREAKER - 1` rows per window.
+
+Pass 2 of round 24 (independent review of the first pass, all findings applied):
+
+1. Latest intent per user (the advisory lock was replaced in pass 3): the confirmation intent transaction took a per-user lock first; the
+   table gains an identity `id`, `user_id` is `varchar(255) NULL`, and the latest intent is the maximum `id` (not
+   `created_at`) for the user, the confirmation handler and the role `default`. The superseded key is the `token_hash` of the
+   intent that was latest before this one, read under the lock; the writer deletes it after the commit and never deletes the
+   digest of the owner-current token or of the latest intent. A test covers P mailed, R1 and R2 committing out of save
+   order and R3 failing. The Valkey-error test is now the post-commit delete (the old key stays, the old link is rejected),
+   and the two-concurrent-resends test is restated under the per-user order. `RedisTokenRepository` and the new
+   `ConfirmationTokenCurrencyValidator` (application `Validator` directory) are in the T14.2.3 Files; the repository does not
+   read PostgreSQL. Section 3 of the architecture notes the `user_id` column.
+2. Chart ownership: the `worker-outbox` Deployment moves to its own file (see item 3 above).
+3. Waves: the S14.3 header says P3 wave 5 and the S14.5 header says P3 wave 6, as in the wave table.
+4. `message_rejected` also covers `5.2.3` (a `552 5.2.3` test at end-of-data); a relay-wide 5xx at DATA increments `user_service_mail_relay_errors_total` with
+   `class` `config`; the residual that a deterministic per-message 5xx outside the list (for example `554 5.7.1`) retries
+   until a person intervenes is stated.
+5. Breaker: no transaction locks a delivery row before `mail_relay_state`; the classification runs at READ COMMITTED; no SMTP
+   I/O is done under the lock; the release to `rcpt_breaker` after a trip runs in the same transaction.
+6. Alert: a partial index on `failed_at` where `status = 'failed' AND acknowledged_at IS NULL` serves the count (five partial
+   indexes in all); the gauge has a `reason` label; the alert is `severity: ticket` for `permanent_rejection` and
+   `message_rejected` and pages for `max_attempts` and `lease_expired` (T14.15.1, T14.15.3). The purge parentheticals are merged.
+7. T14.2.6 names `5.2.1` and `5.2.2` by policy in the token-free notice rule, and the older round 23 entries that the
+   changes replace are marked as superseded.
+
+Pass 3 of round 24 (re-review of pass 2, all findings applied):
+
+1. Advisory lock: the bundle forbids advisory locks behind the Pooler (US-ADR-7, T33.9.1, the PgBouncer requirement), so
+   `pg_advisory_xact_lock` is gone. The latest committed intent is a head row in the new table
+   `confirmation_intent_heads` (`user_id varchar(255) PRIMARY KEY`, `latest_intent_id`, `token_hash`), created in the T14.2.3
+   migration. The writer reads the old head `FOR UPDATE` first (absent on a first registration), inserts the intent, then
+   upserts the head; the old head's `token_hash` is the superseded key deleted after the commit. The currency rule reads
+   the head by primary key. The `(user_id, id)` index is dropped (four partial indexes plus the head table). The writer
+   locks the head before a delivery row and the relay never touches the head table.
+2. `worker-outbox.yaml` is specified in T14.2.3: fixed replicas, a grace period longer than one relay pass plus the lease,
+   `preStop`, resources, a heartbeat-file exec liveness probe touched by the relay loop each pass, a helm-unittest in the
+   Verify, and the `worker heartbeat stale` alert of T14.15.1 covers it.
+3. Port: `ConfirmationIntentHeadRepositoryInterface` (`findLatestConfirmationTokenHash(string $userId): ?string`, plus the
+   locking read and the upsert) in the User Domain and a DBAL implementation in Infrastructure; the validator depends on
+   the interface. Both are in the T14.2.3 Files.
+4. The identity `id` of `mail_deliveries` is database assigned: inserts omit it (a plain DBAL insert, or an ORM mapping
+   with `insertable: false` and `generated: INSERT`).
+5. The older round 23 entry on the shared `workers.yaml` is marked superseded, and the `552 5.2.3` test is named in the
+   round 24 entry.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `73e7d0e14ed0da5d60115896eed058cd547fda12827103f6a195ad26deb15466` |
-| `epics.md`                    | `8c39d5b242ea410167bc7a28ff5fb4be9f24a8610098ca0f3e9f05145c2aff60` |
+| `architecture.md`             | `654fab29984fba7aa061498eb5067c142613bc4cfdc42d0b72f64d22991e98c7` |
+| `epics.md`                    | `8ffeffbaa34166a6db32f7fd8f4173b3103be79d86c2a7c28311f609d119a0ad` |
 | `implementation-readiness.md` | `f9c3d84a77b7fc22c763194c1e620fbab525d20c9c874c74830d1ea203a4f513` |
-| `prd.md`                      | `d104d9d567f0a9e57e86d4ca053a242a0524845633da21bc0deb63f81aaae6fc` |
+| `prd.md`                      | `8c1543476c709d8707da071434f66b5c48d19e6d4e317359dd088a369404b1c1` |
 | `product-brief.md`            | `f45ead5969c808cf42ecc804d9a4b01f9525d2ba63fe4ebb57d9243a326be686` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
