@@ -779,8 +779,9 @@ now()`, and the relay classifies it inside a pass under the breaker) never ends 
   the counter is 0 and rejected after any real request, withdrawal or cancel; legacy A consumed, legacy B stored, then A's cancel or confirm: B's request and link are unchanged when B is to a different address (the `pending_email` equality rejects A, and the handlers no longer delete by user); in the same-address case B's link does not stay usable and the residual is: if A is confirmed,
   the address is applied and B's link then fails the
   guard with 409, harmlessly; if A is cancelled, the pending change is cleared, the counter goes to 1 and B is rejected with 409, so the user asks again; an expired or duplicate-address confirm leaves the pending change cancelled after the 400 (expired) or 409 (`DuplicateEmailException`) response (no pending address without
-  a request); each leaves the user, the newer request, its link and the
-  counter unchanged; it runs once
+  a request); each request rejected with `EmailChangeSupersededException`
+  (409) leaves the user, the newer request, its link and the counter
+  unchanged; it runs once
   S33.4 and S14.3 have merged),
   two concurrent resends that both fail their commits (failure injection: the originally mailed link still confirms the user), a Valkey error in the post-commit delete of a successful resend (the old key stays and the old link is rejected, because it is not on the head), a successful resend after which the older link is rejected,
   the interleaving P mailed, R1 and R2 commit out of their save order and R3 fails its commit (the head row lock serialises the intents, a mailed link, the one on the head intent, still confirms the user, and the digest on the head is never deleted), a `UserDeletedEvent` that deletes the user's `confirmation_intent_heads` row and

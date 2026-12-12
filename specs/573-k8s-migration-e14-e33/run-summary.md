@@ -1445,7 +1445,10 @@ Each finding was checked against `CancelEmailChangeCommandHandler`, `CancelEmail
 2. T14.2.6 legacy case: "B's request and link are unchanged" now holds when B is to a different address; in the same-address
    case B's link returns 409 after A is confirmed or cancelled, as the residual states.
 3. Round 36 item 1 no longer repeats that the resolver reads the response after the synchronous dispatch.
-4. No task, wave or dependency changes, so the waves, the critical path and the counts are unchanged (35 stories, 213 tasks,
+4. Follow-up on 6dfceec: T14.2.6 no longer says every case leaves the user and the counter unchanged; that now holds only
+   for the requests rejected with `EmailChangeSupersededException`, not for the same-address legacy residual, where confirming A changes the address and
+   cancelling A moves the counter. US-ADR-19 drops the self-contradicting "once the guard has passed".
+5. No task, wave or dependency changes, so the waves, the critical path and the counts are unchanged (35 stories, 213 tasks,
    45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
 
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
@@ -1454,8 +1457,8 @@ The checksum table below was regenerated after the final Prettier run. It has no
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `a0017e510a0119db19cb8563ea27b41fee9305822b69e798eec2eb37c8f9507e` |
-| `epics.md`                    | `fe8ee0fbba7ec8bc7d382eb6f3b6dccefbfffda2d3792cfb3b053f60219f969c` |
+| `architecture.md`             | `a995afa3fb85e3dd964ce5ebcc3d32faa23e05a342f0fef5402079fc730c5425` |
+| `epics.md`                    | `60fe88267e6028a0d61f95faa66da16e45e8bc55c8b2012b28544d2e1801100d` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
