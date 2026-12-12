@@ -1422,7 +1422,8 @@ Each finding was checked against `CancelEmailChangeCommandHandler`, `CancelEmail
 
 1. Expired and duplicate-address confirm rejections: VALID. The handler cancelled the pending change and then threw, so the
    command transaction rolled the cancellation back after the resolver's consume had committed, leaving a pending address with
-   no request. The handler now cancels, saves and returns a `ConfirmEmailChangeCommandResponse` (`src/User/Application/DTO/`, implementing `CommandResponseInterface`); the resolver reads it after the
+   no request. The handler now cancels, saves and returns a `ConfirmEmailChangeCommandResponse` (`src/User/Application/DTO/`, implementing `CommandResponseInterface`, always returned with an outcome of applied, expired or duplicate address); `ConfirmEmailChangeMutationResolver` narrows it with `CommandResponseTypeGuard::expect()`, as `SignInCommandDispatcher` does, and throws for the
+   two rejections; the shared resolver base ignores the dispatch result today, so the confirm resolver needs its own override or a hook; the resolver reads it after the
    synchronous dispatch and throws `EmailChangeTokenExpiredException` or `DuplicateEmailException`, so the cancellation commits
    before the error response and survives it. A verification case is added.
 2. Legacy A consumed, legacy B stored: VALID. Both carry `request_seq` 0 and the counter stays 0, so A's cancel or confirm
@@ -1443,8 +1444,8 @@ The checksum table below was regenerated after the final Prettier run. It has no
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `60f39af45f87cdb804a2bc210c5b5259686aeebdb8351b963c9fb470089d8c05` |
-| `epics.md`                    | `8678151fd5810d6191b9402c1b800c87178d0b2d24f640f79a295edf15fc2460` |
+| `architecture.md`             | `bb28cf431e8a8043ade489f76b27440261990240b1bb44345f7d2d885cb2aeb9` |
+| `epics.md`                    | `c477110ba8cb9b594f1f3489e6368681fa1bdd116ec3efb9cd5c0fc0d3bfa834` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
