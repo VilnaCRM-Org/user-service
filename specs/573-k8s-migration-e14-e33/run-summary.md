@@ -1418,14 +1418,33 @@ Each finding was checked against `CancelEmailChangeCommandHandler`, `CancelEmail
 3. No task, wave or dependency changes, so the waves, the schedule, the critical path and the counts are unchanged (35 stories,
    213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
 
+### Round 36 (automated review of d483b19)
+
+1. Expired and duplicate-address confirm rejections: VALID. The handler cancelled the pending change and then threw, so the
+   command transaction rolled the cancellation back after the resolver's consume had committed, leaving a pending address with
+   no request. The handler now cancels, saves and returns a `ConfirmEmailChangeOutcome`; the resolver reads it after the
+   synchronous dispatch and throws `EmailChangeTokenExpiredException` or `DuplicateEmailException`, so the cancellation commits
+   before the error response and survives it. A verification case is added.
+2. Legacy A consumed, legacy B stored: VALID. Both carry `request_seq` 0 and the counter stays 0, so A's cancel or confirm
+   passed the equality and the user-wide cleanup deleted B. Resolution: every new store follows a counter bump, so a row from
+   an event with a sequence has `request_seq` of at least 1 and never reads as 0; a legacy row (event without a sequence) is
+   accepted only while the counter is 0 and `users.pending_email` equals its `newEmail`, which rejects A when B has another
+   address; and cancel and confirm clean up by the consumed row's token hash, never by user, so B is not deleted. The legacy
+   same-address case in the deploy window is the accepted residual. Round 35's statement of the legacy rule is superseded in
+   round 36. T14.2.6 gains "legacy A consumed, legacy B stored, A's cancel or confirm: B unchanged".
+3. Both resend paths: VALID. `ResendEmailMutationResolver` also read `findByUserId`. The REST `ResendEmailProcessor` and the
+   GraphQL resolver now both load the throttle state from the committed head; T14.2.6 runs the failed-owner-write case through
+   both. No task, wave or dependency changes, so the waves, the critical path and the counts are unchanged (35 stories, 213
+   tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `ba1c90448034f34b51d9ec39f3fdbe73720d7bc9b4c12b4e6264cba3862c4b0a` |
-| `epics.md`                    | `157675618637bbf34445aeaa59e0ec928e737730b81f8c3b6c181fada12d0045` |
+| `architecture.md`             | `387c7939c3b121ca0ba188fc6eb4ddd052301f42faf6cf62e959743bd35197ce` |
+| `epics.md`                    | `3942444edbd05bc1ae4285a934f808328eb1092fc2f8109fd0e8913b9d955fbc` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
