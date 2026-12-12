@@ -1363,7 +1363,7 @@ The checksum table below was regenerated after the final Prettier run. It has no
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
 | `architecture.md`             | `8081e52dd19754e5cdd6036862545fd8c8dcf90042a976e22d7b221717bb8bb0` |
-| `epics.md`                    | `266ec906c5f48ab7fc2ecd2d481f24e326c1c78c7cec547a20953d4b346a604b` |
+| `epics.md`                    | `9851addee26d75ea92f1de8b3c5459961c9be17fc49a637f4dd6b116ccaad102` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
