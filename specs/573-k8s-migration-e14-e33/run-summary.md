@@ -914,7 +914,7 @@ Third review of the round 23 commit (5 findings), all fixed in the same commit:
    existing `failed_at` partial index. (superseded in round 24)
 2. Relay runner: option (a) picked, because option (b) would pull S14.8, and with it S14.7, into S14.2 and move its wave.
    T14.2.3 creates `deploy/chart/templates/workers.yaml` with the `worker-outbox` Deployment and its `mail-relay`
-   container; T14.8.1 extends it and S14.3 shares it. (superseded in round 24) Legacy platform: the workflows only build images
+   container; T14.8.1 extends it and S14.3 shares it. (the `workers.yaml` part superseded in round 24) Legacy platform: the workflows only build images
    (`publish-poc-images.yml`, "Build explicit production web and worker targets"; no deploy job), and the worker image
    starts its processes from `infrastructure/supervisor/supervisord.conf`, so T14.2.3 adds a `mail-relay` program there.
    US-ADR-13, T14.8.1, T14.3.3 and PRD line 85 match. One repo-level dependency added (see the fourth review); no wave or critical-path figure changed.
@@ -949,8 +949,7 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
    resends that both fail made one restore the other's never-mailed token, and a Valkey error during the restore lost
    the earlier link. Replaced by retain until replaced: a resend writes the new digest key and owner key and keeps the
    previous digest key; a link is valid when its token is unused, unexpired and either owner-current or the token on the
-   latest committed confirmation intent of the user in `mail_deliveries` (new nullable `user_id` column and a partial index
-   on a head table `confirmation_intent_heads`, see pass 3); the writer deletes the superseded digest key after the commit, best effort. `restoreIfCurrent`,
+   latest committed confirmation intent of the user in `mail_deliveries` (new `user_id` column and the `confirmation_intent_heads` table, see pass 3); the writer deletes the superseded digest key after the commit, best effort. `restoreIfCurrent`,
    the `PTTL` read, the Lua script, the double-failure residual and the two restore metrics are removed (US-ADR-9 step 0
    and step 2, T14.2.3, T14.2.6, T14.4.10, T14.15.1). Tests: a failed commit, two concurrent failed commits and a Valkey
    error keep the mailed link working, and a successful resend rejects the older link. Confirming a link whose token is not
@@ -1016,7 +1015,7 @@ Pass 3 of round 24 (re-review of pass 2, all findings applied):
    migration. The writer reads the old head `FOR UPDATE` first (absent on a first registration), inserts the intent, then
    upserts the head; the old head's `token_hash` is the superseded key deleted after the commit. The currency rule reads
    the head by primary key. The `(user_id, id)` index is dropped (four partial indexes plus the head table). The writer
-   locks the head before a delivery row and the relay never touches the head table.
+   locks the head before a delivery row and the relay only reads the head, by primary key, without a lock.
 2. `worker-outbox.yaml` is specified in T14.2.3: fixed replicas, a grace period longer than one relay pass plus the lease,
    `preStop`, resources, a heartbeat-file exec liveness probe touched by the relay loop each pass, a helm-unittest in the
    Verify, and the `worker heartbeat stale` alert of T14.15.1 covers it.
@@ -1030,14 +1029,37 @@ Pass 3 of round 24 (re-review of pass 2, all findings applied):
 
 Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
 
+### Round 25 (automated review of e448c18, 4 findings and the carried nits)
+
+1. Open breaker could retry forever: VALID. A release to `rcpt_breaker` now adds `attempts + 1`, so a row that keeps meeting
+   an open breaker ends `failed` with `max_attempts` at the cap (the paging alert). The other relay-wide releases (`auth`,
+   `config`, `connection`, `decrypt`) consume no attempt, as before, and wait for a fix under the errors counter alert.
+   T14.2.6 gains a case: breaker open, no `RCPT TO` ever accepted, the row reaches `failed` with `max_attempts`.
+2. `mail_deliveries.user_id` NULL and unindexed: VALID. The column is `NOT NULL`, written for every kind (confirmation,
+   password reset, e-mail change, security notices; no kind lacks a user), with a plain btree index as the per-user key and
+   the lookup for erasure and export. The wording that it orders the intents is removed (architecture section 3 and
+   US-ADR-9, T14.2.3 text and migration). The tenant-key note lists `confirmation_intent_heads` (primary key `user_id`, one
+   row per user, never purged, removed with the user on erasure). The index count is four partial indexes plus the
+   `user_id` index.
+3. `--event-id` matched every role: VALID. `--event-id` acknowledges every unacknowledged `failed` row of the event (all
+   message roles) and `--message-role` narrows it to one row; mirrored in US-ADR-9, T14.2.3, T14.2.6, T14.15.1 and T14.15.3.
+4. Round 24 wording: the entry now says "the `confirmation_intent_heads` table" instead of a partial index on a head table.
+5. Carried nits: the relay only reads the head, by primary key, without a lock; the no-head race is documented and has a
+   T14.2.6 case (the later commit wins the head, the earlier link stays valid only while owner-current);
+   `latest_intent_id` has no foreign key to `mail_deliveries`; each relay pass refreshes
+   `user_service_worker_heartbeat_age_seconds`, so the heartbeat-stale alert covers `worker-outbox`; the third-review entry
+   on the shared `workers.yaml` is marked as superseded for that part.
+
+Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B (unchanged).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `654fab29984fba7aa061498eb5067c142613bc4cfdc42d0b72f64d22991e98c7` |
-| `epics.md`                    | `8ffeffbaa34166a6db32f7fd8f4173b3103be79d86c2a7c28311f609d119a0ad` |
+| `architecture.md`             | `792643f95f25b4d4981dc827eda697c548557c7fa5da71a32482b7273e2392b8` |
+| `epics.md`                    | `432feeed4b2f631e8d010aee861756ea8e094ef967c471d0d2682c20d74c3154` |
 | `implementation-readiness.md` | `f9c3d84a77b7fc22c763194c1e620fbab525d20c9c874c74830d1ea203a4f513` |
 | `prd.md`                      | `8c1543476c709d8707da071434f66b5c48d19e6d4e317359dd088a369404b1c1` |
 | `product-brief.md`            | `f45ead5969c808cf42ecc804d9a4b01f9525d2ba63fe4ebb57d9243a326be686` |
