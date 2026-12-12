@@ -263,7 +263,7 @@ to a row of the parity audit (see `epics.md` section 7).
   - Org ref: FR-89
   - Stories: S14.10
 - **ID:** US-FR-44
-  - Requirement: The recovery record for user-service shall list measured RTO and RPO (database restore, outbox replay, sealed-key availability) beside today's values; dark promotion and every flag step above 5 percent shall wait for the owner's signature.
+  - Requirement: The recovery record for user-service shall list measured RTO and RPO (database restore, outbox replay by `app:replay-outbox` within the published-row retention of `OUTBOX_PUBLISHED_RETENTION_DAYS`, sealed-key availability) beside today's values; dark promotion and every flag step above 5 percent shall wait for the owner's signature.
   - Acceptance: `flags-lint` fixture with and without the record; record review
   - Org ref: FR-90, NFR-33
   - Stories: S14.13, S14.12

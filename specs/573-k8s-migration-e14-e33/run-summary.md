@@ -1045,7 +1045,7 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
    message roles) and `--message-role` narrows it (see pass 2 of round 25); mirrored in US-ADR-9, T14.2.3, T14.2.6, T14.15.1 and T14.15.3.
 4. Round 24 wording: the entry now says "the `confirmation_intent_heads` table" instead of a partial index on a head table.
 5. Carried nits: the relay only reads the head, by primary key, without a lock; the no-head race is documented and has a
-   T14.2.6 case (the later commit wins the head, the earlier link stays valid only while owner-current);
+   T14.2.6 case (the later commit wins the head, the earlier link stays valid only while owner-current) (superseded in round 28);
    `latest_intent_id` has no foreign key to `mail_deliveries`; each relay pass refreshes
    `user_service_worker_heartbeat_age_seconds`, so the heartbeat-stale alert covers `worker-outbox`; the third-review entry
    on the shared `workers.yaml` is marked as superseded for that part.
@@ -1129,7 +1129,7 @@ Citations of the platform plan refer to its `migration-strategy.md`.
 2. Kafka (section 3.9): replication factor and minimum ISR are per environment and come from values (prod 3 and 2 on
    three brokers, test 1 and 1 on one broker); the architecture hosting paragraph, US-ADR-19 and T14.3.5 say so.
 3. Client address (section 3.6): the edge overwrites the header from `CF-Connecting-IP`, the gateway strips client-address
-   headers and writes `X-Forwarded-For`, the service reads that header, `TRUSTED_PROXIES` holds the pod CIDR, and the
+   headers and writes `X-Forwarded-For` (from its own client address, superseded in round 28: from the edge-set header), the service reads that header, `TRUSTED_PROXIES` holds the pod CIDR, and the
    NetworkPolicy admits the web pods only from `api-gateway`, plus the `observability` scrape and the service's own
    verify and smoke Jobs. US-ADR-17, T14.7.2 and T14.18.2 use "never from one a caller supplies".
 4. The writer's user-row read is `FOR KEY SHARE`, which conflicts only with `DELETE` and key updates, so ordinary user
@@ -1150,7 +1150,7 @@ Automated review comments:
 
 - A (review body, epics T14.2.3 and T14.2.6): the owner key is written only after the intent transaction commits (best
   effort, the head covers a failed write); the digest key is written before and must succeed. A failed commit never
-  touches the owner key. Residual: a save that commits later supersedes (save A, save B, commit and mail B, commit A).
+  touches the owner key. Residual: a save that commits later supersedes (save A, save B, commit and mail B, commit A) (the owner-key fallback is superseded in round 28: the head is authoritative).
 - B (4896950454): the writer checks the digest write result and aborts the transaction otherwise (`saveDigest()`);
   `saveOwner()` runs after the commit. Named in T14.2.3.
 - C (4896950451): the user-row rule covers the token-free notice writers and the redrive path; T14.2.6 gains a case.
@@ -1178,7 +1178,7 @@ Automated review comments:
    such a row has long expired, so `--requeue` ends a token-mail row `skipped` by the currency check. Such a row blocks
    the key-rotation drain until it is acknowledged or requeued, and the runbook handles those rows first. (superseded in round 27)
 4. A failed `saveOwner()` after a successful resend leaves the previous token valid beside the new head until its 24 h
-   TTL. The residual is stated in US-ADR-9, counted by `user_service_confirmation_owner_write_failures_total`, and
+   TTL (superseded in round 28: the head is authoritative, so the previous link is rejected). The residual is stated in US-ADR-9, counted by `user_service_confirmation_owner_write_failures_total`, and
    T14.2.6 asserts "older link rejected" only when the owner write succeeds, with a test for the failed-write case.
 5. The breaker-row statements of rounds 25 and 25 pass 2 are marked "(superseded in round 26)".
 6. The PRD terminal-failure list names all five reasons and points to US-ADR-9.
@@ -1217,16 +1217,45 @@ Each finding was checked against the text before the fix.
 6. Round 26 item 2 is marked "(superseded by pass 2 item 4: `FOR KEY SHARE`)".
 7. C5 and OQ-8 stay open pending org confirmation; the readiness row, the PRD, the brief and PA-9 agree.
 
+### Round 28 (automated review of 4891ebf)
+
+Each finding was checked against the text before the fix. All four were valid.
+
+1. Late owner write: a delayed `saveOwner()` of an older commit could revive a superseded link beside a newer head. The
+   committed head is now authoritative whenever a head exists, in the currency check of the confirmation lookup, the fast
+   path and the relay; the owner-key fallback applies only to a user with no head row (a token mailed before S14.2).
+   `saveOwner()` is conditional on the head still naming its token. The residual texts, the cleanup rule (never the digest
+   of the new head) and the `user_service_confirmation_owner_write_failures_total` wording follow. T14.2.6 gains the
+   interleaving (A commits, B commits and writes its owner key, the delayed owner write of A lands, the delete of the
+   digest key of A fails): B stays current, A is neither accepted nor relayed.
+2. Client address: the gateway migration plan (GW-FR-10) and the platform plan (section 3.6) say the gateway strips any
+   client-supplied `X-Forwarded-For` and writes it from the edge-set header (`GATEWAY_CLIENT_ADDRESS_HEADER`, trusted only
+   from `GATEWAY_PROXY_TRUSTED_CIDRS`), never from its own peer address, which is the edge. US-ADR-17 now says so and
+   cites both rules; the T14.18.2 Verify line adds a full-chain test with two distinct external addresses that stay
+   distinct in the audit `source_ip` and in the sign-in limiter keys.
+3. Outbox replay: published `outbox_messages` rows are kept for `OUTBOX_PUBLISHED_RETENTION_DAYS` (default 14, the
+   recovery window of the 14-day dead-letter retention) and purged by a fourth cleanup command,
+   `app:cleanup-published-outbox` (T33.7.2 now runs four). The new command `app:replay-outbox --from --to` republishes
+   the rows of a `published_at` window with the original `event_id`, `event_type` and key, leaving `published_at`
+   unchanged; consumers deduplicate. The text is in T14.3.3 (with tests), the DR paragraph of US-ADR-19, the PRD recovery
+   record and T14.13.6. No id was added, so the counts are unchanged.
+4. Purge index: a partial index on `created_at` where `status = 'failed' AND failed_reason = 'rcpt_breaker_exhausted' AND
+acknowledged_at IS NULL AND payload IS NOT NULL AND token_hash IS NOT NULL` serves the payload clear of the purge
+   (the column is `failed_reason`). The table now has five partial indexes, plus the `user_id` index; T14.2.3 asserts
+   them from `pg_indexes`.
+
+Counts after this round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
+
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
 ## 9. Artifact checksums
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `7e9f5609312df4994cd4cff93d8460c6a26660a9fbb9433b35e9f88eaff7b1f1` |
-| `epics.md`                    | `060516387864cf46539487e4287e1cbcf19be3b8b969faf8fe2c02add4204839` |
+| `architecture.md`             | `f2a29d53fbb988b166f69395beae85abc6b016a1c9e75541d47a042967202f9a` |
+| `epics.md`                    | `beac1bfdde18a3922ddafd21ecdf9aab56a946a135c30e300f24d0545aedf04f` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
-| `prd.md`                      | `0fbeb3a8d5691e5b42715c15e58205ec297ca92e369701a09dff8e56be8990ce` |
+| `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
 | `research.md`                 | `4e5c9d19b3239796503203b647e63cdc69f341c7a90770fac1ba95232ca05934` |
 
