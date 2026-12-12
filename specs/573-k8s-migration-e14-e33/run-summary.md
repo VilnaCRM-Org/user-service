@@ -1034,7 +1034,7 @@ Counts after this round: 35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 
 1. Open breaker could retry forever: VALID. A release to `rcpt_breaker` now adds `attempts + 1`, so a row that keeps meeting
    an open breaker ends `failed` with `max_attempts` at the cap (the paging alert) (superseded in round 26). The other relay-wide releases (`auth`,
    `config`, `connection`, `decrypt`) consume no attempt, as before, and wait for a fix under the errors counter alert.
-   T14.2.6 gains a case: breaker open, no `RCPT TO` ever accepted, the row reaches `failed` with `max_attempts`.
+   T14.2.6 gains a case: breaker open, no `RCPT TO` ever accepted, the row reaches `failed` with `max_attempts` (superseded in round 26).
 2. `mail_deliveries.user_id` NULL and unindexed: VALID. The column is `NOT NULL`, written for every kind (confirmation,
    password reset, e-mail change, security notices; no kind lacks a user), with a plain btree index as the per-user key and
    the lookup for erasure and export. The wording that it orders the intents is removed (architecture section 3 and
@@ -1190,7 +1190,8 @@ Automated review comments:
 ### Pass 4 of round 26 (automated review of a1425db)
 
 1. T14.2.3: the breaker cap now ends a row `failed` with `rcpt_breaker_exhausted`, not `max_attempts`, matching the exception stated below it.
-2. US-NFR-11 (prd.md): the raw-token exception also names an unacknowledged `rcpt_breaker_exhausted` row, kept until the acknowledgement clears it, as in US-FR-5.
+2. US-ADR-9 residual (architecture.md): the safety net during an open breaker is the paging `rcpt_breaker_exhausted` alert.
+3. US-NFR-11 (prd.md): the raw-token exception also names an unacknowledged `rcpt_breaker_exhausted` row, kept until the acknowledgement clears it, as in US-FR-5.
 
 The checksum table below was regenerated after the final Prettier run. It has no line-count column.
 
@@ -1198,7 +1199,7 @@ The checksum table below was regenerated after the final Prettier run. It has no
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `9335a1c4eb8a6abc4d74b46927bc4e05ef1ef0b04f3bc12fa0084fd0ebc30949` |
+| `architecture.md`             | `24979683dddcac015db512f628c06a8d71b3e496e8a5e987f8eeccf81f28298e` |
 | `epics.md`                    | `98b8b923a38722373c53c770b785b0a4184261b8c8ef3d3c82f04c8fd17baa9f` |
 | `implementation-readiness.md` | `a571de18a36347054997b03f4dc1551ad7bebd5d8c258c43b63fed8f8f80c6b1` |
 | `prd.md`                      | `ca231ba881344c39d2562249f620a73e8ef5ed122840ceb20f42868750c09f8b` |
