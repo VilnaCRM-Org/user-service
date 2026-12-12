@@ -1232,7 +1232,7 @@ Each finding was checked against the text before the fix. All four were valid.
    client-supplied `X-Forwarded-For` and writes it from the edge-set header (`GATEWAY_CLIENT_ADDRESS_HEADER`, trusted only
    from `GATEWAY_PROXY_TRUSTED_CIDRS`), never from its own peer address, which is the edge. US-ADR-17 now says so and
    cites both rules; the T14.18.2 Verify line adds a full-chain test with two distinct external addresses that stay
-   distinct in the audit `source_ip` and in the sign-in limiter keys.
+   distinct in the audit `source_ip` and in the sign-in limiter keys. (The "never from its own peer address" clause is superseded by the round 28 follow-up: counted peer-address fallback.)
 3. Outbox replay: published `outbox_messages` rows are kept for `OUTBOX_PUBLISHED_RETENTION_DAYS` (default 14, the
    recovery window of the 14-day dead-letter retention) and purged by a fourth cleanup command,
    `app:cleanup-published-outbox` (T33.7.2 now runs four). The new command `app:replay-outbox --from --to` republishes
@@ -1251,7 +1251,7 @@ Round 28 follow-up (independent review):
 1. US-ADR-17 and T14.18.2 no longer say the gateway never uses its peer address. It falls back to it only when the
    edge-set header is missing, empty, a list, malformed or from an untrusted peer, and the gateway rule counts every
    fallback. On the edge path the peer is the edge pod, so clients that hit the fallback share one address; this is an
-   accepted residual for the audit `source_ip` and the sign-in limiter, bounded because the case is counted.
+   accepted residual for the audit `source_ip` and the sign-in limiter, visible because the case is counted.
 2. Older entries whose rule statements the round reversed are marked "(superseded in round 28)": the owner-current
    validity rule, the cost of confirming a non-owner-current link, the cleanup of the owner-current digest, the count of
    four partial indexes, the pre-S14.2 residual and the failed-owner-write test.
@@ -1264,7 +1264,7 @@ The checksum table below was regenerated after the final Prettier run. It has no
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `4267b0ae8d6a3da4e62e06ca3aa06b37cfbb678cd8c60f113a491783ab8a6d53` |
+| `architecture.md`             | `1870ef585af01e30d23e332730c6f015c1f36e9ad97627966bf72150d2f33f5d` |
 | `epics.md`                    | `381d9fe479ebf67e7777f24c9531a7cbd6d131650ce075ac3faf27c4cdbbd2c8` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
