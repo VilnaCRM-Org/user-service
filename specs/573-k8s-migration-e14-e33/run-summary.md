@@ -1276,7 +1276,9 @@ Each finding was checked against the text before the fix.
    The earlier round 28 statement that T33.7.2 runs four commands is superseded in round 29.
 3. A follow-up on the round 28 head finding asked T14.2.6 to require, not allow, the case in which A reads its head
    before B commits and its delayed owner write succeeds after B's: B's delete of A's digest fails, B stays current and A
-   is rejected. T14.2.6 now names both cases, the stale skip and the late successful write.
+   is rejected. T14.2.6 now names both cases, the stale skip and the late successful write. US-ADR-9 step 0 no longer
+   claims that the head check stops a delayed write from rewriting the owner key: it narrows that window, and the head
+   rule makes such a key harmless; T14.2.3 and the owner-write sentence of US-ADR-9 also name the late write.
 
 Counts after this round: unchanged (35 stories, 213 tasks, 45 US-FR, 18 US-NFR, 19 US-ADR, 12 OQ, 20 F, 34 B).
 
@@ -1286,8 +1288,8 @@ The checksum table below was regenerated after the final Prettier run. It has no
 
 | File                          | SHA-256                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
-| `architecture.md`             | `a73911c025a806e4f3b4e0f4872ab5c9e9eb739919859a5d41d660d1875696d5` |
-| `epics.md`                    | `df08c65ca2570d137ac1aec1e32817a5de67ac6d07ccc348d44fcd8caf02df55` |
+| `architecture.md`             | `f9559e9efa248ffc9c461b1f0a34f387d3e80033e79d1c713d0ed4bde3714f6f` |
+| `epics.md`                    | `513d5366f18f944c9822148894c1531e0f53eb37d6bc1afbc1646b27ad69267f` |
 | `implementation-readiness.md` | `37315bc8a55b297edc65949e49420b90c54e70b81d43953c9fa46fa60ab33511` |
 | `prd.md`                      | `42f2bb4f3ef1823c2a8d38380f0fe62c31e773ebca8e05078f5ced8d773ec989` |
 | `product-brief.md`            | `7c1296d310c3abb0a983b5186efc33969794b9db6120d347c13e38409f692d35` |
