@@ -2,6 +2,7 @@
 
 load 'bats-support/load'
 load 'bats-assert/load'
+load 'config_lockdown_fixture'
 
 @test "make help includes validate-configuration target" {
   run make help
@@ -10,7 +11,8 @@ load 'bats-assert/load'
 }
 
 @test "make validate-configuration command executes" {
-  run make validate-configuration
+  # A pull request that edits a locked file carries the approved-config-change label, so approve it here.
+  run env CONFIG_CHANGE_APPROVED=true make validate-configuration
   assert_success
   assert_output --partial "Configuration Validation"
   assert_output --partial "[OK]"
@@ -31,28 +33,7 @@ load 'bats-assert/load'
 }
 
 setup_temp_repo() {
-  TEMP_REPO="$(mktemp -d)"
-  mkdir -p "$TEMP_REPO/scripts"
-  cp scripts/validate-configuration.sh "$TEMP_REPO/scripts/"
-
-  for dir in src/Shared/Application src/Shared/Domain src/Shared/Infrastructure \
-    config/packages config/doctrine tests/Unit tests/Integration tests/Behat; do
-    mkdir -p "$TEMP_REPO/$dir"
-    touch "$TEMP_REPO/$dir/.gitkeep"
-  done
-
-  echo "base" > "$TEMP_REPO/psalm.xml"
-  git -C "$TEMP_REPO" init -q -b main
-  git -C "$TEMP_REPO" config user.email "bats@example.com"
-  git -C "$TEMP_REPO" config user.name "Bats"
-  git -C "$TEMP_REPO" add -A
-  git -C "$TEMP_REPO" commit -q -m "base"
-  git -C "$TEMP_REPO" checkout -q -b feature
-}
-
-commit_all() {
-  git -C "$TEMP_REPO" add -A
-  git -C "$TEMP_REPO" commit -q -m "change"
+  setup_lockdown_repo
 }
 
 @test "validate-configuration passes when a locked config file is newly introduced" {

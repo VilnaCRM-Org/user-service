@@ -87,16 +87,16 @@ Conditional BMAD skills:
 
 Do **not** lower these thresholds:
 
-| Tool              | Metric       | Required | Skill for Issues        |
-| ----------------- | ------------ | -------- | ----------------------- |
-| **PHPInsights**   | Complexity   | 94% min  | `complexity-management` |
-| **PHPInsights**   | Quality      | 100%     | `complexity-management` |
-| **PHPInsights**   | Architecture | 100%     | `deptrac-fixer`         |
-| **PHPInsights**   | Style        | 100%     | Run `make phpcsfixer`   |
-| **Deptrac**       | Violations   | 0        | `deptrac-fixer`         |
-| **Psalm**         | Errors       | 0        | Fix reported issues     |
-| **Test Coverage** | Lines        | High %   | `testing-workflow`      |
-| **Infection MSI** | Score        | High %   | `testing-workflow`      |
+| Tool              | Metric       | Required                    | Skill for Issues        |
+| ----------------- | ------------ | --------------------------- | ----------------------- |
+| **PHPInsights**   | Complexity   | 94% min                     | `complexity-management` |
+| **PHPInsights**   | Quality      | 100%                        | `complexity-management` |
+| **PHPInsights**   | Architecture | 100%                        | `deptrac-fixer`         |
+| **PHPInsights**   | Style        | 100%                        | Run `make phpcsfixer`   |
+| **Deptrac**       | Violations   | 0                           | `deptrac-fixer`         |
+| **Psalm**         | Errors       | 0                           | Fix reported issues     |
+| **Test Coverage** | Lines        | High %                      | `testing-workflow`      |
+| **Infection MSI** | Score        | 100% (minMsi/minCoveredMsi) | `testing-workflow`      |
 
 Never reduce thresholds—fix code instead.
 

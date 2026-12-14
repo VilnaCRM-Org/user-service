@@ -100,7 +100,7 @@ Conditional BMAD skills:
 
 **WRONG APPROACH:**
 
-```
+```text
 1. See Deptrac violation in output
 2. Remove framework imports from Domain
 3. Add validation logic to Domain entity ❌ INCORRECT!
@@ -108,7 +108,7 @@ Conditional BMAD skills:
 
 **CORRECT APPROACH:**
 
-```
+```text
 1. Read .claude/skills/AI-AGENT-GUIDE.md
 2. Read .claude/skills/SKILL-DECISION-GUIDE.md → Points to "deptrac-fixer"
 3. Read .claude/skills/deptrac-fixer/SKILL.md
@@ -334,7 +334,7 @@ Ground rules:
 
 Architecture is enforced by Deptrac. **Domain must stay framework-free.**
 
-```
+```text
 Infrastructure → Application → Domain
       ↓              ↓           ↓
   External       Use Cases    Pure Business
@@ -365,7 +365,7 @@ Infrastructure → Application → Domain
 
 1. **Domain → Symfony Validation**
 
-```
+```text
 Domain must not depend on Symfony
   src/User/Domain/Entity/User.php
     uses Symfony\Component\Validator\Constraints as Assert
@@ -376,7 +376,7 @@ Domain must not depend on Symfony
 
 2. **Domain → Doctrine Annotations**
 
-```
+```text
 Domain must not depend on Doctrine
   src/User/Domain/Entity/User.php
     uses Doctrine ORM annotations/attributes in Domain (move to XML mapping)
@@ -387,7 +387,7 @@ Domain must not depend on Doctrine
 
 3. **Domain → API Platform**
 
-```
+```text
 Domain must not depend on ApiPlatform
   src/User/Domain/Entity/User.php
     uses ApiPlatform\Metadata\ApiResource
@@ -397,7 +397,7 @@ Domain must not depend on ApiPlatform
 
 4. **Infrastructure → Application Handler**
 
-```
+```text
 Infrastructure must not depend on Application handlers
   src/User/Infrastructure/EventListener/UserListener.php
     uses App\User\Application\CommandHandler\...
@@ -475,7 +475,9 @@ config/
 
 ## BMAD-METHOD Integration
 
-BMAD commands are available as Codex Skills under `.agents/skills/`. To install the local BMAD/Ralph workspace, run `make bmalph-init BMALPH_PLATFORM=codex BMALPH_DRY_RUN=true` to preview and `make bmalph-setup` when you intentionally want the generated files in your workspace. This repository keeps BMAD planning artifacts under `specs/`, and `make bmalph-setup` reapplies that layout after local init or upgrade.
+BMAD commands are available as Codex Skills under `.agents/skills/`.
+To install the local BMAD/Ralph workspace, run `make bmalph-init BMALPH_PLATFORM=codex BMALPH_DRY_RUN=true` to preview and `make bmalph-setup` when you intentionally want the generated files in your workspace.
+This repository keeps BMAD planning artifacts under `specs/`, and `make bmalph-setup` reapplies that layout after local init or upgrade.
 
 For non-interactive planning from a short request, use the `bmad-autonomous-planning` skill in the current AI session and let the main agent orchestrate BMALPH subagents without relying on repo-local launcher scripts.
 
@@ -504,7 +506,11 @@ runs with `BMAD_REVIEW_POST_PR_COMMENT=false` or
 - Deptrac: 0 violations
 - Psalm & Psalm Security: 0 errors
 - Tests: All suites green; keep coverage high
-- Infection: Maintain strong MSI
+- Infection: MSI 100 and covered MSI 100, set as `minMsi`/`minCoveredMsi` in `infection.json5` (the single source of truth; do not pass `--min-msi` flags)
+- Config lockdown: the `Config lockdown` workflow runs `scripts/validate-configuration.sh` on every pull request to `main` and on every push to `main`.
+  - On a pull request, changing an existing locked configuration file needs a maintainer to add the `approved-config-change` label; pushes to `main` are not label-gated because the change was already approved on its pull request.
+  - The validator, its parser helper `scripts/config_invariants.py` with its modules `scripts/config_invariants_*.py`, and the workflow are themselves locked files; the workflow runs the base branch's validator.
+  - Lowering a protected threshold or weakening a production security default (fail-closed `CORS_ALLOW_ORIGIN`, `APP_DEBUG` off in prod) fails even with the label.
 - `make ci` must finish with **"✅ CI checks successfully passed!"**
 
 ### Quality Improvement Guidelines
