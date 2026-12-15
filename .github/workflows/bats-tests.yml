@@ -4,63 +4,22 @@ on:
   pull_request:
     branches: ['main']
 
-permissions:
-  contents: read
-
-concurrency:
-  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   bats_core_tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 140
     name: Run Bats Core Tests
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc # 2.37.1
-        with:
-          php-version: ${{ vars.PHP_VERSION }}
-
-      - name: Install Dependencies
-        run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Start Application
         run: make start
 
-      - name: Install Bats
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bats
-
-      - name: Install Bats plugins
-        run: |
-          rm -rf tests/CLI/bats/bats-support tests/CLI/bats/bats-assert
-          # Each plugin is cloned at a literal release tag and its commit must equal the pinned full SHA.
-          # These two pins are bumped by hand (Dependabot cannot see them): change the tag and the SHA together.
-          retry() {
-            for attempt in 1 2 3; do
-              "$@" && return 0
-              if [ "$attempt" -eq 3 ]; then
-                return 1
-              fi
-              sleep $((attempt * 10))
-            done
-          }
-          verify() {
-            if [ "$(git -C "tests/CLI/bats/$1" rev-parse HEAD)" != "$2" ]; then
-              echo "::error::$1 does not match the pinned commit $2"
-              exit 1
-            fi
-          }
-          retry git clone --depth 1 --branch v0.3.0 https://github.com/bats-core/bats-support.git tests/CLI/bats/bats-support
-          verify bats-support 24a72e14349690bcbf7c151b9d2d1cdd32d36eb1
-          retry git clone --depth 1 --branch v2.2.4 https://github.com/bats-core/bats-assert.git tests/CLI/bats/bats-assert
-          verify bats-assert f1e9280eaae8f86cbe278a687e6ba755bc802c1a
+      - name: Setup Bats and bats libs
+        uses: bats-core/bats-action@e424f8b8f722bf06a64acb1e10d8c437cd4170e6 # 2.0.0
+        with:
+          support-path: ${{ github.workspace }}/tests/CLI/bats/bats-support
+          assert-path: ${{ github.workspace }}/tests/CLI/bats/bats-assert
 
       - name: Run Bats tests
         run: make bats

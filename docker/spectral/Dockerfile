@@ -1,6 +1,13 @@
-FROM stoplight/spectral:6.15.1@sha256:b3d5a530f83c4a72df69e682c5ac928bc9821b5ca3c42529e81d926c80fa50ab
+FROM stoplight/spectral:6.15.1
+
+RUN addgroup -S spectral \
+    && adduser -S -G spectral spectral \
+    && mkdir -p /workspace \
+    && chown -R spectral:spectral /workspace
 
 WORKDIR /workspace
+
+USER spectral
 
 ENTRYPOINT ["spectral"]
 CMD ["--help"]
