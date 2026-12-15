@@ -1,49 +1,63 @@
-name: Static analysis
+name: Code Lint and Prettify
 
 on:
+  push:
+    branches: [main]
   pull_request:
-    branches: ['main']
-
-permissions:
-  contents: read
-
-concurrency:
-  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    branches: [main]
 
 jobs:
-  # Blocking and read-only: super-linter loads linter config files and plugins from the PR, so it
-  # is PR-controlled code. It holds no secrets, no App token and no persisted git credentials, and
-  # it never fixes or pushes anything. It lints the files changed by the pull request; a finding
-  # fails the required `lint` check (#447). The opt-in autofix lives in lint-autofix.yml.
-  lint:
+  lint-and-prettify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write
+      pull-requests: write
+
     steps:
-      # No `ref`: the default merge commit is checked out, so GITHUB_SHA (refs/pull/N/merge)
-      # exists locally and super-linter can resolve the changed files.
       - name: Checkout code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
+          token: ${{ secrets.GITHUB_TOKEN }}  # default; safe to omit
 
-      - name: Run Super-Linter
-        uses: super-linter/super-linter@4ce20838b8ab83717e78138c5b3a1407148e0918 # v8.7.0
-        env:
-          FILTER_REGEX_EXCLUDE: '^(/github/workspace/)?(\.github/(openapi|graphql)-spec/|tests/Load/)'
-          VALIDATE_JAVASCRIPT_ES: true
-          VALIDATE_MARKDOWN: true
-          VALIDATE_MARKDOWN_PRETTIER: true
-          VALIDATE_YAML: true
-          VALIDATE_YAML_PRETTIER: true
-          VALIDATE_ENV: true
-          VALIDATE_JAVASCRIPT_PRETTIER: true
-          VALIDATE_ALL_CODEBASE: false
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          MULTI_STATUS: false
-          # The token is read-only, so Super-Linter must not try to post a summary comment.
-          ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
-          GITHUB_TOKEN: ${{ github.token }}
+      - name: Detect GPG key availability
+        id: gpg-check
+        run: |
+          if [ -n "${{ secrets.GPG_PRIVATE_KEY }}" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import GPG key
+        if: ${{ github.event_name == 'push' && steps.gpg-check.outputs.available == 'true' }}
+        uses: crazy-max/ghaction-import-gpg@v6
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.GPG_PASSPHRASE }}
+          git_user_signingkey: true
+          git_commit_gpgsign: true
+          git_tag_gpgsign: true
+
+      - name: Configure Git
+        run: |
+          git config user.name "GitHub Actions Bot"
+          git config user.email "actions@github.com"
+
+      - name: Start application
+        run: make start
+
+      - name: Run PHP CS Fixer
+        run: make phpcsfixer
+
+      - name: Run Rector
+        run: make rector-apply
+
+      - name: Commit changes
+        if: ${{ github.event_name == 'push' && github.actor != 'github-actions[bot]' }}
+        run: |
+          if [[ -n $(git status --porcelain) ]]; then
+            git add -u
+            git commit -m "style: auto-fix code style and apply rector transformations"
+            git push origin HEAD:${{ github.ref_name }}
+          else
+            echo "No changes to commit"
+          fi

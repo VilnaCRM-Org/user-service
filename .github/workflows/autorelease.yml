@@ -1,59 +1,39 @@
-name: Create Release
+name: Generate Changelog and Create Release
 
 on:
   push:
     branches:
       - main
 
-permissions:
-  contents: read
-
-concurrency:
-  group: autorelease
-  cancel-in-progress: false
-
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
 
     steps:
       - name: Generate token
         id: generate_token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        uses: tibdex/github-app-token@32691ba7c9e7063bd457bd8f2a5703138591fa58 # v1
         with:
-          app-id: ${{ secrets.VILNACRM_APP_ID }}
-          private-key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
-          permission-contents: write
-
+          app_id: ${{ secrets.VILNACRM_APP_ID }}
+          private_key: ${{ secrets.VILNACRM_APP_PRIVATE_KEY }}
       - name: Checkout code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           token: ${{ steps.generate_token.outputs.token }}
-          persist-credentials: false
-          fetch-depth: 0
-          fetch-tags: true
 
-      - name: Determine next version
-        id: version
-        run: scripts/release-next-version.sh >> "$GITHUB_OUTPUT"
-
-      - name: Create release
-        if: ${{ steps.version.outputs.next != '' }}
+      - name: Conventional Changelog Action
+        id: changelog
+        uses: TriPSs/conventional-changelog-action@3c4970b6573374889b897403d2f1278c395ea0df # v5
+        with:
+          github-token: ${{ steps.generate_token.outputs.token }}
+          output-file: 'CHANGELOG.md'
+          version-file: 'composer.json'
+      - name: Create Release
+        uses: actions/create-release@0cb9c9b65d5d1901c1f53e5e66eaf4afd303e70e # v1
+        if: ${{ steps.changelog.outputs.skipped == 'false' }}
         env:
-          GH_TOKEN: ${{ steps.generate_token.outputs.token }}
-          GH_REPO: ${{ github.repository }}
-          NEXT: ${{ steps.version.outputs.next }}
-          PREVIOUS: ${{ steps.version.outputs.previous }}
-        run: |
-          if gh release view "$NEXT" >/dev/null 2>&1 || git rev-parse -q --verify "refs/tags/$NEXT" >/dev/null; then
-            echo "$NEXT already exists, nothing to do."
-            exit 0
-          fi
-
-          args=(--target "$GITHUB_SHA" --title "$NEXT" --generate-notes)
-          if [ "$PREVIOUS" != "none" ]; then
-            args+=(--notes-start-tag "$PREVIOUS")
-          fi
-
-          gh release create "$NEXT" "${args[@]}"
+          GITHUB_TOKEN: ${{ steps.generate_token.outputs.token }}
+        with:
+          tag_name: ${{ steps.changelog.outputs.tag }}
+          release_name: ${{ steps.changelog.outputs.tag }}
+          body: ${{ steps.changelog.outputs.clean_changelog }}
