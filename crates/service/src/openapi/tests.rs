@@ -49,7 +49,7 @@ fn documents_every_operation(
 }
 
 #[test]
-fn documents_exactly_the_health_operation() {
+fn documents_exactly_the_implemented_operations() {
     let json = json_document();
     let mut operations = Vec::new();
     for (path, item) in json["paths"].as_object().unwrap() {
@@ -58,7 +58,7 @@ fn documents_exactly_the_health_operation() {
         }
     }
 
-    assert_eq!(operations, ["get /api/health"]);
+    assert_eq!(operations, ["get /api/health", "post /api/oauth/token"]);
 }
 
 #[test]
@@ -124,6 +124,7 @@ fn carries_the_server_the_tags_and_no_security_scheme() {
         json["tags"],
         json!([
             { "name": "HealthCheck", "description": "Runtime health-check endpoints." },
+            { "name": "OAuth", "description": "OAuth 2.0 authorization and token endpoints" },
         ])
     );
     assert!(json["components"].get("securitySchemes").is_none());

@@ -59,7 +59,7 @@ pub fn avatars() -> OpenApiRouter<AppState> {
 /// Routes of the OAuth 2 authorization server.
 #[must_use]
 pub fn oauth() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    oauth_application::http::router()
 }
 
 /// The routes of every area, merged.

@@ -1156,6 +1156,8 @@ dependencies = [
  "health-check-domain",
  "http-body-util",
  "jsonwebtoken",
+ "oauth-domain",
+ "oauth-infrastructure",
  "serde_json",
  "service",
  "shared-domain",
@@ -2612,6 +2614,23 @@ dependencies = [
 [[package]]
 name = "oauth-application"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "http-body-util",
+ "oauth-domain",
+ "rstest",
+ "serde",
+ "serde_json",
+ "shared-application",
+ "shared-domain",
+ "test-support",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "utoipa",
+ "utoipa-axum",
+]
 
 [[package]]
 name = "oauth-domain"
@@ -3748,6 +3767,7 @@ dependencies = [
  "health-check-infrastructure",
  "http-body-util",
  "humantime",
+ "oauth-application",
  "oauth-domain",
  "oauth-infrastructure",
  "regex",

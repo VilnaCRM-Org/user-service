@@ -79,6 +79,7 @@ fn adapters() -> Adapters {
             JwtVerifier::new(JWT_PUBLIC_PEM, jwt_settings(), Arc::new(clock())).unwrap(),
         ),
         rate_limits: None,
+        pool: None,
     }
 }
 

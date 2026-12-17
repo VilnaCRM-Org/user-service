@@ -2,5 +2,12 @@
 //! subscribers, application errors and the API-facing adapters (`http` and `graphql`).
 //!
 //! This crate depends on the domain layer of its own context and of the shared kernel, never on the
-//! infrastructure layer. The use-case modules (`command`, `query`, `subscriber`, `error`) do not
-//! import `axum`, `utoipa` or `async_graphql`; only `http` and `graphql` may.
+//! infrastructure layer. The use-case modules (`token_endpoint`, `grant`) do not import `axum` or
+//! `utoipa`; only `http` and `graphql` may.
+
+pub mod grant;
+pub mod http;
+pub mod token_endpoint;
+
+#[cfg(test)]
+pub(crate) mod fakes;

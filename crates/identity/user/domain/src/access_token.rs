@@ -7,6 +7,7 @@
 pub mod principal;
 
 use std::fmt::Debug;
+use std::time::Duration;
 
 pub use principal::{Principal, ROLE_SERVICE, ROLE_USER};
 
@@ -42,6 +43,21 @@ pub trait AccessTokenIssuer: Debug + Send + Sync {
     ///
     /// Returns [`IssueFailed`] when the token cannot be signed.
     fn issue(&self, subject: &str, session_id: &str) -> Result<String, IssueFailed>;
+
+    /// A token of the OAuth server for the client `client_id`: it carries the role
+    /// [`ROLE_SERVICE`], the `scopes` it was granted and the identifier `token_id` as `jti` and
+    /// `sid`, and it is valid from now for `lifetime`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IssueFailed`] when the token cannot be signed.
+    fn issue_service(
+        &self,
+        client_id: &str,
+        token_id: &str,
+        scopes: &[&str],
+        lifetime: Duration,
+    ) -> Result<String, IssueFailed>;
 }
 
 /// Verifies presented access tokens.

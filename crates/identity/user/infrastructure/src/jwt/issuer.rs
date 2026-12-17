@@ -1,12 +1,12 @@
 //! The signer of access tokens.
 
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use serde_json::json;
 use shared_domain::{Clock, UuidGenerator};
-use user_domain::access_token::{AccessTokenIssuer, IssueFailed, ROLE_USER};
+use user_domain::access_token::{AccessTokenIssuer, IssueFailed, ROLE_SERVICE, ROLE_USER};
 
 use super::{JwtSettings, KeyError, keys};
 
@@ -69,6 +69,31 @@ impl AccessTokenIssuer for JwtIssuer {
             "jti": self.ids.generate().to_string(),
             "sid": session_id,
             "roles": [ROLE_USER],
+        });
+        jsonwebtoken::encode(&Header::new(Algorithm::RS256), &claims, &self.key)
+            .ok()
+            .ok_or(IssueFailed)
+    }
+
+    fn issue_service(
+        &self,
+        client_id: &str,
+        token_id: &str,
+        scopes: &[&str],
+        lifetime: Duration,
+    ) -> Result<String, IssueFailed> {
+        let issued_at = self.issued_at();
+        let claims = json!({
+            "sub": client_id,
+            "iss": self.settings.issuer,
+            "aud": self.settings.audience,
+            "exp": issued_at.saturating_add(lifetime.as_secs()),
+            "iat": issued_at,
+            "nbf": issued_at,
+            "jti": token_id,
+            "sid": token_id,
+            "roles": [ROLE_SERVICE],
+            "scopes": scopes,
         });
         jsonwebtoken::encode(&Header::new(Algorithm::RS256), &claims, &self.key)
             .ok()

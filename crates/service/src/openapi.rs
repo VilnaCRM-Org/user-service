@@ -23,6 +23,7 @@ pub const API_VERSION: &str = "1.0.0";
     servers((url = "/", description = "Current host")),
     tags(
         (name = "HealthCheck", description = "Runtime health-check endpoints."),
+        (name = "OAuth", description = "OAuth 2.0 authorization and token endpoints"),
     )
 )]
 pub struct ApiDoc;
