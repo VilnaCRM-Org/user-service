@@ -93,3 +93,17 @@ async fn connect_makes_no_network_access_and_orders_the_probes() {
     let accepted = listener.accept();
     assert_eq!(accepted.unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
 }
+
+#[tokio::test]
+async fn a_sasl_protocol_without_a_mechanism_stops_the_wiring() {
+    let mut config = config();
+    config.kafka.security_protocol = "sasl_ssl".to_owned();
+    config.kafka.sasl_mechanism = String::new();
+
+    let error = Adapters::connect(&config).unwrap_err();
+
+    assert!(
+        error.to_string().contains("KAFKA_SASL_MECHANISM"),
+        "{error}"
+    );
+}

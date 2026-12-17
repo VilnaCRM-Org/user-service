@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod cache;
 #[cfg(test)]
+mod jwt;
+#[cfg(test)]
 mod pending_two_factor;
 #[cfg(test)]
 mod refresh_tokens;

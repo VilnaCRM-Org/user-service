@@ -233,3 +233,8 @@ fn the_debug_output_names_the_settings() {
     assert!(shown.contains("JwtVerifier"));
     assert!(shown.contains("vilnacrm-api"));
 }
+
+#[test]
+fn the_fixture_leaves_a_payload_that_is_no_object_as_it_is() {
+    assert_eq!(set(json!(1), "sub", Some(json!(2))), json!(1));
+}
