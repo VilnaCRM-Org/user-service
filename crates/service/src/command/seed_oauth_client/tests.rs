@@ -131,5 +131,10 @@ fn the_command_line_names_the_command_and_binds_the_variables() {
     let crate::cli::Command::SeedOauthClient(args) = cli.command else {
         panic!("not the seed command");
     };
-    assert_eq!(args.app_env, None);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the variable is bound by clap, so the test compares with what the environment holds"
+    )]
+    let environment = std::env::var("APP_ENV").ok();
+    assert_eq!(args.app_env, environment);
 }
