@@ -12,3 +12,4 @@ pub mod lockout;
 pub mod password_reset_limiter;
 pub mod persistence;
 pub mod totp;
+pub mod webauthn;

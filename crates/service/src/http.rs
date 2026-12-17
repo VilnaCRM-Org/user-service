@@ -13,6 +13,7 @@ pub mod client_address;
 pub mod cors;
 pub mod docs;
 pub mod headers;
+pub mod passkey_gate;
 pub mod ping;
 pub mod pipeline;
 pub mod rate_limit;

@@ -33,12 +33,12 @@ fn hash(character: char) -> String {
     character.to_string().repeat(64)
 }
 
-struct Stack {
+pub(crate) struct Stack {
     store: Arc<ValkeyStore>,
-    confirmer: PgPasswordResetConfirmer,
+    pub(crate) confirmer: PgPasswordResetConfirmer,
 }
 
-fn stack(pool: &PgPool) -> Stack {
+pub(crate) fn stack(pool: &PgPool) -> Stack {
     let store = Arc::new(ValkeyStore::new(valkey_settings()).unwrap());
     let port: Arc<dyn KeyValueStore> = Arc::<ValkeyStore>::clone(&store);
     let cached = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), port);
@@ -59,7 +59,11 @@ fn outbox_message(number: u128, event_type: &str) -> OutboxMessage {
     }
 }
 
-fn confirmation(owner: User, character: char, now_seconds: u64) -> PasswordResetConfirmation {
+pub(crate) fn confirmation(
+    owner: User,
+    character: char,
+    now_seconds: u64,
+) -> PasswordResetConfirmation {
     let mut owner = owner;
     owner.set_password_hash("$2y$12$newhash".to_owned());
     PasswordResetConfirmation {
@@ -109,7 +113,7 @@ async fn count(pool: &PgPool, table: &str) -> i64 {
 }
 
 /// A user with a session and a refresh token, and a reset token of the digest `a`.
-async fn populated(pool: &PgPool) -> User {
+pub(crate) async fn populated(pool: &PgPool) -> User {
     let owner = user(1, EMAIL);
     PgUserRepository::new(pool.clone())
         .save(&owner)
