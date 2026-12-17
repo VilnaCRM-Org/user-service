@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use cucumber::{given, then};
+use cucumber::{given, then, when};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde_json::{Value, json};
 use shared_domain::UuidGenerator as _;
@@ -374,6 +374,8 @@ fn token_differs(world: &mut AppWorld, key: String) {
     assert_ne!(Some(&access_token(world)), world.sign_in.texts.get(&key));
 }
 
+#[given("I store the pending_session_id from the response")]
+#[when("I store the pending_session_id from the response")]
 #[then("I store the pending_session_id from the response")]
 fn store_pending(world: &mut AppWorld) {
     let pending = world

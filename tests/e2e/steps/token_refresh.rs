@@ -92,6 +92,11 @@ fn store_exchanged(world: &mut AppWorld, key: &str) {
 
 /// Exchanges `token` through the application, which must answer 200, and stores the new tokens.
 async fn exchange_and_store(world: &mut AppWorld, token: &str, key: &str) {
+    // The scenario clock stands still: a second apart keeps one rotation later than the one before.
+    world
+        .fakes()
+        .clock
+        .advance(std::time::Duration::from_secs(1));
     submit(world, token);
     world.send("POST", "/api/token", None, "").await;
     assert_eq!(
