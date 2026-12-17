@@ -5,4 +5,6 @@
 //! application layer. SQL lives here and nowhere else.
 
 pub mod avatar;
+pub mod cache;
 pub mod crypto;
+pub mod persistence;
