@@ -317,6 +317,13 @@ impl AppWorld {
         self.principal.as_ref()
     }
 
+    /// The e-mail address of the signed-in principal, when the scenario named one.
+    pub(crate) fn principal_email(&self) -> Option<String> {
+        self.principal
+            .as_ref()
+            .and_then(|principal| principal.email.clone())
+    }
+
     /// Presents `value` as the whole `Authorization` header of every later request, whatever the
     /// signed-in user is.
     pub(crate) fn present_authorization(&mut self, value: String) {

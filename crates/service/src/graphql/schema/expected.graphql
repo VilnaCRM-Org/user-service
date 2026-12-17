@@ -144,6 +144,8 @@ type Mutation {
   requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
   "ResendEmailTos a User."
   resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
+  "SetPasswords a User."
+  setPasswordUser(input: setPasswordUserInput!): setPasswordUserPayload
   "SetupTwoFactors a AuthPayload."
   setupTwoFactorUser(input: setupTwoFactorUserInput!): setupTwoFactorUserPayload
   "SignIns a AuthPayload."
@@ -599,6 +601,20 @@ input resendEmailToUserInput {
 
 "ResendEmailTos a User."
 type resendEmailToUserPayload {
+  clientMutationId: String
+  user: User
+}
+
+"SetPasswords a User."
+input setPasswordUserInput {
+  clientMutationId: String
+  id: ID!
+  newPassword: String!
+  twoFactorCode: String
+}
+
+"SetPasswords a User."
+type setPasswordUserPayload {
   clientMutationId: String
   user: User
 }

@@ -30,6 +30,7 @@ sqlx.workspace = true
 test-support.workspace = true
 tokio.workspace = true
 totp-rs.workspace = true
+time.workspace = true
 tower.workspace = true
 user-domain.workspace = true
 user-infrastructure.workspace = true

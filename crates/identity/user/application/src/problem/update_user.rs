@@ -50,7 +50,7 @@ fn plain(status: StatusCode, error: &StepUpError) -> Problem {
 }
 
 /// The problem of a refused step-up check.
-fn of_step_up(error: &StepUpError) -> Problem {
+pub(crate) fn of_step_up(error: &StepUpError) -> Problem {
     match error {
         StepUpError::ReauthenticationRequired => plain(StatusCode::FORBIDDEN, error)
             .with_code(TwoFactorError::REAUTHENTICATION_REQUIRED_CODE),
