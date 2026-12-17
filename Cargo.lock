@@ -4980,6 +4980,7 @@ dependencies = [
  "shared-domain",
  "test-support",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tower",
  "user-domain",

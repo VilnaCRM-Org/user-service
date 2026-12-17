@@ -80,7 +80,9 @@ fn documents_exactly_the_implemented_operations() {
             "post /api/signin",
             "get /api/users",
             "post /api/users",
-            "get /api/users/{id}"
+            "patch /api/users/confirm",
+            "get /api/users/{id}",
+            "post /api/users/{id}/resend-confirmation-email"
         ]
     );
 }
@@ -169,6 +171,8 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
             "DependencyFailure",
             "EmptyResponse.SignInDto",
             "Problem",
+            "User.ConfirmUserDto.jsonMergePatch",
+            "User.RetryDto",
             "User.UserRegisterDto",
             "UserOutput",
             "Violation"

@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod cache;
 #[cfg(test)]
+mod confirmations;
+#[cfg(test)]
 mod jwt;
 #[cfg(test)]
 mod lockout;
