@@ -4,6 +4,7 @@ pub mod avatar;
 pub mod complete_two_factor;
 pub mod confirm_password_reset;
 pub mod email_change;
+pub mod passkey_registration;
 pub mod passkey_sign_up;
 pub mod refresh_token;
 pub mod request_password_reset;

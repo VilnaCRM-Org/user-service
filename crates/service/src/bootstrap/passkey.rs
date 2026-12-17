@@ -116,5 +116,7 @@ pub(super) fn sign_up_state(
     })
 }
 
+pub(super) mod registration;
+
 #[cfg(test)]
 mod tests;
