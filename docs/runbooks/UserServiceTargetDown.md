@@ -6,7 +6,7 @@ Severity: critical. Alert defined in `deploy/helm/user-service/templates/prometh
 
 ## Meaning
 
-Prometheus gets no answer from the management port (9090, `/metrics`) of a web pod for 5 minutes. The pod may be down, the port closed or a NetworkPolicy may block Prometheus.
+Prometheus gets no answer from the management port (9090, the metrics path) of a web pod for 5 minutes. The pod may be down, the port closed or a NetworkPolicy may block Prometheus.
 
 ## Impact
 

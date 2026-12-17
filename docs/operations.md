@@ -8,6 +8,7 @@ Runbooks for operating the service and for maintaining the repository that hosts
 - [Health-probe runbook](#health-probe-runbook)
 - [Logs and request ids](#logs-and-request-ids)
 - [Shutdown sequence](#shutdown-sequence)
+- [Canary release and post-deploy gate](#canary-release-and-post-deploy-gate)
 - [Toolchain update procedure](#toolchain-update-procedure)
 - [Tool-version review](#tool-version-review)
 - [First measurements](#first-measurements)
@@ -205,6 +206,21 @@ Set the orchestrator's termination timeout to at least 15 seconds, so that SIGKI
 `service redrive --topic user.events.v1 --limit 50 --dry-run` lists the dead letters of `user.events.v1.dlq`; without `--dry-run` it publishes them again to the original topic with the same `x-event-id` and `x-event-type` and a fresh attempt count, and commits what it published for the group `<KAFKA_CONSUMER_GROUP>.redrive`, so a second run continues behind them. A dry run commits nothing.
 
 The loops of `outbox-relay` and `consume` touch the file `WORKER_HEARTBEAT_FILE` once per round. Use `["/app/service", "healthcheck", "--worker"]` as the liveness probe of a worker container: it exits with 1 when the file is missing or older than `WORKER_HEARTBEAT_MAX_AGE_SECONDS`. Keep the age limit above the longest handler, because only a poll and the wait before a retry (every 5 seconds) beat the file, not a handler that is running. A worker exits with status 1 when the log table or the broker fails while it retries or parks a message; the supervisor restarts it and the uncommitted records come again.
+
+## Canary release and post-deploy gate
+
+The Helm chart (`deploy/helm/user-service/`) runs the web workload as an Argo Rollout (`rollout.enabled`, on by default; `values-local.yaml` turns it off and renders the plain Deployment, because a local cluster has no Argo Rollouts). The pod, the Service, the HPA and the PDB are the same for both kinds: the HPA scales the Rollout, and the PDB and the Services select the pods by the same labels. A canary Service (`<release>-user-service-web-canary`) selects the pods of the new ReplicaSet only. The canary never drops capacity (`maxUnavailable: 0`), and the schema is expand-only, so a rollback needs no migration.
+
+`rollout.canary.steps` are `setWeight`, `pause` and `analysis: <name>` steps and must end at `setWeight: 100`. Two AnalysisTemplates exist, and a failed analysis aborts the Rollout, which returns to the stable version:
+
+| Template | What it runs | Aborts when |
+| --- | --- | --- |
+| `canary-smoke` | a Job with `tests/deployed-smoke/read-only.js` (k6, GET requests only) against the canary Service | a check fails, or the Job exceeds `analysis.smoke.deadlineSeconds` |
+| `canary-health` | Prometheus queries over the canary pods only (`<rollout>-<pod-template-hash>-*`): `up`, and the growth of `user_service_outbox_publish_failures_total` and `user_service_event_subscriber_failures_total` | a pod is down, or a failure counter grows. The service exports no status-code metric, so an error ratio comes from `analysis.prometheus.extraMetrics` (for example the gateway's) |
+
+`analysis.prometheus.address` is required. Production runs both analyses; the test environment runs `canary-smoke` in a short canary.
+
+After a TEST deploy (`gate.enabled`), PostSync Jobs run against the stable Service, each with a deadline and one attempt, and a failed or late Job fails the sync: `smoke` (`account-lifecycle.js`: registers its own account, reads the confirmation token from the mail catcher, signs in and deletes the account), `schemathesis` (the OpenAPI snapshot, `GET` operations only, so it creates nothing) and `k6-smoke` (`load-smoke.js`, read-only, p95 under 500 ms). The gate pods and the analysis pods have a NetworkPolicy of their own and are admitted by the web policy on the API port. `make check-gate-lanes` fails when a lane is removed from `tests/deployed-smoke/lanes.txt`, when the chart defines a Job that the list does not name, and when the copies of the scripts under the chart's `files/` are stale. The deployed suite is a subset and never replaces a full suite.
 
 ## Toolchain update procedure
 

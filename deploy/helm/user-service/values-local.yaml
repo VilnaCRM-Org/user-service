@@ -35,3 +35,10 @@ migrate:
 # Story 15.5: a local cluster has no Prometheus Operator CRDs.
 observability:
   enabled: false
+
+# Story 15.7: a local cluster has no Argo Rollouts; the plain Deployment runs the web workload.
+rollout:
+  enabled: false
+
+analysis:
+  enabled: false

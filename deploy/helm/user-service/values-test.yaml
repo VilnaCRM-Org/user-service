@@ -55,3 +55,30 @@ sealedSecrets:
       encryptedData:
         private.pem: AgPlaceholderReplaceWithKubesealOutput
         public.pem: AgPlaceholderReplaceWithKubesealOutput
+
+# Story 15.7: the canary of the test environment is short, and every TEST deploy runs the post-deploy gate.
+rollout:
+  canary:
+    steps:
+      - setWeight: 50
+      - analysis: canary-smoke
+      - setWeight: 100
+
+analysis:
+  prometheus:
+    address: http://prometheus-operated.monitoring.svc:9090
+
+gate:
+  enabled: true
+  lanes:
+    smoke:
+      # The mail catcher of the test environment (an assumption: the platform repository names it).
+      mailCatcherUrl: http://mailpit.mail.svc:8025
+  additionalEgress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mail
+      ports:
+        - protocol: TCP
+          port: 8025

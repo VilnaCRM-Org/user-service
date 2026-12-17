@@ -315,6 +315,124 @@
         }
       }
     },
+    "rollout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "revisionHistoryLimit": { "type": "integer", "minimum": 0 },
+        "canary": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxSurge": { "type": ["integer", "string"] },
+            "maxUnavailable": { "type": ["integer", "string"], "enum": [0, "0", "0%"] },
+            "abortScaleDownDelaySeconds": { "type": ["integer", "null"], "minimum": 0 },
+            "trafficRouting": { "type": ["object", "null"] },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "additionalProperties": false,
+                "properties": {
+                  "setWeight": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "pause": { "type": ["object", "null"] },
+                  "analysis": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "smoke": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": { "type": "string", "pattern": "@sha256:[0-9a-f]{64}$" },
+            "deadlineSeconds": { "type": "integer", "minimum": 1 },
+            "resources": {
+              "type": "object",
+              "required": ["requests", "limits"],
+              "properties": {
+                "requests": { "type": "object", "required": ["cpu", "memory"] },
+                "limits": { "type": "object", "required": ["memory"] }
+              }
+            }
+          }
+        },
+        "prometheus": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": { "type": "string" },
+            "window": { "type": "string", "pattern": "^[0-9]+(s|m|h)$" },
+            "interval": { "type": "string", "pattern": "^[0-9]+(s|m|h)$" },
+            "count": { "type": "integer", "minimum": 1 },
+            "extraMetrics": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name", "query", "successCondition"],
+                "additionalProperties": false,
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "query": { "type": "string", "minLength": 1 },
+                  "successCondition": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "baseUrl": { "type": "string" },
+        "ttlSecondsAfterFinished": { "type": "integer", "minimum": 0 },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "k6": { "type": "string", "pattern": "@sha256:[0-9a-f]{64}$" },
+            "schemathesis": { "type": "string", "pattern": "@sha256:[0-9a-f]{64}$" }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "required": ["requests", "limits"],
+          "properties": {
+            "requests": { "type": "object", "required": ["cpu", "memory"] },
+            "limits": { "type": "object", "required": ["memory"] }
+          }
+        },
+        "additionalEgress": { "type": "array" },
+        "lanes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "deadlineSeconds": { "type": "integer", "minimum": 1 },
+              "mailCatcherUrl": { "type": "string" },
+              "args": { "type": "array", "items": { "type": "string" } }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
     "networkPolicy": {
       "type": "object",
       "additionalProperties": false,

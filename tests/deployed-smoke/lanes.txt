@@ -1,0 +1,9 @@
+# The lanes of the post-deploy gate (story 15.7), one per line: the Job of a TEST deploy that runs after the sync, and
+# the analysis step of a production canary. `make check-gate-lanes` fails when a lane listed here has no definition in
+# the chart or in the TEST values, and when the chart defines a lane that is not listed here (an undeclared Job).
+# Removing a lane means removing it here, in deploy/helm/user-service and in the docs, and the check names every place.
+gate smoke
+gate schemathesis
+gate k6-smoke
+analysis canary-smoke
+analysis canary-health
