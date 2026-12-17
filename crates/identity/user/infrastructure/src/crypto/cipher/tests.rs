@@ -67,6 +67,40 @@ fn reads_a_payload_laid_out_as_iv_tag_ciphertext() {
     assert_eq!(cipher.decrypt(&built).unwrap(), "secret");
 }
 
+/// Written by `TwoFactorSecretEncryptor::encrypt` of the PHP service (`legacy/php`) with
+/// `TWO_FACTOR_ENCRYPTION_KEY` of its `.env.test`.
+const PHP_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+const PHP_PAYLOAD: &str = "3FiihrX6roZikLUocWGx3UdhVQfHMIcg+oydK4YCpTu5vpIH2TTN4OvQrZ0=";
+
+#[test]
+fn reads_a_payload_that_the_php_service_wrote() {
+    let cipher = AesGcmSecretCipher::new("v1", PHP_KEY).unwrap();
+
+    assert_eq!(cipher.decrypt(PHP_PAYLOAD).unwrap(), "JBSWY3DPEHPK3PXP");
+}
+
+#[test]
+fn a_php_payload_under_another_key_fails_to_decrypt() {
+    let cipher = cipher("v1", KEY_B);
+
+    assert_eq!(
+        cipher.decrypt(PHP_PAYLOAD),
+        Err(CipherError::DecryptionFailed)
+    );
+}
+
+#[test]
+fn keeps_writing_the_identified_form() {
+    let cipher = AesGcmSecretCipher::new("v1", PHP_KEY).unwrap();
+
+    assert!(
+        cipher
+            .encrypt("JBSWY3DPEHPK3PXP")
+            .unwrap()
+            .starts_with("v1:")
+    );
+}
+
 #[test]
 fn refuses_a_payload_of_another_key_id() {
     let other = cipher("k2", KEY_A);

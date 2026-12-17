@@ -2,6 +2,7 @@
 
 pub mod refresh_token;
 pub mod sign_in;
+pub mod two_factor;
 
 use axum::http::StatusCode;
 use shared_application::http::Problem;

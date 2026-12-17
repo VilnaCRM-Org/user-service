@@ -29,7 +29,7 @@ pub fn users() -> OpenApiRouter<AppState> {
 /// Routes of two-factor authentication.
 #[must_use]
 pub fn two_factor() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    user_http::two_factor_router()
 }
 
 /// Routes of profile and e-mail changes.

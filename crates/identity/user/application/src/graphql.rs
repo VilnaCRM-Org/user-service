@@ -14,6 +14,7 @@ pub mod me_user;
 pub mod refresh_token;
 pub mod resend_confirmation;
 pub mod sign_in;
+pub mod two_factor;
 
 use async_graphql::MergedObject;
 
@@ -26,6 +27,7 @@ pub use me_user::MeUserQuery;
 pub use refresh_token::RefreshTokenMutation;
 pub use resend_confirmation::ResendEmailToUserMutation;
 pub use sign_in::SignInMutation;
+pub use two_factor::TwoFactorMutation;
 
 /// The query fields of the `Users` area: `user`, `users` and `meUser`.
 #[derive(MergedObject, Default)]

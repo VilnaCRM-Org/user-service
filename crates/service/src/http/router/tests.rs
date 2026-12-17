@@ -23,6 +23,7 @@ use user_domain::credential::TokenHash as _;
 use user_infrastructure::crypto::{BcryptPasswordHasher, Sha256TokenHash};
 
 use crate::bootstrap::sign_in::SignInPorts;
+use crate::bootstrap::two_factor::TwoFactorPorts;
 use crate::bootstrap::{Adapters, event_bus, router};
 use crate::cli::ServeArgs;
 use crate::config::Config;
@@ -75,6 +76,11 @@ fn sign_in_ports(config: &Config) -> SignInPorts {
     SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
 }
 
+fn two_factor_ports(config: &Config) -> TwoFactorPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+}
+
 fn adapters() -> Adapters {
     let probes: Vec<Arc<dyn HealthProbe>> = vec![
         Arc::new(StubProbe::healthy(Dependency::Database)),
@@ -101,6 +107,7 @@ fn adapters() -> Adapters {
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
+        two_factor: two_factor_ports(&config("test")),
     }
 }
 

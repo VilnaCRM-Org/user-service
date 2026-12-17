@@ -17,6 +17,7 @@ use oauth_infrastructure::persistence::client::PgClientRepository;
 use oauth_infrastructure::secret::Sha256ClientSecrets;
 use serde_json::{Value, json};
 use service::bootstrap::sign_in::SignInPorts;
+use service::bootstrap::two_factor::TwoFactorPorts;
 use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
@@ -63,6 +64,11 @@ fn settings() -> JwtSettings {
     }
 }
 
+fn two_factor_ports(config: &Config) -> TwoFactorPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+}
+
 fn sign_in_ports(config: &Config) -> SignInPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
     SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
@@ -93,6 +99,7 @@ fn app(pool: PgPool) -> Router {
         confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config()),
+        two_factor: two_factor_ports(&config()),
         pool: Some(pool),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
     };

@@ -14,6 +14,7 @@ use health_check_domain::Dependency;
 use http_body_util::BodyExt as _;
 use serde_json::Value;
 use service::bootstrap::sign_in::SignInPorts;
+use service::bootstrap::two_factor::TwoFactorPorts;
 use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
@@ -62,6 +63,11 @@ fn config() -> Config {
     Config::from_args(args).unwrap()
 }
 
+fn two_factor_ports(config: &Config) -> TwoFactorPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+}
+
 fn sign_in_ports(config: &Config) -> SignInPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
     SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
@@ -89,6 +95,7 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config()),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
+        two_factor: two_factor_ports(&config()),
     };
     let request = Request::get("/api/health")
         .header("x-request-id", REQUEST_ID)

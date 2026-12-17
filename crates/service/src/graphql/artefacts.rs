@@ -16,6 +16,10 @@ use user_application::graphql::delete_user::DeleteUserPayloadData;
 use user_application::graphql::get_user::User;
 use user_application::graphql::refresh_token::RefreshTokenUserPayloadData;
 use user_application::graphql::sign_in::SignInUserPayloadData;
+use user_application::graphql::two_factor::{
+    ConfirmTwoFactorUserPayloadData, DisableTwoFactorUserPayloadData,
+    RegenerateRecoveryCodesUserPayloadData, SetupTwoFactorUserPayloadData,
+};
 
 /// A node, according to the Relay specification.
 #[derive(Debug, Clone, Interface)]
@@ -35,6 +39,14 @@ pub enum Node {
     DeleteUserPayloadData(DeleteUserPayloadData),
     /// The payload of `refreshTokenUser`.
     RefreshTokenUserPayloadData(Box<RefreshTokenUserPayloadData>),
+    /// The payload of `setupTwoFactorUser`.
+    SetupTwoFactorUserPayloadData(SetupTwoFactorUserPayloadData),
+    /// The payload of `confirmTwoFactorUser`.
+    ConfirmTwoFactorUserPayloadData(ConfirmTwoFactorUserPayloadData),
+    /// The payload of `disableTwoFactorUser`.
+    DisableTwoFactorUserPayloadData(DisableTwoFactorUserPayloadData),
+    /// The payload of `regenerateRecoveryCodesUser`.
+    RegenerateRecoveryCodesUserPayloadData(RegenerateRecoveryCodesUserPayloadData),
 }
 
 /// The query field `node`: nothing is a node of its own, so the answer is `null`.

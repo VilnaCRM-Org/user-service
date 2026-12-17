@@ -1,0 +1,85 @@
+//! The port that turns two-factor authentication on and off with everything that goes with it, in
+//! one transaction.
+//!
+//! The PHP service wrote the account, the recovery codes, the revoked sessions and the events one
+//! after the other, so a failure in between left a half-enabled account. The port fixes one unit
+//! of work for each direction: all of it is stored or none of it is.
+
+use std::time::SystemTime;
+
+use shared_domain::port::outbox::OutboxMessage;
+use shared_domain::{Classified, ErrorClass};
+
+use super::recovery_code::RecoveryCode;
+use crate::session::RevokedCount;
+use crate::user::User;
+
+/// An event could not be put in an envelope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("an event of the two-factor change could not be written")]
+pub struct EventsFailed;
+
+/// Why a change was not stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum EnrollmentError {
+    /// An event could not be written, so nothing was stored.
+    #[error(transparent)]
+    Events(#[from] EventsFailed),
+    /// The store failed, so nothing was stored.
+    #[error("the two-factor enrollment store is unavailable")]
+    Unavailable,
+}
+
+impl Classified for EnrollmentError {
+    fn class(&self) -> ErrorClass {
+        match self {
+            Self::Events(_) => ErrorClass::Internal,
+            Self::Unavailable => ErrorClass::Transient,
+        }
+    }
+}
+
+/// What turning two-factor authentication on writes.
+#[derive(Debug, Clone, Copy)]
+pub struct Enabling<'a> {
+    /// The account, with two-factor authentication on.
+    pub user: &'a User,
+    /// The new batch of recovery codes, as hashes.
+    pub codes: &'a [RecoveryCode],
+    /// The session that stays signed in; every other one of the user is revoked.
+    pub keep_session_id: Option<&'a str>,
+    /// When the sessions are revoked.
+    pub at: SystemTime,
+}
+
+/// The envelopes of the events of an enabling, once the number of revoked sessions is known.
+pub type EnablingEvents<'a> =
+    &'a (dyn Fn(RevokedCount) -> Result<Vec<OutboxMessage>, EventsFailed> + Send + Sync);
+
+/// Stores the two-factor changes of an account.
+#[async_trait::async_trait]
+pub trait TwoFactorEnrollment: std::fmt::Debug + Send + Sync {
+    /// Stores the account, replaces its recovery codes, revokes its other sessions with the reason
+    /// `two_factor_enabled` and appends the envelopes that `events` builds from the revocation, in
+    /// one transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`EnrollmentError::Events`] when `events` fails and [`EnrollmentError::Unavailable`] when
+    /// the store fails; nothing is stored then.
+    async fn enable(
+        &self,
+        enabling: &Enabling<'_>,
+        events: EnablingEvents<'_>,
+    ) -> Result<(), EnrollmentError>;
+
+    /// Stores the account, deletes its recovery codes and appends `events`, in one transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`EnrollmentError::Unavailable`] when the store fails; nothing is stored then.
+    async fn disable(&self, user: &User, events: &[OutboxMessage]) -> Result<(), EnrollmentError>;
+}
+
+#[cfg(test)]
+mod tests;

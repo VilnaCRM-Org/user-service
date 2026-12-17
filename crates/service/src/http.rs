@@ -7,6 +7,7 @@ use shared_domain::{AuditLog, CommandBus, Metrics, QueryBus, Translator, UuidGen
 use std::sync::Arc;
 use user_application::http::refresh_token::RefreshTokenState;
 use user_application::http::sign_in::SignInState;
+use user_application::http::two_factor::TwoFactorState;
 use user_domain::access_token::AccessTokenVerifier;
 
 pub mod auth;
@@ -50,4 +51,6 @@ pub struct AppState {
     pub sign_in: SignInState,
     /// The state of the token-refresh route.
     pub refresh_token: RefreshTokenState,
+    /// The state of the two-factor routes.
+    pub two_factor: TwoFactorState,
 }

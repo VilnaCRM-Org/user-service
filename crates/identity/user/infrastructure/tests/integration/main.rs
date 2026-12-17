@@ -24,4 +24,6 @@ mod support;
 #[cfg(test)]
 mod two_factor;
 #[cfg(test)]
+mod two_factor_enrollment;
+#[cfg(test)]
 mod users;

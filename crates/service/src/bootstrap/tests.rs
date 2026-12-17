@@ -30,6 +30,7 @@ use super::{
     register_commands, register_queries, router,
 };
 use crate::bootstrap::sign_in::SignInPorts;
+use crate::bootstrap::two_factor::TwoFactorPorts;
 use crate::cli::ServeArgs;
 use crate::config::Config;
 
@@ -68,6 +69,11 @@ fn sign_in_ports(config: &Config) -> SignInPorts {
     SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
 }
 
+fn two_factor_ports(config: &Config) -> TwoFactorPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+}
+
 fn adapters() -> Adapters {
     Adapters {
         probes: healthy_probes(),
@@ -86,6 +92,7 @@ fn adapters() -> Adapters {
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
+        two_factor: two_factor_ports(&config("test")),
     }
 }
 
@@ -116,6 +123,29 @@ async fn the_assembled_router_answers_health_and_liveness() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(send(&app, get("/ping")).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_two_factor_routes_are_wired_and_need_a_token() {
+    let app = app(adapters());
+
+    for path in [
+        "/api/2fa/setup",
+        "/api/2fa/confirm",
+        "/api/2fa/disable",
+        "/api/2fa/recovery-codes",
+    ] {
+        let request = Request::post(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap();
+
+        assert_eq!(
+            send(&app, request).await.status,
+            StatusCode::UNAUTHORIZED,
+            "{path}"
+        );
+    }
 }
 
 #[tokio::test]

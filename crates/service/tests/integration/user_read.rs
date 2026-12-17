@@ -9,6 +9,7 @@ use axum::http::{Request, StatusCode, header};
 use clap::Parser as _;
 use health_check_domain::Dependency;
 use service::bootstrap::sign_in::SignInPorts;
+use service::bootstrap::two_factor::TwoFactorPorts;
 use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
@@ -60,6 +61,9 @@ fn adapters() -> Adapters {
     let ids = Arc::new(SequenceUuidGenerator::starting_at(1));
     let users = Arc::new(InMemoryUsers::new().with(record(OWNER, "owner@example.com")));
     let ports_clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let store = Arc::new(FakeKeyValueStore::new(Arc::<FakeClock>::clone(
+        &ports_clock,
+    )));
     Adapters {
         probes: vec![Arc::new(StubProbe::healthy(Dependency::Database))],
         event_bus: event_bus(),
@@ -74,10 +78,11 @@ fn adapters() -> Adapters {
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
-        sign_in: SignInPorts::unconnected(&config(), Arc::new(FakeKeyValueStore::new(ports_clock)))
+        sign_in: SignInPorts::unconnected(&config(), Arc::<FakeKeyValueStore>::clone(&store))
             .unwrap(),
         account_remover: Arc::new(FakeAccountRemover::new(users)),
         confirmations: Arc::new(InMemoryConfirmations::new()),
+        two_factor: TwoFactorPorts::unconnected(&config(), store).unwrap(),
     }
 }
 

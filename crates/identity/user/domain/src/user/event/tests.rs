@@ -4,8 +4,8 @@ use rstest::rstest;
 use shared_domain::{DomainEvent, Uuid};
 
 use super::{
-    EmailChangeRequested, EmailChanged, EventContext, PasswordChanged, UserConfirmed, UserDeleted,
-    UserRegistered, UserUpdated,
+    AllSessionsRevoked, EmailChangeRequested, EmailChanged, EventContext, PasswordChanged,
+    TwoFactorDisabled, TwoFactorEnabled, UserConfirmed, UserDeleted, UserRegistered, UserUpdated,
 };
 
 fn id(value: u128) -> Uuid {
@@ -73,6 +73,24 @@ fn check(event: &dyn DomainEvent, kind: &str) {
 #[case::deleted(
     &UserDeleted { event_id: id(1), occurred_at: at(), user_id: id(2), email: "a@b.co".into() },
     "user.deleted",
+)]
+#[case::two_factor_enabled(
+    &TwoFactorEnabled { event_id: id(1), occurred_at: at(), user_id: id(2) },
+    "user.two_factor_enabled",
+)]
+#[case::two_factor_disabled(
+    &TwoFactorDisabled { event_id: id(1), occurred_at: at(), user_id: id(2) },
+    "user.two_factor_disabled",
+)]
+#[case::all_sessions_revoked(
+    &AllSessionsRevoked {
+        event_id: id(1),
+        occurred_at: at(),
+        user_id: id(2),
+        reason: "two_factor_enabled".into(),
+        revoked_count: 3,
+    },
+    "user.all_sessions_revoked",
 )]
 fn every_event_carries_the_php_wire_name_and_its_identity(
     #[case] event: &dyn DomainEvent,
