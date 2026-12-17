@@ -14,6 +14,7 @@ yanked = "deny"
 unmaintained = "all"
 ignore = [
     # { id = "RUSTSEC-0000-0000", reason = "why this is acceptable, and until when" },
+    { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained, not vulnerable; dev-only, through cucumber. Remove when cucumber drops it." },
 ]
 
 [licenses]
@@ -36,6 +37,8 @@ exceptions = [
     { allow = ["MPL-2.0"], crate = "webauthn-rs-proto" },
     { allow = ["MPL-2.0"], crate = "webauthn-attestation-ca" },
     { allow = ["MPL-2.0"], crate = "crypto-glue" },
+    # xxhash-rust (BSL-1.0, permissive) is a non-optional dependency of the redis crate the Valkey adapter needs.
+    { allow = ["BSL-1.0"], crate = "xxhash-rust" },
 ]
 confidence-threshold = 0.93
 unused-allowed-license = "allow"
