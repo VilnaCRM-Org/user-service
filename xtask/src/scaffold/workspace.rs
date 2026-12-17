@@ -96,11 +96,12 @@ fn insert_inline(members: &mut Array, position: usize, mut value: Value, separat
 /// Moves the text after the last entry (the line break before `]` of an array without a trailing
 /// comma) behind the new last entry.
 fn move_suffix(members: &mut Array, last: usize, value: &mut Value) {
-    if let Some(previous) = members.get_mut(last) {
+    let suffix = members.get_mut(last).map(|previous| {
         let suffix = previous.decor().suffix().cloned().unwrap_or_default();
         previous.decor_mut().set_suffix("");
-        value.decor_mut().set_suffix(suffix);
-    }
+        suffix
+    });
+    value.decor_mut().set_suffix(suffix.unwrap_or_default());
 }
 
 /// The text after the entry before `position`: the prefix of the entry at `position`, or the
