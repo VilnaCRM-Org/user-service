@@ -95,6 +95,23 @@ async fn a_query_succeeds_against_the_real_database_and_connections_carry_the_st
     assert_eq!(timeout, "1500ms");
 }
 
+/// The statement timeout that the server shows. A one millisecond timeout can cancel even this
+/// statement on a busy host, so it is asked again.
+async fn shown_timeout(pool: &PgPool) -> String {
+    let mut shown = sqlx::query_scalar("SHOW statement_timeout")
+        .fetch_one(pool)
+        .await;
+    for _ in 0..50 {
+        if shown.is_ok() {
+            break;
+        }
+        shown = sqlx::query_scalar("SHOW statement_timeout")
+            .fetch_one(pool)
+            .await;
+    }
+    shown.unwrap()
+}
+
 #[tokio::test]
 async fn an_out_of_range_statement_timeout_is_kept_within_what_the_server_accepts() {
     let tiny = PostgresSettings {
@@ -109,11 +126,7 @@ async fn an_out_of_range_statement_timeout_is_kept_within_what_the_server_accept
     let mut shown = Vec::new();
     for settings in [tiny, huge] {
         let pool = connect_lazy(&settings).unwrap();
-        let timeout: String = sqlx::query_scalar("SHOW statement_timeout")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        shown.push(timeout);
+        shown.push(shown_timeout(&pool).await);
     }
 
     assert_eq!(shown, ["1ms", "24d"]);

@@ -33,32 +33,44 @@ pub(crate) fn register<T: InputType>(
     description: &str,
     with_id: bool,
 ) -> String {
+    let rust_typename = std::any::type_name::<T>();
     registry.create_input_type::<T, _>(MetaTypeId::InputObject, |registry| {
-        let mut fields = IndexMap::new();
-        let echoed = <Option<String> as InputType>::create_type_info(registry);
-        fields.insert(
-            CLIENT_MUTATION_ID.to_owned(),
-            field(CLIENT_MUTATION_ID, "Echoed in the payload.", &echoed),
-        );
-        if with_id {
-            let id = <ID as InputType>::create_type_info(registry);
-            fields.insert(
-                ID_FIELD.to_owned(),
-                field(ID_FIELD, "The IRI of the resource.", &id),
-            );
-        }
-        MetaType::InputObject {
-            name: name.to_owned(),
-            description: Some(description.to_owned()),
-            input_fields: fields,
-            visible: None,
-            inaccessible: false,
-            tags: Vec::new(),
-            rust_typename: Some(std::any::type_name::<T>()),
-            oneof: false,
-            directive_invocations: Vec::new(),
-        }
+        entry(registry, name, description, with_id, rust_typename)
     })
+}
+
+/// The meta type of an input object, which holds no generic code to leave half run.
+fn entry(
+    registry: &mut Registry,
+    name: &str,
+    description: &str,
+    with_id: bool,
+    rust_typename: &'static str,
+) -> MetaType {
+    let mut fields = IndexMap::new();
+    let echoed = <Option<String> as InputType>::create_type_info(registry);
+    fields.insert(
+        CLIENT_MUTATION_ID.to_owned(),
+        field(CLIENT_MUTATION_ID, "Echoed in the payload.", &echoed),
+    );
+    if with_id {
+        let id = <ID as InputType>::create_type_info(registry);
+        fields.insert(
+            ID_FIELD.to_owned(),
+            field(ID_FIELD, "The IRI of the resource.", &id),
+        );
+    }
+    MetaType::InputObject {
+        name: name.to_owned(),
+        description: Some(description.to_owned()),
+        input_fields: fields,
+        visible: None,
+        inaccessible: false,
+        tags: Vec::new(),
+        rust_typename: Some(rust_typename),
+        oneof: false,
+        directive_invocations: Vec::new(),
+    }
 }
 
 /// The `id` and the `clientMutationId` of an input value; the `id` is read only when `with_id`.
@@ -66,12 +78,16 @@ pub(crate) fn register<T: InputType>(
 /// # Errors
 ///
 /// The value is not an object, or a field is not what its type says.
-pub(crate) fn read<T: InputType>(
+pub(crate) fn read(
     value: Option<Value>,
+    name: &str,
     with_id: bool,
-) -> Result<(ID, Option<String>), InputValueError<T>> {
+) -> Result<(ID, Option<String>), InputValueError<String>> {
     let Some(Value::Object(object)) = value else {
-        return Err(InputValueError::expected_type(value.unwrap_or_default()));
+        let found = value.unwrap_or_default();
+        return Err(InputValueError::custom(format!(
+            "Expected input type \"{name}\", found {found}."
+        )));
     };
     let id = if with_id {
         <ID as InputType>::parse(object.get(ID_FIELD).cloned())
@@ -120,7 +136,8 @@ macro_rules! input_type {
 
             fn parse(value: Option<async_graphql::Value>) -> async_graphql::InputValueResult<Self> {
                 let ($id, $echoed) =
-                    $crate::graphql::artefacts::input::read::<Self>(value, $with_id)?;
+                    $crate::graphql::artefacts::input::read(value, $name, $with_id)
+                        .map_err(async_graphql::InputValueError::propagate)?;
                 Ok($build)
             }
 

@@ -31,12 +31,15 @@ impl FailMode {
         result: Result<T, KeyValueError>,
         miss: T,
     ) -> Result<T, KeyValueError> {
-        match (self, result) {
-            (_, Ok(value)) => Ok(value),
-            (Self::Closed, Err(error)) => Err(error),
-            (Self::Open, Err(error)) => {
+        result.or_else(|error| self.recover(family, error).map(|()| miss))
+    }
+
+    fn recover(self, family: &str, error: KeyValueError) -> Result<(), KeyValueError> {
+        match self {
+            Self::Closed => Err(error),
+            Self::Open => {
                 warn_miss(family, &error);
-                Ok(miss)
+                Ok(())
             }
         }
     }

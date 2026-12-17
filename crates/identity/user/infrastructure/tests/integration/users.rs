@@ -261,3 +261,17 @@ async fn a_stored_avatar_key_that_the_model_refuses_is_a_read_error(pool: PgPool
 
     assert!(found.is_err());
 }
+
+#[tokio::test]
+async fn saving_with_a_database_that_is_not_there_is_unavailable() {
+    let pool = PgPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_millis(200))
+        .connect_lazy("postgres://user:pass@127.0.0.1:1/none")
+        .unwrap();
+    let users = PgUserRepository::new(pool);
+
+    assert_eq!(
+        users.save(&user(1, "ann@example.com")).await,
+        Err(UserRepositoryError::Unavailable)
+    );
+}

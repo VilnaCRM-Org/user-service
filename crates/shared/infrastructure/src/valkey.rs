@@ -120,9 +120,10 @@ impl ValkeyStore {
     /// Forgets the connection of `generation`, if it is still the cached one.
     async fn forget(&self, generation: u64) {
         let mut slot = self.slot.lock().await;
-        if slot.generation == generation {
-            slot.connection = None;
-        }
+        slot.connection = slot
+            .connection
+            .take()
+            .filter(|_| slot.generation != generation);
     }
 
     /// Runs `operation` on the connection, within the command timeout. A failure or a timeout drops

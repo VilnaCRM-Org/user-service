@@ -63,3 +63,30 @@ async fn a_relay_slower_than_the_timeout_gives_the_default_in_time() {
     assert!(started.elapsed() < Duration::from_secs(2));
     holder.abort();
 }
+
+#[tokio::test]
+async fn without_a_relay_every_flag_takes_its_default() {
+    let flags = OfrepFlags::new(&FlagsSettings {
+        ofrep_url: None,
+        timeout: TIMEOUT,
+    })
+    .await;
+
+    assert!(flags.evaluate("any", true).await);
+    assert!(!flags.evaluate("any", false).await);
+}
+
+#[tokio::test]
+async fn a_relay_that_is_down_gives_the_default_without_an_error() {
+    let flags = OfrepFlags::new(&settings("http://127.0.0.1:1/".to_owned())).await;
+
+    assert!(flags.evaluate("any", true).await);
+    assert!(!flags.evaluate("any", false).await);
+}
+
+#[tokio::test]
+async fn a_relay_url_the_provider_rejects_is_treated_as_no_relay() {
+    let flags = OfrepFlags::new(&settings("ftp://flags".to_owned())).await;
+
+    assert!(flags.evaluate("any", true).await);
+}

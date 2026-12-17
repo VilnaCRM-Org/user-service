@@ -82,6 +82,3 @@ impl FlagEvaluator for OfrepFlags {
         self.resolve(key, default).await
     }
 }
-
-#[cfg(test)]
-mod tests;

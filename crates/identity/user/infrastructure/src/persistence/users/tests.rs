@@ -5,7 +5,7 @@ use shared_domain::Uuid;
 use sqlx::PgPool;
 use sqlx::error::{DatabaseError, ErrorKind};
 use sqlx::postgres::PgPoolOptions;
-use user_domain::user::{SavedUser, User, UserRecord, UserRepository as _, UserRepositoryError};
+use user_domain::user::{User, UserRecord, UserRepository as _, UserRepositoryError};
 
 use super::{NORMALIZED_EMAIL_INDEX, PgUserRepository, is_duplicate_email, write_failed};
 
@@ -141,10 +141,6 @@ async fn every_operation_reports_a_failed_database_as_unavailable() {
     let users = PgUserRepository::new(unreachable_pool());
     let id = uuid::Uuid::from_u128(1).to_string();
 
-    assert_eq!(
-        users.save(&user()).await,
-        Err::<SavedUser, _>(UserRepositoryError::Unavailable)
-    );
     assert_eq!(
         users.delete(&user()).await,
         Err(UserRepositoryError::Unavailable)
