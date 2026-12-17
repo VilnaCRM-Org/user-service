@@ -312,6 +312,68 @@
       "methods": [
         "POST"
       ],
+      "pathPattern": "/api/passkeys/signin/complete",
+      "requestTimeoutMs": 30000,
+      "retryPolicy": "none",
+      "service": "user-service",
+      "upstreamId": "UPSTREAM"
+    },
+    {
+      "anonymous": true,
+      "bodyLimitBytes": 65536,
+      "cors": {
+        "allowCredentials": true,
+        "headers": [
+          "Accept",
+          "Authorization",
+          "Content-Type",
+          "X-Correlation-Id",
+          "X-Request-Id"
+        ],
+        "maxAgeSeconds": 3600,
+        "methods": [
+          "POST"
+        ],
+        "origins": [
+          "https://crm.example.test"
+        ]
+      },
+      "enforcement": "enforce",
+      "idleTimeoutMs": 60000,
+      "methods": [
+        "POST"
+      ],
+      "pathPattern": "/api/passkeys/signin/options",
+      "requestTimeoutMs": 30000,
+      "retryPolicy": "none",
+      "service": "user-service",
+      "upstreamId": "UPSTREAM"
+    },
+    {
+      "anonymous": true,
+      "bodyLimitBytes": 65536,
+      "cors": {
+        "allowCredentials": true,
+        "headers": [
+          "Accept",
+          "Authorization",
+          "Content-Type",
+          "X-Correlation-Id",
+          "X-Request-Id"
+        ],
+        "maxAgeSeconds": 3600,
+        "methods": [
+          "POST"
+        ],
+        "origins": [
+          "https://crm.example.test"
+        ]
+      },
+      "enforcement": "enforce",
+      "idleTimeoutMs": 60000,
+      "methods": [
+        "POST"
+      ],
       "pathPattern": "/api/passkeys/signup/complete",
       "requestTimeoutMs": 30000,
       "retryPolicy": "none",

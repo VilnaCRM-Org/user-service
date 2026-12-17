@@ -10,7 +10,7 @@ use user_application::http::{
     remove_avatar, replace_user, request_password_reset, resend_confirmation, serve_avatar,
     update_user, upload_avatar,
 };
-use user_application::http::{passkey_registration, passkey_sign_up};
+use user_application::http::{passkey_registration, passkey_sign_in, passkey_sign_up};
 
 use utoipa_axum::router::OpenApiRouter;
 
@@ -57,7 +57,9 @@ pub fn reset() -> OpenApiRouter<AppState> {
 /// Routes of passkeys.
 #[must_use]
 pub fn passkeys() -> OpenApiRouter<AppState> {
-    passkey_sign_up::router().merge(passkey_registration::router())
+    passkey_sign_up::router()
+        .merge(passkey_registration::router())
+        .merge(passkey_sign_in::router())
 }
 
 /// Routes of social sign-in and identity linking.

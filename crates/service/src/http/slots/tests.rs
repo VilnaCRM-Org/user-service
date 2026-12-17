@@ -115,6 +115,8 @@ fn the_merged_routes_hold_every_filled_area() {
             "/oauth/token",
             "/passkeys/register/complete",
             "/passkeys/register/options",
+            "/passkeys/signin/complete",
+            "/passkeys/signin/options",
             "/passkeys/signup/complete",
             "/passkeys/signup/options",
             "/reset-password",
@@ -137,4 +139,15 @@ fn the_merged_routes_hold_every_filled_area() {
 #[test]
 fn the_profile_area_holds_the_patch_and_the_put_of_a_user() {
     assert_eq!(paths_of(profile()), ["/users/{id}"]);
+}
+
+#[test]
+fn the_passkeys_area_holds_the_two_steps_of_the_sign_in() {
+    assert_eq!(
+        paths_of(passkeys())
+            .into_iter()
+            .filter(|path| path.starts_with("/passkeys/signin"))
+            .collect::<Vec<_>>(),
+        ["/passkeys/signin/complete", "/passkeys/signin/options"]
+    );
 }

@@ -36,7 +36,7 @@ pub type ResetMutation = user_application::graphql::ResetMutation;
 /// Query object of the `Passkeys` area.
 pub type PasskeysQuery = Placeholder;
 /// Mutation object of the `Passkeys` area.
-pub type PasskeysMutation = user_application::graphql::PasskeySignUpMutation;
+pub type PasskeysMutation = user_application::graphql::PasskeysMutation;
 /// Mutation object of the passkey registration of signed-in users, part of the `Passkeys` area.
 pub type PasskeyRegistrationMutation = user_application::graphql::PasskeyRegistrationMutation;
 /// Query object of the `Social` area.

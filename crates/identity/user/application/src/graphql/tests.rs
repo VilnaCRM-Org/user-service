@@ -104,3 +104,46 @@ fn the_reset_area_adds_the_request_field_with_its_input_and_payload() {
         "{sdl}"
     );
 }
+
+#[test]
+fn the_auth_mutation_holds_both_fields_and_has_a_debug_form() {
+    let sdl = Schema::build(
+        UsersQuery::default(),
+        super::AuthMutation::default(),
+        EmptySubscription,
+    )
+    .finish()
+    .sdl();
+
+    assert!(sdl.contains("signInUser(input: signInUserInput!)"), "{sdl}");
+    assert!(
+        sdl.contains("refreshTokenUser(input: refreshTokenUserInput!)"),
+        "{sdl}"
+    );
+    assert_eq!(
+        format!("{:?}", super::AuthMutation::default()),
+        "AuthMutation { .. }"
+    );
+}
+
+#[test]
+fn the_passkeys_object_has_a_debug_form_without_its_fields_and_both_sign_in_steps() {
+    assert_eq!(
+        format!("{:?}", super::PasskeysMutation::default()),
+        "PasskeysMutation { .. }"
+    );
+    let sdl = Schema::build(
+        UsersQuery::default(),
+        super::PasskeysMutation::default(),
+        EmptySubscription,
+    )
+    .finish()
+    .sdl();
+    for field in [
+        "passkeySignUpOptionsUser(input: passkeySignUpOptionsUserInput!)",
+        "passkeySignInOptionsUser(input: passkeySignInOptionsUserInput!)",
+        "passkeySignInCompleteUser(input: passkeySignInCompleteUserInput!)",
+    ] {
+        assert!(sdl.contains(field), "{sdl}");
+    }
+}

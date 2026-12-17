@@ -45,6 +45,7 @@ use crate::steps::auth::{claims, sign};
 use crate::steps::avatar::AvatarScenario;
 use crate::steps::oauth::OAuthScenario;
 use crate::steps::passkey::registration::RegistrationScenario;
+use crate::steps::passkey_sign_in::PasskeySignInScenario;
 use crate::steps::password_reset::PasswordResetScenario;
 use crate::steps::session::SessionScenario;
 use crate::steps::sign_in::SignInScenario;
@@ -228,6 +229,7 @@ pub(crate) struct AppWorld {
     peer: Option<IpAddr>,
     pub(crate) sign_in: SignInScenario,
     pub(crate) social: SocialScenario,
+    pub(crate) passkey_sign_in: PasskeySignInScenario,
     pub(crate) token_refresh: TokenRefreshScenario,
     consent_denied: bool,
     pub(crate) avatar: AvatarScenario,

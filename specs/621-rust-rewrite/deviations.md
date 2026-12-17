@@ -24,3 +24,7 @@ does (`features/user_localization.feature`, `features/graphql_error_codes.featur
 
 The mails of an e-mail change are rendered in the default locale (`en`), as in PHP, where the event subscriber runs in
 the worker without a request.
+
+## Story 10.3: a failed passkey sign-in counts no failure toward the lockout
+
+The epic text asks for the lockout to count failed passkey sign-ins. PHP does not: its passkey sign-in only reads `isLocked` and records no failure. The Rust rewrite follows PHP, so the passkey sign-in reads the lockout of the password sign-in and never counts toward it. The coordinator decided this on 2026-12-17.

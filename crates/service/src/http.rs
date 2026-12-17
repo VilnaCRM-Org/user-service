@@ -8,6 +8,7 @@ use std::sync::Arc;
 use user_application::http::complete_two_factor::CompleteTwoFactorState;
 use user_application::http::create_user_batch::BatchState;
 use user_application::http::passkey_registration::PasskeyRegistrationState;
+use user_application::http::passkey_sign_in::PasskeySignInState;
 use user_application::http::passkey_sign_up::PasskeySignUpState;
 use user_application::http::refresh_token::RefreshTokenState;
 use user_application::http::sign_in::SignInState;
@@ -60,6 +61,8 @@ pub struct AppState {
     pub uuid_generator: Arc<dyn UuidGenerator>,
     /// The state of the sign-in route.
     pub sign_in: SignInState,
+    /// The state of the passkey sign-in routes.
+    pub passkey_sign_in: PasskeySignInState,
     /// The state of the route that completes a sign-in with a second factor.
     pub complete_two_factor: CompleteTwoFactorState,
     /// The state of the token-refresh route.

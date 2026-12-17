@@ -14,3 +14,6 @@ graphql_password_reset.feature
 oauth.feature
 oauth_social.feature
 passkey_input_validation.feature
+signin_story_2_1.feature
+signin.feature
+password_reset.feature

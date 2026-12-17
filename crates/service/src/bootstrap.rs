@@ -689,6 +689,7 @@ pub fn router_with_consent(
     let social_sign_in = social::state(&adapters, config);
     let passkey_sign_up = passkey::sign_up_state(&adapters, &metrics, config)?;
     let passkey_registration = passkey::registration::state(&adapters, config)?;
+    let passkey_sign_in = passkey::sign_in_state(&adapters, config)?;
     let rate_limit = rate_limit_state(&adapters, config)?;
     let oauth = oauth::state_of(&adapters, config, consent);
     let health_check = health_check_state(adapters.probes, config);
@@ -717,6 +718,7 @@ pub fn router_with_consent(
         sign_out_all: sign_out_all_state,
         passkey_sign_up,
         passkey_registration,
+        passkey_sign_in,
     };
     let schema = graphql_schema(&state, schema_ports, config);
     Ok(assemble(&state, schema, config))
@@ -743,6 +745,7 @@ fn graphql_schema(
         .data(state.two_factor.clone())
         .data(Arc::clone(&state.passkey_sign_up.handler))
         .data(Arc::clone(&state.passkey_registration.handler))
+        .data(Arc::clone(&state.passkey_sign_in.handler))
         .data(Arc::clone(&state.sign_out.handler))
         .data(Arc::clone(&state.sign_out_all.handler))
         .finish()

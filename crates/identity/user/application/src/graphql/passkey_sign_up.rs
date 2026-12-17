@@ -59,7 +59,7 @@ impl std::fmt::Debug for PasskeySignUpCompleteUserInput {
 }
 
 /// The credential as a PHP `array`: a list or an object, and anything else is no credential.
-fn credential_of(credential: Value) -> serde_json::Value {
+pub(crate) fn credential_of(credential: Value) -> serde_json::Value {
     match credential {
         collection @ (Value::List(_) | Value::Object(_)) => {
             collection.into_json().unwrap_or_default()

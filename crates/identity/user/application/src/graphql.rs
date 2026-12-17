@@ -17,6 +17,7 @@ pub mod get_user;
 pub mod list_users;
 pub mod me_user;
 pub mod passkey_registration;
+pub mod passkey_sign_in;
 pub mod passkey_sign_up;
 pub mod refresh_token;
 pub mod remove_avatar;
@@ -42,6 +43,7 @@ pub use get_user::GetUserQuery;
 pub use list_users::ListUsersQuery;
 pub use me_user::MeUserQuery;
 pub use passkey_registration::PasskeyRegistrationMutation;
+pub use passkey_sign_in::PasskeySignInMutation;
 pub use passkey_sign_up::PasskeySignUpMutation;
 pub use refresh_token::RefreshTokenMutation;
 pub use remove_avatar::RemoveAvatarMutation;
@@ -98,6 +100,16 @@ pub struct ProfileMutation(
 impl std::fmt::Debug for ProfileMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProfileMutation").finish_non_exhaustive()
+    }
+}
+
+/// The mutation fields of the `Passkeys` area: the sign-up and the sign-in with a passkey.
+#[derive(MergedObject, Default)]
+pub struct PasskeysMutation(PasskeySignUpMutation, PasskeySignInMutation);
+
+impl std::fmt::Debug for PasskeysMutation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PasskeysMutation").finish_non_exhaustive()
     }
 }
 

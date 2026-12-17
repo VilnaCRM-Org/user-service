@@ -19,6 +19,9 @@ use user_application::graphql::get_user::User;
 use user_application::graphql::passkey_registration::{
     PasskeyRegistrationCompleteUserPayloadData, PasskeyRegistrationOptionsUserPayloadData,
 };
+use user_application::graphql::passkey_sign_in::{
+    PasskeySignInCompleteUserPayloadData, PasskeySignInOptionsUserPayloadData,
+};
 use user_application::graphql::passkey_sign_up::{
     PasskeySignUpCompleteUserPayloadData, PasskeySignUpOptionsUserPayloadData,
 };
@@ -53,6 +56,10 @@ pub enum Node {
     PasskeyRegistrationOptionsUserPayloadData(Box<PasskeyRegistrationOptionsUserPayloadData>),
     /// The payload of `passkeyRegistrationCompleteUser`.
     PasskeyRegistrationCompleteUserPayloadData(Box<PasskeyRegistrationCompleteUserPayloadData>),
+    /// The payload of `passkeySignInOptionsUser`.
+    PasskeySignInOptionsUserPayloadData(Box<PasskeySignInOptionsUserPayloadData>),
+    /// The payload of `passkeySignInCompleteUser`.
+    PasskeySignInCompleteUserPayloadData(Box<PasskeySignInCompleteUserPayloadData>),
     /// The payload of `deleteUser`.
     DeleteUserPayloadData(DeleteUserPayloadData),
     /// The payload of `confirmEmailChangeUser`.
