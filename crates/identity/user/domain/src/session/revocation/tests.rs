@@ -15,6 +15,7 @@ fn the_texts_are_the_php_values() {
         texts,
         [
             "user_initiated",
+            "logout",
             "password_reset",
             "password_change",
             "two_factor_enabled",

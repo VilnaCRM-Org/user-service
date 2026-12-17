@@ -15,10 +15,11 @@ use user_application::http::sign_in::SignInState;
 use user_application::http::sign_in::cookie::AuthCookie;
 use user_domain::credential::{PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::lockout::{LockoutPolicy, LockoutStore};
-use user_domain::session::SessionStore;
+use user_domain::session::{SessionSignOut, SessionStore};
 use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::lockout::KeyValueLockoutStore;
 use user_infrastructure::persistence::sessions::PgSessionStore;
+use user_infrastructure::persistence::sign_out::PgSessionSignOut;
 
 use super::{Adapters, BootstrapError};
 use crate::config::Config;
@@ -28,6 +29,8 @@ use crate::config::Config;
 pub struct SignInPorts {
     /// The sessions, refresh tokens and pending second-factor steps.
     pub sessions: Arc<dyn SessionStore>,
+    /// Signs sessions out and writes the event in the same transaction.
+    pub sign_out: Arc<dyn SessionSignOut>,
     /// The counters of failed sign-ins.
     pub lockout: Arc<dyn LockoutStore>,
     /// Verifies and hashes passwords.
@@ -53,7 +56,8 @@ impl SignInPorts {
     #[must_use]
     pub fn new(pool: PgPool, store: Arc<dyn KeyValueStore>, policy: LockoutPolicy) -> Self {
         Self {
-            sessions: Arc::new(PgSessionStore::new(pool)),
+            sessions: Arc::new(PgSessionStore::new(pool.clone())),
+            sign_out: Arc::new(PgSessionSignOut::new(pool)),
             lockout: Arc::new(KeyValueLockoutStore::new(store, policy)),
             passwords: Arc::new(BcryptPasswordHasher::new()),
             tokens: Arc::new(RandomTokenGenerator::new()),
@@ -75,6 +79,13 @@ impl SignInPorts {
             store,
             lockout_policy(config),
         ))
+    }
+
+    /// The same ports with the sessions read from `sessions`, which a test replaces.
+    #[must_use]
+    pub fn with_sessions(mut self, sessions: Arc<dyn SessionStore>) -> Self {
+        self.sessions = sessions;
+        self
     }
 
     /// The same ports with the lockout counters in `store`.

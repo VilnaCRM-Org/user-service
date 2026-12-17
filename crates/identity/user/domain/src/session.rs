@@ -9,10 +9,12 @@ pub mod auth_session;
 pub mod pending_two_factor;
 pub mod refresh_token;
 pub mod revocation;
+pub mod sign_out;
 pub mod store;
 
 pub use auth_session::{ClientContext, Session};
 pub use pending_two_factor::{MAX_FAILED_ATTEMPTS, PENDING_TWO_FACTOR_TTL, PendingTwoFactor};
 pub use refresh_token::{GRACE_WINDOW, RefreshToken, RotationOutcome};
 pub use revocation::{RevocationReason, UnknownRevocationReason};
+pub use sign_out::{AllSessionsRevoked, SessionRevoked, SessionSignOut, SignOutError};
 pub use store::{RevokedCount, SessionStore, SessionStoreError};

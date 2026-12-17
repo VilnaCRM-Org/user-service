@@ -46,7 +46,7 @@ fn the_mutation_object_has_a_debug_form_without_its_fields() {
 }
 
 #[test]
-fn the_auth_mutation_holds_both_fields_and_has_a_debug_form() {
+fn the_auth_mutation_holds_its_four_fields_and_has_a_debug_form() {
     let sdl = Schema::build(
         UsersQuery::default(),
         super::AuthMutation::default(),
@@ -58,6 +58,14 @@ fn the_auth_mutation_holds_both_fields_and_has_a_debug_form() {
     assert!(sdl.contains("signInUser(input: signInUserInput!)"), "{sdl}");
     assert!(
         sdl.contains("refreshTokenUser(input: refreshTokenUserInput!)"),
+        "{sdl}"
+    );
+    assert!(
+        sdl.contains("signOutUser(input: signOutUserInput!)"),
+        "{sdl}"
+    );
+    assert!(
+        sdl.contains("signOutAllUser(input: signOutAllUserInput!)"),
         "{sdl}"
     );
     assert_eq!(

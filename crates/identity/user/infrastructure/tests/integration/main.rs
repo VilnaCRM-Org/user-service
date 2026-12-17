@@ -20,6 +20,8 @@ mod registrations;
 #[cfg(test)]
 mod sessions;
 #[cfg(test)]
+mod sign_out;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod two_factor;

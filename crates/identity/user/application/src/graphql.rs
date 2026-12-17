@@ -14,6 +14,8 @@ pub mod me_user;
 pub mod refresh_token;
 pub mod resend_confirmation;
 pub mod sign_in;
+pub mod sign_out;
+pub mod sign_out_all;
 
 use async_graphql::MergedObject;
 
@@ -26,6 +28,8 @@ pub use me_user::MeUserQuery;
 pub use refresh_token::RefreshTokenMutation;
 pub use resend_confirmation::ResendEmailToUserMutation;
 pub use sign_in::SignInMutation;
+pub use sign_out::SignOutMutation;
+pub use sign_out_all::SignOutAllMutation;
 
 /// The query fields of the `Users` area: `user`, `users` and `meUser`.
 #[derive(MergedObject, Default)]
@@ -41,9 +45,15 @@ pub struct UsersMutation(
     ResendEmailToUserMutation,
 );
 
-/// The mutation fields of the `Auth` area: `signInUser` and `refreshTokenUser`.
+/// The mutation fields of the `Auth` area: `signInUser`, `refreshTokenUser`, `signOutUser` and
+/// `signOutAllUser`.
 #[derive(MergedObject, Default)]
-pub struct AuthMutation(SignInMutation, RefreshTokenMutation);
+pub struct AuthMutation(
+    SignInMutation,
+    RefreshTokenMutation,
+    SignOutMutation,
+    SignOutAllMutation,
+);
 
 impl std::fmt::Debug for AuthMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

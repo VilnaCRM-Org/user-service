@@ -22,9 +22,11 @@ use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
 use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
+use test_support::sessions::InMemorySessions;
 use test_support::users::{InMemoryUsers, record};
 use tower::ServiceExt as _;
 use user_domain::access_token::AccessTokenIssuer as _;
+use user_domain::session::{ClientContext, Session};
 use user_infrastructure::crypto::BcryptPasswordHasher;
 use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier};
 
@@ -56,6 +58,23 @@ fn clock() -> Arc<dyn Clock> {
     ))
 }
 
+/// The session that the token of [`read_with`] names.
+fn session() -> Session {
+    let start = SystemTime::UNIX_EPOCH
+        .checked_add(Duration::from_hours(500_000))
+        .unwrap();
+    Session::open(
+        "session-1".to_owned(),
+        OWNER.to_owned(),
+        ClientContext {
+            ip_address: "203.0.113.9".to_owned(),
+            user_agent: "agent".to_owned(),
+        },
+        (start, start.checked_add(Duration::from_hours(1)).unwrap()),
+        false,
+    )
+}
+
 fn adapters() -> Adapters {
     let ids = Arc::new(SequenceUuidGenerator::starting_at(1));
     let users = Arc::new(InMemoryUsers::new().with(record(OWNER, "owner@example.com")));
@@ -75,7 +94,8 @@ fn adapters() -> Adapters {
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: SignInPorts::unconnected(&config(), Arc::new(FakeKeyValueStore::new(ports_clock)))
-            .unwrap(),
+            .unwrap()
+            .with_sessions(Arc::new(InMemorySessions::default().with(session()))),
         account_remover: Arc::new(FakeAccountRemover::new(users)),
         confirmations: Arc::new(InMemoryConfirmations::new()),
     }

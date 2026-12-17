@@ -38,7 +38,7 @@ const TIMING_FLOOR_MS: f64 = 250.0;
 #[derive(Debug, Default)]
 pub(crate) struct SignInScenario {
     email: Option<String>,
-    texts: HashMap<String, String>,
+    pub(crate) texts: HashMap<String, String>,
     times: HashMap<String, f64>,
 }
 

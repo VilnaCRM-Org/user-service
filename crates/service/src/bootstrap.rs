@@ -71,6 +71,7 @@ mod access_tokens;
 mod oauth;
 pub mod refresh_token;
 pub mod sign_in;
+mod sign_out;
 
 /// Every driven port of the application.
 #[derive(Debug)]
@@ -504,6 +505,11 @@ fn buses(
     Ok((commands, queries))
 }
 
+/// The metrics recorder of the adapters, as the port the handlers know.
+fn metrics_port(adapters: &Adapters) -> Arc<dyn Metrics> {
+    Arc::<PrometheusMetrics>::clone(&adapters.metrics)
+}
+
 /// Registers every handler, builds the command and query buses, the state, the `GraphQL` schema
 /// and the router with its middleware.
 ///
@@ -511,11 +517,11 @@ fn buses(
 ///
 /// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
 pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapError> {
-    let recorder = Arc::clone(&adapters.metrics);
-    let metrics: Arc<dyn Metrics> = recorder;
+    let metrics = metrics_port(&adapters);
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
     let refresh_token = refresh_token::state(&adapters, config);
+    let (sign_out_state, sign_out_all_state, session_gate) = sign_out::wiring(&adapters, config);
     let rate_limit = rate_limit_state(&adapters, config)?;
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
@@ -540,6 +546,8 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .data(Arc::clone(&adapters.audit))
         .data(Arc::clone(&sign_in.handler))
         .data(Arc::clone(&refresh_token.handler))
+        .data(Arc::clone(&sign_out_state.handler))
+        .data(Arc::clone(&sign_out_all_state.handler))
         .finish();
     let state = AppState {
         health_check,
@@ -548,12 +556,15 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         audit: adapters.audit,
         translator,
         verifier: adapters.verifier,
+        session_gate,
         rate_limit,
         queries,
         commands,
         uuid_generator: adapters.uuid_generator,
         sign_in,
         refresh_token,
+        sign_out: sign_out_state,
+        sign_out_all: sign_out_all_state,
     };
     Ok(assemble(&state, schema, config))
 }

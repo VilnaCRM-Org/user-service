@@ -38,6 +38,7 @@ use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
 use crate::steps::oauth::OAuthScenario;
+use crate::steps::session::SessionScenario;
 use crate::steps::sign_in::SignInScenario;
 use crate::steps::token_refresh::TokenRefreshScenario;
 
@@ -92,8 +93,18 @@ impl Principal {
     /// else the e-mail, else the role names the subject, as the PHP resolver reads it.
     pub(crate) fn token(&self, now: u64) -> String {
         let role = self.role.as_deref().unwrap_or("ROLE_USER");
-        let subject = self.id.as_deref().or(self.email.as_deref()).unwrap_or(role);
-        sign(&claims(subject, SESSION_ID, &[role], now))
+        sign(&claims(self.subject(), &self.session_id(), &[role], now))
+    }
+
+    fn subject(&self) -> &str {
+        let role = self.role.as_deref().unwrap_or("ROLE_USER");
+        self.id.as_deref().or(self.email.as_deref()).unwrap_or(role)
+    }
+
+    /// The session of the token of this principal: one per subject, so that signing one user out
+    /// leaves the others signed in.
+    pub(crate) fn session_id(&self) -> String {
+        format!("{SESSION_ID}-{}", self.subject())
     }
 }
 
@@ -163,6 +174,7 @@ pub(crate) struct AppWorld {
     peer: Option<IpAddr>,
     pub(crate) sign_in: SignInScenario,
     pub(crate) token_refresh: TokenRefreshScenario,
+    pub(crate) session: SessionScenario,
 }
 
 /// The configuration as the binary reads it from the environment.
@@ -336,6 +348,12 @@ impl AppWorld {
         body: &str,
     ) {
         let url = self.database_url().await;
+        if self.authorization.is_some() || self.principal.is_some() {
+            open_session(&url, SESSION_ID).await;
+        }
+        if let Some(principal) = &self.principal {
+            open_session(&url, &principal.session_id()).await;
+        }
         let mut config = base_config();
         config.database.url = url;
         let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&self.fakes.clock);
@@ -428,6 +446,27 @@ impl AppWorld {
             self.remembered = Some(id.to_owned());
         }
     }
+}
+
+/// Opens, once, a session that the forged tokens of the steps name, so that the access token of
+/// such a request meets an active session as the PHP test context creates one. It belongs to a
+/// user that no scenario signs in as, and a revoked one stays revoked.
+async fn open_session(url: &str, session_id: &str) {
+    let options = PgConnectOptions::from_str(url).expect("the scenario database url");
+    let mut connection = options
+        .connect()
+        .await
+        .expect("connect to the scenario database");
+    sqlx::query(
+        "INSERT INTO auth_sessions (id, user_id, ip_address, user_agent, created_at, expires_at, remember_me) \
+         VALUES ($1, 'e2e-forged-tokens', '127.0.0.1', 'e2e', now(), TIMESTAMPTZ '2100-01-01 00:00:00+00', false) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(session_id)
+    .execute(&mut connection)
+    .await
+    .expect("open the session");
+    connection.close().await.expect("close");
 }
 
 /// The URL of database `name` on the server of `DATABASE_URL`: the path segment is replaced.

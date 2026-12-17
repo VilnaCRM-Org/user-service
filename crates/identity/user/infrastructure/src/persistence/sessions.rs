@@ -17,7 +17,7 @@ use user_domain::session::{
 
 use super::{pending_two_factor, refresh_tokens};
 
-const REVOKE_SESSION_AND_TOKENS: &str = "WITH revoked_session AS ( \
+pub(super) const REVOKE_SESSION_AND_TOKENS: &str = "WITH revoked_session AS ( \
         UPDATE auth_sessions SET revoked_at = $2, revoked_reason = $3 \
         WHERE id = $1 AND revoked_at IS NULL RETURNING id) \
     UPDATE auth_refresh_tokens SET revoked_at = $2, revoked_reason = $3 \

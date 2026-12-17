@@ -5,6 +5,8 @@
 pub enum RevocationReason {
     /// The user signed out of every session.
     UserInitiated,
+    /// The user signed out of one session.
+    Logout,
     /// A password reset was confirmed.
     PasswordReset,
     /// The password was changed or set.
@@ -31,8 +33,9 @@ pub struct UnknownRevocationReason {
 
 impl RevocationReason {
     /// Every reason.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::UserInitiated,
+        Self::Logout,
         Self::PasswordReset,
         Self::PasswordChange,
         Self::TwoFactorEnabled,
@@ -47,6 +50,7 @@ impl RevocationReason {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UserInitiated => "user_initiated",
+            Self::Logout => "logout",
             Self::PasswordReset => "password_reset",
             Self::PasswordChange => "password_change",
             Self::TwoFactorEnabled => "two_factor_enabled",

@@ -11,6 +11,7 @@ pub mod pending_two_factor;
 pub mod recovery_codes;
 pub mod refresh_tokens;
 pub mod sessions;
+pub mod sign_out;
 pub mod users;
 
 pub use account_removal::{PgAccountRemover, PgDeletionTransaction};
@@ -18,4 +19,5 @@ pub use confirmation_tokens::{PgConfirmationTokens, PgRegistrationStore};
 pub use confirmations::PgConfirmationStore;
 pub use recovery_codes::PgTwoFactorStore;
 pub use sessions::PgSessionStore;
+pub use sign_out::PgSessionSignOut;
 pub use users::PgUserRepository;

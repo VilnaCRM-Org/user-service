@@ -128,6 +128,10 @@ type Mutation {
   resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
   "SignIns a AuthPayload."
   signInUser(input: signInUserInput!): signInUserPayload
+  "SignOutAlls a AuthPayload."
+  signOutAllUser(input: signOutAllUserInput!): signOutAllUserPayload
+  "SignOuts a AuthPayload."
+  signOutUser(input: signOutUserInput!): signOutUserPayload
   "Updates a EmptyResponse."
   updateEmptyResponse(input: updateEmptyResponseInput!): updateEmptyResponsePayload
   "Updates a HealthCheck."
@@ -398,6 +402,66 @@ type signInUserPayload {
 
 "SignIns a AuthPayload."
 type signInUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"SignOutAlls a AuthPayload."
+input signOutAllUserInput {
+  clientMutationId: String
+}
+
+"SignOutAlls a AuthPayload."
+type signOutAllUserPayload {
+  clientMutationId: String
+  user: signOutAllUserPayloadData
+}
+
+"SignOutAlls a AuthPayload."
+type signOutAllUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"SignOuts a AuthPayload."
+input signOutUserInput {
+  clientMutationId: String
+}
+
+"SignOuts a AuthPayload."
+type signOutUserPayload {
+  clientMutationId: String
+  user: signOutUserPayloadData
+}
+
+"SignOuts a AuthPayload."
+type signOutUserPayloadData implements Node {
   _id: String!
   accessToken: String
   challengeId: String
