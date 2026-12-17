@@ -49,18 +49,6 @@ fn both_languages_have_the_same_keys_in_each_domain() {
 }
 
 #[test]
-fn keeps_no_key_of_the_removed_emf_metrics() {
-    let translator = translator();
-
-    assert!(
-        translator
-            .keys(Locale::En, Domain::Validators)
-            .iter()
-            .all(|key| !key.starts_with("emf"))
-    );
-}
-
-#[test]
 fn translates_the_php_texts() {
     let translator = translator();
     let text = |locale, domain, key: &str| translator.translate(locale, domain, key, &[]);

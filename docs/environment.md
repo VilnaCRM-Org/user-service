@@ -13,6 +13,7 @@ A service that adds variables for its own adapters adds their rows here. The syn
 | `APP_ENV` | `dev`, `test` or `prod` | `prod` | no | `service` (the GraphQL explorer is on in `dev` only); compose | `APP_ENV` |
 | `APP_HOST` | IP address | `0.0.0.0` | no | `service serve`; `service healthcheck` (probes this address, or the loopback address when this one is `0.0.0.0` or `::`) | none (Caddy) |
 | `APP_PORT` | integer 0 to 65535 (0 = any free port, for tests) | `8081` | no | `service serve`, `service healthcheck`; compose | listener `:8081` in the Caddyfile |
+| `APP_MANAGEMENT_PORT` | integer 0 to 65535 (0 = any free port, for tests) | `9090` | no | `service serve` (the management listener that serves `/metrics`, never reachable through the gateway routes) | none |
 | `LOG_LEVEL` | `tracing` filter directives | `info` | no | `service serve` (the other commands write plain text) | none |
 | `DATABASE_URL` | `postgres://` or `postgresql://` URL | none | yes for `serve`, `migrate`, `migrate revert`, `check-config` | `service`; `sqlx-cli`; `#[sqlx::test]`; the end-to-end world | `DB_URL` |
 | `DATABASE_MAX_CONNECTIONS` | integer 1 to 100 | `10` | no | `service` | none |

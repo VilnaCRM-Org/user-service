@@ -63,6 +63,7 @@ fn the_defaults_are_the_documented_ones() {
     assert_eq!(config.app_env, AppEnv::Prod);
     assert_eq!(config.host, IpAddr::V4(Ipv4Addr::UNSPECIFIED));
     assert_eq!(config.port, 8081);
+    assert_eq!(config.management_port, 9090);
     assert_eq!(config.log_level, "info");
     assert_eq!(
         config.database.url,
@@ -83,6 +84,7 @@ fn every_variable_accepts_a_valid_value() {
         app_env: some("dev"),
         app_host: some("127.0.0.1"),
         app_port: some("9000"),
+        app_management_port: some("9100"),
         log_level: some("service=debug,warn"),
         database: DatabaseArgs {
             url: some("postgresql://u:p@db:5433/name"),
@@ -102,6 +104,7 @@ fn every_variable_accepts_a_valid_value() {
     assert_eq!(config.app_env, AppEnv::Dev);
     assert_eq!(config.host, IpAddr::from([127, 0, 0, 1]));
     assert_eq!(config.port, 9000);
+    assert_eq!(config.management_port, 9100);
     assert_eq!(config.log_level, "service=debug,warn");
     assert_eq!(config.database.url, "postgresql://u:p@db:5433/name");
     assert_eq!(config.database.max_connections, 25);
@@ -587,10 +590,15 @@ type Mutator = fn(&mut ServeArgs);
 
 /// One row per variable of `ServeArgs`: the variable, a way to make it the only problem, and the
 /// variable that the problem names.
-const FIELDS: [(&str, Mutator, &str); 12] = [
+const FIELDS: [(&str, Mutator, &str); 13] = [
     ("APP_ENV", |a| a.app_env = some("x"), "APP_ENV"),
     ("APP_HOST", |a| a.app_host = some("x"), "APP_HOST"),
     ("APP_PORT", |a| a.app_port = some("x"), "APP_PORT"),
+    (
+        "APP_MANAGEMENT_PORT",
+        |a| a.app_management_port = some("x"),
+        "APP_MANAGEMENT_PORT",
+    ),
     ("LOG_LEVEL", |a| a.log_level = some("x=y"), "LOG_LEVEL"),
     ("DATABASE_URL", |a| a.database.url = None, "DATABASE_URL"),
     (

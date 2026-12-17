@@ -100,6 +100,71 @@ async fn a_request_sequence_is_logged_as_json_with_the_request_id(pool: PgPool) 
 }
 
 #[test]
+fn the_metrics_are_served_on_the_management_port_only() {
+    let scratch = Scratch::new();
+    let server = dead_server(&scratch, &[]);
+
+    let ping = server.get("/ping");
+    let on_the_api_port = server.get("/metrics");
+    let metrics = server.management_get("/metrics");
+    let elsewhere = server.management_get("/api/users");
+    let finished = server.terminate();
+
+    assert_eq!(ping.status, 200);
+    assert_eq!(on_the_api_port.status, 404);
+    assert_eq!(metrics.status, 200);
+    assert!(
+        metrics.head.contains("text/plain; version=0.0.4"),
+        "{}",
+        metrics.head
+    );
+    assert!(
+        metrics
+            .body
+            .contains("user_service_users_registered_total 0")
+    );
+    assert!(
+        metrics
+            .body
+            .contains("# TYPE user_service_outbox_pending gauge")
+    );
+    assert_eq!(elsewhere.status, 404);
+    assert_eq!(finished.code, Some(0));
+}
+
+#[test]
+fn a_request_to_an_api_route_is_counted_with_its_route_template() {
+    let scratch = Scratch::new();
+    let server = dead_server(&scratch, &[]);
+
+    server.get("/api/docs");
+    let metrics = server.management_get("/metrics");
+    server.terminate();
+
+    assert!(
+        metrics.body.contains(
+            "user_service_endpoint_invocations_total{endpoint=\"/api/docs\",operation=\"get\"} 1"
+        ),
+        "{}",
+        metrics.body
+    );
+}
+
+#[test]
+fn every_log_line_of_a_request_carries_its_trace_id() {
+    let scratch = Scratch::new();
+    let server = dead_server(&scratch, &[]);
+    let traceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+    server.request("GET", "/ping", &[("traceparent", traceparent)], "");
+    let finished = server.terminate();
+
+    let completed = messages_of(&finished.lines, "request completed");
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0]["trace_id"], "0af7651916cd43dd8448eb211c80319c");
+}
+
+#[test]
 fn the_start_up_entry_names_the_mode() {
     for mode in ["dev", "test", "prod"] {
         let scratch = Scratch::new();

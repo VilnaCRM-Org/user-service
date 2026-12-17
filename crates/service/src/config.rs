@@ -91,6 +91,8 @@ pub struct Config {
     pub host: IpAddr,
     /// Port to listen on; 0 selects any free port.
     pub port: u16,
+    /// Port of the management listener (`/metrics`); 0 selects any free port.
+    pub management_port: u16,
     /// `tracing` filter directives.
     pub log_level: String,
     /// PostgreSQL pool settings.
@@ -223,6 +225,7 @@ impl Config {
             app_env: server.app_env,
             host: server.host,
             port: server.port,
+            management_port: server.management_port,
             log_level: server.log_level,
             database,
             health_probe_timeout: http.health_probe_timeout,
@@ -282,6 +285,7 @@ struct Server {
     app_env: AppEnv,
     host: IpAddr,
     port: u16,
+    management_port: u16,
     log_level: String,
 }
 
@@ -296,11 +300,16 @@ fn server(collector: &mut Collector, args: &ServeArgs) -> Option<Server> {
     let app_env = collector.collect("APP_ENV", app_env(args.app_env.as_deref()));
     let host = collector.collect("APP_HOST", host(args.app_host.as_deref()));
     let port = collector.collect("APP_PORT", port(args.app_port.as_deref()));
+    let management_port = collector.collect(
+        "APP_MANAGEMENT_PORT",
+        management_port(args.app_management_port.as_deref()),
+    );
     let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
     Some(Server {
         app_env: app_env?,
         host: host?,
         port: port?,
+        management_port: management_port?,
         log_level: log_level?,
     })
 }
@@ -381,6 +390,10 @@ fn host(raw: Option<&str>) -> Parsed<IpAddr> {
 
 fn port(raw: Option<&str>) -> Parsed<u16> {
     parsed(raw, 8081, "must be an integer from 0 to 65535")
+}
+
+fn management_port(raw: Option<&str>) -> Parsed<u16> {
+    parsed(raw, 9090, "must be an integer from 0 to 65535")
 }
 
 fn log_level(raw: Option<&str>) -> Parsed<String> {

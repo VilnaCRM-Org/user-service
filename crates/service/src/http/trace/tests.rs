@@ -218,3 +218,79 @@ fn caps_a_huge_latency_at_the_largest_millisecond_count() {
         u64::MAX.to_string()
     );
 }
+
+const TRACE_ID: &str = "0af7651916cd43dd8448eb211c80319c";
+
+fn with_traceparent(value: Option<&str>) -> Request<Body> {
+    let mut request = Request::get("/items/1").body(Body::empty()).unwrap();
+    if let Some(value) = value {
+        request
+            .headers_mut()
+            .insert("traceparent", HeaderValue::from_str(value).unwrap());
+    }
+    request
+}
+
+#[rstest::rstest]
+#[case::valid(
+    "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+    Some(TRACE_ID)
+)]
+#[case::unsampled(
+    "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00",
+    Some(TRACE_ID)
+)]
+#[case::future_version(
+    "01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+    Some(TRACE_ID)
+)]
+#[case::forbidden_version("ff-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", None)]
+#[case::all_zero_trace_id("00-00000000000000000000000000000000-b7ad6b7169203331-01", None)]
+#[case::upper_case("00-0AF7651916CD43DD8448EB211C80319C-b7ad6b7169203331-01", None)]
+#[case::short_trace_id("00-0af7651916cd43dd8448eb211c8031-b7ad6b7169203331-01", None)]
+#[case::short_parent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b71-01", None)]
+#[case::missing_flags("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331", None)]
+#[case::extra_part("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01-x", None)]
+#[case::garbage("not-a-traceparent", None)]
+fn reads_the_trace_id_of_a_traceparent(#[case] header: &str, #[case] expected: Option<&str>) {
+    assert_eq!(trace_id(&with_traceparent(Some(header))), expected);
+}
+
+#[test]
+fn a_request_without_traceparent_has_no_trace_id() {
+    assert_eq!(trace_id(&with_traceparent(None)), None);
+}
+
+#[test]
+fn a_header_that_is_not_text_has_no_trace_id() {
+    let mut request = with_traceparent(None);
+    request
+        .headers_mut()
+        .insert("traceparent", HeaderValue::from_bytes(&[0xff]).unwrap());
+
+    assert_eq!(trace_id(&request), None);
+}
+
+#[tokio::test]
+async fn the_request_span_carries_the_trace_id() {
+    let capture = Capture::default();
+    let guard = tracing::subscriber::set_default(Registry::default().with(capture.clone()));
+    let _response = router()
+        .oneshot(with_traceparent(Some(
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+        )))
+        .await
+        .unwrap();
+    drop(guard);
+
+    let entries = capture
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let entry = entries
+        .iter()
+        .find(|entry| entry.message == "request completed")
+        .unwrap();
+    assert_eq!(value(&entry.span_fields, "trace_id"), TRACE_ID);
+}

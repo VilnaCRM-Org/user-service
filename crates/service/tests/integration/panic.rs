@@ -17,6 +17,8 @@ use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
 use service::telemetry;
+use shared_domain::NoAudit;
+use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
@@ -62,6 +64,8 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         event_bus: event_bus(),
         clock: Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        metrics: Arc::new(PrometheusMetrics::new()),
+        audit: Arc::new(NoAudit),
     };
     let request = Request::get("/api/health")
         .header("x-request-id", REQUEST_ID)

@@ -1,11 +1,14 @@
 //! The assembled router: routes, fallbacks and the fixed middleware order (AD-15, AD-14).
 
+use std::sync::Arc;
+
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::routing::{get, post};
 use shared_application::http::fallback::{method_not_allowed, not_found, panic_response};
 use shared_application::http::middleware::request_timeout;
+use shared_application::metrics::count_requests;
 use tower::ServiceBuilder;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
@@ -42,6 +45,10 @@ pub fn assemble(state: AppState, schema: ApiSchema, config: &Config) -> Router {
                 .on_response(trace::on_response)
                 .on_failure(()),
         )
+        .layer(from_fn_with_state(
+            Arc::clone(&state.metrics),
+            count_requests,
+        ))
         .layer(CatchPanicLayer::custom(panic_response))
         .layer(from_fn_with_state(config.request_timeout, request_timeout))
         .layer(DefaultBodyLimit::max(config.max_body_bytes));

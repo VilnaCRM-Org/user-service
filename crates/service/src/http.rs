@@ -2,6 +2,8 @@
 
 use axum::extract::FromRef;
 use health_check_application::HealthCheckState;
+use shared_domain::{AuditLog, Metrics};
+use std::sync::Arc;
 
 pub mod docs;
 pub mod ping;
@@ -17,4 +19,8 @@ pub mod trace;
 pub struct AppState {
     /// State of the health-check routes.
     pub health_check: HealthCheckState,
+    /// Where the handlers record the metrics of the catalogue.
+    pub metrics: Arc<dyn Metrics>,
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
 }

@@ -197,6 +197,8 @@ pub(crate) struct Server {
     stderr: ChildStderr,
     /// The bound port.
     pub(crate) port: u16,
+    /// The bound port of the management listener.
+    pub(crate) management_port: u16,
     /// Every log line read so far.
     pub(crate) lines: Vec<Value>,
 }
@@ -239,7 +241,11 @@ impl Finished {
 /// Starts `service serve` on `127.0.0.1` with an ephemeral port and waits for its `listening`
 /// entry. `variables` complete the configuration (`DATABASE_URL`, `FRONTEND_BASE_URL`, ..).
 pub(crate) fn serve(scratch: &Scratch, variables: &[(&str, &str)]) -> Server {
-    let mut all = vec![("APP_PORT", "0"), ("APP_HOST", "127.0.0.1")];
+    let mut all = vec![
+        ("APP_PORT", "0"),
+        ("APP_MANAGEMENT_PORT", "0"),
+        ("APP_HOST", "127.0.0.1"),
+    ];
     all.extend_from_slice(variables);
     let mut child = scratch
         .service(&["serve"], &all)
@@ -254,18 +260,52 @@ pub(crate) fn serve(scratch: &Scratch, variables: &[(&str, &str)]) -> Server {
         stdout,
         stderr,
         port: 0,
+        management_port: 0,
         lines: Vec::new(),
     };
     let listening = server.read_until("listening").pop().unwrap();
-    server.port = listening["addr"]
+    server.port = port_of(&listening["addr"]);
+    server.management_port = port_of(&listening["management_addr"]);
+    server
+}
+
+/// The port of a logged socket address.
+fn port_of(address: &Value) -> u16 {
+    address
         .as_str()
         .unwrap()
         .rsplit(':')
         .next()
         .unwrap()
         .parse()
-        .unwrap();
-    server
+        .unwrap()
+}
+
+/// Sends one request (path, headers, body) to `port` and reads the whole answer.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "integration tests open the sockets their subject talks to"
+)]
+fn send(port: u16, method: &str, (path, headers, body): (&str, &[(&str, &str)], &str)) -> Answer {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let extra = headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}"))
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    let extra = if extra.is_empty() {
+        extra
+    } else {
+        format!("{extra}\r\n")
+    };
+    let length = body.len();
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n{extra}content-length: {length}\r\n\r\n{body}"
+    );
+    stream.write_all(head.as_bytes()).unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).unwrap();
+    Answer::parse(&raw)
 }
 
 impl Server {
@@ -289,10 +329,6 @@ impl Server {
     }
 
     /// Sends one request and reads the whole answer (the connection is closed after it).
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "integration tests open the sockets their subject talks to"
-    )]
     pub(crate) fn request(
         &self,
         method: &str,
@@ -300,25 +336,12 @@ impl Server {
         headers: &[(&str, &str)],
         body: &str,
     ) -> Answer {
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        let extra = headers
-            .iter()
-            .map(|(name, value)| format!("{name}: {value}"))
-            .collect::<Vec<_>>()
-            .join("\r\n");
-        let extra = if extra.is_empty() {
-            extra
-        } else {
-            format!("{extra}\r\n")
-        };
-        let length = body.len();
-        let head = format!(
-            "{method} {path} HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n{extra}content-length: {length}\r\n\r\n{body}"
-        );
-        stream.write_all(head.as_bytes()).unwrap();
-        let mut raw = String::new();
-        stream.read_to_string(&mut raw).unwrap();
-        Answer::parse(&raw)
+        send(self.port, method, (path, headers, body))
+    }
+
+    /// Sends a `GET` to the management listener.
+    pub(crate) fn management_get(&self, path: &str) -> Answer {
+        send(self.management_port, "GET", (path, &[], ""))
     }
 
     /// Sends a `GET`.

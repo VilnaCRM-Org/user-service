@@ -7,6 +7,8 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use health_check_domain::{Dependency, HealthProbe};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
+use shared_domain::NoAudit;
+use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
@@ -52,6 +54,8 @@ fn adapters() -> Adapters {
         event_bus: event_bus(),
         clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        metrics: Arc::new(PrometheusMetrics::new()),
+        audit: Arc::new(NoAudit),
     }
 }
 
