@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Check the Helm chart of the web service (story 15.2): `make helm-test`.
+#
+# Usage: scripts/service/helm-test.sh [chart-dir]        (default deploy/helm/user-service)
+#
+# Steps, all in containers so that no Helm or kubeconform is needed on the host:
+#   1. `helm lint --strict` with each of values-local.yaml, values-test.yaml and values-prod.yaml;
+#   2. a render without values fails (values.schema.json and the `required` checks), and a render without
+#      frontendBaseUrl fails with the name of the key;
+#   3. `helm unittest --strict` of the suites in <chart-dir>/tests/ (it fails on any StatefulSet, PVC or CNPG Cluster);
+#   4. `helm template` with each values file, piped into kubeconform with the schemas of Kubernetes, and a grep of the
+#      rendered kinds for StatefulSet, PersistentVolumeClaim and the CloudNativePG Cluster;
+#   5. every variable of the "Service settings" and "Application settings" tables of docs/environment.md can be set:
+#      a name outside the chart-managed and credential lists reaches the ConfigMap through `config`, and those two lists
+#      name documented variables only.
+# Environment, each with the default below (HELM_TEST_DOCKER_ARGS has none): HELM_UNITTEST_IMAGE (helm-unittest ships Helm itself, so one image lints,
+# tests and renders the chart), KUBECONFORM_IMAGE, KUBERNETES_SCHEMA_VERSION and DOCKER (default docker). Images carry a
+# tag and a digest. kubeconform downloads the schemas, so the step needs network access.
+# The templates of the chart end in .yaml.txt (Go-template text is no YAML for yamllint and prettier, whose
+# configuration is protected). helm-unittest reads rendered text as structured YAML only for a template that ends in
+# .yaml, so the unit tests run on a copy of the chart that drops the .txt (the sibling notification-service does the same).
+# Exit status: 0 the chart is valid; 1 a check failed; 2 usage error or a tool that could not run.
+set -euo pipefail
+
+if [[ $# -gt 1 || ( $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ) ]]; then
+  echo "usage: scripts/service/helm-test.sh [chart-dir]" >&2
+  [[ $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]] && exit 0
+  exit 2
+fi
+chart="${1:-deploy/helm/user-service}"
+chart="${chart%/}"
+
+docker_cmd="${DOCKER:-docker}"
+: "${HELM_UNITTEST_IMAGE:=helmunittest/helm-unittest:4.3.2-1.3.0@sha256:417b0cd795f7448a0489d4434997b032074a8c89268abc35f37a334621dd224e}"
+: "${KUBECONFORM_IMAGE:=ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e}"
+: "${KUBERNETES_SCHEMA_VERSION:=1.32.0}"
+if ! command -v "${docker_cmd}" > /dev/null 2>&1; then
+  echo "helm-test: ${docker_cmd} is not available" >&2
+  exit 2
+fi
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "${root}"
+if [[ ! -f "${chart}/Chart.yaml" ]]; then
+  echo "helm-test: ${chart} is not a chart directory (no Chart.yaml)" >&2
+  exit 2
+fi
+shopt -s nullglob
+values_files=("${chart}"/values-local.yaml "${chart}"/values-test.yaml "${chart}"/values-prod.yaml)
+for values in "${values_files[@]}"; do
+  [[ -f "${values}" ]] || { echo "helm-test: ${values} is missing" >&2; exit 2; }
+done
+
+work_dir="$(mktemp -d)" || { echo "helm-test: could not create a temporary directory" >&2; exit 2; }
+trap 'rm -rf "${work_dir}"' EXIT
+cp -R "${chart}" "${work_dir}/chart"
+for template in "${work_dir}"/chart/templates/*.yaml.txt; do
+  mv -- "${template}" "${template%.txt}"
+done
+for file in "${work_dir}"/chart/templates/* "${work_dir}"/chart/tests/*.yaml; do
+  [[ -f "${file}" ]] && sed -i.bak 's/\.yaml\.txt/.yaml/g' "${file}" && rm -f -- "${file}.bak"
+done
+
+# HELM_TEST_DOCKER_ARGS: extra `docker run` arguments of the tool containers, for a host behind a TLS-inspecting proxy
+# (for example --network host -v /ca.pem:/ca.pem:ro -e SSL_CERT_FILE=/ca.pem -e HTTPS_PROXY=http://proxy:3128).
+extra_args=()
+if [[ -n "${HELM_TEST_DOCKER_ARGS:-}" ]]; then
+  read -r -a extra_args <<< "${HELM_TEST_DOCKER_ARGS}"
+fi
+common=("${docker_cmd}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp "${extra_args[@]}" -v "${root}:/repo:ro" -v "${work_dir}:/work" -w /repo)
+helm=("${common[@]}" --entrypoint helm "${HELM_UNITTEST_IMAGE}")
+unittest=("${docker_cmd}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "${work_dir}/chart:/chart" -w /chart "${HELM_UNITTEST_IMAGE}")
+kubeconform=("${common[@]}" -i "${KUBECONFORM_IMAGE}")
+kubeconform_args=(-strict -summary -kubernetes-version "${KUBERNETES_SCHEMA_VERSION}")
+
+status=0
+fail() {
+  echo "helm-test: $*" >&2
+  status=1
+}
+
+for values in "${values_files[@]}"; do
+  echo "helm-test: helm lint --strict with ${values}"
+  "${helm[@]}" lint "${chart}" --strict --values "${values}" || status=1
+done
+
+echo "helm-test: a render without values fails"
+if "${helm[@]}" template release "${chart}" > /dev/null 2>&1; then
+  fail "the chart rendered without values: frontendBaseUrl, secret.existingSecret and image.digest are required"
+fi
+prod_values="${chart}/values-prod.yaml"
+echo "helm-test: a render without frontendBaseUrl fails and names the key"
+missing_output="$("${helm[@]}" template release "${chart}" --values "${prod_values}" --set frontendBaseUrl=null 2>&1 || true)"
+if ! grep -q 'frontendBaseUrl' <<< "${missing_output}"; then
+  fail "a render without frontendBaseUrl did not fail with the name of the key: ${missing_output}"
+fi
+
+echo "helm-test: helm unittest"
+"${unittest[@]}" --strict /chart || status=1
+
+forbidden='^kind: (StatefulSet|PersistentVolumeClaim|Cluster)$|^  volumeClaimTemplates:|persistentVolumeClaim:'
+for values in "${values_files[@]}"; do
+  echo "helm-test: render and kubeconform with ${values}"
+  rendered="${work_dir}/$(basename "${values}")"
+  if ! "${helm[@]}" template release "${chart}" --namespace default --values "${values}" > "${rendered}"; then
+    fail "helm template failed with ${values}"
+    continue
+  fi
+  "${kubeconform[@]}" "${kubeconform_args[@]}" "/work/$(basename "${values}")" || status=1
+  if grep -E "${forbidden}" "${rendered}"; then
+    fail "${values}: the chart renders state (StatefulSet, PersistentVolumeClaim, volume claim or CNPG Cluster)"
+  fi
+done
+
+echo "helm-test: every variable of docs/environment.md can be set"
+list_of() {
+  sed -n "/^{{- define \"user-service.$1\" -}}\$/{n;p;q}" "${chart}/templates/_helpers.tpl"
+}
+read -r -a reserved <<< "$(list_of reservedEnv)"
+read -r -a secrets <<< "$(list_of secretEnv)"
+documented="$(sed -n '/^## Service settings/,/^## Compose and local stack/p' docs/environment.md | sed -n "s/^| \`\\([A-Z][A-Z0-9_]*\\)\` |.*/\\1/p")"
+if [[ -z "${documented}" ]]; then
+  fail "docs/environment.md lists no service setting"
+fi
+for name in "${reserved[@]}" "${secrets[@]}"; do
+  grep -qx "${name}" <<< "${documented}" || fail "the chart lists ${name} as managed or secret, and docs/environment.md does not document it"
+done
+{
+  echo "config:"
+  while read -r name; do
+    [[ -z "${name}" ]] && continue
+    if [[ " ${reserved[*]} ${secrets[*]} " != *" ${name} "* ]]; then
+      echo "  ${name}: probe"
+    fi
+  done <<< "${documented}"
+} > "${work_dir}/probe-values.yaml"
+"${helm[@]}" template release "${chart}" --values "${prod_values}" --values /work/probe-values.yaml --show-only templates/configmap.yaml.txt > "${work_dir}/probe.out" \
+  || fail "the ConfigMap did not render with every documented setting"
+while read -r name; do
+  [[ -z "${name}" ]] && continue
+  if [[ " ${reserved[*]} ${secrets[*]} " == *" ${name} "* ]]; then
+    continue
+  fi
+  grep -q "^  ${name}: \"probe\"\$" "${work_dir}/probe.out" || fail "${name} did not reach the ConfigMap"
+done <<< "${documented}"
+
+if [[ "${status}" -eq 0 ]]; then
+  echo "helm-test: the chart is valid"
+else
+  echo "helm-test: the chart has findings" >&2
+fi
+exit "${status}"

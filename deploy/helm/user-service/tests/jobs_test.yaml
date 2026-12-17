@@ -1,0 +1,183 @@
+suite: migrate Job and reaper CronJob
+templates:
+  - migrate-job.yaml.txt
+  - reap-cronjob.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-prod.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: runs the migration as a PreSync and pre-upgrade hook
+    template: migrate-job.yaml.txt
+    asserts:
+      - isKind:
+          of: Job
+      - equal:
+          path: metadata.name
+          value: rel-user-service-migrate
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PreSync
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
+          value: BeforeHookCreation
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-install,pre-upgrade
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [migrate]
+
+  - it: retries with a backoff limit and stops at a deadline
+    template: migrate-job.yaml.txt
+    asserts:
+      - equal:
+          path: spec.backoffLimit
+          value: 3
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 600
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+
+  - it: connects to the -rw service of the cluster
+    template: migrate-job.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_MIGRATION_URL
+            value: postgres://$(MIGRATE_DB_USER):$(MIGRATE_DB_PASSWORD)@user-service-db-rw:5432/users?sslmode=require
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[2].value
+          pattern: '@[a-z0-9.-]+-rw:5432/'
+
+  - it: takes the credentials from the Secret of the cluster
+    template: migrate-job.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef
+          value:
+            name: user-service-db-app
+            key: username
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.secretKeyRef
+          value:
+            name: user-service-db-app
+            key: password
+
+  - it: accepts a fully qualified -rw service
+    template: migrate-job.yaml.txt
+    set:
+      migrate.database.host: user-service-db-rw.db.svc.cluster.local
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[2].value
+          pattern: "@user-service-db-rw\\.db\\.svc\\.cluster\\.local:5432/"
+
+  - it: fails when the DSN host is the pooler
+    template: migrate-job.yaml.txt
+    set:
+      migrate.database.host: user-service-db-pooler-rw
+    asserts:
+      - failedTemplate:
+          errorPattern: names the pooler
+
+  - it: fails when the DSN host is PgBouncer
+    template: migrate-job.yaml.txt
+    set:
+      migrate.database.host: pgbouncer
+    asserts:
+      - failedTemplate:
+          errorPattern: names the pooler
+
+  - it: fails when the DSN host is not a -rw service
+    template: migrate-job.yaml.txt
+    set:
+      migrate.database.host: user-service-db-ro
+    asserts:
+      - failedTemplate:
+          errorPattern: must be the -rw service
+
+  - it: requires the host and the credentials Secret
+    template: migrate-job.yaml.txt
+    set:
+      migrate.database.host: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: migrate.database.host is required
+
+  - it: uses neither the ConfigMap nor the Secret of the release, which a hook runs before
+    template: migrate-job.yaml.txt
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+      - notExists:
+          path: spec.template.spec.serviceAccountName
+
+  - it: runs as uid 10001 with a read-only root and an in-memory /tmp
+    template: migrate-job.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.volumes[0].emptyDir.medium
+          value: Memory
+
+  - it: pins the image by digest
+    template: migrate-job.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/vilnacrm-org/user-service@sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+  - it: runs the reaper every 5 minutes and never twice at once
+    template: reap-cronjob.yaml.txt
+    asserts:
+      - isKind:
+          of: CronJob
+      - equal:
+          path: spec.schedule
+          value: '*/5 * * * *'
+      - equal:
+          path: spec.concurrencyPolicy
+          value: Forbid
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [reap]
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.restartPolicy
+          value: Never
+
+  - it: stops a stuck reaper before the next slot
+    template: reap-cronjob.yaml.txt
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.activeDeadlineSeconds
+          value: 240
+      - equal:
+          path: spec.startingDeadlineSeconds
+          value: 120
+
+  - it: gives the reaper the settings and the credentials of the release
+    template: reap-cronjob.yaml.txt
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].envFrom[0].configMapRef.name
+          value: rel-user-service
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].envFrom[1].secretRef.name
+          value: user-service
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true

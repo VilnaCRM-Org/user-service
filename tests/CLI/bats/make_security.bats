@@ -226,13 +226,13 @@ STUB
 
 # --- production image ------------------------------------------------------------------------------------------
 
-@test "the production image runs as user 65532" {
+@test "the production image runs as user 10001" {
   require_docker
   local image
   image="$(production_image)"
   run docker image inspect --format '{{.Config.User}}' "${image}"
   assert_success
-  assert_output '65532:65532'
+  assert_output '10001:10001'
 }
 
 @test "the production image has no /bin/sh" {

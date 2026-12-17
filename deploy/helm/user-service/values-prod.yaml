@@ -1,0 +1,43 @@
+# The PRODUCTION environment of the k3s cluster. image.digest comes from the release (Argo CD sets it); the
+# placeholder below only renders.
+appEnv: prod
+frontendBaseUrl: https://app.vilnacrm.com
+apiBaseUrl: https://api.vilnacrm.com
+
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+secret:
+  existingSecret: user-service
+
+keys:
+  jwt:
+    existingSecret: user-service-jwt-keys
+  oauth:
+    existingSecret: user-service-oauth-keys
+
+config:
+  LOG_LEVEL: info
+  CORS_ALLOW_ORIGIN: '^https://app\.vilnacrm\.com$'
+  PASSKEY_RP_ID: vilnacrm.com
+  PASSKEY_ALLOWED_ORIGINS: https://app.vilnacrm.com
+
+# The HPA owns the replica count.
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# Story 15.3: the schema migration reaches the database over the read-write service of the CloudNativePG cluster.
+migrate:
+  database:
+    host: user-service-db-rw
+    credentialsSecret: user-service-db-app
+
+workers:
+  events:
+    replicaCount: 2
