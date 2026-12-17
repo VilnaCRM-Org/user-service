@@ -3598,6 +3598,7 @@ dependencies = [
  "health-check-infrastructure",
  "http-body-util",
  "humantime",
+ "regex",
  "rstest",
  "serde_json",
  "shared-application",
@@ -3712,6 +3713,8 @@ dependencies = [
  "open-feature-ofrep",
  "redis",
  "rstest",
+ "serde_json",
+ "sha2 0.11.1",
  "shared-domain",
  "sqlx",
  "test-support",
@@ -3719,6 +3722,7 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 

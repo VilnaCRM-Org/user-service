@@ -16,12 +16,15 @@ object_store.workspace = true
 open-feature.workspace = true
 open-feature-ofrep.workspace = true
 redis.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 shared-domain.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+tracing-subscriber.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]

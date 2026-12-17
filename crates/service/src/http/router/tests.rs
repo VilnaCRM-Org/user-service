@@ -7,6 +7,8 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use health_check_domain::{Dependency, HealthProbe};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
+use shared_domain::NoAudit;
+use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
@@ -16,7 +18,7 @@ use crate::cli::ServeArgs;
 use crate::config::Config;
 use crate::graphql::handler::EXPLORER_CONTENT_SECURITY_POLICY;
 use crate::http::docs::DOCS_CONTENT_SECURITY_POLICY;
-use crate::http::security_headers::DEFAULT_CONTENT_SECURITY_POLICY;
+use crate::http::headers::DEFAULT_CONTENT_SECURITY_POLICY;
 use tower::ServiceExt as _;
 
 /// Method, path, body, expected status and expected content security policy.
@@ -52,6 +54,8 @@ fn adapters() -> Adapters {
         event_bus: event_bus(),
         clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        metrics: Arc::new(PrometheusMetrics::new()),
+        audit: Arc::new(NoAudit),
     }
 }
 
@@ -89,7 +93,16 @@ fn assert_common_headers(answer: &Answer, policy: &str, route: &str) {
         "{route}"
     );
     assert_eq!(answer.headers["x-frame-options"], "DENY", "{route}");
-    assert_eq!(answer.headers["referrer-policy"], "no-referrer", "{route}");
+    assert_eq!(
+        answer.headers["referrer-policy"], "strict-origin-when-cross-origin",
+        "{route}"
+    );
+    assert_eq!(
+        answer.headers["strict-transport-security"], "max-age=31536000; includeSubDomains",
+        "{route}"
+    );
+    assert_eq!(answer.headers["cache-control"], "no-store", "{route}");
+    assert!(!answer.headers.contains_key("server"), "{route}");
     assert_eq!(answer.headers["content-security-policy"], policy, "{route}");
 }
 
@@ -233,7 +246,7 @@ async fn a_panicking_probe_is_the_bare_500_problem() {
     );
     assert_eq!(
         answer.body,
-        r#"{"type":"about:blank","title":"Internal Server Error","status":500}"#
+        r#"{"type":"/errors/500","title":"An error occurred","status":500}"#
     );
     assert_common_headers(&answer, DEFAULT_CONTENT_SECURITY_POLICY, "panic");
 }
@@ -359,11 +372,7 @@ async fn no_response_is_compressed_and_no_other_protocol_is_advertised() {
                 .oneshot(builder.body(Body::empty()).unwrap())
                 .await
                 .unwrap();
-            for name in [
-                header::CONTENT_ENCODING,
-                header::ALT_SVC,
-                header::STRICT_TRANSPORT_SECURITY,
-            ] {
+            for name in [header::CONTENT_ENCODING, header::ALT_SVC] {
                 assert!(
                     !response.headers().contains_key(&name),
                     "{path} {accept_encoding:?}: {name}"
@@ -377,8 +386,9 @@ async fn no_response_is_compressed_and_no_other_protocol_is_advertised() {
 }
 
 /// The types a handler parameter of this crate may have: their rejections are problems.
-const ALLOWED_EXTRACTORS: [&str; 5] = [
+const ALLOWED_EXTRACTORS: [&str; 6] = [
     "State<ApiSchema>",
+    "RequestLocale",
     "ApiPath<",
     "ApiJson<",
     "ValidatedQuery<",
@@ -482,7 +492,15 @@ fn handlers_use_only_the_problem_aware_extractors() {
     let mut expected: Vec<String> = HANDLER_SOURCES
         .iter()
         .map(|(file, _)| (*file).to_owned())
-        .chain(std::iter::once("http/request_id.rs".to_owned()))
+        .chain(
+            [
+                "http/client_address.rs",
+                "http/cors.rs",
+                "http/headers.rs",
+                "http/request_id.rs",
+            ]
+            .map(str::to_owned),
+        )
         .collect();
     expected.sort_unstable();
     let mut found = files_with_handlers("http");
@@ -507,4 +525,127 @@ fn the_extractor_check_accepts_the_allowed_extractors() {
         ValidatedJson(j): ValidatedJson<J>) -> Response {}";
 
     assert_eq!(disallowed_parameters(source), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_body_above_the_limit_is_the_413_problem_before_the_handler() {
+    let too_large = "x".repeat(70_000);
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/graphql")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CONTENT_LENGTH, too_large.len())
+        .body(Body::from(too_large))
+        .unwrap();
+
+    let answer = send("test", request).await;
+
+    assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body["detail"], "Request body too large.");
+    assert_eq!(answer.headers["cache-control"], "no-store");
+}
+
+#[tokio::test]
+async fn another_method_on_a_known_path_is_the_405_problem_with_allow() {
+    let answer = send("test", request(Method::DELETE, "/api/health", None)).await;
+
+    assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert!(answer.headers.contains_key(header::ALLOW));
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body["type"], "/errors/405");
+    assert_eq!(body["title"], "Method Not Allowed");
+    assert_eq!(
+        body["detail"],
+        "The requested HTTP method is not allowed on this resource."
+    );
+}
+
+#[tokio::test]
+async fn the_language_of_the_request_is_negotiated_and_announced() {
+    let request = Request::builder()
+        .uri("/api/unknown")
+        .header(header::ACCEPT_LANGUAGE, "uk-UA,uk;q=0.9")
+        .body(Body::empty())
+        .unwrap();
+
+    let answer = send("test", request).await;
+
+    assert_eq!(answer.headers[header::CONTENT_LANGUAGE], "uk");
+}
+
+#[tokio::test]
+async fn a_preflight_of_an_unlisted_origin_gets_no_cors_headers() {
+    let request = Request::builder()
+        .method(Method::OPTIONS)
+        .uri("/api/health")
+        .header(header::ORIGIN, "https://evil.example.org")
+        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+        .body(Body::empty())
+        .unwrap();
+
+    let answer = send("test", request).await;
+
+    assert!(
+        !answer
+            .headers
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+    );
+}
+
+#[tokio::test]
+async fn a_graphql_batch_is_the_400_about_blank_problem() {
+    let answer = send(
+        "test",
+        request(
+            Method::POST,
+            "/api/graphql",
+            Some(r#"[{"query":"{ __typename }"}]"#),
+        ),
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body["type"], "about:blank");
+    assert_eq!(body["title"], "Bad Request");
+    assert_eq!(
+        body["detail"],
+        "GraphQL batch requests are not allowed. Use individual requests (OWASP API2:2023)."
+    );
+}
+
+#[rstest::rstest]
+#[case::dev("dev", true)]
+#[case::test("test", true)]
+#[case::prod("prod", false)]
+#[tokio::test]
+async fn introspection_is_refused_only_in_prod(#[case] env: &str, #[case] allowed: bool) {
+    let body = r#"{"query":"{ __schema { queryType { name } } }"}"#;
+
+    let answer = send(env, request(Method::POST, "/api/graphql", Some(body))).await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body.get("errors").is_none(), allowed, "{body}");
+}
+
+#[tokio::test]
+async fn a_graphql_error_carries_status_and_code() {
+    let body = r#"{"query":"{ emptyResponses(after: \"!\") { totalCount } }"}"#;
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/graphql")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT_LANGUAGE, "uk")
+        .body(Body::from(body))
+        .unwrap();
+
+    let answer = send("test", request).await;
+
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    let error = &body["errors"][0];
+    assert_eq!(error["extensions"]["status"], 400);
+    assert_eq!(error["extensions"]["code"], "BAD_REQUEST");
+    assert_eq!(error["message"], "The cursor is invalid.");
 }

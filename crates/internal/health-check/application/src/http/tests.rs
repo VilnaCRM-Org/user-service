@@ -94,7 +94,7 @@ async fn failing_probes_answer_the_500_problem_that_names_each_failure() {
         serde_json::from_slice::<Value>(&bytes).unwrap(),
         json!({
             "type": "/problems/dependency-unavailable",
-            "title": "Internal Server Error",
+            "title": "An error occurred",
             "status": 500,
             "detail": "Database is not available; Message broker is not available",
             "failures": [
@@ -143,7 +143,7 @@ async fn the_500_body_holds_exactly_the_messages_of_the_failing_dependencies(
         serde_json::from_str::<Value>(&text).unwrap(),
         json!({
             "type": "/problems/dependency-unavailable",
-            "title": "Internal Server Error",
+            "title": "An error occurred",
             "status": 500,
             "detail": detail,
             "failures": failures,

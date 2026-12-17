@@ -11,16 +11,20 @@ use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
 use health_check_infrastructure::{CacheProbe, PostgresProbe};
-use shared_domain::{Clock, CommandBus, EventBus, QueryBus, UuidGenerator};
+use shared_domain::{
+    AuditLog, Clock, CommandBus, EventBus, Metrics, QueryBus, Translator, UuidGenerator,
+};
 use shared_infrastructure::bus::{
     DuplicateHandler, InMemoryCommandBus, InMemoryEventBus, InMemoryQueryBus,
 };
 use shared_infrastructure::cache::MokaCache;
 use shared_infrastructure::clock::SystemClock;
+use shared_infrastructure::i18n::{CatalogueLoadError, CatalogueTranslator};
 use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::persistence::connect_lazy;
+use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 
-use crate::config::Config;
+use crate::config::{AppEnv, Config};
 use crate::graphql::schema;
 use crate::http::AppState;
 use crate::http::router::assemble;
@@ -36,6 +40,10 @@ pub struct Adapters {
     pub clock: Arc<dyn Clock>,
     /// Source of identifiers.
     pub uuid_generator: Arc<dyn UuidGenerator>,
+    /// The registry that records the metrics and that the management listener renders.
+    pub metrics: Arc<PrometheusMetrics>,
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
 }
 
 /// The application could not be wired.
@@ -47,6 +55,9 @@ pub enum BootstrapError {
     /// A message has two handlers.
     #[error(transparent)]
     DuplicateHandler(#[from] DuplicateHandler),
+    /// A message catalogue resource is malformed.
+    #[error(transparent)]
+    Catalogue(#[from] CatalogueLoadError),
 }
 
 impl Adapters {
@@ -70,6 +81,8 @@ impl Adapters {
             event_bus: event_bus(),
             clock: Arc::new(SystemClock),
             uuid_generator: Arc::new(UuidV7Generator),
+            metrics: Arc::new(PrometheusMetrics::new()),
+            audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
         })
     }
 
@@ -125,15 +138,25 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let health_check = HealthCheckState {
         service: Arc::new(service),
     };
-    let schema = schema::builder()
+    let metrics: Arc<dyn Metrics> = adapters.metrics;
+    let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
+    let schema = schema::builder_for(config.app_env != AppEnv::Prod)
+        .data(Arc::clone(&translator))
         .data(commands)
         .data(queries)
         .data(adapters.clock)
         .data(adapters.uuid_generator)
         .data(adapters.event_bus)
+        .data(Arc::clone(&metrics))
+        .data(Arc::clone(&adapters.audit))
         .finish();
-    let state = AppState { health_check };
-    Ok(assemble(state, schema, config))
+    let state = AppState {
+        health_check,
+        metrics,
+        audit: adapters.audit,
+        translator,
+    };
+    Ok(assemble(&state, schema, config))
 }
 
 #[cfg(test)]

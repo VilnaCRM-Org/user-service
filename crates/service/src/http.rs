@@ -2,12 +2,17 @@
 
 use axum::extract::FromRef;
 use health_check_application::HealthCheckState;
+use shared_domain::{AuditLog, Metrics, Translator};
+use std::sync::Arc;
 
+pub mod client_address;
+pub mod cors;
 pub mod docs;
+pub mod headers;
 pub mod ping;
+pub mod pipeline;
 pub mod request_id;
 pub mod router;
-pub mod security_headers;
 pub mod slots;
 pub mod trace;
 
@@ -17,4 +22,10 @@ pub mod trace;
 pub struct AppState {
     /// State of the health-check routes.
     pub health_check: HealthCheckState,
+    /// Where the handlers record the metrics of the catalogue.
+    pub metrics: Arc<dyn Metrics>,
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
+    /// The message catalogue, for the text of problems and GraphQL errors.
+    pub translator: Arc<dyn Translator>,
 }

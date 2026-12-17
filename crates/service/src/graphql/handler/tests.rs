@@ -10,13 +10,13 @@ use tower::ServiceExt as _;
 
 use super::*;
 use crate::graphql::schema::builder;
-use crate::http::security_headers;
+use crate::http::headers::secure_response;
 
 fn router() -> Router {
     Router::new()
         .route("/api/graphql", post(execute).get(explorer))
         .with_state(builder().finish())
-        .layer(security_headers::layer())
+        .layer(axum::middleware::from_fn(secure_response))
 }
 
 async fn send(request: Request<Body>) -> Response<Body> {
@@ -79,7 +79,6 @@ async fn variables_and_the_operation_name_are_honoured(
 
 #[rstest]
 #[case::empty_object("{}")]
-#[case::array("[]")]
 #[case::unrelated_member(r#"{"foo":1}"#)]
 #[case::query_is_a_number(r#"{"query":5}"#)]
 #[case::variables_are_a_number(r#"{"query":"{ __typename }","variables":5}"#)]
@@ -90,7 +89,7 @@ async fn a_body_that_is_not_a_graphql_request_is_the_422_problem(#[case] body: &
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(content_type(&response), "application/problem+json");
     let problem = json_of(response).await;
-    assert_eq!(problem["type"], "about:blank");
+    assert_eq!(problem["type"], "/errors/422");
     assert_eq!(problem["status"], 422);
 }
 
@@ -115,7 +114,7 @@ async fn malformed_json_is_the_400_problem() {
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(content_type(&response), "application/problem+json");
-    assert_eq!(json_of(response).await["type"], "about:blank");
+    assert_eq!(json_of(response).await["type"], "/errors/400");
 }
 
 #[tokio::test]

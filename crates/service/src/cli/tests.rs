@@ -200,6 +200,7 @@ fn serve_declares_exactly_the_variables_of_the_configuration_table() {
     let mut expected: Vec<String> = [
         "APP_ENV",
         "APP_HOST",
+        "APP_MANAGEMENT_PORT",
         "APP_PORT",
         "DATABASE_ACQUIRE_TIMEOUT",
         "DATABASE_MAX_CONNECTIONS",

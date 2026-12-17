@@ -4,24 +4,61 @@
     reason = "the MergedObject derive expands to code that triggers this lint"
 )]
 
+use crate::graphql::artefacts::{
+    AuthPayloadQuery, EmptyResponseMutation, EmptyResponseQuery, HealthCheckMutation,
+    HealthCheckQuery, Iterable, NodeQuery,
+};
 use crate::graphql::slots::{MutationSlots, QuerySlots};
 use async_graphql::{EmptySubscription, MergedObject, SDLExportOptions, Schema, SchemaBuilder};
+use shared_application::graphql::{Finalize, ForbidIntrospection};
+
+/// Deepest query accepted.
+pub const MAX_DEPTH: usize = 20;
+/// Most complex query accepted.
+pub const MAX_COMPLEXITY: usize = 500;
 
 /// Query root.
 #[derive(Debug, MergedObject, Default)]
-pub struct Query(QuerySlots);
+pub struct Query(
+    QuerySlots,
+    NodeQuery,
+    AuthPayloadQuery,
+    EmptyResponseQuery,
+    HealthCheckQuery,
+);
 
 /// Mutation root.
 #[derive(Debug, MergedObject, Default)]
-pub struct Mutation(MutationSlots);
+pub struct Mutation(MutationSlots, EmptyResponseMutation, HealthCheckMutation);
 
 /// The schema type of the service: no subscription.
 pub type ApiSchema = Schema<Query, Mutation, EmptySubscription>;
 
-/// A builder for the schema; the caller adds the state of every context with `.data(..)`.
+/// A builder for the schema with introspection on; the caller adds the state of every context
+/// with `.data(..)`.
 #[must_use]
 pub fn builder() -> SchemaBuilder<Query, Mutation, EmptySubscription> {
-    Schema::build(Query::default(), Mutation::default(), EmptySubscription)
+    builder_for(true)
+}
+
+/// A builder for the schema with the limits of the service.
+///
+/// A query may be 20 levels deep and cost 500; the responses get their final touch; introspection
+/// is on only when `introspection` is set (it is not in `prod`).
+#[must_use]
+pub fn builder_for(introspection: bool) -> SchemaBuilder<Query, Mutation, EmptySubscription> {
+    let builder = Schema::build(Query::default(), Mutation::default(), EmptySubscription)
+        .limit_depth(MAX_DEPTH)
+        .limit_complexity(MAX_COMPLEXITY)
+        .register_output_type::<Iterable>()
+        .extension(Finalize);
+    if introspection {
+        builder
+    } else {
+        builder
+            .disable_introspection()
+            .extension(ForbidIntrospection)
+    }
 }
 
 /// The schema definition language of the schema, sorted so that it is byte-stable (AD-17).

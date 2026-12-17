@@ -6,7 +6,8 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
-use shared_domain::{BusError, error_chain};
+use serde::ser::{SerializeStruct as _, Serializer};
+use shared_domain::{Arg, BusError, error_chain};
 use utoipa::ToSchema;
 use validator::{ValidationErrors, ValidationErrorsKind};
 
@@ -14,12 +15,15 @@ use validator::{ValidationErrors, ValidationErrorsKind};
 pub const PROBLEM_CONTENT_TYPE: &str = "application/problem+json";
 /// `type` of a problem whose status says everything.
 pub const TYPE_BLANK: &str = "about:blank";
-/// `type` of a constraint violation in a body or a query.
-pub const TYPE_VALIDATION_FAILED: &str = "/problems/validation-failed";
 /// `type` of a failed health check.
 pub const TYPE_DEPENDENCY_UNAVAILABLE: &str = "/problems/dependency-unavailable";
+/// `title` of every problem API Platform renders.
+pub const TITLE_ERROR: &str = "An error occurred";
 
-const VALIDATION_DETAIL: &str = "The request failed validation.";
+const DETAIL_REQUEST: &str = "The request could not be understood.";
+const DETAIL_INVALID_JSON: &str = "Invalid JSON body.";
+const DETAIL_CONTENT_TYPE: &str = "The content type of the request is not supported.";
+const KEY_NOT_FOUND: &str = "error.not.found.http";
 
 /// One violated constraint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -42,40 +46,168 @@ pub struct DependencyFailure {
     pub message: String,
 }
 
-/// An RFC 9457 problem document.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+/// The catalogue entry that gives a problem its text in the language of the request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Translation {
+    /// Key in the `messages` domain.
+    pub key: &'static str,
+    /// Values of the placeholders of the entry.
+    pub args: Vec<(&'static str, Arg)>,
+    /// Whether the title is the translated text as well as the detail.
+    pub title_too: bool,
+}
+
+/// What a problem carries besides its document, boxed to keep `Problem` small; read it through
+/// the methods of [`Problem`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Extra {
+    translation: Option<Translation>,
+    code: Option<&'static str>,
+    title: Option<String>,
+}
+
+/// An RFC 9457 problem document in the shape API Platform renders.
+#[derive(Debug, Clone, PartialEq, Eq, ToSchema)]
 pub struct Problem {
-    /// `about:blank` or a relative URI reference.
+    /// `/errors/{status}`, `about:blank` or another relative URI reference.
     #[schema(value_type = String)]
     pub r#type: &'static str,
-    /// Canonical reason phrase of the status.
+    /// `An error occurred`, or the canonical text the PHP listeners gave.
     #[schema(value_type = String)]
     pub title: &'static str,
     /// HTTP status code.
     #[schema(minimum = 100, maximum = 599)]
     pub status: u16,
     /// Explanation specific to this occurrence.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// Violated constraints, for `/problems/validation-failed`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// Violated constraints of a 422.
     pub violations: Vec<Violation>,
     /// Failed probes, for `/problems/dependency-unavailable`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub failures: Vec<DependencyFailure>,
+    /// The translation, the GraphQL code and the translated title; never serialised.
+    #[schema(ignore)]
+    pub extra: Option<Box<Extra>>,
+}
+
+impl Serialize for Problem {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut document = serializer.serialize_struct("Problem", 6)?;
+        document.serialize_field("type", self.r#type)?;
+        document.serialize_field("title", self.displayed_title())?;
+        document.serialize_field("status", &self.status)?;
+        if let Some(detail) = &self.detail {
+            document.serialize_field("detail", detail)?;
+        }
+        if !self.violations.is_empty() {
+            document.serialize_field("violations", &self.violations)?;
+        }
+        if !self.failures.is_empty() {
+            document.serialize_field("failures", &self.failures)?;
+        }
+        document.end()
+    }
+}
+
+/// The `type` of `/errors/{status}` for the statuses the service answers with.
+#[must_use]
+pub const fn error_type(status: u16) -> &'static str {
+    match status {
+        400 => "/errors/400",
+        401 => "/errors/401",
+        403 => "/errors/403",
+        404 => "/errors/404",
+        405 => "/errors/405",
+        409 => "/errors/409",
+        410 => "/errors/410",
+        413 => "/errors/413",
+        415 => "/errors/415",
+        422 => "/errors/422",
+        423 => "/errors/423",
+        428 => "/errors/428",
+        429 => "/errors/429",
+        500 => "/errors/500",
+        501 => "/errors/501",
+        502 => "/errors/502",
+        503 => "/errors/503",
+        504 => "/errors/504",
+        _ => TYPE_BLANK,
+    }
 }
 
 impl Problem {
-    /// A problem of type `about:blank` with the canonical title of `status` and no detail.
+    /// The problem `/errors/{status}` titled `An error occurred`, with no detail.
     #[must_use]
-    pub fn new(status: StatusCode) -> Self {
+    pub const fn new(status: StatusCode) -> Self {
         Self {
-            r#type: TYPE_BLANK,
-            title: status.canonical_reason().unwrap_or("Unknown"),
+            r#type: error_type(status.as_u16()),
+            title: TITLE_ERROR,
             status: status.as_u16(),
             detail: None,
             violations: Vec::new(),
             failures: Vec::new(),
+            extra: None,
+        }
+    }
+
+    fn extra_mut(&mut self) -> &mut Extra {
+        self.extra.get_or_insert_with(Box::default)
+    }
+
+    /// The translation of the detail, while it is not rendered yet.
+    #[must_use]
+    pub fn translation(&self) -> Option<&Translation> {
+        self.extra
+            .as_ref()
+            .and_then(|extra| extra.translation.as_ref())
+    }
+
+    /// The stable GraphQL `extensions.code` of the error, when it has one.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        self.extra.as_ref().and_then(|extra| extra.code)
+    }
+
+    /// The title as it is rendered: the translated one when there is one.
+    #[must_use]
+    pub fn displayed_title(&self) -> &str {
+        self.extra
+            .as_ref()
+            .and_then(|extra| extra.title.as_deref())
+            .unwrap_or(self.title)
+    }
+
+    /// The problem with its title replaced by the rendered text.
+    #[must_use]
+    pub fn with_title(mut self, title: String) -> Self {
+        self.extra_mut().title = Some(title);
+        self
+    }
+
+    /// The problem without its translation: the text is final.
+    #[must_use]
+    pub fn without_translation(mut self) -> Self {
+        if let Some(extra) = self.extra.as_mut() {
+            extra.translation = None;
+        }
+        self
+    }
+
+    /// The problem `/errors/{status}` with a title of its own, as the PHP listeners render them.
+    #[must_use]
+    pub fn titled(status: StatusCode, title: &'static str) -> Self {
+        Self {
+            title,
+            ..Self::new(status)
+        }
+    }
+
+    /// A problem of type `about:blank` whose title is the canonical reason of `status`.
+    #[must_use]
+    pub fn blank(status: StatusCode) -> Self {
+        Self {
+            r#type: TYPE_BLANK,
+            title: status.canonical_reason().unwrap_or("Unknown"),
+            ..Self::new(status)
         }
     }
 
@@ -88,7 +220,49 @@ impl Problem {
         }
     }
 
-    /// The 422 problem that lists `violations` sorted by property path, then by code.
+    /// The same problem with a GraphQL error code.
+    #[must_use]
+    pub fn with_code(mut self, code: &'static str) -> Self {
+        self.extra_mut().code = Some(code);
+        self
+    }
+
+    /// A problem whose detail is the catalogue entry `key`, rendered in the language of the
+    /// request; until it is rendered the detail is the key itself.
+    #[must_use]
+    pub fn translated(
+        status: StatusCode,
+        key: &'static str,
+        args: Vec<(&'static str, Arg)>,
+    ) -> Self {
+        let mut problem = Self::new(status).with_detail(key);
+        problem.extra_mut().translation = Some(Translation {
+            key,
+            args,
+            title_too: false,
+        });
+        problem
+    }
+
+    /// The 404 problem of a missing resource; title and detail are `error.not.found.http`.
+    #[must_use]
+    pub fn not_found() -> Self {
+        let mut problem = Self::translated(StatusCode::NOT_FOUND, KEY_NOT_FOUND, Vec::new());
+        problem.title = KEY_NOT_FOUND;
+        if let Some(translation) = problem.extra_mut().translation.as_mut() {
+            translation.title_too = true;
+        }
+        problem
+    }
+
+    /// The 413 problem of a body above its limit.
+    #[must_use]
+    pub fn too_large() -> Self {
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE).with_detail("Request body too large.")
+    }
+
+    /// The 422 problem that lists `violations` sorted by property path, then by code; the detail
+    /// has one `path: message` line per violation.
     #[must_use]
     pub fn validation_failed(mut violations: Vec<Violation>) -> Self {
         violations.sort_by(|left, right| {
@@ -97,9 +271,9 @@ impl Problem {
                 .then_with(|| left.code.cmp(&right.code))
         });
         Self {
-            r#type: TYPE_VALIDATION_FAILED,
+            detail: Some(violation_lines(&violations)),
             violations,
-            ..Self::new(StatusCode::UNPROCESSABLE_ENTITY).with_detail(VALIDATION_DETAIL)
+            ..Self::new(StatusCode::UNPROCESSABLE_ENTITY)
         }
     }
 
@@ -125,19 +299,42 @@ impl Problem {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR)
     }
 
-    /// The problem of an axum rejection: its own status and text, or the internal problem when the
-    /// rejection reports a server error.
+    /// The problem of an axum rejection: its status with a fixed text, or the internal problem
+    /// when the rejection reports a server error; the text of axum never reaches the client.
     fn rejection(
         status: StatusCode,
-        text: String,
+        detail: &str,
         cause: &(dyn std::error::Error + 'static),
     ) -> Self {
         if status.is_server_error() {
             Self::internal(cause)
+        } else if status == StatusCode::PAYLOAD_TOO_LARGE {
+            Self::too_large()
         } else {
-            Self::new(status).with_detail(text)
+            Self::new(status).with_detail(detail)
         }
     }
+
+    /// The response with this document as it is, with no text left to translate.
+    #[must_use]
+    pub fn plain_response(&self) -> Response {
+        let status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        let mut response = (status, Json(self)).into_response();
+        response
+            .headers_mut()
+            .insert(CONTENT_TYPE, HeaderValue::from_static(PROBLEM_CONTENT_TYPE));
+        response
+    }
+}
+
+/// One `path: message` line per violation, the detail API Platform gives a 422.
+#[must_use]
+pub fn violation_lines(violations: &[Violation]) -> String {
+    violations
+        .iter()
+        .map(|violation| format!("{}: {}", violation.property_path, violation.message))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn log_request_failed(error: &str) {
@@ -145,12 +342,13 @@ fn log_request_failed(error: &str) {
 }
 
 impl IntoResponse for Problem {
+    /// The plain response; a problem with text to translate also travels in the extensions of
+    /// the response for [`render_problems`](super::render::render_problems).
     fn into_response(self) -> Response {
-        let status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        let mut response = (status, Json(self)).into_response();
-        response
-            .headers_mut()
-            .insert(CONTENT_TYPE, HeaderValue::from_static(PROBLEM_CONTENT_TYPE));
+        let mut response = self.plain_response();
+        if self.translation().is_some() || !self.violations.is_empty() {
+            response.extensions_mut().insert(self);
+        }
         response
     }
 }
@@ -211,19 +409,30 @@ fn camel_case(name: &str) -> String {
 
 impl From<JsonRejection> for Problem {
     fn from(rejection: JsonRejection) -> Self {
-        Self::rejection(rejection.status(), rejection.body_text(), &rejection)
+        let detail = if matches!(rejection, JsonRejection::MissingJsonContentType(_)) {
+            DETAIL_CONTENT_TYPE
+        } else if matches!(rejection, JsonRejection::JsonSyntaxError(_)) {
+            DETAIL_INVALID_JSON
+        } else {
+            DETAIL_REQUEST
+        };
+        let status = match rejection.status() {
+            StatusCode::UNPROCESSABLE_ENTITY => StatusCode::BAD_REQUEST,
+            other => other,
+        };
+        Self::rejection(status, detail, &rejection)
     }
 }
 
 impl From<PathRejection> for Problem {
     fn from(rejection: PathRejection) -> Self {
-        Self::rejection(rejection.status(), rejection.body_text(), &rejection)
+        Self::rejection(rejection.status(), DETAIL_REQUEST, &rejection)
     }
 }
 
 impl From<QueryRejection> for Problem {
     fn from(rejection: QueryRejection) -> Self {
-        Self::rejection(rejection.status(), rejection.body_text(), &rejection)
+        Self::rejection(rejection.status(), DETAIL_REQUEST, &rejection)
     }
 }
 

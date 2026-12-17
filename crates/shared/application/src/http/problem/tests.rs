@@ -6,14 +6,14 @@ use axum::http::header::CONTENT_TYPE;
 use axum::response::IntoResponse as _;
 use rstest::rstest;
 use serde_json::{Value, json};
-use shared_domain::BusError;
+use shared_domain::{Arg, BusError};
 use test_support::log::LogRecorder;
 use tracing::Level;
 use validator::Validate;
 
 use super::{
-    DependencyFailure, PROBLEM_CONTENT_TYPE, Problem, TYPE_BLANK, TYPE_DEPENDENCY_UNAVAILABLE,
-    TYPE_VALIDATION_FAILED, Violation, camel_case,
+    DependencyFailure, PROBLEM_CONTENT_TYPE, Problem, TITLE_ERROR, TYPE_BLANK,
+    TYPE_DEPENDENCY_UNAVAILABLE, Violation, camel_case, violation_lines,
 };
 
 async fn body_of(problem: Problem) -> (StatusCode, String, Value) {
@@ -42,23 +42,34 @@ fn violation(path: &str, code: &str) -> Violation {
 }
 
 #[rstest]
-#[case(StatusCode::BAD_REQUEST, "Bad Request")]
-#[case(StatusCode::NOT_FOUND, "Not Found")]
-#[case(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")]
-#[case(StatusCode::PAYLOAD_TOO_LARGE, "Payload Too Large")]
-#[case(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type")]
-#[case(StatusCode::UNPROCESSABLE_ENTITY, "Unprocessable Entity")]
-#[case(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")]
-#[case(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable")]
+#[case(StatusCode::BAD_REQUEST)]
+#[case(StatusCode::NOT_FOUND)]
+#[case(StatusCode::PAYLOAD_TOO_LARGE)]
+#[case(StatusCode::UNSUPPORTED_MEDIA_TYPE)]
+#[case(StatusCode::INTERNAL_SERVER_ERROR)]
 #[tokio::test]
-async fn a_new_problem_has_the_canonical_title_and_no_detail(
-    #[case] status: StatusCode,
-    #[case] title: &str,
-) {
+async fn a_new_problem_is_the_api_platform_document_of_its_status(#[case] status: StatusCode) {
     let (actual, content_type, body) = body_of(Problem::new(status)).await;
 
     assert_eq!(actual, status);
     assert_eq!(content_type, PROBLEM_CONTENT_TYPE);
+    assert_eq!(
+        body,
+        json!({
+            "type": format!("/errors/{}", status.as_u16()),
+            "title": TITLE_ERROR,
+            "status": status.as_u16(),
+        })
+    );
+}
+
+#[rstest]
+#[case(StatusCode::NOT_FOUND, "Not Found")]
+#[case(StatusCode::BAD_REQUEST, "Bad Request")]
+#[tokio::test]
+async fn a_blank_problem_has_the_canonical_title(#[case] status: StatusCode, #[case] title: &str) {
+    let (_actual, _content_type, body) = body_of(Problem::blank(status)).await;
+
     assert_eq!(
         body,
         json!({"type": TYPE_BLANK, "title": title, "status": status.as_u16()})
@@ -69,7 +80,65 @@ async fn a_new_problem_has_the_canonical_title_and_no_detail(
 fn a_status_without_a_reason_phrase_gets_a_placeholder_title() {
     let status = StatusCode::from_u16(599).unwrap();
 
-    assert_eq!(Problem::new(status).title, "Unknown");
+    assert_eq!(Problem::blank(status).title, "Unknown");
+}
+
+#[test]
+fn a_code_is_kept_for_graphql_and_never_serialized() {
+    let problem = Problem::new(StatusCode::CONFLICT).with_code("CONFLICT");
+
+    assert_eq!(problem.code(), Some("CONFLICT"));
+    assert_eq!(
+        serde_json::to_value(&problem).unwrap(),
+        json!({"type": "/errors/409", "title": TITLE_ERROR, "status": 409})
+    );
+}
+
+#[test]
+fn a_translated_problem_names_its_entry_until_it_is_rendered() {
+    let problem = Problem::translated(
+        StatusCode::CONFLICT,
+        "error.x",
+        vec![("name", Arg::from("a"))],
+    );
+
+    assert_eq!(problem.detail.as_deref(), Some("error.x"));
+    let translation = problem.translation().unwrap();
+    assert_eq!(translation.key, "error.x");
+    assert!(!translation.title_too);
+    assert!(
+        problem
+            .into_response()
+            .extensions()
+            .get::<Problem>()
+            .is_some()
+    );
+}
+
+#[test]
+fn a_problem_without_text_to_translate_carries_no_extension() {
+    let response = Problem::new(StatusCode::CONFLICT).into_response();
+
+    assert!(response.extensions().get::<Problem>().is_none());
+}
+
+#[tokio::test]
+async fn not_found_uses_the_translated_text_for_title_and_detail() {
+    let problem = Problem::not_found();
+
+    assert_eq!(problem.title, "error.not.found.http");
+    assert_eq!(problem.detail.as_deref(), Some("error.not.found.http"));
+    assert!(problem.translation().unwrap().title_too);
+    assert_eq!(problem.status, 404);
+}
+
+#[tokio::test]
+async fn too_large_is_the_413_problem() {
+    let (status, _content_type, body) = body_of(Problem::too_large()).await;
+
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(body["detail"], "Request body too large.");
+    assert_eq!(body["type"], "/errors/413");
 }
 
 #[tokio::test]
@@ -80,7 +149,7 @@ async fn the_detail_is_serialized_when_set() {
 
     assert_eq!(
         body,
-        json!({"type": "about:blank", "title": "Not Found", "status": 404, "detail": "gone"})
+        json!({"type": "/errors/404", "title": TITLE_ERROR, "status": 404, "detail": "gone"})
     );
 }
 
@@ -110,10 +179,10 @@ async fn validation_failed_sorts_by_path_then_code() {
     assert_eq!(
         body,
         json!({
-            "type": TYPE_VALIDATION_FAILED,
-            "title": "Unprocessable Entity",
+            "type": "/errors/422",
+            "title": TITLE_ERROR,
             "status": 422,
-            "detail": "The request failed validation.",
+            "detail": "itemsPerPage: itemsPerPage is invalid\nname: name is invalid\nname: name is invalid",
             "violations": [
                 {"propertyPath": "itemsPerPage", "message": "itemsPerPage is invalid", "code": "range"},
                 {"propertyPath": "name", "message": "name is invalid", "code": "does_not_contain"},
@@ -142,7 +211,7 @@ async fn dependency_unavailable_joins_the_messages() {
         body,
         json!({
             "type": TYPE_DEPENDENCY_UNAVAILABLE,
-            "title": "Internal Server Error",
+            "title": TITLE_ERROR,
             "status": 500,
             "detail": "Database is not working; Cache is not working",
             "failures": [
@@ -154,8 +223,8 @@ async fn dependency_unavailable_joins_the_messages() {
 }
 
 #[test]
-fn a_problem_stays_below_128_bytes() {
-    assert!(size_of::<Problem>() < 128);
+fn a_problem_stays_below_256_bytes() {
+    assert!(size_of::<Problem>() < 256);
 }
 
 #[derive(Debug)]
@@ -198,7 +267,7 @@ async fn an_internal_problem_hides_the_cause_and_logs_the_chain_once() {
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(
         bytes,
-        r#"{"type":"about:blank","title":"Internal Server Error","status":500}"#
+        r#"{"type":"/errors/500","title":"An error occurred","status":500}"#
     );
     let lines = recorder.lines();
     assert_eq!(lines.len(), 1);
@@ -215,7 +284,7 @@ async fn an_internal_problem_hides_the_cause_and_logs_the_chain_once() {
 fn a_rejection_with_a_client_status_keeps_status_and_text() {
     let (recorder, _guard) = LogRecorder::install();
 
-    let problem = Problem::rejection(StatusCode::BAD_REQUEST, "bad input".to_owned(), &chain());
+    let problem = Problem::rejection(StatusCode::BAD_REQUEST, "bad input", &chain());
 
     assert_eq!(
         problem,
@@ -228,11 +297,7 @@ fn a_rejection_with_a_client_status_keeps_status_and_text() {
 fn a_rejection_with_a_server_status_is_an_internal_problem() {
     let (recorder, _guard) = LogRecorder::install();
 
-    let problem = Problem::rejection(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "driver text".to_owned(),
-        &chain(),
-    );
+    let problem = Problem::rejection(StatusCode::INTERNAL_SERVER_ERROR, "driver text", &chain());
 
     assert_eq!(problem, Problem::new(StatusCode::INTERNAL_SERVER_ERROR));
     assert_eq!(recorder.lines().len(), 1);
@@ -277,7 +342,7 @@ fn validator_errors_become_sorted_camel_case_violations() {
     let problem = Problem::from(errors);
 
     assert_eq!(problem.status, 422);
-    assert_eq!(problem.r#type, TYPE_VALIDATION_FAILED);
+    assert_eq!(problem.r#type, "/errors/422");
     let paths: Vec<_> = problem
         .violations
         .iter()
@@ -358,4 +423,11 @@ fn a_missing_handler_is_an_internal_problem() {
         lines.first().unwrap().field("error"),
         Some("no handler is registered for `Ping`")
     );
+}
+
+#[test]
+fn the_detail_of_a_422_has_one_line_per_violation() {
+    let lines = violation_lines(&[violation("a", "x"), violation("b", "y")]);
+
+    assert_eq!(lines, "a: a is invalid\nb: b is invalid");
 }

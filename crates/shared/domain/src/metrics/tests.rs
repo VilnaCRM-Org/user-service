@@ -1,0 +1,85 @@
+use super::{Counter, Gauge, Label, Metrics as _, NoMetrics};
+
+#[test]
+fn every_metric_name_is_unique_and_prefixed() {
+    let mut names: Vec<&str> = Counter::ALL.iter().map(|counter| counter.name()).collect();
+    names.extend(Gauge::ALL.iter().map(|gauge| gauge.name()));
+    let count = names.len();
+    names.sort_unstable();
+    names.dedup();
+
+    assert_eq!(names.len(), count);
+    assert!(names.iter().all(|name| name.starts_with("user_service_")));
+}
+
+#[test]
+fn counters_end_in_total_and_gauges_do_not() {
+    assert!(
+        Counter::ALL
+            .iter()
+            .all(|counter| counter.name().ends_with("_total"))
+    );
+    assert!(
+        Gauge::ALL
+            .iter()
+            .all(|gauge| !gauge.name().ends_with("_total"))
+    );
+}
+
+#[test]
+fn every_metric_has_a_help_text() {
+    assert!(
+        Counter::ALL
+            .iter()
+            .all(|counter| counter.help().ends_with('.'))
+    );
+    assert!(Gauge::ALL.iter().all(|gauge| gauge.help().ends_with('.')));
+}
+
+#[test]
+fn labels_are_the_declared_ones() {
+    assert_eq!(
+        Counter::EndpointInvocations.labels(),
+        [Label::Endpoint, Label::Operation]
+    );
+    assert_eq!(
+        Counter::EndpointOperations.labels(),
+        [Label::Endpoint, Label::Status]
+    );
+    assert_eq!(
+        Counter::EventSubscriberFailures.labels(),
+        [Label::Subscriber]
+    );
+    assert_eq!(Counter::OutboxPublishFailures.labels(), [Label::Reason]);
+    assert_eq!(Counter::UsersRegistered.labels(), []);
+    assert_eq!(Counter::UsersUpdated.labels(), []);
+    assert_eq!(Counter::PasswordResetRequests.labels(), []);
+    assert_eq!(Counter::ClientAddressFallbacks.labels(), []);
+}
+
+#[test]
+fn label_names_are_lower_case_words() {
+    let names: Vec<_> = [
+        Label::Endpoint,
+        Label::Operation,
+        Label::Status,
+        Label::Subscriber,
+        Label::Reason,
+    ]
+    .iter()
+    .map(|label| label.name())
+    .collect();
+
+    assert_eq!(
+        names,
+        ["endpoint", "operation", "status", "subscriber", "reason"]
+    );
+}
+
+#[test]
+fn the_null_recorder_accepts_everything() {
+    let metrics = NoMetrics;
+
+    metrics.increment(Counter::UsersRegistered, &[]);
+    metrics.set(Gauge::OutboxPending, 1.0);
+}

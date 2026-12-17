@@ -7,6 +7,7 @@ use axum::http::header::CONTENT_SECURITY_POLICY;
 use axum::response::{Html, IntoResponse as _, Response};
 use serde_json::{Map, Value};
 use shared_application::http::{ApiJson, Problem};
+use shared_application::i18n::RequestLocale;
 
 use crate::graphql::schema::ApiSchema;
 
@@ -26,13 +27,14 @@ const EXPLORER_PAGE: &str = include_str!("explorer.html");
 /// media type or is too large is rejected by the extractor with its own problem.
 pub async fn execute(
     State(schema): State<ApiSchema>,
+    RequestLocale(locale): RequestLocale,
     ApiJson(body): ApiJson<Map<String, Value>>,
 ) -> Result<Json<async_graphql::Response>, Problem> {
     let request = to_request(body).ok_or_else(|| {
         Problem::new(StatusCode::UNPROCESSABLE_ENTITY)
             .with_detail("The request body is not a GraphQL request.")
     })?;
-    Ok(Json(schema.execute(request).await))
+    Ok(Json(schema.execute(request.data(locale)).await))
 }
 
 /// The request for a body that has a string member `query` and otherwise converts.

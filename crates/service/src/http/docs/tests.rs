@@ -8,14 +8,14 @@ use serde_json::Value;
 use tower::ServiceExt as _;
 
 use super::*;
-use crate::http::security_headers;
+use crate::http::headers::secure_response;
 
 fn router() -> Router {
     Router::new()
         .route("/api/docs", get(docs_page))
         .route("/api/docs/openapi.json", get(openapi_json))
         .route("/api/docs/{*file}", get(docs_asset))
-        .layer(security_headers::layer())
+        .layer(axum::middleware::from_fn(secure_response))
 }
 
 async fn get_path(path: &str) -> Response<Body> {
@@ -163,8 +163,8 @@ async fn an_unknown_asset_is_the_404_problem() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert_eq!(content_type(&response), "application/problem+json");
     let problem: Value = serde_json::from_slice(&body_of(response).await).unwrap();
-    assert_eq!(problem["type"], "about:blank");
-    assert_eq!(problem["title"], "Not Found");
+    assert_eq!(problem["type"], "/errors/404");
+    assert_eq!(problem["title"], "An error occurred");
     assert_eq!(problem["status"], 404);
 }
 
@@ -175,7 +175,7 @@ async fn a_sub_path_that_is_not_utf_8_is_the_400_problem() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(content_type(&response), "application/problem+json");
     let problem: Value = serde_json::from_slice(&body_of(response).await).unwrap();
-    assert_eq!(problem["type"], "about:blank");
-    assert_eq!(problem["title"], "Bad Request");
+    assert_eq!(problem["type"], "/errors/400");
+    assert_eq!(problem["title"], "An error occurred");
     assert_eq!(problem["status"], 400);
 }

@@ -1,0 +1,272 @@
+type AuthPayload implements Node {
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Cursor connection of a resource."
+type AuthPayloadCursorConnection {
+  "The edges of the page."
+  edges: [AuthPayloadEdge]
+  "The page."
+  pageInfo: AuthPayloadPageInfo!
+  "The number of items of the whole collection."
+  totalCount: Int!
+}
+
+"Edge of a resource."
+type AuthPayloadEdge {
+  "The offset cursor of the item."
+  cursor: String!
+  "The item."
+  node: AuthPayload
+}
+
+"Information about the current page."
+type AuthPayloadPageInfo {
+  "Cursor of the last item."
+  endCursor: String
+  "Whether an item follows the page."
+  hasNextPage: Boolean!
+  "Whether an item precedes the page."
+  hasPreviousPage: Boolean!
+  "Cursor of the first item."
+  startCursor: String
+}
+
+type EmptyResponse implements Node {
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Cursor connection of a resource."
+type EmptyResponseCursorConnection {
+  "The edges of the page."
+  edges: [EmptyResponseEdge]
+  "The page."
+  pageInfo: EmptyResponsePageInfo!
+  "The number of items of the whole collection."
+  totalCount: Int!
+}
+
+"Edge of a resource."
+type EmptyResponseEdge {
+  "The offset cursor of the item."
+  cursor: String!
+  "The item."
+  node: EmptyResponse
+}
+
+"Information about the current page."
+type EmptyResponsePageInfo {
+  "Cursor of the last item."
+  endCursor: String
+  "Whether an item follows the page."
+  hasNextPage: Boolean!
+  "Whether an item precedes the page."
+  hasPreviousPage: Boolean!
+  "Cursor of the first item."
+  startCursor: String
+}
+
+type HealthCheck implements Node {
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Cursor connection of a resource."
+type HealthCheckCursorConnection {
+  "The edges of the page."
+  edges: [HealthCheckEdge]
+  "The page."
+  pageInfo: HealthCheckPageInfo!
+  "The number of items of the whole collection."
+  totalCount: Int!
+}
+
+"Edge of a resource."
+type HealthCheckEdge {
+  "The offset cursor of the item."
+  cursor: String!
+  "The item."
+  node: HealthCheck
+}
+
+"Information about the current page."
+type HealthCheckPageInfo {
+  "Cursor of the last item."
+  endCursor: String
+  "Whether an item follows the page."
+  hasNextPage: Boolean!
+  "Whether an item precedes the page."
+  hasPreviousPage: Boolean!
+  "Cursor of the first item."
+  startCursor: String
+}
+
+"The `Iterable` scalar type represents an array or a Traversable with any kind of data."
+scalar Iterable
+
+"Mutation root."
+type Mutation {
+  "Creates a EmptyResponse."
+  createEmptyResponse(input: createEmptyResponseInput!): createEmptyResponsePayload
+  "Creates a HealthCheck."
+  createHealthCheck(input: createHealthCheckInput!): createHealthCheckPayload
+  "Deletes a EmptyResponse."
+  deleteEmptyResponse(input: deleteEmptyResponseInput!): deleteEmptyResponsePayload
+  "Deletes a HealthCheck."
+  deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
+  "Updates a EmptyResponse."
+  updateEmptyResponse(input: updateEmptyResponseInput!): updateEmptyResponsePayload
+  "Updates a HealthCheck."
+  updateHealthCheck(input: updateHealthCheckInput!): updateHealthCheckPayload
+}
+
+"A node, according to the Relay specification."
+interface Node {
+  "The id of this node."
+  id: ID!
+}
+
+"Query root."
+type Query {
+  authPayload(id: ID!): AuthPayload
+  authPayloads(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
+    "Returns the first n elements from the list."
+    first: Int,
+    "Returns the last n elements from the list."
+    last: Int
+  ): AuthPayloadCursorConnection
+  emptyResponse(id: ID!): EmptyResponse
+  emptyResponses(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
+    "Returns the first n elements from the list."
+    first: Int,
+    "Returns the last n elements from the list."
+    last: Int
+  ): EmptyResponseCursorConnection
+  healthCheck(id: ID!): HealthCheck
+  healthChecks(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
+    "Returns the first n elements from the list."
+    first: Int,
+    "Returns the last n elements from the list."
+    last: Int
+  ): HealthCheckCursorConnection
+  "Fetches an object given its ID."
+  node(
+    "ID of the object."
+    id: ID!
+  ): Node
+}
+
+"Input of `createEmptyResponse`."
+input createEmptyResponseInput {
+  "Echoed in the payload."
+  clientMutationId: String
+}
+
+"Payload of `createEmptyResponse`."
+type createEmptyResponsePayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  emptyResponse: EmptyResponse
+}
+
+"Input of `createHealthCheck`."
+input createHealthCheckInput {
+  "Echoed in the payload."
+  clientMutationId: String
+}
+
+"Payload of `createHealthCheck`."
+type createHealthCheckPayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  healthCheck: HealthCheck
+}
+
+"Input of `deleteEmptyResponse`."
+input deleteEmptyResponseInput {
+  "Echoed in the payload."
+  clientMutationId: String
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Payload of `deleteEmptyResponse`."
+type deleteEmptyResponsePayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  emptyResponse: EmptyResponse
+}
+
+"Input of `deleteHealthCheck`."
+input deleteHealthCheckInput {
+  "Echoed in the payload."
+  clientMutationId: String
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Payload of `deleteHealthCheck`."
+type deleteHealthCheckPayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  healthCheck: HealthCheck
+}
+
+"Input of `updateEmptyResponse`."
+input updateEmptyResponseInput {
+  "Echoed in the payload."
+  clientMutationId: String
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Payload of `updateEmptyResponse`."
+type updateEmptyResponsePayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  emptyResponse: EmptyResponse
+}
+
+"Input of `updateHealthCheck`."
+input updateHealthCheckInput {
+  "Echoed in the payload."
+  clientMutationId: String
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Payload of `updateHealthCheck`."
+type updateHealthCheckPayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  healthCheck: HealthCheck
+}
+
+"Directs the executor to include this field or fragment only when the `if` argument is true."
+directive @include(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+"Directs the executor to skip this field or fragment when the `if` argument is true."
+directive @skip(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+schema {
+  query: Query
+  mutation: Mutation
+}
