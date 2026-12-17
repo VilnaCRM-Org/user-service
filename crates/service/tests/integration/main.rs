@@ -17,6 +17,8 @@ mod not_wired;
 #[cfg(test)]
 mod panic;
 #[cfg(test)]
+mod seed_oauth_client;
+#[cfg(test)]
 mod serve;
 #[cfg(test)]
 mod support;

@@ -2501,10 +2501,28 @@ version = "0.1.0"
 [[package]]
 name = "oauth-domain"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rstest",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "oauth-infrastructure"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "oauth-domain",
+ "serde_json",
+ "sha2 0.11.1",
+ "shared-domain",
+ "shared-infrastructure",
+ "sqlx",
+ "subtle",
+ "test-support",
+ "time",
+ "tracing",
+]
 
 [[package]]
 name = "object"
@@ -3598,6 +3616,8 @@ dependencies = [
  "health-check-infrastructure",
  "http-body-util",
  "humantime",
+ "oauth-domain",
+ "oauth-infrastructure",
  "regex",
  "rstest",
  "serde_json",

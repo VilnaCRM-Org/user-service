@@ -8,5 +8,20 @@ license.workspace = true
 publish.workspace = true
 repository.workspace = true
 
+[dependencies]
+async-trait.workspace = true
+oauth-domain.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+shared-domain.workspace = true
+sqlx.workspace = true
+subtle.workspace = true
+time.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+shared-infrastructure.workspace = true
+test-support.workspace = true
+
 [lints]
 workspace = true
