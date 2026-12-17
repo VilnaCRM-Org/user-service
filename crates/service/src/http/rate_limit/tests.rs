@@ -14,6 +14,7 @@ use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueError;
 use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore};
 use test_support::clock::FakeClock;
+use test_support::log::LogRecorder;
 use tower::ServiceExt as _;
 use user_domain::access_token::{AccessTokenRejection, AccessTokenVerifier, Principal};
 
@@ -146,6 +147,7 @@ async fn send(app: &Router, request: Request) -> (StatusCode, axum::http::Header
 
 #[tokio::test]
 async fn the_request_after_the_limit_is_a_429_problem_with_a_retry_after() {
+    let (recorder, _guard) = LogRecorder::install();
     let app = app(Arc::new(InMemoryBuckets::new()), 2, 1024);
 
     let first = send(&app, request(Method::POST, "/api/reset-password", "")).await;
@@ -166,6 +168,13 @@ async fn the_request_after_the_limit_is_a_429_problem_with_a_retry_after() {
         "Rate limit exceeded. Please try again later."
     );
     assert_eq!(problem["status"], 429);
+    let lines = recorder.lines();
+    let warning = lines
+        .iter()
+        .find(|line| line.message == "Rate limit exceeded")
+        .unwrap();
+    assert_eq!(warning.field("limiter"), Some("password_reset_ip"));
+    assert_eq!(warning.field("endpoint"), Some("/api/reset-password"));
 }
 
 fn bearer(path: &str, token: &str) -> Request {

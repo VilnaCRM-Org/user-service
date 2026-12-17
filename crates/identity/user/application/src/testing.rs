@@ -45,7 +45,7 @@ fn typed<Q: Query>(query: ErasedMessage) -> Result<Q, ErasedBusError> {
     query
         .downcast::<Q>()
         .map(|query| *query)
-        .map_err(|_other| ErasedBusError::NotRegistered { message: Q::NAME })
+        .or(Err(ErasedBusError::NotRegistered { message: Q::NAME }))
 }
 
 #[async_trait]

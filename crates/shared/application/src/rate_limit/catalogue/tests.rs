@@ -1,4 +1,4 @@
-use super::{LIMITERS, find};
+use super::{LIMITERS, find, limiter};
 
 /// The inventory of the PHP limiters, committed next to the table.
 const INVENTORY: &str = include_str!("../inventory.txt");
@@ -45,4 +45,15 @@ fn a_limiter_has_the_two_variables_of_its_prefix() {
         "OAUTH_TOKEN_RATE_LIMIT_MAX_REQUESTS"
     );
     assert!(find("nope").is_none());
+}
+
+#[test]
+fn a_definition_can_be_built_at_run_time_as_well() {
+    let built = limiter("custom", "CUSTOM");
+
+    assert_eq!(
+        built.max_requests_variable(),
+        "CUSTOM_RATE_LIMIT_MAX_REQUESTS"
+    );
+    assert_eq!(built.interval_variable(), "CUSTOM_RATE_LIMIT_INTERVAL");
 }

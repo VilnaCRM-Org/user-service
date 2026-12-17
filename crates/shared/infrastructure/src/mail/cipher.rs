@@ -88,7 +88,7 @@ impl PayloadCipher {
                     aad,
                 },
             )
-            .map_err(|_error| CipherError::Encrypt)?;
+            .or(Err(CipherError::Encrypt))?;
         let body = [nonce.as_slice(), sealed.as_slice()].concat();
         Ok(format!("{}:{}", self.key_id, URL_SAFE_NO_PAD.encode(body)))
     }

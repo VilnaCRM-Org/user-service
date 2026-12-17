@@ -8,7 +8,7 @@ use rstest::rstest;
 
 use super::{
     CLIENT_ID, CLIENT_SECRET, Refused, SeedOauthClientArgs, ensure_fixture_environment,
-    fixture_client, run,
+    fixture_client, report, run,
 };
 use crate::cli::DatabaseArgs;
 
@@ -137,4 +137,35 @@ fn the_command_line_names_the_command_and_binds_the_variables() {
     )]
     let environment = std::env::var("APP_ENV").ok();
     assert_eq!(args.app_env, environment);
+}
+
+struct Broken;
+
+impl std::io::Write for Broken {
+    fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("closed"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_seeded_client_is_printed_and_a_closed_output_is_status_1() {
+    let id = || oauth_domain::client::ClientId::parse(CLIENT_ID).unwrap();
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+
+    let printed = report(Ok(id()), &mut stdout, &mut stderr);
+    let closed = report(Ok(id()), &mut Broken, &mut stderr);
+    let failed = report(Err("boom".into()), &mut stdout, &mut stderr);
+
+    assert_eq!(printed, ExitCode::SUCCESS);
+    assert!(
+        String::from_utf8(stdout)
+            .unwrap()
+            .starts_with("seeded OAuth client ")
+    );
+    assert_eq!(closed, ExitCode::from(1));
+    assert_eq!(failed, ExitCode::from(1));
 }

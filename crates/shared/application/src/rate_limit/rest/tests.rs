@@ -128,6 +128,7 @@ async fn an_endpoint_has_its_limiter_keyed_by_the_client_address(
 #[case("GET", "/api/users.")]
 #[case("GET", "/api/users.a/b")]
 #[case("GET", "/health")]
+#[case("GET", "/api/users/abc")]
 #[case("POST", "/api/passkeys/other/options")]
 #[tokio::test]
 async fn a_request_that_matches_no_route_has_no_limiter(

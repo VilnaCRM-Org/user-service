@@ -35,6 +35,14 @@ impl TemplateRenderer {
     ///
     /// [`RenderError`] when an embedded template does not compile.
     pub fn new(translator: Arc<dyn Translator>) -> Result<Self, RenderError> {
+        Self::with_templates(translator, &TEMPLATES)
+    }
+
+    /// A renderer over `templates`, as `(name, source)`.
+    fn with_templates(
+        translator: Arc<dyn Translator>,
+        templates: &[(&'static str, &'static str)],
+    ) -> Result<Self, RenderError> {
         let mut environment = Environment::new();
         environment.set_auto_escape_callback(|name| {
             if Path::new(name)
@@ -47,7 +55,7 @@ impl TemplateRenderer {
             }
         });
         environment.set_formatter(twig_formatter);
-        for (name, source) in TEMPLATES {
+        for (name, source) in templates.iter().copied() {
             environment
                 .add_template(name, source)
                 .map_err(|error| failed(&error))?;

@@ -159,3 +159,34 @@ fn a_template_value_that_is_missing_renders_empty_instead_of_failing() {
 
     assert!(renderer().render(&bare, "id@example.com").is_ok());
 }
+
+#[test]
+fn quotes_are_escaped_in_the_html_like_twig_does() {
+    let mut hostile = confirmation(Locale::En);
+    hostile.variables.insert(
+        "confirmationUrl".to_owned(),
+        "https://x/?a=\"1\"&b='2'".to_owned(),
+    );
+
+    let mail = renderer().render(&hostile, "id@example.com").unwrap();
+
+    assert!(mail.html.contains("a=&quot;1&quot;&amp;b=&#039;2&#039;"));
+}
+
+#[test]
+fn a_template_that_does_not_exist_is_a_render_error_without_its_source() {
+    let error = renderer()
+        .fill("missing.html", &minijinja::Value::UNDEFINED)
+        .unwrap_err();
+
+    assert_ne!(error.reason, "");
+}
+
+#[test]
+fn a_template_that_does_not_compile_is_a_render_error() {
+    let translator = Arc::new(CatalogueTranslator::embedded().unwrap());
+
+    let built = TemplateRenderer::with_templates(translator, &[("broken.html", "{% if %}")]);
+
+    assert!(built.is_err());
+}

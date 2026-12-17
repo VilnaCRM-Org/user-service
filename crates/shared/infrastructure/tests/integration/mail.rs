@@ -240,3 +240,73 @@ async fn every_outcome_is_recorded_against_the_claim(pool: PgPool) {
     assert_eq!(status_of(&pool, 3).await.0, "sent");
     assert!(store.claim(TERMS).await.unwrap().is_none());
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_store_that_cannot_reach_its_database_fails_every_operation(pool: PgPool) {
+    let clock = clock();
+    let store = store(&pool, &clock);
+    write(&pool, &clock, &[intent(60, "primary", true)]).await;
+    let claim = store.claim(TERMS).await.unwrap().unwrap();
+    pool.close().await;
+
+    assert!(store.claim(TERMS).await.is_err());
+    assert!(store.renew(&claim, LEASE).await.is_err());
+    assert!(store.mark_sent(&claim).await.is_err());
+    assert!(store.mark_skipped(&claim).await.is_err());
+    assert!(
+        store
+            .mark_failed(&claim, FailureReason::LeaseExpired)
+            .await
+            .is_err()
+    );
+    assert!(store.release(&claim, LEASE, false).await.is_err());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_payload_that_cannot_be_opened_or_read_is_a_store_error_and_not_a_mail(pool: PgPool) {
+    let clock = clock();
+    let store = store(&pool, &clock);
+    write(&pool, &clock, &[intent(61, "primary", true)]).await;
+    sqlx::query("UPDATE mail_deliveries SET payload = 'not-a-sealed-payload' WHERE event_id = $1")
+        .bind(uuid::Uuid::from_u128(61))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let unopened = store.claim(TERMS).await;
+
+    assert!(unopened.is_err());
+    let aad = format!(
+        "{}|UserRegistered|confirmation|primary",
+        uuid::Uuid::from_u128(61)
+    );
+    let sealed = cipher().seal(b"not json", aad.as_bytes()).unwrap();
+    sqlx::query("UPDATE mail_deliveries SET payload = $2 WHERE event_id = $1")
+        .bind(uuid::Uuid::from_u128(61))
+        .bind(sealed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    clock.advance(PAST_LEASE);
+
+    let unread = store.claim(TERMS).await;
+
+    assert!(unread.is_err());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_lease_longer_than_the_calendar_ends_at_the_epoch(pool: PgPool) {
+    let clock = clock();
+    let store = store(&pool, &clock);
+    write(&pool, &clock, &[intent(62, "primary", true)]).await;
+
+    let claim = store
+        .claim(LeaseTerms {
+            lease: Duration::MAX,
+            max_attempts: 3,
+        })
+        .await
+        .unwrap();
+
+    assert!(claim.is_some());
+}

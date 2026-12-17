@@ -124,7 +124,16 @@ pub fn run(args: &SeedOauthClientArgs, stdout: &mut dyn Write, stderr: &mut dyn 
         Ok(settings) => settings,
         Err(errors) => return serve::reject(&errors),
     };
-    match execute(&settings) {
+    report(execute(&settings), stdout, stderr)
+}
+
+/// Prints the identifier of the seeded client, or the failure.
+fn report(
+    outcome: Result<ClientId, BoxError>,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> ExitCode {
+    match outcome {
         Ok(id) => writeln!(stdout, "seeded OAuth client {id}").map_or_else(
             |error| command::failure(&error, stderr),
             |()| ExitCode::SUCCESS,

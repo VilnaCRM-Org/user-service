@@ -1,5 +1,5 @@
 use super::*;
-use crate::cli::{RedriveArgs, ReplayArgs, WorkerArgs};
+use crate::cli::{MailRelayArgs, RedriveArgs, ReplayArgs, WorkerArgs};
 
 fn status(command: Command) -> ExitCode {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
@@ -26,6 +26,10 @@ fn every_worker_command_is_dispatched_and_rejects_an_empty_configuration() {
         rejected
     );
     assert_eq!(status(Command::Consume(WorkerArgs::default())), rejected);
+    assert_eq!(
+        status(Command::MailRelay(MailRelayArgs::default())),
+        rejected
+    );
     assert_eq!(status(Command::Redrive(redrive)), rejected);
     assert_eq!(status(Command::ReplayOutbox(replay)), rejected);
 }

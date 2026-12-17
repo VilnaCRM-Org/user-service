@@ -358,3 +358,29 @@ async fn without_pending_sessions_the_two_factor_user_limiter_is_not_counted() {
         ]
     );
 }
+
+#[tokio::test]
+async fn a_two_factor_user_whose_bucket_is_empty_is_limited_after_the_immediate_limiters() {
+    let store = Arc::new(InMemoryBuckets::new());
+    let clock = clock();
+    let spec = BucketSpec {
+        max_requests: 1,
+        interval: Duration::from_secs(60),
+    };
+    store
+        .consume("twofa_verification_user:user:u-9", spec, clock.now())
+        .await
+        .unwrap();
+    let gate = gate(Arc::<InMemoryBuckets>::clone(&store), &clock, 1);
+    let body = r#"{"query":"mutation { completeTwoFactorUser(input: {pendingSessionId: \"s1\"}) { id } }"}"#;
+
+    let verdict = gate.check(&facts("POST", "/api/graphql", body, "")).await;
+
+    assert!(matches!(
+        verdict,
+        Verdict::Limited {
+            limiter: "twofa_verification_user",
+            ..
+        }
+    ));
+}

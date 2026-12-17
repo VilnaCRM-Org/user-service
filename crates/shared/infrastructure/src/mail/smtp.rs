@@ -114,9 +114,9 @@ impl SmtpTransport {
             mail,
             OffsetDateTime::from(self.clock.now()),
         )
-        .map_err(|_error| DeliveryFailure::MessageRejected)?;
+        .or(Err(DeliveryFailure::MessageRejected))?;
         let envelope = Envelope::new(Some(self.sender.address().clone()), vec![to])
-            .map_err(|_error| DeliveryFailure::MessageRejected)?;
+            .or(Err(DeliveryFailure::MessageRejected))?;
         Ok((envelope, bytes))
     }
 
