@@ -40,6 +40,16 @@ pub enum Consumed {
     RecoveryCode,
 }
 
+/// A code that was checked and not yet spent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Accepted {
+    /// A TOTP code, whose time step is spent already: a replay must count against the pending step
+    /// and leave it, and a spent step opens no second session.
+    Totp,
+    /// The recovery code with this identifier.
+    RecoveryCode(String),
+}
+
 /// Checks the codes of an account.
 #[derive(Debug, Clone)]
 pub struct CodeChecker {
@@ -81,36 +91,73 @@ impl CodeChecker {
         user: &User,
         code: &str,
     ) -> Result<Consumed, TwoFactorError> {
+        let accepted = self.verify(user, code).await?;
+        self.spend(accepted).await
+    }
+
+    /// Checks `code` and spends a TOTP time step, but not a recovery code: the caller wins the right
+    /// to spend that first (the pending step of a sign-in) and calls [`Self::spend`] only then.
+    ///
+    /// # Errors
+    ///
+    /// [`TwoFactorError::CodeInvalid`] for a code of neither shape, a wrong code, a time step
+    /// that was spent and a recovery code that is unknown or used; [`TwoFactorError::Failed`]
+    /// when a store or the hasher fails.
+    pub async fn verify(&self, user: &User, code: &str) -> Result<Accepted, TwoFactorError> {
         if is_totp_code(code) {
-            self.consume_totp(user, code).await
+            self.consume_totp(user, code).await?;
+            Ok(Accepted::Totp)
         } else if is_valid_format(code) {
-            self.consume_recovery_code(user, code).await
+            self.find_recovery_code(user, code).await
         } else {
             Err(TwoFactorError::CodeInvalid)
         }
     }
 
-    async fn consume_totp(&self, user: &User, code: &str) -> Result<Consumed, TwoFactorError> {
+    /// Spends a recovery code that [`Self::verify`] accepted, with one conditional write; of any
+    /// number of parallel spends of the same code exactly one wins.
+    ///
+    /// # Errors
+    ///
+    /// [`TwoFactorError::CodeInvalid`] when another request spent the code first;
+    /// [`TwoFactorError::Failed`] when a store fails.
+    pub async fn spend(&self, accepted: Accepted) -> Result<Consumed, TwoFactorError> {
+        let Accepted::RecoveryCode(id) = accepted else {
+            return Ok(Consumed::Totp);
+        };
+        if self
+            .ports
+            .store
+            .mark_recovery_code_used(&id, self.ports.clock.now())
+            .await?
+        {
+            Ok(Consumed::RecoveryCode)
+        } else {
+            Err(TwoFactorError::CodeInvalid)
+        }
+    }
+
+    async fn consume_totp(&self, user: &User, code: &str) -> Result<(), TwoFactorError> {
         let timestep = self
             .accepted_timestep(user, code)
             .ok_or(TwoFactorError::CodeInvalid)?;
-        let advanced = self
+        if self
             .ports
             .store
             .advance_totp_timestep(&user.id().to_string(), timestep)
-            .await?;
-        if advanced {
-            Ok(Consumed::Totp)
+            .await?
+        {
+            Ok(())
         } else {
             Err(TwoFactorError::CodeInvalid)
         }
     }
 
-    async fn consume_recovery_code(
+    async fn find_recovery_code(
         &self,
         user: &User,
         code: &str,
-    ) -> Result<Consumed, TwoFactorError> {
+    ) -> Result<Accepted, TwoFactorError> {
         let stored = self
             .ports
             .store
@@ -122,13 +169,8 @@ impl CodeChecker {
                 .hasher
                 .matches(code, &candidate.code_hash)
                 .await?
-                && self
-                    .ports
-                    .store
-                    .mark_recovery_code_used(&candidate.id, self.ports.clock.now())
-                    .await?
             {
-                return Ok(Consumed::RecoveryCode);
+                return Ok(Accepted::RecoveryCode(candidate.id.clone()));
             }
         }
         Err(TwoFactorError::CodeInvalid)

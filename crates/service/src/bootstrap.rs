@@ -89,6 +89,7 @@ use two_factor::TwoFactorPorts;
 
 mod access_tokens;
 mod avatars;
+pub mod complete_two_factor;
 mod oauth;
 mod password_reset;
 pub mod refresh_token;
@@ -641,6 +642,7 @@ pub fn router_with_consent(
     let metrics = metrics_port(&adapters);
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
+    let complete_two_factor = complete_two_factor::state(&adapters, config);
     let refresh_token = refresh_token::state(&adapters, config);
     let two_factor = two_factor::state(&adapters, config);
     let (sign_out_state, sign_out_all_state, session_gate) = sign_out::wiring(&adapters, config);
@@ -658,6 +660,7 @@ pub fn router_with_consent(
         .data(Arc::clone(&metrics))
         .data(Arc::clone(&adapters.audit))
         .data(Arc::clone(&sign_in.handler))
+        .data(Arc::clone(&complete_two_factor.handler))
         .data(Arc::clone(&refresh_token.handler))
         .data(two_factor.clone())
         .data(Arc::clone(&sign_out_state.handler))
@@ -677,6 +680,7 @@ pub fn router_with_consent(
         commands,
         uuid_generator: adapters.uuid_generator,
         sign_in,
+        complete_two_factor,
         refresh_token,
         two_factor,
         user_batch,

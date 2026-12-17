@@ -5,6 +5,7 @@
     reason = "the `MergedObject` derive of async-graphql expands to a `let mut` followed by an `if`"
 )]
 
+pub mod complete_two_factor;
 pub mod confirm_password_reset;
 pub mod confirm_user;
 pub mod create_user;
@@ -23,6 +24,7 @@ pub mod two_factor;
 
 use async_graphql::MergedObject;
 
+pub use complete_two_factor::CompleteTwoFactorMutation;
 pub use confirm_password_reset::ConfirmPasswordResetMutation;
 pub use confirm_user::ConfirmUserMutation;
 pub use create_user::CreateUserMutation;
@@ -53,11 +55,12 @@ pub struct UsersMutation(
     ResendEmailToUserMutation,
 );
 
-/// The mutation fields of the `Auth` area: `signInUser`, `refreshTokenUser`, `signOutUser` and
-/// `signOutAllUser`.
+/// The mutation fields of the `Auth` area: `signInUser`, `completeTwoFactorUser`,
+/// `refreshTokenUser`, `signOutUser` and `signOutAllUser`.
 #[derive(MergedObject, Default)]
 pub struct AuthMutation(
     SignInMutation,
+    CompleteTwoFactorMutation,
     RefreshTokenMutation,
     SignOutMutation,
     SignOutAllMutation,

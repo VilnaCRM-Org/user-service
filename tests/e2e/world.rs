@@ -230,7 +230,7 @@ pub(crate) struct AppWorld {
 }
 
 /// A key of 32 bytes in base64 for the secrets of the second factor.
-const TWO_FACTOR_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+pub(crate) const TWO_FACTOR_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
 /// The configuration as the binary reads it from the environment.
 pub(crate) fn base_config() -> Config {

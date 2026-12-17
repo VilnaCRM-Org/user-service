@@ -1,5 +1,6 @@
 //! The commands of the user context, each with its handler.
 
+pub mod complete_two_factor;
 pub mod confirm_password_reset;
 pub mod confirm_two_factor;
 pub mod confirm_user;

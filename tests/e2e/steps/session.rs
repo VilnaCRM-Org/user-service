@@ -207,12 +207,6 @@ fn store_access_token(world: &mut AppWorld) {
     world.sign_in.texts.insert("stored".to_owned(), token);
 }
 
-#[given(expr = "I store the access token from the response as {string}")]
-fn store_access_token_as(world: &mut AppWorld, key: String) {
-    let token = access_token(world);
-    world.sign_in.texts.insert(key, token);
-}
-
 #[given("I am authenticated with the stored access token")]
 fn authenticated_with_stored(world: &mut AppWorld) {
     let token = world

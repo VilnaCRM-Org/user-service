@@ -15,7 +15,7 @@ use shared_domain::{AggregateRoot as _, DomainEvent};
 use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::user::{User, UserRepository};
 
-pub use checker::{CheckerPorts, CodeChecker, Consumed};
+pub use checker::{Accepted, CheckerPorts, CodeChecker, Consumed};
 pub use error::{TwoFactorError, TwoFactorFailure};
 pub use issuer::{IssuedCodes, RecoveryCodeIssuer};
 

@@ -162,6 +162,7 @@ fn documents_exactly_the_implemented_operations() {
             "post /api/reset-password",
             "post /api/reset-password/confirm",
             "post /api/signin",
+            "post /api/signin/2fa",
             "post /api/signout",
             "post /api/signout/all",
             "post /api/token",
@@ -261,6 +262,7 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
         names,
         [
             "DependencyFailure",
+            "EmptyResponse.CompleteTwoFactorDto",
             "EmptyResponse.ConfirmPasswordResetDto",
             "EmptyResponse.ConfirmTwoFactorDto",
             "EmptyResponse.DisableTwoFactorDto",

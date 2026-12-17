@@ -2,6 +2,7 @@
 //! them.
 
 pub mod caller;
+pub mod complete_two_factor;
 pub mod confirm_password_reset;
 pub mod confirm_two_factor;
 pub mod confirm_user;
@@ -31,6 +32,7 @@ use shared_domain::QueryBus;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use complete_two_factor::CompleteTwoFactorState;
 use refresh_token::RefreshTokenState;
 use sign_in::SignInState;
 use sign_out::SignOutState;
@@ -55,6 +57,16 @@ where
     SignInState: FromRef<S>,
 {
     OpenApiRouter::new().routes(routes!(sign_in::signin_http))
+}
+
+/// The route of the completion of a sign-in with a second factor; `S` is the application state
+/// that holds the [`CompleteTwoFactorState`].
+pub fn complete_two_factor_router<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    CompleteTwoFactorState: FromRef<S>,
+{
+    OpenApiRouter::new().routes(routes!(complete_two_factor::signin_2fa_http))
 }
 
 /// The route of the token refresh; `S` is the application state that holds the

@@ -108,6 +108,8 @@ scalar Iterable
 
 "Mutation root."
 type Mutation {
+  "CompleteTwoFactors a AuthPayload."
+  completeTwoFactorUser(input: completeTwoFactorUserInput!): completeTwoFactorUserPayload
   "ConfirmPasswordResets a User."
   confirmPasswordResetUser(input: confirmPasswordResetUserInput!): confirmPasswordResetUserPayload
   "ConfirmTwoFactors a AuthPayload."
@@ -252,6 +254,38 @@ type UserPageInfo {
   hasPreviousPage: Boolean!
   "Cursor of the first item."
   startCursor: String
+}
+
+"CompleteTwoFactors a AuthPayload."
+input completeTwoFactorUserInput {
+  clientMutationId: String
+  pendingSessionId: String!
+  twoFactorCode: String!
+}
+
+"CompleteTwoFactors a AuthPayload."
+type completeTwoFactorUserPayload {
+  clientMutationId: String
+  user: completeTwoFactorUserPayloadData
+}
+
+"CompleteTwoFactors a AuthPayload."
+type completeTwoFactorUserPayloadData {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
 }
 
 "ConfirmPasswordResets a User."
