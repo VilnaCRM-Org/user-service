@@ -27,6 +27,8 @@ Migrations are plain SQL files in `migrations/` at the workspace root, written a
 
 Both migration commands wait for the database first: one attempt per second until `DATABASE_WAIT_TIMEOUT` elapses (default 30 seconds). Each failed attempt prints `waiting for database (attempt <n>): <error>` on stderr. When the database stays unreachable the command exits with status 1 and prints the connection error. An invalid configuration exits with status 2.
 
+Migrations run over `DATABASE_MIGRATION_URL` when it is set and over `DATABASE_URL` otherwise. Either must be a direct connection: a host named `pooler` or `pgbouncer` is refused with status 2, because the migrator holds an advisory lock that a pooler in transaction mode cannot keep. `make pooler-safety` fails on SQL that needs session state, and `make migration-lint` on a migration that drops, renames, narrows a type or adds NOT NULL without a default.
+
 Migrations run under `DATABASE_STATEMENT_TIMEOUT` like every statement of the service (default 5 seconds, accepted range 1 millisecond to 24 days; PostgreSQL treats 0 as "no limit", so 0 is rejected). A statement that runs longer is cancelled with `canceling statement due to statement timeout`, the command exits with status 1 and the compose service `app`, which waits for `migrate`, does not start. Before a long migration such as an index build or a backfill, raise the variable for the migrate step only, for example `DATABASE_STATEMENT_TIMEOUT=30m make migrate`, or set it in the environment of the `migrate` container.
 
 In a deployed environment the production image runs the same step with its first argument: `migrate` applies and `migrate revert` reverts. The compose files run it as the one-shot service `migrate`, which the service `app` waits for.

@@ -358,6 +358,7 @@ fn an_unparsable_duration_names_its_variable() {
 fn the_migrate_wait_timeout_defaults_to_thirty_seconds() {
     let args = MigrateArgs {
         database: valid().database,
+        migration_url: None,
         wait_timeout: None,
         action: None,
     };
@@ -1102,4 +1103,82 @@ fn the_catalogue_names_are_in_the_environment_files_only_with_development_secret
             }
         }
     }
+}
+
+fn migrate_args(url: Option<&str>, migration_url: Option<&str>) -> MigrateArgs {
+    MigrateArgs {
+        database: DatabaseArgs {
+            url: url.map(str::to_owned),
+            ..DatabaseArgs::default()
+        },
+        migration_url: migration_url.map(str::to_owned),
+        wait_timeout: None,
+        action: None,
+    }
+}
+
+fn migrate_problems(args: &MigrateArgs) -> Vec<(&'static str, String)> {
+    MigrateSettings::from_args(args)
+        .unwrap_err()
+        .problems()
+        .iter()
+        .map(|problem| (problem.variable, problem.reason.clone()))
+        .collect()
+}
+
+#[test]
+fn migrate_uses_the_migration_url_and_does_not_need_the_database_url() {
+    let args = migrate_args(None, Some("postgres://owner:pw@database:5432/app"));
+
+    let settings = MigrateSettings::from_args(&args).unwrap();
+
+    assert_eq!(
+        settings.database.url,
+        "postgres://owner:pw@database:5432/app"
+    );
+}
+
+#[test]
+fn the_migration_url_wins_over_the_database_url() {
+    let args = migrate_args(
+        Some("postgres://app:pw@pooler:6432/app"),
+        Some("postgres://owner:pw@database:5432/app"),
+    );
+
+    let settings = MigrateSettings::from_args(&args).unwrap();
+
+    assert_eq!(
+        settings.database.url,
+        "postgres://owner:pw@database:5432/app"
+    );
+}
+
+#[test]
+fn migrate_refuses_a_migration_url_whose_host_is_the_pooler() {
+    let args = migrate_args(None, Some("postgres://owner:pw@pooler:6432/app"));
+
+    let found = migrate_problems(&args);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_MIGRATION_URL");
+    assert!(found[0].1.contains("pooler"));
+}
+
+#[test]
+fn migrate_refuses_a_database_url_whose_host_is_the_pooler() {
+    let args = migrate_args(Some("postgres://app:pw@pgbouncer:6432/app"), None);
+
+    let found = migrate_problems(&args);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_URL");
+}
+
+#[test]
+fn migrate_names_the_migration_url_when_it_is_malformed_or_missing() {
+    let malformed = migrate_problems(&migrate_args(None, Some("mysql://x")));
+    let missing = migrate_problems(&migrate_args(None, None));
+
+    assert_eq!(malformed[0].0, "DATABASE_MIGRATION_URL");
+    assert_eq!(missing, [("DATABASE_URL", "is required".to_owned())]);
 }

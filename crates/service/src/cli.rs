@@ -242,6 +242,14 @@ pub struct MigrateArgs {
     /// Settings of the PostgreSQL pool.
     #[command(flatten)]
     pub database: DatabaseArgs,
+    /// Direct (not pooled) URL that the migrations use; `DATABASE_URL` when absent. A host that
+    /// names the pooler is refused.
+    #[arg(
+        long = "migration-url",
+        env = "DATABASE_MIGRATION_URL",
+        hide_env_values = true
+    )]
+    pub migration_url: Option<String>,
     /// How long to wait for the database, one attempt per second (default 30s).
     #[arg(
         long = "wait-timeout",
