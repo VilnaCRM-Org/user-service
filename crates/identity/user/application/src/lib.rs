@@ -13,6 +13,7 @@ pub mod graphql;
 pub mod http;
 pub mod problem;
 pub mod query;
+pub mod step_up;
 
 #[cfg(test)]
 mod testing;

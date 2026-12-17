@@ -18,4 +18,5 @@ pub mod sign_in;
 pub mod sign_out;
 pub mod sign_out_all;
 pub mod two_factor;
+pub mod update_user;
 pub mod upload_avatar;

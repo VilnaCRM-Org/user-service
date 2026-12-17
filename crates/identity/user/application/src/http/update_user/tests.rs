@@ -1,0 +1,280 @@
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use http_body_util::BodyExt as _;
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+use user_domain::access_token::{Principal, ROLE_USER};
+
+use super::doubles::{Buses, OWNER, UpdateState};
+use super::router;
+use crate::command::update_user::UpdateUserError;
+use crate::error::UserReadError;
+
+fn principal() -> Principal {
+    Principal::new(
+        OWNER.to_owned(),
+        Some("sid".to_owned()),
+        vec![ROLE_USER.to_owned()],
+    )
+}
+
+async fn patch(
+    buses: &Arc<Buses>,
+    signed_in: bool,
+    accept: Option<&str>,
+    body: &str,
+) -> (StatusCode, Value, axum::http::HeaderMap) {
+    let (router, _document) = router::<UpdateState>().split_for_parts();
+    let mut request = Request::builder()
+        .method(Method::PATCH)
+        .uri(format!("/users/{OWNER}"))
+        .header(header::CONTENT_TYPE, "application/merge-patch+json");
+    if let Some(accept) = accept {
+        request = request.header(header::ACCEPT, accept);
+    }
+    if signed_in {
+        request = request.extension(principal());
+    }
+    let response = router
+        .with_state(UpdateState::over(buses))
+        .oneshot(request.body(Body::from(body.to_owned())).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        headers,
+    )
+}
+
+#[tokio::test]
+async fn a_patch_updates_and_answers_the_account() {
+    let buses = Arc::new(Buses::new());
+
+    let (status, body, _headers) = patch(
+        &buses,
+        true,
+        None,
+        &json!({"initials": " New Name "}).to_string(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["email"], "owner@example.com");
+    let sent = buses.dispatched();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].id, OWNER);
+    assert_eq!(sent[0].email, "owner@example.com");
+    assert_eq!(
+        sent[0]
+            .initials
+            .as_ref()
+            .map(user_domain::user::Initials::as_str),
+        Some("New Name")
+    );
+    assert_eq!(sent[0].new_password, None);
+    assert_eq!(sent[0].caller, principal());
+}
+
+#[tokio::test]
+async fn an_address_is_lowercased_and_checked_against_the_others() {
+    let buses = Arc::new(Buses::new());
+
+    let (status, _body, _headers) = patch(
+        &buses,
+        true,
+        None,
+        &json!({"email": "New@Example.COM"}).to_string(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(buses.dispatched()[0].email, "new@example.com");
+    assert!(buses.asked().contains(&"EmailTakenByOther"));
+}
+
+#[tokio::test]
+async fn an_empty_patch_is_dispatched_with_the_current_values() {
+    let buses = Arc::new(Buses::new());
+
+    let (status, _body, _headers) = patch(&buses, true, None, "{}").await;
+
+    assert_eq!(status, StatusCode::OK);
+    let sent = buses.dispatched();
+    assert_eq!(sent[0].email, "owner@example.com");
+    assert!(sent[0].initials.is_none());
+}
+
+#[tokio::test]
+async fn a_taken_address_is_a_422() {
+    let mut buses = Buses::new();
+    buses.taken = Ok(true);
+    let buses = Arc::new(buses);
+
+    let (status, body, _headers) = patch(
+        &buses,
+        true,
+        None,
+        &json!({"email": "other@example.com"}).to_string(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.to_string().contains("email"));
+    assert_eq!(buses.dispatched().len(), 0);
+}
+
+#[tokio::test]
+async fn a_null_field_is_a_400_after_the_validation() {
+    let buses = Arc::new(Buses::new());
+
+    for (field, message) in [
+        ("email", "email must not be null."),
+        ("initials", "initials must not be null."),
+        ("newPassword", "newPassword must not be null."),
+    ] {
+        let (status, body, _headers) =
+            patch(&buses, true, None, &json!({ field: null }).to_string()).await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{field}");
+        assert!(body.to_string().contains(message), "{field}: {body}");
+    }
+    assert_eq!(buses.dispatched().len(), 0);
+}
+
+#[tokio::test]
+async fn the_first_null_in_the_order_of_the_checks_is_named() {
+    let buses = Arc::new(Buses::new());
+
+    let (status, body, _headers) = patch(
+        &buses,
+        true,
+        None,
+        r#"{"newPassword": null, "initials": null}"#,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("initials must not be null."));
+}
+
+#[tokio::test]
+async fn a_blank_field_is_a_400() {
+    let buses = Arc::new(Buses::new());
+
+    // The validator reads NUL as text and the resolver trims it away, as PHP does.
+    let (status, body, _headers) = patch(
+        &buses,
+        true,
+        None,
+        &json!({"initials": "\u{0}"}).to_string(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("initials must not be blank."));
+}
+
+#[tokio::test]
+async fn a_body_that_is_not_json_is_a_400() {
+    let buses = Arc::new(Buses::new());
+
+    let (status, _body, _headers) = patch(&buses, true, None, "{not json").await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(buses.dispatched().len(), 0);
+}
+
+#[tokio::test]
+async fn the_record_is_read_before_the_body() {
+    let mut buses = Buses::new();
+    buses.read = Err(UserReadError::NotFound);
+    let buses = Arc::new(buses);
+
+    let (status, _body, _headers) = patch(&buses, true, None, "").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn another_users_record_is_a_403() {
+    let mut buses = Buses::new();
+    buses.read = Err(UserReadError::Forbidden);
+    let buses = Arc::new(buses);
+
+    let (status, _body, _headers) = patch(&buses, true, None, "{}").await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn an_unsupported_format_is_a_406() {
+    let buses = Arc::new(Buses::new());
+
+    let (status, _body, _headers) = patch(&buses, true, Some("text/csv"), "{}").await;
+
+    assert_eq!(status, StatusCode::NOT_ACCEPTABLE);
+}
+
+#[tokio::test]
+async fn a_request_without_a_principal_is_a_401() {
+    let buses = Arc::new(Buses::new());
+
+    let (status, _body, _headers) = patch(&buses, false, None, "{}").await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_refusal_of_the_command_is_answered_and_the_account_is_not_re_read() {
+    let mut buses = Buses::new();
+    buses.refusal = || Some(UpdateUserError::InvalidPassword);
+    let buses = Arc::new(buses);
+
+    let (status, body, _headers) = patch(
+        &buses,
+        true,
+        None,
+        &json!({"oldPassword": "x", "newPassword": "Passw0rd1"}).to_string(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body.to_string().contains("error.invalid-password"),
+        "{body}"
+    );
+    assert_eq!(
+        buses
+            .asked()
+            .iter()
+            .filter(|name| **name == "GetUser")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_failing_lookup_of_the_address_is_a_500() {
+    let mut buses = Buses::new();
+    buses.taken = Err(UserReadError::Unavailable(
+        user_domain::user::UserRepositoryError::Unavailable,
+    ));
+    let buses = Arc::new(buses);
+
+    let (status, _body, _headers) = patch(
+        &buses,
+        true,
+        None,
+        &json!({"email": "a@example.com"}).to_string(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(buses.dispatched().len(), 0);
+}

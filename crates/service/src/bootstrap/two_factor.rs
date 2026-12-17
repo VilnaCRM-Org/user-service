@@ -15,11 +15,12 @@ use user_application::command::setup_two_factor::{SetupPorts, SetupTwoFactorHand
 use user_application::command::two_factor::{CheckerPorts, CodeChecker, RecoveryCodeIssuer};
 use user_application::http::two_factor::TwoFactorState;
 use user_domain::credential::{CipherError, RecoveryCodeHasher, SecretCipher};
+use user_domain::profile::ProfileStore;
 use user_domain::two_factor::{TwoFactorEnrollment, TwoFactorStore};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{AesGcmSecretCipher, Argon2RecoveryCodeHasher};
 use user_infrastructure::persistence::users::PgUserRepository;
-use user_infrastructure::persistence::{PgTwoFactorEnrollment, PgTwoFactorStore};
+use user_infrastructure::persistence::{PgProfileStore, PgTwoFactorEnrollment, PgTwoFactorStore};
 use user_infrastructure::totp::{RandomRecoveryCodeGenerator, RandomTotpGenerator, TotpRsVerifier};
 
 use super::{Adapters, BootstrapError};
@@ -38,6 +39,9 @@ pub struct TwoFactorPorts {
     pub enrollment: Arc<dyn TwoFactorEnrollment>,
     /// Encrypts and decrypts the secrets.
     pub cipher: Arc<dyn SecretCipher>,
+    /// Stores a change of the profile; it drops the cache entry as the enrollment does, so it is
+    /// built from the same repository (story 8.1).
+    pub profile: Arc<dyn ProfileStore>,
 }
 
 /// The cipher of a service whose key is not usable: every use fails, so that a setup answers 500
@@ -95,7 +99,8 @@ impl TwoFactorPorts {
     ) -> Result<Self, BootstrapError> {
         Ok(Self {
             store: Arc::new(PgTwoFactorStore::new(pool.clone())),
-            enrollment: Arc::new(PgTwoFactorEnrollment::new(pool, users)),
+            enrollment: Arc::new(PgTwoFactorEnrollment::new(pool.clone(), users.clone())),
+            profile: Arc::new(PgProfileStore::new(pool, users)),
             cipher: secret_cipher(config)?,
         })
     }

@@ -21,6 +21,7 @@ pub mod sign_in;
 pub mod sign_out;
 pub mod sign_out_all;
 pub mod two_factor;
+pub mod update_user;
 
 use async_graphql::MergedObject;
 
@@ -40,6 +41,7 @@ pub use sign_in::SignInMutation;
 pub use sign_out::SignOutMutation;
 pub use sign_out_all::SignOutAllMutation;
 pub use two_factor::TwoFactorMutation;
+pub use update_user::UpdateUserMutation;
 
 /// The query fields of the `Users` area: `user`, `users` and `meUser`.
 #[derive(MergedObject, Default)]

@@ -2,7 +2,7 @@ use super::{auth, avatars, oauth, passkeys, profile, reset, routes, social, two_
 
 #[test]
 fn every_area_but_the_filled_ones_is_empty_until_its_story_fills_it() {
-    let areas = [profile(), passkeys(), social()];
+    let areas = [passkeys(), social()];
 
     for area in areas {
         let (_router, document) = area.split_for_parts();
@@ -106,4 +106,9 @@ fn the_merged_routes_hold_every_filled_area() {
             "/users/{id}/resend-confirmation-email"
         ]
     );
+}
+
+#[test]
+fn the_profile_area_holds_the_patch_and_the_put_of_a_user() {
+    assert_eq!(paths_of(profile()), ["/users/{id}"]);
 }

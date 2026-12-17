@@ -208,7 +208,7 @@ fn confirming_records_user_confirmed_with_the_token() {
 fn an_email_change_keeps_the_email_sets_the_pending_one_and_records_the_request() {
     let mut user = user();
 
-    user.update("New@Example.com", &initials("OL"), None, context());
+    user.update("New@Example.com", Some(&initials("OL")), None, context());
 
     assert_eq!(user.email(), "Old@Example.com");
     assert_eq!(user.normalized_email(), "old@example.com");
@@ -227,12 +227,21 @@ fn an_email_change_keeps_the_email_sets_the_pending_one_and_records_the_request(
 }
 
 #[test]
+fn an_update_without_initials_keeps_the_stored_ones() {
+    let mut user = user();
+
+    user.update("old@example.com", None, None, context());
+
+    assert_eq!(user.initials(), "OL");
+}
+
+#[test]
 fn submitting_the_current_address_withdraws_a_pending_change() {
     let mut state = record();
     state.pending_email = Some("pending@example.com".to_owned());
     let mut user = User::restore(state);
 
-    user.update("old@example.com", &initials("NI"), None, context());
+    user.update("old@example.com", Some(&initials("NI")), None, context());
 
     assert_eq!(user.pending_email(), None);
     assert_eq!(user.initials(), "NI");
@@ -246,7 +255,7 @@ fn a_password_change_stores_the_hash_and_records_the_event_after_the_email_reque
 
     user.update(
         "new@example.com",
-        &initials("OL"),
+        Some(&initials("OL")),
         Some("new-hash".to_owned()),
         context(),
     );
@@ -265,7 +274,7 @@ fn a_password_change_event_names_the_account() {
 
     user.update(
         "old@example.com",
-        &initials("OL"),
+        Some(&initials("OL")),
         Some("x".to_owned()),
         context(),
     );

@@ -1,0 +1,146 @@
+//! The step-up checks of the sensitive account changes (`StepUpAuthenticationValidator`): a
+//! sign-in no older than the sudo-mode window, and a second factor when the account has one.
+//!
+//! The changes that need it are listed in the step-up table: the change of the e-mail address
+//! (story 8.1) and the first password of a provider account (story 8.3). The regeneration of the
+//! recovery codes checks the recent sign-in on its own.
+
+use std::sync::Arc;
+
+use shared_domain::Clock;
+use user_domain::access_token::Principal;
+use user_domain::session::{SessionStore, SessionStoreError};
+use user_domain::user::User;
+
+use crate::command::regenerate_recovery_codes::SUDO_MODE_TTL;
+use crate::command::two_factor::{CodeChecker, TwoFactorError};
+
+/// Why a step-up check refused a change. The messages are the PHP ones.
+#[derive(Debug, thiserror::Error)]
+pub enum StepUpError {
+    /// The session is older than [`SUDO_MODE_TTL`], unknown, or the token has none.
+    #[error("Re-authentication required.")]
+    ReauthenticationRequired,
+    /// The account has two-factor authentication on and the request carries no code.
+    #[error("Two-factor code required.")]
+    CodeRequired,
+    /// The code is wrong, replayed or used up.
+    #[error("Invalid two-factor code.")]
+    CodeInvalid,
+    /// The session store or a two-factor store failed.
+    #[error("the step-up check failed")]
+    Failed(#[source] TwoFactorError),
+}
+
+impl From<SessionStoreError> for StepUpError {
+    fn from(error: SessionStoreError) -> Self {
+        Self::Failed(TwoFactorError::from(error))
+    }
+}
+
+impl From<TwoFactorError> for StepUpError {
+    fn from(error: TwoFactorError) -> Self {
+        match error {
+            TwoFactorError::CodeInvalid => Self::CodeInvalid,
+            other @ (TwoFactorError::AuthenticationRequired
+            | TwoFactorError::AccessDenied
+            | TwoFactorError::AlreadyEnabled
+            | TwoFactorError::NotEnabled
+            | TwoFactorError::SetupNotInitiated
+            | TwoFactorError::ReauthenticationRequired
+            | TwoFactorError::Failed(_)) => Self::Failed(other),
+        }
+    }
+}
+
+/// What the checks read.
+#[derive(Debug, Clone)]
+pub struct StepUpPorts {
+    /// The session of the caller.
+    pub sessions: Arc<dyn SessionStore>,
+    /// Checks and spends the second-factor code.
+    pub checker: CodeChecker,
+    /// The time.
+    pub clock: Arc<dyn Clock>,
+}
+
+/// The step-up checks.
+#[derive(Debug, Clone)]
+pub struct StepUp {
+    ports: StepUpPorts,
+}
+
+impl StepUp {
+    /// The checks over `ports`.
+    #[must_use]
+    pub const fn new(ports: StepUpPorts) -> Self {
+        Self { ports }
+    }
+
+    /// The session of the access token must exist and be no older than the sudo-mode window; a
+    /// revoked session still counts, as it did in PHP.
+    ///
+    /// # Errors
+    ///
+    /// [`StepUpError::ReauthenticationRequired`] for an old, unknown or missing session and
+    /// [`StepUpError::Failed`] when the session store fails.
+    pub async fn assert_recent_sign_in(&self, caller: &Principal) -> Result<(), StepUpError> {
+        let now = self.ports.clock.now();
+        let session = match caller.session_id() {
+            Some(id) => self.ports.sessions.find_session(id, now).await?,
+            None => None,
+        };
+        let recent = session.is_some_and(|session| {
+            session
+                .created_at
+                .checked_add(SUDO_MODE_TTL)
+                .is_none_or(|expires| expires >= now)
+        });
+        if recent {
+            Ok(())
+        } else {
+            Err(StepUpError::ReauthenticationRequired)
+        }
+    }
+
+    /// An account with two-factor authentication on must send a code, which is checked and spent.
+    ///
+    /// # Errors
+    ///
+    /// [`StepUpError::CodeRequired`] for a missing or empty code, [`StepUpError::CodeInvalid`] for
+    /// a code that does not pass and [`StepUpError::Failed`] when a store fails.
+    pub async fn assert_second_factor(
+        &self,
+        user: &User,
+        code: Option<&str>,
+    ) -> Result<(), StepUpError> {
+        if !user.is_two_factor_enabled() {
+            return Ok(());
+        }
+        let Some(code) = code.filter(|code| !code.is_empty()) else {
+            return Err(StepUpError::CodeRequired);
+        };
+        self.ports.checker.verify_and_consume(user, code).await?;
+        Ok(())
+    }
+
+    /// Both checks, the sign-in first.
+    ///
+    /// # Errors
+    ///
+    /// See [`StepUp::assert_recent_sign_in`] and [`StepUp::assert_second_factor`].
+    pub async fn assert_step_up(
+        &self,
+        caller: &Principal,
+        user: &User,
+        code: Option<&str>,
+    ) -> Result<(), StepUpError> {
+        self.assert_recent_sign_in(caller).await?;
+        self.assert_second_factor(user, code).await
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod doubles;
+#[cfg(test)]
+mod tests;

@@ -15,6 +15,7 @@ pub mod list_users;
 pub mod refresh_token;
 pub mod regenerate_recovery_codes;
 pub mod remove_avatar;
+pub mod replace_user;
 pub mod request_password_reset;
 pub mod resend_confirmation;
 pub mod serve_avatar;
@@ -23,6 +24,7 @@ pub mod sign_in;
 pub mod sign_out;
 pub mod sign_out_all;
 pub mod two_factor;
+pub mod update_user;
 pub mod upload_avatar;
 
 use std::sync::Arc;

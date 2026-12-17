@@ -10,6 +10,7 @@ pub mod confirmations;
 pub mod password_reset_confirmation;
 pub mod password_reset_tokens;
 pub mod pending_two_factor;
+pub mod profile_updates;
 pub mod recovery_codes;
 pub mod refresh_tokens;
 pub mod sessions;
@@ -27,6 +28,7 @@ pub use password_reset_confirmation::{PgPasswordResetConfirmer, PgResetTransacti
 pub use password_reset_tokens::{
     PasswordResetTokensCleanup, PgPasswordResetStore, PgPasswordResetTokens,
 };
+pub use profile_updates::PgProfileStore;
 pub use recovery_codes::PgTwoFactorStore;
 pub use sessions::PgSessionStore;
 pub use sign_out::PgSessionSignOut;

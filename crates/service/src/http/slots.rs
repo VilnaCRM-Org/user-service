@@ -7,7 +7,8 @@
 use user_application::http as user_http;
 use user_application::http::{
     confirm_password_reset, confirm_user, create_user, create_user_batch, delete_user,
-    remove_avatar, request_password_reset, resend_confirmation, serve_avatar, upload_avatar,
+    remove_avatar, replace_user, request_password_reset, resend_confirmation, serve_avatar,
+    update_user, upload_avatar,
 };
 use utoipa_axum::router::OpenApiRouter;
 
@@ -43,7 +44,7 @@ pub fn two_factor() -> OpenApiRouter<AppState> {
 /// Routes of profile and e-mail changes.
 #[must_use]
 pub fn profile() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    update_user::router().merge(replace_user::router())
 }
 
 /// Routes of password reset.
