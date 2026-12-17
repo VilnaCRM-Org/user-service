@@ -6,12 +6,14 @@
 //! conditional write whose result says who won.
 
 pub mod auth_session;
+pub mod event;
 pub mod pending_two_factor;
 pub mod refresh_token;
 pub mod revocation;
 pub mod store;
 
 pub use auth_session::{ClientContext, Session};
+pub use event::AllSessionsRevoked;
 pub use pending_two_factor::{MAX_FAILED_ATTEMPTS, PENDING_TWO_FACTOR_TTL, PendingTwoFactor};
 pub use refresh_token::{GRACE_WINDOW, RefreshToken, RotationOutcome};
 pub use revocation::{RevocationReason, UnknownRevocationReason};

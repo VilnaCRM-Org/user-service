@@ -18,6 +18,7 @@ shared-application.workspace = true
 shared-domain.workspace = true
 thiserror.workspace = true
 time.workspace = true
+tracing.workspace = true
 user-domain.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true

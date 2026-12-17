@@ -6,6 +6,7 @@
 
 pub mod account_removal;
 pub mod confirmation_tokens;
+pub mod password_reset_confirmation;
 pub mod password_reset_tokens;
 pub mod pending_two_factor;
 pub mod recovery_codes;
@@ -15,6 +16,7 @@ pub mod users;
 
 pub use account_removal::{PgAccountRemover, PgDeletionTransaction};
 pub use confirmation_tokens::{PgConfirmationTokens, PgRegistrationStore};
+pub use password_reset_confirmation::{PgPasswordResetConfirmer, PgResetTransaction};
 pub use password_reset_tokens::{
     PasswordResetTokensCleanup, PgPasswordResetStore, PgPasswordResetTokens,
 };

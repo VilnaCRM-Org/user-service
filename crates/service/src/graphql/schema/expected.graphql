@@ -108,6 +108,8 @@ scalar Iterable
 
 "Mutation root."
 type Mutation {
+  "ConfirmPasswordResets a User."
+  confirmPasswordResetUser(input: confirmPasswordResetUserInput!): confirmPasswordResetUserPayload
   "Creates a EmptyResponse."
   createEmptyResponse(input: createEmptyResponseInput!): createEmptyResponsePayload
   "Creates a HealthCheck."
@@ -230,6 +232,19 @@ type UserPageInfo {
   hasPreviousPage: Boolean!
   "Cursor of the first item."
   startCursor: String
+}
+
+"ConfirmPasswordResets a User."
+input confirmPasswordResetUserInput {
+  clientMutationId: String
+  newPassword: String!
+  token: String!
+}
+
+"ConfirmPasswordResets a User."
+type confirmPasswordResetUserPayload {
+  clientMutationId: String
+  user: User
 }
 
 "Input of `createEmptyResponse`."

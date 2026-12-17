@@ -38,14 +38,14 @@ fn token(number: u128, character: char) -> PasswordResetToken {
     PasswordResetToken::issue(hash(character), id(number), at(0), LIFETIME)
 }
 
-fn mail_outbox() -> MailOutbox {
+pub(crate) fn mail_outbox() -> MailOutbox {
     MailOutbox::new(
         Arc::new(PayloadCipher::new("integration-key")),
         "example.com",
     )
 }
 
-fn issue(number: u128, character: char) -> PasswordResetIssue {
+pub(crate) fn issue(number: u128, character: char) -> PasswordResetIssue {
     let event_id = id(number
         .saturating_mul(1_000)
         .saturating_add(u128::from(character)));
@@ -86,7 +86,7 @@ fn issue(number: u128, character: char) -> PasswordResetIssue {
     }
 }
 
-fn store(pool: &PgPool) -> PgPasswordResetStore {
+pub(crate) fn store(pool: &PgPool) -> PgPasswordResetStore {
     PgPasswordResetStore::new(pool.clone(), mail_outbox(), Arc::new(FakeClock::at(at(0))))
 }
 

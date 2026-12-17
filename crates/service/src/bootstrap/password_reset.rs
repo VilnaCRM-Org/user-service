@@ -6,15 +6,19 @@ use shared_application::rate_limit::MissingLimit;
 use shared_domain::port::rate_limit::{BucketSpec, TokenBucketStore};
 use shared_domain::{Clock, Metrics};
 use shared_infrastructure::persistence::connect_lazy;
+use user_application::command::confirm_password_reset::{
+    ConfirmPasswordResetHandler, ConfirmPasswordResetPorts,
+};
 use user_application::command::request_password_reset::{
     RequestPasswordResetHandler, RequestPasswordResetPorts, RequestPasswordResetSettings,
 };
+use user_application::credential_reset::CredentialResetHooks;
 use user_domain::password_reset::PasswordResetLimiter;
 use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::password_reset_limiter::{
     BucketPasswordResetLimiter, LIMITER, UnlimitedPasswordResets,
 };
-use user_infrastructure::persistence::PgPasswordResetStore;
+use user_infrastructure::persistence::{PgPasswordResetConfirmer, PgPasswordResetStore};
 
 use super::{Adapters, BootstrapError, mail_outbox};
 use crate::config::Config;
@@ -93,6 +97,44 @@ pub(super) fn handler(
         token_lifetime: config.tokens.password_reset_token_lifetime,
     };
     Ok(RequestPasswordResetHandler::new(ports, settings))
+}
+
+/// The handler of the confirmation of a password reset.
+///
+/// The confirmer works over the pool of the adapters; without a pool it works over one that
+/// connects on first use, so that the handler is built for a test that never reaches it. The
+/// registry of the credential-reset hooks starts empty: the story of the passkeys registers its
+/// hook here.
+///
+/// # Errors
+///
+/// [`BootstrapError::Database`] when the database settings are unusable.
+pub(super) fn confirm_handler(
+    adapters: &Adapters,
+    config: &Config,
+) -> Result<ConfirmPasswordResetHandler, BootstrapError> {
+    let pool = match &adapters.pool {
+        Some(pool) => pool.clone(),
+        None => connect_lazy(&config.database)?,
+    };
+    Ok(ConfirmPasswordResetHandler::new(
+        ConfirmPasswordResetPorts {
+            users: Arc::clone(&adapters.users),
+            confirmer: Arc::new(PgPasswordResetConfirmer::new(
+                pool,
+                mail_outbox(config),
+                adapters.user_cache.clone(),
+            )),
+            hooks: CredentialResetHooks::new(),
+            hasher: Arc::clone(&adapters.hasher),
+            token_hash: Arc::new(Sha256TokenHash::new()),
+            lockout: Arc::clone(&adapters.sign_in.lockout),
+            clock: Arc::clone(&adapters.clock),
+            ids: Arc::clone(&adapters.uuid_generator),
+            audit: Arc::clone(&adapters.audit),
+            events_topic: config.kafka.events_topic.clone(),
+        },
+    ))
 }
 
 #[cfg(test)]

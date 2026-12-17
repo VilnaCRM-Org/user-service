@@ -2,9 +2,11 @@
 //! in the wording of the PHP `UserPasswordResetRequestContext`, `UserContext` and
 //! `UserGraphQLMutationContext`.
 //!
-//! The PHP suite read the plaintext token from the event that the request dispatched; here the
-//! token is made by the step itself (`password reset token exists for user`) and only its digest
-//! reaches the database, as in the service.
+//! The PHP suite read the plaintext token from the event that the request dispatched. Here a step
+//! either makes the token itself (`password reset token exists for user`, only its digest reaches
+//! the database, as in the service) or reads the token that a request mailed: the intent of the
+//! reset mail waits in `mail_deliveries` with its payload sealed, and the step opens it with the
+//! key of the mail group.
 #![expect(
     clippy::needless_pass_by_value,
     reason = "cucumber fixes the step signature: the captured arguments arrive by value"
@@ -18,6 +20,9 @@ use cucumber::{given, then};
 use serde_json::{Value, json};
 use shared_domain::Clock as _;
 use shared_domain::Uuid;
+use shared_domain::port::mail::DeliveryKey;
+use shared_infrastructure::mail::PayloadCipher;
+use shared_infrastructure::mail::payload::associated_data;
 use sqlx::Row as _;
 use user_domain::credential::{TokenGenerator as _, TokenHash as _};
 use user_domain::password_reset::PasswordResetToken;
@@ -25,7 +30,7 @@ use user_domain::user::normalize_email;
 use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::persistence::password_reset_tokens::insert;
 
-use crate::world::AppWorld;
+use crate::world::{AppWorld, base_config};
 
 /// How many random bytes a token of the steps has, as `PASSWORD_RESET_TOKEN_LENGTH` by default.
 const TOKEN_BYTES: usize = 32;
@@ -35,6 +40,45 @@ const TOKEN_BYTES: usize = 32;
 pub(crate) struct PasswordResetScenario {
     /// The plaintext token that `password reset token exists for user` made last.
     token: Option<String>,
+    /// The token that `I store the reset token` kept.
+    stored: Option<String>,
+}
+
+/// The plaintext token of the newest reset mail that a request queued.
+async fn mailed_token(world: &mut AppWorld) -> String {
+    let mut connection = world.connect().await;
+    let row = sqlx::query(
+        "SELECT event_id, event_type, subscriber, role, payload FROM mail_deliveries \
+         WHERE event_type = 'user.password_reset_email_sent' \
+         ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .fetch_one(&mut connection)
+    .await
+    .expect("a reset mail was queued");
+    let key = DeliveryKey {
+        event_id: Uuid::from_uuid(row.get("event_id")),
+        event_type: row.get("event_type"),
+        subscriber: row.get("subscriber"),
+        role: row.get("role"),
+    };
+    let sealed: String = row.get("payload");
+    let config = base_config();
+    let opened = PayloadCipher::new(config.mail.payload_encryption_key.expose())
+        .open(&sealed, &associated_data(&key))
+        .expect("the payload opens with the key of the mail group");
+    let payload: Value = serde_json::from_slice(&opened).expect("the payload is JSON");
+    payload["variables"]["tokenValue"]
+        .as_str()
+        .expect("the reset mail carries its token")
+        .to_owned()
+}
+
+/// The token that a step made, else the one of the newest reset mail.
+async fn received_token(world: &mut AppWorld) -> String {
+    match world.password_reset.token.clone() {
+        Some(token) => token,
+        None => mailed_token(world).await,
+    }
 }
 
 #[given(expr = "requesting password reset for email {string}")]
@@ -50,12 +94,24 @@ fn confirming_with_token(world: &mut AppWorld, token: String, password: String) 
 
 #[given(expr = "confirming password reset with valid token and password {string}")]
 #[given(expr = "I confirm the password reset with the received token and new password {string}")]
-fn confirming_with_valid_token(world: &mut AppWorld, password: String) {
+async fn confirming_with_valid_token(world: &mut AppWorld, password: String) {
+    let token = received_token(world).await;
+    world.draft.body = Some(json!({"token": token, "newPassword": password}).to_string());
+}
+
+#[given("I store the reset token")]
+async fn storing_the_reset_token(world: &mut AppWorld) {
+    let token = received_token(world).await;
+    world.password_reset.stored = Some(token);
+}
+
+#[given(expr = "I confirm the password reset with the stored token and new password {string}")]
+fn confirming_with_the_stored_token(world: &mut AppWorld, password: String) {
     let token = world
         .password_reset
-        .token
+        .stored
         .clone()
-        .expect("a step made a reset token first");
+        .expect("the reset token was stored first");
     world.draft.body = Some(json!({"token": token, "newPassword": password}).to_string());
 }
 
@@ -110,12 +166,8 @@ fn confirming_with_token_via_graphql(world: &mut AppWorld, token: String, passwo
 }
 
 #[given(expr = "confirming password reset with valid token and new password {string} via graphQL")]
-fn confirming_with_valid_token_via_graphql(world: &mut AppWorld, password: String) {
-    let token = world
-        .password_reset
-        .token
-        .clone()
-        .expect("a step made a reset token first");
+async fn confirming_with_valid_token_via_graphql(world: &mut AppWorld, password: String) {
+    let token = received_token(world).await;
     world.draft.mutation = Some(format!(
         "confirmPasswordResetUser(input: {{token: {}, newPassword: {}}})",
         literal(&token),

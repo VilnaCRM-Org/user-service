@@ -33,8 +33,11 @@ fn the_auth_area_holds_the_sign_in() {
 }
 
 #[test]
-fn the_reset_area_holds_the_request_for_a_password_reset() {
-    assert_eq!(paths_of(reset()), ["/reset-password"]);
+fn the_reset_area_holds_the_request_and_the_confirmation_of_a_password_reset() {
+    assert_eq!(
+        paths_of(reset()),
+        ["/reset-password", "/reset-password/confirm"]
+    );
 }
 
 #[test]
@@ -44,6 +47,7 @@ fn the_merged_routes_hold_every_filled_area() {
         [
             "/oauth/token",
             "/reset-password",
+            "/reset-password/confirm",
             "/signin",
             "/users",
             "/users/{id}"

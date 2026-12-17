@@ -4983,6 +4983,7 @@ dependencies = [
  "time",
  "tokio",
  "tower",
+ "tracing",
  "user-domain",
  "utoipa",
  "utoipa-axum",

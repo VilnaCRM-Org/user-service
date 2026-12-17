@@ -10,6 +10,7 @@
 //! `user_infrastructure::persistence::password_reset_tokens::consume`), so two concurrent
 //! confirmations never both succeed.
 
+pub mod confirmation;
 pub mod event;
 
 use std::time::{Duration, SystemTime};
@@ -18,7 +19,11 @@ use shared_domain::Uuid;
 use shared_domain::port::mail::MailIntent;
 use shared_domain::port::outbox::OutboxMessage;
 
-pub use event::{PasswordResetEmailSent, PasswordResetRequested};
+pub use confirmation::{
+    ConfirmationError, CredentialResetHook, PasswordResetConfirmation, PasswordResetConfirmer,
+    ResetTransaction, TokenRefusal, check,
+};
+pub use event::{PasswordResetConfirmed, PasswordResetEmailSent, PasswordResetRequested};
 
 /// A password-reset token as it is stored: only its digest, never the token.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -28,6 +28,7 @@ use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
 use tower::ServiceExt as _;
+use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::BcryptPasswordHasher;
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
@@ -87,6 +88,12 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config()),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
+        user_cache: CachedUserRepository::new(
+            Arc::new(InMemoryUsers::new()),
+            Arc::new(FakeKeyValueStore::new(Arc::new(FakeClock::at(
+                SystemTime::UNIX_EPOCH,
+            )))),
+        ),
     };
     let request = Request::get("/api/health")
         .header("x-request-id", REQUEST_ID)

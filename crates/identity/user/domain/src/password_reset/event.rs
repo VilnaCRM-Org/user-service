@@ -1,4 +1,4 @@
-//! The events of a password-reset request, with the names of the PHP events.
+//! The events of a password reset (the request and its confirmation), with the names of the PHP events.
 //!
 //! Neither carries the token or the address: they hold the id of the user only, so that no
 //! outbox row, topic message or dead-letter entry holds a secret.
@@ -53,6 +53,11 @@ reset_event! {
 reset_event! {
     /// The mail with the reset link of a request was queued.
     PasswordResetEmailSent, "user.password_reset_email_sent"
+}
+
+reset_event! {
+    /// The password of the account was reset with a token.
+    PasswordResetConfirmed, "user.password_reset_confirmed"
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::{InMemoryUsers, record};
+use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::BcryptPasswordHasher;
 
 use crate::bootstrap::sign_in::SignInPorts;
@@ -97,6 +98,12 @@ fn adapters() -> Adapters {
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
+        user_cache: CachedUserRepository::new(
+            Arc::new(InMemoryUsers::new()),
+            Arc::new(FakeKeyValueStore::new(Arc::new(FakeClock::at(
+                SystemTime::UNIX_EPOCH,
+            )))),
+        ),
     }
 }
 

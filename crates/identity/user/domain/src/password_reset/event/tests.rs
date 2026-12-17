@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use rstest::rstest;
 use shared_domain::{DomainEvent, Uuid};
 
-use super::{PasswordResetEmailSent, PasswordResetRequested};
+use super::{PasswordResetConfirmed, PasswordResetEmailSent, PasswordResetRequested};
 
 fn id(value: u128) -> Uuid {
     Uuid::from_uuid(uuid::Uuid::from_u128(value))
@@ -16,6 +16,10 @@ fn at() -> SystemTime {
 }
 
 #[rstest]
+#[case::confirmed(
+    &PasswordResetConfirmed { event_id: id(1), occurred_at: at(), user_id: id(2) },
+    "user.password_reset_confirmed"
+)]
 #[case::requested(
     &PasswordResetRequested { event_id: id(1), occurred_at: at(), user_id: id(2) },
     "user.password_reset_requested"

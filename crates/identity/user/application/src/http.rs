@@ -2,6 +2,7 @@
 //! them.
 
 pub mod caller;
+pub mod confirm_password_reset;
 pub mod create_user;
 pub mod delete_user;
 pub mod get_user;

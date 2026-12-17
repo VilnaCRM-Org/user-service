@@ -166,7 +166,7 @@ pub(crate) struct AppWorld {
 }
 
 /// The configuration as the binary reads it from the environment.
-fn base_config() -> Config {
+pub(crate) fn base_config() -> Config {
     let Command::Serve(args) = Cli::parse_from(["service", "serve", "--app-env", "dev"]).command
     else {
         panic!("`serve` arguments expected");

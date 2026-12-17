@@ -32,6 +32,9 @@ use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
 use sqlx::PgPool;
 
+use user_application::command::confirm_password_reset::{
+    ConfirmPasswordReset, ConfirmPasswordResetHandler,
+};
 use user_application::command::create_user::{
     CreateUser, CreateUserHandler, CreateUserPorts, CreateUserSettings,
 };
@@ -101,6 +104,8 @@ pub struct Adapters {
     pub sign_in: SignInPorts,
     /// Removes an account with its sessions, rows and outbox event in one transaction.
     pub account_remover: Arc<dyn AccountRemover>,
+    /// The users with their read cache, for the writes that forget the cached keys themselves.
+    pub user_cache: CachedUserRepository,
 }
 
 /// The application could not be wired.
@@ -170,7 +175,6 @@ impl Adapters {
             config.valkey.lockout_url().to_owned(),
         )?);
         let sign_in = SignInPorts::new(pool.clone(), lockout_store, lockout_policy(config));
-        let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
             .client()
@@ -199,13 +203,14 @@ impl Adapters {
             audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
             access_tokens,
             verifier,
-            rate_limits: Some(buckets),
-            users: Arc::new(users),
+            rate_limits: Some(valkey),
+            users: Arc::new(users.clone()),
             pool: Some(pool),
             registrations: Arc::new(registrations),
             hasher: Arc::new(BcryptPasswordHasher::new()),
             sign_in,
             account_remover: Arc::new(account_remover),
+            user_cache: users,
         })
     }
 
@@ -286,11 +291,13 @@ fn register_commands(
     create_user: CreateUserHandler,
     delete_user: DeleteUserHandler,
     request_password_reset: RequestPasswordResetHandler,
+    confirm_password_reset: ConfirmPasswordResetHandler,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     Ok(bus
         .register::<CreateUser, _>(create_user)?
         .register::<DeleteUser, _>(delete_user)?
-        .register::<RequestPasswordReset, _>(request_password_reset)?)
+        .register::<RequestPasswordReset, _>(request_password_reset)?
+        .register::<ConfirmPasswordReset, _>(confirm_password_reset)?)
 }
 
 /// The handler of the registration of an account.
@@ -399,6 +406,7 @@ fn buses(
         create_user_handler(adapters, metrics, config),
         delete_user_handler(adapters, config),
         password_reset::handler(adapters, metrics, config)?,
+        password_reset::confirm_handler(adapters, config)?,
     )?);
     let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));

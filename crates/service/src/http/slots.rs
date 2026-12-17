@@ -5,6 +5,7 @@
 //! router assembly.
 
 use user_application::http as user_http;
+use user_application::http::confirm_password_reset;
 use user_application::http::create_user;
 use user_application::http::delete_user;
 use user_application::http::request_password_reset;
@@ -41,7 +42,7 @@ pub fn profile() -> OpenApiRouter<AppState> {
 /// Routes of password reset.
 #[must_use]
 pub fn reset() -> OpenApiRouter<AppState> {
-    request_password_reset::router()
+    request_password_reset::router().merge(confirm_password_reset::router())
 }
 
 /// Routes of passkeys.
