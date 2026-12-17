@@ -143,6 +143,22 @@ impl SessionIssuer {
         user: &User,
         request: &SignInRequest,
     ) -> Result<String, SignInError> {
+        self.begin_two_factor_for(user, request.remember_me)
+            .await
+            .map_err(SignInError::Failed)
+    }
+
+    /// Stores the step that waits for the second factor of `user`, as [`Self::begin_two_factor`]
+    /// does, for a caller that has no password request: the social sign-in.
+    ///
+    /// # Errors
+    ///
+    /// [`SignInFailure`] when the store fails.
+    pub async fn begin_two_factor_for(
+        &self,
+        user: &User,
+        remember_me: bool,
+    ) -> Result<String, SignInFailure> {
         let now = self.ports.clock.now();
         let mut pending = PendingTwoFactor::begin(
             self.ports.ids.generate().to_string(),
@@ -150,13 +166,14 @@ impl SessionIssuer {
             now,
         );
         pending.expires_at = after(now, self.settings.pending_two_factor_ttl);
-        if request.remember_me {
+        if remember_me {
             pending = pending.with_remember_me();
         }
         self.ports
             .sessions
             .save_pending_two_factor(&pending)
-            .await?;
+            .await
+            .map_err(SignInFailure::Sessions)?;
         Ok(pending.id)
     }
 

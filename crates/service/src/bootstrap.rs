@@ -69,6 +69,7 @@ use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
 use user_domain::confirmation::{ConfirmationStore, RegistrationStore};
 use user_domain::credential::{CipherError, PasswordHasher};
 use user_domain::deletion::AccountRemover;
+use user_domain::social::SocialProviders;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
@@ -79,14 +80,16 @@ use user_infrastructure::persistence::{
     EmailChangeRequestsCleanup, PasskeyCredentialsCleanup, PasswordResetTokensCleanup,
     PgAccountRemover, SocialIdentityCleanup,
 };
+use user_infrastructure::social::InvalidProviderSettings;
 
 use crate::config::{AppEnv, Config};
-use crate::graphql::schema;
+use crate::graphql::schema::{self, ApiSchema};
 use crate::http::AppState;
 use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
 use crate::oauth_deletion::OAuthCredentialsCleanup;
 use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
+use social::SocialPorts;
 use two_factor::TwoFactorPorts;
 
 mod access_tokens;
@@ -98,6 +101,7 @@ pub mod profile;
 pub mod refresh_token;
 pub mod sign_in;
 mod sign_out;
+pub mod social;
 pub mod two_factor;
 
 pub use avatars::AvatarPorts;
@@ -144,6 +148,8 @@ pub struct Adapters {
     pub avatars: AvatarPorts,
     /// The users with their read cache, for the writes that forget the cached keys themselves.
     pub user_cache: CachedUserRepository,
+    /// The ports of the social sign-in.
+    pub social: SocialPorts,
 }
 
 /// The application could not be wired.
@@ -178,6 +184,9 @@ pub enum BootstrapError {
     /// The avatar store cannot be built: its bucket settings or its directory are unusable.
     #[error(transparent)]
     Storage(#[from] StorageError),
+    /// A social provider cannot be set up.
+    #[error(transparent)]
+    Social(#[from] InvalidProviderSettings),
 }
 
 /// The `Retry-After` hint of an unavailable Valkey.
@@ -221,6 +230,8 @@ impl Adapters {
         )?);
         let sign_in = SignInPorts::new(pool.clone(), lockout_store, lockout_policy(config));
         let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), config)?;
+        let social = SocialPorts::new(pool.clone(), Arc::<ValkeyStore>::clone(&valkey), config)?;
+        let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
             .client()
@@ -239,7 +250,7 @@ impl Adapters {
             audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
             access_tokens,
             verifier,
-            rate_limits: Some(valkey),
+            rate_limits: Some(buckets),
             users: Arc::new(users.clone()),
             pool: Some(pool),
             registrations,
@@ -250,6 +261,7 @@ impl Adapters {
             two_factor,
             avatars: AvatarPorts::connect(config)?,
             user_cache: users,
+            social,
         })
     }
 
@@ -269,6 +281,21 @@ impl Adapters {
     #[must_use]
     pub fn with_lockout_store(mut self, config: &Config, store: Arc<dyn KeyValueStore>) -> Self {
         self.sign_in = self.sign_in.with_lockout_store(store, config);
+        self
+    }
+
+    /// Keeps the states of the social flows in `store`, which a test replaces by a store of its
+    /// clock, and answers for the providers with `providers`, which need no network.
+    #[must_use]
+    pub fn with_social(
+        mut self,
+        store: Arc<dyn KeyValueStore>,
+        providers: SocialProviders,
+    ) -> Self {
+        self.social = self
+            .social
+            .with_state_store(store)
+            .with_providers(providers);
         self
     }
 
@@ -654,26 +681,12 @@ pub fn router_with_consent(
     let refresh_token = refresh_token::state(&adapters, config);
     let two_factor = two_factor::state(&adapters, config);
     let (sign_out_state, sign_out_all_state, session_gate) = sign_out::wiring(&adapters, config);
+    let social_sign_in = social::state(&adapters, config);
     let rate_limit = rate_limit_state(&adapters, config)?;
     let oauth = oauth::state_of(&adapters, config, consent);
     let health_check = health_check_state(adapters.probes, config);
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
-    let schema = schema::builder_for(config.app_env != AppEnv::Prod)
-        .data(Arc::clone(&translator))
-        .data(Arc::clone(&commands))
-        .data(Arc::clone(&queries))
-        .data(adapters.clock)
-        .data(Arc::clone(&adapters.uuid_generator))
-        .data(adapters.event_bus)
-        .data(Arc::clone(&metrics))
-        .data(Arc::clone(&adapters.audit))
-        .data(Arc::clone(&sign_in.handler))
-        .data(Arc::clone(&complete_two_factor.handler))
-        .data(Arc::clone(&refresh_token.handler))
-        .data(two_factor.clone())
-        .data(Arc::clone(&sign_out_state.handler))
-        .data(Arc::clone(&sign_out_all_state.handler))
-        .finish();
+    let schema_ports = (Arc::clone(&adapters.clock), Arc::clone(&adapters.event_bus));
     let user_batch = batch_state(&commands, &queries, &adapters.uuid_generator, config);
     let state = AppState {
         health_check,
@@ -691,11 +704,37 @@ pub fn router_with_consent(
         complete_two_factor,
         refresh_token,
         two_factor,
+        social_sign_in,
         user_batch,
         sign_out: sign_out_state,
         sign_out_all: sign_out_all_state,
     };
+    let schema = graphql_schema(&state, schema_ports, config);
     Ok(assemble(&state, schema, config))
+}
+
+/// The `GraphQL` schema over the buses, the handlers and the ports of `state`.
+fn graphql_schema(
+    state: &AppState,
+    (clock, event_bus): (Arc<dyn Clock>, Arc<dyn EventBus>),
+    config: &Config,
+) -> ApiSchema {
+    schema::builder_for(config.app_env != AppEnv::Prod)
+        .data(Arc::clone(&state.translator))
+        .data(Arc::clone(&state.commands))
+        .data(Arc::clone(&state.queries))
+        .data(clock)
+        .data(Arc::clone(&state.uuid_generator))
+        .data(event_bus)
+        .data(Arc::clone(&state.metrics))
+        .data(Arc::clone(&state.audit))
+        .data(Arc::clone(&state.sign_in.handler))
+        .data(Arc::clone(&state.complete_two_factor.handler))
+        .data(Arc::clone(&state.refresh_token.handler))
+        .data(state.two_factor.clone())
+        .data(Arc::clone(&state.sign_out.handler))
+        .data(Arc::clone(&state.sign_out_all.handler))
+        .finish()
 }
 
 fn batch_state(

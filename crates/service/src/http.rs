@@ -11,6 +11,7 @@ use user_application::http::refresh_token::RefreshTokenState;
 use user_application::http::sign_in::SignInState;
 use user_application::http::sign_out::SignOutState;
 use user_application::http::sign_out_all::SignOutAllState;
+use user_application::http::social_sign_in::SocialSignInState;
 use user_application::http::two_factor::TwoFactorState;
 use user_domain::access_token::AccessTokenVerifier;
 
@@ -63,6 +64,8 @@ pub struct AppState {
     pub refresh_token: RefreshTokenState,
     /// The state of the two-factor routes.
     pub two_factor: TwoFactorState,
+    /// The state of the social sign-in routes.
+    pub social_sign_in: SocialSignInState,
     /// The state of the batch registration route.
     pub user_batch: BatchState,
     /// The state of the sign-out route.

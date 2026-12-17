@@ -10,6 +10,7 @@ use clap::Parser as _;
 use health_check_domain::Dependency;
 use service::bootstrap::AvatarPorts;
 use service::bootstrap::sign_in::SignInPorts;
+use service::bootstrap::social::SocialPorts;
 use service::bootstrap::two_factor::TwoFactorPorts;
 use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
@@ -105,6 +106,8 @@ fn adapters() -> Adapters {
             .with_sessions(Arc::new(InMemorySessions::default().with(session()))),
         account_remover: Arc::new(FakeAccountRemover::new(users)),
         confirmations: Arc::new(InMemoryConfirmations::new()),
+        social: SocialPorts::unconnected(&config(), Arc::<FakeKeyValueStore>::clone(&store))
+            .unwrap(),
         two_factor: TwoFactorPorts::unconnected(&config(), store).unwrap(),
         avatars: AvatarPorts::unconnected(&config(), Arc::new(FakeObjectStore::new())),
         user_cache: CachedUserRepository::new(

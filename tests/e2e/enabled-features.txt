@@ -12,3 +12,4 @@ account_lockout.feature
 signin_story_2_2.feature
 graphql_password_reset.feature
 oauth.feature
+oauth_social.feature
