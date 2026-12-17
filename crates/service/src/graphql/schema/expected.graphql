@@ -110,6 +110,8 @@ scalar Iterable
 type Mutation {
   "CancelEmailChanges a User."
   cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload
+  "CompleteTwoFactors a AuthPayload."
+  completeTwoFactorUser(input: completeTwoFactorUserInput!): completeTwoFactorUserPayload
   "ConfirmEmailChanges a User."
   confirmEmailChangeUser(input: confirmEmailChangeUserInput!): confirmEmailChangeUserPayload
   "ConfirmTwoFactors a AuthPayload."
@@ -269,6 +271,38 @@ type cancelEmailChangeUserPayload {
 "CancelEmailChanges a User."
 type cancelEmailChangeUserPayloadData implements Node {
   id: ID!
+}
+
+"CompleteTwoFactors a AuthPayload."
+input completeTwoFactorUserInput {
+  clientMutationId: String
+  pendingSessionId: String!
+  twoFactorCode: String!
+}
+
+"CompleteTwoFactors a AuthPayload."
+type completeTwoFactorUserPayload {
+  clientMutationId: String
+  user: completeTwoFactorUserPayloadData
+}
+
+"CompleteTwoFactors a AuthPayload."
+type completeTwoFactorUserPayloadData {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
 }
 
 "ConfirmEmailChanges a User."

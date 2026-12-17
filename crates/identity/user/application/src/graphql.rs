@@ -6,6 +6,7 @@
 )]
 
 pub mod cancel_email_change;
+pub mod complete_two_factor;
 pub mod confirm_email_change;
 pub mod confirm_user;
 pub mod create_user;
@@ -25,6 +26,7 @@ pub mod update_user;
 use async_graphql::MergedObject;
 
 pub use cancel_email_change::CancelEmailChangeMutation;
+pub use complete_two_factor::CompleteTwoFactorMutation;
 pub use confirm_email_change::ConfirmEmailChangeMutation;
 pub use confirm_user::ConfirmUserMutation;
 pub use create_user::CreateUserMutation;
@@ -54,9 +56,14 @@ pub struct UsersMutation(
     ResendEmailToUserMutation,
 );
 
-/// The mutation fields of the `Auth` area: `signInUser` and `refreshTokenUser`.
+/// The mutation fields of the `Auth` area: `signInUser`, `completeTwoFactorUser` and
+/// `refreshTokenUser`.
 #[derive(MergedObject, Default)]
-pub struct AuthMutation(SignInMutation, RefreshTokenMutation);
+pub struct AuthMutation(
+    SignInMutation,
+    CompleteTwoFactorMutation,
+    RefreshTokenMutation,
+);
 
 impl std::fmt::Debug for AuthMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

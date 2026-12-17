@@ -30,6 +30,7 @@ use super::{
     delete_user_handler, event_bus, register_commands, register_queries, router,
 };
 use crate::bootstrap::sign_in::SignInPorts;
+use crate::bootstrap::social::SocialPorts;
 use crate::bootstrap::two_factor::TwoFactorPorts;
 use crate::cli::ServeArgs;
 use crate::config::Config;
@@ -74,6 +75,11 @@ fn two_factor_ports(config: &Config) -> TwoFactorPorts {
     TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
 }
 
+fn social_ports(config: &Config) -> SocialPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    SocialPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+}
+
 fn adapters() -> Adapters {
     Adapters {
         probes: healthy_probes(),
@@ -93,6 +99,7 @@ fn adapters() -> Adapters {
         sign_in: sign_in_ports(&config("test")),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
         two_factor: two_factor_ports(&config("test")),
+        social: social_ports(&config("test")),
     }
 }
 

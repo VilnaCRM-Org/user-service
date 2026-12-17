@@ -45,6 +45,7 @@ use crate::steps::auth::{claims, sign};
 use crate::steps::oauth::OAuthScenario;
 use crate::steps::password_reset::PasswordResetScenario;
 use crate::steps::sign_in::SignInScenario;
+use crate::steps::social::{SocialScenario, providers};
 use crate::steps::token_refresh::TokenRefreshScenario;
 
 /// Counter that makes the database names of the scenarios of one process unique.
@@ -169,12 +170,13 @@ pub(crate) struct AppWorld {
     request_headers: Vec<(String, String)>,
     peer: Option<IpAddr>,
     pub(crate) sign_in: SignInScenario,
+    pub(crate) social: SocialScenario,
     pub(crate) token_refresh: TokenRefreshScenario,
     consent_denied: bool,
 }
 
 /// A key of 32 bytes in base64 for the secrets of the second factor.
-const TWO_FACTOR_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+pub(crate) const TWO_FACTOR_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
 /// The configuration as the binary reads it from the environment.
 fn base_config() -> Config {
@@ -289,6 +291,13 @@ impl AppWorld {
             .push((name.to_owned(), value.to_owned()));
     }
 
+    /// Presents `cookie` (a `name=value` pair) as the only `Cookie` header of every later request.
+    pub(crate) fn set_request_cookie(&mut self, cookie: &str) {
+        self.request_headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("cookie"));
+        self.add_request_header("cookie", cookie);
+    }
+
     /// Makes every later request come from the peer `address`.
     pub(crate) const fn set_peer(&mut self, address: IpAddr) {
         self.peer = Some(address);
@@ -394,6 +403,7 @@ impl AppWorld {
         let mut adapters = Adapters::connect(&config)
             .expect("production wiring")
             .with_clock(&config, clock)
+            .with_social(Arc::clone(&kv), providers())
             .with_lockout_store(&config, kv);
         // The scenarios run without the in-app rate limiters (their own features test them), and
         // read the users straight from the database, as no Valkey runs here.

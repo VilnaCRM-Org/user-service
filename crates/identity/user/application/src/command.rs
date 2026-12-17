@@ -1,6 +1,7 @@
 //! The commands of the user context, each with its handler.
 
 pub mod cancel_email_change;
+pub mod complete_two_factor;
 pub mod confirm_email_change;
 pub mod confirm_two_factor;
 pub mod confirm_user;
@@ -16,5 +17,6 @@ pub mod resend_confirmation;
 pub mod set_password;
 pub mod setup_two_factor;
 pub mod sign_in;
+pub mod social_sign_in;
 pub mod two_factor;
 pub mod update_user;

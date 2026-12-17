@@ -6,10 +6,10 @@ use std::time::{Duration, SystemTime};
 use shared_domain::{Clock, Uuid, UuidGenerator};
 use user_domain::access_token::AccessTokenIssuer;
 use user_domain::credential::{TokenGenerator, TokenHash};
-use user_domain::session::{PendingTwoFactor, RefreshToken, Session, SessionStore};
+use user_domain::session::{ClientContext, PendingTwoFactor, RefreshToken, Session, SessionStore};
 use user_domain::user::User;
 
-use super::{SignInError, SignInRequest};
+use super::{SignInError, SignInFailure, SignInRequest};
 
 /// The number of random bytes of the secret of a refresh token.
 const REFRESH_SECRET_BYTES: usize = 32;
@@ -61,7 +61,8 @@ impl std::fmt::Debug for IssuedTokens {
 
 /// Opens sessions and pending second-factor steps.
 ///
-/// Story 7.x (completion of the second factor) opens its session through [`SessionIssuer::open`].
+/// The completion of the second factor (story 7.3) opens its session through
+/// [`SessionIssuer::open_for`].
 #[derive(Debug, Clone)]
 pub struct SessionIssuer {
     ports: SessionPorts,
@@ -88,21 +89,41 @@ impl SessionIssuer {
         user: &User,
         request: &SignInRequest,
     ) -> Result<(Uuid, IssuedTokens), SignInError> {
+        self.open_for(user, &request.client, request.remember_me)
+            .await
+            .map_err(SignInError::Failed)
+    }
+
+    /// Opens a session for `user` from `client`, as [`Self::open`] does for a sign-in, for a caller
+    /// that has no password request: the completion of a second factor.
+    ///
+    /// # Errors
+    ///
+    /// [`SignInFailure`] when the store or the signer fails.
+    pub async fn open_for(
+        &self,
+        user: &User,
+        client: &ClientContext,
+        remember_me: bool,
+    ) -> Result<(Uuid, IssuedTokens), SignInFailure> {
         let now = self.ports.clock.now();
         let session_id = self.ports.ids.generate();
         let secret = self.ports.tokens.generate_url_safe(REFRESH_SECRET_BYTES);
         self.ports
             .sessions
             .insert_refresh_token(&self.refresh_token(user, session_id, &secret, now))
-            .await?;
+            .await
+            .map_err(SignInFailure::Sessions)?;
         self.ports
             .sessions
-            .insert_session(&self.session(user, session_id, request, now))
-            .await?;
+            .insert_session(&self.session(user, session_id, (client, remember_me), now))
+            .await
+            .map_err(SignInFailure::Sessions)?;
         let access_token = self
             .ports
             .access_tokens
-            .issue(&user.id().to_string(), &session_id.to_string())?;
+            .issue(&user.id().to_string(), &session_id.to_string())
+            .map_err(SignInFailure::Signing)?;
         Ok((
             session_id,
             IssuedTokens {
@@ -122,6 +143,22 @@ impl SessionIssuer {
         user: &User,
         request: &SignInRequest,
     ) -> Result<String, SignInError> {
+        self.begin_two_factor_for(user, request.remember_me)
+            .await
+            .map_err(SignInError::Failed)
+    }
+
+    /// Stores the step that waits for the second factor of `user`, as [`Self::begin_two_factor`]
+    /// does, for a caller that has no password request: the social sign-in.
+    ///
+    /// # Errors
+    ///
+    /// [`SignInFailure`] when the store fails.
+    pub async fn begin_two_factor_for(
+        &self,
+        user: &User,
+        remember_me: bool,
+    ) -> Result<String, SignInFailure> {
         let now = self.ports.clock.now();
         let mut pending = PendingTwoFactor::begin(
             self.ports.ids.generate().to_string(),
@@ -129,13 +166,14 @@ impl SessionIssuer {
             now,
         );
         pending.expires_at = after(now, self.settings.pending_two_factor_ttl);
-        if request.remember_me {
+        if remember_me {
             pending = pending.with_remember_me();
         }
         self.ports
             .sessions
             .save_pending_two_factor(&pending)
-            .await?;
+            .await
+            .map_err(SignInFailure::Sessions)?;
         Ok(pending.id)
     }
 
@@ -159,10 +197,10 @@ impl SessionIssuer {
         &self,
         user: &User,
         session_id: Uuid,
-        request: &SignInRequest,
+        (client, remember_me): (&ClientContext, bool),
         now: SystemTime,
     ) -> Session {
-        let ttl = if request.remember_me {
+        let ttl = if remember_me {
             self.settings.remember_me_session_ttl
         } else {
             self.settings.standard_session_ttl
@@ -170,9 +208,9 @@ impl SessionIssuer {
         Session::open(
             session_id.to_string(),
             user.id().to_string(),
-            request.client.clone(),
+            client.clone(),
             (now, after(now, ttl)),
-            request.remember_me,
+            remember_me,
         )
     }
 }

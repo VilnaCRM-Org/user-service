@@ -10,6 +10,7 @@ repository.workspace = true
 autotests = false
 
 [dev-dependencies]
+async-trait.workspace = true
 axum.workspace = true
 base64.workspace = true
 clap.workspace = true
@@ -28,6 +29,7 @@ sqlx.workspace = true
 test-support.workspace = true
 tokio.workspace = true
 time.workspace = true
+totp-rs.workspace = true
 tower.workspace = true
 user-domain.workspace = true
 user-infrastructure.workspace = true
