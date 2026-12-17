@@ -27,7 +27,7 @@ pub(crate) const VALID_ENVIRONMENT: [(&str, &str); 6] = [
     ),
     (
         "TWO_FACTOR_ENCRYPTION_KEY",
-        "integration-test-two-factor-key",
+        "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
     ),
     (
         "MAIL_PAYLOAD_ENCRYPTION_KEY",

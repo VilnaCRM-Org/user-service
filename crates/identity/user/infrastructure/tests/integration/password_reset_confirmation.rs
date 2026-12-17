@@ -418,7 +418,7 @@ async fn a_failing_outbox_write_rolls_the_confirmation_back(pool: PgPool) {
     let owner = populated(&pool).await;
     let mut broken = confirmation(owner, 'a', 10);
     broken.outbox = vec![OutboxMessage {
-        topic: "t".repeat(1_000),
+        topic: "a\0b".to_owned(),
         ..outbox_message(901, "user.updated")
     }];
 

@@ -18,7 +18,6 @@ use crate::http::AppState;
 #[must_use]
 pub fn auth() -> OpenApiRouter<AppState> {
     user_application::http::auth_router()
-        .merge(user_application::http::refresh_token_router())
         .merge(user_application::http::sign_out_router())
         .merge(user_application::http::complete_two_factor_router())
         .merge(user_application::http::refresh_token_router())
