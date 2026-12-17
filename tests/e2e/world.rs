@@ -39,6 +39,7 @@ use user_infrastructure::persistence::users::PgUserRepository;
 use crate::steps::auth::{claims, sign};
 use crate::steps::oauth::OAuthScenario;
 use crate::steps::sign_in::SignInScenario;
+use crate::steps::token_refresh::TokenRefreshScenario;
 
 /// Counter that makes the database names of the scenarios of one process unique.
 static DATABASES: AtomicUsize = AtomicUsize::new(0);
@@ -161,6 +162,7 @@ pub(crate) struct AppWorld {
     request_headers: Vec<(String, String)>,
     peer: Option<IpAddr>,
     pub(crate) sign_in: SignInScenario,
+    pub(crate) token_refresh: TokenRefreshScenario,
 }
 
 /// The configuration as the binary reads it from the environment.

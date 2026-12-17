@@ -96,6 +96,7 @@ fn documents_exactly_the_implemented_operations() {
             "get /api/health",
             "post /api/oauth/token",
             "post /api/signin",
+            "post /api/token",
             "get /api/users",
             "post /api/users",
             "patch /api/users/confirm",
@@ -188,6 +189,7 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
         names,
         [
             "DependencyFailure",
+            "EmptyResponse.RefreshTokenDto",
             "EmptyResponse.SignInDto",
             "Problem",
             "User.ConfirmUserDto.jsonMergePatch",

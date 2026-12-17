@@ -122,6 +122,8 @@ type Mutation {
   deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
   "Deletes a User."
   deleteUser(input: deleteUserInput!): deleteUserPayload
+  "RefreshTokens a AuthPayload."
+  refreshTokenUser(input: refreshTokenUserInput!): refreshTokenUserPayload
   "ResendEmailTos a User."
   resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
   "SignIns a AuthPayload."
@@ -335,6 +337,37 @@ type deleteUserPayload {
 "Deletes a User."
 type deleteUserPayloadData implements Node {
   id: ID!
+}
+
+"RefreshTokens a AuthPayload."
+input refreshTokenUserInput {
+  clientMutationId: String
+  refreshToken: String!
+}
+
+"RefreshTokens a AuthPayload."
+type refreshTokenUserPayload {
+  clientMutationId: String
+  user: refreshTokenUserPayloadData
+}
+
+"RefreshTokens a AuthPayload."
+type refreshTokenUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
 }
 
 "ResendEmailTos a User."

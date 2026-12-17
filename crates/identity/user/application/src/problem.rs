@@ -1,5 +1,6 @@
 //! The problem documents of the user reads, shared by the REST and the GraphQL adapter.
 
+pub mod refresh_token;
 pub mod sign_in;
 
 use axum::http::StatusCode;

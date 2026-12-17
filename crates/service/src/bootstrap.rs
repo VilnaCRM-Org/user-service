@@ -69,6 +69,7 @@ use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
 
 mod access_tokens;
 mod oauth;
+pub mod refresh_token;
 pub mod sign_in;
 
 /// Every driven port of the application.
@@ -514,6 +515,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let metrics: Arc<dyn Metrics> = recorder;
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
+    let refresh_token = refresh_token::state(&adapters, config);
     let rate_limit = rate_limit_state(&adapters, config)?;
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
@@ -537,6 +539,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .data(Arc::clone(&metrics))
         .data(Arc::clone(&adapters.audit))
         .data(Arc::clone(&sign_in.handler))
+        .data(Arc::clone(&refresh_token.handler))
         .finish();
     let state = AppState {
         health_check,
@@ -550,6 +553,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         commands,
         uuid_generator: adapters.uuid_generator,
         sign_in,
+        refresh_token,
     };
     Ok(assemble(&state, schema, config))
 }

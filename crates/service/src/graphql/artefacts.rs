@@ -14,6 +14,7 @@ pub use shared_application::graphql::Iterable;
 use shared_application::graphql::{CursorConnection, PageArgs, Resource, cursor, problem_to_error};
 use user_application::graphql::delete_user::DeleteUserPayloadData;
 use user_application::graphql::get_user::User;
+use user_application::graphql::refresh_token::RefreshTokenUserPayloadData;
 use user_application::graphql::sign_in::SignInUserPayloadData;
 
 /// A node, according to the Relay specification.
@@ -32,6 +33,8 @@ pub enum Node {
     SignInUserPayloadData(Box<SignInUserPayloadData>),
     /// The payload of `deleteUser`.
     DeleteUserPayloadData(DeleteUserPayloadData),
+    /// The payload of `refreshTokenUser`.
+    RefreshTokenUserPayloadData(Box<RefreshTokenUserPayloadData>),
 }
 
 /// The query field `node`: nothing is a node of its own, so the answer is `null`.
