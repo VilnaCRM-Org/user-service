@@ -23,6 +23,7 @@ use tower::ServiceExt as _;
 use user_application::query::get_user::UserReader;
 use user_domain::user::AvatarKey;
 use user_domain::user::UserRepository;
+use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::BcryptPasswordHasher;
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
@@ -96,6 +97,12 @@ fn adapters() -> Adapters {
         avatars: AvatarPorts::unconnected(&config("test"), Arc::new(FakeObjectStore::new())),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
         two_factor: two_factor_ports(&config("test")),
+        user_cache: CachedUserRepository::new(
+            Arc::new(InMemoryUsers::new()),
+            Arc::new(FakeKeyValueStore::new(Arc::new(FakeClock::at(
+                SystemTime::UNIX_EPOCH,
+            )))),
+        ),
     }
 }
 
@@ -282,15 +289,23 @@ async fn the_registration_slots_register_the_handlers_once() {
             create_user_batch_handler(&adapters(), &metrics, &config("test")),
             delete_user_handler(&adapters(), &config("test")),
             super::password_reset::handler(&adapters(), &metrics, &config("test")).unwrap(),
+            super::password_reset::confirm_handler(&adapters(), &config("test")).unwrap(),
         )
     };
-    let (create, batch, delete, reset) = handlers();
-    let commands =
-        register_commands(InMemoryCommandBus::new(), create, batch, delete, reset).unwrap();
+    let (create, batch, delete, reset, confirm) = handlers();
+    let commands = register_commands(
+        InMemoryCommandBus::new(),
+        create,
+        batch,
+        delete,
+        (reset, confirm),
+    )
+    .unwrap();
     let queries = register_queries(InMemoryQueryBus::new(), &reader(), &repository()).unwrap();
 
-    let (create, batch, delete, reset) = handlers();
-    let command_again = register_commands(commands, create, batch, delete, reset).unwrap_err();
+    let (create, batch, delete, reset, confirm) = handlers();
+    let command_again =
+        register_commands(commands, create, batch, delete, (reset, confirm)).unwrap_err();
     let query_again = register_queries(queries, &reader(), &repository()).unwrap_err();
 
     assert!(matches!(command_again, BootstrapError::DuplicateHandler(_)));

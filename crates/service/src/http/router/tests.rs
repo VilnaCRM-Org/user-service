@@ -21,6 +21,7 @@ use test_support::registrations::InMemoryRegistrations;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::confirmation::ConfirmationToken;
 use user_domain::credential::TokenHash as _;
+use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, Sha256TokenHash};
 
 use crate::bootstrap::AvatarPorts;
@@ -111,6 +112,12 @@ fn adapters() -> Adapters {
         avatars: AvatarPorts::unconnected(&config("test"), Arc::new(FakeObjectStore::new())),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
         two_factor: two_factor_ports(&config("test")),
+        user_cache: CachedUserRepository::new(
+            Arc::new(InMemoryUsers::new()),
+            Arc::new(FakeKeyValueStore::new(Arc::new(FakeClock::at(
+                SystemTime::UNIX_EPOCH,
+            )))),
+        ),
     }
 }
 

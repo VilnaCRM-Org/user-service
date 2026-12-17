@@ -5,6 +5,7 @@
     reason = "the `MergedObject` derive of async-graphql expands to a `let mut` followed by an `if`"
 )]
 
+pub mod confirm_password_reset;
 pub mod confirm_user;
 pub mod create_user;
 pub mod delete_user;
@@ -20,6 +21,7 @@ pub mod two_factor;
 
 use async_graphql::MergedObject;
 
+pub use confirm_password_reset::ConfirmPasswordResetMutation;
 pub use confirm_user::ConfirmUserMutation;
 pub use create_user::CreateUserMutation;
 pub use delete_user::DeleteUserMutation;
@@ -57,9 +59,10 @@ impl std::fmt::Debug for AuthMutation {
     }
 }
 
-/// The mutation fields of the `Reset` area: `requestPasswordResetUser`.
+/// The mutation fields of the `Reset` area: `requestPasswordResetUser` and
+/// `confirmPasswordResetUser`.
 #[derive(MergedObject, Default)]
-pub struct ResetMutation(RequestPasswordResetMutation);
+pub struct ResetMutation(RequestPasswordResetMutation, ConfirmPasswordResetMutation);
 
 impl std::fmt::Debug for ResetMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

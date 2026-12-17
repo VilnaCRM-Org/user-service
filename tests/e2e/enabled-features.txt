@@ -10,3 +10,4 @@ signin_story_1_1.feature
 signin_story_1_2.feature
 account_lockout.feature
 signin_story_2_2.feature
+graphql_password_reset.feature

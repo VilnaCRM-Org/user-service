@@ -38,6 +38,7 @@ use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
 use tower::ServiceExt as _;
 use user_domain::access_token::{AccessTokenVerifier as _, ROLE_SERVICE};
+use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::BcryptPasswordHasher;
 use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier};
 
@@ -105,6 +106,12 @@ fn app(pool: PgPool) -> Router {
         avatars: AvatarPorts::unconnected(&config(), Arc::new(FakeObjectStore::new())),
         pool: Some(pool),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
+        user_cache: CachedUserRepository::new(
+            Arc::new(InMemoryUsers::new()),
+            Arc::new(FakeKeyValueStore::new(Arc::new(FakeClock::at(
+                SystemTime::UNIX_EPOCH,
+            )))),
+        ),
     };
     router(adapters, &config()).unwrap()
 }

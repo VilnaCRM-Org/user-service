@@ -221,7 +221,7 @@ pub(crate) struct AppWorld {
 const TWO_FACTOR_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
 /// The configuration as the binary reads it from the environment.
-fn base_config() -> Config {
+pub(crate) fn base_config() -> Config {
     let Command::Serve(args) = Cli::parse_from(["service", "serve", "--app-env", "dev"]).command
     else {
         panic!("`serve` arguments expected");

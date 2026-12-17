@@ -28,6 +28,7 @@ use test_support::registrations::InMemoryRegistrations;
 use test_support::users::{InMemoryUsers, record};
 use tower::ServiceExt as _;
 use user_domain::access_token::AccessTokenIssuer as _;
+use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::BcryptPasswordHasher;
 use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier};
 
@@ -86,6 +87,12 @@ fn adapters() -> Adapters {
         confirmations: Arc::new(InMemoryConfirmations::new()),
         two_factor: TwoFactorPorts::unconnected(&config(), store).unwrap(),
         avatars: AvatarPorts::unconnected(&config(), Arc::new(FakeObjectStore::new())),
+        user_cache: CachedUserRepository::new(
+            Arc::new(InMemoryUsers::new()),
+            Arc::new(FakeKeyValueStore::new(Arc::<FakeClock>::clone(
+                &ports_clock,
+            ))),
+        ),
     }
 }
 

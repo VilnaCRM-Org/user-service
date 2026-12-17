@@ -34,6 +34,9 @@ use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
 use sqlx::PgPool;
 
+use user_application::command::confirm_password_reset::{
+    ConfirmPasswordReset, ConfirmPasswordResetHandler,
+};
 use user_application::command::confirm_user::{
     ConfirmUser, ConfirmUserHandler, ConfirmUserPorts, ConfirmationTarget,
     ConfirmationTargetHandler, TokenLookup,
@@ -134,6 +137,8 @@ pub struct Adapters {
     pub two_factor: TwoFactorPorts,
     /// The object store and the image pipeline of the avatars.
     pub avatars: AvatarPorts,
+    /// The users with their read cache, for the writes that forget the cached keys themselves.
+    pub user_cache: CachedUserRepository,
 }
 
 /// The application could not be wired.
@@ -211,7 +216,6 @@ impl Adapters {
         )?);
         let sign_in = SignInPorts::new(pool.clone(), lockout_store, lockout_policy(config));
         let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), config)?;
-        let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
             .client()
@@ -230,8 +234,8 @@ impl Adapters {
             audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
             access_tokens,
             verifier,
-            rate_limits: Some(buckets),
-            users: Arc::new(users),
+            rate_limits: Some(valkey),
+            users: Arc::new(users.clone()),
             pool: Some(pool),
             registrations,
             confirmations,
@@ -240,6 +244,7 @@ impl Adapters {
             account_remover: Arc::new(account_remover),
             two_factor,
             avatars: AvatarPorts::connect(config)?,
+            user_cache: users,
         })
     }
 
@@ -335,13 +340,15 @@ fn register_commands(
     create_user: CreateUserHandler,
     create_user_batch: CreateUserBatchHandler,
     delete_user: DeleteUserHandler,
-    request_password_reset: RequestPasswordResetHandler,
+    password_reset: (RequestPasswordResetHandler, ConfirmPasswordResetHandler),
 ) -> Result<InMemoryCommandBus, BootstrapError> {
+    let (request_password_reset, confirm_password_reset) = password_reset;
     Ok(bus
         .register::<CreateUser, _>(create_user)?
         .register::<CreateUserBatch, _>(create_user_batch)?
         .register::<DeleteUser, _>(delete_user)?
-        .register::<RequestPasswordReset, _>(request_password_reset)?)
+        .register::<RequestPasswordReset, _>(request_password_reset)?
+        .register::<ConfirmPasswordReset, _>(confirm_password_reset)?)
 }
 
 /// Registers the handlers of the avatar uploads and removals.
@@ -579,7 +586,10 @@ fn buses(
             create_user_handler(adapters, metrics, config),
             create_user_batch_handler(adapters, metrics, config),
             delete_user_handler(adapters, config),
-            password_reset::handler(adapters, metrics, config)?,
+            (
+                password_reset::handler(adapters, metrics, config)?,
+                password_reset::confirm_handler(adapters, config)?,
+            ),
         )?,
         adapters,
         config,
