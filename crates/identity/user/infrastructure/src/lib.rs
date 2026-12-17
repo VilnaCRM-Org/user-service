@@ -9,5 +9,6 @@ pub mod cache;
 pub mod crypto;
 pub mod jwt;
 pub mod lockout;
+pub mod password_reset_limiter;
 pub mod persistence;
 pub mod totp;

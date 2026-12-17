@@ -12,6 +12,8 @@ mod jwt;
 #[cfg(test)]
 mod lockout;
 #[cfg(test)]
+mod password_reset_tokens;
+#[cfg(test)]
 mod pending_two_factor;
 #[cfg(test)]
 mod refresh_tokens;

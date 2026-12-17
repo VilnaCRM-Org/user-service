@@ -70,7 +70,8 @@ fn not_too_long(value: &str) -> Result<(), ValidationError> {
     if value.chars().count() > MAX_LENGTH {
         Err(violation(
             TOO_LONG_CODE,
-            format!("This value is too long. It should have {MAX_LENGTH} characters or less."),
+            // The key of the catalogue; the renderer names the limit of 255 and translates it.
+            "length.max".to_owned(),
         ))
     } else {
         Ok(())

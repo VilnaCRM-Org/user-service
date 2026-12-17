@@ -158,6 +158,7 @@ fn documents_exactly_the_implemented_operations() {
             "get /api/health",
             "get /api/oauth/authorize",
             "post /api/oauth/token",
+            "post /api/reset-password",
             "post /api/signin",
             "post /api/token",
             "get /api/users",
@@ -235,6 +236,7 @@ fn carries_the_server_the_tags_and_no_security_scheme() {
             { "name": "Authentication", "description": "Authentication and two-factor endpoints" },
             { "name": "HealthCheck", "description": "Runtime health-check endpoints." },
             { "name": "User", "description": "User account management operations" },
+            { "name": "User reset password", "description": "Password reset workflows" },
             { "name": "OAuth", "description": "OAuth 2.0 authorization and token endpoints" },
         ])
     );
@@ -256,6 +258,7 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
             "EmptyResponse.DisableTwoFactorDto",
             "EmptyResponse.RefreshTokenDto",
             "EmptyResponse.RegenerateRecoveryCodesDto",
+            "EmptyResponse.RequestPasswordResetDto",
             "EmptyResponse.SetupTwoFactorDto",
             "EmptyResponse.SignInDto",
             "Problem",

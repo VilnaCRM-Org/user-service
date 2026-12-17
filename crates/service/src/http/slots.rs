@@ -5,7 +5,9 @@
 //! router assembly.
 
 use user_application::http as user_http;
-use user_application::http::{confirm_user, create_user, delete_user, resend_confirmation};
+use user_application::http::{
+    confirm_user, create_user, delete_user, request_password_reset, resend_confirmation,
+};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::http::AppState;
@@ -41,7 +43,7 @@ pub fn profile() -> OpenApiRouter<AppState> {
 /// Routes of password reset.
 #[must_use]
 pub fn reset() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    request_password_reset::router()
 }
 
 /// Routes of passkeys.

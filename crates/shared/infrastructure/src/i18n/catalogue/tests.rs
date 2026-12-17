@@ -166,6 +166,24 @@ fn the_default_length_message_names_the_limit_in_both_languages() {
 }
 
 #[test]
+fn the_default_length_message_names_another_limit_when_given_one() {
+    let in_language = |locale| {
+        translator().translate(
+            locale,
+            Domain::Validators,
+            "length.max",
+            &[("limit", Arg::Number(254))],
+        )
+    };
+
+    assert_eq!(
+        in_language(Locale::En),
+        "This value is too long. It should have 254 characters or less."
+    );
+    assert!(in_language(Locale::Uk).contains("254"));
+}
+
+#[test]
 fn an_unknown_key_comes_back_unchanged() {
     let text = translator().translate(Locale::Uk, Domain::Messages, "no.such.key", &[]);
 

@@ -10,10 +10,27 @@ use shared_domain::{Arg, Domain, Locale, Translator};
 
 use super::problem::{Problem, violation_lines};
 
-/// The messages of the maximum-length rules, whose text names the limit of 255 characters.
+/// The messages of the maximum-length rules, whose text names the limit of 255 characters unless
+/// the message carries its own.
 const LENGTH_MESSAGES: [&str; 2] = ["length.max", "initials.invalid.length"];
 /// The longest text that the maximum-length rules accept.
 const LENGTH_LIMIT: i64 = 255;
+
+/// The key of a violation message and its numeric arguments: `length.max?limit=254` is the key
+/// `length.max` with `limit` 254. A message without a well-formed argument list is one key.
+fn split_arguments(message: &str) -> (&str, Vec<(&str, Arg)>) {
+    let Some((key, list)) = message.split_once('?') else {
+        return (message, Vec::new());
+    };
+    let pairs: Option<Vec<(&str, Arg)>> = list
+        .split('&')
+        .map(|pair| {
+            let (name, value) = pair.split_once('=')?;
+            Some((name, Arg::Number(value.parse().ok()?)))
+        })
+        .collect();
+    pairs.map_or((message, Vec::new()), |pairs| (key, pairs))
+}
 
 /// The problem with its title, its detail and its violation messages translated.
 ///
@@ -32,14 +49,13 @@ pub fn localize(mut problem: Problem, locale: Locale, translator: &dyn Translato
     }
     if !problem.violations.is_empty() {
         for violation in &mut problem.violations {
-            let limit = [("limit", Arg::Number(LENGTH_LIMIT))];
-            let args: &[(&str, Arg)] = if LENGTH_MESSAGES.contains(&violation.message.as_str()) {
-                &limit
-            } else {
-                &[]
-            };
-            violation.message =
-                translator.translate(locale, Domain::Validators, &violation.message, args);
+            let (key, mut args) = split_arguments(&violation.message);
+            let names_a_limit = args.iter().any(|(name, _)| *name == "limit");
+            if LENGTH_MESSAGES.contains(&key) && !names_a_limit {
+                args.push(("limit", Arg::Number(LENGTH_LIMIT)));
+            }
+            let text = translator.translate(locale, Domain::Validators, key, &args);
+            violation.message = text;
         }
         problem.detail = Some(violation_lines(&problem.violations));
     }

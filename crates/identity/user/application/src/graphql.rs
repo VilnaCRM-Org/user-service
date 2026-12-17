@@ -12,6 +12,7 @@ pub mod get_user;
 pub mod list_users;
 pub mod me_user;
 pub mod refresh_token;
+pub mod request_password_reset;
 pub mod resend_confirmation;
 pub mod sign_in;
 pub mod two_factor;
@@ -25,6 +26,7 @@ pub use get_user::GetUserQuery;
 pub use list_users::ListUsersQuery;
 pub use me_user::MeUserQuery;
 pub use refresh_token::RefreshTokenMutation;
+pub use request_password_reset::RequestPasswordResetMutation;
 pub use resend_confirmation::ResendEmailToUserMutation;
 pub use sign_in::SignInMutation;
 pub use two_factor::TwoFactorMutation;
@@ -50,6 +52,16 @@ pub struct AuthMutation(SignInMutation, RefreshTokenMutation);
 impl std::fmt::Debug for AuthMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AuthMutation").finish_non_exhaustive()
+    }
+}
+
+/// The mutation fields of the `Reset` area: `requestPasswordResetUser`.
+#[derive(MergedObject, Default)]
+pub struct ResetMutation(RequestPasswordResetMutation);
+
+impl std::fmt::Debug for ResetMutation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResetMutation").finish_non_exhaustive()
     }
 }
 

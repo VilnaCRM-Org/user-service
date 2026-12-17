@@ -10,6 +10,7 @@ pub mod confirmation;
 pub mod credential;
 pub mod deletion;
 pub mod lockout;
+pub mod password_reset;
 pub mod session;
 pub mod two_factor;
 pub mod user;
