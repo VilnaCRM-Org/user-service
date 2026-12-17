@@ -34,6 +34,7 @@ pub fn assemble(state: &AppState, schema: ApiSchema, config: &Config) -> Router 
     let routes = routes
         .route("/api/graphql", graphql.with_state(schema))
         .route("/ping", get(ping))
+        .route("/healthz", get(ping))
         .route("/api/docs", get(docs_page))
         .route("/api/docs/openapi.json", get(openapi_json))
         .route("/api/docs/{*file}", get(docs_asset))

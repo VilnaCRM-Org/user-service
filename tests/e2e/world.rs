@@ -285,6 +285,13 @@ impl AppWorld {
         let mut adapters = Adapters::connect(&config)
             .expect("production wiring")
             .with_clock(&config, clock);
+        for dependency in [
+            Dependency::Cache,
+            Dependency::MessageBroker,
+            Dependency::KeyMaterial,
+        ] {
+            adapters = adapters.with_probe(Arc::new(StubProbe::healthy(dependency)));
+        }
         for dependency in &self.failing {
             adapters = adapters.with_probe(Arc::new(StubProbe::failing(*dependency)));
         }

@@ -4,25 +4,28 @@
 //! application from it, so a test replaces any port by assigning a field or calling
 //! [`Adapters::with_probe`].
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
-use health_check_infrastructure::{CacheProbe, PostgresProbe};
+use health_check_infrastructure::{KafkaProbe, KeyMaterialProbe, PostgresProbe, ValkeyProbe};
 use shared_domain::{
     AuditLog, Clock, CommandBus, EventBus, Metrics, QueryBus, Translator, UuidGenerator,
 };
 use shared_infrastructure::bus::{
     DuplicateHandler, InMemoryCommandBus, InMemoryEventBus, InMemoryQueryBus,
 };
-use shared_infrastructure::cache::MokaCache;
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::i18n::{CatalogueLoadError, CatalogueTranslator};
 use shared_infrastructure::id::UuidV7Generator;
+use shared_infrastructure::kafka::KrafkaMetadata;
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
+use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
 
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
 
@@ -36,7 +39,7 @@ mod access_tokens;
 /// Every driven port of the application.
 #[derive(Debug)]
 pub struct Adapters {
-    /// Health probes in the order database, cache.
+    /// Health probes in the order database, cache, message broker, key material.
     pub probes: Vec<Arc<dyn HealthProbe>>,
     /// Bus the command handlers publish domain events to.
     pub event_bus: Arc<dyn EventBus>,
@@ -66,21 +69,46 @@ pub enum BootstrapError {
     /// A message catalogue resource is malformed.
     #[error(transparent)]
     Catalogue(#[from] CatalogueLoadError),
+    /// The Valkey URL does not name a server or a Sentinel group.
+    #[error(transparent)]
+    Valkey(#[from] InvalidValkeyUrl),
+    /// The Kafka settings are invalid: the variable and why.
+    #[error("invalid Kafka setting {variable}: {reason}")]
+    Kafka {
+        /// The variable of the setting.
+        variable: &'static str,
+        /// What is wrong with it; never holds a value.
+        reason: String,
+    },
 }
 
+/// The `Retry-After` hint of an unavailable Valkey.
+const VALKEY_RETRY_AFTER: Duration = Duration::from_secs(1);
+
 impl Adapters {
-    /// The production wiring: a lazy connection pool, an in-process cache behind the cache
-    /// probe and the in-process event bus.
+    /// The production wiring: a lazy connection pool, Valkey and Kafka clients that connect on
+    /// their first use, the key files and the in-process event bus.
     ///
-    /// Nothing here touches the network; the first connection is made by the first request that
-    /// needs it.
+    /// Nothing here touches the network; the first connection is made by the first request or
+    /// probe that needs it.
     ///
     /// # Errors
     ///
-    /// Returns [`BootstrapError::Database`] when the database URL cannot be parsed.
+    /// Returns [`BootstrapError::Database`], [`BootstrapError::Valkey`] or
+    /// [`BootstrapError::Kafka`] when the URL or the settings of the dependency are unusable.
     pub fn connect(config: &Config) -> Result<Self, BootstrapError> {
         let pool = connect_lazy(&config.database)?;
-        let cache = Arc::new(MokaCache::new());
+        let valkey = ValkeyStore::new(ValkeySettings {
+            url: config.valkey.url.clone(),
+            connect_timeout: config.valkey.connect_timeout,
+            command_timeout: config.valkey.command_timeout,
+            retry_after: VALKEY_RETRY_AFTER,
+            ca_pem: None,
+        })?;
+        let kafka = config
+            .kafka
+            .client()
+            .map_err(|(variable, reason)| BootstrapError::Kafka { variable, reason })?;
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let uuid_generator: Arc<dyn UuidGenerator> = Arc::new(UuidV7Generator);
         let (access_tokens, verifier) =
@@ -88,7 +116,9 @@ impl Adapters {
         Ok(Self {
             probes: vec![
                 Arc::new(PostgresProbe::new(pool)),
-                Arc::new(CacheProbe::new(cache)),
+                Arc::new(ValkeyProbe::new(Arc::new(valkey))),
+                Arc::new(KafkaProbe::new(Arc::new(KrafkaMetadata::new(kafka)))),
+                Arc::new(KeyMaterialProbe::new(key_files(config))),
             ],
             event_bus: event_bus(),
             clock,
@@ -125,6 +155,20 @@ impl Adapters {
         }
         self
     }
+}
+
+/// The mounted key files that readiness requires to be readable: the keys of the access tokens and
+/// of the OAuth authorization server.
+fn key_files(config: &Config) -> Vec<PathBuf> {
+    [
+        &config.auth.jwt_private_key_file,
+        &config.auth.jwt_public_key_file,
+        &config.auth.oauth_private_key_file,
+        &config.auth.oauth_public_key_file,
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .collect()
 }
 
 /// The in-process event bus; a feature story registers its subscribers here.

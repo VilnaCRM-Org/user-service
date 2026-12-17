@@ -1,4 +1,6 @@
-//! The probes: PostgreSQL and the cache.
+//! The probes: PostgreSQL, Valkey, Kafka and the key files.
 
-pub mod cache;
+pub mod kafka;
+pub mod key_material;
 pub mod postgres;
+pub mod valkey;

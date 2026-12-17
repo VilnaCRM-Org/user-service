@@ -5,6 +5,7 @@
 //! [`MessagingError::Unavailable`].
 
 pub mod consumer;
+pub mod metadata;
 pub mod producer;
 pub mod redrive;
 
@@ -21,6 +22,7 @@ use shared_domain::port::messaging::MessagingError;
 use tokio::time::error::Elapsed;
 
 pub use consumer::{KrafkaSource, SourceConfig};
+pub use metadata::KrafkaMetadata;
 pub use producer::KrafkaPublisher;
 pub use redrive::dead_letter_source;
 

@@ -4,13 +4,11 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use health_check_domain::{Dependency, HealthProbe};
-use health_check_infrastructure::CacheProbe;
 use http_body_util::BodyExt as _;
 use serde_json::Value;
 use shared_domain::NoAudit;
 use shared_infrastructure::bus::{DuplicateHandler, InMemoryCommandBus, InMemoryQueryBus};
 use shared_infrastructure::telemetry::PrometheusMetrics;
-use test_support::cache::StubCache;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
@@ -20,6 +18,13 @@ use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 use super::{Adapters, BootstrapError, event_bus, register_commands, register_queries, router};
 use crate::cli::ServeArgs;
 use crate::config::Config;
+
+const ALL: [Dependency; 4] = [
+    Dependency::Database,
+    Dependency::Cache,
+    Dependency::MessageBroker,
+    Dependency::KeyMaterial,
+];
 
 struct Answer {
     status: StatusCode,
@@ -39,6 +44,8 @@ fn healthy_probes() -> Vec<Arc<dyn HealthProbe>> {
     vec![
         Arc::new(StubProbe::healthy(Dependency::Database)),
         Arc::new(StubProbe::healthy(Dependency::Cache)),
+        Arc::new(StubProbe::healthy(Dependency::MessageBroker)),
+        Arc::new(StubProbe::healthy(Dependency::KeyMaterial)),
     ]
 }
 
@@ -118,18 +125,30 @@ async fn a_replaced_probe_decides_the_health_answer() {
 }
 
 #[tokio::test]
-async fn a_failing_cache_behind_the_cache_probe_is_reported() {
-    let cache_probe = CacheProbe::new(Arc::new(StubCache::failing()));
-    let adapters = adapters().with_probe(Arc::new(cache_probe));
+async fn a_failing_message_broker_is_reported_and_the_other_probes_keep_running() {
+    let adapters = adapters().with_probe(Arc::new(StubProbe::failing(Dependency::MessageBroker)));
 
     let answer = send(&app(adapters), get("/api/health")).await;
 
     assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(
-        answer.body.contains("Cache is not working"),
+        answer.body.contains("Message broker is not available"),
         "{}",
         answer.body
     );
+}
+
+#[tokio::test]
+async fn an_unreadable_key_material_fails_readiness_but_not_liveness() {
+    let adapters = adapters().with_probe(Arc::new(StubProbe::failing(Dependency::KeyMaterial)));
+    let app = app(adapters);
+
+    let readiness = send(&app, get("/api/health")).await;
+    let liveness = send(&app, get("/healthz")).await;
+
+    assert_eq!(readiness.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(liveness.status, StatusCode::OK);
+    assert_eq!(liveness.body, "pong");
 }
 
 #[tokio::test]
@@ -141,12 +160,12 @@ async fn with_probe_keeps_the_order_and_the_other_probes() {
         .iter()
         .map(|probe| probe.dependency())
         .collect();
-    assert_eq!(dependencies, [Dependency::Database, Dependency::Cache]);
+    assert_eq!(dependencies, ALL);
     let mut outcomes = Vec::new();
     for probe in &adapters.probes {
         outcomes.push(probe.check().await.is_ok());
     }
-    assert_eq!(outcomes, [true, false]);
+    assert_eq!(outcomes, [true, false, true, true]);
 }
 
 #[test]
@@ -165,7 +184,7 @@ fn with_probe_ignores_a_probe_of_a_dependency_that_has_no_slot() {
 }
 
 #[tokio::test]
-async fn the_production_wiring_probes_the_database_and_the_cache_without_connecting() {
+async fn the_production_wiring_probes_every_dependency_without_connecting() {
     let adapters = Adapters::connect(&config("test")).unwrap();
 
     let dependencies: Vec<_> = adapters
@@ -173,7 +192,7 @@ async fn the_production_wiring_probes_the_database_and_the_cache_without_connect
         .iter()
         .map(|probe| probe.dependency())
         .collect();
-    assert_eq!(dependencies, [Dependency::Database, Dependency::Cache]);
+    assert_eq!(dependencies, ALL);
 }
 
 #[tokio::test]
