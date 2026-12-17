@@ -176,10 +176,10 @@ fn documents_exactly_the_implemented_operations() {
             "patch /api/users/confirm",
             "delete /api/users/{id}",
             "get /api/users/{id}",
-            "delete /api/users/{id}/avatar",
-            "post /api/users/{id}/avatar",
             "patch /api/users/{id}",
             "put /api/users/{id}",
+            "delete /api/users/{id}/avatar",
+            "post /api/users/{id}/avatar",
             "post /api/users/{id}/resend-confirmation-email"
         ]
     );

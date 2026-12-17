@@ -243,7 +243,7 @@ async fn a_taken_credential_writes_nothing(pool: PgPool) {
 async fn a_failure_after_the_account_is_written_rolls_the_account_back(pool: PgPool) {
     challenge(&pool, "challenge-1").await;
     let mut broken = sign_up(1, "ann@example.com", "cred-1");
-    broken.refresh_token.token_hash = "short".to_owned();
+    broken.session.id = "s".repeat(65);
 
     let error = store(&pool).complete(&broken).await.unwrap_err();
 
