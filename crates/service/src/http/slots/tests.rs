@@ -25,8 +25,8 @@ fn paths_of(area: utoipa_axum::router::OpenApiRouter<crate::http::AppState>) -> 
 }
 
 #[test]
-fn the_oauth_area_serves_the_token_endpoint() {
-    assert_eq!(paths_of(oauth()), ["/oauth/token"]);
+fn the_oauth_area_serves_the_authorize_and_token_endpoints() {
+    assert_eq!(paths_of(oauth()), ["/oauth/authorize", "/oauth/token"]);
 }
 
 #[test]
@@ -52,6 +52,7 @@ fn the_merged_routes_hold_every_filled_area() {
     assert_eq!(
         paths_of(routes()),
         [
+            "/oauth/authorize",
             "/oauth/token",
             "/signin",
             "/token",

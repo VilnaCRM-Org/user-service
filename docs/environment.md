@@ -61,6 +61,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `OAUTH_PUBLIC_KEY_FILE` | `/run/secrets/oauth/public.pem` | Path of the mounted PEM public key of the OAuth authorization server (PHP OAUTH_PUBLIC_KEY) |
 | `OAUTH_PASSPHRASE` | empty | Passphrase of the OAuth private key; empty when the key has none |
 | `OAUTH_ENCRYPTION_KEY` | empty | Key that encrypts authorization codes and refresh tokens; a non-development value is required in prod |
+| `OAUTH_AUTHORIZE_IMPLICIT_CONSENT` | `0` | Whether the authorization endpoint grants every request of a signed-in user without a consent screen; off refuses them all |
 | `OAUTH_ENABLE_IMPLICIT_GRANT` | `0` | Whether the implicit grant is enabled |
 | `OAUTH_PERSIST_ACCESS_TOKEN` | `1` | Whether issued access tokens are stored |
 | `TWO_FACTOR_ENCRYPTION_KEY` | empty | Key that encrypts the two-factor secrets; a non-development value is required in prod |

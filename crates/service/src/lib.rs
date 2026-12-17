@@ -13,6 +13,7 @@ pub mod command;
 pub mod config;
 pub mod graphql;
 pub mod http;
+pub mod oauth_resource_owner;
 pub mod openapi;
 pub mod telemetry;
 

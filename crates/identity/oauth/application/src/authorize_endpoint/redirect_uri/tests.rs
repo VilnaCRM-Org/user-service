@@ -1,0 +1,59 @@
+use rstest::rstest;
+
+use super::*;
+
+fn registered(uris: &[&str]) -> Vec<RedirectUri> {
+    uris.iter()
+        .map(|uri| RedirectUri::parse(uri).unwrap())
+        .collect()
+}
+
+#[rstest]
+#[case::exact("https://example.com", true)]
+#[case::another_path("https://example.com/cb", false)]
+#[case::another_host("https://evil.example.com", false)]
+#[case::a_different_case("https://EXAMPLE.com", false)]
+#[case::a_prefix("https://example.com?x=1", false)]
+fn a_remote_uri_must_match_exactly(#[case] requested: &str, #[case] expected: bool) {
+    assert_eq!(
+        is_registered(requested, &registered(&["https://example.com"])),
+        expected
+    );
+}
+
+#[rstest]
+#[case::the_same_port("http://127.0.0.1:8080/cb", true)]
+#[case::another_port("http://127.0.0.1:9999/cb", true)]
+#[case::no_port("http://127.0.0.1/cb", true)]
+#[case::another_path("http://127.0.0.1:9999/other", false)]
+#[case::another_host("http://127.0.0.2:8080/cb", false)]
+#[case::another_scheme("https://127.0.0.1:8080/cb", false)]
+fn a_loopback_uri_may_change_its_port(#[case] requested: &str, #[case] expected: bool) {
+    assert_eq!(
+        is_registered(requested, &registered(&["http://127.0.0.1:8080/cb"])),
+        expected
+    );
+}
+
+#[test]
+fn an_ipv6_loopback_uri_may_change_its_port() {
+    let known = registered(&["http://[::1]:3000/cb", "not-a-uri"]);
+
+    assert!(is_registered("http://[::1]:4000/cb", &known));
+    assert!(!is_registered("http://[::2]:4000/cb", &known));
+    assert!(!is_registered("http://[::1:4000/cb", &known));
+}
+
+#[test]
+fn the_userinfo_is_part_of_the_comparison() {
+    let known = registered(&["http://user@127.0.0.1:3000/cb"]);
+
+    assert!(is_registered("http://user@127.0.0.1:4000/cb", &known));
+    assert!(!is_registered("http://127.0.0.1:4000/cb", &known));
+}
+
+#[test]
+fn a_client_without_uris_matches_nothing() {
+    assert!(!is_registered("https://example.com", &[]));
+    assert!(!is_registered("http://127.0.0.1:1/cb", &[]));
+}

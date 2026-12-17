@@ -94,6 +94,7 @@ fn documents_exactly_the_implemented_operations() {
         operations,
         [
             "get /api/health",
+            "get /api/oauth/authorize",
             "post /api/oauth/token",
             "post /api/signin",
             "post /api/token",

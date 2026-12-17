@@ -247,3 +247,27 @@ async fn a_failing_registry_is_unavailable() {
         Err(TokenError::Unavailable)
     );
 }
+
+#[tokio::test]
+async fn a_public_client_skips_the_active_and_grant_checks_as_in_league() {
+    let body = r#"{"client_id":"PublicId"}"#;
+    let mut inactive = public().with_grants(vec![Grant::RefreshToken]);
+    inactive.active = false;
+
+    let client = authenticate(vec![inactive], &request(body, None), false)
+        .await
+        .unwrap();
+
+    assert_eq!(client.id.as_str(), "PublicId");
+}
+
+#[tokio::test]
+async fn a_confidential_client_is_checked_for_activity_and_grant() {
+    let mut inactive = crate::fakes::confidential();
+    inactive.active = false;
+
+    assert_eq!(
+        authenticate(vec![inactive], &request("{}", Some(BASIC_OK)), false).await,
+        Err(invalid_client())
+    );
+}

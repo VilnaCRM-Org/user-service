@@ -61,6 +61,7 @@ const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
     ("KAFKA_SECURITY_PROTOCOL", "plaintext"),
     ("MAIL_PAYLOAD_ENCRYPTION_KEY", ""),
     ("MAIL_SENDER", "vilnaCRM@example.com"),
+    ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "0"),
     ("OAUTH_ENABLE_IMPLICIT_GRANT", "0"),
     ("OAUTH_ENCRYPTION_KEY", ""),
     ("OAUTH_FACEBOOK_CLIENT_ID", ""),

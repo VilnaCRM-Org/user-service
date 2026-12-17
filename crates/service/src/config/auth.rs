@@ -44,6 +44,8 @@ group! {
             "Key that encrypts authorization codes and refresh tokens; a non-development value is required in prod";
         oauth_enable_implicit_grant: bool = "OAUTH_ENABLE_IMPLICIT_GRANT" "oauth-enable-implicit-grant", Fallback::Value("0"), read::flag,
             "Whether the implicit grant is enabled";
+        oauth_authorize_implicit_consent: bool = "OAUTH_AUTHORIZE_IMPLICIT_CONSENT" "oauth-authorize-implicit-consent", Fallback::Value("0"), read::flag,
+            "Whether the authorization endpoint grants every request of a signed-in user without a consent screen; off refuses them all";
         oauth_persist_access_token: bool = "OAUTH_PERSIST_ACCESS_TOKEN" "oauth-persist-access-token", Fallback::Value("1"), read::flag,
             "Whether issued access tokens are stored";
         two_factor_encryption_key: Secret = "TWO_FACTOR_ENCRYPTION_KEY" "two-factor-encryption-key", Fallback::Value(""), read::secret,

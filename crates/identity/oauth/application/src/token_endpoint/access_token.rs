@@ -40,6 +40,10 @@ pub struct AccessTokenSettings {
 /// A token that was issued.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssuedAccessToken {
+    /// The identifier of the token record (the `jti` of the signed token).
+    pub id: TokenId,
+    /// Whether the record was stored, so that a refresh token may point to it.
+    pub stored: bool,
     /// The signed token.
     pub token: String,
     /// Seconds until it expires.
@@ -101,6 +105,8 @@ impl AccessTokenIssuance {
             .sign(&token, self.settings.lifetime)
             .map_err(|_failed| TokenError::Unavailable)?;
         Ok(IssuedAccessToken {
+            id: token.id,
+            stored: self.settings.persist,
             token: signed,
             expires_in: self.settings.lifetime.as_secs(),
         })

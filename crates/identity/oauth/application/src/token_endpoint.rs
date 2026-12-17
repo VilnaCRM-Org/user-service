@@ -12,9 +12,11 @@
 pub mod access_token;
 pub mod client;
 pub mod error;
+pub mod refresh_token_issuance;
 pub mod request;
 pub mod response;
 pub mod scopes;
+pub mod sealer;
 
 use std::collections::HashMap;
 use std::sync::Arc;
