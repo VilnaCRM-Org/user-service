@@ -15,6 +15,7 @@ pub mod password_reset_confirmation;
 pub mod password_reset_tokens;
 pub mod pending_two_factor;
 pub mod profile_updates;
+pub mod reaper;
 pub mod recovery_codes;
 pub mod refresh_tokens;
 pub mod sessions;

@@ -30,6 +30,8 @@ mod pending_two_factor;
 #[cfg(test)]
 mod profile_updates;
 #[cfg(test)]
+mod reaper;
+#[cfg(test)]
 mod refresh_tokens;
 #[cfg(test)]
 mod registrations;

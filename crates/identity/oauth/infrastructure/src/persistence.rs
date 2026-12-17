@@ -13,6 +13,7 @@ pub mod authorization_code;
 pub mod client;
 pub mod credentials_revoker;
 mod json;
+pub mod reaper;
 pub mod refresh_token;
 mod token_table;
 

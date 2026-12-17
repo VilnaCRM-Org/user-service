@@ -102,7 +102,7 @@ const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
         "/tmp/user-service-worker.heartbeat",
     ),
     ("WORKER_HEARTBEAT_MAX_AGE_SECONDS", "60"),
-    ("OUTBOX_PUBLISHED_RETENTION_DAYS", "7"),
+    ("OUTBOX_PUBLISHED_RETENTION_DAYS", "14"),
     ("CONSUMER_MAX_ATTEMPTS", "3"),
     ("CONSUMER_POLL_WAIT_MS", "1000"),
     (
