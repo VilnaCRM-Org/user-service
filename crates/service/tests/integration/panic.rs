@@ -64,6 +64,8 @@ fn config() -> Config {
         panic!("`serve` arguments expected");
     };
     args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
+    args.auth.two_factor_encryption_key =
+        Some("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=".to_owned());
     Config::from_args(args).unwrap()
 }
 

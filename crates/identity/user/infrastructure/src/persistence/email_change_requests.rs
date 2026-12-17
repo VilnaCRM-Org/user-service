@@ -208,12 +208,7 @@ impl PgEmailChangeRequests {
         kind: RequestKind,
         token_hash: &str,
     ) -> Result<Option<Uuid>, sqlx::Error> {
-        sqlx::query_scalar::<_, String>(owner_statement(kind))
-            .bind(token_hash)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(|id| Uuid::parse(&id).map_err(|error| sqlx::Error::Decode(Box::new(error))))
-            .transpose()
+        owner_of(&self.pool, kind, token_hash).await
     }
 
     /// Settles the request. Another account may take the address between the check and the write
@@ -300,7 +295,9 @@ impl PgEmailChangeRequests {
         connection: &mut PgConnection,
         claim: &Claim<'_>,
     ) -> Result<Option<Locked>, sqlx::Error> {
-        let Some(owner) = self.find_owner(claim.kind, claim.token_hash).await? else {
+        // On the connection of the transaction: a second connection from the pool would deadlock a
+        // pool whose connections all hold a transaction that waits for one.
+        let Some(owner) = owner_of(&mut *connection, claim.kind, claim.token_hash).await? else {
             return Ok(None);
         };
         let Some((user, sequence)) = users::lock_on(connection, owner).await? else {
@@ -411,6 +408,23 @@ async fn take_on(
         .fetch_optional(connection)
         .await?
         .map(|row| request_of(&row))
+        .transpose()
+}
+
+/// The owner of the request that holds the token, read through `executor`.
+async fn owner_of<'e, E>(
+    executor: E,
+    kind: RequestKind,
+    token_hash: &str,
+) -> Result<Option<Uuid>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query_scalar::<_, String>(owner_statement(kind))
+        .bind(token_hash)
+        .fetch_optional(executor)
+        .await?
+        .map(|id| Uuid::parse(&id).map_err(|error| sqlx::Error::Decode(Box::new(error))))
         .transpose()
 }
 
