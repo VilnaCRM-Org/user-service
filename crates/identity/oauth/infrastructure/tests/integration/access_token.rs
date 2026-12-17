@@ -9,7 +9,7 @@ use oauth_infrastructure::persistence::refresh_token::PgRefreshTokenRepository;
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 
-use crate::support::{access_token, clock, refresh_token, token_id};
+use crate::support::{access_token, after, clock, refresh_token, token_id};
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_saved_token_is_found_as_it_was_saved(pool: PgPool) {
@@ -82,10 +82,9 @@ async fn clearing_removes_the_expired_tokens_and_unlinks_their_refresh_tokens(po
         .await
         .unwrap();
     clock.advance(Duration::from_mins(30));
-    tokens
-        .save(&access_token("fresh", "alpha", None))
-        .await
-        .unwrap();
+    let mut fresh = access_token("fresh", "alpha", None);
+    fresh.expiry = after(Duration::from_mins(90));
+    tokens.save(&fresh).await.unwrap();
     refresh
         .save(&refresh_token("r-fresh", Some("fresh")))
         .await
@@ -147,7 +146,7 @@ async fn a_database_without_the_tables_fails_every_operation(pool: PgPool) {
 async fn a_stored_row_the_model_refuses_is_a_store_error(pool: PgPool) {
     sqlx::query(
         "INSERT INTO oauth2_access_tokens (identifier, expiry, scopes, client) \
-         VALUES ('t1', 'infinity', '{\"a\":1}', 'alpha')",
+         VALUES ('t1', '2999-01-01', '{\"a\":1}', 'alpha')",
     )
     .execute(&pool)
     .await

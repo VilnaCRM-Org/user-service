@@ -9,7 +9,7 @@ use oauth_infrastructure::persistence::refresh_token::PgRefreshTokenRepository;
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 
-use crate::support::{access_token, clock, refresh_token, token_id};
+use crate::support::{access_token, after, clock, refresh_token, token_id};
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_saved_token_is_found_as_it_was_saved(pool: PgPool) {
@@ -59,7 +59,9 @@ async fn an_expired_token_is_not_found_and_is_cleared_alone(pool: PgPool) {
     let refresh = PgRefreshTokenRepository::new(pool, port);
     refresh.save(&refresh_token("r-old", None)).await.unwrap();
     clock.advance(Duration::from_hours(24 * 29));
-    refresh.save(&refresh_token("r-new", None)).await.unwrap();
+    let mut new = refresh_token("r-new", None);
+    new.expiry = after(Duration::from_hours(24 * 59));
+    refresh.save(&new).await.unwrap();
     clock.advance(Duration::from_hours(25));
 
     let found = refresh.find(&token_id("r-old")).await.unwrap();

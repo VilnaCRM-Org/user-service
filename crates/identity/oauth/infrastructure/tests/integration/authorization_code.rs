@@ -38,7 +38,7 @@ async fn an_expired_code_is_not_found_and_is_cleared(pool: PgPool) {
     let (clock, port) = clock();
     let codes = PgAuthorizationCodeRepository::new(pool.clone(), port);
     codes.save(&code("c1", "alpha", None)).await.unwrap();
-    clock.advance(Duration::from_mins(10));
+    clock.advance(Duration::from_mins(11));
 
     let found = codes.find(&token_id("c1")).await.unwrap();
     let cleared = codes.clear_expired().await.unwrap();
