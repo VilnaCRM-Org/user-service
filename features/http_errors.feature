@@ -49,6 +49,6 @@ Feature: HTTP surface
     Then the response should have header "x-request-id"
     And the response should have header "x-content-type-options" with value "nosniff"
     And the response should have header "x-frame-options" with value "DENY"
-    And the response should have header "referrer-policy" with value "no-referrer"
+    And the response should have header "referrer-policy" with value "strict-origin-when-cross-origin"
     And the response should have header "content-security-policy" containing "frame-ancestors 'none'"
     And the response should not have header "server"

@@ -27,6 +27,11 @@ async fn request_is_sent(world: &mut AppWorld, method: String, path: String) {
     world.send(&method, &path, None, "").await;
 }
 
+#[when(regex = r#"^I send a "(\w+)" request to "([^"]*)"$"#)]
+async fn i_send_a_request(world: &mut AppWorld, method: String, path: String) {
+    world.send(&method, &path, None, "").await;
+}
+
 #[when(regex = r#"^(\w+) request is sen[dt] to "([^"]*)" with body:$"#)]
 async fn request_is_sent_with_body(
     world: &mut AppWorld,
