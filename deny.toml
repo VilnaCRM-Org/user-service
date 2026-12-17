@@ -28,6 +28,15 @@ allow = [
     "Zlib",
     "CDLA-Permissive-2.0",
 ]
+# webauthn-rs is MPL-2.0 (file-level copyleft). The exception is scoped to the crates of that project, which the
+# passkey feature (FR passkeys, story 11.x) needs; no other MPL-2.0 crate is allowed.
+exceptions = [
+    { allow = ["MPL-2.0"], crate = "webauthn-rs" },
+    { allow = ["MPL-2.0"], crate = "webauthn-rs-core" },
+    { allow = ["MPL-2.0"], crate = "webauthn-rs-proto" },
+    { allow = ["MPL-2.0"], crate = "webauthn-attestation-ca" },
+    { allow = ["MPL-2.0"], crate = "crypto-glue" },
+]
 confidence-threshold = 0.93
 unused-allowed-license = "allow"
 

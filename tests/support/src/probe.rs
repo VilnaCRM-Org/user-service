@@ -58,7 +58,6 @@ impl HealthProbe for StubProbe {
         self.dependency
     }
 
-    #[expect(clippy::panic, reason = "the panicking probe exists to panic")]
     async fn check(&self) -> Result<(), BoxError> {
         match self.behaviour {
             Behaviour::Healthy => Ok(()),

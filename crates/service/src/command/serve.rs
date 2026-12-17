@@ -144,7 +144,6 @@ fn failed(error: &BoxError) -> ExitCode {
 
 /// Serves until a signal arrives: 0 when every request finished, 1 when the grace period ended
 /// with a connection open or the service failed (an entry `serve failed` says why).
-#[must_use]
 pub fn run(config: &Config) -> ExitCode {
     match start(config) {
         Ok(Shutdown::Drained) => ExitCode::SUCCESS,
@@ -160,7 +159,6 @@ fn report(errors: &ConfigErrors) -> Result<(), BoxError> {
 }
 
 /// Reports an invalid configuration as one JSON entry per problem and returns 2.
-#[must_use]
 pub fn reject(errors: &ConfigErrors) -> ExitCode {
     drop(report(errors));
     ExitCode::from(crate::command::REJECTED)

@@ -2,3 +2,8 @@
 # with a dated comment above it.
 [extend]
 useDefault = true
+
+# The PHP tree is read-only reference material until story 16.6 deletes it; it is not scanned.
+[[allowlists]]
+description = "legacy PHP tree"
+paths = ['''^legacy/''']

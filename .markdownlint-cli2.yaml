@@ -7,6 +7,7 @@ config:
   MD041: false # README starts with the banner
 ignores:
   - CHANGELOG.md
+  - legacy/**
   - specs/**
   - target/**
   - .tools/**

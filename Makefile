@@ -472,7 +472,7 @@ lint-markdown: ## Lint the Markdown files
 
 lint-shell: ## Lint shell scripts, hooks and Bats files
 	$(REQUIRE_DOCKER)
-	$(DOCKER_RUN) -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) --severity=style $$(git ls-files --cached --others --exclude-standard -- '*.sh' '*.bash' '*.bats' '.githooks/*')
+	$(DOCKER_RUN) -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) --severity=style $$(git ls-files --cached --others --exclude-standard -- '*.sh' '*.bash' '*.bats' '.githooks/*' ':!legacy/')
 
 lint-docker: ## Lint the Dockerfile
 	$(REQUIRE_DOCKER)

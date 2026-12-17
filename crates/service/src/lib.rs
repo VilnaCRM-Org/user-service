@@ -20,7 +20,6 @@ pub mod telemetry;
 ///
 /// `.env` is loaded first, while the process is still single-threaded; a variable of the process
 /// environment wins over the file. Then the command line is parsed and the command runs.
-#[must_use]
 pub fn run() -> ExitCode {
     let _loaded = dotenvy::dotenv();
     let mut stdout = std::io::stdout();

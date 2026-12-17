@@ -37,10 +37,6 @@ impl TestRng {
 
     /// A generator for the value of `TEST_SEED` (`None` when it is unset); panics like
     /// [`TestRng::from_env`].
-    #[expect(
-        clippy::panic,
-        reason = "a test run without a usable seed must fail loudly and name TEST_SEED"
-    )]
     pub(crate) fn from_raw_seed(raw: Option<&str>) -> Self {
         match parse_seed(raw) {
             Ok(seed) => Self::from_seed(seed),

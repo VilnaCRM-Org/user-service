@@ -16,10 +16,6 @@ use crate::seed::TestRng;
 /// # Panics
 ///
 /// Never in practice: the generated text satisfies the invariants.
-#[expect(
-    clippy::expect_used,
-    reason = "generated text always satisfies the invariants; a failure is a defect of the fixture"
-)]
 pub fn example_name(rng: &mut TestRng) -> ExampleApiResourceName {
     let text: String = Sentence(1..8).fake_with_rng(rng.rng());
     let limited = text
@@ -34,10 +30,6 @@ pub fn example_name(rng: &mut TestRng) -> ExampleApiResourceName {
 /// # Panics
 ///
 /// Never in practice: the generated text satisfies the invariants.
-#[expect(
-    clippy::expect_used,
-    reason = "generated text always satisfies the invariants; a failure is a defect of the fixture"
-)]
 pub fn example_description(rng: &mut TestRng) -> ExampleApiResourceDescription {
     let text: String = Paragraph(1..3).fake_with_rng(rng.rng());
     let limited = text

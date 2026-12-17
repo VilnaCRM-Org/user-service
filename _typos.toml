@@ -11,6 +11,7 @@ extend-exclude = [
     "Cargo.lock",
     "CHANGELOG.md",
     "LICENSE",
+    "legacy/",
     "specs/",
     "tests/Load/pnpm-lock.yaml",
     "tests/CLI/bats/fixtures/",

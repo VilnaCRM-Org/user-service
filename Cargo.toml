@@ -20,7 +20,7 @@ members = [
 version = "0.1.0"
 edition = "2024"
 # The same full version as `rust-toolchain.toml` and the builder image tag (NFR13, G31 rule (c)).
-rust-version = "1.99.1"
+rust-version = "1.100.1"
 license = "CC0-1.0"
 publish = false
 # Service identity: the OpenAPI title is "<description> API" and the contact URL is `repository`.

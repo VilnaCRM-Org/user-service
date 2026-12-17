@@ -52,7 +52,6 @@ fn target_host(host: Option<&str>) -> Option<IpAddr> {
 /// The address is `--host` / `APP_HOST` (loopback by default). The exit status is 0 when the
 /// answer is 200 and 1 otherwise, including an unparsable host or port, a refused connection and a
 /// timeout. Prints nothing.
-#[must_use]
 pub fn run(args: &HealthcheckArgs) -> ExitCode {
     let port = args
         .port

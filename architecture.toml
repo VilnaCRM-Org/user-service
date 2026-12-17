@@ -30,18 +30,34 @@ external = [
     "async-trait",
     "axum",
     "futures-util",
+    "http",
     "humantime",
     "serde",
+    "serde_json",
     "thiserror",
+    "time",
     "tokio",
+    "tower",
     "tracing",
+    "ulid",
     "utoipa",
     "utoipa-axum",
     "uuid",
     "validator",
 ]
 dev_external = ["http-body-util", "proptest", "rstest", "serde_json", "tokio", "tower"]
-forbidden_transitive = ["aws-config", "aws-sdk-sqs", "moka", "sqlx"]
+# Ports only: no storage, broker, mail or object-store client may be reachable from this layer.
+# The aws entries stay until story 1.5 removes the template AWS wiring; story 16.6 deletes them.
+forbidden_transitive = [
+    "aws-config",
+    "aws-sdk-sqs",
+    "krafka",
+    "lettre",
+    "moka",
+    "object_store",
+    "redis",
+    "sqlx",
+]
 
 [[layer]]
 name = "infrastructure"
@@ -49,17 +65,48 @@ crates = ["*-infrastructure"]
 directory = "infrastructure"
 depends_on = ["domain", "infrastructure"]
 dev_depends_on = ["test-support"]
+# The aws entries stay until story 1.5 removes the template AWS wiring (health-check and shared infrastructure
+# still use it); story 16.6 deletes them. No new code uses them.
 external = [
+    "aes-gcm",
+    "argon2",
     "async-trait",
     "aws-config",
     "aws-sdk-sqs",
+    "base64",
+    "bcrypt",
+    "futures-util",
+    "hmac",
+    "image",
+    "jsonwebtoken",
+    "kamadak-exif",
+    "krafka",
+    "lettre",
+    "minijinja",
     "moka",
+    "oauth2",
+    "object_store",
+    "open-feature",
+    "open-feature-ofrep",
+    "rand",
+    "redis",
+    "reqwest",
+    "serde",
+    "serde_json",
+    "sha2",
     "sqlx",
+    "subtle",
     "thiserror",
+    "time",
+    "tokio",
+    "totp-rs",
     "tracing",
+    "tracing-subscriber",
+    "ulid",
     "uuid",
+    "webauthn-rs",
 ]
-dev_external = ["aws-smithy-mocks", "rstest", "tokio"]
+dev_external = ["aws-smithy-mocks", "proptest", "rstest", "serde_json", "tokio"]
 forbidden_transitive = ["async-graphql", "axum", "utoipa"]
 
 [[layer]]
