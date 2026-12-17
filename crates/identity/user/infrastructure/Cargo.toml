@@ -15,16 +15,21 @@ async-trait.workspace = true
 base64.workspace = true
 bcrypt.workspace = true
 image.workspace = true
+jsonwebtoken.workspace = true
 kamadak-exif.workspace = true
 rand.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
+shared-domain.workspace = true
 subtle.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 user-domain.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
 rstest.workspace = true
+test-support.workspace = true
 
 [lints]
 workspace = true

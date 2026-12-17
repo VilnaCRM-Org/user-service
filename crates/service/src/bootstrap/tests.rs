@@ -15,6 +15,7 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
 use tower::ServiceExt as _;
+use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{Adapters, BootstrapError, event_bus, register_commands, register_queries, router};
 use crate::cli::ServeArgs;
@@ -49,6 +50,8 @@ fn adapters() -> Adapters {
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
         metrics: Arc::new(PrometheusMetrics::new()),
         audit: Arc::new(NoAudit),
+        access_tokens: Arc::new(UnavailableIssuer),
+        verifier: Arc::new(UnavailableVerifier),
     }
 }
 
@@ -206,4 +209,26 @@ fn the_database_error_keeps_its_message_and_source() {
 
     assert_eq!(error.to_string(), "invalid database settings");
     assert!(std::error::Error::source(&error).is_some());
+}
+
+#[tokio::test]
+async fn a_replaced_clock_moves_the_tokens_with_it() {
+    use test_support::keys::{jwt_private_key_file, jwt_public_key_file};
+
+    let mut args = ServeArgs {
+        app_env: Some("test".to_owned()),
+        ..ServeArgs::default()
+    };
+    args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
+    args.auth.jwt_private_key_file = Some(jwt_private_key_file().to_str().unwrap().to_owned());
+    args.auth.jwt_public_key_file = Some(jwt_public_key_file().to_str().unwrap().to_owned());
+    let config = Config::from_args(args).unwrap();
+    let clock = Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH));
+
+    let adapters = adapters().with_clock(&config, Arc::<FakeClock>::clone(&clock));
+
+    let token = adapters.access_tokens.issue("user-1", "session-1").unwrap();
+    assert!(adapters.verifier.verify(&token).is_ok());
+    clock.advance(std::time::Duration::from_secs(901));
+    assert!(adapters.verifier.verify(&token).is_err());
 }

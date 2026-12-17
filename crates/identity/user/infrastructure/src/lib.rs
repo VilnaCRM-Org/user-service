@@ -6,3 +6,4 @@
 
 pub mod avatar;
 pub mod crypto;
+pub mod jwt;

@@ -33,6 +33,8 @@ tracing-subscriber.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
 utoipa-swagger-ui.workspace = true
+user-domain.workspace = true
+user-infrastructure.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true

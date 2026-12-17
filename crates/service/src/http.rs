@@ -4,7 +4,9 @@ use axum::extract::FromRef;
 use health_check_application::HealthCheckState;
 use shared_domain::{AuditLog, Metrics, Translator};
 use std::sync::Arc;
+use user_domain::access_token::AccessTokenVerifier;
 
+pub mod auth;
 pub mod client_address;
 pub mod cors;
 pub mod docs;
@@ -28,4 +30,6 @@ pub struct AppState {
     pub audit: Arc<dyn AuditLog>,
     /// The message catalogue, for the text of problems and GraphQL errors.
     pub translator: Arc<dyn Translator>,
+    /// Verifies the access token of every request.
+    pub verifier: Arc<dyn AccessTokenVerifier>,
 }

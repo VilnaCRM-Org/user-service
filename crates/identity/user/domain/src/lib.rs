@@ -4,6 +4,7 @@
 //! This crate is framework-free. It depends on domain crates only: its own context and the shared
 //! kernel, never another bounded context.
 
+pub mod access_token;
 pub mod avatar;
 pub mod credential;
 pub mod user;

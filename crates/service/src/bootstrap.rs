@@ -24,10 +24,14 @@ use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 
+use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
+
 use crate::config::{AppEnv, Config};
 use crate::graphql::schema;
 use crate::http::AppState;
 use crate::http::router::assemble;
+
+mod access_tokens;
 
 /// Every driven port of the application.
 #[derive(Debug)]
@@ -44,6 +48,10 @@ pub struct Adapters {
     pub metrics: Arc<PrometheusMetrics>,
     /// The `auth_audit` channel.
     pub audit: Arc<dyn AuditLog>,
+    /// Signs the access tokens of the sessions.
+    pub access_tokens: Arc<dyn AccessTokenIssuer>,
+    /// Verifies the access token of every request.
+    pub verifier: Arc<dyn AccessTokenVerifier>,
 }
 
 /// The application could not be wired.
@@ -73,17 +81,35 @@ impl Adapters {
     pub fn connect(config: &Config) -> Result<Self, BootstrapError> {
         let pool = connect_lazy(&config.database)?;
         let cache = Arc::new(MokaCache::new());
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let uuid_generator: Arc<dyn UuidGenerator> = Arc::new(UuidV7Generator);
+        let (access_tokens, verifier) =
+            access_tokens::access_tokens(config, &clock, &uuid_generator);
         Ok(Self {
             probes: vec![
                 Arc::new(PostgresProbe::new(pool)),
                 Arc::new(CacheProbe::new(cache)),
             ],
             event_bus: event_bus(),
-            clock: Arc::new(SystemClock),
-            uuid_generator: Arc::new(UuidV7Generator),
+            clock,
+            uuid_generator,
             metrics: Arc::new(PrometheusMetrics::new()),
             audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
+            access_tokens,
+            verifier,
         })
+    }
+
+    /// Replaces the clock; the access-token issuer and verifier follow it, so that a test that
+    /// moves the clock moves the lifetime of the tokens with it.
+    #[must_use]
+    pub fn with_clock(mut self, config: &Config, clock: Arc<dyn Clock>) -> Self {
+        let (access_tokens, verifier) =
+            access_tokens::access_tokens(config, &clock, &self.uuid_generator);
+        self.access_tokens = access_tokens;
+        self.verifier = verifier;
+        self.clock = clock;
+        self
     }
 
     /// Replaces the probe of the same dependency; the order and the other probes are kept.
@@ -155,6 +181,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         metrics,
         audit: adapters.audit,
         translator,
+        verifier: adapters.verifier,
     };
     Ok(assemble(&state, schema, config))
 }

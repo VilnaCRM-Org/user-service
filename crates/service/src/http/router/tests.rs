@@ -19,7 +19,10 @@ use crate::config::Config;
 use crate::graphql::handler::EXPLORER_CONTENT_SECURITY_POLICY;
 use crate::http::docs::DOCS_CONTENT_SECURITY_POLICY;
 use crate::http::headers::DEFAULT_CONTENT_SECURITY_POLICY;
+use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
 use tower::ServiceExt as _;
+use user_domain::access_token::AccessTokenIssuer as _;
+use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier, UnavailableIssuer};
 
 /// Method, path, body, expected status and expected content security policy.
 type Route<'a> = (Method, String, Option<&'a str>, StatusCode, &'a str);
@@ -44,6 +47,19 @@ fn config(app_env: &str) -> Config {
     Config::from_args(args).unwrap()
 }
 
+/// The clock of the adapters: the epoch, at which the token of [`request`] is valid.
+fn clock() -> FakeClock {
+    FakeClock::at(std::time::SystemTime::UNIX_EPOCH)
+}
+
+fn jwt_settings() -> JwtSettings {
+    JwtSettings {
+        issuer: "vilnacrm-user-service".to_owned(),
+        audience: "vilnacrm-api".to_owned(),
+        ttl: Duration::from_mins(15),
+    }
+}
+
 fn adapters() -> Adapters {
     let probes: Vec<Arc<dyn HealthProbe>> = vec![
         Arc::new(StubProbe::healthy(Dependency::Database)),
@@ -56,6 +72,10 @@ fn adapters() -> Adapters {
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
         metrics: Arc::new(PrometheusMetrics::new()),
         audit: Arc::new(NoAudit),
+        access_tokens: Arc::new(UnavailableIssuer),
+        verifier: Arc::new(
+            JwtVerifier::new(JWT_PUBLIC_PEM, jwt_settings(), Arc::new(clock())).unwrap(),
+        ),
     }
 }
 
@@ -75,8 +95,21 @@ async fn send(app_env: &str, request: Request<Body>) -> Answer {
     send_to(&app, request).await
 }
 
+/// A request of a signed-in user.
 fn request(method: Method, path: &str, body: Option<&str>) -> Request<Body> {
-    let builder = Request::builder().method(method).uri(path);
+    let token = JwtIssuer::new(
+        JWT_PRIVATE_PEM,
+        jwt_settings(),
+        Arc::new(clock()),
+        Arc::new(SequenceUuidGenerator::starting_at(1)),
+    )
+    .unwrap()
+    .issue("user-1", "session-1")
+    .unwrap();
+    let builder = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"));
     match body {
         Some(body) => builder
             .header(header::CONTENT_TYPE, "application/json")
@@ -494,6 +527,7 @@ fn handlers_use_only_the_problem_aware_extractors() {
         .map(|(file, _)| (*file).to_owned())
         .chain(
             [
+                "http/auth.rs",
                 "http/client_address.rs",
                 "http/cors.rs",
                 "http/headers.rs",
