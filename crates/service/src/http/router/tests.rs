@@ -9,6 +9,7 @@ use http_body_util::BodyExt as _;
 use serde_json::Value;
 use shared_domain::NoAudit;
 use shared_infrastructure::telemetry::PrometheusMetrics;
+use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
@@ -81,6 +82,7 @@ fn adapters() -> Adapters {
         ),
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new()),
+        account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
     }
 }
 
@@ -712,11 +714,13 @@ const OTHER: &str = "8be90127-9840-4235-a6da-39b8debfb221";
 
 fn with_users() -> Adapters {
     let mut adapters = adapters();
-    adapters.users = Arc::new(
+    let users = Arc::new(
         InMemoryUsers::new()
             .with(record(OWNER, "owner@example.com"))
             .with(record(OTHER, "other@example.com")),
     );
+    adapters.account_remover = Arc::new(FakeAccountRemover::new(Arc::clone(&users)));
+    adapters.users = users;
     adapters
 }
 
@@ -899,4 +903,57 @@ async fn a_token_of_a_deleted_account_reads_as_nothing() {
 
     assert_eq!(body["data"]["meUser"], Value::Null);
     assert_eq!(body["data"]["users"]["totalCount"], 0);
+}
+
+#[tokio::test]
+async fn the_owner_deletes_the_own_account_and_a_second_delete_is_404() {
+    let app = router(with_users(), &config("test")).unwrap();
+    let path = format!("/api/users/{OWNER}");
+
+    let first = send_to(&app, request_as(OWNER, Method::DELETE, &path, None)).await;
+    let read = send_to(&app, request_as(OWNER, Method::GET, &path, None)).await;
+    let again = send_to(&app, request_as(OWNER, Method::DELETE, &path, None)).await;
+
+    assert_eq!(first.status, StatusCode::NO_CONTENT);
+    assert_eq!(first.body.len(), 0);
+    assert_eq!(read.status, StatusCode::NOT_FOUND);
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn deleting_another_users_account_is_403_and_an_anonymous_delete_is_401() {
+    let app = router(with_users(), &config("test")).unwrap();
+    let path = format!("/api/users/{OTHER}");
+
+    let other = send_to(&app, request_as(OWNER, Method::DELETE, &path, None)).await;
+    let anonymous = send_to(&app, Request::delete(&path).body(Body::empty()).unwrap()).await;
+
+    assert_eq!(other.status, StatusCode::FORBIDDEN);
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn graphql_deletes_the_own_account_and_words_a_missing_one_with_the_iri() {
+    let iri = format!("/api/users/{OWNER}");
+    let mutation = format!(
+        r#"mutation {{ deleteUser(input: {{ id: "{iri}", clientMutationId: "m" }}) {{ clientMutationId user {{ id }} }} }}"#
+    );
+
+    let done = graphql(Some(OWNER), &mutation).await;
+    let missing = graphql(
+        Some(OWNER),
+        &mutation.replace(OWNER, "8be90127-9840-4235-a6da-39b8debfb999"),
+    )
+    .await;
+
+    assert_eq!(
+        done["data"]["deleteUser"],
+        serde_json::json!({"clientMutationId": "m", "user": {"id": iri}})
+    );
+    let error = &missing["errors"][0];
+    assert_eq!(error["extensions"]["code"], "USER_NOT_FOUND");
+    assert_eq!(
+        error["message"],
+        "Item \"/api/users/8be90127-9840-4235-a6da-39b8debfb999\" not found."
+    );
 }

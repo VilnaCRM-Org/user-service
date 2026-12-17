@@ -4,6 +4,8 @@
 //! they are. Every function returns a router without state; the state is supplied once, by the
 //! router assembly.
 
+use user_application::http as user_http;
+use user_application::http::delete_user;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::http::AppState;
@@ -17,7 +19,7 @@ pub fn auth() -> OpenApiRouter<AppState> {
 /// Routes of registration, confirmation, reads and deletion of users.
 #[must_use]
 pub fn users() -> OpenApiRouter<AppState> {
-    user_application::http::router()
+    user_http::router().merge(delete_user::router())
 }
 
 /// Routes of two-factor authentication.

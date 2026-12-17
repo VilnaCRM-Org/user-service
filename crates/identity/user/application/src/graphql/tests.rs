@@ -36,3 +36,11 @@ fn the_area_adds_the_three_query_fields_and_the_user_type() {
 fn the_query_object_has_a_debug_form_without_its_fields() {
     assert_eq!(format!("{:?}", UsersQuery::default()), "UsersQuery { .. }");
 }
+
+#[test]
+fn the_mutation_object_has_a_debug_form_without_its_fields() {
+    assert_eq!(
+        format!("{:?}", super::UsersMutation::default()),
+        "UsersMutation { .. }"
+    );
+}

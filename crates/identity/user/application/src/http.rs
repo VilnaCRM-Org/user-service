@@ -2,6 +2,7 @@
 //! them.
 
 pub mod caller;
+pub mod delete_user;
 pub mod get_user;
 pub mod list_users;
 

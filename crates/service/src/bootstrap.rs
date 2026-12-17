@@ -29,12 +29,16 @@ use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
 
+use user_application::command::delete_user::{DeleteUser, DeleteUserHandler, DeleteUserPorts};
+use user_application::deletion::UserDeletionCleanups;
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
 use user_application::query::me_user::{MeUser, MeUserHandler};
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
+use user_domain::deletion::AccountRemover;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
+use user_infrastructure::persistence::PgAccountRemover;
 use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::config::{AppEnv, Config};
@@ -68,6 +72,8 @@ pub struct Adapters {
     pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
     /// The users, behind their read cache.
     pub users: Arc<dyn UserRepository>,
+    /// Removes an account with its sessions, rows and outbox event in one transaction.
+    pub account_remover: Arc<dyn AccountRemover>,
 }
 
 /// The application could not be wired.
@@ -125,6 +131,7 @@ impl Adapters {
             Arc::new(PgUserRepository::new(pool.clone())),
             Arc::<ValkeyStore>::clone(&valkey),
         );
+        let account_remover = PgAccountRemover::new(pool.clone(), users.clone());
         let kv = Arc::<ValkeyStore>::clone(&valkey);
         let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
@@ -151,6 +158,7 @@ impl Adapters {
             verifier,
             rate_limits: Some(buckets),
             users: Arc::new(users),
+            account_remover: Arc::new(account_remover),
         })
     }
 
@@ -202,12 +210,28 @@ pub fn event_bus() -> Arc<dyn EventBus> {
 }
 
 /// Registers the command handlers of every area; a feature story adds one line here.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the registrations of the feature stories end in `?`, which this signature carries"
-)]
-const fn register_commands(bus: InMemoryCommandBus) -> Result<InMemoryCommandBus, BootstrapError> {
-    Ok(bus)
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a command has two handlers.
+fn register_commands(
+    bus: InMemoryCommandBus,
+    delete_user: DeleteUserHandler,
+) -> Result<InMemoryCommandBus, BootstrapError> {
+    Ok(bus.register::<DeleteUser, _>(delete_user)?)
+}
+
+/// The handler of the deletion of an account. A story that keeps rows of a user registers its
+/// [`user_application::deletion::UserDeletionCleanup`] on the registry it is built with.
+fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandler {
+    DeleteUserHandler::new(DeleteUserPorts {
+        users: Arc::clone(&adapters.users),
+        remover: Arc::clone(&adapters.account_remover),
+        cleanups: UserDeletionCleanups::new(),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+        events_topic: config.kafka.events_topic.clone(),
+    })
 }
 
 /// Registers the query handlers of every area; a feature story adds one line here.
@@ -266,7 +290,10 @@ fn rate_limit_state(
 ///
 /// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
 pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapError> {
-    let commands: Arc<dyn CommandBus> = Arc::new(register_commands(InMemoryCommandBus::new())?);
+    let commands: Arc<dyn CommandBus> = Arc::new(register_commands(
+        InMemoryCommandBus::new(),
+        delete_user_handler(&adapters, config),
+    )?);
     let reader = UserReader::new(adapters.users, avatar_urls(config));
     let queries: Arc<dyn QueryBus> = Arc::new(register_queries(InMemoryQueryBus::new(), &reader)?);
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
@@ -283,7 +310,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)
         .data(Arc::clone(&translator))
-        .data(commands)
+        .data(Arc::clone(&commands))
         .data(Arc::clone(&queries))
         .data(adapters.clock)
         .data(adapters.uuid_generator)
@@ -299,6 +326,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         verifier: adapters.verifier,
         rate_limit,
         queries,
+        commands,
     };
     Ok(assemble(&state, schema, config))
 }

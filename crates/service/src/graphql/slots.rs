@@ -20,7 +20,7 @@ pub type AuthMutation = Placeholder;
 /// Query object of the `Users` area.
 pub type UsersQuery = user_application::graphql::UsersQuery;
 /// Mutation object of the `Users` area.
-pub type UsersMutation = Placeholder;
+pub type UsersMutation = user_application::graphql::UsersMutation;
 /// Query object of the `TwoFactor` area.
 pub type TwoFactorQuery = Placeholder;
 /// Mutation object of the `TwoFactor` area.

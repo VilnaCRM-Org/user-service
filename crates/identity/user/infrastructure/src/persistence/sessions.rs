@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use async_trait::async_trait;
 use sqlx::postgres::PgRow;
-use sqlx::{PgPool, Row as _};
+use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::session::{
     PendingTwoFactor, RefreshToken, RevocationReason, RevokedCount, Session, SessionStore,
@@ -122,18 +122,35 @@ impl PgSessionStore {
         at: SystemTime,
         reason: RevocationReason,
     ) -> Result<RevokedCount, sqlx::Error> {
-        let row = sqlx::query(REVOKE_BY_USER)
-            .bind(user_id)
-            .bind(except_session_id)
-            .bind(OffsetDateTime::from(at))
-            .bind(reason.as_str())
-            .fetch_one(&self.pool)
-            .await?;
-        Ok(RevokedCount {
-            sessions: count_of(&row, "sessions")?,
-            refresh_tokens: count_of(&row, "tokens")?,
-        })
+        let mut connection = self.pool.acquire().await?;
+        revoke_on(&mut connection, user_id, except_session_id, at, reason).await
     }
+}
+
+/// Revokes the sessions and the refresh tokens of `user_id` on `connection`, so that the
+/// revocation can share the transaction of a larger change. See [`SessionStore::revoke_by_user`].
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn revoke_on(
+    connection: &mut PgConnection,
+    user_id: &str,
+    except_session_id: Option<&str>,
+    at: SystemTime,
+    reason: RevocationReason,
+) -> Result<RevokedCount, sqlx::Error> {
+    let row = sqlx::query(REVOKE_BY_USER)
+        .bind(user_id)
+        .bind(except_session_id)
+        .bind(OffsetDateTime::from(at))
+        .bind(reason.as_str())
+        .fetch_one(connection)
+        .await?;
+    Ok(RevokedCount {
+        sessions: count_of(&row, "sessions")?,
+        refresh_tokens: count_of(&row, "tokens")?,
+    })
 }
 
 fn count_of(row: &PgRow, column: &str) -> Result<u64, sqlx::Error> {

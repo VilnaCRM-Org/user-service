@@ -9,6 +9,7 @@ use serde_json::Value;
 use shared_domain::NoAudit;
 use shared_infrastructure::bus::{DuplicateHandler, InMemoryCommandBus, InMemoryQueryBus};
 use shared_infrastructure::telemetry::PrometheusMetrics;
+use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
@@ -19,7 +20,8 @@ use user_domain::user::AvatarKey;
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{
-    Adapters, BootstrapError, avatar_urls, event_bus, register_commands, register_queries, router,
+    Adapters, BootstrapError, avatar_urls, delete_user_handler, event_bus, register_commands,
+    register_queries, router,
 };
 use crate::cli::ServeArgs;
 use crate::config::Config;
@@ -66,6 +68,7 @@ fn adapters() -> Adapters {
         verifier: Arc::new(UnavailableVerifier),
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new()),
+        account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
     }
 }
 
@@ -218,7 +221,13 @@ fn reader() -> UserReader {
 
 #[test]
 fn the_registration_slots_register_the_read_handlers() {
-    assert!(register_commands(InMemoryCommandBus::new()).is_ok());
+    let handler = || delete_user_handler(&adapters(), &config("test"));
+    let commands = register_commands(InMemoryCommandBus::new(), handler()).unwrap();
+    let twice = register_commands(commands, handler()).unwrap_err();
+    assert!(
+        matches!(twice, BootstrapError::DuplicateHandler(_)),
+        "{twice:?}"
+    );
     let queries = register_queries(InMemoryQueryBus::new(), &reader()).unwrap();
 
     let again = register_queries(queries, &reader()).unwrap_err();
