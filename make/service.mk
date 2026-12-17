@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint image-runtime-test
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint image-runtime-test helm-test
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -16,9 +16,15 @@ image-runtime-test: ## Prove the hardening of the production image: uid 10001, r
 	$(if $(IMAGE_TO_TEST),,$(MAKE) --no-print-directory build-prod-image)
 	scripts/service/image-runtime-test.sh "$(or $(IMAGE_TO_TEST),$(APP_IMAGE))"
 
+helm-test: ## Lint, unit-test (helm-unittest) and schema-check (kubeconform) the Helm chart for its three values files
+	$(REQUIRE_DOCKER)
+	scripts/service/helm-test.sh "$(HELM_CHART_DIR)"
+
 integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests through PgBouncer in transaction mode
 	$(DOCKER_COMPOSE) --profile pooler up --detach --wait --no-recreate pooler
 	$(EXEC) $(TEST_ENV) sh -c 'DATABASE_URL="postgres://$$DB_TEST_USER:$$DB_TEST_PASSWORD@$$DB_HOST:$$POOLER_PORT/$${DB_NAME}_test" exec $(INTEGRATION_CMD)'
+
+HELM_CHART_DIR ?= deploy/helm/user-service
 
 NO_EMF_PATTERN := cloudwatch|\bemf\b|embedded[ -]metric[ -]format|"_aws"|aws_emf
 

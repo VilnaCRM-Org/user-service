@@ -1,0 +1,27 @@
+# A local cluster (k3d or kind, with Tilt): the image is loaded into the cluster, not pulled and not signed.
+appEnv: dev
+frontendBaseUrl: http://localhost:3000
+apiBaseUrl: https://localhost
+
+replicaCount: 1
+
+image:
+  repository: user-service-app
+  tag: dev
+  pullPolicy: IfNotPresent
+  allowUnpinned: true
+
+secret:
+  existingSecret: user-service-local
+
+config:
+  LOG_LEVEL: debug
+
+topologySpread:
+  whenUnsatisfiable: ScheduleAnyway
+
+podDisruptionBudget:
+  enabled: false
+
+autoscaling:
+  enabled: false

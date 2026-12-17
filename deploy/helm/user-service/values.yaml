@@ -1,0 +1,181 @@
+# Default values of the user-service chart (the web workload). The target is the k3s cluster: the database is a
+# CloudNativePG cluster behind PgBouncer, Valkey and Kafka are run by the platform, images are signed GHCR images and
+# the Secret is a sealed secret. The chart creates no StatefulSet, no PersistentVolumeClaim and no database cluster
+# (the unit tests fail on one); the workers, the migrate Job and the reaper come with story 15.3.
+#
+# Required, with no default: frontendBaseUrl, secret.existingSecret and image.digest (or image.allowUnpinned with
+# image.tag). values.schema.json and `helm template` fail with a message that names the missing value.
+# Use one of values-local.yaml, values-test.yaml and values-prod.yaml for the environment.
+
+nameOverride: ''
+fullnameOverride: ''
+
+# The web workload is stateless, so replicas are independent. The value is ignored when autoscaling.enabled is true.
+replicaCount: 2
+
+image:
+  repository: ghcr.io/vilnacrm-org/user-service
+  # Digest of the release image (sha256:<64 hex digits>). The publish workflow prints it and signs the image by it
+  # with cosign; the admission policy of the cluster verifies the signature.
+  digest: ''
+  # Optional and for the reader: rendered as repository:tag@digest. The digest decides which image runs.
+  tag: ''
+  pullPolicy: IfNotPresent
+  # Accept a tag without a digest. For a local or throw-away cluster only; never in test or production.
+  allowUnpinned: false
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ''
+  annotations:
+
+# APP_ENV: dev, test or prod. prod refuses the development defaults of the secrets (docs/environment.md).
+appEnv: prod
+
+# FRONTEND_BASE_URL (required): the origin of the frontend, which every link in a mail is built on. An https origin
+# without a path in test and production.
+frontendBaseUrl:
+
+# API_BASE_URL: the public base URL of this service, which the social sign-in callbacks are built on. Empty leaves the
+# variable unset, so the service default applies.
+apiBaseUrl: ''
+
+# The ports of the production image (APP_PORT and APP_MANAGEMENT_PORT). 8080 serves the API, 9090 serves /metrics.
+containerPort: 8080
+managementPort: 9090
+
+service:
+  type: ClusterIP
+  # The port the API gateway routes to.
+  port: 8080
+  annotations:
+
+# The Secret that holds the credentials, injected as environment variables with envFrom: DATABASE_URL (the pooler of
+# the CloudNativePG cluster), DATABASE_MIGRATION_URL, APP_SECRET, OAUTH_ENCRYPTION_KEY, TWO_FACTOR_ENCRYPTION_KEY,
+# MAIL_PAYLOAD_ENCRYPTION_KEY, OAUTH_PASSPHRASE, SMTP_PASSWORD, KAFKA_SASL_PASSWORD, VALKEY_URL, VALKEY_LOCKOUT_URL, the
+# OAUTH_*_CLIENT_SECRET keys and the AVATAR_S3_* keys. In the cluster it is the Secret that a SealedSecret unseals
+# (story 15.4). The names above are refused in `config`.
+secret:
+  existingSecret: ''
+
+# The PEM key pairs of the access tokens (JWT_*_KEY_FILE) and of the OAuth authorization server (OAUTH_*_KEY_FILE),
+# mounted read-only from a Secret with the keys private.pem and public.pem. The mount paths are the defaults of the
+# service; change one together with its *_KEY_FILE variable in `config`. An empty existingSecret mounts nothing.
+keys:
+  jwt:
+    existingSecret: ''
+    mountPath: /run/secrets/jwt
+  oauth:
+    existingSecret: ''
+    mountPath: /run/secrets/oauth
+
+# Every other setting of docs/environment.md, by the name of its environment variable. Values are strings, integers or
+# booleans, and an entry overrides the default of the service. Examples: LOG_LEVEL, CORS_ALLOW_ORIGIN,
+# KAFKA_BOOTSTRAP_SERVERS, KAFKA_SECURITY_PROTOCOL, KAFKA_SASL_MECHANISM, KAFKA_SASL_USERNAME, SMTP_HOST, SMTP_PORT,
+# SMTP_ENCRYPTION, MAIL_SENDER, PASSKEY_RP_ID, PASSKEY_ALLOWED_ORIGINS, AVATAR_S3_BUCKET, AVATAR_PUBLIC_BASE_URL,
+# GATEWAY_TRUSTED_CIDRS, FEATURE_FLAGS_OFREP_URL, the *_RATE_LIMIT_* pairs. The names the chart sets itself (APP_ENV,
+# APP_PORT, APP_MANAGEMENT_PORT, FRONTEND_BASE_URL, API_BASE_URL, SHUTDOWN_GRACE_PERIOD) and the credentials of
+# `secret` are refused here.
+config:
+
+# The shutdown sequence: the preStop sleep lets the gateway drop the pod from its endpoints, then SIGTERM starts the
+# drain, which ends within shutdownGracePeriodSeconds (SHUTDOWN_GRACE_PERIOD) and is longer than HTTP_REQUEST_TIMEOUT.
+lifecycle:
+  preStopSleepSeconds: 10
+  shutdownGracePeriodSeconds: 15
+  terminationMarginSeconds: 5
+  # Empty: preStop + grace + margin (30 seconds with the defaults). A value must exceed preStop + grace.
+  terminationGracePeriodSeconds: ''
+
+# /healthz is liveness and touches no dependency, /api/health is readiness (it checks the database and Valkey). The
+# startup probe gives a pod two seconds times failureThreshold to start.
+probes:
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 3
+  startup:
+    periodSeconds: 2
+    timeoutSeconds: 3
+    failureThreshold: 30
+
+# Small requests, one pod fits many on a Cloud VPS node; the memory limit leaves room for a password hash.
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: '1'
+    memory: 512Mi
+
+# The size of the in-memory /tmp (the root file system is read-only).
+tmpSizeLimit: 16Mi
+
+# A rolling update starts a pod before it stops one, so the capacity never drops.
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+
+# The image runs as uid 10001 (story 15.1).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+podAnnotations:
+podLabels:
+priorityClassName: ''
+nodeSelector:
+tolerations: []
+affinity:
+
+# One constraint for each topology key, over the pods of this release: the replicas spread over the nodes.
+topologySpread:
+  enabled: true
+  maxSkew: 1
+  whenUnsatisfiable: ScheduleAnyway
+  topologyKeys:
+    - kubernetes.io/hostname
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+  # Set to use minAvailable instead of maxUnavailable.
+  minAvailable: ''
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: ''
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+
+# Further environment entries (for example a valueFrom of another Secret), volumes and mounts of the web container.
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []

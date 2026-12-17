@@ -1,0 +1,28 @@
+# The TEST environment of the k3s cluster: production settings with its own origins and a pinned image.
+# image.digest comes from the release (Argo CD sets it); the placeholder below only renders.
+appEnv: test
+frontendBaseUrl: https://app.vilnacrmtest.com
+apiBaseUrl: https://api.vilnacrmtest.com
+
+replicaCount: 2
+
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+secret:
+  existingSecret: user-service
+
+keys:
+  jwt:
+    existingSecret: user-service-jwt-keys
+  oauth:
+    existingSecret: user-service-oauth-keys
+
+config:
+  LOG_LEVEL: info
+  CORS_ALLOW_ORIGIN: '^https://app\.vilnacrmtest\.com$'
+  PASSKEY_RP_ID: vilnacrmtest.com
+  PASSKEY_ALLOWED_ORIGINS: https://app.vilnacrmtest.com
+
+autoscaling:
+  enabled: false
