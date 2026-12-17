@@ -2506,6 +2506,7 @@ dependencies = [
  "health-check-infrastructure",
  "http-body-util",
  "humantime",
+ "regex",
  "rstest",
  "serde_json",
  "shared-application",

@@ -50,8 +50,8 @@ async fn a_request_over_budget_gets_the_503_problem() {
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
         json!({
-            "type": "about:blank",
-            "title": "Service Unavailable",
+            "type": "/errors/503",
+            "title": "An error occurred",
             "status": 503,
             "detail": "The request exceeded its time budget.",
         })

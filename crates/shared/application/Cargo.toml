@@ -14,6 +14,7 @@ axum.workspace = true
 serde.workspace = true
 shared-domain.workspace = true
 tokio.workspace = true
+tower.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
 validator.workspace = true
@@ -24,7 +25,6 @@ rstest.workspace = true
 serde_json.workspace = true
 test-support.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-tower.workspace = true
 
 [lints]
 workspace = true

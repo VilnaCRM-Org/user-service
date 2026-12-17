@@ -108,7 +108,11 @@ fn spawn_server(
     router: axum::Router,
     stopping: watch::Receiver<bool>,
 ) -> JoinHandle<std::io::Result<()>> {
-    let server = axum::serve(listener, router).with_graceful_shutdown(stopped(stopping));
+    let server = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(stopped(stopping));
     tokio::spawn(async move { server.await })
 }
 

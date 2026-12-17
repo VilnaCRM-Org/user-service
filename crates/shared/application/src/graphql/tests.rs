@@ -29,7 +29,7 @@ fn a_validation_problem_keeps_the_detail_and_the_violations() {
 
     let error = problem_to_error(problem);
 
-    assert_eq!(error.message, "The request failed validation.");
+    assert_eq!(error.message, "id: id is invalid\npage: page is invalid");
     assert_eq!(
         extension(&error, "code"),
         Some(Value::String("VALIDATION_FAILED".to_owned()))
@@ -50,7 +50,7 @@ fn a_validation_problem_keeps_the_detail_and_the_violations() {
 fn a_422_problem_without_detail_falls_back_to_its_title() {
     let error = problem_to_error(Problem::new(StatusCode::UNPROCESSABLE_ENTITY));
 
-    assert_eq!(error.message, "Unprocessable Entity");
+    assert_eq!(error.message, "An error occurred");
     assert_eq!(
         extension(&error, "code"),
         Some(Value::String("VALIDATION_FAILED".to_owned()))

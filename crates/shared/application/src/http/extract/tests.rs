@@ -123,7 +123,8 @@ async fn a_valid_body_reaches_the_handler(#[case] uri: &str) {
 async fn malformed_json_is_a_400_problem(#[case] uri: &str) {
     let reply = send(post_json(uri, "{not json")).await;
 
-    assert_problem(&reply, StatusCode::BAD_REQUEST, "about:blank");
+    assert_problem(&reply, StatusCode::BAD_REQUEST, "/errors/400");
+    assert_eq!(reply.json()["detail"], "Invalid JSON body.");
 }
 
 #[rstest]
@@ -139,17 +140,25 @@ async fn a_body_without_the_json_media_type_is_a_415_problem(#[case] uri: &str) 
 
     let reply = send(request).await;
 
-    assert_problem(&reply, StatusCode::UNSUPPORTED_MEDIA_TYPE, "about:blank");
+    assert_problem(&reply, StatusCode::UNSUPPORTED_MEDIA_TYPE, "/errors/415");
+    assert_eq!(
+        reply.json()["detail"],
+        "The content type of the request is not supported."
+    );
 }
 
 #[rstest]
 #[case("/api-json")]
 #[case("/validated-json")]
 #[tokio::test]
-async fn an_unknown_field_is_a_422_about_blank_problem(#[case] uri: &str) {
+async fn an_unknown_field_is_a_400_problem_without_the_text_of_serde(#[case] uri: &str) {
     let reply = send(post_json(uri, r#"{"displayName":"x","itemCount":1,"x":1}"#)).await;
 
-    assert_problem(&reply, StatusCode::UNPROCESSABLE_ENTITY, "about:blank");
+    assert_problem(&reply, StatusCode::BAD_REQUEST, "/errors/400");
+    assert_eq!(
+        reply.json()["detail"],
+        "The request could not be understood."
+    );
 }
 
 #[tokio::test]
@@ -160,11 +169,7 @@ async fn a_body_that_is_not_valid_is_a_422_validation_problem_in_stable_order() 
     ))
     .await;
 
-    assert_problem(
-        &reply,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "/problems/validation-failed",
-    );
+    assert_problem(&reply, StatusCode::UNPROCESSABLE_ENTITY, "/errors/422");
     assert_eq!(
         reply.json()["violations"],
         json!([
@@ -183,7 +188,8 @@ async fn a_body_over_the_limit_is_a_413_problem(#[case] uri: &str) {
 
     let reply = send(post_json(uri, &body)).await;
 
-    assert_problem(&reply, StatusCode::PAYLOAD_TOO_LARGE, "about:blank");
+    assert_problem(&reply, StatusCode::PAYLOAD_TOO_LARGE, "/errors/413");
+    assert_eq!(reply.json()["detail"], "Request body too large.");
 }
 
 #[tokio::test]
@@ -198,7 +204,7 @@ async fn a_path_parameter_is_parsed() {
 async fn a_path_parameter_of_the_wrong_type_is_a_400_problem() {
     let reply = send(get_request("/path/abc")).await;
 
-    assert_problem(&reply, StatusCode::BAD_REQUEST, "about:blank");
+    assert_problem(&reply, StatusCode::BAD_REQUEST, "/errors/400");
 }
 
 #[tokio::test]
@@ -207,7 +213,7 @@ async fn a_route_without_the_parameter_is_an_internal_problem_without_detail() {
 
     let reply = send(get_request("/without-parameter")).await;
 
-    assert_problem(&reply, StatusCode::INTERNAL_SERVER_ERROR, "about:blank");
+    assert_problem(&reply, StatusCode::INTERNAL_SERVER_ERROR, "/errors/500");
     assert!(reply.json().get("detail").is_none());
     assert_eq!(recorder.lines().len(), 1);
 }
@@ -229,18 +235,14 @@ async fn a_valid_query_reaches_the_handler() {
 async fn a_query_that_cannot_be_parsed_is_a_400_problem(#[case] uri: &str) {
     let reply = send(get_request(uri)).await;
 
-    assert_problem(&reply, StatusCode::BAD_REQUEST, "about:blank");
+    assert_problem(&reply, StatusCode::BAD_REQUEST, "/errors/400");
 }
 
 #[tokio::test]
 async fn a_query_out_of_range_is_a_422_validation_problem() {
     let reply = send(get_request("/query?page=-1")).await;
 
-    assert_problem(
-        &reply,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "/problems/validation-failed",
-    );
+    assert_problem(&reply, StatusCode::UNPROCESSABLE_ENTITY, "/errors/422");
     assert_eq!(
         reply.json()["violations"],
         json!([{"propertyPath": "page", "message": "The page is below 1.", "code": "range"}])

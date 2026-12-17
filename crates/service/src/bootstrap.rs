@@ -17,6 +17,7 @@ use shared_infrastructure::bus::{
 };
 use shared_infrastructure::cache::MokaCache;
 use shared_infrastructure::clock::SystemClock;
+use shared_infrastructure::i18n::{CatalogueLoadError, CatalogueTranslator};
 use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
@@ -52,6 +53,9 @@ pub enum BootstrapError {
     /// A message has two handlers.
     #[error(transparent)]
     DuplicateHandler(#[from] DuplicateHandler),
+    /// A message catalogue resource is malformed.
+    #[error(transparent)]
+    Catalogue(#[from] CatalogueLoadError),
 }
 
 impl Adapters {
@@ -146,8 +150,9 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         health_check,
         metrics,
         audit: adapters.audit,
+        translator: Arc::new(CatalogueTranslator::embedded()?),
     };
-    Ok(assemble(state, schema, config))
+    Ok(assemble(&state, schema, config))
 }
 
 #[cfg(test)]
