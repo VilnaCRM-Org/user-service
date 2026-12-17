@@ -48,7 +48,7 @@ As a maintainer, I want every protected configuration change of the rewrite in o
 
 **Acceptance Criteria:**
 - **Given** the template toolchain 1.99.1, **When** the channel becomes 1.100.1 in `rust-toolchain.toml`, `rust-version` and the builder image tag, **Then** `make validate-manifest` passes (rule G31).
-- **Given** the crates of `## Tech Stack`, **When** each is added to the `external` allow-list of the one layer that uses it (domain stays `async-trait`, `thiserror`, `uuid`) and `[contexts]` gets `user = ["shared"]` and `oauth = ["shared"]`, **Then** `make architecture` passes and the old `aws-*` entries are gone.
+- **Given** the crates of `## Tech Stack`, **When** each is added to the `external` allow-list of the one layer that uses it (domain stays `async-trait`, `thiserror`, `uuid`) and `[contexts]` keeps `health-check = ["shared"]` only (a context may use itself and `shared` without an entry; the check accepts no other target), **Then** `make architecture` passes; the `aws-config` and `aws-sdk-sqs` entries stay until story 16.6, because the protected file changes only in the labelled stories.
 - **Given** webauthn-rs is MPL-2.0, **When** `deny.toml` gets a crate-scoped licence exception for `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto`, `webauthn-attestation-ca` and `crypto-glue` with the reason, **Then** `make check-security` passes and no other MPL crate is allowed.
 - **Given** the PHP tree under `legacy/php/`, **When** the lint ignore files exclude `legacy/`, **Then** `make lint-repo` and `make secrets-scan` no longer scan it.
 - **Given** the larger code base, **When** the mutation shard size and nextest timeouts are set for it, **Then** `make mutation-tests-diff` still fails on any surviving or timed-out mutant (no threshold lowered).
@@ -1196,7 +1196,7 @@ As the issue owner, I want all PHP scenarios run together, so that parity is pro
 
 As a maintainer, I want no PHP left, so that the repository is a pure Rust service.
 
-**Owns:** deletion of `legacy/`, the `legacy/` entries of the lint ignore files (protected, labelled), `make/service.mk` `no-legacy` exception list (emptied).
+**Owns:** deletion of `legacy/`, the `legacy/` entries of the lint ignore files (protected, labelled), `make/service.mk` `no-legacy` exception list (emptied), and the protected leftovers of the AWS stack under the same label: the `aws-*` entries of `architecture.toml`, `AWS_CLI_IMAGE` of `make/tool-versions.mk`, the `aws-load-tests` permissions of `.claude/settings.json` and the LocalStack and `aws-load-tests` cases of `tests/CLI/bats/`.
 
 **Acceptance Criteria:**
 - **Given** the parity run is green, **When** `legacy/php/` is deleted, **Then** no `*.php`, `composer.*`, PHP tool config or Symfony file remains.

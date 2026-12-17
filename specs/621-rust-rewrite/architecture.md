@@ -21,7 +21,7 @@ DB rule: parallel agents run only the DB-free targets `make.format` (make format
 - A story appends its owned feature files to tests/e2e/enabled-features.txt; feature text changes only with a row in the PRD change register.
 - openapi-diff and graphql-diff against main are reported, not blocking, until story 16.1; a story that changes a route regenerates both snapshots, never edits them by hand.
 - No #[allow], #[mutants::skip], coverage exclusion or lowered bar is added; fix the code.
-- No aws-*, SQS, SES API, EMF, MongoDB or LocalStack reference in new code, config or docs.
+- No aws-*, SQS, SES API, EMF, MongoDB or LocalStack reference in new code, config or docs. The `aws-config` and `aws-sdk-sqs` entries of the protected `architecture.toml` (`forbidden_transitive` of the application and domain layers, and the infrastructure allow-list) are removed in story 16.6, together with the other protected leftovers.
 
 ## 1. Workspace layout
 
@@ -35,7 +35,7 @@ crates/
 tests/support  tests/e2e  xtask  migrations  features  deploy  tests/Load  legacy/php (until 16.6)
 ```
 
-`[contexts]` of `architecture.toml`: `user = ["shared"]`, `oauth = ["shared"]`, `health-check = ["shared"]`. OAuth reaches users through a `ResourceOwner` port declared in `oauth-application` and implemented in `crates/service` over `user-application`.
+`[contexts]` of `architecture.toml` keeps the template's entry `health-check = ["shared"]` and gets no entry for `user` or `oauth`: the protected architecture check accepts only `shared` as a dependency target, and a context may always use itself and `shared`. OAuth reaches users through a `ResourceOwner` port declared in `oauth-application` and implemented in `crates/service` over `user-application`.
 
 Binary subcommands of `service`: `serve`, `migrate [--revert]`, `outbox-relay`, `mail-relay`, `consume`, `reap [--before]`, `redrive --topic --limit [--dry-run]`, `replay-outbox --from --to`, `healthcheck`, `openapi-export`, `graphql-export`, `check-config`; with the `test-fixtures` feature only: `seed-oauth-client`, `seed-schemathesis`.
 
