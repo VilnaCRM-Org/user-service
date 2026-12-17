@@ -58,6 +58,7 @@ use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
 use user_domain::confirmation::{ConfirmationStore, RegistrationStore};
 use user_domain::credential::{CipherError, PasswordHasher};
 use user_domain::deletion::AccountRemover;
+use user_domain::social::SocialProviders;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
@@ -67,6 +68,7 @@ use user_infrastructure::persistence::users::PgUserRepository;
 use user_infrastructure::persistence::{
     PasswordResetTokensCleanup, PgAccountRemover, SocialIdentityCleanup,
 };
+use user_infrastructure::social::InvalidProviderSettings;
 
 use crate::config::{AppEnv, Config};
 use crate::graphql::schema::{self, ApiSchema};
@@ -74,6 +76,7 @@ use crate::http::AppState;
 use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
 use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
+use social::SocialPorts;
 use two_factor::TwoFactorPorts;
 
 mod access_tokens;
@@ -82,6 +85,7 @@ mod oauth;
 mod password_reset;
 pub mod refresh_token;
 pub mod sign_in;
+pub mod social;
 pub mod two_factor;
 
 /// Every driven port of the application.
@@ -122,6 +126,8 @@ pub struct Adapters {
     pub account_remover: Arc<dyn AccountRemover>,
     /// The ports of the two-factor use cases.
     pub two_factor: TwoFactorPorts,
+    /// The ports of the social sign-in.
+    pub social: SocialPorts,
 }
 
 /// The application could not be wired.
@@ -153,6 +159,9 @@ pub enum BootstrapError {
     /// The key of the two-factor secrets is not a base64 key of 32 bytes.
     #[error("TWO_FACTOR_ENCRYPTION_KEY is not a base64 key of 32 bytes")]
     TwoFactorKey(#[source] CipherError),
+    /// A social provider cannot be set up.
+    #[error(transparent)]
+    Social(#[from] InvalidProviderSettings),
 }
 
 /// The `Retry-After` hint of an unavailable Valkey.
@@ -195,6 +204,7 @@ impl Adapters {
         )?);
         let sign_in = SignInPorts::new(pool.clone(), lockout_store, lockout_policy(config));
         let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), config)?;
+        let social = SocialPorts::new(pool.clone(), Arc::<ValkeyStore>::clone(&valkey), config)?;
         let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
@@ -228,6 +238,7 @@ impl Adapters {
             sign_in,
             account_remover: Arc::new(account_remover),
             two_factor,
+            social,
         })
     }
 
@@ -247,6 +258,21 @@ impl Adapters {
     #[must_use]
     pub fn with_lockout_store(mut self, config: &Config, store: Arc<dyn KeyValueStore>) -> Self {
         self.sign_in = self.sign_in.with_lockout_store(store, config);
+        self
+    }
+
+    /// Keeps the states of the social flows in `store`, which a test replaces by a store of its
+    /// clock, and answers for the providers with `providers`, which need no network.
+    #[must_use]
+    pub fn with_social(
+        mut self,
+        store: Arc<dyn KeyValueStore>,
+        providers: SocialProviders,
+    ) -> Self {
+        self.social = self
+            .social
+            .with_state_store(store)
+            .with_providers(providers);
         self
     }
 
@@ -572,6 +598,7 @@ pub fn router_with_consent(
     let complete_two_factor = complete_two_factor::state(&adapters, config);
     let refresh_token = refresh_token::state(&adapters, config);
     let two_factor = two_factor::state(&adapters, config);
+    let social_sign_in = social::state(&adapters, config);
     let rate_limit = rate_limit_state(&adapters, config)?;
     let oauth = oauth::state(&oauth::Dependencies {
         pool: adapters.pool,
@@ -601,6 +628,7 @@ pub fn router_with_consent(
         complete_two_factor,
         refresh_token,
         two_factor,
+        social_sign_in,
         user_batch,
     };
     let schema = graphql_schema(&state, schema_ports, config);

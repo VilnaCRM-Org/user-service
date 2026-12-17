@@ -155,6 +155,8 @@ fn documents_exactly_the_implemented_operations() {
             "post /api/2fa/disable",
             "post /api/2fa/recovery-codes",
             "post /api/2fa/setup",
+            "get /api/auth/social/{provider}",
+            "get /api/auth/social/{provider}/callback",
             "get /api/health",
             "get /api/oauth/authorize",
             "post /api/oauth/token",
@@ -305,4 +307,39 @@ fn an_export_error_names_the_document_and_keeps_its_cause() {
     );
     let source = std::error::Error::source(&error).unwrap();
     assert_eq!(source.to_string(), "disk on fire");
+}
+
+#[rstest::rstest]
+#[case(
+    "/api/auth/social/{provider}",
+    "oauth_social_initiate_get",
+    "Start social OAuth flow",
+    "302 400 500"
+)]
+#[case(
+    "/api/auth/social/{provider}/callback",
+    "oauth_social_callback_get",
+    "Handle social OAuth callback",
+    "200 302 400 409 422 500 503"
+)]
+fn documents_the_social_sign_in_operations_as_the_snapshot_does(
+    #[case] path: &str,
+    #[case] operation_id: &str,
+    #[case] summary: &str,
+    #[case] statuses: &str,
+) {
+    let json = json_document();
+    let operation = &json["paths"][path]["get"];
+
+    assert_eq!(operation["operationId"], operation_id);
+    assert_eq!(operation["tags"], json!(["OAuth"]));
+    assert_eq!(operation["summary"], summary);
+    let mut documented: Vec<&str> = operation["responses"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    documented.sort_unstable();
+    assert_eq!(documented, statuses.split(' ').collect::<Vec<_>>());
 }

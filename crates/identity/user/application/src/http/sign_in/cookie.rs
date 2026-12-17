@@ -43,7 +43,7 @@ impl AuthCookie {
 }
 
 /// `Thu, 17 Dec 2026 12:00:00 GMT`.
-fn http_date(time: SystemTime) -> Option<String> {
+pub(crate) fn http_date(time: SystemTime) -> Option<String> {
     let format = format_description::parse_borrowed::<2>(
         "[weekday repr:short], [day] [month repr:short] [year] [hour]:[minute]:[second] GMT",
     )
