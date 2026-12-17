@@ -22,6 +22,7 @@ use super::GrantHandler;
 use crate::token_endpoint::access_token::AccessTokenIssuance;
 use crate::token_endpoint::client::ClientAuthenticator;
 use crate::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
+use crate::token_endpoint::scopes;
 use crate::token_endpoint::sealer::{PayloadSealer, Purpose};
 use crate::token_endpoint::{OAuthError, TokenError, TokenRequest, TokenResponse};
 use oauth_domain::pkce::ChallengeDigest;
@@ -137,19 +138,7 @@ fn finalize_scopes(payload: &CodePayload, client: &Client) -> Result<Vec<Scope>,
         .iter()
         .map(|name| Scope::parse(name).map_err(|_unknown| OAuthError::invalid_scope(name)))
         .collect::<Result<Vec<_>, _>>()?;
-    if client.scopes.is_empty() {
-        return Ok(requested);
-    }
-    if requested.is_empty() {
-        return Ok(client.scopes.clone());
-    }
-    let refused = requested
-        .iter()
-        .find(|scope| !client.permits_scope(**scope))
-        .copied();
-    refused.map_or(Ok(requested), |scope| {
-        Err(OAuthError::invalid_scope(scope.as_str()))
-    })
+    scopes::finalize(requested, client)
 }
 
 /// Checks the verifier of the request against the challenge of the code.

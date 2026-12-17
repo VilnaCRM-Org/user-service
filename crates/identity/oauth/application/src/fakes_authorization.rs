@@ -110,6 +110,14 @@ impl RefreshTokenRepository for FakeRefreshTokens {
         Ok(())
     }
 
+    async fn revoke(&self, id: &TokenId) -> Result<bool, OAuthStoreError> {
+        let mut stored = self.stored.lock().unwrap();
+        let found = stored.iter_mut().find(|token| &token.id == id);
+        let won = found.is_some_and(|token| !std::mem::replace(&mut token.revoked, true));
+        drop(stored);
+        Ok(won)
+    }
+
     async fn clear_expired(&self) -> Result<u64, OAuthStoreError> {
         Ok(0)
     }

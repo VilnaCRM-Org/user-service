@@ -89,6 +89,18 @@ impl PgRefreshTokenRepository {
         Ok(())
     }
 
+    async fn mark_revoked(&self, id: &TokenId) -> Result<bool, sqlx::Error> {
+        let updated = sqlx::query(
+            "UPDATE oauth2_refresh_tokens SET revoked = TRUE \
+             WHERE identifier = $1 AND expiry > $2 AND revoked = FALSE",
+        )
+        .bind(id.as_str())
+        .bind(column_time(self.clock.now()))
+        .execute(&self.pool)
+        .await?;
+        Ok(updated.rows_affected() == 1)
+    }
+
     async fn purge(&self) -> Result<u64, sqlx::Error> {
         let cleared = sqlx::query("DELETE FROM oauth2_refresh_tokens WHERE expiry < $1")
             .bind(column_time(self.clock.now()))
@@ -106,6 +118,12 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
 
     async fn save(&self, token: &RefreshToken) -> Result<(), OAuthStoreError> {
         self.store(token)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
+    async fn revoke(&self, id: &TokenId) -> Result<bool, OAuthStoreError> {
+        self.mark_revoked(id)
             .await
             .map_err(|error| store_failed(&error))
     }

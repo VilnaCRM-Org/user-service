@@ -147,3 +147,14 @@ fn any_error_can_be_answered_as_a_redirect() {
     assert_eq!(error.error(), "invalid_scope");
     assert_eq!(error.redirect(), Some("https://a.b?"));
 }
+
+#[test]
+fn an_invalid_refresh_token_is_an_invalid_grant_with_its_own_message() {
+    let error = OAuthError::invalid_refresh_token("Token has expired");
+
+    assert_eq!(error.status(), 400);
+    assert_eq!(error.error(), "invalid_grant");
+    assert_eq!(error.message(), "The refresh token is invalid.");
+    assert_eq!(error.hint(), Some("Token has expired"));
+    assert_eq!(error.redirect(), None);
+}

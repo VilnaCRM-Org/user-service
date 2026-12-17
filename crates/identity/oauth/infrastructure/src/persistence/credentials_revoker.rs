@@ -7,7 +7,7 @@
 use async_trait::async_trait;
 use oauth_domain::client::ClientId;
 use oauth_domain::repository::{CredentialsRevoker, OAuthStoreError};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 use super::store_failed;
 
@@ -26,23 +26,7 @@ impl PgCredentialsRevoker {
 
     async fn revoke_user(&self, user_identifier: &str) -> Result<(), sqlx::Error> {
         let mut transaction = self.pool.begin().await?;
-        sqlx::query("UPDATE oauth2_access_tokens SET revoked = TRUE WHERE user_identifier = $1")
-            .bind(user_identifier)
-            .execute(&mut *transaction)
-            .await?;
-        sqlx::query(
-            "UPDATE oauth2_authorization_codes SET revoked = TRUE WHERE user_identifier = $1",
-        )
-        .bind(user_identifier)
-        .execute(&mut *transaction)
-        .await?;
-        sqlx::query(
-            "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE access_token IN \
-             (SELECT identifier FROM oauth2_access_tokens WHERE user_identifier = $1)",
-        )
-        .bind(user_identifier)
-        .execute(&mut *transaction)
-        .await?;
+        revoke_user_credentials(&mut transaction, user_identifier).await?;
         transaction.commit().await
     }
 
@@ -58,6 +42,37 @@ impl PgCredentialsRevoker {
         }
         transaction.commit().await
     }
+}
+
+/// Revokes the credentials of the user `user_identifier` (the e-mail) on `connection`.
+///
+/// The access tokens, the authorization codes and the refresh tokens go in three statements, so
+/// the caller runs them in a transaction: the account deletion calls it in its own, and the
+/// credentials of a deleted user never outlive the account.
+///
+/// # Errors
+///
+/// Returns the error of the database.
+pub async fn revoke_user_credentials(
+    connection: &mut PgConnection,
+    user_identifier: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE oauth2_access_tokens SET revoked = TRUE WHERE user_identifier = $1")
+        .bind(user_identifier)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("UPDATE oauth2_authorization_codes SET revoked = TRUE WHERE user_identifier = $1")
+        .bind(user_identifier)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query(
+        "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE access_token IN \
+         (SELECT identifier FROM oauth2_access_tokens WHERE user_identifier = $1)",
+    )
+    .bind(user_identifier)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
 }
 
 async fn revoke_of_client(

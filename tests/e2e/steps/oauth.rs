@@ -39,6 +39,8 @@ pub(crate) struct OAuthScenario {
     bearer: Option<String>,
     /// The authorization code the endpoint handed out.
     code: Option<String>,
+    /// The refresh token the token endpoint handed out.
+    refresh_token: Option<String>,
 }
 
 /// The `code_verifier` of RFC 7636 appendix B and its `S256` challenge.
@@ -396,6 +398,43 @@ fn passing_public_code_with_wrong_verifier(world: &mut AppWorld, id: String, uri
             verifier: Some(WRONG_VERIFIER),
         },
     );
+}
+
+// The refresh-token grant.
+
+#[then(expr = "refresh token should be provided")]
+fn refresh_token_should_be_provided(world: &mut AppWorld) {
+    let reply = world.reply();
+    assert_eq!(reply.status, 200, "body: {}", reply.body);
+    let token = reply.json()["refresh_token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("a refresh token is provided: {}", reply.body))
+        .to_owned();
+    world.oauth.refresh_token = Some(token);
+}
+
+fn pass_refresh_token(world: &mut AppWorld, id: &str, secret: &str, token: String) {
+    pass(world, id, secret, json!({ "refresh_token": token }));
+}
+
+#[given(expr = "passing client id {string}, client secret {string} and refresh token")]
+fn passing_refresh_token(world: &mut AppWorld, id: String, secret: String) {
+    let token = world
+        .oauth
+        .refresh_token
+        .clone()
+        .expect("a refresh token was provided before");
+    pass_refresh_token(world, &id, &secret, token);
+}
+
+#[given(expr = "passing client id {string}, client secret {string} and refresh token {string}")]
+fn passing_given_refresh_token(world: &mut AppWorld, id: String, secret: String, token: String) {
+    pass_refresh_token(world, &id, &secret, token);
+}
+
+#[then(expr = "invalid refresh token error should be returned")]
+fn invalid_refresh_token_error(world: &mut AppWorld) {
+    assert_error(world, 400, "invalid_grant", "The refresh token is invalid.");
 }
 
 // The answers.

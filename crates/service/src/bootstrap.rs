@@ -84,6 +84,7 @@ use crate::graphql::schema;
 use crate::http::AppState;
 use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
+use crate::oauth_deletion::OAuthCredentialsCleanup;
 use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
 use two_factor::TwoFactorPorts;
 
@@ -420,7 +421,8 @@ fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandle
         remover: Arc::clone(&adapters.account_remover),
         cleanups: UserDeletionCleanups::new()
             .with(Arc::new(PasswordResetTokensCleanup))
-            .with(Arc::new(SocialIdentityCleanup)),
+            .with(Arc::new(SocialIdentityCleanup))
+            .with(Arc::new(OAuthCredentialsCleanup)),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
         events_topic: config.kafka.events_topic.clone(),
