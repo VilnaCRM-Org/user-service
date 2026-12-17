@@ -18,11 +18,12 @@ use axum::response::{IntoResponse as _, Response};
 use shared_application::http::Problem;
 use shared_application::rate_limit::catalogue::LIMITERS;
 use shared_application::rate_limit::{
-    Callers, MissingLimit, NoIdentity, NoPendingSessions, RateLimitGate, RateLimiter, RequestFacts,
-    Verdict,
+    BearerIdentity, Callers, MissingLimit, NoPendingSessions, RateLimitGate, RateLimiter,
+    RequestFacts, Verdict,
 };
 use shared_domain::Clock;
 use shared_domain::port::rate_limit::{BucketSpec, TokenBucketStore};
+use user_domain::access_token::AccessTokenVerifier;
 
 use crate::config::limits::RateLimitsSettings;
 use crate::http::client_address::ClientAddress;
@@ -49,11 +50,25 @@ pub struct RateLimitState {
     pub max_body: usize,
 }
 
-/// The gate over `store`, with the limits of `settings`.
+/// Who the access token of a request belongs to, decided by the verifier of every request, so
+/// that the limiters of an authenticated subject and `global_api_authenticated` see the caller
+/// that the authentication sees.
+#[derive(Debug)]
+struct VerifiedSubject(Arc<dyn AccessTokenVerifier>);
+
+impl BearerIdentity for VerifiedSubject {
+    fn subject(&self, token: &str) -> Option<String> {
+        self.0
+            .verify(token)
+            .ok()
+            .map(|principal| principal.subject().to_owned())
+    }
+}
+
+/// The gate over `store`, with the limits of `settings`; a caller is known by `verifier`.
 ///
-/// The access-token check and the pending two-factor sessions are wired by the stories that own
-/// them; until then every caller is anonymous and no pending session is known, which is what PHP
-/// does without its JWT converter.
+/// The pending two-factor sessions are wired by the story that owns them; until then none is
+/// known and the per-user two-factor limiter never applies.
 ///
 /// # Errors
 ///
@@ -62,10 +77,11 @@ pub fn gate(
     store: Arc<dyn TokenBucketStore>,
     clock: Arc<dyn Clock>,
     settings: &RateLimitsSettings,
+    verifier: Arc<dyn AccessTokenVerifier>,
 ) -> Result<RateLimitGate, MissingLimit> {
     Ok(RateLimitGate::new(
         RateLimiter::new(store, clock, limits(settings))?,
-        Callers::new(Arc::new(NoIdentity)),
+        Callers::new(Arc::new(VerifiedSubject(verifier))),
         Arc::new(NoPendingSessions),
     ))
 }

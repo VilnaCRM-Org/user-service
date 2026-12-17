@@ -240,11 +240,17 @@ fn avatar_urls(config: &Config) -> AvatarUrls {
 fn rate_limit_state(
     store: Option<Arc<dyn TokenBucketStore>>,
     clock: &Arc<dyn Clock>,
+    verifier: &Arc<dyn AccessTokenVerifier>,
     config: &Config,
 ) -> Result<Option<RateLimitState>, BootstrapError> {
     store
         .map(|store| {
-            let gate = gate(store, Arc::clone(clock), &config.rate_limits)?;
+            let gate = gate(
+                store,
+                Arc::clone(clock),
+                &config.rate_limits,
+                Arc::clone(verifier),
+            )?;
             Ok(RateLimitState {
                 gate: Arc::new(gate),
                 max_body: config.max_body_bytes,
@@ -267,7 +273,12 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let health_check = HealthCheckState {
         service: Arc::new(service),
     };
-    let rate_limit = rate_limit_state(adapters.rate_limits, &adapters.clock, config)?;
+    let rate_limit = rate_limit_state(
+        adapters.rate_limits,
+        &adapters.clock,
+        &adapters.verifier,
+        config,
+    )?;
     let metrics: Arc<dyn Metrics> = adapters.metrics;
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)

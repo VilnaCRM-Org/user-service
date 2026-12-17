@@ -15,8 +15,9 @@ use shared_domain::port::kv::KeyValueError;
 use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore};
 use test_support::clock::FakeClock;
 use tower::ServiceExt as _;
+use user_domain::access_token::{AccessTokenRejection, AccessTokenVerifier, Principal};
 
-use super::{RateLimitState, cookie, gate, limit_rate, limits, retry_seconds};
+use super::{RateLimitState, VerifiedSubject, cookie, gate, limit_rate, limits, retry_seconds};
 use crate::config::limits::{LIMITER_NAMES, Limiter, RateLimitsSettings};
 use crate::config::read::RateLimit;
 use crate::http::client_address::ClientAddress;
@@ -35,6 +36,44 @@ impl TokenBucketStore for Down {
         Err(KeyValueError::Unavailable {
             retry_after: Duration::from_millis(2500),
         })
+    }
+}
+
+/// Accepts `good-<subject>` as the access token of `<subject>`; every other token is rejected.
+#[derive(Debug)]
+struct Verifier;
+
+impl AccessTokenVerifier for Verifier {
+    fn verify(&self, token: &str) -> Result<Principal, AccessTokenRejection> {
+        token
+            .strip_prefix("good-")
+            .map_or(Err(AccessTokenRejection::Invalid), |subject| {
+                Ok(Principal::new(
+                    subject.to_owned(),
+                    None,
+                    vec!["ROLE_USER".to_owned()],
+                ))
+            })
+    }
+}
+
+/// Remembers the storage keys that were asked for.
+#[derive(Debug, Default)]
+struct Recording {
+    inner: InMemoryBuckets,
+    keys: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl TokenBucketStore for Recording {
+    async fn consume(
+        &self,
+        key: &str,
+        spec: BucketSpec,
+        now: SystemTime,
+    ) -> Result<Consumption, KeyValueError> {
+        self.keys.lock().unwrap().push(key.to_owned());
+        self.inner.consume(key, spec, now).await
     }
 }
 
@@ -72,12 +111,13 @@ fn app(store: Arc<dyn TokenBucketStore>, max_requests: u32, max_body: usize) -> 
             .unwrap(),
     ));
     let state = RateLimitState {
-        gate: Arc::new(gate(store, clock, &settings(max_requests)).unwrap()),
+        gate: Arc::new(gate(store, clock, &settings(max_requests), Arc::new(Verifier)).unwrap()),
         max_body,
     };
     Router::new()
         .route("/api/reset-password", post(reset))
         .route("/api/graphql", post(echo))
+        .route("/api/signout", post(reset))
         .route("/health", get(health))
         .layer(axum::middleware::from_fn_with_state(state, limit_rate))
 }
@@ -125,6 +165,46 @@ async fn the_request_after_the_limit_is_a_429_problem_with_a_retry_after() {
         "Rate limit exceeded. Please try again later."
     );
     assert_eq!(problem["status"], 429);
+}
+
+fn bearer(path: &str, token: &str) -> Request {
+    let mut request = request(Method::POST, path, "");
+    request.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    request
+}
+
+#[test]
+fn the_identity_is_the_subject_of_a_verified_token_and_nobody_otherwise() {
+    use shared_application::rate_limit::BearerIdentity as _;
+    let identity = VerifiedSubject(Arc::new(Verifier));
+
+    assert_eq!(identity.subject("good-user-1").as_deref(), Some("user-1"));
+    assert_eq!(identity.subject("forged"), None);
+}
+
+#[tokio::test]
+async fn an_authenticated_caller_is_limited_by_its_subject_and_by_the_authenticated_bucket() {
+    let store = Arc::new(Recording::default());
+    let recording = Arc::clone(&store);
+    let app = app(recording, 1, 1024);
+
+    let alice = send(&app, bearer("/api/signout", "good-alice")).await;
+    let alice_again = send(&app, bearer("/api/signout", "good-alice")).await;
+    let anonymous = send(&app, request(Method::POST, "/api/signout", "")).await;
+    let forged = send(&app, bearer("/api/signout", "forged")).await;
+
+    assert_eq!(alice.0, StatusCode::OK);
+    assert_eq!(alice_again.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(anonymous.0, StatusCode::OK);
+    assert_eq!(forged.0, StatusCode::TOO_MANY_REQUESTS);
+    let keys = store.keys.lock().unwrap().join(" ");
+    assert!(keys.contains("signout:user:alice"), "{keys}");
+    assert!(keys.contains("global_api_authenticated:"), "{keys}");
+    assert!(keys.contains("global_api_anonymous:"), "{keys}");
+    assert!(!keys.contains("forged"), "{keys}");
 }
 
 #[tokio::test]
@@ -231,7 +311,12 @@ fn a_settings_group_that_lacks_a_limiter_is_refused() {
     let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(UNIX_EPOCH));
     let empty = RateLimitsSettings(Vec::new());
 
-    let built = gate(Arc::new(InMemoryBuckets::new()), clock, &empty);
+    let built = gate(
+        Arc::new(InMemoryBuckets::new()),
+        clock,
+        &empty,
+        Arc::new(Verifier),
+    );
 
     assert!(built.is_err());
 }
