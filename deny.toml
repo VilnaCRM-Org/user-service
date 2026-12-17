@@ -15,6 +15,7 @@ unmaintained = "all"
 ignore = [
     # { id = "RUSTSEC-0000-0000", reason = "why this is acceptable, and until when" },
     { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained, not vulnerable; dev-only, through cucumber. Remove when cucumber drops it." },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained (no vulnerability, no safe upgrade); reached only through object_store, the R2 client. Remove when object_store drops it." },
 ]
 
 [licenses]

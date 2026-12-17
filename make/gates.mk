@@ -13,15 +13,15 @@ DENY_OFFLINE_CMD = cargo deny --locked --offline check bans licenses sources
 SHEAR_CMD        = cargo shear --locked
 SQLX_CHECK_CMD   = cargo sqlx prepare --workspace --check -- --all-targets --all-features --locked
 CHECK_CONFIG_CMD = cargo run --locked --quiet -p service -- check-config
-UNIT_CMD         = cargo nextest run --locked --workspace --lib --bins
+UNIT_CMD         = cargo nextest run --locked --workspace --lib --bins --features service/test-fixtures
 DOCTEST_CMD      = cargo test --locked --workspace --doc
-INTEGRATION_CMD  = cargo nextest run --locked --workspace --test integration
+INTEGRATION_CMD  = cargo nextest run --locked --workspace --test integration --features service/test-fixtures
 E2E_CMD          = cargo test --locked -p e2e-tests --test e2e
 # Coverage of the unit and integration suites (QG-16). This group is the coverage exclusion record of NFR19:
 # an exclusion is an `--ignore-filename-regex` alternative added to these commands with a comment that gives
 # the reason. The first release has none.
 COVERAGE_CLEAN_CMD = cargo llvm-cov clean --workspace
-COVERAGE_RUN_CMD   = cargo llvm-cov --no-report nextest --locked --workspace --lib --bins --test integration --profile ci
+COVERAGE_RUN_CMD   = cargo llvm-cov --no-report nextest --locked --workspace --lib --bins --test integration --profile ci --features service/test-fixtures
 COVERAGE_LCOV_CMD  = cargo llvm-cov report --lcov --output-path target/coverage/lcov.info
 COVERAGE_HTML_CMD  = cargo llvm-cov report --html --output-dir target/coverage
 COVERAGE_GATE_CMD  = cargo llvm-cov report --fail-under-lines 100 --fail-under-functions 100
