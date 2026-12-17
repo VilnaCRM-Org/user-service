@@ -148,6 +148,24 @@ fn the_initials_length_text_keeps_both_forms_as_the_php_catalogue_does() {
 }
 
 #[test]
+fn the_default_length_message_names_the_limit_in_both_languages() {
+    let in_language = |locale| {
+        translator().translate(
+            locale,
+            Domain::Validators,
+            "length.max",
+            &[("limit", Arg::Number(255))],
+        )
+    };
+
+    assert_eq!(
+        in_language(Locale::En),
+        "This value is too long. It should have 255 characters or less."
+    );
+    assert!(in_language(Locale::Uk).contains("255"));
+}
+
+#[test]
 fn an_unknown_key_comes_back_unchanged() {
     let text = translator().translate(Locale::Uk, Domain::Messages, "no.such.key", &[]);
 

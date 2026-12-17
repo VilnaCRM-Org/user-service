@@ -76,10 +76,10 @@ fn documents_exactly_the_implemented_operations() {
         operations,
         [
             "get /api/health",
-            "get /api/users",
-            "get /api/users/{id}",
             "post /api/oauth/token",
-            "post /api/users"
+            "get /api/users",
+            "post /api/users",
+            "get /api/users/{id}"
         ]
     );
 }

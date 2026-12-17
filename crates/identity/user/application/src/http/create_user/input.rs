@@ -26,8 +26,8 @@ pub const CODE_REGEX: &str = "de1e3db3-5ed4-4941-aae4-59f3667cc3a3";
 /// The code of the violation of an address that is taken.
 pub const CODE_TAKEN: &str = "EMAIL_ALREADY_REGISTERED";
 
-/// The text of the first length rule, which no catalogue entry translates.
-const TOO_LONG_TEXT: &str = "This value is too long. It should have 255 characters or less.";
+/// The catalogue key of the first length rule, the default message of the Symfony `Length`.
+const TOO_LONG_KEY: &str = "length.max";
 
 /// What a client sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,13 +64,13 @@ fn blank(path: &str) -> Violation {
 }
 
 fn too_long(path: &str) -> Violation {
-    violation(path, TOO_LONG_TEXT, CODE_TOO_LONG)
+    violation(path, TOO_LONG_KEY, CODE_TOO_LONG)
 }
 
 fn email_violations(email: &str, taken: bool) -> Vec<Violation> {
     let mut found = Vec::new();
     let length = email.chars().count();
-    if length > 0 && length <= MAX_TEXT && !is_email(email) {
+    if length > 0 && !is_email(email) {
         found.push(violation("email", "email.invalid", CODE_EMAIL));
     }
     if length == 0 {

@@ -69,6 +69,29 @@ fn localize_translates_the_violation_messages_and_rebuilds_the_detail() {
 }
 
 #[test]
+fn the_length_messages_are_given_their_limit() {
+    let problem = Problem::validation_failed(vec![
+        violation("length.max"),
+        violation("initials.invalid.length"),
+    ]);
+
+    let problem = localize(problem, Locale::En, &Echo);
+
+    let messages: Vec<&str> = problem
+        .violations
+        .iter()
+        .map(|violation| violation.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "en/Validators/length.max/1",
+            "en/Validators/initials.invalid.length/1"
+        ]
+    );
+}
+
+#[test]
 fn localize_keeps_a_plain_problem() {
     let plain = Problem::new(StatusCode::CONFLICT).with_detail("kept");
 

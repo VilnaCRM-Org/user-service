@@ -6,9 +6,14 @@ use axum::extract::{Request, State};
 use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use axum::middleware::Next;
 use axum::response::Response;
-use shared_domain::{Domain, Locale, Translator};
+use shared_domain::{Arg, Domain, Locale, Translator};
 
 use super::problem::{Problem, violation_lines};
+
+/// The messages of the maximum-length rules, whose text names the limit of 255 characters.
+const LENGTH_MESSAGES: [&str; 2] = ["length.max", "initials.invalid.length"];
+/// The longest text that the maximum-length rules accept.
+const LENGTH_LIMIT: i64 = 255;
 
 /// The problem with its title, its detail and its violation messages translated.
 ///
@@ -27,8 +32,14 @@ pub fn localize(mut problem: Problem, locale: Locale, translator: &dyn Translato
     }
     if !problem.violations.is_empty() {
         for violation in &mut problem.violations {
+            let limit = [("limit", Arg::Number(LENGTH_LIMIT))];
+            let args: &[(&str, Arg)] = if LENGTH_MESSAGES.contains(&violation.message.as_str()) {
+                &limit
+            } else {
+                &[]
+            };
             violation.message =
-                translator.translate(locale, Domain::Validators, &violation.message, &[]);
+                translator.translate(locale, Domain::Validators, &violation.message, args);
         }
         problem.detail = Some(violation_lines(&problem.violations));
     }

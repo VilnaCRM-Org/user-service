@@ -67,16 +67,25 @@ fn an_address_that_is_not_one_breaks_the_email_rule(#[case] email: &str) {
 }
 
 #[test]
-fn an_address_of_more_than_255_characters_breaks_only_the_length_rule() {
-    let email = format!("{}@mail.com", "a".repeat(250));
+fn an_address_of_more_than_255_characters_that_is_no_address_breaks_the_email_rule_first() {
+    let email = "a".repeat(300);
+
+    let violations = found(&email, "name", "passWORD1", false);
 
     assert_eq!(
-        found(&email, "name", "passWORD1", false),
-        one(
-            "email",
-            "This value is too long. It should have 255 characters or less.",
-            CODE_TOO_LONG
-        )
+        violations,
+        [
+            (
+                "email".to_owned(),
+                "email.invalid".to_owned(),
+                CODE_EMAIL.to_owned()
+            ),
+            (
+                "email".to_owned(),
+                "length.max".to_owned(),
+                CODE_TOO_LONG.to_owned()
+            ),
+        ]
     );
 }
 
