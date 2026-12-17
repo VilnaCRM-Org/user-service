@@ -4,6 +4,7 @@ use axum::extract::FromRef;
 use health_check_application::HealthCheckState;
 use shared_domain::{AuditLog, Metrics, QueryBus, Translator};
 use std::sync::Arc;
+use user_application::http::sign_in::SignInState;
 use user_domain::access_token::AccessTokenVerifier;
 
 pub mod auth;
@@ -37,4 +38,6 @@ pub struct AppState {
     pub rate_limit: Option<rate_limit::RateLimitState>,
     /// The query bus of the read handlers.
     pub queries: Arc<dyn QueryBus>,
+    /// The state of the sign-in route.
+    pub sign_in: SignInState,
 }

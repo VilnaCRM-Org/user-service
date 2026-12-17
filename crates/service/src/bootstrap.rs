@@ -13,7 +13,8 @@ use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
 use health_check_infrastructure::{KafkaProbe, KeyMaterialProbe, PostgresProbe, ValkeyProbe};
-use shared_application::rate_limit::MissingLimit;
+use shared_application::rate_limit::{MissingLimit, PendingSessions};
+use shared_domain::port::kv::KeyValueStore;
 use shared_domain::port::rate_limit::TokenBucketStore;
 use shared_domain::{
     AuditLog, Clock, CommandBus, EventBus, Metrics, QueryBus, Translator, UuidGenerator,
@@ -42,8 +43,10 @@ use crate::graphql::schema;
 use crate::http::AppState;
 use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
+use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
 
 mod access_tokens;
+pub mod sign_in;
 
 /// Every driven port of the application.
 #[derive(Debug)]
@@ -68,6 +71,8 @@ pub struct Adapters {
     pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
     /// The users, behind their read cache.
     pub users: Arc<dyn UserRepository>,
+    /// The ports of the sign-in.
+    pub sign_in: SignInPorts,
 }
 
 /// The application could not be wired.
@@ -126,6 +131,14 @@ impl Adapters {
             Arc::<ValkeyStore>::clone(&valkey),
         );
         let kv = Arc::<ValkeyStore>::clone(&valkey);
+        let lockout_store: Arc<dyn KeyValueStore> = Arc::new(ValkeyStore::new(ValkeySettings {
+            url: config.valkey.lockout_url().to_owned(),
+            connect_timeout: config.valkey.connect_timeout,
+            command_timeout: config.valkey.command_timeout,
+            retry_after: VALKEY_RETRY_AFTER,
+            ca_pem: None,
+        })?);
+        let sign_in = SignInPorts::new(pool.clone(), lockout_store, lockout_policy(config));
         let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
@@ -151,6 +164,7 @@ impl Adapters {
             verifier,
             rate_limits: Some(buckets),
             users: Arc::new(users),
+            sign_in,
         })
     }
 
@@ -163,6 +177,13 @@ impl Adapters {
         self.access_tokens = access_tokens;
         self.verifier = verifier;
         self.clock = clock;
+        self
+    }
+
+    /// Keeps the lockout counters in `store`, which a test replaces by a store of its clock.
+    #[must_use]
+    pub fn with_lockout_store(mut self, config: &Config, store: Arc<dyn KeyValueStore>) -> Self {
+        self.sign_in = self.sign_in.with_lockout_store(store, config);
         self
     }
 
@@ -241,10 +262,11 @@ fn rate_limit_state(
     store: Option<Arc<dyn TokenBucketStore>>,
     clock: &Arc<dyn Clock>,
     config: &Config,
+    pending: Arc<dyn PendingSessions>,
 ) -> Result<Option<RateLimitState>, BootstrapError> {
     store
         .map(|store| {
-            let gate = gate(store, Arc::clone(clock), &config.rate_limits)?;
+            let gate = gate(store, Arc::clone(clock), &config.rate_limits, pending)?;
             Ok(RateLimitState {
                 gate: Arc::new(gate),
                 max_body: config.max_body_bytes,
@@ -261,13 +283,18 @@ fn rate_limit_state(
 /// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
 pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapError> {
     let commands: Arc<dyn CommandBus> = Arc::new(register_commands(InMemoryCommandBus::new())?);
+    let sign_in = sign_in::state(&adapters, config);
+    let pending: Arc<dyn PendingSessions> = Arc::new(StoredPendingSessions::new(
+        Arc::clone(&adapters.sign_in.sessions),
+        Arc::clone(&adapters.clock),
+    ));
     let reader = UserReader::new(adapters.users, avatar_urls(config));
     let queries: Arc<dyn QueryBus> = Arc::new(register_queries(InMemoryQueryBus::new(), &reader)?);
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
         service: Arc::new(service),
     };
-    let rate_limit = rate_limit_state(adapters.rate_limits, &adapters.clock, config)?;
+    let rate_limit = rate_limit_state(adapters.rate_limits, &adapters.clock, config, pending)?;
     let metrics: Arc<dyn Metrics> = adapters.metrics;
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)
@@ -279,6 +306,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .data(adapters.event_bus)
         .data(Arc::clone(&metrics))
         .data(Arc::clone(&adapters.audit))
+        .data(Arc::clone(&sign_in.handler))
         .finish();
     let state = AppState {
         health_check,
@@ -288,6 +316,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         verifier: adapters.verifier,
         rate_limit,
         queries,
+        sign_in,
     };
     Ok(assemble(&state, schema, config))
 }

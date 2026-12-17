@@ -9,25 +9,11 @@
 
 use std::future::ready;
 
-use async_graphql::{ID, Interface, Object, ScalarType, SimpleObject, Value};
+use async_graphql::{ID, Interface, Object, SimpleObject};
+pub use shared_application::graphql::Iterable;
 use shared_application::graphql::{CursorConnection, PageArgs, Resource, cursor, problem_to_error};
 use user_application::graphql::get_user::User;
-
-/// Value of the `Iterable` scalar: any list or object.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Iterable(pub Value);
-
-/// The `Iterable` scalar type represents an array or a Traversable with any kind of data.
-#[async_graphql::Scalar(name = "Iterable")]
-impl ScalarType for Iterable {
-    fn parse(value: Value) -> async_graphql::InputValueResult<Self> {
-        Ok(Self(value))
-    }
-
-    fn to_value(&self) -> Value {
-        self.0.clone()
-    }
-}
+use user_application::graphql::sign_in::SignInUserPayloadData;
 
 /// A node, according to the Relay specification.
 #[derive(Debug, Clone, Interface)]
@@ -41,6 +27,8 @@ pub enum Node {
     AuthPayload(AuthPayload),
     /// A [`User`].
     User(User),
+    /// The payload of `signInUser`.
+    SignInUserPayloadData(Box<SignInUserPayloadData>),
 }
 
 /// The query field `node`: nothing is a node of its own, so the answer is `null`.

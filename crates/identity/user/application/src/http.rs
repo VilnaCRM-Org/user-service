@@ -4,6 +4,7 @@
 pub mod caller;
 pub mod get_user;
 pub mod list_users;
+pub mod sign_in;
 
 use std::sync::Arc;
 
@@ -11,6 +12,8 @@ use axum::extract::FromRef;
 use shared_domain::QueryBus;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+
+use sign_in::SignInState;
 
 /// The routes of the user reads; `S` is the application state that holds the query bus.
 pub fn router<S>() -> OpenApiRouter<S>
@@ -21,6 +24,15 @@ where
     OpenApiRouter::new()
         .routes(routes!(list_users::list_users))
         .routes(routes!(get_user::get_user))
+}
+
+/// The routes of sign-in; `S` is the application state that holds the [`SignInState`].
+pub fn auth_router<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    SignInState: FromRef<S>,
+{
+    OpenApiRouter::new().routes(routes!(sign_in::signin_http))
 }
 
 #[cfg(test)]

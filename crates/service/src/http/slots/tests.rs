@@ -3,7 +3,6 @@ use super::{auth, avatars, oauth, passkeys, profile, reset, routes, social, two_
 #[test]
 fn every_area_but_the_filled_ones_is_empty_until_its_story_fills_it() {
     let areas = [
-        auth(),
         two_factor(),
         profile(),
         reset(),
@@ -19,13 +18,24 @@ fn every_area_but_the_filled_ones_is_empty_until_its_story_fills_it() {
     }
 }
 
+fn paths_of(area: utoipa_axum::router::OpenApiRouter<crate::http::AppState>) -> Vec<String> {
+    let (_router, document) = area.split_for_parts();
+    let mut paths: Vec<String> = document.paths.paths.keys().cloned().collect();
+    paths.sort_unstable();
+    paths
+}
+
 #[test]
 fn the_users_area_holds_the_two_read_operations() {
-    for area in [users(), routes()] {
-        let (_router, document) = area.split_for_parts();
-        let mut paths: Vec<&str> = document.paths.paths.keys().map(String::as_str).collect();
-        paths.sort_unstable();
+    assert_eq!(paths_of(users()), ["/users", "/users/{id}"]);
+}
 
-        assert_eq!(paths, ["/users", "/users/{id}"]);
-    }
+#[test]
+fn the_auth_area_holds_the_sign_in() {
+    assert_eq!(paths_of(auth()), ["/signin"]);
+}
+
+#[test]
+fn the_merged_routes_hold_every_filled_area() {
+    assert_eq!(paths_of(routes()), ["/signin", "/users", "/users/{id}"]);
 }

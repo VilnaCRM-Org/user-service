@@ -1,0 +1,153 @@
+//! The credential check of a sign-in (`UserCredentialValidator`).
+
+use std::sync::Arc;
+
+use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Uuid};
+use user_domain::credential::PasswordHasher;
+use user_domain::lockout::LockoutStore;
+use user_domain::user::{User, UserRepository, normalize_email};
+
+use super::{SignInError, SignInRequest, unknown_subject, with_client};
+
+/// The password the dummy hash belongs to.
+pub const DUMMY_PASSWORD: &str = "user-auth-dummy-password";
+
+/// A bcrypt hash of [`DUMMY_PASSWORD`] at the production cost. An address without an account is
+/// checked against it, so that it costs as much time as a wrong password of an existing account.
+pub const DUMMY_PASSWORD_HASH: &str =
+    "$2y$12$B6nwHhzqcoGi5w/YyD0qCe/IwVFNfyOwY2c6OQWPWL0MOZeDbWOZK";
+
+/// The reason the audit channel gives a failed sign-in.
+const REASON_INVALID_CREDENTIALS: &str = "invalid_credentials";
+
+/// What the credential check reads and writes.
+#[derive(Debug, Clone)]
+pub struct CredentialPorts {
+    /// The users.
+    pub users: Arc<dyn UserRepository>,
+    /// The hasher that verifies passwords.
+    pub passwords: Arc<dyn PasswordHasher>,
+    /// The counters of failed sign-ins.
+    pub lockout: Arc<dyn LockoutStore>,
+}
+
+/// Decides whether a request holds the credentials of an account.
+#[derive(Debug, Clone)]
+pub(super) struct Credentials {
+    ports: CredentialPorts,
+    audit: Arc<dyn AuditLog>,
+}
+
+impl Credentials {
+    pub(super) const fn new(ports: CredentialPorts, audit: Arc<dyn AuditLog>) -> Self {
+        Self { ports, audit }
+    }
+
+    /// The account whose address and password the request holds.
+    ///
+    /// A locked account is refused before the password is looked at. A wrong password or an
+    /// unknown address counts as a failure and ends in 401, or in 423 when it is the failure that
+    /// locks the account. A correct password forgets the failures and replaces a hash that is not
+    /// in the current form.
+    pub(super) async fn authenticate(&self, request: &SignInRequest) -> Result<User, SignInError> {
+        let email = normalize_email(&request.email);
+        if self.ports.lockout.is_locked(&email).await? {
+            return Err(self.locked(&email, None, request));
+        }
+        let found = self.find(&email).await?;
+        match self.verify(found, &request.password).await? {
+            Verdict::Accepted(user) => {
+                let user = self.rehashed(*user, &request.password).await?;
+                self.ports.lockout.clear(&email).await?;
+                Ok(user)
+            }
+            Verdict::Rejected(account) => Err(self.failed(&email, account, request).await?),
+        }
+    }
+
+    /// The only account of the address; two accounts that differ in case only count as none, as
+    /// in PHP.
+    async fn find(&self, email: &str) -> Result<Option<User>, SignInError> {
+        let exact = self.ports.users.find_by_email(email).await?;
+        let mut matching = self
+            .ports
+            .users
+            .find_by_email_case_insensitive(email)
+            .await?;
+        if matching.len() > 1 {
+            return Ok(None);
+        }
+        Ok(exact.or_else(|| matching.pop()))
+    }
+
+    /// Checks `password` against the account; without an account it is checked against the dummy
+    /// hash, which costs the same time, and never matches.
+    async fn verify(&self, found: Option<User>, password: &str) -> Result<Verdict, SignInError> {
+        let Some(user) = found else {
+            self.ports
+                .passwords
+                .verify(DUMMY_PASSWORD_HASH, password)
+                .await?;
+            return Ok(Verdict::Rejected(None));
+        };
+        if self
+            .ports
+            .passwords
+            .verify(user.password_hash(), password)
+            .await?
+        {
+            Ok(Verdict::Accepted(Box::new(user)))
+        } else {
+            Ok(Verdict::Rejected(Some(user.id())))
+        }
+    }
+
+    async fn rehashed(&self, mut user: User, password: &str) -> Result<User, SignInError> {
+        if self.ports.passwords.needs_rehash(user.password_hash()) {
+            user.upgrade_password_hash(self.ports.passwords.hash(password).await?);
+            self.ports.users.save(&user).await?;
+        }
+        Ok(user)
+    }
+
+    /// Counts a failure and says which answer it earns.
+    async fn failed(
+        &self,
+        email: &str,
+        account: Option<Uuid>,
+        request: &SignInRequest,
+    ) -> Result<SignInError, SignInError> {
+        let locked = self.ports.lockout.record_failure(email).await?;
+        self.audit.record(&with_client(
+            AuditEvent::new(AuditKind::SigninFailure, subject(email, account))
+                .with_reason(REASON_INVALID_CREDENTIALS),
+            request,
+        ));
+        if locked {
+            return Ok(self.locked(email, account, request));
+        }
+        Ok(SignInError::InvalidCredentials)
+    }
+
+    fn locked(&self, email: &str, account: Option<Uuid>, request: &SignInRequest) -> SignInError {
+        self.audit.record(&with_client(
+            AuditEvent::new(AuditKind::Lockout, subject(email, account)),
+            request,
+        ));
+        SignInError::Locked {
+            retry_after: self.ports.lockout.policy().lock_duration,
+        }
+    }
+}
+
+/// What the check of a password found.
+enum Verdict {
+    /// The password belongs to the account.
+    Accepted(Box<User>),
+    /// It does not; the identifier of the account, when there is one.
+    Rejected(Option<Uuid>),
+}
+
+fn subject(email: &str, account: Option<Uuid>) -> AuditSubject {
+    account.map_or_else(|| unknown_subject(email), AuditSubject::User)
+}

@@ -1164,6 +1164,8 @@ dependencies = [
  "test-support",
  "tokio",
  "tower",
+ "user-domain",
+ "user-infrastructure",
 ]
 
 [[package]]

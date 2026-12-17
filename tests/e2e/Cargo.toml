@@ -25,6 +25,8 @@ sqlx.workspace = true
 test-support.workspace = true
 tokio.workspace = true
 tower.workspace = true
+user-domain.workspace = true
+user-infrastructure.workspace = true
 
 [[test]]
 name = "e2e"

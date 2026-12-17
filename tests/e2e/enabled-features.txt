@@ -6,3 +6,6 @@ graphql.feature
 http_errors.feature
 access_token_gate.feature
 health_check.feature
+signin_story_1_1.feature
+signin_story_1_2.feature
+account_lockout.feature

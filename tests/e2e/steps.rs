@@ -5,3 +5,4 @@ mod common;
 mod graphql;
 mod health_check;
 mod http;
+pub(crate) mod sign_in;

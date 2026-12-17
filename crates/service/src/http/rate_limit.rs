@@ -18,7 +18,7 @@ use axum::response::{IntoResponse as _, Response};
 use shared_application::http::Problem;
 use shared_application::rate_limit::catalogue::LIMITERS;
 use shared_application::rate_limit::{
-    Callers, MissingLimit, NoIdentity, NoPendingSessions, RateLimitGate, RateLimiter, RequestFacts,
+    Callers, MissingLimit, NoIdentity, PendingSessions, RateLimitGate, RateLimiter, RequestFacts,
     Verdict,
 };
 use shared_domain::Clock;
@@ -51,9 +51,9 @@ pub struct RateLimitState {
 
 /// The gate over `store`, with the limits of `settings`.
 ///
-/// The access-token check and the pending two-factor sessions are wired by the stories that own
-/// them; until then every caller is anonymous and no pending session is known, which is what PHP
-/// does without its JWT converter.
+/// The access-token check is wired by the story that owns it; until then every caller is
+/// anonymous, which is what PHP does without its JWT converter. `pending` finds the user of a
+/// pending two-factor session.
 ///
 /// # Errors
 ///
@@ -62,11 +62,12 @@ pub fn gate(
     store: Arc<dyn TokenBucketStore>,
     clock: Arc<dyn Clock>,
     settings: &RateLimitsSettings,
+    pending: Arc<dyn PendingSessions>,
 ) -> Result<RateLimitGate, MissingLimit> {
     Ok(RateLimitGate::new(
         RateLimiter::new(store, clock, limits(settings))?,
         Callers::new(Arc::new(NoIdentity)),
-        Arc::new(NoPendingSessions),
+        pending,
     ))
 }
 

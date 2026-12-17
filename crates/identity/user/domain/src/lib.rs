@@ -7,6 +7,7 @@
 pub mod access_token;
 pub mod avatar;
 pub mod credential;
+pub mod lockout;
 pub mod session;
 pub mod two_factor;
 pub mod user;

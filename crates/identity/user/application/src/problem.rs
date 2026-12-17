@@ -1,5 +1,7 @@
 //! The problem documents of the user reads, shared by the REST and the GraphQL adapter.
 
+pub mod sign_in;
+
 use axum::http::StatusCode;
 use shared_application::http::Problem;
 use shared_domain::BusError;
