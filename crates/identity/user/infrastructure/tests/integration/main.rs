@@ -2,6 +2,8 @@
 //! test, migrated from the `migrations/` directory) and Valkey.
 
 #[cfg(test)]
+mod account_removal;
+#[cfg(test)]
 mod cache;
 #[cfg(test)]
 mod jwt;

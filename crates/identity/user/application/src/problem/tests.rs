@@ -1,8 +1,11 @@
 use axum::http::StatusCode;
+use shared_application::outbox::EnvelopeError;
 use shared_domain::BusError;
+use user_domain::deletion::AccountRemovalError;
 use user_domain::user::UserRepositoryError;
 
-use super::{ACCESS_DENIED, access_denied, of_read};
+use super::{ACCESS_DENIED, access_denied, of_delete, of_read};
+use crate::command::delete_user::UserDeletionError;
 use crate::error::UserReadError;
 
 #[test]
@@ -54,6 +57,17 @@ fn a_taken_address_is_the_409_problem_with_its_code() {
 }
 
 #[test]
+fn a_missing_user_is_the_404_problem_of_a_deletion() {
+    let problem = of_delete(BusError::Handler(UserDeletionError::NotFound));
+
+    assert_eq!(problem.status, 404);
+    assert_eq!(
+        problem.translation().map(|translation| translation.key),
+        Some("error.not.found.http")
+    );
+}
+
+#[test]
 fn any_other_failure_of_a_registration_is_the_500_problem() {
     use super::of_create;
     use crate::command::create_user::CreateUserError;
@@ -67,4 +81,31 @@ fn any_other_failure_of_a_registration_is_the_500_problem() {
 
     assert_eq!((store.status, store.detail), (500, None));
     assert_eq!((missing.status, missing.detail), (500, None));
+}
+
+#[test]
+fn another_users_account_is_the_403_problem_of_a_deletion() {
+    let problem = of_delete(BusError::Handler(UserDeletionError::Forbidden));
+
+    assert_eq!(problem, access_denied());
+}
+
+#[test]
+fn a_failed_removal_and_a_missing_handler_are_the_500_problem_of_a_deletion() {
+    let store = of_delete(BusError::Handler(UserDeletionError::Unavailable(
+        UserRepositoryError::Unavailable,
+    )));
+    let removal = of_delete(BusError::Handler(UserDeletionError::Removal(
+        AccountRemovalError::Unavailable,
+    )));
+    let event = of_delete(BusError::Handler(UserDeletionError::Event(
+        EnvelopeError::Time,
+    )));
+    let handler = of_delete(BusError::NotRegistered {
+        message: "DeleteUser",
+    });
+
+    for problem in [store, removal, event, handler] {
+        assert_eq!((problem.status, problem.detail), (500, None));
+    }
 }

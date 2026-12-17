@@ -63,6 +63,24 @@ fn documents_every_operation(
 }
 
 #[test]
+fn documents_the_deletion_of_a_user_as_the_snapshot_does() {
+    let json = json_document();
+    let operation = &json["paths"]["/api/users/{id}"]["delete"];
+
+    assert_eq!(operation["operationId"], "api_users_id_delete");
+    assert_eq!(operation["tags"], json!(["User"]));
+    assert_eq!(operation["summary"], "Removes the User resource.");
+    let mut documented: Vec<&str> = operation["responses"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    documented.sort_unstable();
+    assert_eq!(documented, ["204", "401", "404", "500"]);
+}
+
+#[test]
 fn documents_exactly_the_implemented_operations() {
     let json = json_document();
     let mut operations = Vec::new();
@@ -80,6 +98,7 @@ fn documents_exactly_the_implemented_operations() {
             "post /api/signin",
             "get /api/users",
             "post /api/users",
+            "delete /api/users/{id}",
             "get /api/users/{id}"
         ]
     );

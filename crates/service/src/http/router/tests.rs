@@ -10,6 +10,7 @@ use http_body_util::BodyExt as _;
 use serde_json::Value;
 use shared_domain::NoAudit;
 use shared_infrastructure::telemetry::PrometheusMetrics;
+use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::kv::FakeKeyValueStore;
@@ -95,6 +96,7 @@ fn adapters() -> Adapters {
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
+        account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
     }
 }
 
@@ -727,11 +729,13 @@ const OTHER: &str = "8be90127-9840-4235-a6da-39b8debfb221";
 
 fn with_users() -> Adapters {
     let mut adapters = adapters();
-    adapters.users = Arc::new(
+    let users = Arc::new(
         InMemoryUsers::new()
             .with(record(OWNER, "owner@example.com"))
             .with(record(OTHER, "other@example.com")),
     );
+    adapters.account_remover = Arc::new(FakeAccountRemover::new(Arc::clone(&users)));
+    adapters.users = users;
     adapters
 }
 

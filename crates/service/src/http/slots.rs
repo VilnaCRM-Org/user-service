@@ -6,6 +6,7 @@
 
 use user_application::http as user_http;
 use user_application::http::create_user;
+use user_application::http::delete_user;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::http::AppState;
@@ -19,7 +20,9 @@ pub fn auth() -> OpenApiRouter<AppState> {
 /// Routes of registration, confirmation, reads and deletion of users.
 #[must_use]
 pub fn users() -> OpenApiRouter<AppState> {
-    user_http::router().merge(create_user::router())
+    user_http::router()
+        .merge(create_user::router())
+        .merge(delete_user::router())
 }
 
 /// Routes of two-factor authentication.

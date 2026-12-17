@@ -24,6 +24,7 @@ use shared_domain::{Clock, NoAudit};
 use shared_infrastructure::persistence::MIGRATOR;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
+use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
@@ -91,6 +92,7 @@ fn app(pool: PgPool) -> Router {
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config()),
         pool: Some(pool),
+        account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
     };
     router(adapters, &config()).unwrap()
 }

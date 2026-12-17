@@ -1,0 +1,360 @@
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use shared_domain::BoxError;
+use shared_domain::port::kv::KeyValueStore;
+use shared_domain::port::outbox::OutboxMessage;
+use shared_infrastructure::persistence::MIGRATOR;
+use shared_infrastructure::valkey::ValkeyStore;
+use sqlx::{PgPool, Row as _};
+use user_domain::deletion::{
+    AccountRemoval, AccountRemovalError, AccountRemover as _, DeletionTransaction,
+    UserDeletionCleanup,
+};
+use user_domain::session::{PendingTwoFactor, SessionStore as _};
+use user_domain::two_factor::{RecoveryCode, TwoFactorStore as _};
+use user_domain::user::{User, UserRepository as _};
+use user_infrastructure::cache::CachedUserRepository;
+use user_infrastructure::cache::keys::{email_key, id_key};
+use user_infrastructure::persistence::{
+    PgAccountRemover, PgDeletionTransaction, PgSessionStore, PgTwoFactorStore, PgUserRepository,
+};
+
+use crate::sessions::{session, token};
+use crate::support::{at, id, user, valkey_settings};
+
+const EMAIL: &str = "ann@example.com";
+
+struct Stack {
+    store: Arc<ValkeyStore>,
+    users: PgUserRepository,
+    remover: PgAccountRemover,
+}
+
+fn stack(pool: PgPool) -> Stack {
+    let store = Arc::new(ValkeyStore::new(valkey_settings()).unwrap());
+    let users = PgUserRepository::new(pool.clone());
+    let port: Arc<dyn KeyValueStore> = Arc::<ValkeyStore>::clone(&store);
+    let cached = CachedUserRepository::new(Arc::new(users.clone()), port);
+    Stack {
+        store,
+        users,
+        remover: PgAccountRemover::new(pool, cached),
+    }
+}
+
+fn message(number: u128) -> OutboxMessage {
+    OutboxMessage {
+        id: id(number),
+        topic: "user.events.v1".to_owned(),
+        key: id(1).to_string(),
+        event_type: "user.deleted".to_owned(),
+        payload: r#"{"type":"user.deleted"}"#.to_owned(),
+        occurred_at: at(5),
+    }
+}
+
+fn removal(user: User) -> AccountRemoval {
+    AccountRemoval {
+        user,
+        revoked_at: at(50),
+        outbox: vec![message(900)],
+    }
+}
+
+async fn count(pool: &PgPool, table: &str) -> i64 {
+    let statement = match table {
+        "marker" => "SELECT count(*) AS n FROM marker",
+        "outbox_messages" => "SELECT count(*) AS n FROM outbox_messages",
+        "pending_two_factor" => "SELECT count(*) AS n FROM pending_two_factor",
+        "recovery_codes" => "SELECT count(*) AS n FROM recovery_codes",
+        other => panic!("no counter for {other}"),
+    };
+    sqlx::query(statement)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        .get("n")
+}
+
+/// A user with a session, a refresh token, a pending step and recovery codes.
+async fn populated(pool: &PgPool, number: u128, email: &str) -> User {
+    let owner = user(number, email);
+    let owner_id = owner.id().to_string();
+    PgUserRepository::new(pool.clone())
+        .save(&owner)
+        .await
+        .unwrap();
+    let sessions = PgSessionStore::new(pool.clone());
+    sessions
+        .insert_session(&session(&format!("s{number}"), &owner_id))
+        .await
+        .unwrap();
+    sessions
+        .insert_refresh_token(&token(
+            &format!("t{number}"),
+            &format!("s{number}"),
+            &owner_id,
+            if number == 1 { 'a' } else { 'b' },
+        ))
+        .await
+        .unwrap();
+    sessions
+        .save_pending_two_factor(&PendingTwoFactor::begin(
+            format!("p{number}"),
+            owner_id.clone(),
+            at(1),
+        ))
+        .await
+        .unwrap();
+    PgTwoFactorStore::new(pool.clone())
+        .replace_recovery_codes(
+            &owner_id,
+            &[RecoveryCode::new(
+                format!("c{number}"),
+                owner_id.clone(),
+                format!("hash{number}"),
+            )],
+        )
+        .await
+        .unwrap();
+    owner
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_removal_deletes_the_user_revokes_the_sessions_and_writes_the_event(pool: PgPool) {
+    let stack = stack(pool.clone());
+    let owner = populated(&pool, 1, EMAIL).await;
+    let other = populated(&pool, 2, "bob@example.com").await;
+    stack
+        .store
+        .set(&id_key(id(1)), "cached", std::time::Duration::from_secs(60))
+        .await
+        .unwrap();
+    stack
+        .store
+        .set(
+            &email_key(EMAIL),
+            "cached",
+            std::time::Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+
+    stack.remover.remove(&removal(owner), &[]).await.unwrap();
+
+    assert!(
+        stack
+            .users
+            .find_by_id(&id(1).to_string())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        stack
+            .users
+            .find_by_id(&other.id().to_string())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let sessions = PgSessionStore::new(pool.clone());
+    let revoked = sessions.find_session("s1", at(60)).await.unwrap().unwrap();
+    assert_eq!(revoked.revoked_at, Some(at(50)));
+    let untouched = sessions.find_session("s2", at(60)).await.unwrap().unwrap();
+    assert_eq!(untouched.revoked_at, None);
+    assert_eq!(count(&pool, "pending_two_factor").await, 1);
+    assert_eq!(count(&pool, "recovery_codes").await, 1);
+    let outbox = sqlx::query("SELECT topic, record_key, event_type FROM outbox_messages")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(outbox.len(), 1);
+    assert_eq!(outbox[0].get::<String, _>("event_type"), "user.deleted");
+    assert_eq!(outbox[0].get::<String, _>("record_key"), id(1).to_string());
+    assert!(stack.store.get(&id_key(id(1))).await.unwrap().is_none());
+    assert!(stack.store.get(&email_key(EMAIL)).await.unwrap().is_none());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_refresh_tokens_of_the_user_are_revoked_too(pool: PgPool) {
+    let stack = stack(pool.clone());
+    let owner = populated(&pool, 1, EMAIL).await;
+
+    stack.remover.remove(&removal(owner), &[]).await.unwrap();
+
+    let row =
+        sqlx::query("SELECT revoked_at, revoked_reason FROM auth_refresh_tokens WHERE id = 't1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        row.get::<Option<time::OffsetDateTime>, _>("revoked_at")
+            .is_some()
+    );
+    assert_eq!(
+        row.get::<Option<String>, _>("revoked_reason").as_deref(),
+        Some("user_initiated")
+    );
+}
+
+#[derive(Debug)]
+struct Marking {
+    fail: bool,
+}
+
+#[async_trait]
+impl UserDeletionCleanup for Marking {
+    async fn cleanup(
+        &self,
+        transaction: &mut dyn DeletionTransaction,
+        user: &User,
+    ) -> Result<(), BoxError> {
+        let postgres =
+            PgDeletionTransaction::of(transaction).ok_or("not a PostgreSQL transaction")?;
+        sqlx::query("INSERT INTO marker (user_id) VALUES ($1)")
+            .bind(user.id().to_string())
+            .execute(postgres.connection())
+            .await?;
+        if self.fail {
+            Err("cleanup failed".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+async fn with_marker_table(pool: &PgPool) {
+    sqlx::query("CREATE TABLE marker (user_id TEXT NOT NULL)")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_registered_cleanup_runs_in_the_transaction_of_the_removal(pool: PgPool) {
+    let stack = stack(pool.clone());
+    with_marker_table(&pool).await;
+    let owner = populated(&pool, 1, EMAIL).await;
+    let cleanups: Vec<Arc<dyn UserDeletionCleanup>> = vec![Arc::new(Marking { fail: false })];
+
+    stack
+        .remover
+        .remove(&removal(owner), &cleanups)
+        .await
+        .unwrap();
+
+    assert_eq!(count(&pool, "marker").await, 1);
+    assert!(
+        stack
+            .users
+            .find_by_id(&id(1).to_string())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_failing_cleanup_rolls_the_whole_removal_back(pool: PgPool) {
+    let stack = stack(pool.clone());
+    with_marker_table(&pool).await;
+    let owner = populated(&pool, 1, EMAIL).await;
+    let cleanups: Vec<Arc<dyn UserDeletionCleanup>> = vec![Arc::new(Marking { fail: true })];
+
+    let error = stack
+        .remover
+        .remove(&removal(owner), &cleanups)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, AccountRemovalError::Cleanup(_)));
+    assert_eq!(count(&pool, "marker").await, 0);
+    assert_eq!(count(&pool, "outbox_messages").await, 0);
+    assert!(
+        stack
+            .users
+            .find_by_id(&id(1).to_string())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let session = PgSessionStore::new(pool.clone())
+        .find_session("s1", at(60))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(session.revoked_at, None);
+    assert_eq!(count(&pool, "recovery_codes").await, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_failing_outbox_write_rolls_the_removal_back(pool: PgPool) {
+    let stack = stack(pool.clone());
+    let owner = populated(&pool, 1, EMAIL).await;
+    let mut broken = removal(owner);
+    broken.outbox = vec![OutboxMessage {
+        topic: "t".repeat(1_000),
+        ..message(900)
+    }];
+
+    let error = stack.remover.remove(&broken, &[]).await.unwrap_err();
+
+    assert!(matches!(error, AccountRemovalError::Unavailable));
+    assert!(
+        stack
+            .users
+            .find_by_id(&id(1).to_string())
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_user_that_is_gone_is_reported_and_writes_nothing(pool: PgPool) {
+    let stack = stack(pool.clone());
+
+    let error = stack
+        .remover
+        .remove(&removal(user(1, EMAIL)), &[])
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, AccountRemovalError::Gone));
+    assert_eq!(count(&pool, "outbox_messages").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn of_two_parallel_removals_exactly_one_writes_the_event(pool: PgPool) {
+    let stack = stack(pool.clone());
+    let owner = populated(&pool, 1, EMAIL).await;
+    let twin = user(1, EMAIL);
+    let (first, second) = (removal(owner), removal(twin));
+
+    let (one, two) = tokio::join!(
+        stack.remover.remove(&first, &[]),
+        stack.remover.remove(&second, &[])
+    );
+
+    let outcomes = [one.is_ok(), two.is_ok()];
+    assert_eq!(
+        outcomes.iter().filter(|ok| **ok).count(),
+        1,
+        "{one:?} {two:?}"
+    );
+    assert_eq!(count(&pool, "outbox_messages").await, 1);
+}
+
+#[test]
+fn a_transaction_of_another_adapter_is_not_a_postgres_transaction() {
+    struct Foreign;
+    impl DeletionTransaction for Foreign {
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    assert!(PgDeletionTransaction::of(&mut Foreign).is_none());
+}

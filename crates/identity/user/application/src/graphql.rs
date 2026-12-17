@@ -6,6 +6,7 @@
 )]
 
 pub mod create_user;
+pub mod delete_user;
 pub mod get_user;
 pub mod list_users;
 pub mod me_user;
@@ -14,6 +15,7 @@ pub mod sign_in;
 use async_graphql::MergedObject;
 
 pub use create_user::CreateUserMutation;
+pub use delete_user::DeleteUserMutation;
 pub use get_user::GetUserQuery;
 pub use list_users::ListUsersQuery;
 pub use me_user::MeUserQuery;
@@ -23,9 +25,9 @@ pub use sign_in::SignInMutation;
 #[derive(MergedObject, Default)]
 pub struct UsersQuery(GetUserQuery, ListUsersQuery, MeUserQuery);
 
-/// The mutation fields of the `Users` area: `createUser`.
+/// The mutation fields of the `Users` area: `createUser` and `deleteUser`.
 #[derive(MergedObject, Default)]
-pub struct UsersMutation(CreateUserMutation);
+pub struct UsersMutation(CreateUserMutation, DeleteUserMutation);
 
 impl std::fmt::Debug for UsersMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

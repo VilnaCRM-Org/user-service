@@ -7,9 +7,10 @@ use axum::http::{Request, StatusCode, header};
 use health_check_domain::{Dependency, HealthProbe};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
-use shared_domain::NoAudit;
+use shared_domain::{Metrics, NoAudit};
 use shared_infrastructure::bus::{DuplicateHandler, InMemoryCommandBus, InMemoryQueryBus};
 use shared_infrastructure::telemetry::PrometheusMetrics;
+use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::kv::FakeKeyValueStore;
@@ -17,16 +18,15 @@ use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
 use tower::ServiceExt as _;
-use user_application::command::create_user::CreateUserPorts;
 use user_application::query::get_user::UserReader;
 use user_domain::user::AvatarKey;
 use user_domain::user::UserRepository;
 use user_infrastructure::crypto::BcryptPasswordHasher;
-use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{
-    Adapters, BootstrapError, avatar_urls, event_bus, register_commands, register_queries, router,
+    Adapters, BootstrapError, avatar_urls, create_user_handler, delete_user_handler, event_bus,
+    register_commands, register_queries, router,
 };
 use crate::bootstrap::sign_in::SignInPorts;
 use crate::cli::ServeArgs;
@@ -83,6 +83,7 @@ fn adapters() -> Adapters {
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
+        account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
     }
 }
 
@@ -237,25 +238,21 @@ fn repository() -> Arc<dyn UserRepository> {
     Arc::new(InMemoryUsers::new())
 }
 
-fn ports() -> CreateUserPorts {
-    CreateUserPorts {
-        users: repository(),
-        registrations: Arc::new(InMemoryRegistrations::new()),
-        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
-        tokens: Arc::new(RandomTokenGenerator::new()),
-        token_hash: Arc::new(Sha256TokenHash::new()),
-        clock: Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
-        ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
-        metrics: Arc::new(PrometheusMetrics::new()),
-    }
-}
-
-#[test]
-fn the_registration_slots_register_the_handlers_once() {
-    let commands = register_commands(InMemoryCommandBus::new(), ports(), &config("test")).unwrap();
+#[tokio::test]
+async fn the_registration_slots_register_the_handlers_once() {
+    let metrics: Arc<dyn Metrics> = Arc::new(PrometheusMetrics::new());
+    let handlers = || {
+        (
+            create_user_handler(&adapters(), &metrics, &config("test")),
+            delete_user_handler(&adapters(), &config("test")),
+        )
+    };
+    let (create, delete) = handlers();
+    let commands = register_commands(InMemoryCommandBus::new(), create, delete).unwrap();
     let queries = register_queries(InMemoryQueryBus::new(), &reader(), &repository()).unwrap();
 
-    let command_again = register_commands(commands, ports(), &config("test")).unwrap_err();
+    let (create, delete) = handlers();
+    let command_again = register_commands(commands, create, delete).unwrap_err();
     let query_again = register_queries(queries, &reader(), &repository()).unwrap_err();
 
     assert!(matches!(command_again, BootstrapError::DuplicateHandler(_)));

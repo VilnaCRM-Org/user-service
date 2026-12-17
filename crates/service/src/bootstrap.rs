@@ -35,6 +35,8 @@ use sqlx::PgPool;
 use user_application::command::create_user::{
     CreateUser, CreateUserHandler, CreateUserPorts, CreateUserSettings,
 };
+use user_application::command::delete_user::{DeleteUser, DeleteUserHandler, DeleteUserPorts};
+use user_application::deletion::UserDeletionCleanups;
 use user_application::query::email_taken::{EmailTaken, EmailTakenHandler};
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
@@ -42,9 +44,11 @@ use user_application::query::me_user::{MeUser, MeUserHandler};
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
 use user_domain::confirmation::RegistrationStore;
 use user_domain::credential::PasswordHasher;
+use user_domain::deletion::AccountRemover;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
+use user_infrastructure::persistence::PgAccountRemover;
 use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
 
@@ -91,6 +95,8 @@ pub struct Adapters {
     pub hasher: Arc<dyn PasswordHasher>,
     /// The ports of the sign-in.
     pub sign_in: SignInPorts,
+    /// Removes an account with its sessions, rows and outbox event in one transaction.
+    pub account_remover: Arc<dyn AccountRemover>,
 }
 
 /// The application could not be wired.
@@ -153,6 +159,7 @@ impl Adapters {
             Arc::new(PgUserRepository::new(pool.clone())),
             Arc::<ValkeyStore>::clone(&valkey),
         );
+        let account_remover = PgAccountRemover::new(pool.clone(), users.clone());
         let kv = Arc::<ValkeyStore>::clone(&valkey);
         let lockout_store: Arc<dyn KeyValueStore> = Arc::new(valkey_store(
             config,
@@ -194,6 +201,7 @@ impl Adapters {
             registrations: Arc::new(registrations),
             hasher: Arc::new(BcryptPasswordHasher::new()),
             sign_in,
+            account_remover: Arc::new(account_remover),
         })
     }
 
@@ -271,14 +279,48 @@ pub fn event_bus() -> Arc<dyn EventBus> {
 /// Returns [`BootstrapError::DuplicateHandler`] when a command has two handlers.
 fn register_commands(
     bus: InMemoryCommandBus,
-    ports: CreateUserPorts,
-    config: &Config,
+    create_user: CreateUserHandler,
+    delete_user: DeleteUserHandler,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
+    Ok(bus
+        .register::<CreateUser, _>(create_user)?
+        .register::<DeleteUser, _>(delete_user)?)
+}
+
+/// The handler of the registration of an account.
+fn create_user_handler(
+    adapters: &Adapters,
+    metrics: &Arc<dyn Metrics>,
+    config: &Config,
+) -> CreateUserHandler {
+    let ports = CreateUserPorts {
+        users: Arc::clone(&adapters.users),
+        registrations: Arc::clone(&adapters.registrations),
+        hasher: Arc::clone(&adapters.hasher),
+        tokens: Arc::new(RandomTokenGenerator::new()),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+        metrics: Arc::clone(metrics),
+    };
     let settings = CreateUserSettings {
         frontend_base_url: config.app.frontend_base_url.clone(),
         events_topic: config.kafka.events_topic.clone(),
     };
-    Ok(bus.register::<CreateUser, _>(CreateUserHandler::new(ports, settings))?)
+    CreateUserHandler::new(ports, settings)
+}
+
+/// The handler of the deletion of an account. A story that keeps rows of a user registers its
+/// [`user_application::deletion::UserDeletionCleanup`] on the registry it is built with.
+fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandler {
+    DeleteUserHandler::new(DeleteUserPorts {
+        users: Arc::clone(&adapters.users),
+        remover: Arc::clone(&adapters.account_remover),
+        cleanups: UserDeletionCleanups::new(),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+        events_topic: config.kafka.events_topic.clone(),
+    })
 }
 
 /// Registers the query handlers of every area; a feature story adds one line here.
@@ -346,18 +388,11 @@ fn buses(
     metrics: &Arc<dyn Metrics>,
     config: &Config,
 ) -> Result<Buses, BootstrapError> {
-    let ports = CreateUserPorts {
-        users: Arc::clone(&adapters.users),
-        registrations: Arc::clone(&adapters.registrations),
-        hasher: Arc::clone(&adapters.hasher),
-        tokens: Arc::new(RandomTokenGenerator::new()),
-        token_hash: Arc::new(Sha256TokenHash::new()),
-        clock: Arc::clone(&adapters.clock),
-        ids: Arc::clone(&adapters.uuid_generator),
-        metrics: Arc::clone(metrics),
-    };
-    let commands: Arc<dyn CommandBus> =
-        Arc::new(register_commands(InMemoryCommandBus::new(), ports, config)?);
+    let commands: Arc<dyn CommandBus> = Arc::new(register_commands(
+        InMemoryCommandBus::new(),
+        create_user_handler(adapters, metrics, config),
+        delete_user_handler(adapters, config),
+    )?);
     let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));
     let queries: Arc<dyn QueryBus> = Arc::new(register_queries(

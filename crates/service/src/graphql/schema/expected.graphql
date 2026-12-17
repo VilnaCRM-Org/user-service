@@ -118,6 +118,8 @@ type Mutation {
   deleteEmptyResponse(input: deleteEmptyResponseInput!): deleteEmptyResponsePayload
   "Deletes a HealthCheck."
   deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
+  "Deletes a User."
+  deleteUser(input: deleteUserInput!): deleteUserPayload
   "SignIns a AuthPayload."
   signInUser(input: signInUserInput!): signInUserPayload
   "Updates a EmptyResponse."
@@ -300,6 +302,23 @@ type deleteHealthCheckPayload {
   clientMutationId: String
   "The resource, always `null`."
   healthCheck: HealthCheck
+}
+
+"Deletes a User."
+input deleteUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+"Deletes a User."
+type deleteUserPayload {
+  clientMutationId: String
+  user: deleteUserPayloadData
+}
+
+"Deletes a User."
+type deleteUserPayloadData implements Node {
+  id: ID!
 }
 
 "SignIns a AuthPayload."
