@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint image-runtime-test
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -10,6 +10,11 @@ migration-lint: ## Fail when a migration drops, renames, narrows a type or adds 
 
 flags-lint: ## Fail when a flag file has no default-off, a flag in use is removed or a step above 5 percent has no signed record
 	sh scripts/service/flags-lint.sh
+
+image-runtime-test: ## Prove the hardening of the production image: uid 10001, read-only root, no shell, no setuid, ports 8080 and 9090
+	$(REQUIRE_DOCKER)
+	$(if $(IMAGE_TO_TEST),,$(MAKE) --no-print-directory build-prod-image)
+	scripts/service/image-runtime-test.sh "$(or $(IMAGE_TO_TEST),$(APP_IMAGE))"
 
 integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests through PgBouncer in transaction mode
 	$(DOCKER_COMPOSE) --profile pooler up --detach --wait --no-recreate pooler

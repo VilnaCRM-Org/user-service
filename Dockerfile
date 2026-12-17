@@ -56,16 +56,26 @@ ENV CARGO_INCREMENTAL=1 \
 EXPOSE 8081
 CMD ["watchexec", "--restart", "--stop-signal", "SIGTERM", "--watch", "crates", "--watch", "migrations", "--watch", "Cargo.toml", "--watch", "Cargo.lock", "--", "cargo", "run", "--locked", "-p", "service", "--", "serve"]
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cc66d222f0a7ec996b78a99fe76a969bc80b539a5016ad866c14d1949bc6d0ab AS prod
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS prod
+# One image runs every role: `serve` (the web role) and the workers `outbox-relay`, `mail-relay`, `consume` and `reap`
+# are subcommands of the one binary, chosen by the command of the container. `make image-runtime-test` proves what follows.
 LABEL org.opencontainers.image.licenses="CC0-1.0"
-COPY --from=builder /out/service /app/service
+# Root owns the binary and nobody may write it. The base image holds no shell, package manager, git, setuid binary or
+# file capability, and the build context holds no .env file or key (.dockerignore).
+COPY --from=builder --chown=0:0 --chmod=0555 /out/service /app/service
 ENV APP_ENV=prod \
     APP_HOST=0.0.0.0 \
-    APP_PORT=8081
-USER 65532:65532
-EXPOSE 8081
+    APP_PORT=8080 \
+    APP_MANAGEMENT_PORT=9090
+# A numeric uid with no passwd entry: Kubernetes `runAsNonRoot` accepts it, and it matches `runAsUser` of the chart.
+# The root file system is meant to be read-only: a worker keeps its heartbeat file in /tmp, which the platform mounts
+# as an in-memory volume.
+USER 10001:10001
+# 8080 serves the API, 9090 serves /metrics and the other management endpoints.
+EXPOSE 8080 9090
 STOPSIGNAL SIGTERM
-# distroless has no shell, curl or wget: the binary probes itself (exec form is mandatory).
+# distroless has no shell, curl or wget: the binary probes itself (exec form is mandatory). This is the check of the
+# web role; a worker overrides it with `["/app/service", "healthcheck", "--worker"]`, which reads its heartbeat file.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 CMD ["/app/service", "healthcheck"]
 ENTRYPOINT ["/app/service"]
 CMD ["serve"]
