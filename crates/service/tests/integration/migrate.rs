@@ -4,6 +4,7 @@ use std::fs::File;
 use std::process::Stdio;
 use std::time::Duration;
 
+use shared_infrastructure::persistence::migrator::MIGRATOR;
 use sqlx::PgPool;
 use tokio::time::Instant;
 
@@ -19,8 +20,17 @@ async fn migration_table_exists(pool: &PgPool) -> bool {
         .unwrap()
 }
 
+/// The number of migrations that the binary embeds.
+fn embedded() -> usize {
+    MIGRATOR
+        .migrations
+        .iter()
+        .filter(|m| !m.migration_type.is_down_migration())
+        .count()
+}
+
 #[sqlx::test(migrations = false)]
-async fn migrate_with_no_migration_yet_applies_nothing_twice(pool: PgPool) {
+async fn migrate_applies_every_migration_once_and_nothing_the_second_time(pool: PgPool) {
     let url = database_url(&pool).await;
     let scratch = Scratch::new();
 
@@ -28,7 +38,10 @@ async fn migrate_with_no_migration_yet_applies_nothing_twice(pool: PgPool) {
     let second = scratch.run(&["migrate"], &[("DATABASE_URL", &url)]);
 
     assert!(first.status.success());
-    assert_eq!(stdout(&first), "applied 0 migration(s)\n");
+    assert_eq!(
+        stdout(&first),
+        format!("applied {} migration(s)\n", embedded())
+    );
     assert_eq!(stderr(&first), "");
     assert!(second.status.success());
     assert_eq!(stdout(&second), "applied 0 migration(s)\n");
@@ -37,12 +50,18 @@ async fn migrate_with_no_migration_yet_applies_nothing_twice(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn revert_with_nothing_applied_has_nothing_to_revert(pool: PgPool) {
+async fn revert_walks_back_every_applied_migration_and_then_has_nothing_to_revert(pool: PgPool) {
     let url = database_url(&pool).await;
     let scratch = Scratch::new();
     let variables = [("DATABASE_URL", url.as_str())];
     assert!(scratch.run(&["migrate"], &variables).status.success());
 
+    for _ in 0..embedded() {
+        let output = scratch.run(&["migrate", "revert"], &variables);
+        assert!(output.status.success());
+        assert!(stdout(&output).starts_with("reverted "));
+        assert_eq!(stderr(&output), "");
+    }
     let output = scratch.run(&["migrate", "revert"], &variables);
 
     assert!(output.status.success());
