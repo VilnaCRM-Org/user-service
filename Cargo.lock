@@ -2581,6 +2581,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oauth-application"
+version = "0.1.0"
+
+[[package]]
+name = "oauth-domain"
+version = "0.1.0"
+
+[[package]]
+name = "oauth-infrastructure"
+version = "0.1.0"
+
+[[package]]
 name = "object"
 version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

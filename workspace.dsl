@@ -82,6 +82,23 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                         }
                     }
                 }
+                group "Identity/OAuth" {
+                    group "Identity/OAuth/Domain" {
+                        oauthDomain = component "oauth-domain" "OAuth 2 clients, access tokens, authorisation codes, refresh tokens and their ports." "Rust crate" {
+                            tags "Domain"
+                        }
+                    }
+                    group "Identity/OAuth/Application" {
+                        oauthApplication = component "oauth-application" "OAuth 2 grants, token endpoint handlers and the ResourceOwner port." "Rust crate" {
+                            tags "Application"
+                        }
+                    }
+                    group "Identity/OAuth/Infrastructure" {
+                        oauthInfrastructure = component "oauth-infrastructure" "PostgreSQL repositories and the persistence adapters of the oauth context." "Rust crate" {
+                            tags "Infrastructure"
+                        }
+                    }
+                }
                 compositionRoot -> sharedApplication "Uses fallbacks and middleware"
                 compositionRoot -> sharedInfrastructure "Builds buses, cache, pool and SQS client"
                 compositionRoot -> healthCheckApplication "Mounts the health route"
@@ -114,10 +131,20 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 userApplication -> sharedApplication "Uses extractors and problem documents"
                 userInfrastructure -> userDomain "Implements the repository ports"
                 userInfrastructure -> sharedDomain "Uses shared value objects"
+                compositionRoot -> oauthApplication "Mounts routes and registers handlers"
+                compositionRoot -> oauthInfrastructure "Registers the repositories"
+                compositionRoot -> oauthDomain "Holds the repositories behind their ports"
+                oauthDomain -> sharedDomain "Uses events, identifiers and value objects"
+                oauthApplication -> oauthDomain "Uses the aggregates and the repository ports"
+                oauthApplication -> sharedDomain "Uses the clock and identifier ports"
+                oauthApplication -> sharedApplication "Uses extractors and problem documents"
+                oauthInfrastructure -> oauthDomain "Implements the repository ports"
+                oauthInfrastructure -> sharedDomain "Uses shared value objects"
                 sharedInfrastructure -> database "Opens the connection pool and applies migrations" "SQL over TCP"
                 healthCheckInfrastructure -> database "Runs SELECT 1" "SQL over TCP"
                 someModuleInfrastructure -> database "Reads and writes example_api_resources" "SQL over TCP"
                 userInfrastructure -> database "Reads and writes the user tables" "SQL over TCP"
+                oauthInfrastructure -> database "Reads and writes the OAuth tables" "SQL over TCP"
             }
         }
         apiClient -> system.service "Calls the REST and GraphQL API" "HTTP, JSON"

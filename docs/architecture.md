@@ -28,6 +28,7 @@ The workspace has thirteen crates: nine layer crates (three bounded contexts tim
 | `health-check` | The readiness check: the probe port, the orchestration of the three probes, and the PostgreSQL, cache and SQS probes | `health-check-domain`, `health-check-application`, `health-check-infrastructure` |
 | `some-module` | The example context: create, read by id and list `ExampleApiResource`, REST and GraphQL | `some-module-domain`, `some-module-application`, `some-module-infrastructure` |
 | `user` | Users, credentials, sessions, two-factor authentication, passkeys, social sign-in, avatars, password reset and e-mail change (scaffold; the features arrive story by story) | `user-domain`, `user-application`, `user-infrastructure` |
+| `oauth` | The OAuth 2 server: clients, access tokens, authorisation codes and refresh tokens (scaffold; the features arrive story by story) | `oauth-domain`, `oauth-application`, `oauth-infrastructure` |
 
 A crate belongs to the context named by the text its layer pattern matches in `architecture.toml` (`some-module-domain` belongs to `some-module`). A context may use itself and the shared kernel and nothing else, so adding a context changes no rule file. `cargo xtask new-context <group> <context>` creates the three crates and registers them in the workspace. The layer crates live at `crates/<group>/<context>/<layer>`; the shared kernel lives at `crates/shared/<layer>`; `service` is at `crates/service`, `test-support` at `tests/support/`, `e2e-tests` at `tests/e2e/` and `xtask` at `xtask/`.
 
