@@ -152,6 +152,8 @@ pub struct EmailChangeIssue {
 /// What an update does to the request of the account.
 #[derive(Debug, Clone, Copy)]
 pub enum EmailChangeWrite<'a> {
+    /// The change does not concern the address (the first password): a request stays as it is.
+    Keep,
     /// The update keeps the address: a request that is still pending is withdrawn.
     Withdraw,
     /// The update names another address: the request replaces the one of the account.

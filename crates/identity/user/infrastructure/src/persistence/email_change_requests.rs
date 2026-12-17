@@ -170,6 +170,7 @@ pub async fn write_on(
     now: SystemTime,
 ) -> Result<(), BoxError> {
     match write {
+        EmailChangeWrite::Keep => {}
         EmailChangeWrite::Withdraw => {
             withdraw_on(connection, &user.id().to_string()).await?;
         }

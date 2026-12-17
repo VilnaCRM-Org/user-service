@@ -91,7 +91,7 @@ impl ProfileStore for FakeStore {
                     .and_then(|others| others.keep_session_id.map(str::to_owned)),
                 messages,
                 email_change: match change.email_change {
-                    EmailChangeWrite::Withdraw => EmailChange::Withdrawn,
+                    EmailChangeWrite::Keep | EmailChangeWrite::Withdraw => EmailChange::Withdrawn,
                     EmailChangeWrite::Replace(issue) => {
                         EmailChange::Replaced(Box::new(issue.clone()))
                     }

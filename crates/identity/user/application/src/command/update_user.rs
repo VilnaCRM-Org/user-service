@@ -159,16 +159,16 @@ pub struct UpdateUserHandler {
 }
 
 /// What the events of one update are built from.
-struct Raised {
-    recorded: Vec<Box<dyn DomainEvent>>,
-    revocation: Revocation,
+pub(crate) struct Raised {
+    pub(crate) recorded: Vec<Box<dyn DomainEvent>>,
+    pub(crate) revocation: Revocation,
 }
 
 /// The event that tells how many sessions the update revoked, but for the count.
 #[derive(Debug, Clone, Copy)]
-struct Revocation {
-    context: EventContext,
-    user_id: Uuid,
+pub(crate) struct Revocation {
+    pub(crate) context: EventContext,
+    pub(crate) user_id: Uuid,
 }
 
 impl UpdateUserHandler {
@@ -344,7 +344,7 @@ fn raise(
 /// The envelopes of the update: the events that the user recorded, with the id of the user and the
 /// event name and never the address, then the revocation of the other sessions when the password
 /// changed.
-fn update_messages(
+pub(crate) fn update_messages(
     raised: &Raised,
     topic: &str,
     revoked: Option<RevokedCount>,

@@ -17,6 +17,7 @@ pub mod me_user;
 pub mod refresh_token;
 pub mod request_password_reset;
 pub mod resend_confirmation;
+pub mod set_password;
 pub mod sign_in;
 pub mod two_factor;
 pub mod update_user;
@@ -34,6 +35,7 @@ pub use me_user::MeUserQuery;
 pub use refresh_token::RefreshTokenMutation;
 pub use request_password_reset::RequestPasswordResetMutation;
 pub use resend_confirmation::ResendEmailToUserMutation;
+pub use set_password::SetPasswordMutation;
 pub use sign_in::SignInMutation;
 pub use two_factor::TwoFactorMutation;
 pub use update_user::UpdateUserMutation;
@@ -62,11 +64,12 @@ impl std::fmt::Debug for AuthMutation {
     }
 }
 
-/// The mutation fields of the `Profile` area: `updateUser`, `confirmEmailChangeUser` and
-/// `cancelEmailChangeUser`.
+/// The mutation fields of the `Profile` area: `updateUser`, `setPasswordUser`,
+/// `confirmEmailChangeUser` and `cancelEmailChangeUser`.
 #[derive(MergedObject, Default)]
 pub struct ProfileMutation(
     UpdateUserMutation,
+    SetPasswordMutation,
     ConfirmEmailChangeMutation,
     CancelEmailChangeMutation,
 );

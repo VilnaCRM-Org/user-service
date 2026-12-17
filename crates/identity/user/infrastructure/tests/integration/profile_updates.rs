@@ -426,6 +426,31 @@ async fn resubmitting_the_current_address_withdraws_the_request(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_change_that_keeps_the_request_leaves_the_pending_address_alone(pool: PgPool) {
+    stored_user(&pool).await;
+    replace(&pool, &issue('a', 'b', "new@example.com")).await;
+    let user = stored_user_ref(&pool).await;
+
+    store(&pool)
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: None,
+                email_change: EmailChangeWrite::Keep,
+            },
+            &|_revoked| Ok(vec![message("user.updated")]),
+        )
+        .await
+        .unwrap();
+
+    let (confirm, new_email, _sequence) = request_of(&pool).await.unwrap();
+    assert_eq!(
+        (confirm, new_email),
+        ("a".repeat(64), "new@example.com".to_owned())
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_failed_event_leaves_no_request_behind(pool: PgPool) {
     stored_user(&pool).await;
     let mut user = stored_user_ref(&pool).await;

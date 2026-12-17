@@ -13,6 +13,7 @@ pub mod refresh_token;
 pub mod regenerate_recovery_codes;
 pub mod request_password_reset;
 pub mod resend_confirmation;
+pub mod set_password;
 pub mod setup_two_factor;
 pub mod sign_in;
 pub mod two_factor;

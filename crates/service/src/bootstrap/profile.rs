@@ -1,5 +1,5 @@
-//! The wiring of the update of a profile (story 8.1) and of the confirmation and cancellation of an
-//! e-mail change (story 8.2).
+//! The wiring of the update of a profile (story 8.1), of the confirmation and cancellation of an
+//! e-mail change (story 8.2) and of the first password of a social-only account (story 8.3).
 
 use std::sync::Arc;
 
@@ -9,6 +9,7 @@ use user_application::command::confirm_email_change::{
     ConfirmEmailChange, ConfirmEmailChangeHandler,
 };
 use user_application::command::email_change::settle::{EmailChangeSettler, SettlePorts};
+use user_application::command::set_password::{SetPassword, SetPasswordHandler, SetPasswordPorts};
 use user_application::command::update_user::{UpdateUser, UpdateUserHandler, UpdateUserPorts};
 use user_application::query::email_change_owner::{EmailChangeOwner, EmailChangeOwnerHandler};
 use user_application::query::email_taken_by_other::{EmailTakenByOther, EmailTakenByOtherHandler};
@@ -20,19 +21,39 @@ use super::two_factor::code_services;
 use super::{Adapters, BootstrapError};
 use crate::config::Config;
 
+/// The step-up checks of the sensitive changes: the session of the caller and the second-factor
+/// code, with the services of the two-factor handlers.
+fn step_up(adapters: &Adapters) -> StepUp {
+    let (checker, _issuer) = code_services(adapters);
+    StepUp::new(StepUpPorts {
+        sessions: Arc::clone(&adapters.sign_in.sessions),
+        checker,
+        clock: Arc::clone(&adapters.clock),
+    })
+}
+
+/// The handler of the first password, over the adapters.
+fn set_password_handler(adapters: &Adapters, config: &Config) -> SetPasswordHandler {
+    SetPasswordHandler::new(SetPasswordPorts {
+        users: Arc::clone(&adapters.users),
+        hasher: Arc::clone(&adapters.hasher),
+        step_up: step_up(adapters),
+        store: Arc::clone(&adapters.two_factor.profile),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+        audit: Arc::clone(&adapters.audit),
+        events_topic: config.kafka.events_topic.clone(),
+    })
+}
+
 /// The handler of the update, over the adapters: the step-up of an address change checks the
 /// session of the caller and the second-factor code with the services of the two-factor handlers.
 #[must_use]
 fn update_user_handler(adapters: &Adapters, config: &Config) -> UpdateUserHandler {
-    let (checker, _issuer) = code_services(adapters);
     UpdateUserHandler::new(UpdateUserPorts {
         users: Arc::clone(&adapters.users),
         hasher: Arc::clone(&adapters.hasher),
-        step_up: StepUp::new(StepUpPorts {
-            sessions: Arc::clone(&adapters.sign_in.sessions),
-            checker,
-            clock: Arc::clone(&adapters.clock),
-        }),
+        step_up: step_up(adapters),
         store: Arc::clone(&adapters.two_factor.profile),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
@@ -57,8 +78,8 @@ fn settler(adapters: &Adapters, config: &Config) -> EmailChangeSettler {
     })
 }
 
-/// Registers the update of a profile (story 8.1) and the confirmation and the cancellation of an
-/// e-mail change (story 8.2).
+/// Registers the update of a profile (story 8.1), the confirmation and the cancellation of an
+/// e-mail change (story 8.2) and the first password (story 8.3).
 ///
 /// # Errors
 ///
@@ -70,6 +91,7 @@ pub(super) fn register_commands(
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     Ok(bus
         .register::<UpdateUser, _>(update_user_handler(adapters, config))?
+        .register::<SetPassword, _>(set_password_handler(adapters, config))?
         .register::<ConfirmEmailChange, _>(ConfirmEmailChangeHandler::new(settler(
             adapters, config,
         )))?
