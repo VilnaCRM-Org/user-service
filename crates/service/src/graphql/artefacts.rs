@@ -14,6 +14,9 @@ pub use shared_application::graphql::Iterable;
 use shared_application::graphql::{CursorConnection, PageArgs, Resource, cursor, problem_to_error};
 use user_application::graphql::delete_user::DeleteUserPayloadData;
 use user_application::graphql::get_user::User;
+use user_application::graphql::passkey_registration::{
+    PasskeyRegistrationCompleteUserPayloadData, PasskeyRegistrationOptionsUserPayloadData,
+};
 use user_application::graphql::passkey_sign_up::{
     PasskeySignUpCompleteUserPayloadData, PasskeySignUpOptionsUserPayloadData,
 };
@@ -37,6 +40,10 @@ pub enum Node {
     PasskeySignUpOptionsUserPayloadData(Box<PasskeySignUpOptionsUserPayloadData>),
     /// The payload of `passkeySignUpCompleteUser`.
     PasskeySignUpCompleteUserPayloadData(Box<PasskeySignUpCompleteUserPayloadData>),
+    /// The payload of `passkeyRegistrationOptionsUser`.
+    PasskeyRegistrationOptionsUserPayloadData(Box<PasskeyRegistrationOptionsUserPayloadData>),
+    /// The payload of `passkeyRegistrationCompleteUser`.
+    PasskeyRegistrationCompleteUserPayloadData(Box<PasskeyRegistrationCompleteUserPayloadData>),
     /// The payload of `deleteUser`.
     DeleteUserPayloadData(DeleteUserPayloadData),
 }

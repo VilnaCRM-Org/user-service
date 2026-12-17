@@ -38,6 +38,7 @@ use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
 use crate::steps::oauth::OAuthScenario;
+use crate::steps::passkey::registration::RegistrationScenario;
 use crate::steps::password_reset::PasswordResetScenario;
 use crate::steps::sign_in::SignInScenario;
 
@@ -157,6 +158,8 @@ pub(crate) struct AppWorld {
     violation: usize,
     pub(crate) oauth: OAuthScenario,
     pub(crate) password_reset: PasswordResetScenario,
+    /// The authenticators of the passkey users of the scenario.
+    pub(crate) passkey_registration: RegistrationScenario,
     /// The request the `Given` steps are building.
     pub(crate) draft: Draft,
     request_body: Option<String>,

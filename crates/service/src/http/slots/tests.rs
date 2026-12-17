@@ -20,9 +20,20 @@ fn paths_of(area: utoipa_axum::router::OpenApiRouter<crate::http::AppState>) -> 
 #[test]
 fn the_passkeys_area_holds_the_two_steps_of_the_sign_up() {
     assert_eq!(
-        paths_of(passkeys()),
+        paths_of(passkeys())
+            .into_iter()
+            .filter(|path| path.starts_with("/passkeys/signup"))
+            .collect::<Vec<_>>(),
         ["/passkeys/signup/complete", "/passkeys/signup/options"]
     );
+}
+
+#[test]
+fn the_passkeys_area_holds_the_two_steps_of_the_registration_of_a_signed_in_user() {
+    let paths = paths_of(passkeys());
+
+    assert!(paths.contains(&"/passkeys/register/complete".to_owned()));
+    assert!(paths.contains(&"/passkeys/register/options".to_owned()));
 }
 
 #[test]
@@ -54,6 +65,8 @@ fn the_merged_routes_hold_every_filled_area() {
         paths_of(routes()),
         [
             "/oauth/token",
+            "/passkeys/register/complete",
+            "/passkeys/register/options",
             "/passkeys/signup/complete",
             "/passkeys/signup/options",
             "/reset-password",

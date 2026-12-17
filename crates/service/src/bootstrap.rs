@@ -438,6 +438,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
     let passkey_sign_up = passkey::sign_up_state(&adapters, &metrics, config)?;
+    let passkey_registration = passkey::registration::state(&adapters, config)?;
     let rate_limit = rate_limit_state(&adapters, config)?;
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
@@ -462,6 +463,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .data(Arc::clone(&adapters.audit))
         .data(Arc::clone(&sign_in.handler))
         .data(Arc::clone(&passkey_sign_up.handler))
+        .data(Arc::clone(&passkey_registration.handler))
         .finish();
     let state = AppState {
         health_check,
@@ -476,6 +478,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         uuid_generator: adapters.uuid_generator,
         sign_in,
         passkey_sign_up,
+        passkey_registration,
     };
     Ok(assemble(&state, schema, config))
 }

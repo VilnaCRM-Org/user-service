@@ -9,6 +9,8 @@ use serde_json::{Map, Value, json};
 
 use crate::world::AppWorld;
 
+pub(crate) mod registration;
+
 /// The body of the first step of a passkey sign-up with a field the contract does not have
 /// (`AuthenticationInputContext::submittingPasskeySignUpOptionsWithUnknownField`).
 fn options_with_unknown_field(email: &str, field: &str) -> String {

@@ -95,6 +95,8 @@ fn documents_exactly_the_implemented_operations() {
         [
             "get /api/health",
             "post /api/oauth/token",
+            "post /api/passkeys/register/complete",
+            "post /api/passkeys/register/options",
             "post /api/passkeys/signup/complete",
             "post /api/passkeys/signup/options",
             "post /api/reset-password",
@@ -192,6 +194,8 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
         [
             "DependencyFailure",
             "EmptyResponse.ConfirmPasswordResetDto",
+            "EmptyResponse.PasskeyRegistrationCompleteDto",
+            "EmptyResponse.PasskeyRegistrationOptionsDto",
             "EmptyResponse.PasskeySignUpCompleteDto",
             "EmptyResponse.PasskeySignUpOptionsDto",
             "EmptyResponse.RequestPasswordResetDto",

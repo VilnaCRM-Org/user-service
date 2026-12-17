@@ -1,6 +1,7 @@
 //! The problem documents of the user reads, shared by the REST and the GraphQL adapter.
 
 pub mod confirm_password_reset;
+pub mod passkey_registration;
 pub mod passkey_sign_up;
 pub mod request_password_reset;
 pub mod sign_in;
