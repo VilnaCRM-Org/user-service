@@ -41,6 +41,12 @@ impl AvatarKey {
         }
     }
 
+    /// The key that carries the 128 bits of `id` as 32 lower-case hexadecimal characters.
+    #[must_use]
+    pub fn from_uuid(id: shared_domain::Uuid) -> Self {
+        Self(format!("{}{SUFFIX}", id.as_uuid().simple()))
+    }
+
     /// The key text.
     #[must_use]
     pub fn as_str(&self) -> &str {

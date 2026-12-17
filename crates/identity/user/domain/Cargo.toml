@@ -12,11 +12,11 @@ repository.workspace = true
 async-trait.workspace = true
 shared-domain.workspace = true
 thiserror.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
 rstest.workspace = true
-uuid.workspace = true
 
 [lints]
 workspace = true

@@ -30,3 +30,13 @@ fn rejects_everything_else(#[case] value: &str) {
     assert_eq!(error.value, value);
     assert_eq!(error.to_string(), format!("`{value}` is not an avatar key"));
 }
+
+#[test]
+fn a_key_made_from_an_identifier_has_the_key_form() {
+    let id = shared_domain::Uuid::from_uuid(uuid::Uuid::from_u128(0xABCD));
+
+    let key = AvatarKey::from_uuid(id);
+
+    assert_eq!(key.as_str(), "0000000000000000000000000000abcd.webp");
+    assert_eq!(AvatarKey::parse(key.as_str()).unwrap(), key);
+}
