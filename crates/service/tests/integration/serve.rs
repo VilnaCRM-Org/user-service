@@ -356,7 +356,7 @@ fn unreachable_dependencies_do_not_stop_ping_and_health_names_them() {
     assert_eq!(health.status, 500);
     assert!(probe_took < Duration::from_secs(4), "{probe_took:?}");
     assert!(health.body.contains("Database"), "{}", health.body);
-    assert!(!health.body.contains("Cache"), "{}", health.body);
+    assert!(health.body.contains("Cache"), "{}", health.body);
     assert_eq!(finished.code, Some(0));
 }
 
@@ -421,7 +421,12 @@ async fn entries_written_while_a_request_runs_carry_the_request_id(pool: PgPool)
         .lines
         .iter()
         .position(|line| line["message"] == "shutdown signal received");
-    let inside = &finished.lines[listening.unwrap().saturating_add(1)..signal.unwrap()];
+    // The broker client writes debug entries of its own connection tasks, which run outside the
+    // span of the request that started the probe.
+    let inside: Vec<_> = finished.lines[listening.unwrap().saturating_add(1)..signal.unwrap()]
+        .iter()
+        .filter(|line| !line["target"].as_str().unwrap().starts_with("krafka"))
+        .collect();
     assert!(!inside.is_empty(), "the request wrote no entry");
     for line in inside {
         assert_eq!(line["spans"][0]["name"], "http.request", "{line}");

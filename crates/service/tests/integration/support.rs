@@ -82,6 +82,10 @@ impl Scratch {
         if let Some(profile) = from_environment("LLVM_PROFILE_FILE") {
             command.env("LLVM_PROFILE_FILE", profile);
         }
+        command.env("JWT_PRIVATE_KEY_FILE", jwt_fixture("private.pem"));
+        command.env("JWT_PUBLIC_KEY_FILE", jwt_fixture("public.pem"));
+        command.env("OAUTH_PRIVATE_KEY_FILE", jwt_fixture("other-private.pem"));
+        command.env("OAUTH_PUBLIC_KEY_FILE", jwt_fixture("public.pem"));
         command.envs(variables.iter().copied());
         command
     }
@@ -103,8 +107,15 @@ impl Drop for Scratch {
     clippy::disallowed_methods,
     reason = "the test stack is described by the environment"
 )]
-fn from_environment(name: &str) -> Option<OsString> {
+pub(crate) fn from_environment(name: &str) -> Option<OsString> {
     std::env::var_os(name)
+}
+
+/// The path of a key file of the shared JWT fixtures.
+pub(crate) fn jwt_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/support/fixtures/jwt")
+        .join(name)
 }
 
 /// Standard output as text.
@@ -157,6 +168,11 @@ pub(crate) fn stack_with(database_url: &str) -> Vec<(&'static str, String)> {
             .filter(|(name, _)| *name != "DATABASE_URL")
             .map(|(name, value)| (*name, (*value).to_owned())),
     );
+    for name in ["VALKEY_URL", "KAFKA_BOOTSTRAP_SERVERS"] {
+        if let Some(value) = from_environment(name) {
+            variables.push((name, value.into_string().unwrap()));
+        }
+    }
     variables.extend([
         ("DATABASE_ACQUIRE_TIMEOUT", "30s".to_owned()),
         ("HEALTH_PROBE_TIMEOUT", "40s".to_owned()),

@@ -53,9 +53,9 @@ A `.down.sql` file that drops a column or table destroys data. Take a backup bef
 
 `GET /api/health` answers `204` with an empty body when every probe succeeds. Otherwise it answers `500` with a problem document of type `/problems/dependency-unavailable`. Its `failures` member holds one entry per failing dependency, and `detail` joins the messages with a semicolon and a space. The messages are fixed and identical in every environment. The underlying cause is never returned: it is a log line `health probe failed` at `WARN` with the fields `dependency` and `cause` (the whole error chain, outermost first, joined by a colon and a space, for example `probe failed: dispatch failure: <reason>`), and it carries the request id of the probe request.
 
-`GET /ping` is the liveness check. It touches no dependency, so a dependency outage never restarts a healthy process. Use `/ping` for container and process liveness and `/api/health` for readiness behind a load balancer.
+`GET /ping` and `GET /healthz` are the liveness checks (both answer the same, without a token). They touch no dependency, so a dependency outage never restarts a healthy process. Use `/healthz` or `/ping` for container and process liveness and `/api/health` for readiness behind a load balancer.
 
-All probes run concurrently and each has a deadline of `HEALTH_PROBE_TIMEOUT` (default 3 seconds). A probe that hangs counts as failed, and its `cause` is `timed out after 3s`. The adapters have shorter limits of their own (database pool acquisition 2 seconds, SQS operation 2 seconds), so a refused connection reports its real cause and the outer deadline only catches a dependency that hangs.
+All probes run concurrently and each has a deadline of `HEALTH_PROBE_TIMEOUT` (default 3 seconds). A probe that hangs counts as failed, and its `cause` is `timed out after 3s`. The adapters have shorter limits of their own (database pool acquisition 2 seconds, the Valkey and Kafka operations within the probe deadline), so a refused connection reports its real cause and the outer deadline only catches a dependency that hangs.
 
 To see the cause, filter the log for the probe line:
 
@@ -84,46 +84,64 @@ Checks:
 
 ### `Cache is not working`
 
-Wire identifier: `dependency` is `cache`. The probe stores the key `health_check` with the value `ok` and a 60-second lifetime through the `Cache` port, reads it back and compares.
+Wire identifier: `dependency` is `cache`. The probe writes the key `health_check` with the value `ok` to Valkey, reads it back and compares.
 
 Likely causes:
 
-- the shipped adapter is the in-process `MokaCache`, which cannot be unreachable, so a failure means the write or the comparison failed: look at `cause` for a cache error or a value mismatch;
-- after a service replaced the adapter with an external one (see `docs/extension-seams.md`): the cache server is down, refuses the credentials or is slower than the probe deadline.
+- Valkey is stopped, restarting or unreachable from the service (network, firewall, wrong host or port in `VALKEY_URL`);
+- the credentials were rotated or the server refuses them;
+- the command takes longer than the Valkey command timeout or the probe deadline.
 
 Checks:
 
 1. Read the `cause` of the `health probe failed` line with `dependency` equal to `cache`.
-2. For an external cache, connect to it from the service's network with its own client and run a write and a read.
-3. Check that the adapter's connection and operation timeouts are below `HEALTH_PROBE_TIMEOUT`; configuration validation enforces this for the shipped settings, and a new adapter must keep the rule.
+2. From the service's network connect with `valkey-cli` using the host and port of `VALKEY_URL` and run `SET` and `GET`. Never paste the URL into a ticket: it can contain the password.
+3. Check that the Valkey connection and command timeouts are below `HEALTH_PROBE_TIMEOUT`; configuration validation enforces this.
+4. After Valkey is back, the connection is opened again by itself; no restart is needed.
 
-No response of the service depends on cache content, so this failure reports a degraded dependency but loses no data.
+Reads that go through the cache fall back to PostgreSQL, so this failure degrades latency and the rate limits that Valkey holds, but loses no data.
 
 ### `Message broker is not available`
 
-Wire identifier: `dependency` is `message_broker`. The probe calls `ListQueues` with a result limit of one on the SQS endpoint. The call reads account state and creates nothing; it needs only the permission `sqs:ListQueues`.
+Wire identifier: `dependency` is `message_broker`. The probe asks the Kafka cluster for its metadata through `KAFKA_BOOTSTRAP_SERVERS`. It reads cluster state and creates nothing.
 
 Likely causes:
 
-- `AWS_ENDPOINT_URL_SQS` points to an endpoint that is down (in development: the `localstack` container is still starting or stopped) or is blank where the regional endpoint is meant;
-- `AWS_REGION` is wrong;
-- the credentials are missing, expired or lack `sqs:ListQueues` (in AWS the default credential chain supplies role credentials; locally `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` come from the environment, both set or both unset);
-- the network blocks the endpoint, or the call exceeds `SQS_OPERATION_TIMEOUT` (default 2 seconds) or `SQS_CONNECT_TIMEOUT` (default 500 milliseconds).
+- `KAFKA_BOOTSTRAP_SERVERS` points to brokers that are down (in development: the `kafka` container is still starting or stopped) or to a wrong host or port;
+- the security settings (`KAFKA_SECURITY_PROTOCOL`, the SASL mechanism, user and password) do not match the cluster;
+- the network blocks the brokers, or the request exceeds the Kafka operation timeout or the probe deadline.
 
 Checks:
 
-1. Read the `cause` of the `health probe failed` line with `dependency` equal to `message_broker`; it holds the SDK error chain.
-2. In development run `docker compose ps` and check that `localstack` is healthy; LocalStack needs 3 to 6 seconds after a cold start.
-3. From the service's network run the AWS CLI against the same endpoint, for example `aws sqs list-queues --max-items 1 --endpoint-url "$AWS_ENDPOINT_URL_SQS"`.
-4. In AWS check the role policy for `sqs:ListQueues`.
+1. Read the `cause` of the `health probe failed` line with `dependency` equal to `message_broker`.
+2. In development run `docker compose ps` and check that `kafka` is healthy.
+3. From the service's network list the topics with a Kafka client against the same bootstrap servers.
+
+Events stay in the outbox table while the broker is down, so this failure delays delivery and loses nothing.
+
+### `Key material is not readable`
+
+Wire identifier: `dependency` is `key_material`. The probe reads the four mounted key files (`JWT_PRIVATE_KEY_FILE`, `JWT_PUBLIC_KEY_FILE`, `OAUTH_PRIVATE_KEY_FILE`, `OAUTH_PUBLIC_KEY_FILE`) and fails when one is missing, unreadable or empty.
+
+Likely causes:
+
+- the secret is not mounted at the configured path, or the mount is not readable by the user of the process;
+- a rotation replaced a file with an empty one.
+
+Checks:
+
+1. Read the `cause` of the `health probe failed` line with `dependency` equal to `key_material`; it names the file.
+2. Check the mount and the file permissions from inside the container.
+
+While a key is unusable the service still starts, signs and verifies nothing, and leaves the load balancer through readiness. Liveness stays healthy, so the process is not restarted.
 
 ### Several failures at once
 
-When more than one probe fails, `detail` lists all messages in registration order (database, cache, message broker) and `failures` holds one entry for each. Work through each section above independently. A body that contains the message of a healthy dependency is a defect; report it.
+When more than one probe fails, `detail` lists all messages in registration order (database, cache, message broker, key material) and `failures` holds one entry for each. Work through each section above independently. A body that contains the message of a healthy dependency is a defect; report it.
 
 ### Starting without dependencies
 
-`serve` does not wait for dependencies. With the database and the SQS endpoint down, `/ping` answers at once and `/api/health` answers with the problem document within about 2 seconds, naming both. This is the intended behaviour, not a failure of the service.
+`serve` does not wait for dependencies. With the database, Valkey, Kafka and the key files unavailable, `/ping` and `/healthz` answer at once and `/api/health` answers with the problem document within about 4 seconds, naming each. This is the intended behaviour, not a failure of the service.
 
 ## Logs and request ids
 

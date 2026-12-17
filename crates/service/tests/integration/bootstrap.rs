@@ -14,7 +14,7 @@ use service::cli::{Cli, Command};
 use service::config::Config;
 use tower::ServiceExt as _;
 
-use crate::support::{database_url, silent_listener};
+use crate::support::{database_url, from_environment, jwt_fixture, silent_listener};
 
 /// The configuration as the binary reads it from the environment, with long budgets for what must
 /// succeed: the tests prove the wiring, not how fast a loaded machine opens the first connection.
@@ -28,6 +28,16 @@ fn config() -> Config {
     config.database.acquire_timeout = Duration::from_secs(30);
     config.health_probe_timeout = Duration::from_secs(40);
     config.request_timeout = Duration::from_secs(60);
+    if let Some(url) = from_environment("VALKEY_URL") {
+        config.valkey.url = url.into_string().unwrap();
+    }
+    if let Some(servers) = from_environment("KAFKA_BOOTSTRAP_SERVERS") {
+        config.kafka.bootstrap_servers = servers.into_string().unwrap();
+    }
+    config.auth.jwt_private_key_file = jwt_fixture("private.pem").display().to_string();
+    config.auth.jwt_public_key_file = jwt_fixture("public.pem").display().to_string();
+    config.auth.oauth_private_key_file = jwt_fixture("other-private.pem").display().to_string();
+    config.auth.oauth_public_key_file = jwt_fixture("public.pem").display().to_string();
     config
 }
 
@@ -52,7 +62,8 @@ async fn health_is_204_through_the_real_probes(pool: sqlx::PgPool) {
 
     let health = Request::get("/api/health").body(Body::empty()).unwrap();
 
-    assert_eq!(send(&config, health).await.0, StatusCode::NO_CONTENT);
+    let (status, body) = send(&config, health).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 }
 
 #[tokio::test]
@@ -70,7 +81,15 @@ async fn connect_makes_no_network_access_and_orders_the_probes() {
         .iter()
         .map(|probe| probe.dependency())
         .collect();
-    assert_eq!(dependencies, [Dependency::Database, Dependency::Cache]);
+    assert_eq!(
+        dependencies,
+        [
+            Dependency::Database,
+            Dependency::Cache,
+            Dependency::MessageBroker,
+            Dependency::KeyMaterial
+        ]
+    );
     let accepted = listener.accept();
     assert_eq!(accepted.unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
 }
