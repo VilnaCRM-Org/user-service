@@ -1166,6 +1166,7 @@ dependencies = [
  "sqlx",
  "test-support",
  "tokio",
+ "totp-rs",
  "tower",
  "user-domain",
  "user-infrastructure",

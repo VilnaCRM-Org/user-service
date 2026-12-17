@@ -70,6 +70,7 @@ use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
 use two_factor::TwoFactorPorts;
 
 mod access_tokens;
+pub mod complete_two_factor;
 mod oauth;
 pub mod refresh_token;
 pub mod sign_in;
@@ -540,10 +541,10 @@ pub fn router_with_consent(
     let metrics: Arc<dyn Metrics> = recorder;
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
+    let complete_two_factor = complete_two_factor::state(&adapters, config);
     let refresh_token = refresh_token::state(&adapters, config);
     let two_factor = two_factor::state(&adapters, config);
     let rate_limit = rate_limit_state(&adapters, config)?;
-    let health_check = health_check_state(adapters.probes, config);
     let oauth = oauth::state(&oauth::Dependencies {
         pool: adapters.pool,
         config,
@@ -565,11 +566,12 @@ pub fn router_with_consent(
         .data(Arc::clone(&metrics))
         .data(Arc::clone(&adapters.audit))
         .data(Arc::clone(&sign_in.handler))
+        .data(Arc::clone(&complete_two_factor.handler))
         .data(Arc::clone(&refresh_token.handler))
         .data(two_factor.clone())
         .finish();
     let state = AppState {
-        health_check,
+        health_check: health_check_state(adapters.probes, config),
         oauth,
         metrics,
         audit: adapters.audit,
@@ -580,6 +582,7 @@ pub fn router_with_consent(
         commands,
         uuid_generator: adapters.uuid_generator,
         sign_in,
+        complete_two_factor,
         refresh_token,
         two_factor,
     };
