@@ -1,0 +1,306 @@
+suite: web Rollout and canary analysis
+templates:
+  - rollout.yaml.txt
+  - web.yaml.txt
+  - analysis.yaml.txt
+  - hpa.yaml.txt
+  - pdb.yaml.txt
+  - service.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-prod.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: renders the web workload as an Argo Rollout and no Deployment
+    asserts:
+      - hasDocuments:
+          count: 2
+        template: rollout.yaml.txt
+      - equal:
+          path: kind
+          value: Rollout
+        template: rollout.yaml.txt
+        documentIndex: 0
+      - equal:
+          path: apiVersion
+          value: argoproj.io/v1alpha1
+        template: rollout.yaml.txt
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: rel-user-service-web
+        template: rollout.yaml.txt
+        documentIndex: 0
+      - hasDocuments:
+          count: 0
+        template: web.yaml.txt
+
+  - it: renders the plain Deployment when rollout.enabled is false
+    set:
+      rollout.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: rollout.yaml.txt
+      - hasDocuments:
+          count: 0
+        template: analysis.yaml.txt
+      - equal:
+          path: kind
+          value: Deployment
+        template: web.yaml.txt
+
+  - it: keeps a canary that never drops capacity and ends at full weight
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.strategy.canary.maxUnavailable
+          value: 0
+      - equal:
+          path: spec.strategy.canary.maxSurge
+          value: 1
+      - equal:
+          path: spec.strategy.canary.stableService
+          value: rel-user-service-web
+      - equal:
+          path: spec.strategy.canary.canaryService
+          value: rel-user-service-web-canary
+      - equal:
+          path: spec.strategy.canary.steps[0].setWeight
+          value: 25
+      - equal:
+          path: spec.strategy.canary.steps[5].setWeight
+          value: 100
+      - equal:
+          path: spec.strategy.canary.steps[4].analysis.templates[0].templateName
+          value: rel-user-service-canary-health
+
+  - it: runs the read-only smoke as an analysis step of the canary
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.strategy.canary.steps[1].analysis.templates[0].templateName
+          value: rel-user-service-canary-smoke
+      - equal:
+          path: spec.strategy.canary.steps[1].analysis.args[0]
+          value:
+            name: canary-service
+            value: rel-user-service-web-canary
+      - equal:
+          path: spec.strategy.canary.steps[1].analysis.args[3].valueFrom.podTemplateHashValue
+          value: Latest
+
+  - it: uses the pod of the Deployment, selected by the labels that the Service, HPA and PDB select
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: user-service
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: web
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: web
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - serve
+      - notExists:
+          path: spec.replicas
+
+  - it: meets the restricted Pod Security profile on the Rollout pod
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.seccompProfile.type
+          value: RuntimeDefault
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          value:
+            - ALL
+
+  - it: gives the canary Service the selector of the stable Service
+    template: rollout.yaml.txt
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: kind
+          value: Service
+      - equal:
+          path: metadata.name
+          value: rel-user-service-web-canary
+      - equal:
+          path: spec.selector["app.kubernetes.io/component"]
+          value: web
+
+  - it: points the HPA at the Rollout and keeps the PDB on the same pods
+    asserts:
+      - equal:
+          path: spec.scaleTargetRef
+          value:
+            apiVersion: argoproj.io/v1alpha1
+            kind: Rollout
+            name: rel-user-service-web
+        template: hpa.yaml.txt
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: web
+        template: pdb.yaml.txt
+
+  - it: points the HPA at the Deployment when the Rollout is off
+    template: hpa.yaml.txt
+    set:
+      rollout.enabled: false
+    asserts:
+      - equal:
+          path: spec.scaleTargetRef.kind
+          value: Deployment
+
+  - it: sets the replicas of the Rollout when the HPA is off
+    template: rollout.yaml.txt
+    documentIndex: 0
+    set:
+      autoscaling.enabled: false
+      replicaCount: 3
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+
+  - it: refuses steps that do not end at full weight
+    template: rollout.yaml.txt
+    set:
+      rollout.canary.steps:
+        - setWeight: 50
+    asserts:
+      - failedTemplate:
+          errorPattern: setWeight. 100
+
+  - it: refuses an analysis step that the chart does not define
+    template: rollout.yaml.txt
+    set:
+      rollout.canary.steps:
+        - analysis: made-up
+        - setWeight: 100
+    asserts:
+      - failedTemplate:
+          errorPattern: is not a template of the chart
+
+  - it: refuses an analysis step while the analysis is off
+    template: rollout.yaml.txt
+    set:
+      analysis.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: analysis.enabled is false
+
+  - it: aborts on a failed read-only smoke Job against the canary Service
+    template: analysis.yaml.txt
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: kind
+          value: AnalysisTemplate
+      - equal:
+          path: metadata.name
+          value: rel-user-service-canary-smoke
+      - equal:
+          path: spec.metrics[0].failureLimit
+          value: 0
+      - equal:
+          path: spec.metrics[0].provider.job.spec.backoffLimit
+          value: 0
+      - equal:
+          path: spec.metrics[0].provider.job.spec.activeDeadlineSeconds
+          value: 120
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].args
+          value:
+            - run
+            - /scripts/read-only.js
+      - contains:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].env
+          content:
+            name: BASE_URL
+            value: http://{{args.canary-service}}.users.svc:8080
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.restartPolicy
+          value: Never
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: analysis
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.securityContext.runAsNonRoot
+          value: true
+
+  - it: queries the metrics that the service exports, for the canary pods only
+    template: analysis.yaml.txt
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rel-user-service-canary-health
+      - matchRegex:
+          path: spec.metrics[0].provider.prometheus.query
+          pattern: ^min\(up\{pod=~"\{\{args.rollout\}\}-\{\{args.canary-hash\}\}-\.\*",namespace="\{\{args.namespace\}\}"\}\) or vector\(0\)$
+      - matchRegex:
+          path: spec.metrics[1].provider.prometheus.query
+          pattern: user_service_outbox_publish_failures_total\{pod=~"\{\{args.rollout\}\}-\{\{args.canary-hash\}\}-\.\*"
+      - matchRegex:
+          path: spec.metrics[2].provider.prometheus.query
+          pattern: user_service_event_subscriber_failures_total
+      - equal:
+          path: spec.metrics[1].successCondition
+          value: result[0] == 0
+      - equal:
+          path: spec.metrics[0].failureLimit
+          value: 0
+      - equal:
+          path: spec.metrics[0].provider.prometheus.address
+          value: http://prometheus-operated.monitoring.svc:9090
+
+  - it: adds the extra metrics of the values to the health analysis
+    template: analysis.yaml.txt
+    documentIndex: 1
+    set:
+      analysis.prometheus.extraMetrics:
+        - name: gateway-5xx
+          query: sum(rate(gateway_requests_total{code=~"5.."}[5m]))
+          successCondition: result[0] < 1
+    asserts:
+      - equal:
+          path: spec.metrics[3].name
+          value: gateway-5xx
+      - equal:
+          path: spec.metrics[3].successCondition
+          value: result[0] < 1
+
+  - it: refuses the health analysis without a Prometheus address
+    template: analysis.yaml.txt
+    set:
+      analysis.prometheus.address: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: analysis.prometheus.address is required

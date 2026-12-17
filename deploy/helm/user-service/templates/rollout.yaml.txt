@@ -1,0 +1,91 @@
+{{- if .Values.rollout.enabled }}
+{{- $r := .Values.rollout }}
+{{- $c := $r.canary }}
+{{- if lt (len $c.steps) 1 }}
+{{- fail "rollout.canary.steps must hold at least one step: a canary without steps promotes at once" }}
+{{- end }}
+{{- $last := last $c.steps }}
+{{- if not (and (hasKey $last "setWeight") (eq (int $last.setWeight) 100)) }}
+{{- fail "the last step of rollout.canary.steps must be setWeight: 100, or the new version is never fully promoted" }}
+{{- end }}
+{{- $name := include "user-service.webName" . }}
+{{- $analysisOn := .Values.analysis.enabled }}
+# The web workload as an Argo Rollout (story 15.7). The pods are the pods of the plain Deployment (user-service.webPodTemplate),
+# selected by the same labels, so the Service, the HPA and the PDB serve a Rollout unchanged. The ReplicaSet of the new
+# version grows with the steps; an AnalysisRun at a step (a read-only smoke against the canary Service and the metrics
+# of the canary pods) aborts the Rollout, which returns to the stable version. The schema is expand-only (N and N-1 run
+# together), so a rollback needs no migration.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: {{ $r.revisionHistoryLimit }}
+  selector:
+    matchLabels:
+      {{- include "user-service.selectorLabels" . | nindent 6 }}
+  strategy:
+    canary:
+      stableService: {{ $name }}
+      canaryService: {{ $name }}-canary
+      maxSurge: {{ if kindIs "string" $c.maxSurge }}{{ $c.maxSurge | quote }}{{ else }}{{ int $c.maxSurge }}{{ end }}
+      maxUnavailable: {{ if kindIs "string" $c.maxUnavailable }}{{ $c.maxUnavailable | quote }}{{ else }}{{ int $c.maxUnavailable }}{{ end }}
+      {{- with $c.trafficRouting }}
+      trafficRouting:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if and $c.trafficRouting (not (kindIs "invalid" $c.abortScaleDownDelaySeconds)) }}
+      abortScaleDownDelaySeconds: {{ int $c.abortScaleDownDelaySeconds }}
+      {{- end }}
+      steps:
+        {{- range $c.steps }}
+        {{- if hasKey . "analysis" }}
+        {{- if not (has .analysis (list "canary-smoke" "canary-health")) }}
+        {{- fail (printf "rollout.canary.steps: analysis %s is not a template of the chart (canary-smoke, canary-health)" .analysis) }}
+        {{- end }}
+        {{- if not $analysisOn }}
+        {{- fail "rollout.canary.steps holds an analysis step while analysis.enabled is false" }}
+        {{- end }}
+        - analysis:
+            templates:
+              - templateName: {{ include "user-service.fullname" $ }}-{{ .analysis }}
+            args:
+              - name: canary-service
+                value: {{ $name }}-canary
+              - name: rollout
+                value: {{ $name }}
+              - name: namespace
+                value: {{ $.Release.Namespace }}
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+        {{- else }}
+        - {{ toYaml . | nindent 10 | trim }}
+        {{- end }}
+        {{- end }}
+  template:
+    {{- include "user-service.webPodTemplate" . | nindent 4 }}
+---
+# The canary Service: it selects the pods of the new ReplicaSet only (the controller adds the pod-template-hash). The
+# smoke of an analysis step and of the gate calls it; it is no route of the gateway.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-canary
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "user-service.selectorLabels" . | nindent 4 }}
+{{- end }}

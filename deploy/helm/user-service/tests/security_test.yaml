@@ -10,6 +10,9 @@ templates:
   - reap-cronjob.yaml.txt
 values:
   - ../values-prod.yaml
+# The plain Deployment (rollout.yaml of story 15.7 covers the Rollout).
+set:
+  rollout.enabled: false
 release:
   name: rel
   namespace: users

@@ -1,0 +1,55 @@
+{{- if .Values.gate.enabled }}
+{{- $g := .Values.gate }}
+{{- $web := include "user-service.webName" . }}
+{{- $base := default (printf "http://%s.%s.svc:%d" $web .Release.Namespace (int .Values.service.port)) $g.baseUrl }}
+{{- range $lane := keys $g.lanes | sortAlpha }}
+{{- $cfg := index $g.lanes $lane }}
+{{- if $cfg.enabled }}
+{{- $image := "" }}
+{{- $args := list }}
+{{- $env := dict "BASE_URL" $base }}
+{{- if eq $lane "smoke" }}
+# lane: smoke
+{{- $image = $g.images.k6 }}
+{{- $args = list "run" "/scripts/account-lifecycle.js" }}
+{{- $_ := set $env "MAIL_CATCHER_URL" (required "gate.lanes.smoke.mailCatcherUrl is required: the smoke lane reads the confirmation token from the mail catcher of the environment" $cfg.mailCatcherUrl) }}
+{{- else if eq $lane "schemathesis" }}
+# lane: schemathesis
+{{- $image = $g.images.schemathesis }}
+{{- $args = concat (list "run" "/scripts/openapi-spec.yaml" "--url" $base) ($cfg.args | default list) }}
+{{- else if eq $lane "k6-smoke" }}
+# lane: k6-smoke
+{{- $image = $g.images.k6 }}
+{{- $args = list "run" "/scripts/load-smoke.js" }}
+{{- else }}
+{{- fail (printf "gate.lanes.%s is not a lane of the chart: the lanes are smoke, schemathesis and k6-smoke (tests/deployed-smoke/lanes.txt)" $lane) }}
+{{- end }}
+{{- if not $cfg.deadlineSeconds }}
+{{- fail (printf "gate.lanes.%s.deadlineSeconds is required: a gate Job without a deadline can hang the sync" $lane) }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-gate-%s" (include "user-service.fullname" $) $lane | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "user-service.roleLabels" (dict "root" $ "component" "gate") | nindent 4 }}
+    user-service/gate-lane: {{ $lane }}
+  annotations:
+    # Argo CD runs the Job after the sync and waits for it (PostSync); a plain Helm release runs it after an install or an
+    # upgrade. A failed, late or missing Job fails the sync.
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "5"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  # One attempt: a smoke that passes on the second try hides a flaky release.
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ $cfg.deadlineSeconds }}
+  ttlSecondsAfterFinished: {{ $g.ttlSecondsAfterFinished | default 3600 }}
+  template:
+    {{- include "user-service.gatePod" (dict "root" $ "component" "gate" "name" $lane "image" $image "args" $args "env" $env "resources" $g.resources) | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -42,7 +42,12 @@ spec:
     - Egress
   ingress:
     - from:
-        {{- toYaml (concat (list $gateway) $np.ingress.additionalFrom) | nindent 8 }}
+        {{- $from := concat (list $gateway) $np.ingress.additionalFrom }}
+        {{- if or $.Values.gate.enabled $.Values.analysis.enabled }}
+        {{- /* The smoke of the post-deploy gate and of the canary analysis (story 15.7), pods of this release. */}}
+        {{- $from = append $from (dict "podSelector" (dict "matchLabels" ($labels | fromYaml) "matchExpressions" (list (dict "key" "app.kubernetes.io/component" "operator" "In" "values" (list "gate" "analysis"))))) }}
+        {{- end }}
+        {{- toYaml $from | nindent 8 }}
       ports:
         - protocol: TCP
           port: {{ $webPort }}

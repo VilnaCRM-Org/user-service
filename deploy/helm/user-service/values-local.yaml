@@ -31,3 +31,10 @@ migrate:
   database:
     host: user-service-db-rw
     credentialsSecret: user-service-db-app
+
+# Story 15.7: a local cluster has no Argo Rollouts; the plain Deployment runs the web workload.
+rollout:
+  enabled: false
+
+analysis:
+  enabled: false

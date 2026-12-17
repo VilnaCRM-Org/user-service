@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint image-runtime-test helm-test
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint image-runtime-test helm-test check-gate-lanes
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -19,6 +19,9 @@ image-runtime-test: ## Prove the hardening of the production image: uid 10001, r
 helm-test: ## Lint, unit-test (helm-unittest) and schema-check (kubeconform) the Helm chart for its three values files
 	$(REQUIRE_DOCKER)
 	scripts/service/helm-test.sh "$(HELM_CHART_DIR)"
+
+check-gate-lanes: ## Fail when a lane of the post-deploy gate is removed, undeclared, switched off in TEST or its copy of the smoke scripts is stale
+	python3 scripts/service/check-gate-lanes.py
 
 integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests through PgBouncer in transaction mode
 	$(DOCKER_COMPOSE) --profile pooler up --detach --wait --no-recreate pooler

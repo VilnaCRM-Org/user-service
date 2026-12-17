@@ -65,3 +65,9 @@ sealedSecrets:
       encryptedData:
         private.pem: AgPlaceholderReplaceWithKubesealOutput
         public.pem: AgPlaceholderReplaceWithKubesealOutput
+
+# Story 15.7: production runs the read-only canary smoke and the metrics of the canary pods; the write lanes of the gate
+# (an account, Schemathesis, k6) are for the test environment only.
+analysis:
+  prometheus:
+    address: http://prometheus-operated.monitoring.svc:9090
