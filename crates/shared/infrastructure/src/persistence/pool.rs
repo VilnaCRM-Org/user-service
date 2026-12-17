@@ -3,6 +3,7 @@
 use std::str::FromStr as _;
 use std::time::Duration;
 
+use shared_domain::port::sampling::{PoolProbe, PoolUsage};
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
@@ -48,6 +49,30 @@ pub fn connect_lazy(settings: &PostgresSettings) -> Result<PgPool, sqlx::Error> 
         .max_connections(settings.max_connections)
         .acquire_timeout(settings.acquire_timeout)
         .connect_lazy_with(options))
+}
+
+/// How full a pool is, read from the pool itself: no connection is opened or borrowed to ask.
+#[derive(Debug, Clone)]
+pub struct PgPoolProbe {
+    pool: PgPool,
+}
+
+impl PgPoolProbe {
+    /// A probe of `pool`.
+    #[must_use]
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+impl PoolProbe for PgPoolProbe {
+    fn usage(&self) -> PoolUsage {
+        PoolUsage {
+            max: self.pool.options().get_max_connections(),
+            open: self.pool.size(),
+            idle: u32::try_from(self.pool.num_idle()).unwrap_or(u32::MAX),
+        }
+    }
 }
 
 /// The `statement_timeout` value in whole milliseconds, never 0 and never above the maximum.

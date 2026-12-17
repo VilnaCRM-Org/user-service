@@ -10,6 +10,6 @@ pub mod relay;
 
 pub use envelope::{EnvelopeError, notification_message, user_event_message};
 pub use relay::{
-    CountingRelayMetrics, OutboxRelay, PUBLISH_FAILURES_METRIC, RelayMetrics, RelayPorts,
-    RelaySettings,
+    BROKER_REASON, CountingRelayMetrics, OutboxRelay, PUBLISH_FAILURES_METRIC,
+    RegistryRelayMetrics, RelayMetrics, RelayPorts, RelaySettings,
 };

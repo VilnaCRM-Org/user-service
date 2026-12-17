@@ -13,8 +13,9 @@ use shared_domain::port::consumption::{
     Claim, IncomingRecord, MessageKey, MessageSource, ProcessedMessages, ProcessedStoreError,
 };
 use shared_domain::port::messaging::{Heartbeat, MessagePublisher, MessagingError};
+use shared_domain::{Clock, Counter, Gauge, Label, Metrics};
 
-use super::dead_letter::{attempts_of, dead_letter_record, retry_record};
+use super::dead_letter::{attempts_of, base_topic, dead_letter_record, retry_record};
 use super::handler::{ConsumedMessage, HandlerError, HandlerRegistry, MessageHandler};
 use super::retry::{RetryPolicy, Verdict};
 
@@ -51,6 +52,19 @@ pub struct ConsumerPorts {
     pub heartbeat: Arc<dyn Heartbeat>,
     /// The handlers by event type.
     pub handlers: Arc<HandlerRegistry>,
+    /// Where the loop counts the messages it handled and the ones it could not.
+    pub metrics: Arc<dyn Metrics>,
+    /// The time of the last poll and of the last handled message.
+    pub clock: Arc<dyn Clock>,
+}
+
+/// What became of one record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    /// Applied, already applied or without a handler.
+    Handled,
+    /// Sent to the retry or the dead-letter topic.
+    Failed,
 }
 
 /// How the loop paces itself.
@@ -106,6 +120,7 @@ impl MessageConsumer {
         match self.ports.source.poll(self.settings.poll_wait).await {
             Ok(records) => {
                 self.ports.heartbeat.beat();
+                self.stamp(Gauge::ConsumerLastPollTimestampSeconds);
                 records
             }
             Err(error) => {
@@ -122,9 +137,39 @@ impl MessageConsumer {
             return Ok(());
         }
         for record in records {
-            self.handle(record).await?;
+            let outcome = self.handle(record).await?;
+            self.account(record, outcome);
         }
         Ok(self.ports.source.commit(records).await?)
+    }
+
+    /// Counts the record by its topic, without the suffix of the retry and dead-letter topics.
+    fn account(&self, record: &IncomingRecord, outcome: Outcome) {
+        let labels = [(Label::Topic, base_topic(&record.topic))];
+        match outcome {
+            Outcome::Handled => {
+                self.ports
+                    .metrics
+                    .increment(Counter::ConsumerMessagesConsumed, &labels);
+                self.stamp(Gauge::ConsumerLastProcessedTimestampSeconds);
+            }
+            Outcome::Failed => self
+                .ports
+                .metrics
+                .increment(Counter::ConsumerMessagesFailed, &labels),
+        }
+    }
+
+    /// Sets `gauge` to the time now, in seconds since the Unix epoch.
+    fn stamp(&self, gauge: Gauge) {
+        let seconds = self
+            .ports
+            .clock
+            .now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64();
+        self.ports.metrics.set(gauge, seconds);
     }
 
     /// Runs rounds until `stop` completes. A round that began is finished first.
@@ -145,7 +190,7 @@ impl MessageConsumer {
     }
 
     /// Applies one record, or sends it to the retry or the dead-letter topic.
-    async fn handle(&self, record: &IncomingRecord) -> Result<(), ConsumerError> {
+    async fn handle(&self, record: &IncomingRecord) -> Result<Outcome, ConsumerError> {
         let failed = attempts_of(record);
         let message = match ConsumedMessage::decode(record) {
             Ok(message) => message,
@@ -158,7 +203,7 @@ impl MessageConsumer {
         };
         let Some(handler) = self.ports.handlers.get(&message.key.event_type) else {
             log_skipped(&message.key);
-            return Ok(());
+            return Ok(Outcome::Handled);
         };
         if failed > 0 {
             self.wait(self.settings.policy.delay).await;
@@ -173,9 +218,9 @@ impl MessageConsumer {
         failed: u32,
         handler: &dyn MessageHandler,
         message: &ConsumedMessage,
-    ) -> Result<(), ConsumerError> {
+    ) -> Result<Outcome, ConsumerError> {
         match self.ports.processed.claim(&message.key).await? {
-            Claim::Duplicate => Ok(()),
+            Claim::Duplicate => Ok(Outcome::Handled),
             Claim::InFlight => {
                 let busy = HandlerError::Transient(BUSY.to_owned());
                 self.fail(record, failed, &busy).await
@@ -192,9 +237,12 @@ impl MessageConsumer {
         failed: u32,
         handler: &dyn MessageHandler,
         message: &ConsumedMessage,
-    ) -> Result<(), ConsumerError> {
+    ) -> Result<Outcome, ConsumerError> {
         match handler.handle(message).await {
-            Ok(()) => Ok(self.ports.processed.complete(&message.key).await?),
+            Ok(()) => {
+                self.ports.processed.complete(&message.key).await?;
+                Ok(Outcome::Handled)
+            }
             Err(error) => {
                 self.ports.processed.release(&message.key).await?;
                 self.fail(record, failed, &error).await
@@ -208,13 +256,15 @@ impl MessageConsumer {
         record: &IncomingRecord,
         failed: u32,
         error: &HandlerError,
-    ) -> Result<(), ConsumerError> {
+    ) -> Result<Outcome, ConsumerError> {
         match self.settings.policy.decide(failed, error) {
-            Verdict::Retry { attempts } => Ok(self
-                .ports
-                .publisher
-                .publish(retry_record(record, attempts))
-                .await?),
+            Verdict::Retry { attempts } => {
+                self.ports
+                    .publisher
+                    .publish(retry_record(record, attempts))
+                    .await?;
+                Ok(Outcome::Failed)
+            }
             Verdict::DeadLetter { attempts } => {
                 self.park(record, attempts, error.class(), &error.to_string())
                     .await
@@ -229,10 +279,11 @@ impl MessageConsumer {
         attempts: u32,
         class: &str,
         message: &str,
-    ) -> Result<(), ConsumerError> {
+    ) -> Result<Outcome, ConsumerError> {
         let parked = dead_letter_record(record, attempts, class, message);
         log_parked(&parked.topic, class, attempts);
-        Ok(self.ports.publisher.publish(parked).await?)
+        self.ports.publisher.publish(parked).await?;
+        Ok(Outcome::Failed)
     }
 
     /// Waits for `total`, beating the heartbeat at least every [`BEAT_EVERY`].

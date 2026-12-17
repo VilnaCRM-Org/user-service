@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use shared_domain::{AuditEvent, AuditLog, Clock as _};
+use shared_domain::{AuditEvent, AuditLog, Clock as _, Counter, Gauge, Histogram, Label, Metrics};
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
@@ -374,6 +374,32 @@ pub(crate) fn request(email: &str, password: &str, remember_me: bool) -> SignInR
     }
 }
 
+/// Counts what is incremented, by counter.
+#[derive(Debug, Default)]
+pub(crate) struct CountedMetrics {
+    counters: Mutex<Vec<Counter>>,
+}
+
+impl CountedMetrics {
+    /// How many times `counter` was incremented.
+    pub(crate) fn count(&self, counter: Counter) -> usize {
+        locked(&self.counters)
+            .iter()
+            .filter(|seen| **seen == counter)
+            .count()
+    }
+}
+
+impl Metrics for CountedMetrics {
+    fn increment(&self, counter: Counter, _labels: &[(Label, &str)]) {
+        locked(&self.counters).push(counter);
+    }
+
+    fn set(&self, _gauge: Gauge, _value: f64) {}
+
+    fn observe(&self, _histogram: Histogram, _labels: &[(Label, &str)], _value: f64) {}
+}
+
 /// Everything a test looks at after a sign-in.
 pub(crate) struct Rig {
     pub(crate) handler: SignInHandler,
@@ -382,6 +408,7 @@ pub(crate) struct Rig {
     pub(crate) audit: Arc<RecordedAudit>,
     pub(crate) users: Arc<InMemoryUsers>,
     pub(crate) clock: Arc<FakeClock>,
+    pub(crate) metrics: Arc<CountedMetrics>,
 }
 
 /// The parts of a rig that a test replaces.
@@ -417,6 +444,7 @@ impl Parts {
                 .checked_add(Duration::from_secs(1_000))
                 .unwrap(),
         ));
+        let metrics = Arc::new(CountedMetrics::default());
         let handler = SignInHandler::new(
             CredentialPorts {
                 users: Arc::<InMemoryUsers>::clone(&users),
@@ -433,7 +461,8 @@ impl Parts {
             },
             SETTINGS,
             Arc::<RecordedAudit>::clone(&audit),
-        );
+        )
+        .with_metrics(Arc::<CountedMetrics>::clone(&metrics));
         Rig {
             handler,
             sessions,
@@ -441,6 +470,7 @@ impl Parts {
             audit,
             users,
             clock,
+            metrics,
         }
     }
 }

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use shared_domain::port::messaging::{Heartbeat, MessagePublisher, MessagingError};
 use shared_domain::port::outbox::{OutboxStore, RelayReport};
+use shared_domain::{Counter, Label, Metrics};
 
 /// Name of the counter of messages that the broker did not take.
 pub const PUBLISH_FAILURES_METRIC: &str = "user_service_outbox_publish_failures_total";
@@ -47,6 +48,37 @@ impl RelayMetrics for CountingRelayMetrics {
 
     fn publish_failed(&self) {
         self.failures.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// The reason of a publish failure in `user_service_outbox_publish_failures_total`: the broker did
+/// not take the message.
+pub const BROKER_REASON: &str = "broker";
+
+/// The relay reports to the registry of the catalogue, which the metrics endpoint renders.
+#[derive(Debug)]
+pub struct RegistryRelayMetrics {
+    metrics: Arc<dyn Metrics>,
+}
+
+impl RegistryRelayMetrics {
+    /// A reporter that writes to `metrics`.
+    #[must_use]
+    pub fn new(metrics: Arc<dyn Metrics>) -> Self {
+        Self { metrics }
+    }
+}
+
+impl RelayMetrics for RegistryRelayMetrics {
+    /// The catalogue has no counter of published messages: the backlog gauges tell that the relay
+    /// keeps up.
+    fn published(&self, _count: u64) {}
+
+    fn publish_failed(&self) {
+        self.metrics.increment(
+            Counter::OutboxPublishFailures,
+            &[(Label::Reason, BROKER_REASON)],
+        );
     }
 }
 

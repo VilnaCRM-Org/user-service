@@ -22,13 +22,15 @@ use shared_infrastructure::mail::{
     TemplateRenderer,
 };
 use shared_infrastructure::persistence::connect_lazy;
+use shared_infrastructure::telemetry::PrometheusMetrics;
+use sqlx::PgPool;
 
 use user_infrastructure::persistence::confirmation_tokens::PgConfirmationTokens;
 use user_infrastructure::persistence::{PgEmailChangeTokens, PgPasswordResetTokens};
 
 use crate::cli::MailRelayArgs;
 use crate::command::serve::{self, Signals, log_signal};
-use crate::command::worker::Stop;
+use crate::command::worker::{self, Stop};
 use crate::config::MailWorkerSettings;
 use crate::config::mail::MailSettings;
 use crate::telemetry;
@@ -55,13 +57,12 @@ fn smtp(mail: &MailSettings) -> SmtpSettings {
 ///
 /// The registry holds the currency checks of the confirmation, password-reset and e-mail-change
 /// tokens, and a mail whose kind has none waits unsent.
-fn relay(settings: &MailWorkerSettings) -> Result<MailRelay, BoxError> {
+fn relay(settings: &MailWorkerSettings, pool: PgPool) -> Result<MailRelay, BoxError> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let cipher = Arc::new(PayloadCipher::new(
         settings.mail.payload_encryption_key.expose(),
     ));
     let translator = Arc::new(CatalogueTranslator::embedded()?);
-    let pool = connect_lazy(&settings.database)?;
     let email_changes: Arc<dyn CurrencyCheck> =
         Arc::new(PgEmailChangeTokens::new(pool.clone(), Arc::clone(&clock)));
     let currency = CurrencyRegistry::new()
@@ -93,11 +94,29 @@ fn relay(settings: &MailWorkerSettings) -> Result<MailRelay, BoxError> {
     ))
 }
 
+async fn execute(
+    settings: &MailWorkerSettings,
+    stop: Stop,
+    metrics: &Arc<PrometheusMetrics>,
+) -> Result<(), BoxError> {
+    let pool = connect_lazy(&settings.database)?;
+    let relay = relay(settings, pool.clone())?;
+    let sampling = worker::sample_pool(metrics, &pool);
+    relay.run(stop).await;
+    sampling.abort();
+    Ok(())
+}
+
 async fn frame(settings: &MailWorkerSettings) -> Result<(), BoxError> {
     let signals = Signals::install()?;
     let stop: Stop = Box::pin(async move { log_signal(signals.received().await) });
-    relay(settings)?.run(stop).await;
-    Ok(())
+    let metrics = Arc::new(PrometheusMetrics::new());
+    worker::with_metrics(
+        settings.management,
+        Arc::clone(&metrics),
+        execute(settings, stop, &metrics),
+    )
+    .await
 }
 
 fn start(settings: &MailWorkerSettings) -> Result<(), BoxError> {

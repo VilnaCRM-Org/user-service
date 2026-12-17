@@ -6,15 +6,16 @@ use axum::http::{Request, StatusCode};
 use axum::middleware::from_fn_with_state;
 use axum::routing::{get, post};
 use rstest::rstest;
-use shared_domain::{Counter, Gauge, Label, Metrics};
+use shared_domain::{Counter, Gauge, Histogram, Label, Metrics};
 use tower::ServiceExt as _;
 
 use super::{count_requests, status_class};
 
 type Recorded = Vec<(Counter, Vec<(Label, String)>)>;
+type Observed = Vec<(Histogram, Vec<(Label, String)>, f64)>;
 
 #[derive(Debug, Default)]
-struct Recorder(Mutex<Recorded>);
+struct Recorder(Mutex<Recorded>, Mutex<Observed>);
 
 impl Metrics for Recorder {
     fn increment(&self, counter: Counter, labels: &[(Label, &str)]) {
@@ -29,6 +30,17 @@ impl Metrics for Recorder {
     }
 
     fn set(&self, _gauge: Gauge, _value: f64) {}
+
+    fn observe(&self, histogram: Histogram, labels: &[(Label, &str)], value: f64) {
+        let labels = labels
+            .iter()
+            .map(|(label, value)| (*label, (*value).to_owned()))
+            .collect();
+        self.1
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((histogram, labels, value));
+    }
 }
 
 async fn user() -> &'static str {
@@ -47,7 +59,7 @@ async fn pong() -> &'static str {
     "pong"
 }
 
-async fn send(method: &str, uri: &str) -> Recorded {
+async fn send_observed(method: &str, uri: &str) -> (Recorded, Observed) {
     let recorder = Arc::new(Recorder::default());
     let metrics: Arc<dyn Metrics> = Arc::<Recorder>::clone(&recorder);
     let router = Router::new()
@@ -62,11 +74,21 @@ async fn send(method: &str, uri: &str) -> Recorded {
         .body(Body::empty())
         .unwrap();
     router.oneshot(request).await.unwrap();
-    recorder
+    let counted = recorder
         .0
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+        .clone();
+    let timed = recorder
+        .1
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    (counted, timed)
+}
+
+async fn send(method: &str, uri: &str) -> Recorded {
+    send_observed(method, uri).await.0
 }
 
 fn labels(pairs: &[(Label, &str)]) -> Vec<(Label, String)> {
@@ -92,7 +114,11 @@ async fn counts_the_invocation_and_the_outcome_by_route_template() {
             ),
             (
                 Counter::EndpointOperations,
-                labels(&[(Label::Endpoint, "/api/users/{id}"), (Label::Status, "2xx")])
+                labels(&[
+                    (Label::Endpoint, "/api/users/{id}"),
+                    (Label::Operation, "get"),
+                    (Label::Status, "2xx")
+                ])
             ),
         ]
     );
@@ -104,8 +130,53 @@ async fn counts_a_client_error_by_its_status_class() {
 
     assert_eq!(
         recorded.last().unwrap().1,
-        labels(&[(Label::Endpoint, "/api/signin"), (Label::Status, "4xx")])
+        labels(&[
+            (Label::Endpoint, "/api/signin"),
+            (Label::Operation, "post"),
+            (Label::Status, "4xx")
+        ])
     );
+}
+
+#[tokio::test]
+async fn observes_the_duration_by_route_template_method_and_status_class() {
+    let (_recorded, observed) = send_observed("POST", "/api/signin").await;
+
+    assert_eq!(observed.len(), 1);
+    let (histogram, labels_seen, seconds) = &observed[0];
+    assert_eq!(*histogram, Histogram::HttpRequestDuration);
+    assert_eq!(
+        *labels_seen,
+        labels(&[
+            (Label::Endpoint, "/api/signin"),
+            (Label::Operation, "post"),
+            (Label::Status, "4xx")
+        ])
+    );
+    assert!(*seconds >= 0.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_duration_is_the_time_the_handler_took() {
+    let recorder = Arc::new(Recorder::default());
+    let metrics: Arc<dyn Metrics> = Arc::<Recorder>::clone(&recorder);
+    let router = Router::new()
+        .route("/api/slow", get(slow))
+        .layer(from_fn_with_state(metrics, count_requests));
+    let request = Request::builder()
+        .uri("/api/slow")
+        .body(Body::empty())
+        .unwrap();
+
+    router.oneshot(request).await.unwrap();
+
+    let seconds = recorder.1.lock().unwrap_or_else(PoisonError::into_inner)[0].2;
+    assert!((seconds - 1.5).abs() < 0.001);
+}
+
+async fn slow() -> &'static str {
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    "slow"
 }
 
 #[rstest]
@@ -114,7 +185,9 @@ async fn counts_a_client_error_by_its_status_class() {
 #[case::unmatched("/api/unknown")]
 #[tokio::test]
 async fn counts_nothing_else(#[case] uri: &str) {
-    assert_eq!(send("GET", uri).await.len(), 0);
+    let (recorded, observed) = send_observed("GET", uri).await;
+    assert_eq!(recorded.len(), 0);
+    assert_eq!(observed.len(), 0);
 }
 
 #[rstest]

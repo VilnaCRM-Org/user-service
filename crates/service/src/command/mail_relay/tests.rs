@@ -1,7 +1,10 @@
 use std::process::ExitCode;
 
+use shared_infrastructure::persistence::connect_lazy;
+use shared_infrastructure::telemetry::PrometheusMetrics;
+
 use super::*;
-use crate::cli::{DatabaseArgs, MailRelayArgs};
+use crate::cli::{DatabaseArgs, MailRelayArgs, ManagementArgs};
 use crate::config::mail::MailArgs;
 
 fn args() -> MailRelayArgs {
@@ -16,6 +19,10 @@ fn args() -> MailRelayArgs {
             smtp_host: Some("127.0.0.1".to_owned()),
             smtp_port: Some("1".to_owned()),
             ..MailArgs::default()
+        },
+        management: ManagementArgs {
+            app_host: Some("127.0.0.1".to_owned()),
+            app_management_port: Some("0".to_owned()),
         },
         ..MailRelayArgs::default()
     }
@@ -74,7 +81,10 @@ fn the_encryption_names_of_the_mail_group_map_to_the_transport_security() {
 
 #[tokio::test]
 async fn the_relay_is_built_without_contacting_anything() {
-    assert!(relay(&settings()).is_ok());
+    let worker = settings();
+    let pool = connect_lazy(&worker.database).unwrap();
+
+    assert!(relay(&worker, pool).is_ok());
 }
 
 #[tokio::test]
@@ -82,15 +92,20 @@ async fn a_database_url_that_cannot_be_parsed_by_the_pool_fails_the_build() {
     let mut broken = settings();
     broken.database.url = "not a url".to_owned();
 
-    assert!(relay(&broken).is_err());
+    let stop: Stop = Box::pin(std::future::ready(()));
+
+    let outcome = execute(&broken, stop, &Arc::new(PrometheusMetrics::new())).await;
+
+    assert!(outcome.is_err());
 }
 
 #[tokio::test]
 async fn a_sender_that_is_not_an_address_fails_the_build() {
     let mut broken = settings();
     broken.mail.sender = "not an address".to_owned();
+    let pool = connect_lazy(&broken.database).unwrap();
 
-    assert!(relay(&broken).is_err());
+    assert!(relay(&broken, pool).is_err());
 }
 
 #[test]

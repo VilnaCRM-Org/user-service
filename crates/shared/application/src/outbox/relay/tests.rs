@@ -210,3 +210,46 @@ fn the_metric_has_the_documented_name() {
         "user_service_outbox_publish_failures_total"
     );
 }
+
+#[derive(Debug, Default)]
+struct Seen(Mutex<Vec<Increment>>);
+
+type Increment = (Counter, Vec<(Label, String)>);
+
+impl Metrics for Seen {
+    fn increment(&self, counter: Counter, labels: &[(Label, &str)]) {
+        let labels = labels
+            .iter()
+            .map(|(label, value)| (*label, (*value).to_owned()))
+            .collect();
+        self.0.lock().unwrap().push((counter, labels));
+    }
+
+    fn set(&self, _gauge: shared_domain::Gauge, _value: f64) {}
+
+    fn observe(
+        &self,
+        _histogram: shared_domain::Histogram,
+        _labels: &[(Label, &str)],
+        _value: f64,
+    ) {
+    }
+}
+
+#[test]
+fn the_registry_reporter_counts_a_failed_publication_by_reason_and_ignores_the_rest() {
+    let seen = Arc::new(Seen::default());
+    let reporter = RegistryRelayMetrics::new(Arc::<Seen>::clone(&seen));
+
+    reporter.published(5);
+    assert!(seen.0.lock().unwrap().is_empty());
+    reporter.publish_failed();
+
+    assert_eq!(
+        *seen.0.lock().unwrap(),
+        [(
+            Counter::OutboxPublishFailures,
+            vec![(Label::Reason, BROKER_REASON.to_owned())]
+        )]
+    );
+}

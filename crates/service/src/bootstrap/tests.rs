@@ -36,6 +36,7 @@ use crate::bootstrap::sign_in::SignInPorts;
 use crate::bootstrap::social::SocialPorts;
 use crate::bootstrap::two_factor::TwoFactorPorts;
 use crate::cli::ServeArgs;
+use crate::command::serve::sampler;
 use crate::config::Config;
 
 const ALL: [Dependency; 4] = [
@@ -407,4 +408,19 @@ async fn the_lockout_counters_move_to_the_store_of_a_test() {
     let adapters = adapters().with_lockout_store(&config("test"), store);
 
     assert!(router(adapters, &config("test")).is_ok());
+}
+
+#[tokio::test]
+async fn the_sampler_reads_the_pool_gauges_only_when_there_is_a_pool() {
+    let connected = Adapters::connect(&config("test")).unwrap();
+    let unconnected = adapters();
+
+    sampler(&connected).sample().await;
+    sampler(&unconnected).sample().await;
+
+    let sampled = connected.metrics.render();
+    assert!(sampled.contains("\nuser_service_db_pool_max_connections 10\n"));
+    assert!(sampled.contains("\nuser_service_db_pool_open_connections 0\n"));
+    let untouched = unconnected.metrics.render();
+    assert!(untouched.contains("\nuser_service_db_pool_max_connections 0\n"));
 }

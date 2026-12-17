@@ -14,7 +14,9 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, NormalizedEmail, Uuid};
+use shared_domain::{
+    AuditEvent, AuditKind, AuditLog, AuditSubject, Metrics, NormalizedEmail, Uuid,
+};
 use user_domain::credential::HashingFailed;
 use user_domain::lockout::LockoutStoreError;
 use user_domain::session::{ClientContext, SessionStoreError};
@@ -155,6 +157,14 @@ impl SignInHandler {
             sessions: SessionIssuer::new(sessions, settings),
             audit,
         }
+    }
+
+    /// The same handler, counting the accounts it locks in `metrics`
+    /// (`user_service_account_lockouts_total`).
+    #[must_use]
+    pub fn with_metrics(mut self, metrics: Arc<dyn Metrics>) -> Self {
+        self.credentials = self.credentials.with_metrics(metrics);
+        self
     }
 
     /// Signs in the owner of the credentials.

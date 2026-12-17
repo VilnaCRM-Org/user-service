@@ -13,6 +13,7 @@ use shared_application::rate_limit::{InMemoryBuckets, NoPendingSessions};
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueError;
 use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore};
+use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::log::LogRecorder;
 use tower::ServiceExt as _;
@@ -106,6 +107,20 @@ async fn health() -> &'static str {
 }
 
 fn app(store: Arc<dyn TokenBucketStore>, max_requests: u32, max_body: usize) -> Router {
+    app_counted(
+        store,
+        max_requests,
+        max_body,
+        Arc::new(PrometheusMetrics::new()),
+    )
+}
+
+fn app_counted(
+    store: Arc<dyn TokenBucketStore>,
+    max_requests: u32,
+    max_body: usize,
+    metrics: Arc<PrometheusMetrics>,
+) -> Router {
     let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(
         UNIX_EPOCH
             .checked_add(Duration::from_secs(1_000_000))
@@ -123,6 +138,7 @@ fn app(store: Arc<dyn TokenBucketStore>, max_requests: u32, max_body: usize) -> 
             .unwrap(),
         ),
         max_body,
+        metrics,
     };
     Router::new()
         .route("/api/reset-password", post(reset))
@@ -157,7 +173,13 @@ async fn send(app: &Router, request: Request) -> (StatusCode, axum::http::Header
 #[tokio::test]
 async fn the_request_after_the_limit_is_a_429_problem_with_a_retry_after() {
     let (recorder, _guard) = LogRecorder::install();
-    let app = app(Arc::new(InMemoryBuckets::new()), 2, 1024);
+    let metrics = Arc::new(PrometheusMetrics::new());
+    let app = app_counted(
+        Arc::new(InMemoryBuckets::new()),
+        2,
+        1024,
+        Arc::clone(&metrics),
+    );
 
     let first = send(&app, request(Method::POST, "/api/reset-password", "")).await;
     let second = send(&app, request(Method::POST, "/api/reset-password", "")).await;
@@ -184,6 +206,11 @@ async fn the_request_after_the_limit_is_a_429_problem_with_a_retry_after() {
         .unwrap();
     assert_eq!(warning.field("limiter"), Some("password_reset_ip"));
     assert_eq!(warning.field("endpoint"), Some("/api/reset-password"));
+    assert!(
+        metrics.render().contains(
+            "\nuser_service_rate_limit_rejections_total{limiter=\"password_reset_ip\"} 1\n"
+        )
+    );
 }
 
 fn bearer(path: &str, token: &str) -> Request {
@@ -240,7 +267,8 @@ async fn a_path_outside_the_api_is_not_limited() {
 
 #[tokio::test]
 async fn an_unreachable_store_is_a_503_problem_with_the_retry_hint_of_the_store() {
-    let app = app(Arc::new(Down), 1, 1024);
+    let metrics = Arc::new(PrometheusMetrics::new());
+    let app = app_counted(Arc::new(Down), 1, 1024, Arc::clone(&metrics));
 
     let (status, headers, body) =
         send(&app, request(Method::POST, "/api/reset-password", "")).await;
@@ -249,16 +277,27 @@ async fn an_unreachable_store_is_a_503_problem_with_the_retry_hint_of_the_store(
     assert_eq!(headers[header::RETRY_AFTER], "3");
     let problem: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(problem["status"], 503);
+    assert!(
+        metrics
+            .render()
+            .contains("\nuser_service_rate_limit_store_failures_total 1\n")
+    );
 }
 
 #[tokio::test]
 async fn the_health_check_is_answered_when_the_store_of_the_buckets_is_down() {
-    let app = app(Arc::new(Down), 1, 1024);
+    let metrics = Arc::new(PrometheusMetrics::new());
+    let app = app_counted(Arc::new(Down), 1, 1024, Arc::clone(&metrics));
 
     let (status, _headers, body) = send(&app, request(Method::GET, "/api/health", "")).await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, "ok");
+    assert!(
+        metrics
+            .render()
+            .contains("\nuser_service_rate_limit_store_failures_total 1\n")
+    );
 }
 
 #[tokio::test]

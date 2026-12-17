@@ -7,7 +7,11 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use shared_application::metrics::sampler::{SAMPLE_INTERVAL, Sampler};
 use shared_domain::BoxError;
+use shared_infrastructure::persistence::backlog::PgBacklogProbe;
+use shared_infrastructure::persistence::pool::PgPoolProbe;
+use shared_infrastructure::telemetry::PrometheusMetrics;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
@@ -98,12 +102,12 @@ async fn stopped(mut stopping: watch::Receiver<bool>) {
     clippy::disallowed_methods,
     reason = "the serve command owns the listening socket"
 )]
-async fn bind(host: IpAddr, port: u16) -> std::io::Result<TcpListener> {
+pub(crate) async fn bind(host: IpAddr, port: u16) -> std::io::Result<TcpListener> {
     TcpListener::bind((host, port)).await
 }
 
 /// Serves `router` on `listener` until the stop flag is set.
-fn spawn_server(
+pub(crate) fn spawn_server(
     listener: TcpListener,
     router: axum::Router,
     stopping: watch::Receiver<bool>,
@@ -127,12 +131,36 @@ async fn drained(
     Ok(())
 }
 
+/// The sampler of the gauges that are read, not counted: the database pool, and the backlogs of
+/// the outbox and of the mail deliveries. It reads nothing without a pool.
+pub(crate) fn sampler(adapters: &Adapters) -> Sampler {
+    let sampler = Sampler::new(
+        Arc::<PrometheusMetrics>::clone(&adapters.metrics),
+        SAMPLE_INTERVAL,
+    );
+    let Some(pool) = &adapters.pool else {
+        return sampler;
+    };
+    sampler
+        .with_pool(Arc::new(PgPoolProbe::new(pool.clone())))
+        .with_backlog(Arc::new(PgBacklogProbe::new(
+            pool.clone(),
+            Arc::clone(&adapters.clock),
+        )))
+}
+
+/// Samples until the stop flag is set.
+async fn sample_until(sampler: Sampler, stopping: watch::Receiver<bool>) {
+    sampler.run(stopped(stopping)).await;
+}
+
 /// Wires the application, binds both listeners, serves and drains. Nothing here contacts a
 /// dependency.
 async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     let signals = Signals::install()?;
     let adapters = Adapters::connect(config)?;
     let registry = Arc::clone(&adapters.metrics);
+    let sampler = sampler(&adapters);
     let router = bootstrap::router(adapters, config)?;
     let listener = bind(config.host, config.port).await?;
     let management = bind(config.host, config.management_port).await?;
@@ -142,6 +170,7 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
         mode(config.app_env),
     );
     let (stop, stopping) = watch::channel(false);
+    drop(tokio::spawn(sample_until(sampler, stopping.clone())));
     let api = spawn_server(listener, router, stopping.clone());
     let managed = spawn_server(management, telemetry::management_router(registry), stopping);
     log_signal(signals.received().await);

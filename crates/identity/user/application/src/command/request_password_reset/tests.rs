@@ -175,6 +175,14 @@ impl Metrics for Counting {
     }
 
     fn set(&self, _gauge: Gauge, _value: f64) {}
+
+    fn observe(
+        &self,
+        _histogram: shared_domain::Histogram,
+        _labels: &[(Label, &str)],
+        _value: f64,
+    ) {
+    }
 }
 
 #[derive(Debug, Default)]

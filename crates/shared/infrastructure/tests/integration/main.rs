@@ -2,6 +2,8 @@
 //! that needs the test stack.
 
 #[cfg(test)]
+mod backlog;
+#[cfg(test)]
 mod cache;
 #[cfg(test)]
 mod clock;

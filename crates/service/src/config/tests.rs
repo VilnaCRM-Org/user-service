@@ -1224,3 +1224,50 @@ fn a_worker_whose_sasl_protocol_has_no_mechanism_names_the_variable() {
     assert_eq!(errors.problems().len(), 1);
     assert_eq!(errors.problems()[0].variable, "KAFKA_SASL_MECHANISM");
 }
+
+fn worker_with(management: ManagementArgs) -> WorkerArgs {
+    WorkerArgs {
+        database: DatabaseArgs {
+            url: Some("postgres://app:pw@database:5432/app".to_owned()),
+            ..DatabaseArgs::default()
+        },
+        management,
+        ..WorkerArgs::default()
+    }
+}
+
+#[test]
+fn a_worker_serves_its_metrics_on_all_addresses_at_9090_by_default() {
+    let settings = WorkerSettings::from_args(&worker_with(ManagementArgs::default())).unwrap();
+
+    assert_eq!(settings.management.host.to_string(), "0.0.0.0");
+    assert_eq!(settings.management.port, 9090);
+}
+
+#[test]
+fn a_worker_takes_the_management_address_of_the_service_variables() {
+    let management = ManagementArgs {
+        app_host: Some("127.0.0.1".to_owned()),
+        app_management_port: Some("9191".to_owned()),
+    };
+
+    let settings = WorkerSettings::from_args(&worker_with(management)).unwrap();
+
+    assert_eq!(settings.management.host.to_string(), "127.0.0.1");
+    assert_eq!(settings.management.port, 9191);
+}
+
+#[test]
+fn a_worker_names_an_invalid_management_variable() {
+    let management = ManagementArgs {
+        app_host: Some("not-an-ip".to_owned()),
+        app_management_port: Some("99999".to_owned()),
+    };
+
+    let errors = WorkerSettings::from_args(&worker_with(management))
+        .err()
+        .unwrap();
+
+    let named: Vec<&str> = errors.problems().iter().map(|p| p.variable).collect();
+    assert_eq!(named, ["APP_HOST", "APP_MANAGEMENT_PORT"]);
+}

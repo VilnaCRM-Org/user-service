@@ -9,6 +9,7 @@ use shared_domain::port::consumption::{
     Claim, IncomingRecord, MessageKey, MessageSource, ProcessedMessages, ProcessedStoreError,
 };
 use shared_domain::port::messaging::{Heartbeat, MessagePublisher, MessagingError, OutgoingRecord};
+use shared_domain::{Counter, Gauge, Histogram, Label, Metrics};
 
 use super::handler::{ConsumedMessage, HandlerError, MessageHandler};
 
@@ -182,4 +183,48 @@ impl MessageHandler for ScriptedHandler {
         self.seen.lock().unwrap().push(message.key.clone());
         self.results.lock().unwrap().pop_front().unwrap_or(Ok(()))
     }
+}
+
+/// A counter and the labels it was incremented with.
+pub(super) type Increment = (Counter, Vec<(Label, String)>);
+
+/// Remembers every counter increment (with its labels) and the last value of every gauge.
+#[derive(Debug, Default)]
+pub(super) struct RecordedMetrics {
+    pub(super) counters: Mutex<Vec<Increment>>,
+    pub(super) gauges: Mutex<BTreeMap<Gauge, f64>>,
+}
+
+impl RecordedMetrics {
+    /// How many times `counter` was incremented with the single label `value`.
+    pub(super) fn count(&self, counter: Counter, label: Label, value: &str) -> usize {
+        let wanted = vec![(label, value.to_owned())];
+        self.counters
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(seen, labels)| *seen == counter && *labels == wanted)
+            .count()
+    }
+
+    /// The last value of `gauge`.
+    pub(super) fn gauge(&self, gauge: Gauge) -> Option<f64> {
+        self.gauges.lock().unwrap().get(&gauge).copied()
+    }
+}
+
+impl Metrics for RecordedMetrics {
+    fn increment(&self, counter: Counter, labels: &[(Label, &str)]) {
+        let labels = labels
+            .iter()
+            .map(|(label, value)| (*label, (*value).to_owned()))
+            .collect();
+        self.counters.lock().unwrap().push((counter, labels));
+    }
+
+    fn set(&self, gauge: Gauge, value: f64) {
+        self.gauges.lock().unwrap().insert(gauge, value);
+    }
+
+    fn observe(&self, _histogram: Histogram, _labels: &[(Label, &str)], _value: f64) {}
 }

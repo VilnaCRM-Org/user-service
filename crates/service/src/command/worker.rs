@@ -7,21 +7,70 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
+use shared_application::metrics::sampler::{SAMPLE_INTERVAL, Sampler};
 use shared_domain::BoxError;
+use shared_infrastructure::persistence::pool::PgPoolProbe;
+use shared_infrastructure::telemetry::PrometheusMetrics;
+use sqlx::PgPool;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
-use crate::command::serve::{Signals, log_signal};
-use crate::config::WorkerSettings;
+use crate::command::serve::{self, Signals, log_signal};
+use crate::config::{Management, WorkerSettings};
 use crate::telemetry;
+
+/// Time the management listener gets to finish its last scrape once the worker has stopped.
+const MANAGEMENT_GRACE: Duration = Duration::from_secs(1);
 
 /// Completes when the worker must stop.
 pub type Stop = Pin<Box<dyn Future<Output = ()> + Send>>;
 
-/// The body of a worker: runs until `Stop` completes.
+/// The body of a worker: runs until `Stop` completes and records its metrics in the registry that
+/// the management listener renders.
 pub type Body = for<'a> fn(
     &'a WorkerSettings,
     Stop,
+    Arc<PrometheusMetrics>,
 ) -> Pin<Box<dyn Future<Output = Result<(), BoxError>> + Send + 'a>>;
+
+fn log_metrics_listening(addr: std::net::SocketAddr) {
+    tracing::info!(%addr, "metrics listening");
+}
+
+/// Serves `GET /metrics` of `registry` on the management address while `work` runs, and stops the
+/// listener when it ends. A listener that cannot be bound fails the worker: no metrics would mean
+/// no alerts.
+///
+/// # Errors
+///
+/// The error of the bind, or the error of `work`.
+pub(crate) async fn with_metrics<F>(
+    management: Management,
+    registry: Arc<PrometheusMetrics>,
+    work: F,
+) -> Result<(), BoxError>
+where
+    F: Future<Output = Result<(), BoxError>>,
+{
+    let listener = serve::bind(management.host, management.port).await?;
+    log_metrics_listening(listener.local_addr()?);
+    let (stop, stopping) = watch::channel(false);
+    let server = serve::spawn_server(listener, telemetry::management_router(registry), stopping);
+    let outcome = work.await;
+    stop.send_replace(true);
+    drop(tokio::time::timeout(MANAGEMENT_GRACE, server).await);
+    outcome
+}
+
+/// Samples the gauges of `pool` into `metrics` until the returned task is aborted.
+pub(crate) fn sample_pool(metrics: &Arc<PrometheusMetrics>, pool: &PgPool) -> JoinHandle<()> {
+    let sampler = Sampler::new(Arc::<PrometheusMetrics>::clone(metrics), SAMPLE_INTERVAL)
+        .with_pool(Arc::new(PgPoolProbe::new(pool.clone())));
+    tokio::spawn(async move { sampler.run(std::future::pending::<()>()).await })
+}
 
 fn log_failed(name: &str, error: &BoxError) {
     tracing::error!(command = name, error = %error, "worker failed");
@@ -30,7 +79,13 @@ fn log_failed(name: &str, error: &BoxError) {
 async fn frame(settings: &WorkerSettings, body: Body) -> Result<(), BoxError> {
     let signals = Signals::install()?;
     let stop: Stop = Box::pin(async move { log_signal(signals.received().await) });
-    body(settings, stop).await
+    let registry = Arc::new(PrometheusMetrics::new());
+    with_metrics(
+        settings.management,
+        Arc::clone(&registry),
+        body(settings, stop, registry),
+    )
+    .await
 }
 
 fn start(settings: &WorkerSettings, body: Body) -> Result<(), BoxError> {
@@ -39,7 +94,7 @@ fn start(settings: &WorkerSettings, body: Body) -> Result<(), BoxError> {
         .enable_all()
         .build()?;
     let outcome = runtime.block_on(frame(settings, body));
-    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    runtime.shutdown_timeout(Duration::from_secs(1));
     outcome
 }
 

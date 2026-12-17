@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use shared_application::rate_limit::PendingSessions;
 use shared_domain::port::kv::KeyValueStore;
 use shared_infrastructure::persistence::connect_lazy;
+use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
 use user_application::command::sign_in::{
     CredentialPorts, SessionPorts, SessionSettings, SignInHandler,
@@ -121,7 +122,8 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> SignInState {
             pending_two_factor_ttl: config.tokens.pending_two_factor_ttl,
         },
         Arc::clone(&adapters.audit),
-    );
+    )
+    .with_metrics(Arc::<PrometheusMetrics>::clone(&adapters.metrics));
     SignInState {
         handler: Arc::new(handler),
         clock: Arc::clone(&adapters.clock),

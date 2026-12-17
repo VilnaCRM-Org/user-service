@@ -3,6 +3,7 @@
 //! Every adapter of this module is safe behind `PgBouncer` in transaction mode (`make pooler-safety`
 //! checks the sources): no session state, no named prepared statement, no advisory lock.
 
+pub mod backlog;
 pub mod migrator;
 pub mod outbox;
 pub mod pool;

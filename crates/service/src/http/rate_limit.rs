@@ -21,8 +21,8 @@ use shared_application::rate_limit::{
     BearerIdentity, Callers, MissingLimit, PendingSessions, RateLimitGate, RateLimiter,
     RequestFacts, Verdict,
 };
-use shared_domain::Clock;
 use shared_domain::port::rate_limit::{BucketSpec, TokenBucketStore};
+use shared_domain::{Clock, Counter, Label, Metrics};
 use tracing::warn;
 use user_domain::access_token::AccessTokenVerifier;
 
@@ -51,6 +51,9 @@ pub struct RateLimitState {
     pub gate: Arc<RateLimitGate>,
     /// The largest body that is read to find a key; a larger one is a `413`.
     pub max_body: usize,
+    /// Counts the requests that were refused and the answers the store of the buckets failed to
+    /// give.
+    pub metrics: Arc<dyn Metrics>,
 }
 
 /// Who the access token of a request belongs to, decided by the verifier of every request, so
@@ -130,13 +133,24 @@ pub async fn limit_rate(
         Verdict::Limited {
             limiter,
             retry_after,
-        } => limited(&parts, limiter, retry_after),
-        // The health check reports the dependencies, the cache of the buckets among them: it must
-        // answer when that cache is down.
-        Verdict::Unavailable { .. } if parts.uri.path() == HEALTH_PATH => {
-            next.run(Request::from_parts(parts, body)).await
+        } => {
+            state
+                .metrics
+                .increment(Counter::RateLimitRejections, &[(Label::Limiter, limiter)]);
+            limited(&parts, limiter, retry_after)
         }
-        Verdict::Unavailable { retry_after } => unavailable(retry_after),
+        Verdict::Unavailable { retry_after } => {
+            state
+                .metrics
+                .increment(Counter::RateLimitStoreFailures, &[]);
+            // The health check reports the dependencies, the cache of the buckets among them: it
+            // must answer when that cache is down.
+            if parts.uri.path() == HEALTH_PATH {
+                next.run(Request::from_parts(parts, body)).await
+            } else {
+                unavailable(retry_after)
+            }
+        }
     }
 }
 

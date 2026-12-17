@@ -16,7 +16,7 @@ use shared_infrastructure::persistence::{
 use sqlx::postgres::PgConnectOptions;
 use tracing_subscriber::EnvFilter;
 
-use crate::cli::{DatabaseArgs, MailRelayArgs, MigrateArgs, ServeArgs, WorkerArgs};
+use crate::cli::{DatabaseArgs, MailRelayArgs, ManagementArgs, MigrateArgs, ServeArgs, WorkerArgs};
 
 pub mod app;
 pub mod auth;
@@ -319,6 +319,8 @@ pub struct WorkerSettings {
     pub kafka: KafkaSettings,
     /// The connection settings of the Kafka clients, derived from `kafka`.
     pub client: KafkaClientSettings,
+    /// Where the worker serves `/metrics`.
+    pub management: Management,
 }
 
 impl WorkerSettings {
@@ -340,13 +342,17 @@ impl WorkerSettings {
                 })
                 .ok()
         });
-        match (log_level, database, kafka, client) {
-            (Some(log_level), Some(database), Some(kafka), Some(client)) => Ok(Self {
-                log_level,
-                database,
-                kafka,
-                client,
-            }),
+        let management = management(&mut collector, &args.management);
+        match (log_level, database, kafka, client, management) {
+            (Some(log_level), Some(database), Some(kafka), Some(client), Some(management)) => {
+                Ok(Self {
+                    log_level,
+                    database,
+                    kafka,
+                    client,
+                    management,
+                })
+            }
             _ => Err(ConfigErrors(collector.problems)),
         }
     }
@@ -363,6 +369,8 @@ pub struct MailWorkerSettings {
     pub mail: MailSettings,
     /// The file the worker touches once per round.
     pub heartbeat_file: String,
+    /// Where the worker serves `/metrics`.
+    pub management: Management,
 }
 
 impl MailWorkerSettings {
@@ -391,18 +399,46 @@ impl MailWorkerSettings {
                     .unwrap_or("/tmp/user-service-worker.heartbeat"),
             ),
         );
-        match (log_level, database, mail, key, heartbeat_file) {
-            (Some(log_level), Some(database), Some(mail), Some(_key), Some(heartbeat_file)) => {
-                Ok(Self {
-                    log_level,
-                    database,
-                    mail,
-                    heartbeat_file,
-                })
-            }
+        let management = management(&mut collector, &args.management);
+        match (log_level, database, mail, key, heartbeat_file, management) {
+            (
+                Some(log_level),
+                Some(database),
+                Some(mail),
+                Some(_key),
+                Some(heartbeat_file),
+                Some(management),
+            ) => Ok(Self {
+                log_level,
+                database,
+                mail,
+                heartbeat_file,
+                management,
+            }),
             _ => Err(ConfigErrors(collector.problems)),
         }
     }
+}
+
+/// Where a worker serves `/metrics`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Management {
+    /// The address to listen on.
+    pub host: IpAddr,
+    /// The port to listen on; 0 selects any free port.
+    pub port: u16,
+}
+
+fn management(collector: &mut Collector, args: &ManagementArgs) -> Option<Management> {
+    let host = collector.collect("APP_HOST", host(args.app_host.as_deref()));
+    let port = collector.collect(
+        "APP_MANAGEMENT_PORT",
+        management_port(args.app_management_port.as_deref()),
+    );
+    Some(Management {
+        host: host?,
+        port: port?,
+    })
 }
 
 struct Server {
