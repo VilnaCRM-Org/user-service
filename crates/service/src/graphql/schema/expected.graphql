@@ -108,8 +108,12 @@ scalar Iterable
 
 "Mutation root."
 type Mutation {
+  "CancelEmailChanges a User."
+  cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload
   "CompleteTwoFactors a AuthPayload."
   completeTwoFactorUser(input: completeTwoFactorUserInput!): completeTwoFactorUserPayload
+  "ConfirmEmailChanges a User."
+  confirmEmailChangeUser(input: confirmEmailChangeUserInput!): confirmEmailChangeUserPayload
   "ConfirmPasswordResets a User."
   confirmPasswordResetUser(input: confirmPasswordResetUserInput!): confirmPasswordResetUserPayload
   "ConfirmTwoFactors a AuthPayload."
@@ -258,6 +262,23 @@ type UserPageInfo {
   startCursor: String
 }
 
+"CancelEmailChanges a User."
+input cancelEmailChangeUserInput {
+  clientMutationId: String
+  token: String!
+}
+
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayload {
+  clientMutationId: String
+  user: cancelEmailChangeUserPayloadData
+}
+
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayloadData implements Node {
+  id: ID!
+}
+
 "CompleteTwoFactors a AuthPayload."
 input completeTwoFactorUserInput {
   clientMutationId: String
@@ -288,6 +309,23 @@ type completeTwoFactorUserPayloadData {
   success: Boolean!
   twoFactorEnabled: Boolean
   warning: String
+}
+
+"ConfirmEmailChanges a User."
+input confirmEmailChangeUserInput {
+  clientMutationId: String
+  token: String!
+}
+
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayload {
+  clientMutationId: String
+  user: confirmEmailChangeUserPayloadData
+}
+
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayloadData implements Node {
+  id: ID!
 }
 
 "ConfirmPasswordResets a User."

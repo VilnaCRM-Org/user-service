@@ -84,3 +84,11 @@ pub(crate) fn record(number: u128, email: &str) -> UserRecord {
 pub(crate) fn user(number: u128, email: &str) -> User {
     User::restore(record(number, email))
 }
+
+/// The identity and the time that a command gives to the events it raises.
+pub(crate) fn context(number: u128) -> user_domain::user::EventContext {
+    user_domain::user::EventContext {
+        event_id: id(number.saturating_add(9_000)),
+        occurred_at: at(0),
+    }
+}

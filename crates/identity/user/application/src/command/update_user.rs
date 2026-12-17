@@ -12,8 +12,13 @@
 //!   only requested: the address becomes the pending one and `EmailChangeRequested` is queued;
 //! - a current password that is sent is always verified.
 //!
-//! The account, the revocation of the other sessions (reason `password_change`) and the events go
-//! to the store in one transaction; the read cache of the account is forgotten with it.
+//! An address change issues the confirmation token (mailed to the new address) and the cancellation
+//! token (mailed to the old one) with the request that holds their digests; resubmitting the
+//! current address withdraws the pending change and its request.
+//!
+//! The account, the request of an address change, the revocation of the other sessions (reason
+//! `password_change`) and the events go to the store in one transaction; the read cache of the
+//! account is forgotten with it.
 
 use std::sync::Arc;
 
@@ -25,7 +30,10 @@ use shared_domain::{
     CommandHandler, DomainEvent, Uuid, UuidGenerator,
 };
 use user_domain::access_token::Principal;
-use user_domain::credential::{HashingFailed, PasswordHasher};
+use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
+use user_domain::email_change::{
+    EmailChangeIssue, EmailChangeRequest, EmailChangeWrite, RequestedChange, TOKEN_BYTES,
+};
 use user_domain::profile::{
     EventsFailed, OtherSessions, ProfileChange, ProfileError, ProfileStore,
 };
@@ -35,6 +43,7 @@ use user_domain::user::{
     UserUpdated,
 };
 
+use crate::command::email_change::{Addresses, Tokens, request_intents};
 use crate::query::get_user::access::{owns, user_role};
 use crate::step_up::{StepUp, StepUpError};
 
@@ -135,6 +144,12 @@ pub struct UpdateUserPorts {
     pub audit: Arc<dyn AuditLog>,
     /// The topic of the events of the users.
     pub events_topic: String,
+    /// Generates the tokens of an e-mail change.
+    pub tokens: Arc<dyn TokenGenerator>,
+    /// Digests the tokens of an e-mail change.
+    pub token_hash: Arc<dyn TokenHash>,
+    /// The origin the links of the mails are built on.
+    pub frontend_base_url: String,
 }
 
 /// Handles [`UpdateUser`].
@@ -182,6 +197,8 @@ impl UpdateUserHandler {
             event_id: self.ports.ids.generate(),
             occurred_at: now,
         };
+        let changes_email = user.is_email_change(&command.email);
+        let issue = changes_email.then(|| self.issue(&user, &command.email, context));
         let raised = raise(&mut user, &command, hash, context);
         let revokes = command.changes_password();
         let topic = self.ports.events_topic.as_str();
@@ -194,6 +211,9 @@ impl UpdateUserHandler {
                 keep_session_id: command.caller.session_id(),
                 at: now,
             }),
+            email_change: issue
+                .as_ref()
+                .map_or(EmailChangeWrite::Withdraw, EmailChangeWrite::Replace),
         };
         self.ports
             .store
@@ -207,6 +227,41 @@ impl UpdateUserHandler {
             );
         }
         Ok(())
+    }
+
+    /// The request of the change of `user` to `new_email` and the two mails that carry its tokens.
+    fn issue(&self, user: &User, new_email: &str, context: EventContext) -> EmailChangeIssue {
+        let confirmation = self.ports.tokens.generate(TOKEN_BYTES);
+        let cancellation = self.ports.tokens.generate(TOKEN_BYTES);
+        let confirmation_hash = self.ports.token_hash.digest(&confirmation);
+        let cancellation_hash = self.ports.token_hash.digest(&cancellation);
+        let mails = request_intents(
+            context.event_id,
+            &self.ports.frontend_base_url,
+            Addresses {
+                old: user.email(),
+                new: new_email,
+            },
+            &Tokens {
+                confirmation: &confirmation,
+                confirmation_hash: &confirmation_hash,
+                cancellation: &cancellation,
+                cancellation_hash: &cancellation_hash,
+            },
+        );
+        EmailChangeIssue {
+            request: EmailChangeRequest::issue(
+                RequestedChange {
+                    confirmation_token_hash: confirmation_hash,
+                    cancellation_token_hash: cancellation_hash,
+                    user_id: user.id(),
+                    old_email: user.email().to_owned(),
+                    new_email: new_email.to_owned(),
+                },
+                context.occurred_at,
+            ),
+            mails,
+        }
     }
 
     /// The proof the update owes: the current password when it is sent or the password changes, and
@@ -296,13 +351,11 @@ fn update_messages(
 ) -> Result<Vec<OutboxMessage>, EnvelopeError> {
     let mut messages = Vec::new();
     for event in &raised.recorded {
-        let id = event.aggregate_id().to_string();
-        let data = if event.event_type() == UserUpdated::EVENT_TYPE {
-            json!({ "userId": id, "fullNameChanged": full_name_changed(event.as_ref()) })
-        } else {
-            json!({ "userId": id })
-        };
-        messages.push(user_event_message(topic, event.as_ref(), &data)?);
+        messages.push(user_event_message(
+            topic,
+            event.as_ref(),
+            &event_data(event.as_ref()),
+        )?);
     }
     if let Some(revoked) = revoked {
         let event = AllSessionsRevoked {
@@ -320,6 +373,17 @@ fn update_messages(
         messages.push(user_event_message(topic, &event, &data)?);
     }
     Ok(messages)
+}
+
+/// The data of the envelope of a recorded event: the id of the user and the event name, never the
+/// address; a `UserUpdated` also says whether the name changed.
+pub(crate) fn event_data(event: &dyn DomainEvent) -> serde_json::Value {
+    let id = event.aggregate_id().to_string();
+    if event.event_type() == UserUpdated::EVENT_TYPE {
+        json!({ "userId": id, "fullNameChanged": full_name_changed(event) })
+    } else {
+        json!({ "userId": id })
+    }
 }
 
 /// Whether the recorded `UserUpdated` says that the name changed.

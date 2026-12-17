@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use shared_domain::port::kv::KeyValueStore;
+use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::persistence::connect_lazy;
 use sqlx::PgPool;
 use user_application::command::confirm_two_factor::{ConfirmPorts, ConfirmTwoFactorHandler};
@@ -15,15 +16,18 @@ use user_application::command::setup_two_factor::{SetupPorts, SetupTwoFactorHand
 use user_application::command::two_factor::{CheckerPorts, CodeChecker, RecoveryCodeIssuer};
 use user_application::http::two_factor::TwoFactorState;
 use user_domain::credential::{CipherError, RecoveryCodeHasher, SecretCipher};
+use user_domain::email_change::EmailChangeStore;
 use user_domain::profile::ProfileStore;
 use user_domain::two_factor::{TwoFactorEnrollment, TwoFactorStore};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{AesGcmSecretCipher, Argon2RecoveryCodeHasher};
 use user_infrastructure::persistence::users::PgUserRepository;
-use user_infrastructure::persistence::{PgProfileStore, PgTwoFactorEnrollment, PgTwoFactorStore};
+use user_infrastructure::persistence::{
+    PgEmailChangeRequests, PgProfileStore, PgTwoFactorEnrollment, PgTwoFactorStore,
+};
 use user_infrastructure::totp::{RandomRecoveryCodeGenerator, RandomTotpGenerator, TotpRsVerifier};
 
-use super::{Adapters, BootstrapError};
+use super::{Adapters, BootstrapError, mail_outbox};
 use crate::config::{AppEnv, Config};
 
 /// The identifier of the key that encrypts the secrets. The payloads of the PHP service have no
@@ -42,6 +46,9 @@ pub struct TwoFactorPorts {
     /// Stores a change of the profile; it drops the cache entry as the enrollment does, so it is
     /// built from the same repository (story 8.1).
     pub profile: Arc<dyn ProfileStore>,
+    /// Settles the tokens of an e-mail change; built from the same repository as `profile`
+    /// (story 8.2).
+    pub email_changes: Arc<dyn EmailChangeStore>,
 }
 
 /// The cipher of a service whose key is not usable: every use fails, so that a setup answers 500
@@ -100,7 +107,13 @@ impl TwoFactorPorts {
         Ok(Self {
             store: Arc::new(PgTwoFactorStore::new(pool.clone())),
             enrollment: Arc::new(PgTwoFactorEnrollment::new(pool.clone(), users.clone())),
-            profile: Arc::new(PgProfileStore::new(pool, users)),
+            profile: Arc::new(PgProfileStore::new(
+                pool.clone(),
+                users.clone(),
+                mail_outbox(config),
+                Arc::new(SystemClock),
+            )),
+            email_changes: Arc::new(PgEmailChangeRequests::new(pool, mail_outbox(config), users)),
             cipher: secret_cipher(config)?,
         })
     }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use shared_application::mail::{
     CurrencyRegistry, MailRelay, MailRelayPorts, MailRelaySettings as Pacing,
 };
-use shared_domain::port::mail::TokenKind;
+use shared_domain::port::mail::{CurrencyCheck, TokenKind};
 use shared_domain::{BoxError, Clock};
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::heartbeat::FileHeartbeat;
@@ -23,8 +23,8 @@ use shared_infrastructure::mail::{
 };
 use shared_infrastructure::persistence::connect_lazy;
 
-use user_infrastructure::persistence::PgPasswordResetTokens;
 use user_infrastructure::persistence::confirmation_tokens::PgConfirmationTokens;
+use user_infrastructure::persistence::{PgEmailChangeTokens, PgPasswordResetTokens};
 
 use crate::cli::MailRelayArgs;
 use crate::command::serve::{self, Signals, log_signal};
@@ -53,9 +53,8 @@ fn smtp(mail: &MailSettings) -> SmtpSettings {
 
 /// The relay of the settings, over the real adapters. Nothing is contacted before the first round.
 ///
-/// The registry holds the currency checks of the confirmation and password-reset tokens; the
-/// story of the e-mail-change token registers its own here, and a mail whose kind has none waits
-/// unsent.
+/// The registry holds the currency checks of the confirmation, password-reset and e-mail-change
+/// tokens, and a mail whose kind has none waits unsent.
 fn relay(settings: &MailWorkerSettings) -> Result<MailRelay, BoxError> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let cipher = Arc::new(PayloadCipher::new(
@@ -63,6 +62,8 @@ fn relay(settings: &MailWorkerSettings) -> Result<MailRelay, BoxError> {
     ));
     let translator = Arc::new(CatalogueTranslator::embedded()?);
     let pool = connect_lazy(&settings.database)?;
+    let email_changes: Arc<dyn CurrencyCheck> =
+        Arc::new(PgEmailChangeTokens::new(pool.clone(), Arc::clone(&clock)));
     let currency = CurrencyRegistry::new()
         .with(
             TokenKind::Confirmation,
@@ -71,7 +72,9 @@ fn relay(settings: &MailWorkerSettings) -> Result<MailRelay, BoxError> {
         .with(
             TokenKind::PasswordReset,
             Arc::new(PgPasswordResetTokens::new(pool.clone(), Arc::clone(&clock))),
-        );
+        )
+        .with(TokenKind::EmailChangeConfirm, Arc::clone(&email_changes))
+        .with(TokenKind::EmailChangeCancel, email_changes);
     Ok(MailRelay::new(
         MailRelayPorts {
             store: Arc::new(PgMailDeliveryStore::new(pool, Arc::clone(&clock), cipher)),

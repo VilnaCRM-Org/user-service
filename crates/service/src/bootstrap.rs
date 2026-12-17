@@ -76,7 +76,8 @@ use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
 use user_infrastructure::persistence::confirmations::PgConfirmationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
 use user_infrastructure::persistence::{
-    PasskeyCredentialsCleanup, PasswordResetTokensCleanup, PgAccountRemover, SocialIdentityCleanup,
+    EmailChangeRequestsCleanup, PasskeyCredentialsCleanup, PasswordResetTokensCleanup,
+    PgAccountRemover, SocialIdentityCleanup,
 };
 
 use crate::config::{AppEnv, Config};
@@ -422,6 +423,7 @@ fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandle
         remover: Arc::clone(&adapters.account_remover),
         cleanups: UserDeletionCleanups::new()
             .with(Arc::new(PasswordResetTokensCleanup))
+            .with(Arc::new(EmailChangeRequestsCleanup))
             .with(Arc::new(SocialIdentityCleanup))
             .with(Arc::new(OAuthCredentialsCleanup))
             .with(Arc::new(PasskeyCredentialsCleanup)),
@@ -609,7 +611,7 @@ fn buses(
         adapters,
         config,
     )?;
-    let queries = profile::register_queries(queries, &repository)?;
+    let queries = profile::register_queries(queries, &repository, adapters)?;
     let serve = ServeAvatarHandler::new(
         Arc::clone(&adapters.avatars.store),
         adapters.avatars.serves_itself,

@@ -9,6 +9,7 @@ pub mod avatar;
 pub mod confirmation;
 pub mod credential;
 pub mod deletion;
+pub mod email_change;
 pub mod lockout;
 pub mod passkey;
 pub mod password_reset;

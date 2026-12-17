@@ -10,6 +10,8 @@ mod cache;
 #[cfg(test)]
 mod confirmations;
 #[cfg(test)]
+mod email_change_requests;
+#[cfg(test)]
 mod jwt;
 #[cfg(test)]
 mod lockout;

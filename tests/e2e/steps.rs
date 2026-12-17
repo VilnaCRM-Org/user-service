@@ -3,6 +3,7 @@
 pub(crate) mod auth;
 pub(crate) mod avatar;
 mod common;
+mod email_change;
 mod graphql;
 mod health_check;
 mod http;

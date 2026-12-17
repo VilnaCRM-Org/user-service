@@ -2,14 +2,15 @@
 //!
 //! The PHP handler saved the account, revoked the other sessions and published the events one
 //! after the other. The port fixes one unit of work: the account, the revocation of the other
-//! sessions when the password changed, and the envelopes of the events are stored together or not
-//! at all.
+//! sessions when the password changed, the request of an e-mail change with the mails that carry
+//! its tokens, and the envelopes of the events are stored together or not at all.
 
 use std::time::SystemTime;
 
 use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{Classified, ErrorClass};
 
+use crate::email_change::EmailChangeWrite;
 use crate::session::RevokedCount;
 use crate::user::User;
 
@@ -54,6 +55,8 @@ pub struct ProfileChange<'a> {
     pub user: &'a User,
     /// The sessions to revoke with the reason `password_change`; `None` when the password stayed.
     pub revoke_others: Option<OtherSessions<'a>>,
+    /// What the update does to the pending e-mail change of the account.
+    pub email_change: EmailChangeWrite<'a>,
 }
 
 /// The envelopes of the events of an update, once the number of revoked sessions is known.

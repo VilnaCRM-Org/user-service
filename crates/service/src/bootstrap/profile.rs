@@ -1,12 +1,20 @@
-//! The wiring of the update of a profile (story 8.1).
+//! The wiring of the update of a profile (story 8.1) and of the confirmation and cancellation of an
+//! e-mail change (story 8.2).
 
 use std::sync::Arc;
 
 use shared_infrastructure::bus::{InMemoryCommandBus, InMemoryQueryBus};
+use user_application::command::cancel_email_change::{CancelEmailChange, CancelEmailChangeHandler};
+use user_application::command::confirm_email_change::{
+    ConfirmEmailChange, ConfirmEmailChangeHandler,
+};
+use user_application::command::email_change::settle::{EmailChangeSettler, SettlePorts};
 use user_application::command::update_user::{UpdateUser, UpdateUserHandler, UpdateUserPorts};
+use user_application::query::email_change_owner::{EmailChangeOwner, EmailChangeOwnerHandler};
 use user_application::query::email_taken_by_other::{EmailTakenByOther, EmailTakenByOtherHandler};
 use user_application::step_up::{StepUp, StepUpPorts};
 use user_domain::user::UserRepository;
+use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 
 use super::two_factor::code_services;
 use super::{Adapters, BootstrapError};
@@ -30,10 +38,27 @@ fn update_user_handler(adapters: &Adapters, config: &Config) -> UpdateUserHandle
         ids: Arc::clone(&adapters.uuid_generator),
         audit: Arc::clone(&adapters.audit),
         events_topic: config.kafka.events_topic.clone(),
+        tokens: Arc::new(RandomTokenGenerator::new()),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        frontend_base_url: config.app.frontend_base_url.clone(),
     })
 }
 
-/// Registers the update of a profile (story 8.1).
+/// The settlement of the tokens of an e-mail change, which the confirmation and the cancellation
+/// share.
+fn settler(adapters: &Adapters, config: &Config) -> EmailChangeSettler {
+    EmailChangeSettler::new(SettlePorts {
+        store: Arc::clone(&adapters.two_factor.email_changes),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+        audit: Arc::clone(&adapters.audit),
+        events_topic: config.kafka.events_topic.clone(),
+    })
+}
+
+/// Registers the update of a profile (story 8.1) and the confirmation and the cancellation of an
+/// e-mail change (story 8.2).
 ///
 /// # Errors
 ///
@@ -43,10 +68,18 @@ pub(super) fn register_commands(
     adapters: &Adapters,
     config: &Config,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
-    Ok(bus.register::<UpdateUser, _>(update_user_handler(adapters, config))?)
+    Ok(bus
+        .register::<UpdateUser, _>(update_user_handler(adapters, config))?
+        .register::<ConfirmEmailChange, _>(ConfirmEmailChangeHandler::new(settler(
+            adapters, config,
+        )))?
+        .register::<CancelEmailChange, _>(CancelEmailChangeHandler::new(settler(
+            adapters, config,
+        )))?)
 }
 
-/// Registers the query that tells whether another account has an address (story 8.1).
+/// Registers the query that tells whether another account has an address (story 8.1) and the one
+/// that finds the owner of an e-mail change token (story 8.2).
 ///
 /// # Errors
 ///
@@ -54,7 +87,12 @@ pub(super) fn register_commands(
 pub(super) fn register_queries(
     bus: InMemoryQueryBus,
     repository: &Arc<dyn UserRepository>,
+    adapters: &Adapters,
 ) -> Result<InMemoryQueryBus, BootstrapError> {
     Ok(bus
-        .register::<EmailTakenByOther, _>(EmailTakenByOtherHandler::new(Arc::clone(repository)))?)
+        .register::<EmailTakenByOther, _>(EmailTakenByOtherHandler::new(Arc::clone(repository)))?
+        .register::<EmailChangeOwner, _>(EmailChangeOwnerHandler::new(
+            Arc::clone(&adapters.two_factor.email_changes),
+            Arc::new(Sha256TokenHash::new()),
+        ))?)
 }

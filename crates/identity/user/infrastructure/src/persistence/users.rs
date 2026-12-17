@@ -158,6 +158,66 @@ impl PgUserRepository {
     }
 }
 
+/// Reads the user `id` on `connection` and locks its row until the end of the transaction, with the
+/// counter `email_change_seq` of its e-mail changes.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn lock_on(
+    connection: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<(User, i64)>, sqlx::Error> {
+    sqlx::query(concat!(
+        "SELECT ",
+        user_columns!(),
+        ", email_change_seq FROM users WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id.as_uuid())
+    .fetch_optional(connection)
+    .await?
+    .map(|row| Ok((user_of(&row)?, row.try_get("email_change_seq")?)))
+    .transpose()
+}
+
+/// Adds one to the counter `email_change_seq` of the user `id` and returns the new value. The
+/// statement locks the row, so concurrent requests of one account are numbered in commit order.
+///
+/// # Errors
+///
+/// The error of the database; a missing user is `RowNotFound`.
+pub async fn bump_email_change_sequence_on(
+    connection: &mut PgConnection,
+    id: Uuid,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE users SET email_change_seq = email_change_seq + 1 WHERE id = $1 \
+         RETURNING email_change_seq",
+    )
+    .bind(id.as_uuid())
+    .fetch_one(connection)
+    .await
+}
+
+/// Whether a user other than `except` owns the normalised address `normalized_email`.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn address_taken_on(
+    connection: &mut PgConnection,
+    normalized_email: &str,
+    except: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE normalized_email = $1 AND id <> $2)",
+    )
+    .bind(normalized_email)
+    .bind(except.as_uuid())
+    .fetch_one(connection)
+    .await
+}
+
 /// Reads a row of `users` into the aggregate.
 fn user_of(row: &PgRow) -> Result<User, sqlx::Error> {
     let avatar_key = row

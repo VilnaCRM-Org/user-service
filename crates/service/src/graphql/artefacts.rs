@@ -12,6 +12,8 @@ use std::future::ready;
 use async_graphql::{ID, Interface, Object, SimpleObject};
 pub use shared_application::graphql::Iterable;
 use shared_application::graphql::{CursorConnection, PageArgs, Resource, cursor, problem_to_error};
+use user_application::graphql::cancel_email_change::CancelEmailChangeUserPayloadData;
+use user_application::graphql::confirm_email_change::ConfirmEmailChangeUserPayloadData;
 use user_application::graphql::delete_user::DeleteUserPayloadData;
 use user_application::graphql::get_user::User;
 use user_application::graphql::refresh_token::RefreshTokenUserPayloadData;
@@ -39,6 +41,10 @@ pub enum Node {
     SignInUserPayloadData(Box<SignInUserPayloadData>),
     /// The payload of `deleteUser`.
     DeleteUserPayloadData(DeleteUserPayloadData),
+    /// The payload of `confirmEmailChangeUser`.
+    ConfirmEmailChangeUserPayloadData(ConfirmEmailChangeUserPayloadData),
+    /// The payload of `cancelEmailChangeUser`.
+    CancelEmailChangeUserPayloadData(CancelEmailChangeUserPayloadData),
     /// The payload of `refreshTokenUser`.
     RefreshTokenUserPayloadData(Box<RefreshTokenUserPayloadData>),
     /// The payload of `setupTwoFactorUser`.

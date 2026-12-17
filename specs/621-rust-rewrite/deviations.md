@@ -14,3 +14,13 @@ PHPUnit test asserts the PHP behaviour. Where a PHP test asserts it, the Rust se
 The 400 body of a wrong current password carries the catalogue key `error.invalid-password` as its detail, which the
 translation step renders in the language of the request (`Old password is invalid`, `Старий пароль невірний`), as PHP
 does (`features/user_localization.feature`, `features/graphql_error_codes.feature`).
+
+## Story 8.2: e-mail change
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| A token of a request that a newer request replaced | The token is simply unknown (the old request row is deleted), so the answer is the not-found one. | 409 `EMAIL_CHANGE_SUPERSEDED` ("The e-mail change request was superseded.") when the account's change sequence moved on. | The Rust request row survives until it is taken, so the cause can be told apart; no PHP test covers it. |
+| The address is taken between the check and the write | The unique index raises and the call fails with a server error. | The write is refused by the unique index of `users.email`, the settlement runs again as an address taken by another account and answers 409 `EMAIL_ALREADY_REGISTERED` with the pending address dropped. | The same answer as the check gives. |
+
+The mails of an e-mail change are rendered in the default locale (`en`), as in PHP, where the event subscriber runs in
+the worker without a request.
