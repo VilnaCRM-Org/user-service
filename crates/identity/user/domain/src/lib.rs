@@ -7,4 +7,5 @@
 pub mod avatar;
 pub mod credential;
 pub mod session;
+pub mod two_factor;
 pub mod user;

@@ -8,3 +8,4 @@ pub mod avatar;
 pub mod cache;
 pub mod crypto;
 pub mod persistence;
+pub mod totp;

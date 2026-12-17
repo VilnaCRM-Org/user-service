@@ -12,4 +12,6 @@ mod sessions;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
+mod two_factor;
+#[cfg(test)]
 mod users;
