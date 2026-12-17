@@ -15,6 +15,7 @@ use test_support::clock::FakeClock;
 use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
 use test_support::kv::FakeKeyValueStore;
+use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
@@ -29,6 +30,7 @@ use super::{
     Adapters, BootstrapError, avatar_urls, create_user_batch_handler, create_user_handler,
     delete_user_handler, event_bus, register_commands, register_queries, router,
 };
+use crate::bootstrap::AvatarPorts;
 use crate::bootstrap::sign_in::SignInPorts;
 use crate::bootstrap::two_factor::TwoFactorPorts;
 use crate::cli::ServeArgs;
@@ -46,7 +48,7 @@ struct Answer {
     body: String,
 }
 
-fn config(app_env: &str) -> Config {
+pub(super) fn config(app_env: &str) -> Config {
     let mut args = ServeArgs {
         app_env: Some(app_env.to_owned()),
         ..ServeArgs::default()
@@ -91,6 +93,7 @@ fn adapters() -> Adapters {
         confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
+        avatars: AvatarPorts::unconnected(&config("test"), Arc::new(FakeObjectStore::new())),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
         two_factor: two_factor_ports(&config("test")),
     }

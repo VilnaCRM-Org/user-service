@@ -155,6 +155,7 @@ fn documents_exactly_the_implemented_operations() {
             "post /api/2fa/disable",
             "post /api/2fa/recovery-codes",
             "post /api/2fa/setup",
+            "get /api/avatars/{key}",
             "get /api/health",
             "get /api/oauth/authorize",
             "post /api/oauth/token",
@@ -167,6 +168,8 @@ fn documents_exactly_the_implemented_operations() {
             "patch /api/users/confirm",
             "delete /api/users/{id}",
             "get /api/users/{id}",
+            "delete /api/users/{id}/avatar",
+            "post /api/users/{id}/avatar",
             "post /api/users/{id}/resend-confirmation-email"
         ]
     );

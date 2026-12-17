@@ -15,6 +15,7 @@ use test_support::clock::FakeClock;
 use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
 use test_support::kv::FakeKeyValueStore;
+use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::{InMemoryUsers, record};
@@ -22,6 +23,7 @@ use user_domain::confirmation::ConfirmationToken;
 use user_domain::credential::TokenHash as _;
 use user_infrastructure::crypto::{BcryptPasswordHasher, Sha256TokenHash};
 
+use crate::bootstrap::AvatarPorts;
 use crate::bootstrap::sign_in::SignInPorts;
 use crate::bootstrap::two_factor::TwoFactorPorts;
 use crate::bootstrap::{Adapters, event_bus, router};
@@ -106,6 +108,7 @@ fn adapters() -> Adapters {
         confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
+        avatars: AvatarPorts::unconnected(&config("test"), Arc::new(FakeObjectStore::new())),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
         two_factor: two_factor_ports(&config("test")),
     }

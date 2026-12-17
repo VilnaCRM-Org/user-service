@@ -8,6 +8,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use clap::Parser as _;
 use health_check_domain::Dependency;
+use service::bootstrap::AvatarPorts;
 use service::bootstrap::sign_in::SignInPorts;
 use service::bootstrap::two_factor::TwoFactorPorts;
 use service::bootstrap::{Adapters, event_bus, router};
@@ -21,6 +22,7 @@ use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
 use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
 use test_support::kv::FakeKeyValueStore;
+use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::{InMemoryUsers, record};
@@ -83,6 +85,7 @@ fn adapters() -> Adapters {
         account_remover: Arc::new(FakeAccountRemover::new(users)),
         confirmations: Arc::new(InMemoryConfirmations::new()),
         two_factor: TwoFactorPorts::unconnected(&config(), store).unwrap(),
+        avatars: AvatarPorts::unconnected(&config(), Arc::new(FakeObjectStore::new())),
     }
 }
 

@@ -2,7 +2,7 @@ use super::{auth, avatars, oauth, passkeys, profile, reset, routes, social, two_
 
 #[test]
 fn every_area_but_the_filled_ones_is_empty_until_its_story_fills_it() {
-    let areas = [profile(), passkeys(), social(), avatars()];
+    let areas = [profile(), passkeys(), social()];
 
     for area in areas {
         let (_router, document) = area.split_for_parts();
@@ -60,6 +60,14 @@ fn the_reset_area_holds_the_request_for_a_password_reset() {
 }
 
 #[test]
+fn the_avatars_area_holds_the_upload_the_removal_and_the_serving() {
+    assert_eq!(
+        paths_of(avatars()),
+        ["/avatars/{key}", "/users/{id}/avatar"]
+    );
+}
+
+#[test]
 fn the_merged_routes_hold_every_filled_area() {
     assert_eq!(
         paths_of(routes()),
@@ -68,6 +76,7 @@ fn the_merged_routes_hold_every_filled_area() {
             "/2fa/disable",
             "/2fa/recovery-codes",
             "/2fa/setup",
+            "/avatars/{key}",
             "/oauth/authorize",
             "/oauth/token",
             "/reset-password",
@@ -77,6 +86,7 @@ fn the_merged_routes_hold_every_filled_area() {
             "/users/batch",
             "/users/confirm",
             "/users/{id}",
+            "/users/{id}/avatar",
             "/users/{id}/resend-confirmation-email"
         ]
     );

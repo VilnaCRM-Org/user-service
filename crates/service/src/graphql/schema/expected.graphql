@@ -130,6 +130,8 @@ type Mutation {
   refreshTokenUser(input: refreshTokenUserInput!): refreshTokenUserPayload
   "RegenerateRecoveryCodess a AuthPayload."
   regenerateRecoveryCodesUser(input: regenerateRecoveryCodesUserInput!): regenerateRecoveryCodesUserPayload
+  "RemoveAvatars a User."
+  removeAvatarUser(input: removeAvatarUserInput!): removeAvatarUserPayload
   "RequestPasswordResets a User."
   requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
   "ResendEmailTos a User."
@@ -470,6 +472,18 @@ type regenerateRecoveryCodesUserPayloadData implements Node {
   success: Boolean!
   twoFactorEnabled: Boolean
   warning: String
+}
+
+"RemoveAvatars a User."
+input removeAvatarUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+"RemoveAvatars a User."
+type removeAvatarUserPayload {
+  clientMutationId: String
+  user: User
 }
 
 "RequestPasswordResets a User."

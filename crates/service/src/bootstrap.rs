@@ -17,6 +17,7 @@ use oauth_application::authorize_endpoint::consent::AuthorizationConsent;
 use shared_application::rate_limit::{MissingLimit, PendingSessions};
 use shared_domain::port::kv::KeyValueStore;
 use shared_domain::port::rate_limit::TokenBucketStore;
+use shared_domain::port::storage::StorageError;
 use shared_domain::{
     AuditLog, Clock, CommandBus, EventBus, Metrics, QueryBus, Translator, UuidGenerator,
 };
@@ -26,7 +27,7 @@ use shared_infrastructure::bus::{
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::i18n::{CatalogueLoadError, CatalogueTranslator};
 use shared_infrastructure::id::UuidV7Generator;
-use shared_infrastructure::kafka::KrafkaMetadata;
+use shared_infrastructure::kafka::{KafkaSettings, KrafkaMetadata};
 use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
@@ -42,11 +43,17 @@ use user_application::command::create_user::{
 };
 use user_application::command::create_user_batch::{CreateUserBatch, CreateUserBatchHandler};
 use user_application::command::delete_user::{DeleteUser, DeleteUserHandler, DeleteUserPorts};
+use user_application::command::remove_avatar::{
+    RemoveAvatar, RemoveAvatarHandler, RemoveAvatarPorts,
+};
 use user_application::command::request_password_reset::{
     RequestPasswordReset, RequestPasswordResetHandler,
 };
 use user_application::command::resend_confirmation::{
     ResendConfirmation, ResendConfirmationHandler, ResendConfirmationPorts,
+};
+use user_application::command::upload_avatar::{
+    UploadAvatar, UploadAvatarHandler, UploadAvatarPorts,
 };
 use user_application::deletion::UserDeletionCleanups;
 use user_application::http::create_user_batch::BatchState;
@@ -54,6 +61,7 @@ use user_application::query::email_taken::{EmailTaken, EmailTakenHandler};
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
 use user_application::query::me_user::{MeUser, MeUserHandler};
+use user_application::query::serve_avatar::{ServeAvatar, ServeAvatarHandler};
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
 use user_domain::confirmation::{ConfirmationStore, RegistrationStore};
 use user_domain::credential::{CipherError, PasswordHasher};
@@ -77,11 +85,14 @@ use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
 use two_factor::TwoFactorPorts;
 
 mod access_tokens;
+mod avatars;
 mod oauth;
 mod password_reset;
 pub mod refresh_token;
 pub mod sign_in;
 pub mod two_factor;
+
+pub use avatars::AvatarPorts;
 
 /// Every driven port of the application.
 #[derive(Debug)]
@@ -121,6 +132,8 @@ pub struct Adapters {
     pub account_remover: Arc<dyn AccountRemover>,
     /// The ports of the two-factor use cases.
     pub two_factor: TwoFactorPorts,
+    /// The object store and the image pipeline of the avatars.
+    pub avatars: AvatarPorts,
 }
 
 /// The application could not be wired.
@@ -152,6 +165,9 @@ pub enum BootstrapError {
     /// The key of the two-factor secrets is not a base64 key of 32 bytes.
     #[error("TWO_FACTOR_ENCRYPTION_KEY is not a base64 key of 32 bytes")]
     TwoFactorKey(#[source] CipherError),
+    /// The avatar store cannot be built: its bucket settings or its directory are unusable.
+    #[error(transparent)]
+    Storage(#[from] StorageError),
 }
 
 /// The `Retry-After` hint of an unavailable Valkey.
@@ -177,8 +193,9 @@ impl Adapters {
     ///
     /// # Errors
     ///
-    /// Returns [`BootstrapError::Database`], [`BootstrapError::Valkey`] or
-    /// [`BootstrapError::Kafka`] when the URL or the settings of the dependency are unusable.
+    /// Returns [`BootstrapError::Database`], [`BootstrapError::Valkey`],
+    /// [`BootstrapError::Kafka`] or [`BootstrapError::Storage`] when the URL or the settings of the
+    /// dependency are unusable.
     pub fn connect(config: &Config) -> Result<Self, BootstrapError> {
         let pool = connect_lazy(&config.database)?;
         let valkey = Arc::new(valkey_store(config, config.valkey.url.clone())?);
@@ -205,12 +222,7 @@ impl Adapters {
             access_tokens::access_tokens(config, &clock, &uuid_generator);
         let (registrations, confirmations) = stores(config, &pool, &users, &clock);
         Ok(Self {
-            probes: vec![
-                Arc::new(PostgresProbe::new(pool.clone())),
-                Arc::new(ValkeyProbe::new(kv)),
-                Arc::new(KafkaProbe::new(Arc::new(KrafkaMetadata::new(kafka)))),
-                Arc::new(KeyMaterialProbe::new(key_files(config))),
-            ],
+            probes: probes(config, &pool, kv, kafka),
             event_bus: event_bus(),
             clock,
             uuid_generator,
@@ -227,6 +239,7 @@ impl Adapters {
             sign_in,
             account_remover: Arc::new(account_remover),
             two_factor,
+            avatars: AvatarPorts::connect(config)?,
         })
     }
 
@@ -262,6 +275,21 @@ impl Adapters {
         }
         self
     }
+}
+
+/// The health probes in the order database, cache, message broker, key material.
+fn probes(
+    config: &Config,
+    pool: &PgPool,
+    cache: Arc<dyn KeyValueStore>,
+    kafka: KafkaSettings,
+) -> Vec<Arc<dyn HealthProbe>> {
+    vec![
+        Arc::new(PostgresProbe::new(pool.clone())),
+        Arc::new(ValkeyProbe::new(cache)),
+        Arc::new(KafkaProbe::new(Arc::new(KrafkaMetadata::new(kafka)))),
+        Arc::new(KeyMaterialProbe::new(key_files(config))),
+    ]
 }
 
 /// The outbox of the mail intents: the payloads are sealed with the key of the mail group and the
@@ -314,6 +342,30 @@ fn register_commands(
         .register::<CreateUserBatch, _>(create_user_batch)?
         .register::<DeleteUser, _>(delete_user)?
         .register::<RequestPasswordReset, _>(request_password_reset)?)
+}
+
+/// Registers the handlers of the avatar uploads and removals.
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a command has two handlers.
+fn register_avatar_commands(
+    bus: InMemoryCommandBus,
+    adapters: &Adapters,
+) -> Result<InMemoryCommandBus, BootstrapError> {
+    let upload = UploadAvatarHandler::new(UploadAvatarPorts {
+        users: Arc::clone(&adapters.users),
+        processor: Arc::clone(&adapters.avatars.processor),
+        store: Arc::clone(&adapters.avatars.store),
+        ids: Arc::clone(&adapters.uuid_generator),
+    });
+    let remove = RemoveAvatarHandler::new(RemoveAvatarPorts {
+        users: Arc::clone(&adapters.users),
+        store: Arc::clone(&adapters.avatars.store),
+    });
+    Ok(bus
+        .register::<UploadAvatar, _>(upload)?
+        .register::<RemoveAvatar, _>(remove)?)
 }
 
 /// The handler of the registration of an account.
@@ -521,7 +573,7 @@ fn buses(
     metrics: &Arc<dyn Metrics>,
     config: &Config,
 ) -> Result<Buses, BootstrapError> {
-    let commands: Arc<dyn CommandBus> = Arc::new(register_confirmation_commands(
+    let commands = register_confirmation_commands(
         register_commands(
             InMemoryCommandBus::new(),
             create_user_handler(adapters, metrics, config),
@@ -531,14 +583,20 @@ fn buses(
         )?,
         adapters,
         config,
-    )?);
+    )?;
+    let commands: Arc<dyn CommandBus> = Arc::new(register_avatar_commands(commands, adapters)?);
     let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));
-    let queries: Arc<dyn QueryBus> = Arc::new(register_confirmation_queries(
+    let queries = register_confirmation_queries(
         register_queries(InMemoryQueryBus::new(), &reader, &repository)?,
         adapters,
         config,
-    )?);
+    )?;
+    let serve = ServeAvatarHandler::new(
+        Arc::clone(&adapters.avatars.store),
+        adapters.avatars.serves_itself,
+    );
+    let queries: Arc<dyn QueryBus> = Arc::new(queries.register::<ServeAvatar, _>(serve)?);
     Ok((commands, queries))
 }
 
