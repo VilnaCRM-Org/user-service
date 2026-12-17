@@ -102,3 +102,127 @@ Settings that hold a credential or may carry one in a URL. They come from the Se
 {{- define "user-service.secretEnv" -}}
 DATABASE_URL DATABASE_MIGRATION_URL APP_SECRET VALKEY_URL VALKEY_LOCKOUT_URL OAUTH_PASSPHRASE OAUTH_ENCRYPTION_KEY TWO_FACTOR_ENCRYPTION_KEY MAIL_PAYLOAD_ENCRYPTION_KEY SMTP_PASSWORD KAFKA_SASL_PASSWORD OAUTH_GITHUB_CLIENT_SECRET OAUTH_GOOGLE_CLIENT_SECRET OAUTH_FACEBOOK_CLIENT_SECRET OAUTH_TWITTER_CLIENT_SECRET AVATAR_S3_ACCESS_KEY_ID AVATAR_S3_SECRET_ACCESS_KEY
 {{- end -}}
+
+{{/*
+Story 15.3: the background roles. Each role has its own component label, so that its selector never matches a pod of
+another role (the web selector above carries component: web). Call with (dict "root" . "component" "worker-outbox").
+*/}}
+{{- define "user-service.roleSelectorLabels" -}}
+app.kubernetes.io/name: {{ include "user-service.name" .root }}
+app.kubernetes.io/instance: {{ .root.Release.Name }}
+app.kubernetes.io/component: {{ .component }}
+{{- end -}}
+
+{{- define "user-service.roleLabels" -}}
+helm.sh/chart: {{ include "user-service.chart" .root }}
+{{ include "user-service.roleSelectorLabels" . }}
+app.kubernetes.io/version: {{ .root.Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .root.Release.Service }}
+{{- end -}}
+
+{{- define "user-service.roleName" -}}
+{{- printf "%s-%s" (include "user-service.fullname" .root) .component | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+The grace period of a worker: it must exceed the drain (lifecycle.shutdownGracePeriodSeconds), because a worker ends its
+loop at the next safe point after SIGTERM. Empty: the drain plus the margin.
+*/}}
+{{- define "user-service.workerTerminationGracePeriodSeconds" -}}
+{{- $drain := int .Values.lifecycle.shutdownGracePeriodSeconds -}}
+{{- if .Values.workers.terminationGracePeriodSeconds -}}
+{{- if le (int .Values.workers.terminationGracePeriodSeconds) $drain -}}
+{{- fail (printf "workers.terminationGracePeriodSeconds (%d) must exceed lifecycle.shutdownGracePeriodSeconds (%d)" (int .Values.workers.terminationGracePeriodSeconds) $drain) -}}
+{{- end -}}
+{{- int .Values.workers.terminationGracePeriodSeconds -}}
+{{- else -}}
+{{- add $drain (int .Values.lifecycle.terminationMarginSeconds) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+One worker container. Call with (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "resources" ...). The
+heartbeat file is private to the container (/tmp is shared by the containers of a pod) and `healthcheck --worker` reads
+its age: the liveness probe fails when the loop has not beaten the file for workers.heartbeatMaxAgeSeconds.
+*/}}
+{{- define "user-service.workerContainer" -}}
+{{- $root := .root -}}
+{{- $file := printf "/tmp/%s.heartbeat" .name -}}
+- name: {{ .name }}
+  image: {{ include "user-service.image" $root | quote }}
+  imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+  args:
+    {{- range .args }}
+    - {{ . }}
+    {{- end }}
+  securityContext:
+    {{- toYaml $root.Values.containerSecurityContext | nindent 4 }}
+  envFrom:
+    - configMapRef:
+        name: {{ include "user-service.fullname" $root }}
+    - secretRef:
+        name: {{ required "secret.existingSecret is required: the (sealed) Secret that holds DATABASE_URL, APP_SECRET and the other credentials" $root.Values.secret.existingSecret }}
+  env:
+    - name: WORKER_HEARTBEAT_FILE
+      value: {{ $file }}
+    - name: WORKER_HEARTBEAT_MAX_AGE_SECONDS
+      value: {{ $root.Values.workers.heartbeatMaxAgeSeconds | quote }}
+    {{- with $root.Values.extraEnv }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  startupProbe:
+    exec:
+      command: ["/app/service", "healthcheck", "--worker"]
+    {{- toYaml $root.Values.workers.probes.startup | nindent 4 }}
+  livenessProbe:
+    exec:
+      command: ["/app/service", "healthcheck", "--worker"]
+    {{- toYaml $root.Values.workers.probes.liveness | nindent 4 }}
+  resources:
+    {{- toYaml .resources | nindent 4 }}
+  volumeMounts:
+    - name: tmp
+      mountPath: /tmp
+    {{- range $name, $key := $root.Values.keys }}
+    {{- if $key.existingSecret }}
+    - name: {{ $name }}-keys
+      mountPath: {{ $key.mountPath }}
+      readOnly: true
+    {{- end }}
+    {{- end }}
+{{- end -}}
+
+{{/*
+The pod spec shared by the workers, the migrate Job and the reaper: no service account token, the pod security context,
+an in-memory /tmp and the image pull secrets. Call with (dict "root" .).
+*/}}
+{{- define "user-service.podCommon" -}}
+automountServiceAccountToken: false
+{{- with .root.Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .root.Values.priorityClassName }}
+priorityClassName: {{ . }}
+{{- end }}
+securityContext:
+  {{- toYaml .root.Values.podSecurityContext | nindent 2 }}
+{{- end -}}
+
+{{- define "user-service.tmpVolume" -}}
+- name: tmp
+  emptyDir:
+    medium: Memory
+    sizeLimit: {{ .Values.tmpSizeLimit }}
+{{- end -}}
+
+{{- define "user-service.keyVolumes" -}}
+{{- range $name, $key := .Values.keys }}
+{{- if $key.existingSecret }}
+- name: {{ $name }}-keys
+  secret:
+    secretName: {{ $key.existingSecret }}
+    defaultMode: 288
+{{- end }}
+{{- end }}
+{{- end -}}

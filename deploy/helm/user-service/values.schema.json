@@ -150,7 +150,135 @@
     },
     "extraEnv": { "type": "array" },
     "extraVolumes": { "type": "array" },
-    "extraVolumeMounts": { "type": "array" }
+    "extraVolumeMounts": { "type": "array" },
+    "workers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "heartbeatMaxAgeSeconds": { "type": "integer", "minimum": 1 },
+        "terminationGracePeriodSeconds": { "type": ["integer", "string"] },
+        "updateStrategy": {
+          "type": "object",
+          "properties": {
+            "type": { "enum": ["RollingUpdate"] },
+            "rollingUpdate": {
+              "type": "object",
+              "properties": {
+                "maxSurge": { "type": ["integer", "string"] },
+                "maxUnavailable": { "const": 0 }
+              }
+            }
+          }
+        },
+        "probes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "startup": { "$ref": "#/definitions/probe" },
+            "liveness": { "$ref": "#/definitions/probe" }
+          }
+        },
+        "outbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "replicaCount": { "type": "integer", "minimum": 1 },
+            "resources": {
+              "type": "object",
+              "required": ["requests", "limits"],
+              "properties": {
+                "requests": { "type": "object", "required": ["cpu", "memory"] },
+                "limits": { "type": "object", "required": ["memory"] }
+              }
+            },
+            "mailResources": {
+              "type": "object",
+              "required": ["requests", "limits"],
+              "properties": {
+                "requests": { "type": "object", "required": ["cpu", "memory"] },
+                "limits": { "type": "object", "required": ["memory"] }
+              }
+            }
+          }
+        },
+        "events": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "replicaCount": { "type": "integer", "minimum": 1 },
+            "resources": {
+              "type": "object",
+              "required": ["requests", "limits"],
+              "properties": {
+                "requests": { "type": "object", "required": ["cpu", "memory"] },
+                "limits": { "type": "object", "required": ["memory"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "migrate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": {
+              "type": "string",
+              "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$",
+              "description": "The -rw service of the database cluster; the pooler is refused."
+            },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "name": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+            "sslMode": {
+              "enum": ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+            },
+            "credentialsSecret": { "type": "string" },
+            "usernameKey": { "type": "string", "minLength": 1 },
+            "passwordKey": { "type": "string", "minLength": 1 }
+          }
+        },
+        "waitTimeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+        "statementTimeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+        "backoffLimit": { "type": "integer", "minimum": 0 },
+        "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
+        "ttlSecondsAfterFinished": { "type": "integer", "minimum": 0 },
+        "resources": {
+          "type": "object",
+          "required": ["requests", "limits"],
+          "properties": {
+            "requests": { "type": "object", "required": ["cpu", "memory"] },
+            "limits": { "type": "object", "required": ["memory"] }
+          }
+        }
+      }
+    },
+    "reap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "schedule": { "type": "string", "minLength": 9 },
+        "startingDeadlineSeconds": { "type": "integer", "minimum": 1 },
+        "backoffLimit": { "type": "integer", "minimum": 0 },
+        "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
+        "ttlSecondsAfterFinished": { "type": "integer", "minimum": 0 },
+        "resources": {
+          "type": "object",
+          "required": ["requests", "limits"],
+          "properties": {
+            "requests": { "type": "object", "required": ["cpu", "memory"] },
+            "limits": { "type": "object", "required": ["memory"] }
+          }
+        }
+      }
+    }
   },
   "definitions": {
     "keyPair": {

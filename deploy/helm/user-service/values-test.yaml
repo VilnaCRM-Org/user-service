@@ -26,3 +26,9 @@ config:
 
 autoscaling:
   enabled: false
+
+# Story 15.3: the schema migration reaches the database over the read-write service of the CloudNativePG cluster.
+migrate:
+  database:
+    host: user-service-db-rw
+    credentialsSecret: user-service-db-app

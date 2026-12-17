@@ -1,7 +1,8 @@
 # Default values of the user-service chart (the web workload). The target is the k3s cluster: the database is a
 # CloudNativePG cluster behind PgBouncer, Valkey and Kafka are run by the platform, images are signed GHCR images and
 # the Secret is a sealed secret. The chart creates no StatefulSet, no PersistentVolumeClaim and no database cluster
-# (the unit tests fail on one); the workers, the migrate Job and the reaper come with story 15.3.
+# (the unit tests fail on one). Story 15.3 adds the workers, the migrate Job and the reaper CronJob (the blocks `workers`,
+# `migrate` and `reap` at the end).
 #
 # Required, with no default: frontendBaseUrl, secret.existingSecret and image.digest (or image.allowUnpinned with
 # image.tag). values.schema.json and `helm template` fail with a message that names the missing value.
@@ -179,3 +180,109 @@ autoscaling:
 extraEnv: []
 extraVolumes: []
 extraVolumeMounts: []
+
+# Story 15.3: the background roles. ---------------------------------------------------------------------------------
+
+# The two worker Deployments. `worker-outbox` runs two containers, `outbox-relay` (outbox rows to Kafka) and
+# `mail-relay` (pending mails over SMTP); `worker-events` runs `consume` (the domain-event subscribers). The replica
+# counts are fixed (no HPA). Each loop touches its own heartbeat file once per round, and the liveness probe
+# (`service healthcheck --worker`) fails when the file is older than heartbeatMaxAgeSeconds. Keep that age above the
+# longest handler (docs/operations.md).
+workers:
+  heartbeatMaxAgeSeconds: 60
+  # Empty: the drain (lifecycle.shutdownGracePeriodSeconds) plus lifecycle.terminationMarginSeconds. A value must exceed
+  # the drain.
+  terminationGracePeriodSeconds: ''
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  # A worker has no HTTP port. The startup probe waits for the first heartbeat (period times failureThreshold).
+  probes:
+    startup:
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 12
+    liveness:
+      periodSeconds: 20
+      timeoutSeconds: 5
+      failureThreshold: 3
+  outbox:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    # The resources of the mail-relay container (it renders and sends mails).
+    mailResources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+  events:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        cpu: '1'
+        memory: 384Mi
+
+# The schema migration: a Job that runs before the release (an Argo CD PreSync hook, a Helm pre-install and
+# pre-upgrade hook). It reaches the database over the read-write service of the CloudNativePG cluster (<cluster>-rw),
+# never over the PgBouncer pooler: the migrator holds an advisory lock that a pooler in transaction mode cannot keep.
+# The URL is built from the host below and the owner's credentials in the Secret of the cluster (CloudNativePG creates
+# `<cluster>-app` with the keys username and password). A hook runs before the release objects exist, so the Job uses
+# neither the ConfigMap nor the Secret of the release. host and credentialsSecret are required.
+migrate:
+  enabled: true
+  database:
+    # The -rw service of the cluster, for example user-service-db-rw. A host that names the pooler is refused.
+    host: ''
+    port: 5432
+    name: users
+    sslMode: require
+    credentialsSecret: ''
+    usernameKey: username
+    passwordKey: password
+  # The wait for the database (DATABASE_WAIT_TIMEOUT) and the statement timeout of a migration step.
+  waitTimeout: 60s
+  statementTimeout: 60s
+  # A failed attempt is retried backoffLimit times; the Job fails after activeDeadlineSeconds in all.
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 3600
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# The reaper deletes the expired rows and the published outbox rows past their retention (OUTBOX_PUBLISHED_RETENTION_DAYS).
+# It runs every 5 minutes, and a run that is still going makes the next one skip (concurrencyPolicy: Forbid).
+reap:
+  enabled: true
+  schedule: '*/5 * * * *'
+  startingDeadlineSeconds: 120
+  backoffLimit: 1
+  # Shorter than the schedule, so that a stuck run never blocks the next slot for long.
+  activeDeadlineSeconds: 240
+  ttlSecondsAfterFinished: 3600
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
