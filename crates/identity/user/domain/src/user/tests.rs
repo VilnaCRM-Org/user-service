@@ -409,18 +409,36 @@ fn setting_the_avatar_returns_the_previous_key() {
 fn two_factor_can_be_enabled_and_disabled_with_its_state() {
     let mut user = user();
     user.set_two_factor_secret(Some("encrypted".to_owned()));
-    user.enable_two_factor();
+    user.enable_two_factor(context());
     user.record_accepted_totp_timestep(10);
 
     assert!(user.is_two_factor_enabled());
     assert_eq!(user.two_factor_secret(), Some("encrypted"));
     assert_eq!(user.last_accepted_totp_timestep(), Some(10));
 
-    user.disable_two_factor();
+    user.disable_two_factor(context());
 
     assert!(!user.is_two_factor_enabled());
     assert_eq!(user.two_factor_secret(), None);
     assert_eq!(user.last_accepted_totp_timestep(), None);
+}
+
+#[test]
+fn turning_two_factor_on_and_off_records_its_events() {
+    let mut user = user();
+    user.enable_two_factor(context());
+    user.disable_two_factor(context());
+
+    let kinds: Vec<&str> = user
+        .pull_domain_events()
+        .iter()
+        .map(|event| event.event_type())
+        .collect();
+
+    assert_eq!(
+        kinds,
+        vec!["user.two_factor_enabled", "user.two_factor_disabled"]
+    );
 }
 
 #[rstest]

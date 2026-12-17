@@ -7,4 +7,5 @@ mod health_check;
 mod http;
 pub(crate) mod oauth;
 pub(crate) mod sign_in;
+mod two_factor;
 mod users;

@@ -2,10 +2,15 @@
 //! them.
 
 pub mod caller;
+pub mod confirm_two_factor;
 pub mod create_user;
+pub mod disable_two_factor;
 pub mod get_user;
 pub mod list_users;
+pub mod regenerate_recovery_codes;
+pub mod setup_two_factor;
 pub mod sign_in;
+pub mod two_factor;
 
 use std::sync::Arc;
 
@@ -15,6 +20,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use sign_in::SignInState;
+use two_factor::TwoFactorState;
 
 /// The routes of the user reads; `S` is the application state that holds the query bus.
 pub fn router<S>() -> OpenApiRouter<S>
@@ -34,6 +40,22 @@ where
     SignInState: FromRef<S>,
 {
     OpenApiRouter::new().routes(routes!(sign_in::signin_http))
+}
+
+/// The routes of the two-factor setup, confirmation, disabling and recovery codes; `S` is the
+/// application state that holds the [`TwoFactorState`].
+pub fn two_factor_router<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    TwoFactorState: FromRef<S>,
+{
+    OpenApiRouter::new()
+        .routes(routes!(setup_two_factor::setup_two_factor_http))
+        .routes(routes!(confirm_two_factor::confirm_two_factor_http))
+        .routes(routes!(disable_two_factor::disable_two_factor_http))
+        .routes(routes!(
+            regenerate_recovery_codes::regenerate_recovery_codes_http
+        ))
 }
 
 #[cfg(test)]

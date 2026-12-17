@@ -1,0 +1,24 @@
+use shared_domain::{Classified as _, ErrorClass};
+
+use super::{EnrollmentError, EventsFailed};
+
+#[test]
+fn a_failed_event_is_an_internal_error_and_a_failed_store_a_transient_one() {
+    assert_eq!(
+        EnrollmentError::from(EventsFailed).class(),
+        ErrorClass::Internal
+    );
+    assert_eq!(EnrollmentError::Unavailable.class(), ErrorClass::Transient);
+}
+
+#[test]
+fn the_errors_say_what_failed_without_a_cause() {
+    assert_eq!(
+        EnrollmentError::from(EventsFailed).to_string(),
+        "an event of the two-factor change could not be written"
+    );
+    assert_eq!(
+        EnrollmentError::Unavailable.to_string(),
+        "the two-factor enrollment store is unavailable"
+    );
+}

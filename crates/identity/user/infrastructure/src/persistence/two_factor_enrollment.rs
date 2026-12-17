@@ -1,0 +1,123 @@
+//! The unit of work of turning two-factor authentication on and off.
+//!
+//! Turning it on stores the account, replaces the recovery codes, revokes the other sessions and
+//! appends the outbox rows of the events in one transaction; turning it off stores the account,
+//! deletes the recovery codes and appends the outbox rows. The read cache of the account is
+//! forgotten once the transaction is committed.
+
+use async_trait::async_trait;
+use shared_domain::port::outbox::OutboxMessage;
+use shared_infrastructure::persistence::{UnitOfWork, outbox};
+use sqlx::PgPool;
+use user_domain::session::RevocationReason;
+use user_domain::two_factor::{Enabling, EnablingEvents, EnrollmentError, TwoFactorEnrollment};
+use user_domain::user::{User, UserRepositoryError};
+
+use super::{recovery_codes, sessions, users::PgUserRepository};
+use crate::cache::CachedUserRepository;
+
+/// The two-factor changes over PostgreSQL.
+#[derive(Debug, Clone)]
+pub struct PgTwoFactorEnrollment {
+    pool: PgPool,
+    users: PgUserRepository,
+    cache: CachedUserRepository,
+}
+
+impl PgTwoFactorEnrollment {
+    /// The store over `pool`; `cache` forgets the keys of the account once a change is committed.
+    #[must_use]
+    pub fn new(pool: PgPool, cache: CachedUserRepository) -> Self {
+        Self {
+            users: PgUserRepository::new(pool.clone()),
+            pool,
+            cache,
+        }
+    }
+
+    async fn turn_on(
+        &self,
+        enabling: &Enabling<'_>,
+        events: EnablingEvents<'_>,
+    ) -> Result<(), EnrollmentError> {
+        let user_id = enabling.user.id().to_string();
+        let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
+        let saved = self
+            .users
+            .save_on(work.connection(), enabling.user)
+            .await
+            .map_err(failed)?;
+        recovery_codes::replace_on(work.connection(), &user_id, enabling.codes)
+            .await
+            .map_err(unavailable)?;
+        let revoked = sessions::revoke_by_user_on(
+            work.connection(),
+            &user_id,
+            enabling.keep_session_id,
+            (enabling.at, RevocationReason::TwoFactorEnabled),
+        )
+        .await
+        .map_err(unavailable)?;
+        outbox::append(work.connection(), &events(revoked)?)
+            .await
+            .map_err(unavailable)?;
+        work.commit().await.map_err(unavailable)?;
+        self.cache
+            .forget(enabling.user, saved.previous_email.as_deref())
+            .await;
+        Ok(())
+    }
+
+    async fn turn_off(&self, user: &User, events: &[OutboxMessage]) -> Result<(), EnrollmentError> {
+        let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
+        let saved = self
+            .users
+            .save_on(work.connection(), user)
+            .await
+            .map_err(failed)?;
+        recovery_codes::delete_on(work.connection(), &user.id().to_string())
+            .await
+            .map_err(unavailable)?;
+        outbox::append(work.connection(), events)
+            .await
+            .map_err(unavailable)?;
+        work.commit().await.map_err(unavailable)?;
+        self.cache
+            .forget(user, saved.previous_email.as_deref())
+            .await;
+        Ok(())
+    }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the function is the argument of `map_err`, which hands the error over by value"
+)]
+fn unavailable(error: sqlx::Error) -> EnrollmentError {
+    tracing::warn!(%error, "a two-factor change could not be stored");
+    EnrollmentError::Unavailable
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the function is the argument of `map_err`, which hands the error over by value"
+)]
+fn failed(error: UserRepositoryError) -> EnrollmentError {
+    tracing::warn!(%error, "a two-factor change could not be stored");
+    EnrollmentError::Unavailable
+}
+
+#[async_trait]
+impl TwoFactorEnrollment for PgTwoFactorEnrollment {
+    async fn enable(
+        &self,
+        enabling: &Enabling<'_>,
+        events: EnablingEvents<'_>,
+    ) -> Result<(), EnrollmentError> {
+        self.turn_on(enabling, events).await
+    }
+
+    async fn disable(&self, user: &User, events: &[OutboxMessage]) -> Result<(), EnrollmentError> {
+        self.turn_off(user, events).await
+    }
+}

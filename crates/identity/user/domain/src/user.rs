@@ -17,8 +17,8 @@ use shared_domain::{AggregateRoot, RecordedEvents, Uuid};
 pub use avatar_key::{AvatarKey, InvalidAvatarKey};
 pub use error::PasswordAlreadySet;
 pub use event::{
-    EmailChangeRequested, EmailChanged, EventContext, PasswordChanged, UserConfirmed, UserDeleted,
-    UserRegistered, UserUpdated,
+    AllSessionsRevoked, EmailChangeRequested, EmailChanged, EventContext, PasswordChanged,
+    TwoFactorDisabled, TwoFactorEnabled, UserConfirmed, UserDeleted, UserRegistered, UserUpdated,
 };
 pub use initials::{Initials, InitialsError, InitialsViolation};
 pub use password::{Password, PasswordPolicyError, PasswordViolation};
@@ -336,16 +336,27 @@ impl User {
         self.state.two_factor_secret = secret;
     }
 
-    /// Turns two-factor authentication on.
-    pub const fn enable_two_factor(&mut self) {
+    /// Turns two-factor authentication on and records `TwoFactorEnabled`.
+    pub fn enable_two_factor(&mut self, context: EventContext) {
         self.state.two_factor_enabled = true;
+        self.events.record(TwoFactorEnabled {
+            event_id: context.event_id,
+            occurred_at: context.occurred_at,
+            user_id: self.state.id,
+        });
     }
 
-    /// Turns two-factor authentication off and forgets the secret and the last accepted step.
-    pub fn disable_two_factor(&mut self) {
+    /// Turns two-factor authentication off, forgets the secret and the last accepted step, and
+    /// records `TwoFactorDisabled`.
+    pub fn disable_two_factor(&mut self, context: EventContext) {
         self.state.two_factor_enabled = false;
         self.state.two_factor_secret = None;
         self.state.last_accepted_totp_timestep = None;
+        self.events.record(TwoFactorDisabled {
+            event_id: context.event_id,
+            occurred_at: context.occurred_at,
+            user_id: self.state.id,
+        });
     }
 
     /// Whether `timestep` was accepted already or precedes the last accepted one, so that the code

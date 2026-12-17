@@ -6,6 +6,7 @@ use oauth_application::http::OAuthState;
 use shared_domain::{AuditLog, CommandBus, Metrics, QueryBus, Translator, UuidGenerator};
 use std::sync::Arc;
 use user_application::http::sign_in::SignInState;
+use user_application::http::two_factor::TwoFactorState;
 use user_domain::access_token::AccessTokenVerifier;
 
 pub mod auth;
@@ -47,4 +48,6 @@ pub struct AppState {
     pub uuid_generator: Arc<dyn UuidGenerator>,
     /// The state of the sign-in route.
     pub sign_in: SignInState,
+    /// The state of the two-factor routes.
+    pub two_factor: TwoFactorState,
 }

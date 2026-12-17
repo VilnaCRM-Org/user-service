@@ -41,7 +41,7 @@ use user_application::query::list_users::{ListUsers, ListUsersHandler};
 use user_application::query::me_user::{MeUser, MeUserHandler};
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
 use user_domain::confirmation::RegistrationStore;
-use user_domain::credential::PasswordHasher;
+use user_domain::credential::{CipherError, PasswordHasher};
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
@@ -54,10 +54,12 @@ use crate::http::AppState;
 use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
 use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
+use two_factor::TwoFactorPorts;
 
 mod access_tokens;
 mod oauth;
 pub mod sign_in;
+pub mod two_factor;
 
 /// Every driven port of the application.
 #[derive(Debug)]
@@ -91,6 +93,8 @@ pub struct Adapters {
     pub hasher: Arc<dyn PasswordHasher>,
     /// The ports of the sign-in.
     pub sign_in: SignInPorts,
+    /// The ports of the two-factor use cases.
+    pub two_factor: TwoFactorPorts,
 }
 
 /// The application could not be wired.
@@ -119,6 +123,9 @@ pub enum BootstrapError {
     /// A rate limiter has no limit.
     #[error(transparent)]
     RateLimit(#[from] MissingLimit),
+    /// The key of the two-factor secrets is not a base64 key of 32 bytes.
+    #[error("TWO_FACTOR_ENCRYPTION_KEY is not a base64 key of 32 bytes")]
+    TwoFactorKey(#[source] CipherError),
 }
 
 /// The `Retry-After` hint of an unavailable Valkey.
@@ -159,6 +166,7 @@ impl Adapters {
             config.valkey.lockout_url().to_owned(),
         )?);
         let sign_in = SignInPorts::new(pool.clone(), lockout_store, lockout_policy(config));
+        let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), config)?;
         let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
@@ -194,6 +202,7 @@ impl Adapters {
             registrations: Arc::new(registrations),
             hasher: Arc::new(BcryptPasswordHasher::new()),
             sign_in,
+            two_factor,
         })
     }
 
@@ -379,6 +388,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let metrics: Arc<dyn Metrics> = recorder;
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
+    let two_factor = two_factor::state(&adapters, config);
     let rate_limit = rate_limit_state(&adapters, config)?;
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
@@ -402,6 +412,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .data(Arc::clone(&metrics))
         .data(Arc::clone(&adapters.audit))
         .data(Arc::clone(&sign_in.handler))
+        .data(two_factor.clone())
         .finish();
     let state = AppState {
         health_check,
@@ -415,6 +426,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         commands,
         uuid_generator: adapters.uuid_generator,
         sign_in,
+        two_factor,
     };
     Ok(assemble(&state, schema, config))
 }

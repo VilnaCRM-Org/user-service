@@ -63,7 +63,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `OAUTH_ENCRYPTION_KEY` | empty | Key that encrypts authorization codes and refresh tokens; a non-development value is required in prod |
 | `OAUTH_ENABLE_IMPLICIT_GRANT` | `0` | Whether the implicit grant is enabled |
 | `OAUTH_PERSIST_ACCESS_TOKEN` | `1` | Whether issued access tokens are stored |
-| `TWO_FACTOR_ENCRYPTION_KEY` | empty | Key that encrypts the two-factor secrets; a non-development value is required in prod |
+| `TWO_FACTOR_ENCRYPTION_KEY` | empty | Key that encrypts the two-factor secrets: 32 bytes in base64. A non-development value is required in prod, where a key of another shape stops the start; elsewhere an unusable key leaves the service running and the two-factor setup answering 500 |
 | `ACCESS_TOKEN_TTL` | `PT1H` | ISO 8601 lifetime of an OAuth access token |
 | `AUTH_CODE_TTL` | `PT10M` | ISO 8601 lifetime of an authorization code |
 | `REFRESH_TOKEN_TTL` | `P1M` | ISO 8601 lifetime of a refresh token |

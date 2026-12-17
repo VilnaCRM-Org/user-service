@@ -24,7 +24,7 @@ pub type UsersMutation = user_application::graphql::UsersMutation;
 /// Query object of the `TwoFactor` area.
 pub type TwoFactorQuery = Placeholder;
 /// Mutation object of the `TwoFactor` area.
-pub type TwoFactorMutation = Placeholder;
+pub type TwoFactorMutation = user_application::graphql::TwoFactorMutation;
 /// Query object of the `Profile` area.
 pub type ProfileQuery = Placeholder;
 /// Mutation object of the `Profile` area.

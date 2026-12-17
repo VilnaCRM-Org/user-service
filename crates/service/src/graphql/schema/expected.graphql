@@ -108,6 +108,8 @@ scalar Iterable
 
 "Mutation root."
 type Mutation {
+  "ConfirmTwoFactors a AuthPayload."
+  confirmTwoFactorUser(input: confirmTwoFactorUserInput!): confirmTwoFactorUserPayload
   "Creates a EmptyResponse."
   createEmptyResponse(input: createEmptyResponseInput!): createEmptyResponsePayload
   "Creates a HealthCheck."
@@ -118,6 +120,12 @@ type Mutation {
   deleteEmptyResponse(input: deleteEmptyResponseInput!): deleteEmptyResponsePayload
   "Deletes a HealthCheck."
   deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
+  "DisableTwoFactors a AuthPayload."
+  disableTwoFactorUser(input: disableTwoFactorUserInput!): disableTwoFactorUserPayload
+  "RegenerateRecoveryCodess a AuthPayload."
+  regenerateRecoveryCodesUser(input: regenerateRecoveryCodesUserInput!): regenerateRecoveryCodesUserPayload
+  "SetupTwoFactors a AuthPayload."
+  setupTwoFactorUser(input: setupTwoFactorUserInput!): setupTwoFactorUserPayload
   "SignIns a AuthPayload."
   signInUser(input: signInUserInput!): signInUserPayload
   "Updates a EmptyResponse."
@@ -228,6 +236,37 @@ type UserPageInfo {
   startCursor: String
 }
 
+"ConfirmTwoFactors a AuthPayload."
+input confirmTwoFactorUserInput {
+  clientMutationId: String
+  twoFactorCode: String!
+}
+
+"ConfirmTwoFactors a AuthPayload."
+type confirmTwoFactorUserPayload {
+  clientMutationId: String
+  user: confirmTwoFactorUserPayloadData
+}
+
+"ConfirmTwoFactors a AuthPayload."
+type confirmTwoFactorUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
 "Input of `createEmptyResponse`."
 input createEmptyResponseInput {
   "Echoed in the payload."
@@ -300,6 +339,97 @@ type deleteHealthCheckPayload {
   clientMutationId: String
   "The resource, always `null`."
   healthCheck: HealthCheck
+}
+
+"DisableTwoFactors a AuthPayload."
+input disableTwoFactorUserInput {
+  clientMutationId: String
+  twoFactorCode: String!
+}
+
+"DisableTwoFactors a AuthPayload."
+type disableTwoFactorUserPayload {
+  clientMutationId: String
+  user: disableTwoFactorUserPayloadData
+}
+
+"DisableTwoFactors a AuthPayload."
+type disableTwoFactorUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"RegenerateRecoveryCodess a AuthPayload."
+input regenerateRecoveryCodesUserInput {
+  clientMutationId: String
+}
+
+"RegenerateRecoveryCodess a AuthPayload."
+type regenerateRecoveryCodesUserPayload {
+  clientMutationId: String
+  user: regenerateRecoveryCodesUserPayloadData
+}
+
+"RegenerateRecoveryCodess a AuthPayload."
+type regenerateRecoveryCodesUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"SetupTwoFactors a AuthPayload."
+input setupTwoFactorUserInput {
+  clientMutationId: String
+}
+
+"SetupTwoFactors a AuthPayload."
+type setupTwoFactorUserPayload {
+  clientMutationId: String
+  user: setupTwoFactorUserPayloadData
+}
+
+"SetupTwoFactors a AuthPayload."
+type setupTwoFactorUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
 }
 
 "SignIns a AuthPayload."

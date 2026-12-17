@@ -1,0 +1,233 @@
+use std::sync::Arc;
+
+use shared_domain::port::outbox::OutboxMessage;
+use shared_infrastructure::persistence::MIGRATOR;
+use sqlx::PgPool;
+use user_domain::session::SessionStore as _;
+use user_domain::two_factor::{
+    Enabling, EnrollmentError, EventsFailed, RecoveryCode, TwoFactorEnrollment as _,
+};
+use user_domain::user::{EventContext, User, UserRepository as _};
+use user_infrastructure::cache::CachedUserRepository;
+use user_infrastructure::persistence::{PgSessionStore, PgTwoFactorEnrollment, PgUserRepository};
+
+use crate::sessions::{session, token};
+use crate::support::{at, id, record, valkey_settings};
+
+fn enrollment(pool: &PgPool) -> PgTwoFactorEnrollment {
+    let valkey =
+        Arc::new(shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap());
+    let cache = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey);
+    PgTwoFactorEnrollment::new(pool.clone(), cache)
+}
+
+fn context() -> EventContext {
+    EventContext {
+        event_id: id(500),
+        occurred_at: at(0),
+    }
+}
+
+fn message(event_type: &str) -> OutboxMessage {
+    OutboxMessage {
+        id: id(500),
+        topic: "user.events.v1".to_owned(),
+        key: id(1).to_string(),
+        event_type: event_type.to_owned(),
+        payload: "{}".to_owned(),
+        occurred_at: at(0),
+    }
+}
+
+fn codes() -> Vec<RecoveryCode> {
+    (1..=8)
+        .map(|n| RecoveryCode::new(format!("c{n}"), id(1).to_string(), format!("hash-{n}")))
+        .collect()
+}
+
+async fn stored_user(pool: &PgPool) -> User {
+    let mut record = record(1, "ann@example.com");
+    record.two_factor_enabled = false;
+    record.two_factor_secret = Some("sealed".to_owned());
+    record.last_accepted_totp_timestep = None;
+    let user = User::restore(record);
+    PgUserRepository::new(pool.clone())
+        .save(&user)
+        .await
+        .unwrap();
+    user
+}
+
+async fn count(pool: &PgPool, query: &'static str) -> i64 {
+    sqlx::query_scalar(query).fetch_one(pool).await.unwrap()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn enabling_stores_everything_and_keeps_only_the_current_session(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    let sessions = PgSessionStore::new(pool.clone());
+    let owner = id(1).to_string();
+    for name in ["current", "other"] {
+        sessions
+            .insert_session(&session(name, &owner))
+            .await
+            .unwrap();
+    }
+    sessions
+        .insert_refresh_token(&token("t-other", "other", &owner, 'a'))
+        .await
+        .unwrap();
+    user.enable_two_factor(context());
+    let batch = codes();
+    let seen = std::sync::Mutex::new(None);
+
+    enrollment(&pool)
+        .enable(
+            &Enabling {
+                user: &user,
+                codes: &batch,
+                keep_session_id: Some("current"),
+                at: at(5),
+            },
+            &|revoked| {
+                *seen.lock().unwrap() = Some(revoked);
+                Ok(vec![message("user.all_sessions_revoked")])
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(seen.lock().unwrap().unwrap().sessions, 1);
+    let found = PgUserRepository::new(pool.clone())
+        .find_by_id(&owner)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(found.is_two_factor_enabled());
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM recovery_codes").await, 8);
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM outbox_messages").await,
+        1
+    );
+    let revoked: i64 = count(
+        &pool,
+        "SELECT COUNT(*) FROM auth_sessions WHERE revoked_reason = 'two_factor_enabled' AND id = 'other'",
+    )
+    .await;
+    assert_eq!(revoked, 1);
+    let kept: i64 = count(
+        &pool,
+        "SELECT COUNT(*) FROM auth_sessions WHERE id = 'current' AND revoked_at IS NULL",
+    )
+    .await;
+    assert_eq!(kept, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_event_that_cannot_be_built_stores_nothing(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    user.enable_two_factor(context());
+    let batch = codes();
+
+    let error = enrollment(&pool)
+        .enable(
+            &Enabling {
+                user: &user,
+                codes: &batch,
+                keep_session_id: None,
+                at: at(5),
+            },
+            &|_revoked| Err(EventsFailed),
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, EnrollmentError::Events(EventsFailed));
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM recovery_codes").await, 0);
+    let found = PgUserRepository::new(pool)
+        .find_by_id(&id(1).to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!found.is_two_factor_enabled());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn disabling_stores_the_account_deletes_the_codes_and_appends_the_events(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    let batch = codes();
+    user.enable_two_factor(context());
+    enrollment(&pool)
+        .enable(
+            &Enabling {
+                user: &user,
+                codes: &batch,
+                keep_session_id: None,
+                at: at(5),
+            },
+            &|_revoked| Ok(Vec::new()),
+        )
+        .await
+        .unwrap();
+    user.disable_two_factor(context());
+
+    enrollment(&pool)
+        .disable(&user, &[message("user.two_factor_disabled")])
+        .await
+        .unwrap();
+
+    let found = PgUserRepository::new(pool.clone())
+        .find_by_id(&id(1).to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!found.is_two_factor_enabled());
+    assert_eq!(found.two_factor_secret(), None);
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM recovery_codes").await, 0);
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM outbox_messages").await,
+        1
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_failed_outbox_write_rolls_the_disabling_back(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    user.enable_two_factor(context());
+    user.disable_two_factor(context());
+    // PostgreSQL refuses a NUL byte in a text column.
+    let broken = OutboxMessage {
+        payload: "\u{0}".to_owned(),
+        ..message("user.two_factor_disabled")
+    };
+
+    let error = enrollment(&pool)
+        .disable(&user, &[broken])
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, EnrollmentError::Unavailable);
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM outbox_messages").await,
+        0
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_address_that_another_account_owns_stores_nothing(pool: PgPool) {
+    stored_user(&pool).await;
+    let mut other = record(2, "ann@example.com");
+    other.two_factor_enabled = true;
+    let other = User::restore(other);
+
+    let error = enrollment(&pool)
+        .disable(&other, &[message("user.two_factor_disabled")])
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, EnrollmentError::Unavailable);
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM outbox_messages").await,
+        0
+    );
+}

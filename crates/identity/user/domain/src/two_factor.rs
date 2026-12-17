@@ -6,10 +6,14 @@
 //! form `XXXX-XXXX` that it spends one by one. The store port fixes the two guards that need an
 //! atomic write: spending a recovery code and advancing the accepted time step.
 
+pub mod enrollment;
 pub mod recovery_code;
 pub mod store;
 pub mod totp;
 
+pub use enrollment::{
+    Enabling, EnablingEvents, EnrollmentError, EventsFailed, TwoFactorEnrollment,
+};
 pub use recovery_code::{RecoveryCode, RecoveryCodeGenerator};
 pub use store::{TwoFactorStore, TwoFactorStoreError};
 pub use totp::{TotpGenerator, TotpSetup, TotpVerifier};

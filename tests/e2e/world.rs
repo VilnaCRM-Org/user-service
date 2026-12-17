@@ -20,6 +20,7 @@ use serde_json::Value;
 use service::bootstrap::{Adapters, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
+use service::config::read::Secret;
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueStore;
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
@@ -34,6 +35,7 @@ use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::provider::FakeProvider;
 use tower::ServiceExt as _;
+use user_domain::user::normalize_email;
 use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
@@ -163,6 +165,9 @@ pub(crate) struct AppWorld {
     pub(crate) sign_in: SignInScenario,
 }
 
+/// A key of 32 bytes in base64 for the secrets of the second factor.
+const TWO_FACTOR_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
 /// The configuration as the binary reads it from the environment.
 fn base_config() -> Config {
     let Command::Serve(args) = Cli::parse_from(["service", "serve", "--app-env", "dev"]).command
@@ -178,6 +183,8 @@ fn base_config() -> Config {
     config.request_timeout = Duration::from_secs(60);
     config.auth.jwt_private_key_file = key_file(&jwt_private_key_file());
     config.auth.jwt_public_key_file = key_file(&jwt_public_key_file());
+    // The development default is an empty key, with which no secret can be encrypted.
+    config.auth.two_factor_encryption_key = Secret::new(TWO_FACTOR_KEY);
     config
 }
 
@@ -325,6 +332,24 @@ impl AppWorld {
         }
     }
 
+    /// The signed-in principal; one that is known by its e-mail only stands for the account of
+    /// that address when the scenario created it, so that the token names its identifier as the
+    /// access token of a sign-in does.
+    async fn principal_with_id(&mut self) -> Option<Principal> {
+        let mut principal = self.principal.clone()?;
+        if let (None, Some(email)) = (&principal.id, &principal.email) {
+            let mut connection = self.connect().await;
+            principal.id = sqlx::query_scalar::<_, String>(
+                "SELECT id::text FROM users WHERE normalized_email = $1",
+            )
+            .bind(normalize_email(email))
+            .fetch_optional(&mut connection)
+            .await
+            .expect("look the account up");
+        }
+        Some(principal)
+    }
+
     /// Builds a new application instance and sends one request to it.
     pub(crate) async fn send(
         &mut self,
@@ -372,7 +397,7 @@ impl AppWorld {
         });
         if let Some(authorization) = &self.authorization {
             request = request.header(header::AUTHORIZATION, authorization);
-        } else if let Some(principal) = &self.principal {
+        } else if let Some(principal) = self.principal_with_id().await {
             request = request.header(
                 header::AUTHORIZATION,
                 format!("Bearer {}", principal.token(self.now())),
