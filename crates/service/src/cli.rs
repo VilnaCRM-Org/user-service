@@ -50,7 +50,7 @@ pub enum Command {
     /// Send the pending mails over SMTP until stopped.
     MailRelay,
     /// Consume the domain events and run their subscribers until stopped.
-    Consume,
+    Consume(WorkerArgs),
     /// Delete the expired and the published rows that are past their retention.
     Reap(ReapArgs),
     /// Republish the messages of a dead-letter topic.
@@ -72,7 +72,7 @@ impl Command {
             Self::Healthcheck(_) => "healthcheck",
             Self::OutboxRelay(_) => "outbox-relay",
             Self::MailRelay => "mail-relay",
-            Self::Consume => "consume",
+            Self::Consume(_) => "consume",
             Self::Reap(_) => "reap",
             Self::Redrive(_) => "redrive",
             Self::ReplayOutbox(_) => "replay-outbox",
@@ -91,11 +91,14 @@ pub struct ReapArgs {
 /// Arguments of `redrive`.
 #[derive(Debug, Clone, Args)]
 pub struct RedriveArgs {
+    /// The worker settings.
+    #[command(flatten)]
+    pub worker: WorkerArgs,
     /// The topic whose dead-letter topic is read.
     #[arg(long)]
     pub topic: String,
     /// The most messages to republish.
-    #[arg(long)]
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     pub limit: u32,
     /// List the messages without republishing them.
     #[arg(long)]
@@ -297,6 +300,23 @@ pub struct HealthcheckArgs {
     /// unspecified address such as `0.0.0.0` (default `127.0.0.1`).
     #[arg(long = "host", env = "APP_HOST", hide_env_values = true)]
     pub host: Option<String>,
+    /// Check the heartbeat file of a worker (`outbox-relay`, `consume`) instead of the HTTP service.
+    #[arg(long)]
+    pub worker: bool,
+    /// The heartbeat file of the worker (default `/tmp/user-service-worker.heartbeat`).
+    #[arg(
+        long = "heartbeat-file",
+        env = "WORKER_HEARTBEAT_FILE",
+        hide_env_values = true
+    )]
+    pub heartbeat_file: Option<String>,
+    /// Seconds after which the heartbeat counts as stale (default 60).
+    #[arg(
+        long = "heartbeat-max-age",
+        env = "WORKER_HEARTBEAT_MAX_AGE_SECONDS",
+        hide_env_values = true
+    )]
+    pub heartbeat_max_age: Option<String>,
 }
 
 #[cfg(test)]

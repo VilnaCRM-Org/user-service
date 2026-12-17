@@ -4,7 +4,9 @@
 //! as the message of the client, which can name a host or a user. The port's error is
 //! [`MessagingError::Unavailable`].
 
+pub mod consumer;
 pub mod producer;
+pub mod redrive;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -18,7 +20,9 @@ use krafka::{Kafka, KafkaBuilder, KrafkaError};
 use shared_domain::port::messaging::MessagingError;
 use tokio::time::error::Elapsed;
 
+pub use consumer::{KrafkaSource, SourceConfig};
 pub use producer::KrafkaPublisher;
+pub use redrive::dead_letter_source;
 
 /// How long a handle may answer a metadata request from its cache.
 const METADATA_MAX_AGE: Duration = Duration::from_secs(5);

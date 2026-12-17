@@ -51,6 +51,10 @@ group! {
             "Seconds after which the heartbeat file of a worker counts as stale";
         outbox_retention_days: u32 = "OUTBOX_PUBLISHED_RETENTION_DAYS" "outbox-published-retention-days", Fallback::Value("7"), read::int(1..=365),
             "Days a published outbox row is kept before `reap` removes it";
+        consumer_max_attempts: u32 = "CONSUMER_MAX_ATTEMPTS" "consumer-max-attempts", Fallback::Value("3"), read::int(1..=20),
+            "Handling attempts of one message, the first included, before it goes to the dead-letter topic";
+        consumer_poll_wait: Duration = "CONSUMER_POLL_WAIT_MS" "consumer-poll-wait-ms", Fallback::Value("1000"), read::millis(10..=60_000),
+            "Milliseconds one poll of the consumer waits for records, and its rest after a failed poll";
     }
 }
 

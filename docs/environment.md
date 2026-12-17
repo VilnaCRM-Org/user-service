@@ -136,6 +136,8 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `WORKER_HEARTBEAT_FILE` | `/tmp/user-service-worker.heartbeat` | File that a worker loop touches once per round; `service healthcheck --worker` reads its age |
 | `WORKER_HEARTBEAT_MAX_AGE_SECONDS` | `60` | Seconds after which the heartbeat file of a worker counts as stale |
 | `OUTBOX_PUBLISHED_RETENTION_DAYS` | `7` | Days a published outbox row is kept before `reap` removes it |
+| `CONSUMER_MAX_ATTEMPTS` | `3` | Handling attempts of one message, the first included, before it goes to the dead-letter topic |
+| `CONSUMER_POLL_WAIT_MS` | `1000` | Milliseconds one poll of the consumer waits for records, and its rest after a failed poll |
 | `FEATURE_FLAGS_OFREP_URL` | empty | Base URL of the OFREP flag relay; every flag takes its default when empty |
 | `FEATURE_FLAGS_TIMEOUT` | `200ms` | Timeout of one flag evaluation |
 | `GATEWAY_CLIENT_IP_HEADER` | `x-forwarded-for` | Header in which the trusted gateway passes the client address (PHP TRUSTED_HEADERS) |

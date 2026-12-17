@@ -180,6 +180,14 @@ An exit status 1 after a deployment therefore means that at least one request wa
 
 Set the orchestrator's termination timeout to at least 15 seconds, so that SIGKILL does not arrive before the grace period ends. The container healthcheck runs `["/app/service", "healthcheck"]` (the image has no shell) every 10 seconds with a timeout of 3 seconds and 3 retries; it probes `/ping` on the address in `APP_HOST` (the loopback address when `APP_HOST` is `0.0.0.0` or `::`, as in the image), so a service bound to one specific address is probed on that address.
 
+## Workers: consume, dead letters and redrive
+
+`service consume` reads `KAFKA_EVENTS_TOPIC` and `<topic>.retry` as the group `KAFKA_CONSUMER_GROUP`, with manual offset commits: a record is committed once it was applied, skipped, retried or parked, so delivery is at least once. The log table `processed_messages` makes a second delivery of an `(event_id, event_type)` a no-op; a message that a worker is handling is leased for `PROCESSED_MESSAGE_LEASE_SECONDS`, and an applied message is remembered for `PROCESSED_MESSAGE_TTL_SECONDS`. A handler that fails with a transient error is published to `<topic>.retry` with `x-attempts`, waits `KAFKA_RETRY_DELAY_MS` before its next attempt, and after `CONSUMER_MAX_ATTEMPTS` attempts, or at once for a permanent error or a record that is no envelope, it is parked in `<topic>.dlq` with `x-error-class`, a scrubbed `x-error-message` (no addresses, no tokens, at most 200 characters), `x-attempts` and `x-original-topic`. Create the `.retry` and `.dlq` topics together with the events topic.
+
+`service redrive --topic user.events.v1 --limit 50 --dry-run` lists the dead letters of `user.events.v1.dlq`; without `--dry-run` it publishes them again to the original topic with the same `x-event-id` and `x-event-type` and a fresh attempt count, and commits what it published for the group `<KAFKA_CONSUMER_GROUP>.redrive`, so a second run continues behind them. A dry run commits nothing.
+
+The loops of `outbox-relay` and `consume` touch the file `WORKER_HEARTBEAT_FILE` once per round. Use `["/app/service", "healthcheck", "--worker"]` as the liveness probe of a worker container: it exits with 1 when the file is missing or older than `WORKER_HEARTBEAT_MAX_AGE_SECONDS`. Keep the age limit above the longest handler, because only a poll and the wait before a retry (every 5 seconds) beat the file, not a handler that is running. A worker exits with status 1 when the log table or the broker fails while it retries or parks a message; the supervisor restarts it and the uncommitted records come again.
+
 ## Toolchain update procedure
 
 The Rust toolchain version is held in three places. `make validate-invariants` fails when they differ, and all three are protected configuration:

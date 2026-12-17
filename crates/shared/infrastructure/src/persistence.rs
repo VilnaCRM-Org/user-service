@@ -6,6 +6,7 @@
 pub mod migrator;
 pub mod outbox;
 pub mod pool;
+pub mod processed_messages;
 pub mod unit_of_work;
 
 pub use migrator::{MIGRATOR, MigrationUrlError, ensure_direct_url};

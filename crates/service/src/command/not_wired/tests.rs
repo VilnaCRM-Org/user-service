@@ -10,8 +10,11 @@ use crate::command;
 #[test]
 fn the_error_names_the_subcommand() {
     assert_eq!(
-        NotWired { command: "consume" }.to_string(),
-        "`service consume` is not wired yet"
+        NotWired {
+            command: "mail-relay"
+        }
+        .to_string(),
+        "`service mail-relay` is not wired yet"
     );
 }
 
@@ -30,10 +33,8 @@ fn it_writes_one_error_line_and_fails() {
 
 #[rstest]
 #[case::mail_relay(&["mail-relay"], "mail-relay")]
-#[case::consume(&["consume"], "consume")]
 #[case::reap(&["reap"], "reap")]
 #[case::reap_before(&["reap", "--before", "2027-01-01T00:00:00Z"], "reap")]
-#[case::redrive(&["redrive", "--topic", "user.events.v1", "--limit", "5", "--dry-run"], "redrive")]
 fn every_unimplemented_subcommand_exits_with_a_clear_error(
     #[case] arguments: &[&str],
     #[case] name: &str,
