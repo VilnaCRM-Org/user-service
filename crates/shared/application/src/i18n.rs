@@ -1,9 +1,12 @@
 //! Language negotiation: the `Accept-Language` header chooses the language of a request, and
 //! `Content-Language` tells which one was chosen.
 
-use axum::extract::Request;
+use std::convert::Infallible;
+
+use axum::extract::{FromRequestParts, Request};
 use axum::http::HeaderValue;
 use axum::http::header::{ACCEPT_LANGUAGE, CONTENT_LANGUAGE};
+use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
 use shared_domain::Locale;
@@ -63,6 +66,27 @@ pub async fn negotiate_locale(mut request: Request, next: Next) -> Response {
         .headers_mut()
         .insert(CONTENT_LANGUAGE, HeaderValue::from_static(locale.code()));
     response
+}
+
+/// The locale `negotiate_locale` chose for the request; English when the middleware did not run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestLocale(pub Locale);
+
+impl<S: Send + Sync> FromRequestParts<S> for RequestLocale {
+    type Rejection = Infallible;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
+        std::future::ready(Ok(Self(
+            parts
+                .extensions
+                .get::<Locale>()
+                .copied()
+                .unwrap_or_default(),
+        )))
+    }
 }
 
 #[cfg(test)]

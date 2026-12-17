@@ -386,8 +386,9 @@ async fn no_response_is_compressed_and_no_other_protocol_is_advertised() {
 }
 
 /// The types a handler parameter of this crate may have: their rejections are problems.
-const ALLOWED_EXTRACTORS: [&str; 5] = [
+const ALLOWED_EXTRACTORS: [&str; 6] = [
     "State<ApiSchema>",
+    "RequestLocale",
     "ApiPath<",
     "ApiJson<",
     "ValidatedQuery<",
@@ -590,4 +591,61 @@ async fn a_preflight_of_an_unlisted_origin_gets_no_cors_headers() {
             .headers
             .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
     );
+}
+
+#[tokio::test]
+async fn a_graphql_batch_is_the_400_about_blank_problem() {
+    let answer = send(
+        "test",
+        request(
+            Method::POST,
+            "/api/graphql",
+            Some(r#"[{"query":"{ __typename }"}]"#),
+        ),
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body["type"], "about:blank");
+    assert_eq!(body["title"], "Bad Request");
+    assert_eq!(
+        body["detail"],
+        "GraphQL batch requests are not allowed. Use individual requests (OWASP API2:2023)."
+    );
+}
+
+#[rstest::rstest]
+#[case::dev("dev", true)]
+#[case::test("test", true)]
+#[case::prod("prod", false)]
+#[tokio::test]
+async fn introspection_is_refused_only_in_prod(#[case] env: &str, #[case] allowed: bool) {
+    let body = r#"{"query":"{ __schema { queryType { name } } }"}"#;
+
+    let answer = send(env, request(Method::POST, "/api/graphql", Some(body))).await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body.get("errors").is_none(), allowed, "{body}");
+}
+
+#[tokio::test]
+async fn a_graphql_error_carries_status_and_code() {
+    let body = r#"{"query":"{ emptyResponses(after: \"!\") { totalCount } }"}"#;
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/graphql")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT_LANGUAGE, "uk")
+        .body(Body::from(body))
+        .unwrap();
+
+    let answer = send("test", request).await;
+
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    let error = &body["errors"][0];
+    assert_eq!(error["extensions"]["status"], 400);
+    assert_eq!(error["extensions"]["code"], "BAD_REQUEST");
+    assert_eq!(error["message"], "The cursor is invalid.");
 }

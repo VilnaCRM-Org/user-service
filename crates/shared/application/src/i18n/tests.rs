@@ -8,7 +8,7 @@ use rstest::rstest;
 use shared_domain::Locale;
 use tower::ServiceExt as _;
 
-use super::{negotiate, negotiate_locale};
+use super::{RequestLocale, negotiate, negotiate_locale};
 
 #[rstest]
 #[case::the_example("uk-UA,uk;q=0.9,en;q=0.8", Locale::Uk)]
@@ -74,4 +74,50 @@ async fn sets_the_locale_extension_and_content_language() {
 async fn falls_back_to_english_for_an_unsupported_language_or_no_header() {
     assert_eq!(call(Some("de")).await.0, "en");
     assert_eq!(call(None).await.0, "en");
+}
+
+async fn chosen(RequestLocale(locale): RequestLocale) -> &'static str {
+    locale.code()
+}
+
+#[rstest]
+#[case(Some("uk"), "uk")]
+#[case(None, "en")]
+#[tokio::test]
+async fn the_extractor_gives_the_negotiated_locale(
+    #[case] header: Option<&str>,
+    #[case] code: &str,
+) {
+    let app = Router::new()
+        .route("/", get(chosen))
+        .layer(from_fn(negotiate_locale));
+    let mut request = Request::get("/");
+    if let Some(header) = header {
+        request = request.header("accept-language", header);
+    }
+
+    let response = app
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+
+    let bytes = axum::body::to_bytes(response.into_body(), 16)
+        .await
+        .unwrap();
+    assert_eq!(bytes, code);
+}
+
+#[tokio::test]
+async fn the_extractor_defaults_to_english_without_the_middleware() {
+    let app = Router::new().route("/", get(chosen));
+
+    let response = app
+        .oneshot(Request::get("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+
+    let bytes = axum::body::to_bytes(response.into_body(), 16)
+        .await
+        .unwrap();
+    assert_eq!(bytes, "en");
 }

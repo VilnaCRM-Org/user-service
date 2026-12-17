@@ -11,7 +11,9 @@ use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
 use health_check_infrastructure::{CacheProbe, PostgresProbe};
-use shared_domain::{AuditLog, Clock, CommandBus, EventBus, Metrics, QueryBus, UuidGenerator};
+use shared_domain::{
+    AuditLog, Clock, CommandBus, EventBus, Metrics, QueryBus, Translator, UuidGenerator,
+};
 use shared_infrastructure::bus::{
     DuplicateHandler, InMemoryCommandBus, InMemoryEventBus, InMemoryQueryBus,
 };
@@ -22,7 +24,7 @@ use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 
-use crate::config::Config;
+use crate::config::{AppEnv, Config};
 use crate::graphql::schema;
 use crate::http::AppState;
 use crate::http::router::assemble;
@@ -137,7 +139,9 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         service: Arc::new(service),
     };
     let metrics: Arc<dyn Metrics> = adapters.metrics;
-    let schema = schema::builder()
+    let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
+    let schema = schema::builder_for(config.app_env != AppEnv::Prod)
+        .data(Arc::clone(&translator))
         .data(commands)
         .data(queries)
         .data(adapters.clock)
@@ -150,7 +154,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         health_check,
         metrics,
         audit: adapters.audit,
-        translator: Arc::new(CatalogueTranslator::embedded()?),
+        translator,
     };
     Ok(assemble(&state, schema, config))
 }

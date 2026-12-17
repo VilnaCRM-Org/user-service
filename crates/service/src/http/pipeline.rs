@@ -1,7 +1,8 @@
 //! The middleware stack of every request, in the order of the architecture (§6).
 //!
 //! From the outside in: request id, security headers, trace, metrics, panic guard, time budget,
-//! client address, CORS, language negotiation, problem translation, body limit, query rules, and
+//! client address, CORS, language negotiation, problem translation, body limit, `GraphQL` batch
+//! guard, query rules, and
 //! then the router, whose routes check the `id` of `/api/users/{id}` before their handler.
 
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::http::HeaderName;
 use axum::middleware::{from_fn, from_fn_with_state};
+use shared_application::graphql::batch::reject_batch;
 use shared_application::http::fallback::panic_response;
 use shared_application::http::limits::{BodyLimits, limit_body};
 use shared_application::http::middleware::request_timeout;
@@ -75,6 +77,7 @@ pub fn apply(router: Router, state: &AppState, config: &Config) -> Router {
             render_problems,
         ))
         .layer(from_fn_with_state(limits, limit_body))
+        .layer(from_fn_with_state(limits, reject_batch))
         .layer(from_fn(validate_query));
     router.layer(middleware)
 }

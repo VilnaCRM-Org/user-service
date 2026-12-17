@@ -2572,6 +2572,7 @@ name = "shared-application"
 version = "0.1.0"
 dependencies = [
  "async-graphql",
+ "async-trait",
  "axum",
  "http-body-util",
  "rstest",
