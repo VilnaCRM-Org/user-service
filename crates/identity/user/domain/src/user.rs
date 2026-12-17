@@ -10,6 +10,7 @@ pub mod error;
 pub mod event;
 pub mod initials;
 pub mod password;
+pub mod repository;
 
 use shared_domain::{AggregateRoot, RecordedEvents, Uuid};
 
@@ -21,6 +22,7 @@ pub use event::{
 };
 pub use initials::{Initials, InitialsError, InitialsViolation};
 pub use password::{Password, PasswordPolicyError, PasswordViolation};
+pub use repository::{SavedUser, UserRepository, UserRepositoryError};
 
 /// The stored state of a user, as the repository reads it.
 #[derive(Clone, PartialEq, Eq)]
@@ -393,8 +395,9 @@ impl User {
 }
 
 /// The address in the form of the uniqueness lookup: trimmed of the PHP `trim` characters and in
-/// lower case.
-fn normalize_email(email: &str) -> String {
+/// lower case. A repository searches the stored `normalized_email` with this form.
+#[must_use]
+pub fn normalize_email(email: &str) -> String {
     email
         .trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\u{0B}'))
         .to_lowercase()
