@@ -36,6 +36,8 @@ const BODY_PATHS: [&str; 5] = [
     "/api/passkeys/signin/options",
     "/api/oauth/token",
 ];
+/// The health check, which is served even when the store of the buckets is down.
+const HEALTH_PATH: &str = "/api/health";
 /// The cookie that carries the access token of a browser.
 const AUTH_COOKIE: &str = "__Host-auth_token";
 /// The limiter that `refresh_token` borrows its limit from, as in PHP.
@@ -128,6 +130,11 @@ pub async fn limit_rate(
             limiter,
             retry_after,
         } => limited(&parts, limiter, retry_after),
+        // The health check reports the dependencies, the cache of the buckets among them: it must
+        // answer when that cache is down.
+        Verdict::Unavailable { .. } if parts.uri.path() == HEALTH_PATH => {
+            next.run(Request::from_parts(parts, body)).await
+        }
         Verdict::Unavailable { retry_after } => unavailable(retry_after),
     }
 }

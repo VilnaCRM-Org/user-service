@@ -119,6 +119,7 @@ fn app(store: Arc<dyn TokenBucketStore>, max_requests: u32, max_body: usize) -> 
         .route("/api/graphql", post(echo))
         .route("/api/signout", post(reset))
         .route("/health", get(health))
+        .route("/api/health", get(health))
         .layer(axum::middleware::from_fn_with_state(state, limit_rate))
 }
 
@@ -230,6 +231,16 @@ async fn an_unreachable_store_is_a_503_problem_with_the_retry_hint_of_the_store(
     assert_eq!(headers[header::RETRY_AFTER], "3");
     let problem: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(problem["status"], 503);
+}
+
+#[tokio::test]
+async fn the_health_check_is_answered_when_the_store_of_the_buckets_is_down() {
+    let app = app(Arc::new(Down), 1, 1024);
+
+    let (status, _headers, body) = send(&app, request(Method::GET, "/api/health", "")).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, "ok");
 }
 
 #[tokio::test]
