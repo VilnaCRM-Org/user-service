@@ -25,16 +25,25 @@ use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::i18n::{CatalogueLoadError, CatalogueTranslator};
 use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::kafka::KrafkaMetadata;
+use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
 
+use user_application::command::create_user::{
+    CreateUser, CreateUserHandler, CreateUserPorts, CreateUserSettings,
+};
+use user_application::query::email_taken::{EmailTaken, EmailTakenHandler};
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
 use user_application::query::me_user::{MeUser, MeUserHandler};
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
+use user_domain::confirmation::RegistrationStore;
+use user_domain::credential::PasswordHasher;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
+use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
+use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::config::{AppEnv, Config};
@@ -68,6 +77,10 @@ pub struct Adapters {
     pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
     /// The users, behind their read cache.
     pub users: Arc<dyn UserRepository>,
+    /// Stores a registration: the account, its confirmation token, its event and its mail.
+    pub registrations: Arc<dyn RegistrationStore>,
+    /// Hashes the passwords of new accounts.
+    pub hasher: Arc<dyn PasswordHasher>,
 }
 
 /// The application could not be wired.
@@ -135,6 +148,12 @@ impl Adapters {
         let uuid_generator: Arc<dyn UuidGenerator> = Arc::new(UuidV7Generator);
         let (access_tokens, verifier) =
             access_tokens::access_tokens(config, &clock, &uuid_generator);
+        let registrations = PgRegistrationStore::new(
+            pool.clone(),
+            users.clone(),
+            mail_outbox(config),
+            Arc::clone(&clock),
+        );
         Ok(Self {
             probes: vec![
                 Arc::new(PostgresProbe::new(pool)),
@@ -151,6 +170,8 @@ impl Adapters {
             verifier,
             rate_limits: Some(buckets),
             users: Arc::new(users),
+            registrations: Arc::new(registrations),
+            hasher: Arc::new(BcryptPasswordHasher::new()),
         })
     }
 
@@ -181,6 +202,19 @@ impl Adapters {
     }
 }
 
+/// The outbox of the mail intents: the payloads are sealed with the key of the mail group and the
+/// `Message-ID` carries the domain of the sender.
+fn mail_outbox(config: &Config) -> MailOutbox {
+    let sender = config.mail.sender.as_str();
+    let domain = sender.rsplit_once('@').map_or(sender, |(_, domain)| domain);
+    MailOutbox::new(
+        Arc::new(PayloadCipher::new(
+            config.mail.payload_encryption_key.expose(),
+        )),
+        domain.trim_end_matches('>'),
+    )
+}
+
 /// The mounted key files that readiness requires to be readable: the keys of the access tokens and
 /// of the OAuth authorization server.
 fn key_files(config: &Config) -> Vec<PathBuf> {
@@ -202,12 +236,20 @@ pub fn event_bus() -> Arc<dyn EventBus> {
 }
 
 /// Registers the command handlers of every area; a feature story adds one line here.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the registrations of the feature stories end in `?`, which this signature carries"
-)]
-const fn register_commands(bus: InMemoryCommandBus) -> Result<InMemoryCommandBus, BootstrapError> {
-    Ok(bus)
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a command has two handlers.
+fn register_commands(
+    bus: InMemoryCommandBus,
+    ports: CreateUserPorts,
+    config: &Config,
+) -> Result<InMemoryCommandBus, BootstrapError> {
+    let settings = CreateUserSettings {
+        frontend_base_url: config.app.frontend_base_url.clone(),
+        events_topic: config.kafka.events_topic.clone(),
+    };
+    Ok(bus.register::<CreateUser, _>(CreateUserHandler::new(ports, settings))?)
 }
 
 /// Registers the query handlers of every area; a feature story adds one line here.
@@ -218,11 +260,13 @@ const fn register_commands(bus: InMemoryCommandBus) -> Result<InMemoryCommandBus
 fn register_queries(
     bus: InMemoryQueryBus,
     users: &UserReader,
+    repository: &Arc<dyn UserRepository>,
 ) -> Result<InMemoryQueryBus, BootstrapError> {
     Ok(bus
         .register::<GetUser, _>(GetUserHandler::new(users.clone()))?
         .register::<ListUsers, _>(ListUsersHandler::new(users.clone()))?
-        .register::<MeUser, _>(MeUserHandler::new(users.clone()))?)
+        .register::<MeUser, _>(MeUserHandler::new(users.clone()))?
+        .register::<EmailTaken, _>(EmailTakenHandler::new(Arc::clone(repository)))?)
 }
 
 /// Where the avatars are served from: the public origin, and for the S3 driver the key prefix of
@@ -260,22 +304,38 @@ fn rate_limit_state(
 ///
 /// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
 pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapError> {
-    let commands: Arc<dyn CommandBus> = Arc::new(register_commands(InMemoryCommandBus::new())?);
+    let metrics: Arc<dyn Metrics> = adapters.metrics;
+    let ports = CreateUserPorts {
+        users: Arc::clone(&adapters.users),
+        registrations: adapters.registrations,
+        hasher: adapters.hasher,
+        tokens: Arc::new(RandomTokenGenerator::new()),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+        metrics: Arc::clone(&metrics),
+    };
+    let commands: Arc<dyn CommandBus> =
+        Arc::new(register_commands(InMemoryCommandBus::new(), ports, config)?);
+    let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(adapters.users, avatar_urls(config));
-    let queries: Arc<dyn QueryBus> = Arc::new(register_queries(InMemoryQueryBus::new(), &reader)?);
+    let queries: Arc<dyn QueryBus> = Arc::new(register_queries(
+        InMemoryQueryBus::new(),
+        &reader,
+        &repository,
+    )?);
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
         service: Arc::new(service),
     };
     let rate_limit = rate_limit_state(adapters.rate_limits, &adapters.clock, config)?;
-    let metrics: Arc<dyn Metrics> = adapters.metrics;
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)
         .data(Arc::clone(&translator))
-        .data(commands)
+        .data(Arc::clone(&commands))
         .data(Arc::clone(&queries))
         .data(adapters.clock)
-        .data(adapters.uuid_generator)
+        .data(Arc::clone(&adapters.uuid_generator))
         .data(adapters.event_bus)
         .data(Arc::clone(&metrics))
         .data(Arc::clone(&adapters.audit))
@@ -288,6 +348,8 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         verifier: adapters.verifier,
         rate_limit,
         queries,
+        commands,
+        uuid_generator: adapters.uuid_generator,
     };
     Ok(assemble(&state, schema, config))
 }

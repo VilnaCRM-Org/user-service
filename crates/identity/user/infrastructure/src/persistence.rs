@@ -4,12 +4,14 @@
 //! sources): no session state and no named prepared statement. A guard that decides a race is one
 //! conditional write whose affected-row count is the answer.
 
+pub mod confirmation_tokens;
 pub mod pending_two_factor;
 pub mod recovery_codes;
 pub mod refresh_tokens;
 pub mod sessions;
 pub mod users;
 
+pub use confirmation_tokens::{PgConfirmationTokens, PgRegistrationStore};
 pub use recovery_codes::PgTwoFactorStore;
 pub use sessions::PgSessionStore;
 pub use users::PgUserRepository;

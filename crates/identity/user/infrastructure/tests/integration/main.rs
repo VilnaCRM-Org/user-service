@@ -10,6 +10,8 @@ mod pending_two_factor;
 #[cfg(test)]
 mod refresh_tokens;
 #[cfg(test)]
+mod registrations;
+#[cfg(test)]
 mod sessions;
 #[cfg(test)]
 mod support;

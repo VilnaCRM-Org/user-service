@@ -74,7 +74,12 @@ fn documents_exactly_the_health_and_the_user_read_operations() {
 
     assert_eq!(
         operations,
-        ["get /api/health", "get /api/users", "get /api/users/{id}"]
+        [
+            "get /api/health",
+            "get /api/users",
+            "post /api/users",
+            "get /api/users/{id}"
+        ]
     );
 }
 
@@ -156,7 +161,13 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
     let names: Vec<&str> = schemas.keys().map(String::as_str).collect();
     assert_eq!(
         names,
-        ["DependencyFailure", "Problem", "UserOutput", "Violation"]
+        [
+            "DependencyFailure",
+            "Problem",
+            "User.UserRegisterDto",
+            "UserOutput",
+            "Violation"
+        ]
     );
 }
 

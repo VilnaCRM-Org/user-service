@@ -112,6 +112,8 @@ type Mutation {
   createEmptyResponse(input: createEmptyResponseInput!): createEmptyResponsePayload
   "Creates a HealthCheck."
   createHealthCheck(input: createHealthCheckInput!): createHealthCheckPayload
+  "Creates a User."
+  createUser(input: createUserInput!): createUserPayload
   "Deletes a EmptyResponse."
   deleteEmptyResponse(input: deleteEmptyResponseInput!): deleteEmptyResponsePayload
   "Deletes a HealthCheck."
@@ -250,6 +252,20 @@ type createHealthCheckPayload {
   clientMutationId: String
   "The resource, always `null`."
   healthCheck: HealthCheck
+}
+
+"Creates a User."
+input createUserInput {
+  clientMutationId: String
+  email: String!
+  initials: String!
+  password: String!
+}
+
+"Creates a User."
+type createUserPayload {
+  clientMutationId: String
+  user: User
 }
 
 "Input of `deleteEmptyResponse`."

@@ -12,7 +12,9 @@ use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
+use test_support::registrations::InMemoryRegistrations;
 use test_support::users::{InMemoryUsers, record};
+use user_infrastructure::crypto::BcryptPasswordHasher;
 
 use crate::bootstrap::{Adapters, event_bus, router};
 use crate::cli::ServeArgs;
@@ -81,6 +83,8 @@ fn adapters() -> Adapters {
         ),
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new()),
+        registrations: Arc::new(InMemoryRegistrations::new()),
+        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
     }
 }
 
@@ -899,4 +903,62 @@ async fn a_token_of_a_deleted_account_reads_as_nothing() {
 
     assert_eq!(body["data"]["meUser"], Value::Null);
     assert_eq!(body["data"]["users"]["totalCount"], 0);
+}
+
+fn registered(registrations: &Arc<InMemoryRegistrations>) -> Adapters {
+    let mut adapters = adapters();
+    adapters.registrations = Arc::<InMemoryRegistrations>::clone(registrations);
+    adapters
+}
+
+#[tokio::test]
+async fn a_registration_over_rest_answers_201_with_the_user_and_stores_it() {
+    let registrations = Arc::new(InMemoryRegistrations::new());
+    let app = router(registered(&registrations), &config("test")).unwrap();
+    let body = r#"{"email":"New@Example.com","initials":"NU","password":"Passw0rd1"}"#;
+
+    let answer = send_to(&app, request(Method::POST, "/api/users", Some(body))).await;
+
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
+    assert!(answer.body.contains("\"email\":\"new@example.com\""));
+    assert!(!answer.body.contains("Passw0rd1"));
+    assert_eq!(registrations.emails(), ["new@example.com"]);
+}
+
+#[tokio::test]
+async fn a_registration_of_a_taken_address_over_rest_answers_422() {
+    let registrations = Arc::new(InMemoryRegistrations::new());
+    let mut adapters = registered(&registrations);
+    adapters.users = Arc::new(InMemoryUsers::new().with(record(OWNER, "owner@example.com")));
+    let app = router(adapters, &config("test")).unwrap();
+    let body = r#"{"email":"owner@example.com","initials":"NU","password":"Passw0rd1"}"#;
+
+    let answer = send_to(&app, request(Method::POST, "/api/users", Some(body))).await;
+
+    assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        answer
+            .body
+            .contains("This email address is already registered")
+    );
+    assert_eq!(registrations.emails(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_registration_over_graphql_returns_the_user_and_stores_it() {
+    let registrations = Arc::new(InMemoryRegistrations::new());
+    let app = router(registered(&registrations), &config("test")).unwrap();
+    let query = r#"mutation { createUser(input: {email: \"gql@example.com\", initials: \"GQ\", password: \"Passw0rd1\", clientMutationId: \"7\"}) { user { email initials confirmed } clientMutationId } }"#;
+    let body = format!(r#"{{"query":"{query}"}}"#);
+
+    let answer = send_to(&app, request(Method::POST, "/api/graphql", Some(&body))).await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+    assert!(
+        answer.body.contains("\"clientMutationId\":\"7\""),
+        "{}",
+        answer.body
+    );
+    assert!(answer.body.contains("\"confirmed\":false"));
+    assert_eq!(registrations.emails(), ["gql@example.com"]);
 }

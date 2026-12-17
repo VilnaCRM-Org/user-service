@@ -13,6 +13,7 @@ async-graphql.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 shared-application.workspace = true
 shared-domain.workspace = true
 thiserror.workspace = true
@@ -24,7 +25,6 @@ validator.workspace = true
 [dev-dependencies]
 http-body-util.workspace = true
 rstest.workspace = true
-serde_json.workspace = true
 test-support.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
