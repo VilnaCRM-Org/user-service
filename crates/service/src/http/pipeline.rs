@@ -2,7 +2,7 @@
 //!
 //! From the outside in: request id, security headers, trace, metrics, panic guard, time budget,
 //! client address, CORS, language negotiation, problem translation, body limit, `GraphQL` batch
-//! guard, query rules, and
+//! guard, rate limiters, query rules, and
 //! then the router, whose routes check the `id` of `/api/users/{id}` before their handler.
 
 use std::sync::Arc;
@@ -28,16 +28,13 @@ use crate::http::AppState;
 use crate::http::client_address::{ClientAddressPolicy, resolve_client_address};
 use crate::http::cors::{Cors, cross_origin};
 use crate::http::headers::secure_response;
+use crate::http::rate_limit::limit_rate;
 use crate::http::request_id::{REQUEST_ID_HEADER, sanitize_request_id};
 use crate::http::trace;
 
-/// Wraps `router` in the whole stack.
-pub fn apply(router: Router, state: &AppState, config: &Config) -> Router {
-    let limits = BodyLimits {
-        max_body: config.max_body_bytes,
-        avatar_max: usize::try_from(config.avatars.max_bytes).unwrap_or(usize::MAX),
-    };
-    let gateway = ClientAddressPolicy::new(
+/// Which peers may name the client address, and in which header.
+fn gateway_policy(state: &AppState, config: &Config) -> ClientAddressPolicy {
+    ClientAddressPolicy::new(
         config
             .gateway
             .client_ip_header
@@ -45,7 +42,16 @@ pub fn apply(router: Router, state: &AppState, config: &Config) -> Router {
             .unwrap_or_else(|_invalid| HeaderName::from_static("x-forwarded-for")),
         config.gateway.trusted_cidrs.clone(),
         Arc::clone(&state.metrics),
-    );
+    )
+}
+
+/// Wraps `router` in the whole stack.
+pub fn apply(router: Router, state: &AppState, config: &Config) -> Router {
+    let limits = BodyLimits {
+        max_body: config.max_body_bytes,
+        avatar_max: usize::try_from(config.avatars.max_bytes).unwrap_or(usize::MAX),
+    };
+    let gateway = gateway_policy(state, config);
     let middleware = ServiceBuilder::new()
         .layer(from_fn(sanitize_request_id))
         .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, MakeRequestUuid))
@@ -78,6 +84,12 @@ pub fn apply(router: Router, state: &AppState, config: &Config) -> Router {
         ))
         .layer(from_fn_with_state(limits, limit_body))
         .layer(from_fn_with_state(limits, reject_batch))
+        .option_layer(
+            state
+                .rate_limit
+                .clone()
+                .map(|limiter| from_fn_with_state(limiter, limit_rate)),
+        )
         .layer(from_fn(validate_query));
     router.layer(middleware)
 }

@@ -69,6 +69,7 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         audit: Arc::new(NoAudit),
         access_tokens: Arc::new(UnavailableIssuer),
         verifier: Arc::new(UnavailableVerifier),
+        rate_limits: None,
     };
     let request = Request::get("/api/health")
         .header("x-request-id", REQUEST_ID)

@@ -50,7 +50,7 @@ pub enum Command {
     /// Publish the unpublished outbox rows to Kafka until stopped.
     OutboxRelay(WorkerArgs),
     /// Send the pending mails over SMTP until stopped.
-    MailRelay,
+    MailRelay(MailRelayArgs),
     /// Consume the domain events and run their subscribers until stopped.
     Consume(WorkerArgs),
     /// Delete the expired and the published rows that are past their retention.
@@ -76,7 +76,7 @@ impl Command {
             Self::GraphqlExport(_) => "graphql-export",
             Self::Healthcheck(_) => "healthcheck",
             Self::OutboxRelay(_) => "outbox-relay",
-            Self::MailRelay => "mail-relay",
+            Self::MailRelay(_) => "mail-relay",
             Self::Consume(_) => "consume",
             Self::Reap(_) => "reap",
             Self::Redrive(_) => "redrive",
@@ -124,6 +124,28 @@ pub struct WorkerArgs {
     /// Kafka and event delivery.
     #[command(flatten)]
     pub kafka: KafkaArgs,
+}
+
+/// Settings of `mail-relay`: the log filter, the database, the SMTP relay with the key of the mail
+/// payloads, and the heartbeat file of the worker.
+#[derive(Debug, Clone, Default, Args)]
+pub struct MailRelayArgs {
+    /// `tracing` filter directives of the log output (default `info`).
+    #[arg(long = "log-level", env = "LOG_LEVEL", hide_env_values = true)]
+    pub log_level: Option<String>,
+    /// Settings of the PostgreSQL pool.
+    #[command(flatten)]
+    pub database: DatabaseArgs,
+    /// The sender, the SMTP relay and the key of the payloads.
+    #[command(flatten)]
+    pub mail: MailArgs,
+    /// The file the worker touches once per round (default `/tmp/user-service-worker.heartbeat`).
+    #[arg(
+        long = "worker-heartbeat-file",
+        env = "WORKER_HEARTBEAT_FILE",
+        hide_env_values = true
+    )]
+    pub heartbeat_file: Option<String>,
 }
 
 /// Arguments of `replay-outbox`.

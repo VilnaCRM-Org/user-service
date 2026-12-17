@@ -16,6 +16,7 @@ pub mod check_config;
 pub mod consume;
 pub mod export;
 pub mod healthcheck;
+pub mod mail_relay;
 pub mod migrate;
 pub mod not_wired;
 pub mod outbox_relay;
@@ -44,12 +45,13 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
         }
         Command::Healthcheck(args) => healthcheck::run(&args),
         Command::OutboxRelay(args) => outbox_relay::run(&args),
+        Command::MailRelay(args) => mail_relay::run(&args),
         Command::Consume(args) => consume::run(&args),
         Command::Redrive(args) => redrive::run(&args, stdout, stderr),
         Command::ReplayOutbox(args) => replay_outbox::run(&args, stdout, stderr),
         #[cfg(feature = "test-fixtures")]
         Command::SeedOauthClient(args) => seed_oauth_client::run(&args, stdout, stderr),
-        unwired @ (Command::MailRelay | Command::Reap(_)) => not_wired::run(unwired.name(), stderr),
+        unwired @ Command::Reap(_) => not_wired::run(unwired.name(), stderr),
     }
 }
 

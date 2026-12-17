@@ -1,0 +1,121 @@
+//! `service mail-relay`: sends the pending `mail_deliveries` over SMTP until stopped.
+//!
+//! The relay claims one delivery at a time under a lease, checks that the token of the mail is
+//! still current, and records the outcome against its fencing token. The frame around the loop
+//! is the one of the other workers (logging, a runtime, SIGTERM and SIGINT), over the settings of
+//! the mail group.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use shared_application::mail::{
+    CurrencyRegistry, MailRelay, MailRelayPorts, MailRelaySettings as Pacing,
+};
+use shared_domain::{BoxError, Clock};
+use shared_infrastructure::clock::SystemClock;
+use shared_infrastructure::heartbeat::FileHeartbeat;
+use shared_infrastructure::i18n::CatalogueTranslator;
+use shared_infrastructure::mail::{
+    PayloadCipher, PgMailDeliveryStore, SmtpEncryption, SmtpSettings, SmtpTransport,
+    TemplateRenderer,
+};
+use shared_infrastructure::persistence::connect_lazy;
+
+use crate::cli::MailRelayArgs;
+use crate::command::serve::{self, Signals, log_signal};
+use crate::command::worker::Stop;
+use crate::config::MailWorkerSettings;
+use crate::config::mail::MailSettings;
+use crate::telemetry;
+
+/// How to reach the relay, from the mail group. The group validates `SMTP_ENCRYPTION`, so any
+/// other value than the two secured ones is a plain connection.
+fn smtp(mail: &MailSettings) -> SmtpSettings {
+    SmtpSettings {
+        host: mail.smtp_host.clone(),
+        port: mail.smtp_port,
+        username: mail.smtp_username.clone(),
+        password: mail.smtp_password.expose().to_owned(),
+        encryption: match mail.smtp_encryption.as_str() {
+            "starttls" => SmtpEncryption::StartTls,
+            "tls" => SmtpEncryption::Tls,
+            _ => SmtpEncryption::None,
+        },
+        timeout: mail.smtp_timeout,
+        sender: mail.sender.clone(),
+    }
+}
+
+/// The relay of the settings, over the real adapters. Nothing is contacted before the first round.
+///
+/// The registry holds no currency check yet: the stories of the confirmation, password-reset and
+/// e-mail-change tokens register theirs here, and a mail whose kind has none waits unsent.
+fn relay(settings: &MailWorkerSettings) -> Result<MailRelay, BoxError> {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let cipher = Arc::new(PayloadCipher::new(
+        settings.mail.payload_encryption_key.expose(),
+    ));
+    let translator = Arc::new(CatalogueTranslator::embedded()?);
+    Ok(MailRelay::new(
+        MailRelayPorts {
+            store: Arc::new(PgMailDeliveryStore::new(
+                connect_lazy(&settings.database)?,
+                Arc::clone(&clock),
+                cipher,
+            )),
+            currency: Arc::new(CurrencyRegistry::new()),
+            renderer: Arc::new(TemplateRenderer::new(translator)?),
+            transport: Arc::new(SmtpTransport::new(
+                &smtp(&settings.mail),
+                Arc::clone(&clock),
+            )?),
+            heartbeat: Arc::new(FileHeartbeat::new(
+                PathBuf::from(&settings.heartbeat_file),
+                clock,
+            )),
+        },
+        Pacing::default(),
+    ))
+}
+
+async fn frame(settings: &MailWorkerSettings) -> Result<(), BoxError> {
+    let signals = Signals::install()?;
+    let stop: Stop = Box::pin(async move { log_signal(signals.received().await) });
+    relay(settings)?.run(stop).await;
+    Ok(())
+}
+
+fn start(settings: &MailWorkerSettings) -> Result<(), BoxError> {
+    telemetry::init(&settings.log_level, std::io::stdout)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let outcome = runtime.block_on(frame(settings));
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    outcome
+}
+
+/// Sends mails until SIGTERM or SIGINT: 0 on a clean stop, 1 on a failure, 2 for an invalid
+/// configuration.
+pub fn run(args: &MailRelayArgs) -> ExitCode {
+    match MailWorkerSettings::from_args(args) {
+        Ok(settings) => finish(start(&settings)),
+        Err(errors) => serve::reject(&errors),
+    }
+}
+
+fn finish(outcome: Result<(), BoxError>) -> ExitCode {
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => log_failed(&error),
+    }
+}
+
+fn log_failed(error: &BoxError) -> ExitCode {
+    tracing::error!(command = "mail-relay", error = %error, "worker failed");
+    ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests;

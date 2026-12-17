@@ -39,6 +39,8 @@ exceptions = [
     { allow = ["MPL-2.0"], crate = "crypto-glue" },
     # xxhash-rust (BSL-1.0, permissive) is a non-optional dependency of the redis crate the Valkey adapter needs.
     { allow = ["BSL-1.0"], crate = "xxhash-rust" },
+    # quoted_printable (0BSD, permissive) is pulled in by lettre's `builder` feature (the message builder).
+    { allow = ["0BSD"], crate = "quoted_printable" },
 ]
 confidence-threshold = 0.93
 unused-allowed-license = "allow"

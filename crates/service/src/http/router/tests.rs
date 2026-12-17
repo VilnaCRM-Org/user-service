@@ -78,6 +78,7 @@ fn adapters() -> Adapters {
         verifier: Arc::new(
             JwtVerifier::new(JWT_PUBLIC_PEM, jwt_settings(), Arc::new(clock())).unwrap(),
         ),
+        rate_limits: None,
     }
 }
 
@@ -533,6 +534,7 @@ fn handlers_use_only_the_problem_aware_extractors() {
                 "http/client_address.rs",
                 "http/cors.rs",
                 "http/headers.rs",
+                "http/rate_limit.rs",
                 "http/request_id.rs",
             ]
             .map(str::to_owned),

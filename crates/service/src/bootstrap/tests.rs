@@ -59,6 +59,7 @@ fn adapters() -> Adapters {
         audit: Arc::new(NoAudit),
         access_tokens: Arc::new(UnavailableIssuer),
         verifier: Arc::new(UnavailableVerifier),
+        rate_limits: None,
     }
 }
 

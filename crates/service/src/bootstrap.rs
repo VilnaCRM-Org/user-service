@@ -13,6 +13,8 @@ use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
 use health_check_infrastructure::{KafkaProbe, KeyMaterialProbe, PostgresProbe, ValkeyProbe};
+use shared_application::rate_limit::MissingLimit;
+use shared_domain::port::rate_limit::TokenBucketStore;
 use shared_domain::{
     AuditLog, Clock, CommandBus, EventBus, Metrics, QueryBus, Translator, UuidGenerator,
 };
@@ -32,6 +34,7 @@ use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
 use crate::config::{AppEnv, Config};
 use crate::graphql::schema;
 use crate::http::AppState;
+use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
 
 mod access_tokens;
@@ -55,6 +58,8 @@ pub struct Adapters {
     pub access_tokens: Arc<dyn AccessTokenIssuer>,
     /// Verifies the access token of every request.
     pub verifier: Arc<dyn AccessTokenVerifier>,
+    /// The buckets of the in-app rate limiters; `None` leaves every request unlimited.
+    pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
 }
 
 /// The application could not be wired.
@@ -80,6 +85,9 @@ pub enum BootstrapError {
         /// What is wrong with it; never holds a value.
         reason: String,
     },
+    /// A rate limiter has no limit.
+    #[error(transparent)]
+    RateLimit(#[from] MissingLimit),
 }
 
 /// The `Retry-After` hint of an unavailable Valkey.
@@ -105,6 +113,9 @@ impl Adapters {
             retry_after: VALKEY_RETRY_AFTER,
             ca_pem: None,
         })?;
+        let valkey = Arc::new(valkey);
+        let kv = Arc::clone(&valkey);
+        let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
             .client()
@@ -116,7 +127,7 @@ impl Adapters {
         Ok(Self {
             probes: vec![
                 Arc::new(PostgresProbe::new(pool)),
-                Arc::new(ValkeyProbe::new(Arc::new(valkey))),
+                Arc::new(ValkeyProbe::new(kv)),
                 Arc::new(KafkaProbe::new(Arc::new(KrafkaMetadata::new(kafka)))),
                 Arc::new(KeyMaterialProbe::new(key_files(config))),
             ],
@@ -127,6 +138,7 @@ impl Adapters {
             audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
             access_tokens,
             verifier,
+            rate_limits: Some(buckets),
         })
     }
 
@@ -195,6 +207,23 @@ const fn register_queries(bus: InMemoryQueryBus) -> Result<InMemoryQueryBus, Boo
     Ok(bus)
 }
 
+/// The rate limiters over `store`, when the adapters have one.
+fn rate_limit_state(
+    store: Option<Arc<dyn TokenBucketStore>>,
+    clock: &Arc<dyn Clock>,
+    config: &Config,
+) -> Result<Option<RateLimitState>, BootstrapError> {
+    store
+        .map(|store| {
+            let gate = gate(store, Arc::clone(clock), &config.rate_limits)?;
+            Ok(RateLimitState {
+                gate: Arc::new(gate),
+                max_body: config.max_body_bytes,
+            })
+        })
+        .transpose()
+}
+
 /// Registers every handler, builds the command and query buses, the state, the `GraphQL` schema
 /// and the router with its middleware.
 ///
@@ -208,6 +237,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let health_check = HealthCheckState {
         service: Arc::new(service),
     };
+    let rate_limit = rate_limit_state(adapters.rate_limits, &adapters.clock, config)?;
     let metrics: Arc<dyn Metrics> = adapters.metrics;
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)
@@ -226,6 +256,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         audit: adapters.audit,
         translator,
         verifier: adapters.verifier,
+        rate_limit,
     };
     Ok(assemble(&state, schema, config))
 }

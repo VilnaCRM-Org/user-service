@@ -142,6 +142,23 @@ impl ValkeyStore {
         Err(self.unavailable())
     }
 
+    /// Runs `script` over the key `key` with `arguments`, in one round trip.
+    pub(crate) async fn run_script<T: FromRedisValue>(
+        &self,
+        script: &Script,
+        key: &str,
+        arguments: &[String],
+    ) -> Result<T, KeyValueError> {
+        self.run(async |mut connection| {
+            let mut invocation = script.key(key);
+            for argument in arguments {
+                invocation.arg(argument.as_str());
+            }
+            invocation.invoke_async(&mut connection).await
+        })
+        .await
+    }
+
     async fn query<T: FromRedisValue>(&self, command: redis::Cmd) -> Result<T, KeyValueError> {
         self.run(async |mut connection| command.query_async(&mut connection).await)
             .await

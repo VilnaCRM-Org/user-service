@@ -9,6 +9,8 @@ mod export;
 #[cfg(test)]
 mod healthcheck;
 #[cfg(test)]
+mod mail_relay;
+#[cfg(test)]
 mod migrate;
 #[cfg(test)]
 mod migrations;
@@ -16,6 +18,8 @@ mod migrations;
 mod not_wired;
 #[cfg(test)]
 mod panic;
+#[cfg(test)]
+mod rate_limit;
 #[cfg(test)]
 mod seed_oauth_client;
 #[cfg(test)]
