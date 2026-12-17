@@ -1,0 +1,45 @@
+{{- if .Values.observability.enabled }}
+# Story 15.5: the management port (/metrics) of the web pods. The API Service routes the gateway only to the API port,
+# so the metrics get a headless Service of their own, which no gateway route names. The workers serve no HTTP port
+# (their liveness is a heartbeat file), so their health is alerted from kube-state-metrics, not scraped.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "user-service.metricsName" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    app.kubernetes.io/part-of: observability
+spec:
+  clusterIP: None
+  ports:
+    - name: management
+      port: {{ .Values.managementPort }}
+      targetPort: management
+      protocol: TCP
+  selector:
+    {{- include "user-service.selectorLabels" . | nindent 4 }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "user-service.metricsName" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    {{- with .Values.observability.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "user-service.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/part-of: observability
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  endpoints:
+    - port: management
+      path: /metrics
+      scheme: http
+      interval: {{ .Values.observability.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.observability.serviceMonitor.scrapeTimeout }}
+{{- end }}

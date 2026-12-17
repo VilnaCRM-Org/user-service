@@ -226,3 +226,10 @@ securityContext:
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{/*
+Story 15.5: the headless Service of the management port, which the ServiceMonitor selects.
+*/}}
+{{- define "user-service.metricsName" -}}
+{{- printf "%s-metrics" (include "user-service.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}

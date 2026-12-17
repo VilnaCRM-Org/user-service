@@ -1,0 +1,50 @@
+# UserServiceSigninErrorBudgetBurnSlow
+
+The sign-in error budget burns 6 times too fast.
+
+Severity: warning. Alert defined in `deploy/helm/user-service/templates/prometheusrule.yaml.txt`; dashboard `deploy/observability/dashboards/user-service-overview.json`.
+
+## Meaning
+
+More than 3 % of the requests to `/api/signin` ended in a 5xx over both the last 6 hours and the last 30 minutes. At this rate the 30-day budget of the 99.5 % SLO is gone in about 5 days.
+
+## Impact
+
+A fraction of the users fails; nothing is down. It opens a ticket and does not page, but it consumes budget the fast-burn alert would otherwise protect.
+
+## Diagnosis
+
+```sh
+NS=users                # the namespace of the release
+REL=user-service        # the release name; the objects are <REL>-user-service-web and so on
+```
+
+Find which status the 5xx come from and whether one pod or one dependency is behind them:
+
+```sh
+kubectl -n $NS get pods -l app.kubernetes.io/component=web -o wide
+kubectl -n $NS logs -l app.kubernetes.io/component=web --since=30m --tail=200 | grep -E '"level":"(ERROR|WARN)"'
+kubectl -n $NS port-forward deploy/$REL-user-service-web 9090:9090 &
+curl -s localhost:9090/metrics | grep 'user_service_endpoint_operations_total{endpoint="/api/signin"'
+curl -s localhost:9090/metrics | grep -E 'user_service_(outbox|mail)'
+kubectl -n $NS get events --sort-by=.lastTimestamp | tail -20
+```
+
+A slow burn is usually one failing path rather than an outage: find the route's errors in the logs by `request_id` and the `http.route` field.
+
+Check the readiness of the dependencies (`/api/health` names the failing one, see the health-probe runbook in `docs/operations.md`), then the database and Valkey:
+
+```sh
+kubectl -n $NS exec deploy/$REL-user-service-web -- /app/service healthcheck
+psql "$DATABASE_URL" -c "select state, count(*) from pg_stat_activity where datname = 'users' group by 1"
+valkey-cli -u "$VALKEY_URL" ping
+```
+
+The fast-burn alert of the same flow is `UserServiceSigninErrorBudgetBurnFast`.
+
+## Mitigation
+
+- A bad release is the most common cause: check `kubectl -n $NS rollout history deploy/$REL-user-service-web` (or the Argo Rollouts canary), and abort or roll back the release.
+- A dependency outage (database, Valkey): follow `UserServiceWebNotReady`.
+- A traffic spike: scale the web Deployment (`kubectl -n $NS scale deploy/$REL-user-service-web --replicas=<n>` where no HPA owns it) or raise `autoscaling.maxReplicas`.
+- Open a post-mortem when the fast burn lasted more than 15 minutes: the 30-day budget of 0.5 % is 3.6 hours of full outage.

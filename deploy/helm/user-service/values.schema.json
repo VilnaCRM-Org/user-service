@@ -519,6 +519,46 @@
           }
         }
       }
+    },
+    "observability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "serviceMonitor": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "interval": { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" },
+            "scrapeTimeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" },
+            "labels": { "type": ["object", "null"] }
+          }
+        },
+        "prometheusRule": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "labels": { "type": ["object", "null"] },
+            "runbookBaseUrl": { "type": "string", "pattern": "^https?://.+" }
+          }
+        },
+        "slo": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "errorBudget": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+          }
+        },
+        "thresholds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "outboxPending": { "type": "integer", "minimum": 1 },
+            "outboxOldestAgeSeconds": { "type": "integer", "minimum": 1 },
+            "mailBacklog": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
     }
   },
   "definitions": {

@@ -415,3 +415,25 @@ sealedSecrets:
     # private.pem and public.pem of the OAuth authorization server (keys.oauth.existingSecret).
     oauth:
       encryptedData:
+
+# Story 15.5: the observability pack. The ServiceMonitor scrapes /metrics on the management port of the web pods (the
+# workers serve no HTTP port, so their health comes from kube-state-metrics alerts). The PrometheusRule holds the SLO
+# burn-rate alerts and the background alerts; each alert links its runbook under runbookBaseUrl. The dashboards are in
+# deploy/observability/dashboards/. Both objects need the Prometheus Operator CRDs: turn it off on a cluster without them.
+observability:
+  enabled: true
+  serviceMonitor:
+    interval: 30s
+    scrapeTimeout: 10s
+    # Labels the Prometheus of the platform selects ServiceMonitors by (for example release: kube-prometheus-stack).
+    labels:
+  prometheusRule:
+    labels:
+    runbookBaseUrl: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks
+  slo:
+    # The error budget of the 99.5 % availability SLO of sign-in and registration (NFR-21): 1 - 0.995.
+    errorBudget: 0.005
+  thresholds:
+    outboxPending: 1000
+    outboxOldestAgeSeconds: 300
+    mailBacklog: 500

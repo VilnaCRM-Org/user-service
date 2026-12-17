@@ -27,6 +27,7 @@ Index of the documents in this directory. The PHP-to-Rust mappings are part of t
 | --- | --- |
 | [Operations](operations.md) | migrations and rollback, the health-probe runbook, log schema, shutdown sequence, toolchain and tool-version updates, first measurements, scan exceptions |
 | [Secrets, network policy and pod security](secrets.md) | the sealed-secret flow with `kubeseal`, the register of every credential with owner and rotation cadence, the network policy of each role, the Pod Security profile |
+| [Runbooks](runbooks/README.md) | one runbook for each alert of the observability pack: meaning, impact, diagnosis, mitigation |
 | [Load testing](load-testing.md) | profiles, budgets, adding a scenario, the isolated environment, the AWS runner and its costs |
 | [Repository settings](repository-settings.md) | required status checks, merge settings, secrets, variables and labels, code scanning, follow-ups |
 
