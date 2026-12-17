@@ -37,7 +37,7 @@ fn violation(path: &str, code: &str) -> Violation {
     Violation {
         property_path: path.to_owned(),
         message: format!("{path} is invalid"),
-        code: code.to_owned(),
+        code: Some(code.to_owned()),
     }
 }
 
@@ -346,7 +346,12 @@ fn validator_errors_become_sorted_camel_case_violations() {
     let paths: Vec<_> = problem
         .violations
         .iter()
-        .map(|violation| (violation.property_path.as_str(), violation.code.as_str()))
+        .map(|violation| {
+            (
+                violation.property_path.as_str(),
+                violation.code.as_deref().unwrap_or_default(),
+            )
+        })
         .collect();
     assert_eq!(
         paths,
@@ -468,4 +473,20 @@ fn a_problem_without_a_translation_drops_nothing_when_it_has_none() {
 
     assert!(plain.translation().is_none());
     assert!(translated.translation().is_none());
+}
+
+#[test]
+fn a_violation_without_a_code_serializes_a_null_code() {
+    let violation = Violation {
+        property_path: "users".to_owned(),
+        message: "batch.empty".to_owned(),
+        code: None,
+    };
+
+    let value = serde_json::to_value(&violation).unwrap();
+
+    assert_eq!(
+        value,
+        json!({"propertyPath": "users", "message": "batch.empty", "code": null})
+    );
 }

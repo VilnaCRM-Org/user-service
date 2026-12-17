@@ -23,7 +23,13 @@ fn found(
     check(&raw(email, initials, password), taken)
         .unwrap_err()
         .into_iter()
-        .map(|violation| (violation.property_path, violation.message, violation.code))
+        .map(|violation| {
+            (
+                violation.property_path,
+                violation.message,
+                violation.code.unwrap_or_default(),
+            )
+        })
         .collect()
 }
 

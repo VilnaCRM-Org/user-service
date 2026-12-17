@@ -5,6 +5,7 @@ use health_check_application::HealthCheckState;
 use oauth_application::http::OAuthState;
 use shared_domain::{AuditLog, CommandBus, Metrics, QueryBus, Translator, UuidGenerator};
 use std::sync::Arc;
+use user_application::http::create_user_batch::BatchState;
 use user_application::http::refresh_token::RefreshTokenState;
 use user_application::http::sign_in::SignInState;
 use user_application::http::two_factor::TwoFactorState;
@@ -53,4 +54,6 @@ pub struct AppState {
     pub refresh_token: RefreshTokenState,
     /// The state of the two-factor routes.
     pub two_factor: TwoFactorState,
+    /// The state of the batch registration route.
+    pub user_batch: BatchState,
 }

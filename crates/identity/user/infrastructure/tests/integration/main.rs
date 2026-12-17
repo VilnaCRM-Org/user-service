@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod account_removal;
 #[cfg(test)]
+mod batch_registrations;
+#[cfg(test)]
 mod cache;
 #[cfg(test)]
 mod confirmations;

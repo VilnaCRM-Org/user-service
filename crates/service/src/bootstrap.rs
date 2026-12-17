@@ -40,6 +40,7 @@ use user_application::command::confirm_user::{
 use user_application::command::create_user::{
     CreateUser, CreateUserHandler, CreateUserPorts, CreateUserSettings,
 };
+use user_application::command::create_user_batch::{CreateUserBatch, CreateUserBatchHandler};
 use user_application::command::delete_user::{DeleteUser, DeleteUserHandler, DeleteUserPorts};
 use user_application::command::request_password_reset::{
     RequestPasswordReset, RequestPasswordResetHandler,
@@ -48,6 +49,7 @@ use user_application::command::resend_confirmation::{
     ResendConfirmation, ResendConfirmationHandler, ResendConfirmationPorts,
 };
 use user_application::deletion::UserDeletionCleanups;
+use user_application::http::create_user_batch::BatchState;
 use user_application::query::email_taken::{EmailTaken, EmailTakenHandler};
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
@@ -301,11 +303,13 @@ pub fn event_bus() -> Arc<dyn EventBus> {
 fn register_commands(
     bus: InMemoryCommandBus,
     create_user: CreateUserHandler,
+    create_user_batch: CreateUserBatchHandler,
     delete_user: DeleteUserHandler,
     request_password_reset: RequestPasswordResetHandler,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     Ok(bus
         .register::<CreateUser, _>(create_user)?
+        .register::<CreateUserBatch, _>(create_user_batch)?
         .register::<DeleteUser, _>(delete_user)?
         .register::<RequestPasswordReset, _>(request_password_reset)?)
 }
@@ -331,6 +335,18 @@ fn create_user_handler(
         events_topic: config.kafka.events_topic.clone(),
     };
     CreateUserHandler::new(ports, settings)
+}
+
+/// The handler of the registration of a batch of accounts, built on the handler of one.
+fn create_user_batch_handler(
+    adapters: &Adapters,
+    metrics: &Arc<dyn Metrics>,
+    config: &Config,
+) -> CreateUserBatchHandler {
+    CreateUserBatchHandler::new(
+        create_user_handler(adapters, metrics, config),
+        avatar_urls(config),
+    )
 }
 
 /// The handler of the deletion of an account. A story that keeps rows of a user registers its
@@ -505,6 +521,7 @@ fn buses(
         register_commands(
             InMemoryCommandBus::new(),
             create_user_handler(adapters, metrics, config),
+            create_user_batch_handler(adapters, metrics, config),
             delete_user_handler(adapters, config),
             password_reset::handler(adapters, metrics, config)?,
         )?,
@@ -575,6 +592,7 @@ pub fn router_with_consent(
         .data(Arc::clone(&refresh_token.handler))
         .data(two_factor.clone())
         .finish();
+    let user_batch = batch_state(&commands, &queries, &adapters.uuid_generator, config);
     let state = AppState {
         health_check,
         oauth,
@@ -589,8 +607,23 @@ pub fn router_with_consent(
         sign_in,
         refresh_token,
         two_factor,
+        user_batch,
     };
     Ok(assemble(&state, schema, config))
+}
+
+fn batch_state(
+    commands: &Arc<dyn CommandBus>,
+    queries: &Arc<dyn QueryBus>,
+    ids: &Arc<dyn UuidGenerator>,
+    config: &Config,
+) -> BatchState {
+    BatchState {
+        queries: Arc::clone(queries),
+        commands: Arc::clone(commands),
+        ids: Arc::clone(ids),
+        max_size: usize::try_from(config.limits.user_batch_max_size).unwrap_or(usize::MAX),
+    }
 }
 
 fn health_check_state(probes: Vec<Arc<dyn HealthProbe>>, config: &Config) -> HealthCheckState {

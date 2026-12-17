@@ -33,8 +33,8 @@ pub struct Violation {
     pub property_path: String,
     /// Human-readable explanation.
     pub message: String,
-    /// Stable code of the violated constraint.
-    pub code: String,
+    /// Stable code of the violated constraint; `null` for a violation that has none, as PHP.
+    pub code: Option<String>,
 }
 
 /// One dependency that did not answer its probe.
@@ -378,7 +378,7 @@ fn collect_violations(prefix: &str, errors: &ValidationErrors, out: &mut Vec<Vio
                         .message
                         .as_ref()
                         .map_or_else(|| error.code.to_string(), ToString::to_string),
-                    code: error.code.to_string(),
+                    code: Some(error.code.to_string()),
                 }
             })),
             ValidationErrorsKind::Struct(nested) => {

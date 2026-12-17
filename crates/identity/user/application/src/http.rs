@@ -5,6 +5,7 @@ pub mod caller;
 pub mod confirm_two_factor;
 pub mod confirm_user;
 pub mod create_user;
+pub mod create_user_batch;
 pub mod delete_user;
 pub mod disable_two_factor;
 pub mod get_user;

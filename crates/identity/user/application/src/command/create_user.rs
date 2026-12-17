@@ -115,8 +115,25 @@ impl CreateUserHandler {
         Self { ports, settings }
     }
 
+    /// The ports of the handler, for the batch registration that builds on it.
+    pub(crate) const fn ports(&self) -> &CreateUserPorts {
+        &self.ports
+    }
+
     async fn register(&self, command: CreateUser) -> Result<(), CreateUserError> {
         self.ensure_free(&command.email).await?;
+        let registration = self.prepare(command).await?;
+        self.ports.registrations.register(&registration).await?;
+        self.ports.metrics.increment(Counter::UsersRegistered, &[]);
+        Ok(())
+    }
+
+    /// Hashes the password and puts the account, its confirmation token, its events and the intent
+    /// of its mail together, without storing anything.
+    pub(crate) async fn prepare(
+        &self,
+        command: CreateUser,
+    ) -> Result<Registration, CreateUserError> {
         let hash = self
             .ports
             .hasher
@@ -133,7 +150,7 @@ impl CreateUserHandler {
         let secret = self.ports.tokens.generate(TOKEN_BYTES);
         let digest = self.ports.token_hash.digest(&secret);
         let url = mail::confirmation_url(&self.settings.frontend_base_url, &secret);
-        let registration = Registration {
+        Ok(Registration {
             token: ConfirmationToken::issue(digest.clone(), command.id, command.email.clone(), now),
             mails: vec![mail::confirmation_intent(
                 context.event_id,
@@ -143,10 +160,7 @@ impl CreateUserHandler {
             )],
             outbox,
             user,
-        };
-        self.ports.registrations.register(&registration).await?;
-        self.ports.metrics.increment(Counter::UsersRegistered, &[]);
-        Ok(())
+        })
     }
 
     async fn ensure_free(&self, email: &str) -> Result<(), CreateUserError> {

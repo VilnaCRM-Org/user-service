@@ -163,6 +163,7 @@ fn documents_exactly_the_implemented_operations() {
             "post /api/token",
             "get /api/users",
             "post /api/users",
+            "post /api/users/batch",
             "patch /api/users/confirm",
             "delete /api/users/{id}",
             "get /api/users/{id}",
@@ -264,6 +265,7 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
             "Problem",
             "User.ConfirmUserDto.jsonMergePatch",
             "User.RetryDto",
+            "User.UserRegisterBatchDto",
             "User.UserRegisterDto",
             "UserOutput",
             "Violation"

@@ -101,15 +101,22 @@ pub fn violations_value(violations: &[Violation]) -> Value {
 }
 
 fn violation_value(violation: &Violation) -> Value {
+    let code = violation
+        .code
+        .as_ref()
+        .map_or(Value::Null, |code| Value::String(code.clone()));
     let members = [
-        ("propertyPath", &violation.property_path),
-        ("message", &violation.message),
-        ("code", &violation.code),
+        (
+            "propertyPath",
+            Value::String(violation.property_path.clone()),
+        ),
+        ("message", Value::String(violation.message.clone())),
+        ("code", code),
     ];
     Value::Object(
         members
             .into_iter()
-            .map(|(name, text)| (Name::new(name), Value::String(text.clone())))
+            .map(|(name, value)| (Name::new(name), value))
             .collect::<IndexMap<_, _>>(),
     )
 }

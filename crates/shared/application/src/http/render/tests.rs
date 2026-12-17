@@ -28,7 +28,7 @@ fn violation(message: &str) -> Violation {
     Violation {
         property_path: "email".to_owned(),
         message: message.to_owned(),
-        code: "c".to_owned(),
+        code: Some("c".to_owned()),
     }
 }
 

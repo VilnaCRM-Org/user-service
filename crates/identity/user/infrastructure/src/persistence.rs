@@ -14,6 +14,7 @@ pub mod refresh_tokens;
 pub mod sessions;
 pub mod two_factor_enrollment;
 pub mod users;
+pub mod users_batch;
 
 pub use account_removal::{PgAccountRemover, PgDeletionTransaction};
 pub use confirmation_tokens::{PgConfirmationTokens, PgRegistrationStore};

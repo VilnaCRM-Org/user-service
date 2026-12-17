@@ -17,7 +17,7 @@ use shared_infrastructure::persistence::outbox;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use user_domain::confirmation::{ConfirmationToken, Registration, RegistrationStore};
-use user_domain::user::UserRepositoryError;
+use user_domain::user::{SavedUser, User, UserRepositoryError};
 
 use super::users::PgUserRepository;
 use crate::cache::CachedUserRepository;
@@ -114,31 +114,49 @@ impl PgRegistrationStore {
         }
     }
 
-    async fn store(&self, registration: &Registration) -> Result<(), UserRepositoryError> {
-        let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
-        let saved = self
-            .users
-            .save_on(work.connection(), &registration.user)
-            .await?;
-        insert(work.connection(), &registration.token)
+    /// Writes one registration on the connection of a transaction and returns what the account
+    /// save replaced, for the cache.
+    pub(super) async fn write(
+        &self,
+        connection: &mut PgConnection,
+        registration: &Registration,
+    ) -> Result<SavedUser, UserRepositoryError> {
+        let saved = self.users.save_on(connection, &registration.user).await?;
+        insert(connection, &registration.token)
             .await
             .map_err(unavailable)?;
-        outbox::append(work.connection(), &registration.outbox)
+        outbox::append(connection, &registration.outbox)
             .await
             .map_err(unavailable)?;
         self.mail
-            .append(work.connection(), &registration.mails, self.clock.now())
+            .append(connection, &registration.mails, self.clock.now())
             .await
             .map_err(unavailable)?;
-        work.commit().await.map_err(unavailable)?;
+        Ok(saved)
+    }
+
+    /// Forgets the cache keys of a committed account.
+    pub(super) async fn forget(&self, user: &User, saved: &SavedUser) {
         self.cache
-            .forget(&registration.user, saved.previous_email.as_deref())
+            .forget(user, saved.previous_email.as_deref())
             .await;
+    }
+
+    /// The pool the store opens its transactions on.
+    pub(super) const fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    async fn store(&self, registration: &Registration) -> Result<(), UserRepositoryError> {
+        let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
+        let saved = self.write(work.connection(), registration).await?;
+        work.commit().await.map_err(unavailable)?;
+        self.forget(&registration.user, &saved).await;
         Ok(())
     }
 }
 
-fn unavailable(error: impl std::error::Error) -> UserRepositoryError {
+pub(super) fn unavailable(error: impl std::error::Error) -> UserRepositoryError {
     tracing::warn!(%error, "a registration could not be stored");
     UserRepositoryError::Unavailable
 }
@@ -147,5 +165,12 @@ fn unavailable(error: impl std::error::Error) -> UserRepositoryError {
 impl RegistrationStore for PgRegistrationStore {
     async fn register(&self, registration: &Registration) -> Result<(), UserRepositoryError> {
         self.store(registration).await
+    }
+
+    async fn register_all(
+        &self,
+        registrations: &[Registration],
+    ) -> Result<(), UserRepositoryError> {
+        super::users_batch::store_all(self, registrations).await
     }
 }

@@ -6,7 +6,8 @@
 
 use user_application::http as user_http;
 use user_application::http::{
-    confirm_user, create_user, delete_user, request_password_reset, resend_confirmation,
+    confirm_user, create_user, create_user_batch, delete_user, request_password_reset,
+    resend_confirmation,
 };
 use utoipa_axum::router::OpenApiRouter;
 
@@ -23,6 +24,7 @@ pub fn auth() -> OpenApiRouter<AppState> {
 pub fn users() -> OpenApiRouter<AppState> {
     user_http::router()
         .merge(create_user::router())
+        .merge(create_user_batch::router())
         .merge(delete_user::router())
         .merge(confirm_user::router())
         .merge(resend_confirmation::router())

@@ -55,7 +55,7 @@ fn violation(path: &str, message: &str, code: &str) -> Violation {
     Violation {
         property_path: path.to_owned(),
         message: message.to_owned(),
-        code: code.to_owned(),
+        code: Some(code.to_owned()),
     }
 }
 

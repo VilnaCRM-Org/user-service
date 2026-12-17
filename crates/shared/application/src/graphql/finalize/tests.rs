@@ -50,7 +50,7 @@ impl Query {
         let violation = Violation {
             property_path: "email".to_owned(),
             message: "not.blank".to_owned(),
-            code: "NOT_BLANK".to_owned(),
+            code: Some("NOT_BLANK".to_owned()),
         };
         let problem = Problem::validation_failed(vec![violation]);
         ready(Err(problem_to_error(problem))).await

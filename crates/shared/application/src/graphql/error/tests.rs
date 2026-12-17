@@ -18,7 +18,7 @@ fn violation(path: &str, code: &str) -> Violation {
     Violation {
         property_path: path.to_owned(),
         message: format!("{path} is invalid"),
-        code: code.to_owned(),
+        code: Some(code.to_owned()),
     }
 }
 
@@ -123,4 +123,23 @@ fn a_missing_item_names_its_iri_and_has_a_code_by_its_kind(#[case] iri: &str, #[
     let translation = problem.translation().unwrap();
     assert_eq!(translation.key, "error.not.found.graphql");
     assert_eq!(translation.args.len(), 1);
+}
+
+#[test]
+fn a_violation_without_a_code_has_a_null_code() {
+    let violation = Violation {
+        property_path: "users".to_owned(),
+        message: "batch.empty".to_owned(),
+        code: None,
+    };
+
+    let error = problem_to_error(Problem::validation_failed(vec![violation]));
+
+    let Some(Value::List(list)) = extension(&error, "violations") else {
+        panic!("violations")
+    };
+    let Some(Value::Object(first)) = list.first() else {
+        panic!("a violation")
+    };
+    assert_eq!(first.get("code"), Some(&Value::Null));
 }

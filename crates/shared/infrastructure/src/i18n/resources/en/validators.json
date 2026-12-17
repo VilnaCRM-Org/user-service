@@ -5,7 +5,7 @@
   "initials.spaces": "Initials cannot consist only of spaces",
   "initials.starts_with_number": "Initials cannot start with a number",
   "initials.invalid.length": "This value is too long. It should have {limit} character or less.|This value is too long. It should have {limit} characters or less.",
-  "length.max": "This value is too long. It should have {limit} characters or less.",
+  "length.max": "This value is too long. It should have {limit, plural, one {# character} other {# characters}} or less.",
   "initials.invalid.type": "Initials must be a string.",
   "password.invalid.length": "Password must be between 8 and 64 characters long",
   "password.missing.uppercase": "Password must contain at least one uppercase letter",
@@ -13,5 +13,7 @@
   "batch.empty": "Batch should have at least one user",
   "batch.too_large": "Batch must not contain more than {max, plural, one {# user} other {# users}}",
   "batch.email.duplicate": "Duplicate email in a batch",
-  "batch.email.missing": "Each batch entry must contain a valid email address"
+  "batch.email.missing": "Each batch entry must contain a valid email address",
+  "field.missing": "This field is missing.",
+  "field.unexpected": "This field was not expected."
 }

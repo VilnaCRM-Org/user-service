@@ -23,11 +23,12 @@ fn the_oauth_area_serves_the_authorize_and_token_endpoints() {
 }
 
 #[test]
-fn the_users_area_holds_the_reads_the_registration_and_the_confirmation() {
+fn the_users_area_holds_the_reads_the_registrations_the_confirmation_and_the_deletion() {
     assert_eq!(
         paths_of(users()),
         [
             "/users",
+            "/users/batch",
             "/users/confirm",
             "/users/{id}",
             "/users/{id}/resend-confirmation-email"
@@ -73,6 +74,7 @@ fn the_merged_routes_hold_every_filled_area() {
             "/signin",
             "/token",
             "/users",
+            "/users/batch",
             "/users/confirm",
             "/users/{id}",
             "/users/{id}/resend-confirmation-email"

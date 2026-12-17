@@ -162,7 +162,64 @@ fn the_default_length_message_names_the_limit_in_both_languages() {
         in_language(Locale::En),
         "This value is too long. It should have 255 characters or less."
     );
-    assert!(in_language(Locale::Uk).contains("255"));
+    assert_eq!(
+        in_language(Locale::Uk),
+        "Значення занадто довге. Повинно бути рівне 255 символам або менше."
+    );
+}
+
+#[rstest::rstest]
+#[case(1, "символу")]
+#[case(21, "символу")]
+#[case(2, "символам")]
+#[case(254, "символам")]
+#[case(11, "символам")]
+fn the_length_message_follows_the_ukrainian_plural_rules_of_symfony(
+    #[case] limit: i64,
+    #[case] word: &str,
+) {
+    let text = translator().translate(
+        Locale::Uk,
+        Domain::Validators,
+        "length.max",
+        &[("limit", Arg::Number(limit))],
+    );
+
+    assert_eq!(
+        text,
+        format!("Значення занадто довге. Повинно бути рівне {limit} {word} або менше.")
+    );
+}
+
+#[test]
+fn the_collection_messages_are_the_ones_of_symfony_in_both_languages() {
+    let text = |locale, key| translator().translate(locale, Domain::Validators, key, &[]);
+
+    assert_eq!(text(Locale::En, "field.missing"), "This field is missing.");
+    assert_eq!(
+        text(Locale::En, "field.unexpected"),
+        "This field was not expected."
+    );
+    assert_eq!(text(Locale::Uk, "field.missing"), "Це поле не вистачає.");
+    assert_eq!(
+        text(Locale::Uk, "field.unexpected"),
+        "Це поле не очікується."
+    );
+}
+
+#[test]
+fn the_english_length_message_is_singular_for_one() {
+    let text = translator().translate(
+        Locale::En,
+        Domain::Validators,
+        "length.max",
+        &[("limit", Arg::Number(1))],
+    );
+
+    assert_eq!(
+        text,
+        "This value is too long. It should have 1 character or less."
+    );
 }
 
 #[test]

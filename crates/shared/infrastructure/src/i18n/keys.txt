@@ -58,6 +58,8 @@ en/validators batch.empty
 en/validators batch.too_large
 en/validators email.invalid
 en/validators email.not.unique
+en/validators field.missing
+en/validators field.unexpected
 en/validators initials.invalid.length
 en/validators initials.invalid.type
 en/validators initials.spaces
@@ -127,6 +129,8 @@ uk/validators batch.empty
 uk/validators batch.too_large
 uk/validators email.invalid
 uk/validators email.not.unique
+uk/validators field.missing
+uk/validators field.unexpected
 uk/validators initials.invalid.length
 uk/validators initials.invalid.type
 uk/validators initials.spaces

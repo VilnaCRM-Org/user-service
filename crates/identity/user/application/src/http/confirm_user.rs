@@ -36,7 +36,7 @@ pub fn check(token: &str) -> Result<(), Problem> {
         Err(Problem::validation_failed(vec![Violation {
             property_path: "token".to_owned(),
             message: "not.blank".to_owned(),
-            code: CODE_BLANK.to_owned(),
+            code: Some(CODE_BLANK.to_owned()),
         }]))
     } else {
         Ok(())

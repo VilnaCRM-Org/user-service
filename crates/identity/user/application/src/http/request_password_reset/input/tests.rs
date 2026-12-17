@@ -7,7 +7,7 @@ fn messages(email: &str, max: usize) -> Vec<(String, String)> {
         .err()
         .unwrap_or_default()
         .into_iter()
-        .map(|violation| (violation.message, violation.code))
+        .map(|violation| (violation.message, violation.code.unwrap_or_default()))
         .collect()
 }
 
