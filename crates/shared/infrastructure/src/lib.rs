@@ -9,3 +9,4 @@ pub mod cache;
 pub mod clock;
 pub mod id;
 pub mod persistence;
+pub mod valkey;

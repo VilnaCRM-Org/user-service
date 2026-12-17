@@ -1,0 +1,81 @@
+use std::time::Duration;
+
+use rstest::rstest;
+use shared_domain::port::kv::{KeyValueError, KeyValueStore as _, Window};
+
+use super::{InvalidValkeyUrl, ValkeySettings, ValkeyStore, millis, window_of};
+
+const RETRY_AFTER: Duration = Duration::from_secs(3);
+
+fn settings(url: &str) -> ValkeySettings {
+    ValkeySettings {
+        url: url.to_owned(),
+        connect_timeout: Duration::from_millis(200),
+        command_timeout: Duration::from_millis(200),
+        retry_after: RETRY_AFTER,
+        ca_pem: None,
+    }
+}
+
+#[rstest]
+#[case(Duration::ZERO, 1)]
+#[case(Duration::from_micros(10), 1)]
+#[case(Duration::from_secs(60), 60_000)]
+#[case(Duration::MAX, i64::MAX)]
+fn the_expiry_is_whole_milliseconds_and_never_zero(#[case] duration: Duration, #[case] ms: i64) {
+    assert_eq!(millis(duration), ms);
+}
+
+#[test]
+fn the_script_reply_is_the_count_and_the_time_left() {
+    assert_eq!(
+        window_of((3, 1500)),
+        Window {
+            count: 3,
+            expires_in: Duration::from_millis(1500)
+        }
+    );
+    assert_eq!(
+        window_of((-1, -1)),
+        Window {
+            count: 0,
+            expires_in: Duration::ZERO
+        }
+    );
+}
+
+#[test]
+fn a_url_that_names_no_server_is_refused() {
+    assert_eq!(
+        ValkeyStore::new(settings("http://valkey")).unwrap_err(),
+        InvalidValkeyUrl::Scheme
+    );
+}
+
+#[test]
+fn the_debug_text_hides_the_credentials() {
+    let text = format!("{:?}", settings("redis://app:hunter2@127.0.0.1:1/0"));
+    let store = ValkeyStore::new(settings("redis://app:hunter2@127.0.0.1:1/0")).unwrap();
+
+    assert!(!text.contains("hunter2"));
+    assert!(!format!("{store:?}").contains("hunter2"));
+}
+
+#[tokio::test]
+async fn every_operation_of_an_unreachable_store_is_unavailable_with_the_retry_hint() {
+    let store = ValkeyStore::new(settings("redis://127.0.0.1:1/0")).unwrap();
+    let unavailable = KeyValueError::Unavailable {
+        retry_after: RETRY_AFTER,
+    };
+    let ttl = Duration::from_secs(60);
+
+    assert_eq!(store.get("k").await, Err(unavailable));
+    assert_eq!(store.set("k", "v", ttl).await, Err(unavailable));
+    assert_eq!(store.set_if_absent("k", "v", ttl).await, Err(unavailable));
+    assert_eq!(
+        store.increment_with_window("k", ttl).await,
+        Err(unavailable)
+    );
+    assert_eq!(store.get_and_delete("k").await, Err(unavailable));
+    assert_eq!(store.delete("k").await, Err(unavailable));
+}

@@ -26,3 +26,19 @@ pub(crate) fn postgres_settings() -> PostgresSettings {
         statement_timeout: Duration::from_secs(5),
     }
 }
+
+/// The URL of the Valkey of the test stack.
+pub(crate) fn valkey_url() -> String {
+    env("VALKEY_URL")
+}
+
+/// Settings of the Valkey of the test stack, with timeouts a loaded machine still meets.
+pub(crate) fn valkey_settings() -> shared_infrastructure::valkey::ValkeySettings {
+    shared_infrastructure::valkey::ValkeySettings {
+        url: valkey_url(),
+        connect_timeout: Duration::from_secs(5),
+        command_timeout: Duration::from_secs(5),
+        retry_after: Duration::from_secs(1),
+        ca_pem: None,
+    }
+}

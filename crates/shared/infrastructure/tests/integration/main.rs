@@ -11,3 +11,5 @@ mod id;
 mod persistence;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod valkey;

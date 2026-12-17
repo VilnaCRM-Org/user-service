@@ -50,6 +50,12 @@ dotenvy = "0.15.7"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 humantime = "2.4.0"
 moka = { version = "0.12.16", features = ["future"] }
+# The Valkey client: rustls only, scripts, Sentinel (ADR: Valkey in prod follows Sentinel).
+redis = { version = "1.8.3", default-features = false, features = [
+    "tokio-rustls-comp",
+    "script",
+    "sentinel",
+] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sqlx = { version = "0.9.0", default-features = false, features = [
