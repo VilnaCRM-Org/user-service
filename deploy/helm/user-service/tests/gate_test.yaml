@@ -138,7 +138,7 @@ tests:
           path: data["common.js"]
       - matchRegex:
           path: data["openapi-spec.yaml"]
-          pattern: "^openapi:"
+          pattern: '^openapi:'
 
   - it: opens the gate pods to the web pods and DNS only, and the web pods to the gate pods
     asserts:

@@ -24,6 +24,10 @@ export default function readOnlySmoke() {
   expectStatus(get('/healthz'), 200, 'GET /healthz');
   expectStatus(get('/api/health'), 204, 'GET /api/health');
   // A protected collection refuses an anonymous caller: proves that the authentication gate is in front of the handler.
-  expectStatus(get('/api/users', { headers: { Accept: 'application/json' } }), 401, 'GET /api/users without a token');
+  expectStatus(
+    get('/api/users', { headers: { Accept: 'application/json' } }),
+    401,
+    'GET /api/users without a token'
+  );
   sleep(1);
 }

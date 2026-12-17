@@ -276,7 +276,16 @@ fn cookie_should_not_be_set(world: &mut AppWorld, name: String) {
 
 #[then(expr = "the Set-Cookie header should contain {string}")]
 fn cookies_should_contain(world: &mut AppWorld, text: String) {
-    assert_header_contains(world, "set-cookie", &text);
+    // The names of the attributes of a cookie are case-insensitive: `HttpOnly` is sent as
+    // `httponly`.
+    let cookies = world.reply().header_values("set-cookie");
+    let wanted = text.to_ascii_lowercase();
+    assert!(
+        cookies
+            .iter()
+            .any(|cookie| cookie.to_ascii_lowercase().contains(&wanted)),
+        "no Set-Cookie contains {text:?}: {cookies:?}"
+    );
 }
 
 #[then(expr = "the Set-Cookie header should not contain {string}")]

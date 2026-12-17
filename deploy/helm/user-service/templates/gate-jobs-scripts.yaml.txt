@@ -13,5 +13,5 @@ data:
     {{- $content | toString | nindent 4 }}
   {{- end }}
   openapi-spec.yaml: |-
-    {{- .Files.Get "files/openapi-spec.yaml" | nindent 4 }}
+    {{- .Files.Get "files/openapi-spec.txt" | nindent 4 }}
 {{- end }}

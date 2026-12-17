@@ -493,7 +493,7 @@ impl AppWorld {
         if self.authorization.is_some() || self.principal.is_some() {
             open_session(&url, SESSION_ID).await;
         }
-        if let Some(principal) = &self.principal {
+        if let Some(principal) = self.principal_with_id().await {
             open_session(&url, &principal.session_id()).await;
         }
         let mut config = base_config();

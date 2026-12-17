@@ -417,6 +417,7 @@ fn pass_refresh_token(world: &mut AppWorld, id: &str, secret: &str, token: Strin
     pass(world, id, secret, json!({ "refresh_token": token }));
 }
 
+#[then(expr = "passing client id {string}, client secret {string} and refresh token")]
 #[given(expr = "passing client id {string}, client secret {string} and refresh token")]
 fn passing_refresh_token(world: &mut AppWorld, id: String, secret: String) {
     let token = world

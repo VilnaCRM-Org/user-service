@@ -69,7 +69,7 @@ struct Attributes {
     cors: bool,
 }
 
-/// The route file of the real router, as pretty JSON that ends with a newline.
+/// The route file of the real router, as JSON, formatted as Prettier does, that ends with a newline.
 #[must_use]
 pub fn json() -> String {
     render(&crate::openapi::document())
@@ -78,7 +78,102 @@ pub fn json() -> String {
 /// The route file of a document.
 #[must_use]
 pub fn render(document: &OpenApi) -> String {
-    format!("{:#}\n", routes(document))
+    let mut text = String::new();
+    let start = Place {
+        depth: 0,
+        column: 0,
+        comma: false,
+    };
+    write_value(&mut text, &routes(document), start);
+    text.push('\n');
+    text
+}
+
+/// The width at which Prettier breaks a line (`printWidth` of `.prettierrc.yml`), which the file
+/// has to respect for `make lint-prettier`.
+const PRINT_WIDTH: usize = 100;
+
+/// Where a value is written: its depth, the column where it starts and whether a comma follows.
+#[derive(Clone, Copy)]
+struct Place {
+    depth: usize,
+    column: usize,
+    comma: bool,
+}
+
+/// Writes `value` as Prettier prints JSON: objects with one member per line and the arrays of
+/// scalars on one line when that fits.
+fn write_value(out: &mut String, value: &Value, place: Place) {
+    match value {
+        Value::Object(members) if !members.is_empty() => write_object(out, members, place.depth),
+        Value::Array(items) if !items.is_empty() => write_array(out, items, place),
+        Value::Object(_)
+        | Value::Array(_)
+        | Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_) => out.push_str(&value.to_string()),
+    }
+}
+
+fn write_object(out: &mut String, members: &Map<String, Value>, depth: usize) {
+    let inner = depth.saturating_add(1);
+    let indent = "  ".repeat(inner);
+    out.push_str("{\n");
+    let count = members.len();
+    for (position, (key, member)) in members.iter().enumerate() {
+        let head = format!("{indent}{}: ", Value::String(key.clone()));
+        out.push_str(&head);
+        let last = position.saturating_add(1) == count;
+        let place = Place {
+            depth: inner,
+            column: head.len(),
+            comma: !last,
+        };
+        write_value(out, member, place);
+        out.push_str(if last { "\n" } else { ",\n" });
+    }
+    out.push_str(&"  ".repeat(depth));
+    out.push('}');
+}
+
+fn write_array(out: &mut String, items: &[Value], place: Place) {
+    let scalars = items
+        .iter()
+        .all(|item| !item.is_object() && !item.is_array());
+    let inline = format!(
+        "[{}]",
+        items
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let width = place
+        .column
+        .saturating_add(inline.len())
+        .saturating_add(usize::from(place.comma));
+    if scalars && width <= PRINT_WIDTH {
+        out.push_str(&inline);
+        return;
+    }
+    let inner = place.depth.saturating_add(1);
+    let indent = "  ".repeat(inner);
+    out.push_str("[\n");
+    let count = items.len();
+    for (position, item) in items.iter().enumerate() {
+        out.push_str(&indent);
+        let last = position.saturating_add(1) == count;
+        let item_place = Place {
+            depth: inner,
+            column: indent.len(),
+            comma: !last,
+        };
+        write_value(out, item, item_place);
+        out.push_str(if last { "\n" } else { ",\n" });
+    }
+    out.push_str(&"  ".repeat(place.depth));
+    out.push(']');
 }
 
 fn routes(document: &OpenApi) -> Value {

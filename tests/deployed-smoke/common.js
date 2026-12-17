@@ -26,5 +26,5 @@ export function get(path, params) {
 
 // check() with a label that names the request, so that a failed run says which check failed.
 export function expectStatus(response, status, label) {
-  return check(response, { [`${label} answers ${status}`]: (r) => r.status === status });
+  return check(response, { [`${label} answers ${status}`]: r => r.status === status });
 }

@@ -252,3 +252,25 @@ fn the_real_router_lists_its_health_probe_and_never_the_unrouted_paths() {
             .all(|route| !UNROUTED.contains(&route["pathPattern"].as_str().unwrap()))
     );
 }
+
+#[test]
+fn a_scalar_array_that_is_too_wide_is_written_one_item_per_line_and_an_empty_object_inline() {
+    let long = "x".repeat(60);
+    let value = json!({ "names": [long, long], "none": {}, "short": [1, true, null] });
+    let mut text = String::new();
+
+    let start = Place {
+        depth: 0,
+        column: 0,
+        comma: false,
+    };
+
+    write_value(&mut text, &value, start);
+
+    assert_eq!(
+        text,
+        format!(
+            "{{\n  \"names\": [\n    \"{long}\",\n    \"{long}\"\n  ],\n  \"none\": {{}},\n  \"short\": [1, true, null]\n}}"
+        )
+    );
+}

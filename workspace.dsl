@@ -93,6 +93,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 healthCheckApplication -> sharedDomain "Formats the error chain of a failed probe"
                 healthCheckInfrastructure -> healthCheckDomain "Implements HealthProbe"
                 healthCheckInfrastructure -> sharedDomain "Uses the Cache port"
+                healthCheckInfrastructure -> sharedInfrastructure "Reads the pool and its probe settings"
                 compositionRoot -> userApplication "Mounts routes and registers handlers"
                 compositionRoot -> userInfrastructure "Registers the repositories"
                 compositionRoot -> userDomain "Holds the repositories behind their ports"

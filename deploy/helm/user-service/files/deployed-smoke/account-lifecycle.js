@@ -23,13 +23,17 @@ const confirmationWaitSeconds = 30;
 export function setup() {
   requireBaseUrl();
   if (mailCatcher === '') {
-    throw new Error('MAIL_CATCHER_URL is required: the confirmation token is read from the mail catcher of the environment');
+    throw new Error(
+      'MAIL_CATCHER_URL is required: the confirmation token is read from the mail catcher of the environment'
+    );
   }
 }
 
 function confirmationToken(email) {
   for (let second = 0; second < confirmationWaitSeconds; second += 1) {
-    const found = http.get(`${mailCatcher}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`);
+    const found = http.get(
+      `${mailCatcher}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`
+    );
     const messages = found.status === 200 ? found.json('messages') : [];
     if (messages && messages.length > 0) {
       const message = http.get(`${mailCatcher}/api/v1/message/${messages[0].ID}`);
@@ -57,7 +61,9 @@ function deleteAccount(id, email, password) {
   if (signedIn.status !== 200) {
     return false;
   }
-  const params = { headers: Object.assign({ Accept: 'application/json' }, authorisation(signedIn)) };
+  const params = {
+    headers: Object.assign({ Accept: 'application/json' }, authorisation(signedIn)),
+  };
   const deleted = http.del(`${baseUrl}/api/users/${id}`, null, params);
   return deleted.status === 204;
 }
@@ -72,27 +78,27 @@ export default function accountLifecycle() {
     const registered = http.post(
       `${baseUrl}/api/users`,
       JSON.stringify({ email, initials: 'Smoke Test', password }),
-      jsonHeaders,
+      jsonHeaders
     );
     if (!expectStatus(registered, 201, 'POST /api/users')) {
       fail(`registration answered ${registered.status}`);
     }
     const idMatch = uuidPattern.exec(registered.body);
     accountId = idMatch ? idMatch[0] : null;
-    check(accountId, { 'the registration names the account id': (id) => id !== null });
+    check(accountId, { 'the registration names the account id': id => id !== null });
 
     const token = confirmationToken(email);
-    if (!check(token, { 'the confirmation mail arrived': (value) => value !== null })) {
+    if (!check(token, { 'the confirmation mail arrived': value => value !== null })) {
       fail(`no confirmation mail for ${email} within ${confirmationWaitSeconds} seconds`);
     }
     expectStatus(
       http.patch(`${baseUrl}/api/users/confirm`, JSON.stringify({ token }), mergePatchHeaders),
       200,
-      'PATCH /api/users/confirm',
+      'PATCH /api/users/confirm'
     );
     expectStatus(signIn(email, password), 200, 'POST /api/signin');
     deleted = accountId !== null && deleteAccount(accountId, email, password);
-    check(deleted, { 'the account is deleted': (value) => value === true });
+    check(deleted, { 'the account is deleted': value => value === true });
   } finally {
     if (accountId !== null && !deleted) {
       // A failed step: remove the account anyway. An unconfirmed account cannot sign in; it is the only residue and it

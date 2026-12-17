@@ -56,7 +56,7 @@ def markers(path):
 
 def sync_pairs(root):
     chart = root / CHART / "files"
-    pairs = [(root / SPEC, chart / "openapi-spec.yaml")]
+    pairs = [(root / SPEC, chart / "openapi-spec.txt")]
     pairs += [(source, chart / "deployed-smoke" / source.name) for source in sorted((root / SCRIPTS).glob("*.js"))]
     return pairs
 
