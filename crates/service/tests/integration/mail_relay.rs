@@ -214,6 +214,13 @@ async fn a_worker_that_stalls_after_its_claim_is_replaced_and_exactly_one_mail_r
 ) {
     let clock = clock();
     write(&pool, &clock, &[intent(42, "primary", true)]).await;
+    let wanted = format!("{}@example.com", sha_prefix(&pool, 42).await);
+    // Mailpit keeps the mail of earlier runs: count what this run adds.
+    let before = mailpit_message_ids()
+        .await
+        .iter()
+        .filter(|id| **id == wanted)
+        .count();
     let stalled = store(&pool, &clock).claim(TERMS).await.unwrap().unwrap();
     clock.advance(PAST_LEASE);
 
@@ -226,7 +233,13 @@ async fn a_worker_that_stalls_after_its_claim_is_replaced_and_exactly_one_mail_r
     assert_eq!(outcome, Outcome::Sent);
     assert!(!stale_renewal);
     assert!(!stale_write);
-    let wanted = format!("{}@example.com", sha_prefix(&pool, 42).await);
     let received = mailpit_message_ids().await;
-    assert_eq!(received.iter().filter(|id| **id == wanted).count(), 1);
+    assert_eq!(
+        received
+            .iter()
+            .filter(|id| **id == wanted)
+            .count()
+            .saturating_sub(before),
+        1
+    );
 }
