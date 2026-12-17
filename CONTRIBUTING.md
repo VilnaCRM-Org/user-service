@@ -1,70 +1,79 @@
-# Welcome to contributing guide <!-- omit in toc -->
+# Contributing
 
-Thank you for investing your time in contributing to our project!
+Thank you for helping. This guide explains how a change gets from an idea to the main branch.
 
-Read our [Code of Conduct](https://www.contributor-covenant.org/version/2/0/code_of_conduct/) to keep our community approachable and respectable.
+## Issue first
 
-In this guide you will get an overview of the contribution workflow from opening an issue, creating a PR, reviewing, and merging the PR.
+Open an issue before you write code, so the work has a number and a discussion. Use the bug report or feature request template. The issue number is part of the branch name, the commit subjects and the pull-request title.
 
-Use the table of contents icon on the top left corner of this document to get to a specific section of this guide quickly.
+## Branch naming
 
-## New contributor guide
+Branch from `main` and name the branch after the type and the issue, for example `feat/12-health-endpoint` or `fix/7-empty-page`.
 
-To get an overview of the project, read the [README](README.md). Here are some resources to help you get started with open source contributions:
+## Commit and pull-request title
 
-- [Finding ways to contribute to open source on GitHub](https://docs.github.com/en/get-started/exploring-projects-on-github/finding-ways-to-contribute-to-open-source-on-github)
-- [Set up Git](https://docs.github.com/en/get-started/quickstart/set-up-git)
-- [GitHub flow](https://docs.github.com/en/get-started/quickstart/github-flow)
-- [Collaborating with pull requests](https://docs.github.com/en/github/collaborating-with-pull-requests)
+Every commit subject and every pull-request title has the form:
 
-### Issues
+```text
+type(#issue): subject
+```
 
-#### Create a new issue
+- `type` is one of `feat`, `fix`, `refactor`, `build`, `chore`, `ci`, `docs`, `style`, `perf`, `test`.
+- The scope is mandatory: `#` followed by the issue number.
+- A colon and one space separate the scope from the subject.
+- The match is case-insensitive.
 
-If you spot a problem with this template, [search if an issue already exists](https://docs.github.com/en/github/searching-for-information-on-github/searching-on-github/searching-issues-and-pull-requests#search-by-the-title-body-or-comments). If a related issue doesn't exist, you can open a new issue using a relevant [issue form](https://github.com/VilnaCRM-Org/user-service/issues/new).
+Accepted: `feat(#12): add health endpoint`, `FIX(#7): handle empty page`.
 
-#### Solve an issue
+Rejected: `feat: add x` (no scope), `feat(api): add x` (scope is not an issue number), `feature(#12): add x` (unknown type), `feat(#12):missing space` (no space after the colon), `chore(release): v1.2.0 [skip ci]` (the release job writes this one itself; it never goes through a pull request).
 
-Scan through our [existing issues](https://github.com/VilnaCRM-Org/user-service/issues) to find one that interests you. You can narrow down the search using `labels` as filters. As a general rule, we don’t assign issues to anyone. If you find an issue to work on, you are welcome to open a PR with a fix.
+Pull requests are squash-merged, so the checked title becomes the commit subject on `main`. Dependabot and template-sync pull requests are exempt from the title check.
 
-### Make Changes
+### Version rules
 
-#### Make changes locally
+The release is computed from the commit subjects on `main` and the breaking-change footers of their bodies:
 
-1. Fork the repository.
+- `fix` raises the patch number.
+- `feat` raises the minor number.
+- A breaking change raises the major number, whatever the type; below `1.0.0` it raises the minor number instead.
+- The other types do not trigger a release unless they carry a breaking change.
 
-- Using GitHub Desktop:
+A breaking change is marked with a `BREAKING CHANGE:` footer: a line that starts with the upper-case token, a colon, a blank and a description, in the footer section of the commit message, the paragraphs at its end that each start with a footer such as `Refs: #12`. The same line elsewhere in the body, indented or inside a sentence is no footer. Pull requests are squash-merged with the setting "Pull request title and description" (see [`docs/repository-settings.md`](docs/repository-settings.md)), so the description becomes the body of the squash commit that the release reads: write the footer as the last paragraph of the pull-request description, after a blank line (see [`.github/AUTORELEASE.md`](.github/AUTORELEASE.md)). The title keeps the form `type(#issue): subject`, and the pull request carries the label `approved-breaking-change`.
 
-  - [Getting started with GitHub Desktop](https://docs.github.com/en/desktop/installing-and-configuring-github-desktop/getting-started-with-github-desktop) will guide you through setting up Desktop.
-  - Once Desktop is set up, you can use it to [fork the repo](https://docs.github.com/en/desktop/contributing-and-collaborating-using-github-desktop/cloning-and-forking-repositories-from-github-desktop)!
+## Hooks
 
-- Using the command line:
-  - [Fork the repo](https://docs.github.com/en/github/getting-started-with-github/fork-a-repo#fork-an-example-repository) so that you can make your changes without affecting the original project until you're ready to merge them.
+Install the Git hooks once per clone:
 
-2. Install or update to **Docker** and **Docker compose**. For more information, see [the README](README.md).
+```bash
+make install-hooks
+```
 
-3. Create a working branch and start with your changes!
+The hooks check the commit message and run the fast gates before a commit and the unit tests before a push. `make bootstrap` installs them as well.
 
-### Commit your update
+## Pull requests
 
-Commit the changes once you are happy with them. Don't forget to self-review to speed up the review process :zap:
+A pull request contains:
 
-**Note:** This project uses an auto-release workflow based on Conventional Commits. Please refer to the [Auto-Release Documentation](https://github.com/VilnaCRM-Org/user-service/blob/main/.github/AUTORELEASE.md#updating-versions) for guidance on writing commit messages that follow the required format.
+- a description of the change and `Closes #<issue>`;
+- the type of change;
+- how it was tested: the targets you ran, and the ones you did not run with the reason;
+- regenerated contract snapshots when the API changed;
+- an updated `workspace.dsl` when the architecture changed;
+- updated documentation.
 
-### Pull Request
+Run the verification list in the "Verification" section of [`AGENTS.md`](AGENTS.md) before you open the pull request. The list is kept in one place; do not copy it here.
 
-When you're finished with the changes, create a pull request, also known as a PR.
+### Approval labels
 
-- Fill the "Ready for review" template so that we can review your PR. This template helps reviewers understand your changes as well as the purpose of your pull request.
-- Don't forget to [link PR to issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/linking-a-pull-request-to-an-issue) if you are solving one.
-- Enable the checkbox to [allow maintainer edits](https://docs.github.com/en/github/collaborating-with-issues-and-pull-requests/allowing-changes-to-a-pull-request-branch-created-from-a-fork) so the branch can be updated for a merge.
-  Once you submit your PR, our team member will review your proposal. We may ask questions or request additional information.
-- We may ask for changes to be made before a PR can be merged, either using [suggested changes](https://docs.github.com/en/github/collaborating-with-issues-and-pull-requests/incorporating-feedback-in-your-pull-request) or pull request comments. You can apply suggested changes directly through the UI. You can make any other changes in your fork, then commit them to your branch.
-- As you update your PR and apply changes, mark each conversation as [resolved](https://docs.github.com/en/github/collaborating-with-issues-and-pull-requests/commenting-on-a-pull-request#resolving-conversations).
-- If you run into any merge issues, checkout this [git tutorial](https://github.com/skills/resolve-merge-conflicts) to help you resolve merge conflicts and other issues.
+- `approved-config-change`: a maintainer adds it when the pull request changes an item listed in `protected-config.toml`. Request it in the description, with the reason. Never change a threshold or a lint setting to get a gate to pass.
+- `approved-breaking-change`: a maintainer adds it when the pull request changes the API contract in a breaking way.
 
-### Your PR is merged!
+Without the label the change-control check fails.
 
-Congratulations :tada::tada: The our team thanks you :sparkles:.
+## Review and merge
 
-Now that you are part of the user service community.
+A maintainer reviews the pull request. Address comments with new commits; the squash merge keeps `main` linear and uses the pull-request title as the subject. Delete the branch after the merge.
+
+## Security
+
+Do not report vulnerabilities in an issue. Follow [`SECURITY.md`](SECURITY.md).

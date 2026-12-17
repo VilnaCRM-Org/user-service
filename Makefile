@@ -1,830 +1,566 @@
-# Load environment variables from .env.test
-include .env.test
-export OAUTH_ENCRYPTION_KEY
-export TWO_FACTOR_ENCRYPTION_KEY
+include make/tool-versions.mk
+include make/gates.mk
 
-# Parameters
-PROJECT       = user-service
-GIT_AUTHOR    = Kravalg
-LOAD_TEST_CONFIG = tests/Load/config.prod.json
-LOAD_TEST_COMPOSE_PROJECT ?= $(PROJECT)-load-tests
-LOAD_TEST_API_HOST ?= localhost
-LOAD_TEST_API_PORT ?= 18081
-LOAD_TEST_MAILCATCHER_SMTP_PORT ?= 1125
-LOAD_TEST_MAILCATCHER_HTTP_PORT ?= 1180
-LOAD_TEST_DELAY_BETWEEN_SCENARIOS ?= 0
-LOAD_TEST_RECOVERY_AFTER_SCENARIOS ?= cachePerformance
-LOAD_TEST_RECOVERY_SETTLE_SECONDS ?= 5
-LOAD_TEST_RESET_BEFORE_SCENARIOS ?= graphQLGetUsers
-MEMORY_SOAK_ROUNDS ?= 6
-MEMORY_SOAK_WARMUP_ROUNDS ?= 2
-MEMORY_SOAK_SETTLE_SECONDS ?= 5
-WORKER_MEMORY_STEP_TOLERANCE_KB ?= 2048
-WORKER_MEMORY_TOTAL_GROWTH_TOLERANCE_KB ?= 12288
-MEMORY_SOAK_SCENARIOS ?=
+.DEFAULT_GOAL := help
+SHELL := bash
+.SHELLFLAGS := -euo pipefail -c
 
-# Executables: local only
-SYMFONY_BIN   = symfony
-DOCKER        = docker
-DOCKER_COMPOSE = docker compose
-DOCKER_COMPOSE_LOAD_TEST = LOAD_TEST_API_PORT=$(LOAD_TEST_API_PORT) LOAD_TEST_MAILCATCHER_SMTP_PORT=$(LOAD_TEST_MAILCATCHER_SMTP_PORT) LOAD_TEST_MAILCATCHER_HTTP_PORT=$(LOAD_TEST_MAILCATCHER_HTTP_PORT) $(DOCKER_COMPOSE) -p $(LOAD_TEST_COMPOSE_PROJECT) -f docker-compose.load-tests.yml
-LOAD_TEST_RUNTIME_RECOVERY_ENV = LOAD_TEST_DELAY_BETWEEN_SCENARIOS="$(LOAD_TEST_DELAY_BETWEEN_SCENARIOS)" LOAD_TEST_RECOVERY_AFTER_SCENARIOS="$(LOAD_TEST_RECOVERY_AFTER_SCENARIOS)" LOAD_TEST_RECOVERY_SETTLE_SECONDS="$(LOAD_TEST_RECOVERY_SETTLE_SECONDS)" LOAD_TEST_RESET_BEFORE_SCENARIOS="$(LOAD_TEST_RESET_BEFORE_SCENARIOS)" LOAD_TEST_COMPOSE_PROJECT="$(LOAD_TEST_COMPOSE_PROJECT)" LOAD_TEST_CONFIG_FILE="$(LOAD_TEST_CONFIG)" LOAD_TEST_API_HOST="$(LOAD_TEST_API_HOST)" LOAD_TEST_API_PORT="$(LOAD_TEST_API_PORT)"
-DOCKER_COMPOSE_SCHEMATHESIS = $(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.schemathesis.yml
-# The Schemathesis image is pinned by digest inside scripts/schemathesis-validate.sh (single source of truth)
-SCHEMATHESIS_API_PORT ?= 8081
-SCHEMATHESIS_BASE_URL ?= http://localhost:$(SCHEMATHESIS_API_PORT)
-SCHEMATHESIS_CLIENT_ID ?= dc0bc6323f16fecd4224a3860ca894c5
-SCHEMATHESIS_CLIENT_SECRET ?= 8897b24436ac63e457fbd7d0bd5b678686c0cb214ef92fa9e8464fc7
-SCHEMATHESIS_AUTH = $(SCHEMATHESIS_CLIENT_ID):$(SCHEMATHESIS_CLIENT_SECRET)
+ifeq ($(origin PROJECT_NAME),undefined)
+PROJECT_NAME := $(or $(COMPOSE_PROJECT_NAME),$(shell basename "$(CURDIR)" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_\n-' '-'))
+endif
+export COMPOSE_PROJECT_NAME ?= $(PROJECT_NAME)
+export HOST_UID ?= $(shell id -u)
+export HOST_GID ?= $(shell id -g)
+export APP_IMAGE ?= $(PROJECT_NAME)-app:prod
+export DEV_IMAGE ?= $(PROJECT_NAME)-app:dev
+export LOAD_TEST_PROJECT ?= $(PROJECT_NAME)-load
+export LOAD_TEST_APP_PORT ?= 18081
+export BUILD_IMAGE ?= 1
+export DOCKER ?= docker
+export DOCKER_COMPOSE ?= docker compose
+DOCKER_RUN = $(DOCKER) run --rm --user $(HOST_UID):$(HOST_GID)
 
-# Executables
-EXEC_PHP      = $(DOCKER_COMPOSE) exec php
-EXEC_PHP_SCHEMATHESIS = $(DOCKER_COMPOSE_SCHEMATHESIS) exec php
-COMPOSER      = $(EXEC_PHP) composer
-GIT           = git
-EXEC_PHP_TEST_ENV = $(DOCKER_COMPOSE) exec -T -e APP_ENV=test php
-EXEC_PHP_TEST_ENV_NOTTY = $(DOCKER_COMPOSE) exec -T -e APP_ENV=test php
-EXEC_PHP_TEST_ENV_NODEBUG = $(DOCKER_COMPOSE) exec -T -e APP_ENV=test -e APP_DEBUG=0 php
-EXEC_PHP_PROD_ENV_NODEBUG = $(DOCKER_COMPOSE) exec -T -e APP_ENV=prod -e APP_DEBUG=0 php
-PASSKEY_CI_PRODUCTION_ENV = -e APP_ENV=prod -e APP_DEBUG=0 -e PASSKEY_RP_ID=example.com -e PASSKEY_RP_NAME=VilnaCRM -e PASSKEY_ALLOWED_ORIGINS=https://example.com -e PASSKEY_TIMEOUT_SECONDS=300 -e PASSKEY_CHALLENGE_TTL_SECONDS=300 -e PASSKEY_PRODUCTION_TRAFFIC_ENABLED=false -e PASSKEY_PRODUCTION_MONITORING_READY=false -e OAUTH_ENCRYPTION_KEY_TYPE=plain -e APP_SECRET=$(PASSKEY_CI_APP_SECRET) -e MONGODB_URL=mongodb://$(PASSKEY_CI_DB_USER):$(PASSKEY_CI_DB_PASSWORD)@database:27017
-# CI-only production-mode credentials: prod refuses the committed APP_SECRET and DB password.
-# Random per make invocation (':=' evaluates them once), never committed, so copying this target
-# into a deployment cannot yield a secret that passes the boot guard.
-PASSKEY_CI_APP_SECRET := $(shell head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
-PASSKEY_CI_DB_USER = passkey_ci
-PASSKEY_CI_DB_PASSWORD := $(shell head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
-PASSKEY_CI_DB_USER_SCRIPT = const admin = db.getSiblingDB("admin"); const user = {pwd: "$(PASSKEY_CI_DB_PASSWORD)", roles: ["readWriteAnyDatabase", "dbAdminAnyDatabase"]}; if (admin.getUser("$(PASSKEY_CI_DB_USER)") === null) { admin.createUser(Object.assign({user: "$(PASSKEY_CI_DB_USER)"}, user)); } else { admin.updateUser("$(PASSKEY_CI_DB_USER)", user); }
-EXEC_PHP_LOAD_TEST_ENV = $(DOCKER_COMPOSE_LOAD_TEST) exec -e APP_ENV=load_test php
-EXEC_PHP_LOAD_TEST_ENV_NODEBUG = $(DOCKER_COMPOSE_LOAD_TEST) exec -e APP_ENV=load_test -e APP_DEBUG=0 php
+ifeq ($(strip $(CI)),)
+export COMPOSE_PROFILES ?= docs
+else
+export COMPOSE_PROFILES ?=
+export CARGO_BUILD_WARNINGS ?= deny
+endif
+ci: export CARGO_BUILD_WARNINGS ?= deny
 
-# Alias
-SYMFONY       = $(EXEC_PHP) bin/console
-SYMFONY_TEST_ENV = $(EXEC_PHP_TEST_ENV) bin/console
-SYMFONY_TEST_ENV_NODEBUG = $(EXEC_PHP_TEST_ENV_NODEBUG) bin/console
-SYMFONY_PROD_ENV_NODEBUG = $(EXEC_PHP_PROD_ENV_NODEBUG) bin/console
-SYMFONY_LOAD_TEST_ENV = $(EXEC_PHP_LOAD_TEST_ENV) bin/console
-SYMFONY_LOAD_TEST_ENV_NODEBUG = $(EXEC_PHP_LOAD_TEST_ENV_NODEBUG) bin/console
-
-# Executables: vendors
-BEHAT         = php -d memory_limit=-1 ./vendor/bin/behat --stop-on-failure -n features
-BEHAT_ENV     = env APP_ENV=test APP_DEBUG=0
-PHPUNIT       = ./vendor/bin/phpunit
-PSALM         = ./vendor/bin/psalm
-PHP_CS_FIXER  = ./vendor/bin/php-cs-fixer
-DEPTRAC       = ./vendor/bin/deptrac
-INFECTION     = ./vendor/bin/infection
-INFECTION_THREADS ?= 4
-INFECTION_COVERAGE_DIR = /tmp/infection
-
-# Misc
-.DEFAULT_GOAL = help
-.RECIPEPREFIX +=
-.PHONY: \
-	ai-review-loop \
-	all \
-	all-tests \
-	average-load-tests \
-	bats \
-	behat \
-	bmad-fr-nfr-review-gate \
-	bmalph-claude \
-	bmalph-codex \
-	bmalph-init \
-	bmalph-install \
-	bmalph-setup \
-	build \
-	build-k6-docker \
-	build-spectral-docker \
-	cache-clear \
-	cache-performance-load-tests \
-	cache-performance-tests \
-	cache-warmup \
-	check-jwt-key-permissions \
-	check-requirements \
-	check-security \
-	check-workflow-secret-isolation \
-	ci \
-	ci-deptrac \
-	ci-mutation \
-	ci-preflight \
-	ci-sequential \
-	ci-static-analysis \
-	ci-tests-and-openapi \
-	clean \
-	clear-test-expression-language-caches \
-	commands \
-	composer-validate \
-	coverage-html \
-	coverage-xml \
-	create-oauth-client \
-	deptrac \
-	deptrac-debug \
-	doctrine-migrations-generate \
-	doctrine-migrations-migrate \
-	down \
-	execute-load-tests-script \
-	generate-graphql-spec \
-	generate-openapi-spec \
-	help \
-	infection \
-	install \
-	integration-tests \
-	load-fixtures \
-	load-tests \
-	lint-workflows \
-	logs \
-	memory-load-soak-tests \
-	memory-load-soak-tests-full \
-	memory-tests \
-	new-logs \
-	openapi-diff \
-	passkey-ci-production-readiness \
-	passkey-production-readiness \
-	passkey-test-readiness \
-	phpcsfixer \
-	phpcsfixer-check \
-	phpinsights \
-	phpinsights-ci \
-	phpmd \
-	pr-comments \
-	pr-comments-all \
-	pr-comments-current \
-	pr-comments-to-file \
-	ps \
-	psalm \
-	psalm-security \
-	psalm-security-report \
-	purge \
-	reset-db \
-	schemathesis-validate \
-	setup-load-test-db \
-	setup-test-db \
-	sh \
-	smoke-load-tests \
-	spike-load-tests \
-	start \
-	start-memory-tests \
-	start-prod-loadtest \
-	stop \
-	stop-prod-loadtest \
-	stress-load-tests \
-	test \
-	test-poc-publisher \
-	tests-with-coverage \
-	unit-tests \
-	up \
-	update \
-	update-public-suffix-list \
-	validate-configuration \
-	validate-openapi-spec
-
-all: ci
-clean: purge
-test: all-tests
-
-# Conditional execution based on CI environment variable
-EXEC_ENV ?= $(EXEC_PHP_TEST_ENV)
-ifeq ($(CI),1)
-  EXEC_ENV =
+EXEC_ENV := TEST_SEED PROPTEST_RNG_SEED CONFIG_CHANGE_APPROVED CARGO_BUILD_WARNINGS DATABASE_STATEMENT_TIMEOUT
+EXEC :=
+ifneq ($(filter 1 true,$(RUN_IN_CONTAINER)),)
+ifeq ($(strip $(CI))$(strip $(IN_DEV_CONTAINER)),)
+EXEC := $(DOCKER_COMPOSE) exec -T --user $(HOST_UID):$(HOST_GID) $(foreach v,$(EXEC_ENV),-e $(v)) app
+endif
 endif
 
-# Variables for environment and commands
-FIXER_ENV = PHP_CS_FIXER_IGNORE_ENV=1
-PHP_CS_FIXER_CMD = php ./vendor/bin/php-cs-fixer fix $(git ls-files -om --exclude-standard) --allow-risky=yes --config .php-cs-fixer.dist.php
-COVERAGE_CMD = php -d memory_limit=-1 ./vendor/bin/phpunit --coverage-text
-MEMORY_COVERAGE_CMD = php -d memory_limit=-1 ./vendor/bin/phpunit --configuration=phpunit.memory.xml.dist --coverage-text
+# The test targets run on the test database of .env.test: a DATABASE_URL exported in the caller's shell (sqlx-cli users
+# often have one that names the development database) is removed first, every other caller value still wins.
+TEST_ENV = env -u DATABASE_URL scripts/with-env.sh .env .env.test --
 
-GITHUB_HOST ?= github.com
-FORMAT ?= markdown
-BMALPH_PLATFORM ?= codex
+# Caller-settable variables (a value set by the caller always wins, FR64). `CARGO_BUILD_WARNINGS` is declared in
+# the header above and must stay undefined until then, because of the target-specific line for `ci`.
+RUN_IN_CONTAINER ?=
+CI ?=
+IN_DEV_CONTAINER ?=
+DEPS ?= database localstack
+base_ref ?= origin/main
+SCHEMATHESIS_URL ?= http://localhost:$(LOAD_TEST_APP_PORT)
+scenario ?=
+runSmoke ?= true
+runAverage ?= true
+runStress ?= true
+runSpike ?= true
+LOCAL_MODE_ENV ?= false
+region ?=
+ami ?=
+instance_type ?=
+instance_tag ?=
+role ?=
+branch ?=
+repo_url ?=
+security_group ?=
+load_target ?=
+name ?=
+group ?=
+context ?=
+MUTANTS_SHARD ?=
+MUTANTS_IN_PLACE ?=
+ARCH_ARGS ?=
+DENY_ARGS ?=
+BATS_PATH ?= tests/CLI/bats
+BATS_ARGS ?=
+DOCKERFILES ?= Dockerfile
+IMAGE_TO_SCAN ?=
+BMALPH_PLATFORM ?= claude-code
 BMALPH_DRY_RUN ?= false
 
-define DOCKER_EXEC_WITH_ENV
-$(DOCKER_COMPOSE) exec -e $(1) php $(2)
+# Helpers of the recipes.
+REQUIRE_DOCKER = @$(DOCKER) info >/dev/null 2>&1 || { echo 'This target needs a reachable container engine (docker).' >&2; exit 2; }
+NODE_RUN = $(DOCKER_RUN) -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -v "$(CURDIR):/repo" -w /repo/tests/Load $(NODE_IMAGE)
+BATS = $(if $(wildcard .tools/bats/core/bin/bats),.tools/bats/core/bin/bats,bats)
+SCHEMATHESIS_RUN = $(DOCKER) run --rm --network host -v "$(CURDIR)/.github/openapi-spec:/data:ro" $(SCHEMATHESIS_IMAGE) run /data/spec.yaml --url $(SCHEMATHESIS_URL) $(SCHEMATHESIS_FLAGS)
+AWS_OPTIONS = $(if $(region),-r "$(region)") $(if $(ami),-a "$(ami)") $(if $(instance_type),-t "$(instance_type)") $(if $(instance_tag),-i "$(instance_tag)") $(if $(role),-o "$(role)") $(if $(branch),-b "$(branch)") $(if $(repo_url),-u "$(repo_url)") $(if $(security_group),-s "$(security_group)") $(if $(load_target),-l "$(load_target)")
+PRETTIER_REPO_ARGS = --config /repo/.prettierrc.yml --ignore-path /repo/.gitignore --ignore-path /repo/.prettierignore /repo
+PNPM_INSTALL = corepack pnpm install --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store
+
+# The seven stages of `make ci` (DD-02), in order; `ci-list` prints the targets of all of them.
+CI_PREFLIGHT_TARGETS := validate-configuration validate-invariants secrets-scan lint-repo lint-load-tests validate-architecture-model
+CI_STATIC_ANALYSIS_TARGETS := format-check validate-manifest check-crate-isolation static-analysis complexity architecture check-security unused-dependencies check-requirements docs-check
+CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests
+CI_CONTRACTS_TARGETS := validate-contract-snapshots validate-openapi-spec openapi-diff graphql-diff
+CI_MUTATION_TARGETS := mutation-tests-diff
+CI_DELIVERY_TARGETS := build-prod-image image-scan schemathesis-validate smoke-load-tests
+CI_CLI_TARGETS := bats
+CI_GATES = $(CI_PREFLIGHT_TARGETS) $(CI_STATIC_ANALYSIS_TARGETS) $(CI_TESTS_TARGETS) $(CI_CONTRACTS_TARGETS) $(CI_MUTATION_TARGETS) $(CI_DELIVERY_TARGETS) $(CI_CLI_TARGETS)
+
+# A stage of `make ci` has no gate list of its own: its recipe is generated from the CI_*_TARGETS variable that
+# `ci-list`, the invariants check and AGENTS.md read. One recipe line per gate, so the first failing gate stops the stage.
+define NEWLINE
+
+
 endef
+# The make that runs this Makefile, handed to the doctor. The indirection keeps `make -n` from running the doctor
+# (a recipe line that names MAKE literally is executed even in a dry run).
+DOCTOR_MAKE = $(MAKE)
+STAGE_RECIPE = $(foreach gate,$(1),@$(MAKE) --no-print-directory $(gate)$(NEWLINE))
 
-# Conditional execution based on CI environment variable
-ifeq ($(CI),1)
-    RUN_PHP_CS_FIXER = $(FIXER_ENV) $(PHP_CS_FIXER_CMD)
-    RUN_TESTS_COVERAGE = XDEBUG_MODE=coverage $(COVERAGE_CMD)
+# ---------------------------------------------------------------------------------------------------------------
+# Lifecycle
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: help doctor bootstrap start up start-deps ensure-deps ensure-database build stop down sh logs new-logs purge clean
+
+help: ## Show this help
+	@printf '%s\n' 'Usage:' '  make [target] [arg="val"...]' 'Targets:'
+	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | LC_ALL=C sort -t: -k1,1 | awk 'BEGIN {FS = ":.*## "} {printf "%-28s %s\n", $$1, $$2}'
+
+doctor: ## Check host prerequisites and pinned tool versions
+	@MAKE_COMMAND="$(DOCTOR_MAKE)" scripts/doctor.sh
+
+bootstrap: ## Prepare a fresh clone: check, install tools, hooks, build, start, migrate
+	MAKE_COMMAND="$(DOCTOR_MAKE)" scripts/doctor.sh --prerequisites
+ifeq ($(EXEC),)
+	@$(MAKE) --no-print-directory install
 else
-    RUN_PHP_CS_FIXER = $(call DOCKER_EXEC_WITH_ENV,$(FIXER_ENV),$(PHP_CS_FIXER_CMD))
-    RUN_TESTS_COVERAGE = $(call DOCKER_EXEC_WITH_ENV,APP_ENV=test -e XDEBUG_MODE=coverage,$(COVERAGE_CMD))
+	scripts/install-bats.sh
 endif
-RUN_MEMORY_TESTS_COVERAGE = $(call DOCKER_EXEC_WITH_ENV,APP_ENV=test -e XDEBUG_MODE=coverage,$(MEMORY_COVERAGE_CMD))
+	@$(MAKE) --no-print-directory install-hooks
+	MAKE_COMMAND="$(DOCTOR_MAKE)" scripts/doctor.sh
+	@$(MAKE) --no-print-directory start
+	@scripts/with-env.sh .env -- bash -c 'echo "Service:   http://localhost:$${APP_PORT}/ping"; echo "API docs:  http://localhost:$${APP_PORT}/api/docs"; echo "GraphQL:   http://localhost:$${APP_PORT}/api/graphql"; echo "Diagrams:  http://localhost:$${STRUCTURIZR_PORT}/workspace/1/diagrams (profile docs)"'
 
+start: ## Build missing or stale images, start the development environment and wait until it is healthy
+	$(REQUIRE_DOCKER)
+	$(DOCKER_COMPOSE) up --detach --wait --wait-timeout 900 $(if $(filter 0,$(BUILD_IMAGE)),--no-build,--build)
 
-#Input
-CLIENT_NAME ?= default_value
+up: start ## Alias of start
 
-export SYMFONY
+start-deps: ## Start the backing services named in DEPS if they are not running and wait until they are healthy
+	$(REQUIRE_DOCKER)
+	$(DOCKER_COMPOSE) up --detach --wait --no-recreate $(DEPS)
 
-help:
-	@printf "\033[33mUsage:\033[0m\n  make [target] [arg=\"val\"...]\n\n\033[33mTargets:\033[0m\n"
-	@grep -h -E '^[-a-zA-Z0-9_\.\/]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[32m%-15s\033[0m %s\n", $$1, $$2}'
+ensure-deps: ## Start PostgreSQL and LocalStack unless this shell is the development container
+	@[ "$(IN_DEV_CONTAINER)" = 1 ] || $(MAKE) --no-print-directory start-deps
 
+ensure-database: ## Start PostgreSQL unless this shell is the development container
+	@[ "$(IN_DEV_CONTAINER)" = 1 ] || $(MAKE) --no-print-directory start-deps DEPS=database
 
-bmalph-install: ## Install and verify BMALPH for BMALPH_PLATFORM=codex|claude-code
-	bash scripts/local-coder/install-bmalph.sh --platform "$(BMALPH_PLATFORM)"
-
-bmalph-codex: ## Install and verify BMALPH for Codex
-	@$(MAKE) bmalph-install BMALPH_PLATFORM=codex
-
-bmalph-claude: ## Install and verify BMALPH for Claude Code
-	@$(MAKE) bmalph-install BMALPH_PLATFORM=claude-code
-
-bmalph-init: ## Initialize BMALPH for current project; set BMALPH_DRY_RUN=true to preview safely
-	bash scripts/local-coder/install-bmalph.sh --platform "$(BMALPH_PLATFORM)" --init $(if $(filter true TRUE 1 yes YES,$(BMALPH_DRY_RUN)),--dry-run,)
-
-bmalph-setup: ## Install and initialize BMALPH for current project; defaults to BMALPH_PLATFORM=codex
-	@$(MAKE) bmalph-init BMALPH_PLATFORM="$(BMALPH_PLATFORM)" BMALPH_DRY_RUN="$(BMALPH_DRY_RUN)"
-
-
-ai-review-loop: ## Run local AI code review + fix loop (Codex default)
-	./scripts/ai-review-loop.sh
-
-bmad-fr-nfr-review-gate: ## Run BMAD spec-driven FR/NFR review gate; set BMAD_REVIEW_SPEC_PATH=specs/my-bundle
-	@if [ -z "$${BMAD_REVIEW_SPEC_PATH:-}" ] && [ -z "$${AI_REVIEW_SPEC_PATH:-}" ]; then \
-		echo "Error: BMAD_REVIEW_SPEC_PATH or AI_REVIEW_SPEC_PATH is required, for example specs/my-bundle"; \
-		exit 1; \
-	fi
-	@./scripts/bmad-fr-nfr-review-gate.sh \
-		--spec "$${BMAD_REVIEW_SPEC_PATH:-$${AI_REVIEW_SPEC_PATH}}" \
-		$${BMAD_REVIEW_MANUAL_EVIDENCE:+--manual-evidence "$${BMAD_REVIEW_MANUAL_EVIDENCE}"} \
-		$${BMAD_REVIEW_PR:+--pr "$${BMAD_REVIEW_PR}"} \
-		$${BMAD_REVIEW_BASE:+--base "$${BMAD_REVIEW_BASE}"} \
-		$${BMAD_REVIEW_MAX_ITER:+--max-iter "$${BMAD_REVIEW_MAX_ITER}"} \
-		$${BMAD_REVIEW_VERIFY_CMD:+--verify-cmd "$${BMAD_REVIEW_VERIFY_CMD}"} \
-		$${BMAD_REVIEW_LOG_DIR:+--log-dir "$${BMAD_REVIEW_LOG_DIR}"} \
-		$${BMAD_REVIEW_IMPACT_CONTEXT:+--impact-context "$${BMAD_REVIEW_IMPACT_CONTEXT}"} \
-		$${BMAD_REVIEW_AGENTS:+--agents "$${BMAD_REVIEW_AGENTS}"}
-
-bats: ## Run tests for bash commands
-	bats tests/CLI/bats/*_tests.bats
-
-phpcsfixer: ## A tool to automatically fix PHP Coding Standards issues
-	$(RUN_PHP_CS_FIXER)
-
-phpcsfixer-check: ## Check the committed PHP files against the coding standards without modifying them (dry run with diff)
-	$(RUN_PHP_CS_FIXER) --dry-run --diff --path-mode=intersection $$(git ls-files -- '*.php')
-
-composer-validate: ## The validate command validates a given composer.json and composer.lock
-	$(COMPOSER) validate --strict
-
-check-requirements: ## Checks requirements for running Symfony and gives useful recommendations to optimize PHP for Symfony.
-	$(EXEC_ENV) $(SYMFONY_BIN) check:requirements
-
-check-security: ## Checks security issues in project dependencies. Without arguments, it looks for a "composer.lock" file in the current directory. Pass it explicitly to check a specific "composer.lock" file.
-	$(EXEC_ENV) $(SYMFONY_BIN) security:check
-
-check-jwt-key-permissions: ## Verify JWT key permissions are correct (AC: NFR-61, RC-03 fix)
-	@echo "🔐 Checking JWT key permissions..."
-	@PRIVATE_PERMS=$$(stat -c %a config/jwt/private.pem 2>/dev/null || stat -f %A config/jwt/private.pem 2>/dev/null || echo "ERROR"); \
-	PUBLIC_PERMS=$$(stat -c %a config/jwt/public.pem 2>/dev/null || stat -f %A config/jwt/public.pem 2>/dev/null || echo "ERROR"); \
-	if [ "$$PRIVATE_PERMS" != "600" ]; then \
-		echo "❌ CRITICAL: private.pem has permissions $$PRIVATE_PERMS (expected 600)"; \
-		echo "   Run: chmod 600 config/jwt/private.pem"; \
-		exit 1; \
-	fi; \
-	if [ "$$PUBLIC_PERMS" != "644" ]; then \
-		echo "❌ ERROR: public.pem has permissions $$PUBLIC_PERMS (expected 644)"; \
-		echo "   Run: chmod 644 config/jwt/public.pem"; \
-		exit 1; \
-	fi; \
-	echo "✅ JWT key permissions are correct (private: 600, public: 644)"
-
-psalm: ## A static analysis tool for finding errors in PHP applications
-	$(EXEC_ENV) $(PSALM)
-
-psalm-security: ## Psalm security analysis
-	$(EXEC_ENV) $(PSALM) --taint-analysis
-
-psalm-security-report: ## Psalm security analysis with SARIF output
-	$(EXEC_ENV) $(PSALM) --taint-analysis --report=results.sarif
-
-phpmd: ## Instant PHP MD quality checks, static analysis, and complexity insights
-	$(EXEC_ENV) ./vendor/bin/phpmd src ansi codesize,design,cleancode --exclude vendor
-	$(EXEC_ENV) ./vendor/bin/phpmd tests ansi phpmd.tests.xml --exclude vendor,tests/CLI/bats/php
-
-phpinsights: phpmd ## Instant PHP quality checks, static analysis, and complexity insights
-	$(EXEC_ENV) ./vendor/bin/phpinsights --no-interaction --flush-cache --fix --ansi --disable-security-check
-	$(EXEC_ENV) ./vendor/bin/phpinsights analyse tests --no-interaction --flush-cache --fix --disable-security-check --config-path=phpinsights-tests.php
-
-phpinsights-ci: phpmd ## Strict PHP Insights analysis for CI (no --fix, so the committed code is scored as-is)
-	$(EXEC_ENV) ./vendor/bin/phpinsights --no-interaction --flush-cache --ansi --disable-security-check
-	$(EXEC_ENV) ./vendor/bin/phpinsights analyse tests --no-interaction --flush-cache --disable-security-check --config-path=phpinsights-tests.php
-
-unit-tests: ## Run unit tests with the 100% line-coverage gate (UNIT_COVERAGE_CLOVER=<path> also writes a clover file)
-	@echo "Running unit tests with coverage requirement of 100%..."
-	@bash -c 'set -o pipefail; $(RUN_TESTS_COVERAGE) --testsuite=Unit $(if $(UNIT_COVERAGE_CLOVER),--coverage-clover $(UNIT_COVERAGE_CLOVER)) 2>&1 | tee /tmp/phpunit_output.txt'; \
-	status=$$?; \
-	if [ $$status -ne 0 ]; then \
-		echo "❌ TEST FAILURE: Some unit tests failed"; \
-		exit $$status; \
-	fi
-	@./scripts/check-line-coverage.sh /tmp/phpunit_output.txt
-
-deptrac: ## Check directory structure
-	$(EXEC_ENV) $(DEPTRAC) analyse --config-file=deptrac.yaml --report-uncovered --fail-on-uncovered
-
-deptrac-debug: ## Find files unassigned for Deptrac
-	$(EXEC_ENV) $(DEPTRAC) debug:unassigned --config-file=deptrac.yaml
-
-behat: setup-test-db clear-test-expression-language-caches ## A php framework for autotesting business expectations
-	APP_ENV=test APP_DEBUG=0 $(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack kafka
-	$(EXEC_ENV) $(BEHAT_ENV) $(BEHAT)
-
-integration-tests: setup-test-db ## Run integration tests
-	$(RUN_TESTS_COVERAGE) --testsuite=Integration
-
-memory-tests: setup-test-db ## Run memory leak tests with 100% suite coverage and endpoint inventory enforcement
-	@echo "Running memory leak tests with strict inventory and coverage requirements..."
-	@bash -c 'set -o pipefail; $(RUN_MEMORY_TESTS_COVERAGE) 2>&1 | tee /tmp/phpunit_memory_output.txt'; \
-	status=$$?; \
-	if [ $$status -ne 0 ]; then \
-		echo "❌ TEST FAILURE: Some memory leak tests failed"; \
-		exit $$status; \
-	fi
-	@./scripts/check-line-coverage.sh /tmp/phpunit_memory_output.txt "Memory suite"
-
-cache-performance-tests: setup-test-db ## Run cache performance integration tests
-	$(EXEC_ENV) $(PHPUNIT) tests/Integration/User/Infrastructure/Repository/CachePerformanceTest.php --testdox
-
-tests-with-coverage: ## Run tests with coverage
-	$(RUN_TESTS_COVERAGE) --coverage-clover /coverage/coverage.xml
-
-setup-test-db: ## Create database for testing purposes
-	$(SYMFONY_TEST_ENV) c:c
-	$(SYMFONY_TEST_ENV_NODEBUG) c:c
-	@echo "Recreating MongoDB schema for testing..."
-	@$(SYMFONY_TEST_ENV) doctrine:mongodb:schema:drop 2>&1 || true
-	$(SYMFONY_TEST_ENV) doctrine:mongodb:schema:create
-	@echo "Ensuring JWT keypair exists for test environment..."
-	$(SYMFONY_TEST_ENV) lexik:jwt:generate-keypair --skip-if-exists
-	@echo "Seeding test OAuth client..."
-	$(SYMFONY_TEST_ENV) app:seed-test-oauth-client
-	@echo "✅ Test database ready"
-
-clear-test-expression-language-caches:
-	$(SYMFONY_TEST_ENV) cache:pool:clear cache.validator_expression_language
-	$(SYMFONY_TEST_ENV) cache:pool:clear cache.security_expression_language
-	$(SYMFONY_TEST_ENV) cache:pool:clear cache.security_is_granted_attribute_expression_language
-	$(SYMFONY_TEST_ENV) cache:pool:clear cache.security_is_csrf_token_valid_attribute_expression_language
-
-setup-load-test-db: ## Create database for load testing purposes
-	$(SYMFONY_LOAD_TEST_ENV) c:c
-	$(SYMFONY_LOAD_TEST_ENV_NODEBUG) c:c
-	@echo "Recreating MongoDB schema for load testing..."
-	@$(SYMFONY_LOAD_TEST_ENV) doctrine:mongodb:schema:drop --skip-search-indexes 2>&1 || true
-	$(SYMFONY_LOAD_TEST_ENV) doctrine:mongodb:schema:create --skip-search-indexes
-	@echo "Ensuring JWT keypair exists for load-test environment..."
-	$(SYMFONY_LOAD_TEST_ENV) lexik:jwt:generate-keypair --skip-if-exists
-	@echo "Seeding test OAuth client..."
-	$(SYMFONY_LOAD_TEST_ENV) app:seed-test-oauth-client
-	@echo "✅ Load-test database ready"
-
-all-tests: unit-tests integration-tests behat ## Run unit, integration and e2e tests
-
-LOAD_TEST_PREPARE_OAUTH_CLIENT = LOAD_TEST_COMPOSE_PROJECT="$(LOAD_TEST_COMPOSE_PROJECT)" LOAD_TEST_COMPOSE_FILE="docker-compose.load-tests.yml" LOAD_TEST_CONFIG_FILE="$(LOAD_TEST_CONFIG)" LOAD_TEST_API_PORT="$(LOAD_TEST_API_PORT)" LOAD_TEST_MAILCATCHER_SMTP_PORT="$(LOAD_TEST_MAILCATCHER_SMTP_PORT)" LOAD_TEST_MAILCATCHER_HTTP_PORT="$(LOAD_TEST_MAILCATCHER_HTTP_PORT)" tests/Load/load-tests-prepare-oauth-client.sh
-LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES = $(DOCKER_COMPOSE_LOAD_TEST) restart php && $(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php
-LOAD_TEST_WAIT_OAUTH_CLIENT_POOL = LOAD_TEST_API_HOST=$(LOAD_TEST_API_HOST) LOAD_TEST_API_PORT=$(LOAD_TEST_API_PORT) LOAD_TEST_CONFIG_FILE="$(LOAD_TEST_CONFIG)" bash tests/Load/wait-for-oauth-client-pool.sh
-
-smoke-load-tests: build-k6-docker ## Run load tests with minimal load
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
-	$(MAKE) setup-load-test-db
-	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
-	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
-	$(LOAD_TEST_WAIT_OAUTH_CLIENT_POOL)
-	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-smoke-load-tests.sh
-
-average-load-tests: build-k6-docker ## Run load tests with average load
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
-	$(MAKE) setup-load-test-db
-	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
-	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
-	$(LOAD_TEST_WAIT_OAUTH_CLIENT_POOL)
-	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-average-load-tests.sh
-
-stress-load-tests: build-k6-docker ## Run load tests with high load
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
-	$(MAKE) setup-load-test-db
-	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
-	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
-	$(LOAD_TEST_WAIT_OAUTH_CLIENT_POOL)
-	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-stress-load-tests.sh
-
-spike-load-tests: build-k6-docker ## Run load tests with a spike of extreme load
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
-	$(MAKE) setup-load-test-db
-	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
-	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
-	$(LOAD_TEST_WAIT_OAUTH_CLIENT_POOL)
-	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-spike-load-tests.sh
-
-load-tests: build-k6-docker ## Run load tests
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
-	$(MAKE) setup-load-test-db
-	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
-	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
-	$(LOAD_TEST_WAIT_OAUTH_CLIENT_POOL)
-	$(LOAD_TEST_RUNTIME_RECOVERY_ENV) tests/Load/run-load-tests.sh
-
-memory-load-soak-tests: build-k6-docker ## Run repeated worker-mode smoke load tests and fail on leak signals
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
-	$(MAKE) setup-load-test-db
-	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
-	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
-	$(LOAD_TEST_WAIT_OAUTH_CLIENT_POOL)
-	MEMORY_SOAK_ROUNDS=$(MEMORY_SOAK_ROUNDS) MEMORY_SOAK_WARMUP_ROUNDS=$(MEMORY_SOAK_WARMUP_ROUNDS) MEMORY_SOAK_SETTLE_SECONDS=$(MEMORY_SOAK_SETTLE_SECONDS) WORKER_MEMORY_STEP_TOLERANCE_KB=$(WORKER_MEMORY_STEP_TOLERANCE_KB) WORKER_MEMORY_TOTAL_GROWTH_TOLERANCE_KB=$(WORKER_MEMORY_TOTAL_GROWTH_TOLERANCE_KB) MEMORY_SOAK_SCENARIOS="$(MEMORY_SOAK_SCENARIOS)" tests/Load/run-worker-memory-soak.sh
-
-memory-load-soak-tests-full: build-k6-docker ## Run exhaustive worker-mode smoke load tests across every load scenario
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
-	$(MAKE) setup-load-test-db
-	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
-	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
-	$(LOAD_TEST_WAIT_OAUTH_CLIENT_POOL)
-	MEMORY_SOAK_ROUNDS=$(MEMORY_SOAK_ROUNDS) MEMORY_SOAK_WARMUP_ROUNDS=$(MEMORY_SOAK_WARMUP_ROUNDS) MEMORY_SOAK_SETTLE_SECONDS=$(MEMORY_SOAK_SETTLE_SECONDS) WORKER_MEMORY_STEP_TOLERANCE_KB=$(WORKER_MEMORY_STEP_TOLERANCE_KB) WORKER_MEMORY_TOTAL_GROWTH_TOLERANCE_KB=$(WORKER_MEMORY_TOTAL_GROWTH_TOLERANCE_KB) MEMORY_SOAK_SCENARIOS="$$(./tests/Load/get-worker-memory-soak-scenarios.sh | paste -sd, -)" tests/Load/run-worker-memory-soak.sh
-
-execute-load-tests-script: build-k6-docker ## Execute single load test scenario.
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
-	$(MAKE) setup-load-test-db
-	$(LOAD_TEST_PREPARE_OAUTH_CLIENT)
-	$(LOAD_TEST_REFRESH_PHP_AFTER_FIXTURES)
-	$(LOAD_TEST_WAIT_OAUTH_CLIENT_POOL)
-	tests/Load/execute-load-test.sh $(scenario) $(or $(runSmoke),true) $(or $(runAverage),true) $(or $(runStress),true) $(or $(runSpike),true)
-
-cache-performance-load-tests: build-k6-docker ## Run cache performance K6 load tests
-	$(DOCKER_COMPOSE_LOAD_TEST) up --detach --wait php database redis mailer localstack kafka
-	tests/Load/execute-load-test.sh cachePerformance true false false false
-
-build-k6-docker:
-	$(DOCKER) build -t k6 -f ./tests/Load/Dockerfile .
-
-build-spectral-docker:
-	$(DOCKER) build -t user-service-spectral -f ./docker/spectral/Dockerfile .
-
-infection: ## Run mutations test.
-	$(EXEC_PHP_TEST_ENV_NOTTY) sh -lc 'set -eu; \
-		export XDEBUG_MODE=coverage; \
-		rm -rf $(INFECTION_COVERAGE_DIR); \
-		mkdir -p $(INFECTION_COVERAGE_DIR)/coverage-xml; \
-		php -d memory_limit=-1 ./vendor/bin/phpunit --testsuite=Unit --coverage-xml=$(INFECTION_COVERAGE_DIR)/coverage-xml --log-junit=$(INFECTION_COVERAGE_DIR)/junit.xml --order-by=defects,random; \
-		php -d memory_limit=-1 $(INFECTION) --configuration=infection.json5 --coverage=$(INFECTION_COVERAGE_DIR) --skip-initial-tests --test-framework-options="--testsuite=Unit" --show-mutations --log-verbosity=all -j$(INFECTION_THREADS) --min-msi=100 --min-covered-msi=100 --with-uncovered'
-
-create-oauth-client: ## Run mutation testing
-	$(EXEC_PHP) sh -c 'bin/console league:oauth2-server:create-client $(clientName)'
-
-cache-clear: ## Clears and warms up the application cache for a given environment and debug mode
-	$(SYMFONY) c:c
-
-install: composer.lock ## Install vendors according to the current composer.lock file
-	@$(COMPOSER) install --no-progress --prefer-dist --optimize-autoloader
-
-update: ## Update vendors according to the current composer.json file
-	@$(COMPOSER) update --no-progress --prefer-dist --optimize-autoloader
-
-cache-warmup: ## Warmup the Symfony cache
-	@$(SYMFONY) cache:warmup
-
-purge: ## Purge cache and logs
-	@rm -rf var/cache/* var/logs/*
-
-up: ## Start the docker hub (PHP, caddy)
-	$(DOCKER_COMPOSE) up --detach
-
-build: ## Builds the images (PHP, caddy)
+build: ## Rebuild the development images from scratch
+	$(REQUIRE_DOCKER)
 	$(DOCKER_COMPOSE) build --pull --no-cache
 
-down: ## Stop the docker hub
-	$(DOCKER_COMPOSE) down --remove-orphans
-
-sh: ## Log to the docker container
-	@echo "Connecting to user-service PHP container..."
-	@$(EXEC_PHP) sh
-
-logs: ## Show all logs
-	@$(DOCKER_COMPOSE) logs
-
-new-logs: ## Show live logs
-	@$(DOCKER_COMPOSE) logs --tail=0 --follow
-
-start: ## Start docker
-	$(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack kafka
-	$(MAKE) build-spectral-docker
-
-start-memory-tests: ## Start only services required for memory leak tests
-	$(DOCKER_COMPOSE) up --detach --wait php database redis mailer localstack kafka
-
-ps: ## Check docker containers
-	$(DOCKER_COMPOSE) ps
-
-stop: ## Stop docker and the Symfony binary server
+stop: ## Stop the development environment
+	$(REQUIRE_DOCKER)
 	$(DOCKER_COMPOSE) stop
 
-commands: ## List all Symfony commands
-	@$(SYMFONY) list
+down: ## Remove the development containers and network (volumes are kept)
+	$(REQUIRE_DOCKER)
+	$(DOCKER_COMPOSE) down --remove-orphans
 
-doctrine-migrations-migrate: ## Apply database migrations (MongoDB ODM uses schema management instead)
-	@echo "Note: MongoDB ODM does not use traditional migrations."
-	@echo "Schema is managed via doctrine:mongodb:schema:create/update commands."
-	@echo "For test database setup, use: make setup-test-db"
+sh: ## Open a shell in the development container
+	$(REQUIRE_DOCKER)
+	$(DOCKER_COMPOSE) exec --user $(HOST_UID):$(HOST_GID) app bash
 
-doctrine-migrations-generate: ## Generate migration file (MongoDB ODM uses schema management instead)
-	@echo "Note: MongoDB ODM does not use traditional migrations."
-	@echo "Schema changes are managed automatically via Doctrine ODM mappings."
-	@echo "To update schema: make setup-test-db (for tests) or manually run doctrine:mongodb:schema:update"
+logs: ## Follow all logs
+	$(REQUIRE_DOCKER)
+	$(DOCKER_COMPOSE) logs --follow
 
-load-fixtures: ## Build the DB, control the schema validity, load fixtures and check the migration status
-	@echo "Clearing MongoDB metadata cache..."
-	@$(SYMFONY) doctrine:mongodb:cache:clear-metadata
-	@echo "Recreating MongoDB schema..."
-	@$(SYMFONY) doctrine:mongodb:schema:drop 2>&1 || true
-	@$(SYMFONY) doctrine:mongodb:schema:create
-	@echo "Loading fixtures..."
-	@$(SYMFONY) doctrine:mongodb:fixtures:load --no-interaction
-	@echo "✅ Fixtures loaded successfully"
+new-logs: ## Follow only new log lines
+	$(REQUIRE_DOCKER)
+	$(DOCKER_COMPOSE) logs --tail=0 --follow
 
-reset-db: ## Recreate the database schema for ephemeral test runs
-	@echo "Clearing MongoDB metadata cache..."
-	@$(SYMFONY) doctrine:mongodb:cache:clear-metadata 2>&1 || true
-	@echo "Recreating MongoDB schema..."
-	@$(SYMFONY) doctrine:mongodb:schema:drop 2>&1 || true
-	@$(SYMFONY) doctrine:mongodb:schema:create
-	@echo "Seeding Schemathesis test data..."
-	@$(SYMFONY) app:seed-schemathesis-data
-	@echo "✅ Database reset complete"
+purge: ## Remove generated reports and load-test results
+	rm -rf target/coverage target/sarif target/reports target/mutants.diff mutants.out mutants.out.old tests/Load/results/*.html tests/Load/results/aws
 
-passkey-production-readiness: ## Update MongoDB indexes and assert passkey production readiness prerequisites
-	@echo "Updating MongoDB indexes for passkey production readiness..."
-	@$(SYMFONY_PROD_ENV_NODEBUG) doctrine:mongodb:schema:update --skip-search-indexes
-	@$(SYMFONY_PROD_ENV_NODEBUG) app:passkey:assert-production-readiness
+clean: purge ## Alias of purge
 
-passkey-test-readiness: ## Assert passkey readiness prerequisites against the test schema
-	@$(SYMFONY_TEST_ENV) app:passkey:assert-production-readiness
+# ---------------------------------------------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: install update build-prod-image
 
-passkey-ci-production-readiness: ## Assert passkey readiness in prod mode with CI-safe production env values
-	@$(DOCKER_COMPOSE) exec -T database sh -c 'mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "$$0"' '$(PASSKEY_CI_DB_USER_SCRIPT)'
-	@$(DOCKER_COMPOSE) exec $(PASSKEY_CI_PRODUCTION_ENV) \
-		-e OAUTH_ENCRYPTION_KEY \
-		-e TWO_FACTOR_ENCRYPTION_KEY \
-		php bin/console doctrine:mongodb:schema:update --skip-search-indexes
-	@$(DOCKER_COMPOSE) exec $(PASSKEY_CI_PRODUCTION_ENV) \
-		-e OAUTH_ENCRYPTION_KEY \
-		-e TWO_FACTOR_ENCRYPTION_KEY \
-		php bin/console app:passkey:assert-production-readiness
+install: ## Install the pinned tools and Bats on this machine and fetch dependencies from the lock file
+	scripts/install-tools.sh
+	scripts/install-bats.sh
+	cargo fetch --locked
 
-update-public-suffix-list: ## Refresh the passkey Public Suffix List data from the official source
-	curl -fsSL https://publicsuffix.org/list/public_suffix_list.dat -o config/passkey/public_suffix_list.dat
+update: ## Update Cargo.lock within the version requirements of the manifests
+	$(EXEC) cargo update
 
-coverage-html: ## Create the code coverage report with PHPUnit
-	$(DOCKER_COMPOSE) exec -e XDEBUG_MODE=coverage php php -d memory_limit=-1 vendor/bin/phpunit --coverage-html=coverage/html
+build-prod-image: ## Build the production image
+	$(REQUIRE_DOCKER)
+	@[ "$(BUILD_IMAGE)" = 0 ] || $(DOCKER) build --target prod --tag $(APP_IMAGE) .
 
-coverage-xml: ## Create the code coverage report with PHPUnit
-	$(DOCKER_COMPOSE) exec -e XDEBUG_MODE=coverage php php -d memory_limit=-1 vendor/bin/phpunit --coverage-clover coverage/coverage.xml
+# ---------------------------------------------------------------------------------------------------------------
+# Formatting, lint and analysis
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: format format-check format-repo lint-code lint-rustdoc static-analysis static-analysis-fix static-analysis-sarif complexity architecture validate-configuration validate-manifest check-crate-isolation validate-sqlx-metadata check-requirements unused-dependencies unused-dependencies-fix
 
-generate-openapi-spec: ## Regenerate .github/openapi-spec/spec.yaml exactly as the CI drift check does (commit the result)
-	$(EXEC_PHP_TEST_ENV) php bin/console --env=test api:openapi:export --yaml --output=.github/openapi-spec/spec.yaml
-	@if [ ! -w .github/openapi-spec/spec.yaml ]; then \
-		$(EXEC_PHP) chown "$$(id -u):$$(id -g)" .github/openapi-spec/spec.yaml 2>/dev/null || true; \
-	fi
-	@if [ ! -w .github/openapi-spec/spec.yaml ] && command -v sudo >/dev/null 2>&1; then \
-		sudo -n chown "$$(id -u):$$(id -g)" .github/openapi-spec/spec.yaml 2>/dev/null || true; \
-	fi
+format: ## Format the Rust code
+	$(EXEC) cargo fmt --all
 
-validate-openapi-spec: generate-openapi-spec build-spectral-docker ## Generate and lint the OpenAPI spec with Spectral
-	./scripts/validate-openapi-spec.sh
+format-check: ## Check the Rust formatting (changes nothing)
+	$(EXEC) $(FORMAT_CHECK_CMD)
 
-validate-configuration: ## Validate configuration structure and detect locked file modifications
-	./scripts/validate-configuration.sh
+format-repo: ## Format TOML, YAML, JSON and the load-test JavaScript
+	$(REQUIRE_DOCKER)
+	$(EXEC) taplo fmt
+	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec prettier --write $(PRETTIER_REPO_ARGS)'
+	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec prettier --write --config /repo/.prettierrc.yml . "!results/**" "!pnpm-lock.yaml"'
 
-lint-workflows: ## Lint .github/workflows with the pinned actionlint and zizmor (same as the Workflow lint CI job)
-	bash scripts/lint-workflows.sh
+lint-code: ## Lint production code, then all targets with tests relaxed
+	$(EXEC) $(LINT_PROD_CMD)
+	$(EXEC) $(LINT_ALL_CMD)
 
-check-workflow-secret-isolation: ## Fail when a pull_request workflow mixes privileged credentials with untrusted code (optional: WORKFLOWS_DIR=<dir>)
-	$(EXEC_ENV) php scripts/check-workflow-secret-isolation.php $(WORKFLOWS_DIR)
+lint-rustdoc: ## Lint the documentation comments
+	$(EXEC) $(LINT_RUSTDOC_CMD)
 
-openapi-diff: generate-openapi-spec ## Compare the generated OpenAPI spec against the base reference using OpenAPI Diff
-	./scripts/openapi-diff.sh $(or $(base_ref),origin/main)
+static-analysis: lint-code lint-rustdoc ## Run the strict static analysis with warnings denied
 
-schemathesis-validate: reset-db generate-openapi-spec ## Validate the running API against the OpenAPI spec with Schemathesis
-	SCHEMATHESIS_API_PORT=$(SCHEMATHESIS_API_PORT) SCHEMATHESIS_BASE_URL=$(SCHEMATHESIS_BASE_URL) ./scripts/schemathesis-validate.sh
+static-analysis-fix: ## Apply every machine-applicable lint fix, then format
+	$(EXEC) cargo clippy --fix --allow-dirty --allow-staged --locked --workspace --all-targets --all-features -- -D warnings
+	$(EXEC) cargo fmt --all
 
-generate-graphql-spec: ## Regenerate .github/graphql-spec/spec exactly as the CI drift check does (commit the result)
-	$(EXEC_PHP) php bin/console api:graphql:export --output=.github/graphql-spec/spec
+static-analysis-sarif: ## Write the lint findings as SARIF to target/sarif/clippy.sarif
+	mkdir -p target/sarif
+	$(EXEC) bash -c 'cargo clippy --locked --workspace --all-targets --all-features --message-format=json -- -D warnings -A clippy::cognitive_complexity -A clippy::too_many_lines | clippy-sarif > target/sarif/clippy.sarif' || true
 
-start-prod-loadtest: ## Start production environment with load testing capabilities
-	$(DOCKER_COMPOSE) -f docker-compose.loadtest.yml up --detach
+complexity: ## Check the complexity limits of production code
+	$(EXEC) $(COMPLEXITY_CMD)
 
-stop-prod-loadtest: ## Stop production load testing environment
-	$(DOCKER_COMPOSE) -f docker-compose.loadtest.yml down --remove-orphans
+architecture: ## Check layer and bounded-context boundaries
+	$(EXEC) $(ARCH_CMD)
 
-ci: ci-preflight ## Run comprehensive CI checks with stable resource usage (excludes bats and load tests)
-	@echo "🚀 Running static checks in parallel..."
-	@$(MAKE) -j2 --output-sync=target ci-static-analysis ci-deptrac
-	@echo "🧪 Running tests and API validation..."
-	@$(MAKE) ci-tests-and-openapi
-	@echo "🧬 Running mutation testing..."
-	@$(MAKE) ci-mutation
-	@echo ""
-	@echo "✅ CI checks successfully passed!"
+validate-configuration: ## Check protected configuration files and required directories against base_ref
+	$(EXEC) $(CONFIG_GUARD_CMD)
 
-ci-preflight: ## Run mutating checks sequentially (code style, quality)
-	@echo "🎨 Preflight: fixing code style and running quality checks..."
-	@$(MAKE) phpcsfixer
-	@$(MAKE) phpinsights
+validate-manifest: ## Check that Cargo.lock matches the manifests
+	$(EXEC) $(MANIFEST_CMD)
 
-ci-static-analysis:
-	@$(MAKE) composer-validate
-	@$(MAKE) check-requirements
-	@$(MAKE) check-security
-	@$(MAKE) validate-configuration
-	@$(MAKE) check-workflow-secret-isolation
-	@$(MAKE) check-jwt-key-permissions
-	@$(MAKE) psalm
-	@$(MAKE) psalm-security
+check-crate-isolation: ## Check that every crate builds alone, with each feature
+	$(EXEC) $(HACK_CMD)
 
-ci-deptrac:
-	@$(MAKE) deptrac
+validate-sqlx-metadata: setup-test-db ## Check that the offline query metadata in .sqlx is current
+	$(EXEC) $(TEST_ENV) scripts/check-sqlx-metadata.sh $(SQLX_CHECK_CMD)
 
-ci-mutation:
-	@$(MAKE) infection
+check-requirements: ## Check that the service configuration is valid
+	$(EXEC) $(CHECK_CONFIG_CMD)
 
-ci-tests-and-openapi:
-	@$(MAKE) setup-test-db
-	@$(MAKE) passkey-test-readiness
-	@$(MAKE) passkey-ci-production-readiness
-	@$(MAKE) unit-tests
-	@$(MAKE) integration-tests
-	@$(MAKE) behat
-	@$(MAKE) generate-openapi-spec
-	@$(MAKE) openapi-diff
-	@$(MAKE) validate-openapi-spec
-	@$(MAKE) schemathesis-validate
+unused-dependencies: ## Fail on unused or misplaced dependencies
+	$(EXEC) $(SHEAR_CMD)
 
-ci-sequential: ## Run CI checks sequentially (fallback if parallel execution has issues)
-	@echo "🚀 Running comprehensive CI checks (sequential mode)..."
-	@failed_checks=""; \
-	echo "1️⃣  Validating composer.json and composer.lock..."; \
-	if ! make composer-validate; then failed_checks="$$failed_checks\n❌ composer validation"; fi; \
-	echo "2️⃣  Checking Symfony requirements..."; \
-	if ! make check-requirements; then failed_checks="$$failed_checks\n❌ Symfony requirements check"; fi; \
-	echo "3️⃣  Running security analysis..."; \
-	if ! make check-security; then failed_checks="$$failed_checks\n❌ security analysis"; fi; \
-	echo "4️⃣  Validating locked configuration files..."; \
-	if ! make validate-configuration; then failed_checks="$$failed_checks\n❌ configuration validation"; fi; \
-	if ! make check-workflow-secret-isolation; then failed_checks="$$failed_checks\n❌ workflow secret isolation"; fi; \
-	echo "5️⃣  Fixing code style with PHP CS Fixer..."; \
-	if ! make phpcsfixer; then failed_checks="$$failed_checks\n❌ PHP CS Fixer"; fi; \
-	echo "6️⃣  Running static analysis with Psalm..."; \
-	if ! make psalm; then failed_checks="$$failed_checks\n❌ Psalm static analysis"; fi; \
-	echo "7️⃣  Running security taint analysis..."; \
-	if ! make psalm-security; then failed_checks="$$failed_checks\n❌ Psalm security analysis"; fi; \
-	echo "8️⃣  Running code quality analysis with PHPMD..."; \
-	if ! make phpmd; then failed_checks="$$failed_checks\n❌ PHPMD quality analysis"; fi; \
-	echo "9️⃣  Running code quality analysis with PHPInsights..."; \
-	if ! make phpinsights; then failed_checks="$$failed_checks\n❌ PHPInsights quality analysis"; fi; \
-		echo "🔟  Validating architecture with Deptrac..."; \
-		if ! make deptrac; then failed_checks="$$failed_checks\n❌ Deptrac architecture validation"; fi; \
-		echo "1️⃣1️⃣ Running complete test suite (unit, integration, e2e)..."; \
-		if ! make setup-test-db; then failed_checks="$$failed_checks\n❌ test database setup"; fi; \
-		if ! make passkey-test-readiness; then failed_checks="$$failed_checks\n❌ passkey readiness"; fi; \
-		if ! make passkey-ci-production-readiness; then failed_checks="$$failed_checks\n❌ production passkey readiness"; fi; \
-		if ! make unit-tests; then failed_checks="$$failed_checks\n❌ unit tests"; fi; \
-	if ! make integration-tests; then failed_checks="$$failed_checks\n❌ integration tests"; fi; \
-	if ! make behat; then failed_checks="$$failed_checks\n❌ Behat e2e tests"; fi; \
-	echo "1️⃣2️⃣ Running mutation testing with Infection..."; \
-	if ! make infection; then failed_checks="$$failed_checks\n❌ mutation testing"; fi; \
-	echo "1️⃣3️⃣ Checking OpenAPI backward compatibility..."; \
-	if ! make openapi-diff; then failed_checks="$$failed_checks\n❌ OpenAPI diff"; fi; \
-	echo "1️⃣4️⃣ Validating OpenAPI specification..."; \
-	if ! make validate-openapi-spec; then failed_checks="$$failed_checks\n❌ OpenAPI Spectral validation"; fi; \
-	echo "1️⃣5️⃣ Running Schemathesis validation..."; \
-	if ! make schemathesis-validate; then failed_checks="$$failed_checks\n❌ Schemathesis validation"; fi; \
-	if [ -n "$$failed_checks" ]; then \
-		echo ""; \
-		echo "💥 CI checks completed with failures:"; \
-		printf "$$failed_checks\n"; \
-		echo ""; \
-		echo "❌ CI checks failed! Please fix the above issues."; \
-		exit 1; \
-	else \
-		echo "✅ CI checks successfully passed!"; \
-	fi
+unused-dependencies-fix: ## Remove unused dependencies from the manifests
+	$(EXEC) cargo shear --fix
 
+# ---------------------------------------------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: unit-tests doc-tests integration-tests e2e-tests all-tests test bats
 
-pr-comments: ## Retrieve current unresolved comments for current PR (markdown format)
-	@if ! command -v gh >/dev/null 2>&1; then \
-		echo "Error: GitHub CLI (gh) is required but not installed."; \
-		echo "Visit: https://cli.github.com/ for installation instructions"; \
-		exit 1; \
-	fi
-	@if ! command -v jq >/dev/null 2>&1; then \
-		echo "Error: jq is required but not installed."; \
-		echo "Install via package manager (e.g., apt-get install jq, brew install jq)"; \
-		exit 1; \
-	fi
-ifdef PR
-	@echo "Retrieving current unresolved comments for PR #$(PR)..."
-	@GITHUB_HOST="$(GITHUB_HOST)" INCLUDE_OUTDATED="false" \
-		./scripts/get-pr-comments.sh "$(PR)" "$${FORMAT:-markdown}"
+unit-tests: ## Run the unit tests and the documentation tests
+	$(EXEC) $(UNIT_CMD)
+	$(EXEC) $(DOCTEST_CMD)
+
+doc-tests: ## Run the documentation tests
+	$(EXEC) $(DOCTEST_CMD)
+
+integration-tests: ensure-deps setup-test-db ## Run the integration tests against PostgreSQL and LocalStack
+	$(EXEC) $(TEST_ENV) $(INTEGRATION_CMD)
+
+e2e-tests: ensure-deps setup-test-db ## Run the Gherkin end-to-end tests
+	$(EXEC) $(TEST_ENV) $(E2E_CMD)
+
+all-tests: unit-tests integration-tests e2e-tests ## Run unit, integration and end-to-end tests
+
+test: all-tests ## Alias of all-tests
+
+bats: ## Run the Makefile tests
+	$(REQUIRE_DOCKER)
+	BATS_LIB_PATH="$(CURDIR)/.tools/bats/lib:/opt/bats/lib:/usr/lib/bats" $(BATS) $(BATS_ARGS) $(BATS_PATH)
+
+# ---------------------------------------------------------------------------------------------------------------
+# Coverage and mutation
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: tests-with-coverage coverage-xml coverage-html mutation-tests mutation-tests-diff
+
+tests-with-coverage: ensure-deps setup-test-db ## Run the unit and integration tests with coverage and enforce 100% lines and functions
+	mkdir -p target/coverage
+	$(EXEC) $(COVERAGE_CLEAN_CMD)
+	$(EXEC) $(TEST_ENV) $(COVERAGE_RUN_CMD)
+	$(EXEC) $(COVERAGE_LCOV_CMD)
+	$(EXEC) $(COVERAGE_HTML_CMD)
+	$(EXEC) $(COVERAGE_GATE_CMD)
+
+coverage-xml: ensure-deps setup-test-db ## Write target/coverage/coverage.xml (Cobertura) and lcov.info without enforcing the floor
+	mkdir -p target/coverage
+	$(EXEC) $(COVERAGE_CLEAN_CMD)
+	$(EXEC) $(TEST_ENV) $(COVERAGE_RUN_CMD)
+	$(EXEC) $(COVERAGE_XML_CMD)
+	$(EXEC) $(COVERAGE_LCOV_CMD)
+
+coverage-html: ensure-deps setup-test-db ## Write the HTML coverage report to target/coverage/html
+	mkdir -p target/coverage
+	$(EXEC) $(COVERAGE_CLEAN_CMD)
+	$(EXEC) $(TEST_ENV) $(COVERAGE_RUN_CMD)
+	$(EXEC) $(COVERAGE_HTML_CMD)
+
+mutation-tests: ensure-deps setup-test-db ## Run mutation testing over all production code (fails on a surviving or timed-out mutant)
+	$(EXEC) $(TEST_ENV) $(MUTANTS_CMD)
+
+mutation-tests-diff: ensure-deps setup-test-db ## Run mutation testing over the code changed against base_ref
+	$(EXEC) $(TEST_ENV) scripts/mutation-diff.sh $(base_ref) -- $(MUTANTS_CMD)
+
+# ---------------------------------------------------------------------------------------------------------------
+# Contracts
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: generate-openapi-spec generate-graphql-spec validate-contract-snapshots validate-openapi-spec openapi-diff graphql-diff schemathesis-validate
+
+generate-openapi-spec: ## Write the OpenAPI snapshot .github/openapi-spec/spec.yaml
+	$(EXEC) $(OPENAPI_EXPORT_CMD)
+
+generate-graphql-spec: ## Write the GraphQL snapshot .github/graphql-spec/spec
+	$(EXEC) $(GRAPHQL_EXPORT_CMD)
+
+validate-contract-snapshots: generate-openapi-spec generate-graphql-spec ## Fail when a committed contract snapshot differs from the generated one
+	@$(SNAPSHOT_STATUS_CMD) || { git status --short -- .github/openapi-spec .github/graphql-spec; echo 'A committed contract snapshot differs from the generated one or is not tracked.' >&2; exit 1; }
+
+validate-openapi-spec: ## Lint the OpenAPI snapshot with Spectral
+	$(REQUIRE_DOCKER)
+	scripts/validate-openapi-spec.sh
+
+openapi-diff: ## Fail on a breaking OpenAPI change against base_ref
+	$(REQUIRE_DOCKER)
+	scripts/openapi-diff.sh $(base_ref)
+
+graphql-diff: ## Fail on a breaking GraphQL change against base_ref
+	$(REQUIRE_DOCKER)
+	scripts/graphql-diff.sh $(base_ref)
+
+schemathesis-validate: ## Test the production image against the OpenAPI snapshot with Schemathesis
+	$(REQUIRE_DOCKER)
+ifeq ($(origin SCHEMATHESIS_URL),file)
+	scripts/with-load-test-stack.sh -- $(SCHEMATHESIS_RUN)
 else
-	@echo "Auto-detecting PR from current git branch..."
-	@GITHUB_HOST="$(GITHUB_HOST)" INCLUDE_OUTDATED="false" \
-		./scripts/get-pr-comments.sh "$${FORMAT:-markdown}"
+	$(SCHEMATHESIS_RUN)
 endif
 
-pr-comments-current: ## Retrieve only NON-OUTDATED unresolved comments (markdown format)
-	@if ! command -v gh >/dev/null 2>&1; then \
-		echo "Error: GitHub CLI (gh) is required but not installed."; \
-		echo "Visit: https://cli.github.com/ for installation instructions"; \
-		exit 1; \
-	fi
-	@if ! command -v jq >/dev/null 2>&1; then \
-		echo "Error: jq is required but not installed."; \
-		echo "Install via package manager (e.g., apt-get install jq, brew install jq)"; \
-		exit 1; \
-	fi
-ifdef PR
-	@echo "Retrieving current (non-outdated) unresolved comments for PR #$(PR)..."
-	@GITHUB_HOST="$(GITHUB_HOST)" INCLUDE_OUTDATED="false" \
-		./scripts/get-pr-comments.sh "$(PR)" "$${FORMAT:-markdown}"
-else
-	@echo "Auto-detecting PR from current git branch..."
-	@GITHUB_HOST="$(GITHUB_HOST)" INCLUDE_OUTDATED="false" \
-		./scripts/get-pr-comments.sh "$${FORMAT:-markdown}"
-endif
+# ---------------------------------------------------------------------------------------------------------------
+# Load tests
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: smoke-load-tests average-load-tests stress-load-tests spike-load-tests load-tests execute-load-tests-script aws-load-tests aws-load-tests-cleanup lint-load-tests
 
-pr-comments-all: ## Retrieve all unresolved comments, including outdated, for a GitHub Pull Request
-	@if ! command -v gh >/dev/null 2>&1; then \
-		echo "Error: GitHub CLI (gh) is required but not installed."; \
-		echo "Visit: https://cli.github.com/ for installation instructions"; \
-		exit 1; \
-	fi
-	@if ! command -v jq >/dev/null 2>&1; then \
-		echo "Error: jq is required but not installed."; \
-		echo "Install via package manager (e.g., apt-get install jq, brew install jq)"; \
-		exit 1; \
-	fi
-ifdef PR
-	@echo "Retrieving ALL unresolved comments for PR #$(PR)..."
-	@GITHUB_HOST="$(GITHUB_HOST)" INCLUDE_OUTDATED="$${INCLUDE_OUTDATED:-true}" VERBOSE="$${VERBOSE:-false}" \
-		./scripts/get-pr-comments.sh "$(PR)" "$${FORMAT:-text}"
-else
-	@GITHUB_HOST="$(GITHUB_HOST)" INCLUDE_OUTDATED="$${INCLUDE_OUTDATED:-true}" VERBOSE="$${VERBOSE:-false}" \
-		./scripts/get-pr-comments.sh "$${FORMAT:-text}"
-endif
+smoke-load-tests: ## Run every load scenario with the smoke profile
+	$(REQUIRE_DOCKER)
+	scripts/with-load-test-stack.sh -- tests/Load/run-smoke-load-tests.sh
 
-pr-comments-to-file: ## Fetch current unresolved PR comments and save to pr-comments-errors.txt
-	@if ! command -v gh >/dev/null 2>&1; then \
-		echo "Error: GitHub CLI (gh) is required but not installed."; \
-		echo "Visit: https://cli.github.com/ for installation instructions"; \
-		exit 1; \
-	fi
-	@if ! command -v jq >/dev/null 2>&1; then \
-		echo "Error: jq is required but not installed."; \
-		echo "Install via package manager (e.g., apt-get install jq, brew install jq)"; \
-		exit 1; \
-	fi
-	@output_file="$${OUTPUT_FILE:-pr-comments-errors.txt}"; \
-	if [ -f "$$output_file" ]; then \
-		echo "⚠️  File $$output_file already exists. Creating backup..."; \
-		mv "$$output_file" "$$output_file.backup.$$(date +%Y%m%d_%H%M%S)"; \
-	fi; \
-	{ \
-		echo "========================================"; \
-		echo "PR Comments and Errors Report"; \
-		echo "Generated: $$(date '+%Y-%m-%d %H:%M:%S')"; \
-		echo "========================================"; \
-		echo ""; \
-	} > "$$output_file"; \
-	if [ -n "$(PR)" ]; then \
-		if ! GITHUB_HOST="$(GITHUB_HOST)" INCLUDE_OUTDATED="$${INCLUDE_OUTDATED:-false}" VERBOSE="false" \
-			./scripts/get-pr-comments.sh "$(PR)" "text" >> "$$output_file" 2>&1; then \
-			echo "⚠️  Warning: Failed to fetch PR comments, check error output above" >> "$$output_file"; \
-			echo "❌ Failed to fetch PR comments for PR #$(PR)"; \
-		fi; \
-	else \
-		if ! GITHUB_HOST="$(GITHUB_HOST)" INCLUDE_OUTDATED="$${INCLUDE_OUTDATED:-false}" VERBOSE="false" \
-			./scripts/get-pr-comments.sh "text" >> "$$output_file" 2>&1; then \
-			echo "⚠️  Warning: Failed to fetch PR comments, check error output above" >> "$$output_file"; \
-			echo "❌ Failed to fetch PR comments from current branch"; \
-		fi; \
-	fi; \
-	comment_count=$$(grep -c "^Comment ID:" "$$output_file" || echo "0"); \
-	echo "" >> "$$output_file"; \
-	echo "========================================" >> "$$output_file"; \
-	echo "Report Summary:" >> "$$output_file"; \
-	echo "Total Comments Found: $$comment_count" >> "$$output_file"; \
-	echo "Report saved to: $$output_file" >> "$$output_file"; \
-	echo "========================================" >> "$$output_file"; \
-	if [ "$$comment_count" -gt 0 ]; then \
-		echo "✅ Report successfully saved to: $$output_file"; \
-		echo "📊 Total comments found: $$comment_count"; \
-		cat "$$output_file"; \
-	else \
-		echo "ℹ️  No unresolved comments found"; \
-		echo "📄 Report saved to: $$output_file"; \
-	fi
+average-load-tests: ## Run every load scenario with the average profile
+	$(REQUIRE_DOCKER)
+	scripts/with-load-test-stack.sh -- tests/Load/run-average-load-tests.sh
 
-test-poc-publisher: ## Verify the offline TEST image publisher contracts.
-	python3 -B -m unittest discover -s tests/CLI -p 'test_poc_*.py'
+stress-load-tests: ## Run every load scenario with the stress profile
+	$(REQUIRE_DOCKER)
+	scripts/with-load-test-stack.sh -- tests/Load/run-stress-load-tests.sh
+
+spike-load-tests: ## Run every load scenario with the spike profile
+	$(REQUIRE_DOCKER)
+	scripts/with-load-test-stack.sh -- tests/Load/run-spike-load-tests.sh
+
+load-tests: ## Run every load scenario with all four profiles
+	$(REQUIRE_DOCKER)
+	scripts/with-load-test-stack.sh -- tests/Load/run-load-tests.sh
+
+execute-load-tests-script: ## Run one load scenario, all four profiles unless switched off: scenario=<name> runSmoke=false runAverage=false runStress=false runSpike=false
+	@test -n "$(scenario)" || { echo 'Usage: make execute-load-tests-script scenario=<name> [runSmoke=false] [runAverage=false] [runStress=false] [runSpike=false] (each profile runs unless its variable is false)' >&2; exit 2; }
+	$(REQUIRE_DOCKER)
+	scripts/with-load-test-stack.sh -- tests/Load/execute-load-test.sh "$(scenario)" $(runSmoke) $(runAverage) $(runStress) $(runSpike)
+
+aws-load-tests: ## Run the load tests on a temporary AWS instance
+	$(REQUIRE_DOCKER)
+	LOCAL_MODE_ENV=$(LOCAL_MODE_ENV) tests/Load/aws-execute-load-tests.sh $(AWS_OPTIONS)
+
+aws-load-tests-cleanup: ## Remove everything aws-load-tests created
+	$(REQUIRE_DOCKER)
+	LOCAL_MODE_ENV=$(LOCAL_MODE_ENV) tests/Load/cleanup.sh $(AWS_OPTIONS)
+
+lint-load-tests: ## Lint and format-check the load-test JavaScript
+	$(REQUIRE_DOCKER)
+	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec eslint . && corepack pnpm exec prettier --check --config /repo/.prettierrc.yml . "!results/**" "!pnpm-lock.yaml"'
+
+# ---------------------------------------------------------------------------------------------------------------
+# Database
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: migrate migrate-rollback create-migration setup-test-db setup-load-test-db sqlx-prepare
+
+migrate: ensure-database ## Apply all pending migrations to the development database
+	$(EXEC) cargo run --locked --quiet -p service -- migrate
+
+migrate-rollback: ensure-database ## Revert the most recently applied migration
+	$(EXEC) cargo run --locked --quiet -p service -- migrate revert
+
+create-migration: ## Create a reversible migration pair: name=<snake_case_description>
+	@test -n "$(name)" || { echo 'Usage: make create-migration name=<snake_case_description>' >&2; exit 2; }
+	$(EXEC) sqlx migrate add -r $(name)
+
+setup-test-db: ensure-database ## Drop, create and migrate the test database
+	$(EXEC) $(TEST_ENV) scripts/setup-test-db.sh
+
+setup-load-test-db: ## Drop, create and migrate the database of the isolated load-test environment
+	$(REQUIRE_DOCKER)
+	scripts/setup-load-test-db.sh
+
+sqlx-prepare: setup-test-db ## Regenerate the offline query metadata in .sqlx from the freshly migrated test database
+	$(EXEC) $(TEST_ENV) cargo sqlx prepare --workspace -- --all-targets --all-features
+
+# ---------------------------------------------------------------------------------------------------------------
+# Security
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: check-security check-security-offline secrets-scan image-scan
+
+check-security: ## Check advisories, licences, bans and sources of the locked dependencies
+	$(EXEC) $(DENY_CMD)
+
+check-security-offline: ## Check licences, bans and sources without network access
+	$(EXEC) $(DENY_OFFLINE_CMD)
+
+secrets-scan: ## Scan the history and the working files for secrets
+	$(REQUIRE_DOCKER)
+	scripts/secrets-scan.sh
+
+image-scan: ## Scan the production image for HIGH and CRITICAL vulnerabilities
+	$(REQUIRE_DOCKER)
+	$(if $(IMAGE_TO_SCAN),,$(MAKE) --no-print-directory build-prod-image)
+	scripts/image-scan.sh "$(or $(IMAGE_TO_SCAN),$(APP_IMAGE))"
+
+# ---------------------------------------------------------------------------------------------------------------
+# Docs and architecture model
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: docs-check validate-architecture-model
+
+docs-check: ## Check that commands, paths and lists cited in the documentation exist
+	mkdir -p target/reports/docs-check
+	$(EXEC) cargo run --locked --quiet -p service -- --help > target/reports/docs-check/root.txt
+	$(EXEC) cargo run --locked --quiet -p service -- serve --help > target/reports/docs-check/serve.txt
+	$(EXEC) cargo run --locked --quiet -p service -- migrate --help > target/reports/docs-check/migrate.txt
+	$(EXEC) cargo run --locked --quiet -p service -- healthcheck --help > target/reports/docs-check/healthcheck.txt
+	scripts/check-docs.sh --service-help target/reports/docs-check
+
+validate-architecture-model: ## Validate workspace.dsl, its three views, its components and a relationship for every dependency between them
+	$(REQUIRE_DOCKER)
+	$(EXEC) cargo tree --locked --workspace --depth 0 --prefix none | scripts/validate-architecture-model.sh workspace.dsl -
+
+# ---------------------------------------------------------------------------------------------------------------
+# Repository lint
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: lint-repo lint-actions lint-yaml lint-markdown lint-shell lint-docker lint-toml lint-spelling lint-prettier validate-invariants
+
+lint-repo: lint-actions lint-yaml lint-markdown lint-shell lint-docker lint-toml lint-spelling lint-prettier ## Run every repository linter
+
+lint-actions: ## Lint the workflows (syntax and security)
+	$(REQUIRE_DOCKER)
+	$(DOCKER_RUN) -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -color
+	$(EXEC) zizmor --offline --config .github/zizmor.yml .github/workflows
+
+lint-yaml: ## Lint the YAML files
+	$(REQUIRE_DOCKER)
+	$(DOCKER_RUN) -e HOME=/tmp -v "$(CURDIR):/repo:ro" -w /repo $(PYTHON_IMAGE) sh -c 'pip install --quiet --disable-pip-version-check --no-cache-dir --target /tmp/yamllint yamllint==$(YAMLLINT_VERSION) && PYTHONPATH=/tmp/yamllint python -m yamllint --strict .'
+
+lint-markdown: ## Lint the Markdown files
+	$(REQUIRE_DOCKER)
+	$(DOCKER_RUN) -v "$(CURDIR):/workdir:ro" $(MARKDOWNLINT_IMAGE) "**/*.md"
+
+lint-shell: ## Lint shell scripts, hooks and Bats files
+	$(REQUIRE_DOCKER)
+	$(DOCKER_RUN) -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) --severity=style $$(git ls-files --cached --others --exclude-standard -- '*.sh' '*.bash' '*.bats' '.githooks/*')
+
+lint-docker: ## Lint the Dockerfile
+	$(REQUIRE_DOCKER)
+	$(DOCKER_RUN) -v "$(CURDIR):/repo:ro" -w /repo $(HADOLINT_IMAGE) hadolint --config .hadolint.yaml $(DOCKERFILES)
+
+lint-toml: ## Check the TOML formatting
+	$(EXEC) taplo fmt --check
+
+lint-spelling: ## Check spelling
+	$(EXEC) typos
+
+lint-prettier: ## Check the formatting of YAML and JSON
+	$(REQUIRE_DOCKER)
+	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec prettier --check $(PRETTIER_REPO_ARGS)'
+
+validate-invariants: ## Check the repository invariants: pins, versions, gate set, repository name, licence, suppressions, execution switch
+	scripts/check-invariants.sh
+
+# ---------------------------------------------------------------------------------------------------------------
+# Hooks and tooling
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: install-hooks pre-commit pre-push check-commit-message
+
+install-hooks: ## Activate the git hooks of .githooks
+	git config core.hooksPath .githooks
+
+pre-commit: format-check lint-code architecture check-security-offline unused-dependencies ## Fast gates run by the pre-commit hook
+
+pre-push: unit-tests ## Gates run by the pre-push hook
+
+check-commit-message: ## Check the commit message in COMMIT_MSG_FILE or the title in COMMIT_TITLE
+	scripts/check-commit-message.sh
+
+# ---------------------------------------------------------------------------------------------------------------
+# bmalph, scaffolding and aggregates
+# ---------------------------------------------------------------------------------------------------------------
+.PHONY: bmalph-install bmalph-claude bmalph-codex bmalph-init bmalph-setup new-context ci all ci-sequential ci-list ci-preflight ci-static-analysis ci-tests ci-contracts ci-mutation ci-delivery ci-cli
+
+bmalph-install: ## Install and verify bmalph for BMALPH_PLATFORM=claude-code|codex
+	bash scripts/install-bmalph.sh --platform "$(BMALPH_PLATFORM)"
+
+bmalph-claude: ## Install and verify bmalph for Claude Code
+	@$(MAKE) --no-print-directory bmalph-install BMALPH_PLATFORM=claude-code
+
+bmalph-codex: ## Install and verify bmalph for Codex
+	@$(MAKE) --no-print-directory bmalph-install BMALPH_PLATFORM=codex
+
+bmalph-init: ## Initialise bmalph in this project; BMALPH_DRY_RUN=true previews
+	bash scripts/install-bmalph.sh --platform "$(BMALPH_PLATFORM)" --init $(if $(filter true TRUE 1 yes YES,$(BMALPH_DRY_RUN)),--dry-run,)
+
+bmalph-setup: ## Install and initialise bmalph in one step
+	@$(MAKE) --no-print-directory bmalph-init BMALPH_PLATFORM="$(BMALPH_PLATFORM)" BMALPH_DRY_RUN="$(BMALPH_DRY_RUN)"
+
+new-context: ## Create a bounded context: group=<group> context=<context>
+	@test -n "$(group)" -a -n "$(context)" || { echo 'Usage: make new-context group=<group> context=<context>' >&2; exit 2; }
+	$(EXEC) cargo xtask new-context $(group) $(context)
+
+ci: ## Run every gate in order and print the success line
+	@$(MAKE) --no-print-directory doctor
+	@for stage in $(CI_STAGES); do $(MAKE) --no-print-directory $$stage; done
+	@echo "CI checks successfully passed!"
+
+all: ci ## Alias of ci
+
+ci-sequential: ci ## Alias of ci
+
+ci-list: ## Print the ordered gate targets of make ci, one per line
+	@printf '%s\n' $(CI_GATES)
+
+ci-preflight: ## Stage 1 of make ci: configuration, invariants, secrets, repository lint, model
+	$(call STAGE_RECIPE,$(CI_PREFLIGHT_TARGETS))
+
+ci-static-analysis: ## Stage 2 of make ci: formatting, manifest, analysis, complexity, security, docs
+	$(call STAGE_RECIPE,$(CI_STATIC_ANALYSIS_TARGETS))
+
+ci-tests: ## Stage 3 of make ci: test database, query metadata, coverage, doc tests, end-to-end tests
+	$(call STAGE_RECIPE,$(CI_TESTS_TARGETS))
+
+ci-contracts: ## Stage 4 of make ci: contract snapshots, OpenAPI lint and diff, GraphQL diff
+	$(call STAGE_RECIPE,$(CI_CONTRACTS_TARGETS))
+
+ci-mutation: ## Stage 5 of make ci: mutation testing of the changed code
+	$(call STAGE_RECIPE,$(CI_MUTATION_TARGETS))
+
+ci-delivery: ## Stage 6 of make ci: production image, image scan, Schemathesis, smoke load tests
+	$(call STAGE_RECIPE,$(CI_DELIVERY_TARGETS))
+
+ci-cli: ## Stage 7 of make ci: the Makefile tests
+	$(call STAGE_RECIPE,$(CI_CLI_TARGETS))
+
+-include make/service.mk

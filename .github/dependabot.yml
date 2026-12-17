@@ -1,76 +1,41 @@
 version: 2
 updates:
-  - package-ecosystem: 'composer'
-    directory: '/'
-    schedule:
-      interval: 'monthly'
-    reviewers:
-      - 'Kravalg'
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 3 }
     groups:
-      all-deps:
-        patterns:
-          - '*'
-    commit-message:
-      prefix: 'feat'
-      prefix-development: 'chore'
-      include: 'scope'
-
-  - package-ecosystem: 'npm'
-    directory: '/tests/Load'
-    schedule:
-      interval: 'monthly'
-    reviewers:
-      - 'Kravalg'
+      cargo: { patterns: ['*'] }
+    commit-message: { prefix: build, include: scope }
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule: { interval: weekly, day: monday }
     groups:
-      all-deps:
-        patterns:
-          - '*'
-    commit-message:
-      prefix: 'feat'
-      prefix-development: 'chore'
-      include: 'scope'
-
-  - package-ecosystem: 'github-actions'
-    directory: '/'
-    schedule:
-      interval: 'weekly'
-    reviewers:
-      - 'Kravalg'
+      toolchain: { patterns: ['*'] }
+    commit-message: { prefix: chore, include: scope }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
     groups:
-      all-actions:
-        patterns:
-          - '*'
-    commit-message:
-      prefix: 'ci'
-      include: 'scope'
-
-  - package-ecosystem: 'docker'
-    directories:
-      - '/'
-      - '/docker/spectral'
-      - '/tests/Load'
-    schedule:
-      interval: 'weekly'
-    reviewers:
-      - 'Kravalg'
+      actions: { patterns: ['*'] }
+    commit-message: { prefix: ci, include: scope }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday }
     groups:
-      all-images:
-        patterns:
-          - '*'
-    commit-message:
-      prefix: 'build'
-      include: 'scope'
-
-  - package-ecosystem: 'docker-compose'
-    directory: '/'
-    schedule:
-      interval: 'weekly'
-    reviewers:
-      - 'Kravalg'
+      docker: { patterns: ['*'] }
+    commit-message: { prefix: build, include: scope }
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly, day: monday }
     groups:
-      all-images:
-        patterns:
-          - '*'
-    commit-message:
-      prefix: 'build'
-      include: 'scope'
+      compose: { patterns: ['*'] }
+    ignore:
+      - dependency-name: localstack/localstack # frozen at the tokenless community tag 3.4.0
+    commit-message: { prefix: build, include: scope }
+  - package-ecosystem: npm
+    directory: /tests/Load
+    schedule: { interval: monthly }
+    groups:
+      load-test-tooling: { patterns: ['*'] }
+    commit-message: { prefix: chore, include: scope }

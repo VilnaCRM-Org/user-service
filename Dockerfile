@@ -1,230 +1,71 @@
-FROM composer/composer:2.8-bin@sha256:f1a57d9cabfc04430058288eaab6c18967b19a3870b5fe71bf0c6afd67968653 AS composer
-FROM mlocati/php-extension-installer:2.7@sha256:18e80d092dc46b52ca0549909691071cbc2c7ca2dd2a95f752a7c78a3bbf934d AS php_extension_installer
+# syntax=docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+# Stages: base -> chef -> planner -> builder -> prod   (production image)
+#         base -> dev                                  (development image)
+# The tag of this image is the toolchain version: it equals rust-toolchain.toml and rust-version (G31 rule (c)).
+FROM rust:1.99.1-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS base
+WORKDIR /app
+ENV CARGO_TERM_COLOR=always \
+    CARGO_NET_RETRY=10 \
+    CARGO_INCREMENTAL=0 \
+    SQLX_OFFLINE=true
 
-FROM dunglas/frankenphp:1.4-php8.4-alpine@sha256:d2b19afd98280e149fcf20d2c273c7be3e4561116de7d3209a537f95aea5e104 AS frankenphp_base
+FROM base AS chef
+ARG CARGO_CHEF_VERSION=0.1.78
+RUN cargo install cargo-chef --locked --version "${CARGO_CHEF_VERSION}" \
+ && rm -rf "${CARGO_HOME}/registry"
 
-SHELL ["/bin/ash", "-e", "-o", "pipefail", "-c"]
+# The recipe holds manifests and the lock file only: it changes only when dependencies change.
+FROM chef AS planner
+COPY . .
+RUN cargo chef prepare --recipe-path recipe.json
 
-WORKDIR /srv/app
+FROM chef AS builder
+COPY --from=planner /app/recipe.json recipe.json
+# Dependency layer: rebuilt only when a manifest or Cargo.lock changes.
+RUN cargo chef cook --release --locked --package service --recipe-path recipe.json
+# Application layer. `.sqlx/` and `migrations/` arrive with this COPY.
+COPY . .
+RUN cargo build --release --locked --package service --bin service \
+ && install -D target/release/service /out/service
 
-COPY --from=php_extension_installer --link /usr/bin/install-php-extensions /usr/local/bin/
+FROM base AS dev
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git jq make xz-utils \
+ && rm -rf /var/lib/apt/lists/*
+RUN rustup component add clippy rustfmt llvm-tools-preview
+COPY make/tool-versions.mk /tmp/tooling/make/tool-versions.mk
+COPY scripts/install-tools.sh scripts/install-bats.sh /tmp/tooling/scripts/
+RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
+    /tmp/tooling/scripts/install-tools.sh --with-watchexec \
+ && /tmp/tooling/scripts/install-bats.sh --prefix /opt/bats \
+ && rm -rf /tmp/tooling "${CARGO_HOME}/registry"
+# Any uid may use the image: cargo state, the home directory and the build directory are world-writable
+# mount points outside /app, so nothing is created in a bind-mounted checkout. The home directory has no sticky
+# bit: the common-utils feature of .devcontainer/ appends as root to the .bashrc it gave the user there, which
+# fs.protected_regular (set on hosted runners) refuses in a sticky world-writable directory owned by root.
+RUN mkdir -p /cargo /home/dev /cargo-target \
+ && chmod 1777 /cargo /cargo-target \
+ && chmod 0777 /home/dev
+ENV CARGO_INCREMENTAL=1 \
+    CARGO_HOME=/cargo \
+    CARGO_TARGET_DIR=/cargo-target \
+    HOME=/home/dev \
+    BATS_LIB_PATH=/opt/bats/lib \
+    PATH=/opt/bats/core/bin:/usr/local/cargo/bin:${PATH}
+EXPOSE 8081
+CMD ["watchexec", "--restart", "--stop-signal", "SIGTERM", "--watch", "crates", "--watch", "migrations", "--watch", "Cargo.toml", "--watch", "Cargo.lock", "--", "cargo", "run", "--locked", "-p", "service", "--", "serve"]
 
-RUN apk add --no-cache \
-    acl=~2.3 \
-    file=~5.46 \
-    gettext=~0.22 \
-    git=~2.47 \
-    curl=~8.12 \
-    autoconf=~2.72 \
-    cyrus-sasl-dev=~2.1
-
-ARG STABILITY=stable
-ENV STABILITY=${STABILITY}
-
-ARG SYMFONY_VERSION=""
-ENV SYMFONY_VERSION=${SYMFONY_VERSION}
-
-ARG APCU_VERSION=v5.1.28
-ARG MONGODB_VERSION=2.4.1
-ARG REDIS_VERSION=6.3.0
-# TODO(maintainer): pin rdkafka 6.0.5 like the extensions above (download the PECL tgz and
-# check its SHA256); install-php-extensions pins only the version for now.
-ARG APCU_SHA256=ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf
-ARG MONGODB_SHA256=a57dc6bd18938ac2396086d9eec44bc82e7d17c399844923b04fe4cdff895ac0
-ARG REDIS_SHA256=0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5
-
-ENV APP_ENV=prod
-
-ENV COMPOSER_ALLOW_SUPERUSER=1
-ENV PATH="${PATH}:/root/.composer/vendor/bin"
-
-RUN set -eux; \
-    apcu_src="$(mktemp -d)"; \
-    mongodb_src="$(mktemp -d)"; \
-    redis_src="$(mktemp -d)"; \
-    apcu_tgz="${apcu_src}/apcu-${APCU_VERSION#v}.tgz"; \
-    mongodb_tgz="${mongodb_src}/mongodb-${MONGODB_VERSION}.tgz"; \
-    redis_tgz="${redis_src}/redis-${REDIS_VERSION}.tgz"; \
-    curl -fsSLo "$apcu_tgz" "https://pecl.php.net/get/apcu-${APCU_VERSION#v}.tgz"; \
-    echo "${APCU_SHA256}  ${apcu_tgz}" | sha256sum -c -; \
-    tar -xzf "$apcu_tgz" -C "$apcu_src"; \
-    mv "$apcu_src/package.xml" "$apcu_src/apcu-${APCU_VERSION#v}/package.xml"; \
-    curl -fsSLo "$mongodb_tgz" "https://pecl.php.net/get/mongodb-${MONGODB_VERSION}.tgz"; \
-    echo "${MONGODB_SHA256}  ${mongodb_tgz}" | sha256sum -c -; \
-    tar -xzf "$mongodb_tgz" -C "$mongodb_src"; \
-    mv "$mongodb_src/package.xml" "$mongodb_src/mongodb-${MONGODB_VERSION}/package.xml"; \
-    curl -fsSLo "$redis_tgz" "https://pecl.php.net/get/redis-${REDIS_VERSION}.tgz"; \
-    echo "${REDIS_SHA256}  ${redis_tgz}" | sha256sum -c -; \
-    tar -xzf "$redis_tgz" -C "$redis_src"; \
-    mv "$redis_src/package.xml" "$redis_src/redis-${REDIS_VERSION}/package.xml"; \
-    install-php-extensions \
-        @composer \
-        "$apcu_src/apcu-${APCU_VERSION#v}" \
-        exif \
-        gd \
-        intl \
-        opcache \
-        zip \
-        "$mongodb_src/mongodb-${MONGODB_VERSION}" \
-        openssl \
-        xsl \
-        "$redis_src/redis-${REDIS_VERSION}" \
-        rdkafka-6.0.5 \
-    && rm -rf "$apcu_src" "$mongodb_src" "$redis_src" \
-    && apk add --no-cache \
-        icu-libs=~74.2 \
-        libzip=~1.11 \
-        libxslt=~1.1 \
-        libsasl=~2.1 \
-        snappy=~1.1
-
-COPY --link infrastructure/docker/php/conf.d/app.ini $PHP_INI_DIR/conf.d/
-
-COPY --link --chmod=755 infrastructure/docker/php/docker-entrypoint.sh /usr/local/bin/docker-entrypoint
-ENTRYPOINT ["docker-entrypoint"]
-
-COPY --link infrastructure/docker/caddy/Caddyfile /etc/caddy/Caddyfile
-
-HEALTHCHECK --start-period=60s CMD curl -f http://localhost:2019/metrics || exit 1
-
-COPY --from=composer --link /composer /usr/bin/composer
-
-COPY --link composer.* symfony.* ./
-RUN set -eux; \
-    if [ -f composer.json ]; then \
-        composer install --prefer-dist --no-dev --no-autoloader --no-scripts --no-progress; \
-        composer clear-cache; \
-    fi
-
-COPY --link . ./
-RUN rm -Rf infrastructure/docker/
-
-# AC: NFR-61 - Enforce JWT key permissions (RC-03 fix)
-RUN set -eux; \
-    if [ -f config/jwt/private.pem ] && [ -f config/jwt/public.pem ]; then \
-        chmod 600 config/jwt/private.pem; \
-        chmod 644 config/jwt/public.pem; \
-    fi
-
-RUN set -eux; \
-    mkdir -p var/cache var/log var/avatars; \
-    if [ -f composer.json ]; then \
-        composer dump-autoload --classmap-authoritative --no-dev; \
-        composer dump-env prod; \
-        chmod +x bin/console; \
-        sync; \
-    fi
-
-CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]
-
-# Dev FrankenPHP image
-FROM frankenphp_base AS frankenphp_dev
-
-ENV APP_ENV=dev \
-    FRANKENPHP_CONFIG="import worker.Caddyfile" \
-    XDEBUG_MODE=off
-
-RUN apk add --no-cache \
-    bash=~5.2 \
-    make=~4.4 \
-    bats=~1.11 \
-    bc=~1.07
-
-ARG SYMFONY_CLI_VERSION=5.17.1
-ARG SYMFONY_CLI_LINUX_386_SHA256=632119f11cf1ccfe31ff1c4f36b460c13cc24c43ca8cc415a2e283a131691a27
-ARG SYMFONY_CLI_LINUX_AMD64_SHA256=526c26e029427a94f275f06298a12119ed95c7df037ca13b93f29405740d2f4e
-ARG SYMFONY_CLI_LINUX_ARM64_SHA256=05e8f3be5db216e614bd5a6c6047d84e643735b98bc26fb734080e73aeddfdec
-ARG SYMFONY_CLI_LINUX_ARMV6_SHA256=d17806ad7ab688c3019faa7ed4d8de951239a0a488a5dc9a8f6426bc3f04cdb9
-
-# qlty-ignore(radarlint-iac:docker:S7026): curl is paired with retry flags and hardcoded SHA-256 verification.
-RUN set -eux; \
-    apk_arch="$(apk --print-arch)"; \
-    case "${apk_arch}" in \
-        x86) symfony_cli_arch=386; symfony_cli_sha256="${SYMFONY_CLI_LINUX_386_SHA256}" ;; \
-        x86_64) symfony_cli_arch=amd64; symfony_cli_sha256="${SYMFONY_CLI_LINUX_AMD64_SHA256}" ;; \
-        aarch64) symfony_cli_arch=arm64; symfony_cli_sha256="${SYMFONY_CLI_LINUX_ARM64_SHA256}" ;; \
-        armhf|armv7) symfony_cli_arch=armv6; symfony_cli_sha256="${SYMFONY_CLI_LINUX_ARMV6_SHA256}" ;; \
-        *) echo "Unsupported Symfony CLI architecture: ${apk_arch}" >&2; exit 1 ;; \
-    esac; \
-    symfony_cli_archive="/tmp/symfony-cli_linux_${symfony_cli_arch}.tar.gz"; \
-    symfony_cli_checksum="/tmp/symfony-cli_linux_${symfony_cli_arch}.sha256"; \
-    symfony_cli_url="https://github.com/symfony-cli/symfony-cli/releases/download/v${SYMFONY_CLI_VERSION}/symfony-cli_linux_${symfony_cli_arch}.tar.gz"; \
-    for attempt in 1 2 3 4 5 6; do \
-        rm -f "${symfony_cli_archive}"; \
-        if curl --fail --location --show-error --silent \
-            --retry 3 --retry-delay 5 --retry-max-time 180 \
-            "${symfony_cli_url}" \
-            --output "${symfony_cli_archive}"; then \
-            break; \
-        fi; \
-        if [ "${attempt}" = 6 ]; then \
-            exit 1; \
-        fi; \
-        sleep "$((attempt * 10))"; \
-    done; \
-    printf '%s  %s\n' "${symfony_cli_sha256}" "${symfony_cli_archive}" > "${symfony_cli_checksum}"; \
-    sha256sum -c "${symfony_cli_checksum}"; \
-    tar -xzf "${symfony_cli_archive}" -C /usr/local/bin symfony; \
-    chmod +x /usr/local/bin/symfony; \
-    rm "${symfony_cli_archive}" "${symfony_cli_checksum}"
-
-RUN mv "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
-
-# Pin Xdebug to a known-good 3.4.x release compatible with PHP 8.4 and retry the
-# install so a transient pecl/registry hiccup ("No releases available", curl
-# exit 35) does not fail the dev image build.
-ARG XDEBUG_VERSION=3.4.5
-RUN set -eux; \
-    attempt=1; \
-    max_attempts=5; \
-    until install-php-extensions "xdebug-${XDEBUG_VERSION}"; do \
-        if [ "${attempt}" -ge "${max_attempts}" ]; then \
-            echo "install-php-extensions xdebug-${XDEBUG_VERSION} failed after ${attempt} attempts" >&2; \
-            exit 1; \
-        fi; \
-        echo "install-php-extensions xdebug-${XDEBUG_VERSION} attempt ${attempt} failed; retrying" >&2; \
-        attempt=$((attempt + 1)); \
-        sleep $((attempt * 3)); \
-    done
-
-COPY --link infrastructure/docker/php/conf.d/app.dev.ini $PHP_INI_DIR/conf.d/
-COPY --link infrastructure/docker/php/worker.Caddyfile /etc/caddy/worker.Caddyfile
-
-RUN git config --global --add safe.directory /srv/app
-
-RUN rm -f .env.local.php
-
-CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile", "--watch"]
-
-# Prod FrankenPHP image
-FROM frankenphp_base AS frankenphp_prod
-
-ENV FRANKENPHP_CONFIG="import worker.Caddyfile"
-
-RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
-
-COPY --link infrastructure/docker/php/conf.d/app.prod.ini $PHP_INI_DIR/conf.d/
-COPY --link infrastructure/docker/caddy/Caddyfile.prod /etc/caddy/Caddyfile
-COPY --link infrastructure/docker/php/worker.Caddyfile /etc/caddy/worker.Caddyfile
-
-COPY --link composer.* symfony.* ./
-RUN set -eux; \
-    composer install --no-cache --prefer-dist --no-dev --no-autoloader --no-scripts --no-progress
-
-RUN rm -Rf infrastructure/docker/
-
-# Worker image
-FROM frankenphp_base AS app_workers
-
-RUN apk add --no-cache supervisor=~4.2
-RUN mkdir -p /run
-
-RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
-
-COPY --link infrastructure/docker/php/conf.d/app.prod.ini $PHP_INI_DIR/conf.d/
-COPY --link infrastructure/supervisor/supervisord.conf /etc/supervisor/supervisord.conf
-COPY --link --chmod=755 infrastructure/supervisor/worker-healthcheck /usr/local/bin/worker-healthcheck
-
-HEALTHCHECK --start-period=60s --interval=30s --timeout=5s --retries=3 CMD ["/usr/local/bin/worker-healthcheck"]
-
-CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/supervisord.conf"]
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cc66d222f0a7ec996b78a99fe76a969bc80b539a5016ad866c14d1949bc6d0ab AS prod
+LABEL org.opencontainers.image.licenses="CC0-1.0"
+COPY --from=builder /out/service /app/service
+ENV APP_ENV=prod \
+    APP_HOST=0.0.0.0 \
+    APP_PORT=8081
+USER 65532:65532
+EXPOSE 8081
+STOPSIGNAL SIGTERM
+# distroless has no shell, curl or wget: the binary probes itself (exec form is mandatory).
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 CMD ["/app/service", "healthcheck"]
+ENTRYPOINT ["/app/service"]
+CMD ["serve"]

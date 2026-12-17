@@ -1,96 +1,69 @@
-# Development environment override
+x-dev: &dev
+  image: ${DEV_IMAGE:-service:dev}
+  build:
+    target: dev
+    secrets:
+      - github_token
+  user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
+  read_only: false
+  volumes:
+    - ./:/app
+    - cargo_target:/cargo-target # outside the bind mount: Docker creates nothing in the checkout
+    - cargo_home:/cargo
+
 services:
-  php:
-    build:
-      target: frankenphp_dev
-    volumes:
-      - ./:/srv/app
-      - ./infrastructure/docker/php/conf.d/app.dev.ini:/usr/local/etc/php/conf.d/app.dev.ini:ro
-      - ./infrastructure/docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./infrastructure/docker/php/worker.Caddyfile:/etc/caddy/worker.Caddyfile:ro
-      # If you develop on Mac or Windows you can remove the vendor/ directory
-      #  from the bind-mount for better performance by enabling the next line:
-      #- /srv/app/vendor
+  app: # no command: the dev image's CMD (watchexec) applies
+    <<: *dev
     environment:
-      APP_ENV: '${APP_ENV:-dev}'
-      APP_DEBUG: '${APP_DEBUG:-1}'
-      CADDY_PHP_APP_ENV: '${APP_ENV:-dev}'
-      CADDY_PHP_APP_DEBUG: '${APP_DEBUG:-1}'
-      FRANKENPHP_CONFIG: import worker.Caddyfile
-      FRANKENPHP_LOOP_MAX: ${FRANKENPHP_LOOP_MAX:-500}
-      # See https://xdebug.org/docs/all_settings#mode
-      XDEBUG_MODE: '${XDEBUG_MODE:-off}'
-    extra_hosts:
-      # Ensure that host.docker.internal is correctly defined on Linux
-      - host.docker.internal:host-gateway
-    networks:
-      - user-service
-    ports:
-      - target: 8081
-        published: ${PHP_DEV_PORT:-8081}
-        protocol: tcp
-      - target: 443
-        published: ${HTTPS_PORT:-443}
-        protocol: tcp
-      - target: 443
-        published: ${HTTP3_PORT:-443}
-        protocol: udp
+      IN_DEV_CONTAINER: '1'
+      # The services inside the compose network, at their in-network ports: DB_PORT and LOCALSTACK_PORT of .env
+      # are the published host ports, and the URLs of .env and .env.test are built from these four values.
+      DB_HOST: database
+      DB_PORT: '5432'
+      LOCALSTACK_HOST: localstack
+      LOCALSTACK_PORT: '4566'
+      # Removed so that the binary reads .env and the test targets read .env.test.
+      APP_ENV: !reset null
+      LOG_LEVEL: !reset null
+      DATABASE_URL: !reset null
+      AWS_ENDPOINT_URL_SQS: !reset null
+    ports: !override
+      - '127.0.0.1:${APP_PORT:-8081}:8081'
+    healthcheck:
+      test: ['CMD', '/cargo-target/debug/service', 'healthcheck']
+      start_period: 60s # the first compile happens in the migrate step
+      start_interval: 5s
 
-  app-prod:
-    networks:
-      - user-service
-
-  ###> symfony/mailer ###
-  mailer:
-    image: schickling/mailcatcher:master@sha256:55ed289525a565f7587b138a423705267eb34eda1ec8d35acd6dc7966a933e84
-    ports:
-      - '${MAILCATCHER_SMTP_PORT}:1025'
-      - '${MAILCATCHER_HTTP_PORT}:1080'
-    networks:
-      - user-service
-  ###< symfony/mailer ###
-
-  database:
-    networks:
-      - user-service
-
-  workers:
-    networks:
-      - user-service
-
-  redis:
-    networks:
-      - user-service
+  migrate:
+    <<: *dev
+    command: ['cargo', 'run', '--locked', '--quiet', '-p', 'service', '--', 'migrate']
+    environment:
+      # The database inside the compose network, at its in-network port (DB_PORT of .env is the host port).
+      DB_HOST: database
+      DB_PORT: '5432'
+      DATABASE_URL: !reset null
 
   localstack:
-    image: localstack/localstack:3.4.0@sha256:54fcf172f6ff70909e1e26652c3bb4587282890aff0d02c20aa7695469476ac0
-    ports:
-      - '${LOCALSTACK_PORT}:4566'
     environment:
-      - SERVICES=sqs
-      - DEBUG=1
-    volumes:
-      - localstack_data:/var/lib/localstack
-      - ./infrastructure/docker/php/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh
-    networks:
-      - user-service
-
-  # The broker itself is defined in docker-compose.yml; dev joins it to the dev network.
-  kafka:
-    networks:
-      - user-service
+      SERVICES: sqs,ec2,s3,iam,sts # ec2, s3, iam, sts: only for `make aws-load-tests LOCAL_MODE_ENV=true`
+      DEBUG: '1'
 
   structurizr:
-    image: structurizr/lite:2025.11.08@sha256:17b4965db511cddd579ccc69226b28b87ad287b1b4725086302b4f52a1072cf0
+    image: structurizr/structurizr:2026.10.26@sha256:8aebde645a7cc8d3b9e1e774cd6d75a84ce45d74ae70eb783876182fe7db31a2
+    command: ['local']
+    profiles: [docs]
     ports:
-      - '${STRUCTURIZR_PORT}:8080'
+      - '127.0.0.1:${STRUCTURIZR_PORT:-8080}:8080'
     volumes:
-      - ./:/usr/local/structurizr
-    networks:
-      - user-service
-
-networks:
-  user-service:
+      - structurizr_data:/usr/local/structurizr
+      - ./workspace.dsl:/usr/local/structurizr/workspace.dsl:ro
+    restart: unless-stopped
 
 volumes:
-  localstack_data:
+  cargo_target:
+  cargo_home:
+  structurizr_data:
+
+secrets:
+  github_token:
+    environment: GITHUB_TOKEN

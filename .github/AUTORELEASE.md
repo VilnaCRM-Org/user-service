@@ -1,94 +1,80 @@
-# Autorelease action
+# Automatic release
 
-## Overview
+Every push to `main` can produce a release: a version number, a changelog entry, a tag and a GitHub release, without a human step. The workflow is `.github/workflows/release.yml` and the work is done by `scripts/release.sh`, which uses cocogitto. This guide describes the flow, the version rules and what to set up in a repository created from the template.
 
-Auto-release workflows automate the process of creating software releases in response to specific triggers like merging a pull request or pushing to a certain branch. This automation helps streamline the development process, reduce human error, and ensure consistent release practices.
+## Release flow
 
----
+1. A pull request is squash-merged into `main`. The squashed commit subject is the checked pull-request title, in the form `type(#issue): subject`.
+2. The workflow `Release` starts on the push. It does nothing when the head commit is already a release commit (its message contains `[skip ci]`).
+3. The first step looks for the two secrets `VILNACRM_APP_ID` and `VILNACRM_APP_PRIVATE_KEY`. Without them the job writes the notice `Release skipped: GitHub App secrets are not configured` and succeeds; nothing is released.
+4. With the secrets, the job creates a short-lived token of the GitHub App, checks out the full history with that token and installs cocogitto.
+5. `scripts/release.sh` asks cocogitto for the next version from the conventional commits since the last tag and looks for breaking changes among them. When no commit requires a bump and none carries a breaking change, it prints that and exits successfully: nothing to release.
+6. Otherwise cocogitto runs the pre-bump hook `scripts/set-version.sh`, which sets the version in the workspace manifest and refreshes `Cargo.lock`, prepends the new section to `CHANGELOG.md`, commits and tags `v<version>`.
+7. The script amends the commit message to `chore(release): v<version> [skip ci]`, moves the tag onto the amended commit and pushes the commit to `main` and the tag.
+8. It creates the GitHub release `v<version>` with the changelog section of that version as its notes.
 
-## Why You Might Need Auto-Release
+Only one release runs at a time and a running release is never cancelled. When two pushes arrive together, the later run releases both changes. A push that is rejected because `main` moved fails the job; the next push to `main` releases both changes.
 
-Consistency: Automating the release process ensures that every release adheres to predefined standards and procedures, reducing the risk of human error and inconsistency in the release quality.
+A maintainer can start a release by hand with the `workflow_dispatch` input `version` (`x.y.z`). The run then executes `scripts/release.sh --version <x.y.z>`. This is how `1.0.0` is cut: no commit does it on its own.
 
-Efficiency: By automating the changelog generation and release process, teams can save time and focus on development and testing rather than on the operational details of creating a release.
+## Version rules
 
-Integration: Auto-release workflows can be integrated with other tools and workflows, such as continuous integration (CI) systems, to ensure that releases are made only when all tests pass, maintaining the quality of the code in the production.
+The version follows the conventional commit types of the squashed commits:
 
-Traceability: Automated releases include detailed logs and changelogs, providing a clear audit trail for changes, which is beneficial for debugging and understanding the project’s history.
+| Commit | Effect |
+| --- | --- |
+| `fix` | patch release |
+| `feat` | minor release |
+| footer `BREAKING CHANGE:`, whatever the type | major release; below `1.0.0` the minor number is raised instead |
+| `build`, `chore`, `ci`, `docs`, `perf`, `refactor`, `style`, `test` | no release, unless the commit carries the footer |
 
-Speed: Automation speeds up the process of releasing and deploying software, which is especially crucial in high-paced agile environments where multiple releases might occur in a single day.
+Rules that follow from this:
 
----
+- While the version is `0.y.z`, a breaking change raises the minor number (`0.1.0` becomes `0.2.0`), not the major number. Release `1.0.0` by hand with the input `version`, when the service declares its interface stable.
+- Footers follow the body after a blank line, as the conventional-commit definition states: the footer section is the run of paragraphs at the end of the commit message that each start with a footer, a token followed by a colon and a blank or by a blank and `#` (`Refs: #12`, `Refs #12`, `Co-authored-by: ...`). The breaking footer is a line of that section that starts with the upper-case token `BREAKING CHANGE` (or `BREAKING-CHANGE`), a colon, a blank and a description; a `!` before the colon of the subject counts as well. The same line in a paragraph of the body, indented, inside a sentence, in lower case or without the blank after the colon is no breaking change.
+- cocogitto 7.0.0 ignores a breaking change below `1.0.0` (a `fix` would stay a patch and a `docs` commit would release nothing), and from `1.0.0` on its own reading differs from the footer rule above: it also marks some lines outside the footer section as breaking, some indented ones included. So `scripts/release.sh` does not use that reading for the version. It applies its own footer rule, the one that `CONTRIBUTING.md` states, among the commits that cocogitto reads in the range of the bump: the minor bump below `1.0.0` and the major bump from `1.0.0` on for a breaking change, otherwise the bump of the `feat` and `fix` commits. The changelog lists a breaking change under its type, marked **BREAKING**, even for a type that is otherwise omitted. cocogitto writes the changelog with its own reading, so it can also list and mark **BREAKING** a commit whose line that starts with the token is outside the footer section, although that line raises no version: keep a mention of the footer inside a sentence.
+- The first release is the version in the workspace manifest of your repository, whether the first releasable commit is a `feat`, a `fix` or a breaking change. The script passes the manifest version to the first bump. A repository created from the template copies the manifest and `CHANGELOG.md` as the template last released them and none of its tags, so check the version after creating the repository (it is `0.1.0` only while the template has not released), set it to the version of your first release and reset `CHANGELOG.md` to the cocogitto skeleton, as `docs/new-service.md` describes.
+- Dependency updates by Dependabot use the types `build`, `ci` and `chore`. They cause no release by themselves; they are released with the next `feat` or `fix`.
+- Only user-visible changes appear in the changelog: `feat`, `fix`, `perf` and breaking changes. The other types are omitted.
+- The release commit carries `[skip ci]`, so it starts no workflow, and the job also checks the message as a second barrier. A commit whose subject is not conventional does not stop the bump; it is ignored. The release log prints an `Errored commit` block for each such commit, with the message and the parse error; the block is harmless.
 
-## Updating Versions
+## Create the GitHub App
 
-The auto-release process uses [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) to determine semantic versioning updates automatically. The type of commit message defines whether the version will be updated as a **PATCH**, **MINOR**, or **MAJOR** release.
+The release must push to `main` and create a release. The token of the workflow itself is read-only, so the workflow uses an App. Create it once for the account or organisation:
 
-### Version Update Rules
+1. Open the settings of the account or organisation, Developer settings, GitHub Apps, New GitHub App.
+2. Give it a name, a home page URL (the repository URL is enough) and disable the webhook.
+3. Set the repository permissions to exactly the ones the workflows use and nothing else:
 
-1. **PATCH**: Incremented for bug fixes.
+   | Permission | Access | Used for |
+   | --- | --- | --- |
+   | Contents | read and write | push of the release commit and tag; creating the release |
+   | Pull requests | read and write | the template-sync App flavour opens its pull request |
+   | Workflows | read and write | the template-sync App flavour may change files under `.github/workflows/` |
+   | Metadata | read | mandatory, granted automatically |
 
-   - Example: `fix(#3): resolve null pointer exception`
-   - Result: `1.0.0` → `1.0.1`
+   When you use the App for the release only and not for template sync, Contents (read and write) and Metadata (read) are enough. The release job requests only `contents: write` for its token.
+4. Choose "Only on this account" for the installation scope, create the App and note its App ID.
+5. Generate a private key and keep the downloaded `.pem` file.
+6. Install the App on the repository (or on every repository of the organisation that uses the template).
 
-2. **MINOR**: Incremented for new features without breaking existing functionality.
+## The two secrets
 
-   - Example: `feat(#3): add user profile page`
-   - Result: `1.0.1` → `1.1.0`
+Add them as repository secrets (or as organisation secrets shared with the repository):
 
-3. **MAJOR**: Incremented for breaking changes or significant alterations to APIs.
+| Secret | Value |
+| --- | --- |
+| `VILNACRM_APP_ID` | the App ID from step 4 |
+| `VILNACRM_APP_PRIVATE_KEY` | the complete content of the `.pem` file, including the `BEGIN` and `END` lines |
 
-   - Example:
+The names are fixed by the workflows. The action that creates the token currently reads the App ID through the input `app-id`, which its newer versions replace with `client-id`; when the pinned action is raised to a version that drops `app-id`, switch the input in `release.yml` and `template-sync-app.yml` to the client ID of the App, and keep the secret names.
 
-     ```
-     feat(#3): overhaul authentication system
+## Permission to push to `main`
 
-     BREAKING CHANGE: authentication now requires OAuth2
-     ```
+Branch protection of `main` normally rejects a direct push. Allow the App to push without a pull request: in the protection rule or ruleset of `main`, add the App to the identities that may bypass the pull-request requirement (or to the push allow-list, depending on the protection model). The App must also be allowed past required status checks for the push, because the release commit starts no workflow and so has no checks. `docs/repository-settings.md` lists the other settings of a repository.
 
-   - Result: `1.1.0` → `2.0.0`
+Without this permission the job fails at the push step. The commit and tag exist only in the runner, so nothing is half-released; fix the permission and push a new change to `main`.
 
----
+## Behaviour without secrets
 
-## Setting Up an Auto-Release Workflow
-
-#### 1) The GitHub App configuration
-
-##### Creating the GitHub App
-
-1. Go to Settings > Developer Settings > GitHub Apps (Developer Settings is at the bottom of the Settings page).
-2. Click on New GitHub App.
-3. Configure the following:
-   - Complete the necessary details for the application.
-   - Uncheck the active webhook.
-   - Set the following Repository Permissions:
-     - Administration: Read and Write
-     - Contents: Read and Write
-     - Issues: Read and Write
-     - Metadata: Read Only
-     - Pull Requests: Read and Write
-   - Check "Install Only on this account"
-
-##### Installing the App
-
-Follow [GitHub's guide](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app) on installing your apps to repositories you own.
-
-##### Generating Private Key
-
-1. Go to the app's settings and generate a new private key.
-2. Copy the private key to a safe place.
-3. Copy the app ID (found in Settings > Application > configure your GitHub App > app settings).
-
-You will need both the private key and app ID as repository secrets.
-
-#### 2) The GitHub repository configuration
-
-1. Go to Settings > Secrets and Variables > Actions.
-2. Create two new secrets:
-
-- `VILNACRM_APP_PRIVATE_KEY`: Add the private key you generated earlier.
-- `VILNACRM_APP_ID`: Add the app ID you copied.
-
-#### 3) How the release is created
-
-The workflow never pushes to `main`. `scripts/release-next-version.sh` computes the next tag from the commits since the highest `vX.Y.Z` tag, and the workflow then runs `gh release create` with the GitHub App token, which creates the tag at the pushed commit and a GitHub Release with generated notes. For this workflow the App needs the Contents: Read and Write permission (the other permissions listed above serve other workflows), so no branch protection bypass or force push is required.
+A repository without the two secrets is fully usable. The `Release` workflow runs on every push, writes the notice `Release skipped: GitHub App secrets are not configured`, and succeeds. No version, tag or release is created, and the changelog stays as it is. The same holds for the App flavour of template sync. Add the secrets when you want releases; the next push to `main` releases every releasable commit since the last tag.

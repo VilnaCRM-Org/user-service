@@ -1,132 +1,97 @@
+x-build: &build
+  context: .
+  target: prod
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+
 services:
-  php:
-    build:
-      context: .
-      target: frankenphp_prod
-      args:
-        SYMFONY_VERSION: ${SYMFONY_VERSION:-}
-        STABILITY: ${STABILITY:-stable}
+  app:
+    <<: *hardening
+    image: ${APP_IMAGE:-service:prod}
+    build: *build
     depends_on:
-      database:
+      migrate:
+        condition: service_completed_successfully
+      localstack:
         condition: service_healthy
-    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
+      APP_PORT: '8081'
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      # Literal emulator placeholders: credentials of the host shell never reach a local container.
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL_SQS: http://localstack:4566
+    ports:
+      - '${APP_PORT:-8081}:8081'
     healthcheck:
+      test: ['CMD', '/app/service', 'healthcheck'] # exec form: the image has no shell
       interval: 10s
       timeout: 3s
       retries: 3
-      start_period: 30s
-    environment:
-      FRANKENPHP_CONFIG: import worker.Caddyfile
-      FRANKENPHP_LOOP_MAX: ${FRANKENPHP_LOOP_MAX:-500}
-      SERVER_NAME: ${SERVER_NAME:-localhost}
-      PASSKEY_PRODUCTION_TRAFFIC_ENABLED: ${PASSKEY_PRODUCTION_TRAFFIC_ENABLED:-false}
-      PASSKEY_PRODUCTION_MONITORING_READY: ${PASSKEY_PRODUCTION_MONITORING_READY:-false}
-    volumes:
-      - caddy_data:/data
-      - caddy_config:/config
-    ports:
-      # HTTP
-      - target: 80
-        published: ${HTTP_PORT:-80}
-        protocol: tcp
+      start_period: 10s
+      start_interval: 1s
+    restart: unless-stopped
+    stop_grace_period: 15s
 
-  app-prod:
-    build:
-      context: .
-      target: frankenphp_prod
-      args:
-        SYMFONY_VERSION: ${SYMFONY_VERSION:-}
-        STABILITY: ${STABILITY:-stable}
+  migrate:
+    <<: *hardening
+    image: ${APP_IMAGE:-service:prod}
+    build: *build
+    command: ['migrate']
     depends_on:
       database:
         condition: service_healthy
-    restart: unless-stopped
     environment:
-      SERVER_NAME: ${SERVER_NAME:-:80}
-      APP_ENV: prod
-      FRANKENPHP_CONFIG: import worker.Caddyfile
-      FRANKENPHP_LOOP_MAX: ${FRANKENPHP_LOOP_MAX:-500}
-      PASSKEY_PRODUCTION_TRAFFIC_ENABLED: ${PASSKEY_PRODUCTION_TRAFFIC_ENABLED:-false}
-      PASSKEY_PRODUCTION_MONITORING_READY: ${PASSKEY_PRODUCTION_MONITORING_READY:-false}
-    ports:
-      - '8082:80'
-
-  workers:
-    depends_on:
-      php:
-        condition: service_healthy
-    build:
-      context: .
-      target: app_workers
-    privileged: true
-    environment:
-      - container=docker
-    volumes:
-      - ./:/srv/app
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
+    restart: 'no'
 
   database:
-    image: ${MONGODB_IMAGE:-mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4}
+    # The one image without a digest: its tag is DB_VERSION, and a digest would override the tag.
+    image: postgres:${DB_VERSION:-16}-alpine
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:-root}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:-secret}
+      POSTGRES_DB: ${DB_NAME:-app}
+      POSTGRES_USER: ${DB_USER:-app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-local-dev-only}
+      # From PostgreSQL 18 the image keeps the cluster in /var/lib/postgresql/<major>/docker and refuses a
+      # mount at /var/lib/postgresql/data. Naming the old path keeps the data in db_data for every DB_VERSION.
+      # A change of the major version still needs a fresh volume or pg_upgrade.
+      PGDATA: /var/lib/postgresql/data
     ports:
-      - '${MONGODB_PORT:-27017}:27017'
+      - '127.0.0.1:${DB_PORT:-5432}:5432'
     volumes:
-      - mongodb_data:/data/db
+      - db_data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        [
-          'CMD',
-          'mongosh',
-          '-u',
-          '${MONGODB_USER:-root}',
-          '-p',
-          '${MONGODB_PASSWORD:-secret}',
-          '--authenticationDatabase',
-          'admin',
-          '--eval',
-          'db.runCommand({ ping: 1 }).ok',
-        ]
-      interval: 10s
-      timeout: 5s
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
       retries: 10
+      start_period: 10s
+      start_interval: 1s
+    restart: unless-stopped
 
-  redis:
-    image: redis:8.0.0-alpine@sha256:0779069b3c24a47a2f681855c1c01d046793e7c5f7d2b079c2aa0652c42eaf0e
-    ports:
-      - '${REDIS_PORT:-6379}:6379'
-
-  # Single-node Kafka (KRaft) that stands in for the company event bus.
-  # notification-service reads one topic with exactly one partition, so new
-  # topics get one partition.
-  kafka:
-    image: ${KAFKA_IMAGE:-apache/kafka:4.1.1@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40}
+  localstack:
+    image: localstack/localstack:3.4.0@sha256:54fcf172f6ff70909e1e26652c3bb4587282890aff0d02c20aa7695469476ac0
     environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
-      KAFKA_NUM_PARTITIONS: 1
+      SERVICES: sqs
+      DEBUG: '0'
+    ports:
+      - '127.0.0.1:${LOCALSTACK_PORT:-4566}:4566'
+    volumes:
+      - localstack_data:/var/lib/localstack
     healthcheck:
-      test:
-        [
-          'CMD-SHELL',
-          '/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1',
-        ]
-      interval: 10s
-      timeout: 10s
-      retries: 12
-      start_period: 20s
+      # Also warms SQS.
+      test: ['CMD-SHELL', 'awslocal sqs list-queues > /dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
 
 volumes:
-  caddy_data:
-  caddy_config:
-  mongodb_data:
+  db_data:
+  localstack_data:

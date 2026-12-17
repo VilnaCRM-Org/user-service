@@ -1,210 +1,38 @@
 ---
 name: load-testing
-description: Create and manage K6 load tests for REST and GraphQL APIs. Use when creating load tests, writing K6 scripts, testing API performance, debugging load test failures, or setting up performance monitoring. Covers REST endpoints, GraphQL operations, data generation, IRI handling, configuration patterns, and performance troubleshooting.
+description: Use when adding, changing or running a K6 scenario or a latency budget.
 ---
 
-# Load Testing Skill
+# Load Testing
 
-## Overview
+## Use This Skill When
 
-This skill provides guidance for creating and managing K6 load tests for both REST and GraphQL APIs following VilnaCRM ecosystem patterns.
+- A K6 scenario under `tests/Load/scripts/` is added or changed.
+- A latency budget in `tests/Load/config.json.dist` is questioned or measured.
+- A load profile has to be run locally or on AWS.
 
-## Core Principles
+## Commands
 
-### 1. Individual Endpoint Testing
+- `make smoke-load-tests` runs every scenario with the smoke profile; always start here.
+- `make execute-load-tests-script scenario=<name>` runs one scenario with all four profiles; set `runSmoke=false`, `runAverage=false`, `runStress=false` or `runSpike=false` (each defaults to `true`) to skip profiles.
+- `make load-tests` runs every scenario with all four profiles.
+- `make lint-load-tests` lints and format-checks the load-test JavaScript.
 
-- Create separate test scripts for each endpoint (REST) or operation (GraphQL)
-- Follow the pattern: `createResource.js`, `getResource.js`, `updateResource.js`, `deleteResource.js`
-- For GraphQL: `graphQLCreateResource.js`, `graphQLGetResource.js`, etc.
-- Avoid composite/random operation scripts for better debugging and clarity
+## Rules
 
-### 2. Deterministic Testing
+- Smoke first, then the larger profiles; the larger profiles are not part of any pipeline.
+- A scenario is a script under `tests/Load/scripts/` and an entry in `tests/Load/config.json.dist`; the shipped example is `health`.
+- The load targets start their own isolated production-image environment and remove it afterwards; do not point them at a shared service.
+- A budget in `tests/Load/config.json.dist` is a protected value; raising it needs the configuration approval label and a recorded measurement in `docs/load-testing.md`.
+- Never loosen a budget so that a failing run passes; find the slow path.
+- Results go to `tests/Load/results/` and stay out of git.
+- Cloud runs use `make aws-load-tests` and must be cleaned up with `make aws-load-tests-cleanup`; the options include `branch=<name>` and `repo_url=<https url>` (needed when `origin` is a local path, or when a detached HEAD has no branch).
 
-- **NEVER use random operations** in load tests
-- Use predictable, iteration-based patterns (`__ITER % N`)
-- Ensure reproducible results for reliable performance analysis
-
-### 3. Proper Resource Management
-
-- Implement `setup()` function to create test dependencies
-- Implement `teardown()` function to clean up test data
-- Use proper IRI handling for REST APIs
-- Use proper ID handling for GraphQL queries/mutations
-
-### 4. Automatic Integration
-
-- All test scripts are automatically discovered from `tests/Load/scripts/`
-- No separate commands needed - GraphQL and REST tests run together
-- Use existing Makefile commands
-
-## Available Commands
+## Verification
 
 ```bash
-# All load tests (REST + GraphQL)
-make load-tests
-
-# Specific load levels
-make smoke-load-tests      # Minimal load (2-5 VUs, 10s)
-make average-load-tests    # Normal load (10-20 VUs, 2-3 min)
-make stress-load-tests     # High load (30-80 VUs, 5-15 min)
-make spike-load-tests      # Extreme load (100-200 VUs, 1-3 min)
-
-# Individual script
-make execute-load-tests-script scenario=createCustomer
-make execute-load-tests-script scenario=graphQLCreateCustomer
-
-# List all available scenarios
-./tests/Load/get-load-test-scenarios.sh
-```
-
-## Quick Start Guide
-
-### 1. Choose Test Type
-
-- **REST API**: Use for HTTP endpoint testing
-- **GraphQL**: Use for GraphQL query/mutation testing
-
-### 2. Create Test Script
-
-```bash
-# Create in tests/Load/scripts/
-touch tests/Load/scripts/yourOperation.js         # REST
-touch tests/Load/scripts/graphQLYourOperation.js  # GraphQL
-```
-
-### 3. Follow Script Structure
-
-See **Supporting Files** below for detailed templates and examples.
-
-### 4. Add Configuration
-
-Update `tests/Load/config.json.dist` with script parameters.
-
-### 5. Test and Verify
-
-```bash
-# Test with smoke load first
 make smoke-load-tests
-
-# Verify cleanup
-# Check no test data remains in database
+make lint-load-tests
 ```
 
-## Load Test Levels
-
-| Level       | VUs     | Duration     | Success Rate | Purpose                           |
-| ----------- | ------- | ------------ | ------------ | --------------------------------- |
-| **Smoke**   | 2-5     | 10 seconds   | 100%         | Basic functionality verification  |
-| **Average** | 10-20   | 2-3 minutes  | >99%         | Normal traffic simulation         |
-| **Stress**  | 30-80   | 5-15 minutes | >95%         | Find breaking points              |
-| **Spike**   | 100-200 | 1-3 minutes  | >90%         | Test resilience under sudden load |
-
-## Common Pitfalls
-
-### ❌ Don't Do This
-
-```javascript
-// Random operations - unpredictable results
-const operation = Math.random();
-
-// Hardcoded test data
-const email = 'test@example.com'; // Will cause conflicts
-
-// Missing cleanup in teardown()
-```
-
-### ✅ Do This Instead
-
-```javascript
-// Deterministic operations
-const operationIndex = __ITER % 3;
-
-// Dynamic test data
-const email = `test_${Date.now()}_${randomString(6)}@example.com`;
-
-// Proper cleanup
-export function teardown(data) {
-  // Clean up all created resources
-}
-```
-
-## Checklist for New Load Tests
-
-### Before Creating
-
-- [ ] Identify the specific endpoint/operation to test
-- [ ] Determine if REST or GraphQL (or both)
-- [ ] Identify required dependencies (types, statuses, etc.)
-- [ ] Plan realistic test data generation
-- [ ] Choose appropriate load test parameters
-
-### During Creation
-
-- [ ] Follow the appropriate script structure template
-- [ ] Implement proper setup/teardown functions
-- [ ] Use deterministic operations (no random)
-- [ ] Handle IRI/ID paths correctly
-- [ ] Add configuration to `config.json.dist`
-- [ ] Use proper naming: `graphQL` prefix for GraphQL tests
-
-### After Creation
-
-- [ ] Verify automatic discovery: `./tests/Load/get-load-test-scenarios.sh`
-- [ ] Test with smoke load first
-- [ ] Verify 100% success rate in controlled environment
-- [ ] Check that cleanup works properly (no leftover data)
-- [ ] Document any special requirements
-
-## Performance Monitoring
-
-### Success Criteria
-
-- **Smoke Tests**: 100% success rate
-- **Average Tests**: >99% success rate
-- **Stress Tests**: >95% success rate
-- **Response Times**: <threshold configured per endpoint
-
-### Key Metrics
-
-- HTTP status codes (201, 200, 204 for success)
-- Response times (avg, p95, p99)
-- Error rates and types
-- Throughput (requests per second)
-
-## Supporting Files
-
-For detailed patterns, examples, and reference documentation:
-
-- **[rest-api-patterns.md](rest-api-patterns.md)** - REST API script templates and patterns
-- **[graphql-patterns.md](graphql-patterns.md)** - GraphQL script templates and patterns
-- **[examples/](examples/)** - Complete working examples
-- **[reference/configuration.md](reference/configuration.md)** - Configuration patterns and guidelines
-- **[reference/utils-extensions.md](reference/utils-extensions.md)** - Extending the Utils class
-- **[reference/troubleshooting.md](reference/troubleshooting.md)** - Common issues and solutions
-
-## Quick Reference
-
-### REST API Test Structure
-
-1. Import required modules
-2. Create Utils and ScenarioUtils instances
-3. Export options from scenarioUtils
-4. Implement setup() for dependencies
-5. Implement default function for main test logic
-6. Implement teardown() for cleanup
-7. Use IRI format for resource references
-
-### GraphQL Test Structure
-
-1. Import required modules
-2. Create Utils and ScenarioUtils instances
-3. Export options from scenarioUtils
-4. Use REST API in setup() for faster dependency creation
-5. Use GraphQL in default function for actual testing
-6. Use REST API in teardown() for faster cleanup
-7. Handle full IRI format in queries/mutations
-8. Validate response.data and check for errors
-
----
-
-This skill ensures consistent, professional, and effective load testing for both REST and GraphQL APIs across all VilnaCRM projects.
+Continue with `documentation-sync` when a scenario or budget is documented and with `quality-standards` for the protected budget values.

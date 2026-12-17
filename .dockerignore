@@ -1,29 +1,30 @@
-**/*.log
-**/*.md
-**/*.php~
-**/*.dist.php
-**/*.cache
-**/._*
-**/.dockerignore
-**/.DS_Store
-**/.git/
-**/.gitattributes
-**/.gitignore
-**/.gitmodules
-**/docker-compose.*.yaml
-**/docker-compose.*.yml
-**/docker-compose.yaml
-**/docker-compose.yml
-**/Dockerfile
-**/Thumbs.db
+# Version control, CI, guidance and planning: never needed by a build.
+.git/
 .github/
+.claude/
+.devcontainer/
+.githooks/
+.ralph/
+.tools/
+_bmad/
+_bmad-output/
+bmalph/
+specs/
 docs/
-public/bundles/
-var/
-vendor/
-tests/Load/config.json
-.editorconfig
-.env.*.local
-.env.local
-.env.local.php
-.env.test
+# Build output and reports.
+target/
+mutants.out*/
+**/node_modules/
+# Tests that are not workspace members, and their data.
+features/
+tests/CLI/
+tests/Load/
+# Local configuration and container files.
+.env*
+*.md
+workspace.dsl
+Dockerfile
+docker-compose*.yml
+# The image tag is the toolchain; with this file in the context rustup would download three components
+# in the planner stage and again in the builder stage after every source change.
+rust-toolchain.toml
