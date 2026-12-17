@@ -11,6 +11,7 @@ pub mod docs;
 pub mod headers;
 pub mod ping;
 pub mod pipeline;
+pub mod rate_limit;
 pub mod request_id;
 pub mod router;
 pub mod slots;
@@ -28,4 +29,6 @@ pub struct AppState {
     pub audit: Arc<dyn AuditLog>,
     /// The message catalogue, for the text of problems and GraphQL errors.
     pub translator: Arc<dyn Translator>,
+    /// The in-app rate limiters; `None` leaves every request unlimited (tests).
+    pub rate_limit: Option<rate_limit::RateLimitState>,
 }

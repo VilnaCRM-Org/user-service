@@ -5,12 +5,15 @@
 //! [`Adapters::with_probe`].
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
 use health_check_infrastructure::{CacheProbe, PostgresProbe};
+use shared_application::rate_limit::MissingLimit;
+use shared_domain::port::rate_limit::TokenBucketStore;
 use shared_domain::{
     AuditLog, Clock, CommandBus, EventBus, Metrics, QueryBus, Translator, UuidGenerator,
 };
@@ -23,10 +26,12 @@ use shared_infrastructure::i18n::{CatalogueLoadError, CatalogueTranslator};
 use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
+use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
 
 use crate::config::{AppEnv, Config};
 use crate::graphql::schema;
 use crate::http::AppState;
+use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
 
 /// Every driven port of the application.
@@ -44,6 +49,8 @@ pub struct Adapters {
     pub metrics: Arc<PrometheusMetrics>,
     /// The `auth_audit` channel.
     pub audit: Arc<dyn AuditLog>,
+    /// The buckets of the in-app rate limiters; `None` leaves every request unlimited.
+    pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
 }
 
 /// The application could not be wired.
@@ -58,7 +65,16 @@ pub enum BootstrapError {
     /// A message catalogue resource is malformed.
     #[error(transparent)]
     Catalogue(#[from] CatalogueLoadError),
+    /// The Valkey URL of the rate limiters is invalid.
+    #[error(transparent)]
+    Valkey(#[from] InvalidValkeyUrl),
+    /// A rate limiter has no limit.
+    #[error(transparent)]
+    RateLimit(#[from] MissingLimit),
 }
+
+/// The `Retry-After` hint of a request that the rate limiters cannot serve for want of Valkey.
+const RATE_LIMIT_RETRY_AFTER: Duration = Duration::from_secs(1);
 
 impl Adapters {
     /// The production wiring: a lazy connection pool, an in-process cache behind the cache
@@ -83,6 +99,13 @@ impl Adapters {
             uuid_generator: Arc::new(UuidV7Generator),
             metrics: Arc::new(PrometheusMetrics::new()),
             audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
+            rate_limits: Some(Arc::new(ValkeyStore::new(ValkeySettings {
+                url: config.valkey.url.clone(),
+                connect_timeout: config.valkey.connect_timeout,
+                command_timeout: config.valkey.command_timeout,
+                retry_after: RATE_LIMIT_RETRY_AFTER,
+                ca_pem: None,
+            })?)),
         })
     }
 
@@ -125,6 +148,23 @@ const fn register_queries(bus: InMemoryQueryBus) -> Result<InMemoryQueryBus, Boo
     Ok(bus)
 }
 
+/// The rate limiters over `store`, when the adapters have one.
+fn rate_limit_state(
+    store: Option<Arc<dyn TokenBucketStore>>,
+    clock: &Arc<dyn Clock>,
+    config: &Config,
+) -> Result<Option<RateLimitState>, BootstrapError> {
+    store
+        .map(|store| {
+            let gate = gate(store, Arc::clone(clock), &config.rate_limits)?;
+            Ok(RateLimitState {
+                gate: Arc::new(gate),
+                max_body: config.max_body_bytes,
+            })
+        })
+        .transpose()
+}
+
 /// Registers every handler, builds the command and query buses, the state, the `GraphQL` schema
 /// and the router with its middleware.
 ///
@@ -138,6 +178,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let health_check = HealthCheckState {
         service: Arc::new(service),
     };
+    let rate_limit = rate_limit_state(adapters.rate_limits, &adapters.clock, config)?;
     let metrics: Arc<dyn Metrics> = adapters.metrics;
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)
@@ -155,6 +196,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         metrics,
         audit: adapters.audit,
         translator,
+        rate_limit,
     };
     Ok(assemble(&state, schema, config))
 }

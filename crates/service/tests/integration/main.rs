@@ -19,6 +19,8 @@ mod not_wired;
 #[cfg(test)]
 mod panic;
 #[cfg(test)]
+mod rate_limit;
+#[cfg(test)]
 mod serve;
 #[cfg(test)]
 mod support;

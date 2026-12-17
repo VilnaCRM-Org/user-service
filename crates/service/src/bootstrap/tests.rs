@@ -49,6 +49,7 @@ fn adapters() -> Adapters {
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
         metrics: Arc::new(PrometheusMetrics::new()),
         audit: Arc::new(NoAudit),
+        rate_limits: None,
     }
 }
 

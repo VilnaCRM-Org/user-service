@@ -56,6 +56,7 @@ fn adapters() -> Adapters {
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
         metrics: Arc::new(PrometheusMetrics::new()),
         audit: Arc::new(NoAudit),
+        rate_limits: None,
     }
 }
 
@@ -497,6 +498,7 @@ fn handlers_use_only_the_problem_aware_extractors() {
                 "http/client_address.rs",
                 "http/cors.rs",
                 "http/headers.rs",
+                "http/rate_limit.rs",
                 "http/request_id.rs",
             ]
             .map(str::to_owned),

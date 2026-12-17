@@ -14,6 +14,7 @@ pub mod id;
 pub mod kafka;
 pub mod mail;
 pub mod persistence;
+pub mod rate_limit;
 pub mod storage;
 pub mod telemetry;
 pub mod valkey;

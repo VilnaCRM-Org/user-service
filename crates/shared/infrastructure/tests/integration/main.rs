@@ -18,6 +18,8 @@ mod persistence;
 #[cfg(test)]
 mod processed_messages;
 #[cfg(test)]
+mod rate_limit;
+#[cfg(test)]
 mod storage;
 #[cfg(test)]
 mod support;

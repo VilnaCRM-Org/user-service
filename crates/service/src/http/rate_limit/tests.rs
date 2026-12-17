@@ -1,0 +1,323 @@
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::{Method, StatusCode, header};
+use axum::routing::{get, post};
+use http_body_util::BodyExt as _;
+use serde_json::Value;
+use shared_application::rate_limit::InMemoryBuckets;
+use shared_domain::Clock;
+use shared_domain::port::kv::KeyValueError;
+use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore};
+use test_support::clock::FakeClock;
+use tower::ServiceExt as _;
+
+use super::{RateLimitState, cookie, gate, limit_rate, limits, retry_seconds};
+use crate::config::limits::{LIMITER_NAMES, Limiter, RateLimitsSettings};
+use crate::config::read::RateLimit;
+use crate::http::client_address::ClientAddress;
+
+#[derive(Debug)]
+struct Down;
+
+#[async_trait::async_trait]
+impl TokenBucketStore for Down {
+    async fn consume(
+        &self,
+        _key: &str,
+        _spec: BucketSpec,
+        _now: SystemTime,
+    ) -> Result<Consumption, KeyValueError> {
+        Err(KeyValueError::Unavailable {
+            retry_after: Duration::from_millis(2500),
+        })
+    }
+}
+
+fn settings(max_requests: u32) -> RateLimitsSettings {
+    RateLimitsSettings(
+        LIMITER_NAMES
+            .iter()
+            .map(|name| Limiter {
+                name,
+                limit: RateLimit {
+                    max_requests,
+                    interval: Duration::from_secs(60),
+                },
+            })
+            .collect(),
+    )
+}
+
+async fn reset() -> &'static str {
+    "reset"
+}
+
+async fn echo(body: String) -> String {
+    body
+}
+
+async fn health() -> &'static str {
+    "ok"
+}
+
+fn app(store: Arc<dyn TokenBucketStore>, max_requests: u32, max_body: usize) -> Router {
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(
+        UNIX_EPOCH
+            .checked_add(Duration::from_secs(1_000_000))
+            .unwrap(),
+    ));
+    let state = RateLimitState {
+        gate: Arc::new(gate(store, clock, &settings(max_requests)).unwrap()),
+        max_body,
+    };
+    Router::new()
+        .route("/api/reset-password", post(reset))
+        .route("/api/graphql", post(echo))
+        .route("/health", get(health))
+        .layer(axum::middleware::from_fn_with_state(state, limit_rate))
+}
+
+fn request(method: Method, path: &str, body: &str) -> Request {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_owned()))
+        .unwrap();
+    request
+        .extensions_mut()
+        .insert(ClientAddress(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7))));
+    request
+}
+
+async fn send(app: &Router, request: Request) -> (StatusCode, axum::http::HeaderMap, String) {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8(body.to_vec()).unwrap())
+}
+
+#[tokio::test]
+async fn the_request_after_the_limit_is_a_429_problem_with_a_retry_after() {
+    let app = app(Arc::new(InMemoryBuckets::new()), 2, 1024);
+
+    let first = send(&app, request(Method::POST, "/api/reset-password", "")).await;
+    let second = send(&app, request(Method::POST, "/api/reset-password", "")).await;
+    let third = send(&app, request(Method::POST, "/api/reset-password", "")).await;
+
+    assert_eq!(first.0, StatusCode::OK);
+    assert_eq!(second.0, StatusCode::OK);
+    assert_eq!(third.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(third.1[header::RETRY_AFTER], "30");
+    assert_eq!(third.1[header::CONTENT_TYPE], "application/problem+json");
+    assert!(!third.1.contains_key("x-ratelimit-limit"));
+    let problem: Value = serde_json::from_str(&third.2).unwrap();
+    assert_eq!(problem["type"], "/errors/429");
+    assert_eq!(problem["title"], "Too Many Requests");
+    assert_eq!(
+        problem["detail"],
+        "Rate limit exceeded. Please try again later."
+    );
+    assert_eq!(problem["status"], 429);
+}
+
+#[tokio::test]
+async fn a_path_outside_the_api_is_not_limited() {
+    let app = app(Arc::new(InMemoryBuckets::new()), 1, 1024);
+
+    for _ in 0..3 {
+        assert_eq!(
+            send(&app, request(Method::GET, "/health", "")).await.0,
+            StatusCode::OK
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unreachable_store_is_a_503_problem_with_the_retry_hint_of_the_store() {
+    let app = app(Arc::new(Down), 1, 1024);
+
+    let (status, headers, body) =
+        send(&app, request(Method::POST, "/api/reset-password", "")).await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(headers[header::RETRY_AFTER], "3");
+    let problem: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(problem["status"], 503);
+}
+
+#[tokio::test]
+async fn the_body_of_a_graphql_request_is_read_for_the_limiters_and_handed_on_whole() {
+    let app = app(Arc::new(InMemoryBuckets::new()), 100, 1024);
+    let document = r#"{"query":"mutation { createUser(input: {}) { id } }"}"#;
+
+    let (status, _headers, echoed) =
+        send(&app, request(Method::POST, "/api/graphql", document)).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(echoed, document);
+}
+
+#[tokio::test]
+async fn a_graphql_mutation_is_limited_by_its_own_limiter() {
+    let app = app(Arc::new(InMemoryBuckets::new()), 1, 1024);
+    let document = r#"{"query":"mutation { createUser(input: {}) { id } }"}"#;
+
+    let first = send(&app, request(Method::POST, "/api/graphql", document)).await;
+    let second = send(&app, request(Method::POST, "/api/graphql", document)).await;
+
+    assert_eq!(first.0, StatusCode::OK);
+    assert_eq!(second.0, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn a_body_above_the_limit_that_a_limiter_must_read_is_a_413() {
+    let app = app(Arc::new(InMemoryBuckets::new()), 100, 8);
+
+    let (status, _headers, _body) = send(
+        &app,
+        request(
+            Method::POST,
+            "/api/graphql",
+            r#"{"query":"mutation { x }"}"#,
+        ),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn a_request_without_a_client_address_is_counted_for_the_unspecified_one() {
+    let app = app(Arc::new(InMemoryBuckets::new()), 1, 1024);
+    let without = || {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/reset-password")
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    assert_eq!(send(&app, without()).await.0, StatusCode::OK);
+    assert_eq!(send(&app, without()).await.0, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[test]
+fn the_retry_after_is_whole_seconds_rounded_up_and_at_least_one() {
+    assert_eq!(retry_seconds(Duration::ZERO), 1);
+    assert_eq!(retry_seconds(Duration::from_millis(1)), 1);
+    assert_eq!(retry_seconds(Duration::from_millis(1001)), 2);
+    assert_eq!(retry_seconds(Duration::from_secs(30)), 30);
+}
+
+#[test]
+fn a_cookie_is_found_by_name() {
+    assert_eq!(
+        cookie("a=1; __Host-auth_token=tok; b=2", "__Host-auth_token"),
+        "tok"
+    );
+    assert_eq!(cookie("a=1", "__Host-auth_token"), "");
+    assert_eq!(cookie("", "__Host-auth_token"), "");
+}
+
+#[test]
+fn a_settings_group_that_lacks_a_limiter_is_refused() {
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(UNIX_EPOCH));
+    let empty = RateLimitsSettings(Vec::new());
+
+    let built = gate(Arc::new(InMemoryBuckets::new()), clock, &empty);
+
+    assert!(built.is_err());
+}
+
+/// The mutations of the contract snapshot that no limiter of their own watches: the API Platform
+/// resources that the PHP service never throttled either.
+const UNTHROTTLED: [&str; 6] = [
+    "updateEmptyResponse",
+    "deleteEmptyResponse",
+    "createEmptyResponse",
+    "updateHealthCheck",
+    "deleteHealthCheck",
+    "createHealthCheck",
+];
+
+fn snapshot_mutations() -> Vec<String> {
+    include_str!("../../../../../.github/graphql-spec/spec")
+        .lines()
+        .skip_while(|line| *line != "type Mutation {")
+        .skip(1)
+        .take_while(|line| *line != "}")
+        .filter_map(|line| line.strip_prefix("  "))
+        .filter(|line| !line.starts_with(' ') && !line.starts_with('"'))
+        .filter_map(|line| line.split_once('(').map(|(name, _rest)| name.to_owned()))
+        .collect()
+}
+
+#[test]
+fn every_mutation_of_the_contract_is_throttled_or_listed_as_unthrottled() {
+    use shared_application::rate_limit::graphql::THROTTLED_MUTATIONS;
+
+    let mutations = snapshot_mutations();
+
+    assert!(mutations.len() > 30);
+    for mutation in &mutations {
+        assert!(
+            THROTTLED_MUTATIONS.contains(&mutation.as_str())
+                || UNTHROTTLED.contains(&mutation.as_str()),
+            "{mutation} is neither throttled nor listed as unthrottled"
+        );
+    }
+    for throttled in THROTTLED_MUTATIONS {
+        assert!(
+            mutations.iter().any(|mutation| mutation == throttled),
+            "{throttled} is not in the contract"
+        );
+    }
+}
+
+#[test]
+fn the_limiters_of_the_catalogue_are_those_of_the_configuration() {
+    use shared_application::rate_limit::catalogue::{LIMITERS, find};
+
+    let mut configured: Vec<&str> = LIMITER_NAMES.to_vec();
+    configured.push("refresh_token");
+    configured.sort_unstable();
+    let mut catalogued: Vec<&str> = LIMITERS.iter().map(|limiter| limiter.name).collect();
+    catalogued.sort_unstable();
+
+    assert_eq!(configured, catalogued);
+    for name in LIMITER_NAMES {
+        let limiter = find(name).unwrap();
+        assert_eq!(
+            limiter.max_requests_variable(),
+            format!("{}_RATE_LIMIT_MAX_REQUESTS", name.to_uppercase())
+        );
+        assert_eq!(
+            limiter.interval_variable(),
+            format!("{}_RATE_LIMIT_INTERVAL", name.to_uppercase())
+        );
+    }
+}
+
+#[test]
+fn refresh_token_borrows_the_limit_of_oauth_token() {
+    let mut configured = settings(5);
+    for limiter in &mut configured.0 {
+        if limiter.name == "oauth_token" {
+            limiter.limit.max_requests = 1;
+        }
+    }
+
+    let found = limits(&configured);
+
+    assert_eq!(found["oauth_token"].max_requests, 1);
+    assert_eq!(found["refresh_token"], found["oauth_token"]);
+    assert_eq!(found["signin_ip"].max_requests, 5);
+    assert_eq!(found.len(), 29);
+}

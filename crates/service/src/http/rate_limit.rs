@@ -1,0 +1,206 @@
+//! The in-app rate limiters in the middleware stack: every request below `/api/` takes its tokens
+//! before the router sees it, and a request without a token is answered with the `429` of the PHP
+//! service.
+//!
+//! The body of a request is read only where a limiter needs it (the e-mail of a sign-in, the
+//! client of a token request, a `GraphQL` document) and handed on unread otherwise.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::{Body, to_bytes};
+use axum::extract::{Request, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse as _, Response};
+use shared_application::http::Problem;
+use shared_application::rate_limit::catalogue::LIMITERS;
+use shared_application::rate_limit::{
+    Callers, MissingLimit, NoIdentity, NoPendingSessions, RateLimitGate, RateLimiter, RequestFacts,
+    Verdict,
+};
+use shared_domain::Clock;
+use shared_domain::port::rate_limit::{BucketSpec, TokenBucketStore};
+
+use crate::config::limits::RateLimitsSettings;
+use crate::http::client_address::ClientAddress;
+
+/// The paths whose body decides a limiter.
+const BODY_PATHS: [&str; 5] = [
+    "/api/graphql",
+    "/api/signin",
+    "/api/signin/2fa",
+    "/api/passkeys/signin/options",
+    "/api/oauth/token",
+];
+/// The cookie that carries the access token of a browser.
+const AUTH_COOKIE: &str = "__Host-auth_token";
+/// The limiter that `refresh_token` borrows its limit from, as in PHP.
+const REFRESH_TOKEN_LIMIT_FROM: &str = "oauth_token";
+
+/// The state of the middleware: the gate and the largest body it reads.
+#[derive(Debug, Clone)]
+pub struct RateLimitState {
+    /// Decides whether a request may pass.
+    pub gate: Arc<RateLimitGate>,
+    /// The largest body that is read to find a key; a larger one is a `413`.
+    pub max_body: usize,
+}
+
+/// The gate over `store`, with the limits of `settings`.
+///
+/// The access-token check and the pending two-factor sessions are wired by the stories that own
+/// them; until then every caller is anonymous and no pending session is known, which is what PHP
+/// does without its JWT converter.
+///
+/// # Errors
+///
+/// [`MissingLimit`] when `settings` has no limit for a limiter of the catalogue.
+pub fn gate(
+    store: Arc<dyn TokenBucketStore>,
+    clock: Arc<dyn Clock>,
+    settings: &RateLimitsSettings,
+) -> Result<RateLimitGate, MissingLimit> {
+    Ok(RateLimitGate::new(
+        RateLimiter::new(store, clock, limits(settings))?,
+        Callers::new(Arc::new(NoIdentity)),
+        Arc::new(NoPendingSessions),
+    ))
+}
+
+/// The bucket of each limiter of the catalogue that `settings` configures.
+fn limits(settings: &RateLimitsSettings) -> HashMap<&'static str, BucketSpec> {
+    LIMITERS
+        .iter()
+        .filter_map(|limiter| {
+            let from = if limiter.name == "refresh_token" {
+                REFRESH_TOKEN_LIMIT_FROM
+            } else {
+                limiter.name
+            };
+            let limit = settings.get(from)?;
+            Some((
+                limiter.name,
+                BucketSpec {
+                    max_requests: limit.max_requests,
+                    interval: limit.interval,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Takes the tokens of the request, and answers `429` or `503` when it may not pass.
+pub async fn limit_rate(
+    State(state): State<RateLimitState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let (parts, body) = request.into_parts();
+    let (bytes, body) = match read_body(&parts, body, state.max_body).await {
+        Ok(read) => read,
+        Err(problem) => return problem.into_response(),
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let address = client_address(&parts);
+    let verdict = state.gate.check(&facts(&parts, &text, &address)).await;
+    match verdict {
+        Verdict::Allowed => next.run(Request::from_parts(parts, body)).await,
+        Verdict::Limited {
+            limiter,
+            retry_after,
+        } => limited(&parts, limiter, retry_after),
+        Verdict::Unavailable { retry_after } => unavailable(retry_after),
+    }
+}
+
+/// The body as bytes and as a body to hand on, when a limiter needs it; the body untouched and no
+/// bytes otherwise.
+async fn read_body(
+    parts: &Parts,
+    body: Body,
+    max_body: usize,
+) -> Result<(axum::body::Bytes, Body), Problem> {
+    if parts.method != Method::POST || !BODY_PATHS.contains(&parts.uri.path()) {
+        return Ok((axum::body::Bytes::new(), body));
+    }
+    let bytes = to_bytes(body, max_body)
+        .await
+        .map_err(|_error| Problem::too_large())?;
+    Ok((bytes.clone(), Body::from(bytes)))
+}
+
+fn header_text(headers: &HeaderMap, name: header::HeaderName) -> &str {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+}
+
+/// The value of the cookie `name` in a `Cookie` header.
+fn cookie<'a>(header: &'a str, name: &str) -> &'a str {
+    header
+        .split(';')
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))
+        .unwrap_or_default()
+}
+
+/// The address of the client as text, `0.0.0.0` when it is not known.
+fn client_address(parts: &Parts) -> String {
+    parts
+        .extensions
+        .get::<ClientAddress>()
+        .map_or_else(|| "0.0.0.0".to_owned(), |client| client.0.to_string())
+}
+
+fn facts<'a>(parts: &'a Parts, body: &'a str, address: &'a str) -> RequestFacts<'a> {
+    RequestFacts {
+        method: parts.method.as_str(),
+        path: parts.uri.path(),
+        query: parts.uri.query().unwrap_or_default(),
+        content_type: header_text(&parts.headers, header::CONTENT_TYPE),
+        authorization: header_text(&parts.headers, header::AUTHORIZATION),
+        auth_cookie: cookie(header_text(&parts.headers, header::COOKIE), AUTH_COOKIE),
+        body,
+        client_ip: address,
+    }
+}
+
+/// Whole seconds, rounded up and at least one, as the `Retry-After` header names them.
+fn retry_seconds(wait: Duration) -> u64 {
+    wait.as_secs()
+        .saturating_add(u64::from(wait.subsec_nanos() > 0))
+        .max(1)
+}
+
+fn with_retry_after(mut response: Response, wait: Duration) -> Response {
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(retry_seconds(wait)));
+    response
+}
+
+fn limited(parts: &Parts, limiter: &str, wait: Duration) -> Response {
+    tracing::warn!(
+        event = "api.rate_limit.exceeded",
+        endpoint = parts.uri.path(),
+        method = parts.method.as_str(),
+        limiter,
+        "Rate limit exceeded"
+    );
+    let problem = Problem::titled(StatusCode::TOO_MANY_REQUESTS, "Too Many Requests")
+        .with_detail("Rate limit exceeded. Please try again later.");
+    with_retry_after(problem.into_response(), wait)
+}
+
+fn unavailable(wait: Duration) -> Response {
+    let problem = Problem::new(StatusCode::SERVICE_UNAVAILABLE)
+        .with_detail("The service is temporarily unavailable. Please try again later.");
+    with_retry_after(problem.into_response(), wait)
+}
+
+#[cfg(test)]
+mod tests;
