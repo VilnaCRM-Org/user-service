@@ -684,6 +684,11 @@ fn with(extra: &[(&str, &str)]) -> ServeArgs {
         ("FRONTEND_BASE_URL", "https://app.example.com"),
         ("OAUTH_ENCRYPTION_KEY", "a-production-oauth-encryption-key"),
         ("TWO_FACTOR_ENCRYPTION_KEY", "a-production-two-factor-key"),
+        // The development `.env` configures the local object store; the smallest production
+        // configuration has none, whatever the environment of the test run holds.
+        ("AVATAR_S3_BUCKET", ""),
+        ("AVATAR_S3_ACCESS_KEY_ID", ""),
+        ("AVATAR_S3_SECRET_ACCESS_KEY", ""),
         (
             "MAIL_PAYLOAD_ENCRYPTION_KEY",
             "a-production-mail-payload-key",

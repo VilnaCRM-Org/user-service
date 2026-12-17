@@ -1,7 +1,16 @@
-//! Request, status, body, header and JSON-field steps.
+//! Request, status, body, header, cookie and JSON-field steps, in the PHP wording.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "cucumber fixes the step signature: the captured arguments arrive by value"
+)]
+#![expect(
+    clippy::needless_pass_by_ref_mut,
+    reason = "cucumber fixes the step signature: the world arrives by mutable reference"
+)]
 
 use cucumber::gherkin::Step;
 use cucumber::{then, when};
+use serde_json::Value;
 
 use crate::world::AppWorld;
 
@@ -11,12 +20,14 @@ fn doc_string(step: &Step) -> &str {
         .expect("the step has a doc string")
 }
 
-#[when(expr = "{word} request is sent to {string}")]
+// "send" is the PHP wording, "sent" its correction: both are accepted.
+
+#[when(regex = r#"^(\w+) request is sen[dt] to "([^"]*)"$"#)]
 async fn request_is_sent(world: &mut AppWorld, method: String, path: String) {
     world.send(&method, &path, None, "").await;
 }
 
-#[when(expr = "{word} request is sent to {string} with body:")]
+#[when(regex = r#"^(\w+) request is sen[dt] to "([^"]*)" with body:$"#)]
 async fn request_is_sent_with_body(
     world: &mut AppWorld,
     step: &Step,
@@ -28,7 +39,7 @@ async fn request_is_sent_with_body(
         .await;
 }
 
-#[when(expr = "{word} request is sent to {string} with content type {string} and body:")]
+#[when(regex = r#"^(\w+) request is sen[dt] to "([^"]*)" with content type "([^"]*)" and body:$"#)]
 async fn request_is_sent_with_content_type(
     world: &mut AppWorld,
     step: &Step,
@@ -42,10 +53,6 @@ async fn request_is_sent_with_content_type(
 }
 
 #[then(expr = "the response status code should be {int}")]
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "cucumber fixes the step signature"
-)]
 fn status_should_be(world: &mut AppWorld, expected: u16) {
     assert_eq!(
         world.reply().status,
@@ -55,17 +62,76 @@ fn status_should_be(world: &mut AppWorld, expected: u16) {
     );
 }
 
+#[then(expr = "the response status code should not be {int}")]
+fn status_should_not_be(world: &mut AppWorld, unexpected: u16) {
+    assert_ne!(world.reply().status, unexpected);
+}
+
+#[then(expr = "the response should be RFC {int} problem+json")]
+fn response_is_problem_json(world: &mut AppWorld, rfc: u16) {
+    assert_eq!(rfc, 7807, "only RFC 7807 documents are problem+json");
+    let reply = world.reply();
+    let content_types = reply.header_values("content-type");
+    assert!(
+        content_types
+            .iter()
+            .any(|value| value.contains("application/problem+json")),
+        "content type: {content_types:?}"
+    );
+    let json = reply.json();
+    for member in ["title", "detail", "status"] {
+        assert!(
+            json.get(member).is_some(),
+            "no `{member}` in {}",
+            reply.body
+        );
+    }
+}
+
+#[then(expr = "the error message should be {string}")]
+fn error_message_should_be(world: &mut AppWorld, message: String) {
+    assert_eq!(
+        world.reply().json().get("detail").and_then(Value::as_str),
+        Some(message.as_str()),
+        "body: {}",
+        world.reply().body
+    );
+}
+
+#[then(expr = "violation should be {string}")]
+fn violation_should_be(world: &mut AppWorld, message: String) {
+    let index = world.next_violation();
+    let json = world.reply().json();
+    assert_eq!(
+        json.get("violations")
+            .and_then(|violations| violations.get(index))
+            .and_then(|violation| violation.get("message"))
+            .and_then(Value::as_str),
+        Some(message.as_str()),
+        "body: {}",
+        world.reply().body
+    );
+}
+
 #[then(expr = "the response body should contain {string}")]
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "cucumber fixes the step signature"
-)]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "cucumber fixes the step signature"
-)]
 fn body_should_contain(world: &mut AppWorld, text: String) {
+    assert_contains(world, &text);
+}
+
+#[then(expr = "the response should contain {string}")]
+fn response_should_contain(world: &mut AppWorld, text: String) {
+    assert_contains(world, &text);
+}
+
+#[then(expr = "the response should not contain {string}")]
+fn response_should_not_contain(world: &mut AppWorld, text: String) {
     let text = world.substitute(&text);
+    let body = &world.reply().body;
+    assert!(!body.contains(&text), "the body contains {text:?}: {body}");
+}
+
+fn assert_contains(world: &AppWorld, text: &str) {
+    let text = world.substitute(text);
     let body = &world.reply().body;
     assert!(
         body.contains(&text),
@@ -73,37 +139,42 @@ fn body_should_contain(world: &mut AppWorld, text: String) {
     );
 }
 
-#[then(expr = "the response header {string} should contain {string}")]
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "cucumber fixes the step signature"
-)]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "cucumber fixes the step signature"
-)]
-fn header_should_contain(world: &mut AppWorld, name: String, text: String) {
-    let headers = &world.reply().headers;
-    let values: Vec<&str> = headers
-        .get_all(name.as_str())
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .collect();
+#[then(expr = "the response JSON should not have field {string}")]
+fn json_should_not_have_field(world: &mut AppWorld, field: String) {
     assert!(
-        values.iter().any(|value| value.contains(&text)),
-        "header {name:?} does not contain {text:?}: {values:?}"
+        world.reply().json().get(field.as_str()).is_none(),
+        "body: {}",
+        world.reply().body
     );
 }
 
-#[then(expr = "the response header {string} should be present")]
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "cucumber fixes the step signature"
-)]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "cucumber fixes the step signature"
-)]
+#[then(expr = "the response field {string} should be true")]
+fn field_should_be_true(world: &mut AppWorld, field: String) {
+    assert_field(world, &field, &Value::Bool(true));
+}
+
+#[then(expr = "the response field {string} should be false")]
+fn field_should_be_false(world: &mut AppWorld, field: String) {
+    assert_field(world, &field, &Value::Bool(false));
+}
+
+#[then(expr = "the response field {string} should be {int}")]
+fn field_should_be_number(world: &mut AppWorld, field: String, expected: i64) {
+    assert_field(world, &field, &Value::from(expected));
+}
+
+fn assert_field(world: &AppWorld, field: &str, expected: &Value) {
+    assert_eq!(
+        world.reply().json().get(field),
+        Some(expected),
+        "body: {}",
+        world.reply().body
+    );
+}
+
+// Headers.
+
+#[then(expr = "the response should have header {string}")]
 fn header_should_be_present(world: &mut AppWorld, name: String) {
     assert!(
         world.reply().headers.contains_key(name.as_str()),
@@ -111,31 +182,103 @@ fn header_should_be_present(world: &mut AppWorld, name: String) {
     );
 }
 
-#[then(expr = "the JSON field {string} should equal {string}")]
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "cucumber fixes the step signature"
-)]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "cucumber fixes the step signature"
-)]
-fn json_field_should_equal(world: &mut AppWorld, field: String, expected: String) {
-    let json = world.reply().json();
-    assert_eq!(
-        json.get(field.as_str()).and_then(serde_json::Value::as_str),
-        Some(expected.as_str()),
-        "body: {}",
-        world.reply().body
+#[then(expr = "the response should not have header {string}")]
+fn header_should_be_absent(world: &mut AppWorld, name: String) {
+    let values = world.reply().header_values(&name);
+    assert!(values.is_empty(), "header {name:?} is present: {values:?}");
+}
+
+#[then(expr = "the response should have header {string} with value {string}")]
+fn header_should_have_value(world: &mut AppWorld, name: String, value: String) {
+    let values = world.reply().header_values(&name);
+    assert!(
+        values.contains(&value.as_str()),
+        "header {name:?} is not {value:?}: {values:?}"
     );
 }
 
-#[then("the JSON array should contain exactly the created resources")]
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "cucumber fixes the step signature"
-)]
-fn array_should_contain_created(world: &mut AppWorld) {
-    let json = world.reply().json();
-    world.assert_exactly_created(&json);
+#[then(expr = "the response should not have header {string} with value {string}")]
+fn header_should_not_have_value(world: &mut AppWorld, name: String, value: String) {
+    let values = world.reply().header_values(&name);
+    assert!(
+        !values.contains(&value.as_str()),
+        "header {name:?} is {value:?}: {values:?}"
+    );
+}
+
+#[then(expr = "the response should have header {string} containing {string}")]
+fn header_should_contain_value(world: &mut AppWorld, name: String, text: String) {
+    assert_header_contains(world, &name, &text);
+}
+
+#[then(expr = "the {string} header should contain {string}")]
+fn named_header_should_contain(world: &mut AppWorld, name: String, text: String) {
+    assert_header_contains(world, &name, &text);
+}
+
+#[then(expr = "the {string} header value should be {string}")]
+fn named_header_value_should_be(world: &mut AppWorld, name: String, value: String) {
+    header_should_have_value(world, name, value);
+}
+
+#[then(expr = "the {string} header should not be {string}")]
+fn named_header_should_not_be(world: &mut AppWorld, name: String, value: String) {
+    header_should_not_have_value(world, name, value);
+}
+
+#[then(expr = "the {string} header value should be a positive integer")]
+fn named_header_should_be_positive(world: &mut AppWorld, name: String) {
+    let values = world.reply().header_values(&name);
+    assert!(
+        values
+            .iter()
+            .any(|value| value.parse::<u64>().is_ok_and(|number| number > 0)),
+        "header {name:?} is not a positive integer: {values:?}"
+    );
+}
+
+fn assert_header_contains(world: &AppWorld, name: &str, text: &str) {
+    let values = world.reply().header_values(name);
+    assert!(
+        values.iter().any(|value| value.contains(text)),
+        "header {name:?} does not contain {text:?}: {values:?}"
+    );
+}
+
+// Cookies.
+
+#[then(expr = "the response should have a Set-Cookie header for {string}")]
+fn cookie_should_be_set(world: &mut AppWorld, name: String) {
+    let cookies = world.reply().header_values("set-cookie");
+    assert!(
+        cookies
+            .iter()
+            .any(|cookie| cookie.starts_with(&format!("{name}="))),
+        "no Set-Cookie for {name:?}: {cookies:?}"
+    );
+}
+
+#[then(expr = "the response should not have a Set-Cookie header for {string}")]
+fn cookie_should_not_be_set(world: &mut AppWorld, name: String) {
+    let cookies = world.reply().header_values("set-cookie");
+    assert!(
+        !cookies
+            .iter()
+            .any(|cookie| cookie.starts_with(&format!("{name}="))),
+        "a Set-Cookie for {name:?}: {cookies:?}"
+    );
+}
+
+#[then(expr = "the Set-Cookie header should contain {string}")]
+fn cookies_should_contain(world: &mut AppWorld, text: String) {
+    assert_header_contains(world, "set-cookie", &text);
+}
+
+#[then(expr = "the Set-Cookie header should not contain {string}")]
+fn cookies_should_not_contain(world: &mut AppWorld, text: String) {
+    let cookies = world.reply().header_values("set-cookie");
+    assert!(
+        !cookies.iter().any(|cookie| cookie.contains(&text)),
+        "a Set-Cookie contains {text:?}: {cookies:?}"
+    );
 }

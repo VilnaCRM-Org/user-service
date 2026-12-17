@@ -1,11 +1,11 @@
-//! The world of a scenario: injected faults, the last response, the created ids and the scenario
-//! database. A new application instance is built for every request.
+//! The world of a scenario: a fresh database, a fresh fake clock, fresh fakes, the injected faults
+//! and the last response. A new application instance is built for every request; the database,
+//! the clock and the fakes live as long as the scenario.
 
-use std::collections::BTreeSet;
 use std::str::FromStr as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, header};
@@ -19,7 +19,13 @@ use service::config::Config;
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, ConnectOptions as _, Connection as _, PgConnection};
+use test_support::clock::FakeClock;
+use test_support::flags::FakeFlags;
+use test_support::kv::FakeKeyValueStore;
+use test_support::mailer::FakeMailer;
+use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
+use test_support::provider::FakeProvider;
 use tower::ServiceExt as _;
 
 /// Counter that makes the database names of the scenarios of one process unique.
@@ -27,6 +33,9 @@ static DATABASES: AtomicUsize = AtomicUsize::new(0);
 
 /// The token that stands for the remembered id in paths, doc strings and string arguments.
 const ID_TOKEN: &str = "{id}";
+
+/// The instant every scenario starts at: 2025-01-01T00:00:00Z.
+const START: Duration = Duration::from_hours(482_136);
 
 /// What the last request answered.
 #[derive(Debug)]
@@ -41,6 +50,70 @@ impl Reply {
     pub(crate) fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap_or(Value::Null)
     }
+
+    /// The values of the header `name`, in the order sent.
+    pub(crate) fn header_values(&self, name: &str) -> Vec<&str> {
+        self.headers
+            .get_all(name)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .collect()
+    }
+}
+
+/// The user a scenario signed in as: the account that the request headers present.
+///
+/// Story 3.4 replaces [`Principal::token`] by a token that the access-token issuer signs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Principal {
+    pub(crate) email: Option<String>,
+    pub(crate) id: Option<String>,
+    pub(crate) role: Option<String>,
+}
+
+impl Principal {
+    /// The bearer token that stands for the principal in the `Authorization` header.
+    pub(crate) fn token(&self) -> String {
+        format!(
+            "test:{}:{}:{}",
+            self.id.as_deref().unwrap_or_default(),
+            self.email.as_deref().unwrap_or_default(),
+            self.role.as_deref().unwrap_or_default()
+        )
+    }
+}
+
+/// The fresh fakes of a scenario, built around its fake clock.
+#[derive(Debug)]
+#[expect(
+    dead_code,
+    reason = "the stories that add the ports (2.4 to 2.8) wire the fakes into the adapters and read them in their steps"
+)]
+pub(crate) struct Fakes {
+    pub(crate) clock: Arc<FakeClock>,
+    pub(crate) kv: Arc<FakeKeyValueStore>,
+    pub(crate) mailer: Arc<FakeMailer>,
+    pub(crate) object_store: Arc<FakeObjectStore>,
+    pub(crate) provider: Arc<FakeProvider>,
+    pub(crate) flags: Arc<FakeFlags>,
+}
+
+impl Default for Fakes {
+    fn default() -> Self {
+        let clock = Arc::new(FakeClock::at(
+            SystemTime::UNIX_EPOCH
+                .checked_add(START)
+                .expect("the start is a valid instant"),
+        ));
+        Self {
+            kv: Arc::new(FakeKeyValueStore::new(Arc::<FakeClock>::clone(&clock))),
+            clock,
+            mailer: Arc::new(FakeMailer::new()),
+            object_store: Arc::new(FakeObjectStore::new()),
+            provider: Arc::new(FakeProvider::new()),
+            flags: Arc::new(FakeFlags::new()),
+        }
+    }
 }
 
 /// One instance per scenario; cucumber builds it with `Default`.
@@ -49,8 +122,10 @@ pub(crate) struct AppWorld {
     failing: Vec<Dependency>,
     database: Option<String>,
     reply: Option<Reply>,
-    created: Vec<String>,
     remembered: Option<String>,
+    fakes: Fakes,
+    principal: Option<Principal>,
+    violation: usize,
 }
 
 /// The configuration as the binary reads it from the environment.
@@ -110,28 +185,26 @@ impl AppWorld {
         self.failing.push(dependency);
     }
 
+    /// The fakes of the scenario.
+    pub(crate) const fn fakes(&self) -> &Fakes {
+        &self.fakes
+    }
+
+    /// Signs the scenario in as `principal`: later requests present it.
+    pub(crate) fn authenticate(&mut self, principal: Principal) {
+        self.principal = Some(principal);
+    }
+
+    /// The index of the next violation to check; every call moves to the next one.
+    pub(crate) const fn next_violation(&mut self) -> usize {
+        let index = self.violation;
+        self.violation = self.violation.saturating_add(1);
+        index
+    }
+
     /// The last response.
     pub(crate) fn reply(&self) -> &Reply {
         self.reply.as_ref().expect("a request was sent")
-    }
-
-    /// The ids of the resources the scenario created.
-    pub(crate) fn created(&self) -> BTreeSet<String> {
-        self.created.iter().cloned().collect()
-    }
-
-    /// Asserts that the ids of the JSON array are exactly the created ids, and that there are some.
-    pub(crate) fn assert_exactly_created(&self, array: &Value) {
-        let ids: BTreeSet<String> = array
-            .as_array()
-            .expect("a JSON array")
-            .iter()
-            .filter_map(|item| item.get("id").and_then(Value::as_str))
-            .map(str::to_owned)
-            .collect();
-        let created = self.created();
-        assert!(!created.is_empty(), "the scenario created no resource");
-        assert_eq!(ids, created);
     }
 
     /// Replaces the `{id}` token by the remembered id.
@@ -182,10 +255,17 @@ impl AppWorld {
         let mut config = base_config();
         config.database.url = url;
         let mut adapters = Adapters::connect(&config).expect("production wiring");
+        adapters.clock = Arc::<FakeClock>::clone(&self.fakes.clock);
         for dependency in &self.failing {
             adapters = adapters.with_probe(Arc::new(StubProbe::failing(*dependency)));
         }
         let mut request = Request::builder().method(method).uri(self.substitute(path));
+        if let Some(principal) = &self.principal {
+            request = request.header(
+                header::AUTHORIZATION,
+                format!("Bearer {}", principal.token()),
+            );
+        }
         if let Some(content_type) = content_type {
             request = request.header(header::CONTENT_TYPE, content_type);
         }
@@ -223,7 +303,6 @@ impl AppWorld {
             None
         };
         if let Some(id) = created.and_then(Value::as_str) {
-            self.created.push(id.to_owned());
             self.remembered = Some(id.to_owned());
         }
     }

@@ -1,0 +1,6 @@
+# The feature files of features/ that the end-to-end run executes, one file name per line. A story appends the
+# files it owns when its scenarios pass; a PHP file stays out of this list until then, and the run prints how
+# many files are not enabled yet. The last story removes this file and runs every file (story 16.5).
+api_docs.feature
+graphql.feature
+http_errors.feature

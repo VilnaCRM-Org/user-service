@@ -4,9 +4,14 @@
 pub mod bus;
 pub mod cache;
 pub mod clock;
+pub mod flags;
 pub mod id;
+pub mod kv;
 pub mod log;
+pub mod mailer;
+pub mod object_store;
 pub mod probe;
+pub mod provider;
 pub mod seed;
 
 /// Runs a future that completes without waiting for anything, such as the doubles of this crate.
