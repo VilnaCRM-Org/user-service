@@ -45,7 +45,7 @@ TEST_ENV = env -u DATABASE_URL scripts/with-env.sh .env .env.test --
 RUN_IN_CONTAINER ?=
 CI ?=
 IN_DEV_CONTAINER ?=
-DEPS ?= database localstack
+DEPS ?= database valkey kafka kafka-init mailpit minio minio-init flags
 base_ref ?= origin/main
 SCHEMATHESIS_URL ?= http://localhost:$(LOAD_TEST_APP_PORT)
 scenario ?=
@@ -53,16 +53,6 @@ runSmoke ?= true
 runAverage ?= true
 runStress ?= true
 runSpike ?= true
-LOCAL_MODE_ENV ?= false
-region ?=
-ami ?=
-instance_type ?=
-instance_tag ?=
-role ?=
-branch ?=
-repo_url ?=
-security_group ?=
-load_target ?=
 name ?=
 group ?=
 context ?=
@@ -82,7 +72,6 @@ REQUIRE_DOCKER = @$(DOCKER) info >/dev/null 2>&1 || { echo 'This target needs a 
 NODE_RUN = $(DOCKER_RUN) -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -v "$(CURDIR):/repo" -w /repo/tests/Load $(NODE_IMAGE)
 BATS = $(if $(wildcard .tools/bats/core/bin/bats),.tools/bats/core/bin/bats,bats)
 SCHEMATHESIS_RUN = $(DOCKER) run --rm --network host -v "$(CURDIR)/.github/openapi-spec:/data:ro" $(SCHEMATHESIS_IMAGE) run /data/spec.yaml --url $(SCHEMATHESIS_URL) $(SCHEMATHESIS_FLAGS)
-AWS_OPTIONS = $(if $(region),-r "$(region)") $(if $(ami),-a "$(ami)") $(if $(instance_type),-t "$(instance_type)") $(if $(instance_tag),-i "$(instance_tag)") $(if $(role),-o "$(role)") $(if $(branch),-b "$(branch)") $(if $(repo_url),-u "$(repo_url)") $(if $(security_group),-s "$(security_group)") $(if $(load_target),-l "$(load_target)")
 PRETTIER_REPO_ARGS = --config /repo/.prettierrc.yml --ignore-path /repo/.gitignore --ignore-path /repo/.prettierignore /repo
 PNPM_INSTALL = corepack pnpm install --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store
 
@@ -141,7 +130,7 @@ start-deps: ## Start the backing services named in DEPS if they are not running 
 	$(REQUIRE_DOCKER)
 	$(DOCKER_COMPOSE) up --detach --wait --no-recreate $(DEPS)
 
-ensure-deps: ## Start PostgreSQL and LocalStack unless this shell is the development container
+ensure-deps: ## Start the backing services unless this shell is the development container
 	@[ "$(IN_DEV_CONTAINER)" = 1 ] || $(MAKE) --no-print-directory start-deps
 
 ensure-database: ## Start PostgreSQL unless this shell is the development container
@@ -172,7 +161,7 @@ new-logs: ## Follow only new log lines
 	$(DOCKER_COMPOSE) logs --tail=0 --follow
 
 purge: ## Remove generated reports and load-test results
-	rm -rf target/coverage target/sarif target/reports target/mutants.diff mutants.out mutants.out.old tests/Load/results/*.html tests/Load/results/aws
+	rm -rf target/coverage target/sarif target/reports target/mutants.diff mutants.out mutants.out.old tests/Load/results/*.html
 
 clean: purge ## Alias of purge
 
@@ -266,7 +255,7 @@ unit-tests: ## Run the unit tests and the documentation tests
 doc-tests: ## Run the documentation tests
 	$(EXEC) $(DOCTEST_CMD)
 
-integration-tests: ensure-deps setup-test-db ## Run the integration tests against PostgreSQL and LocalStack
+integration-tests: ensure-deps setup-test-db ## Run the integration tests against the compose backing services
 	$(EXEC) $(TEST_ENV) $(INTEGRATION_CMD)
 
 e2e-tests: ensure-deps setup-test-db ## Run the Gherkin end-to-end tests
@@ -349,7 +338,7 @@ endif
 # ---------------------------------------------------------------------------------------------------------------
 # Load tests
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: smoke-load-tests average-load-tests stress-load-tests spike-load-tests load-tests execute-load-tests-script aws-load-tests aws-load-tests-cleanup lint-load-tests
+.PHONY: smoke-load-tests average-load-tests stress-load-tests spike-load-tests load-tests execute-load-tests-script lint-load-tests
 
 smoke-load-tests: ## Run every load scenario with the smoke profile
 	$(REQUIRE_DOCKER)
@@ -376,14 +365,6 @@ execute-load-tests-script: ## Run one load scenario, all four profiles unless sw
 	$(REQUIRE_DOCKER)
 	scripts/with-load-test-stack.sh -- tests/Load/execute-load-test.sh "$(scenario)" $(runSmoke) $(runAverage) $(runStress) $(runSpike)
 
-aws-load-tests: ## Run the load tests on a temporary AWS instance
-	$(REQUIRE_DOCKER)
-	LOCAL_MODE_ENV=$(LOCAL_MODE_ENV) tests/Load/aws-execute-load-tests.sh $(AWS_OPTIONS)
-
-aws-load-tests-cleanup: ## Remove everything aws-load-tests created
-	$(REQUIRE_DOCKER)
-	LOCAL_MODE_ENV=$(LOCAL_MODE_ENV) tests/Load/cleanup.sh $(AWS_OPTIONS)
-
 lint-load-tests: ## Lint and format-check the load-test JavaScript
 	$(REQUIRE_DOCKER)
 	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec eslint . && corepack pnpm exec prettier --check --config /repo/.prettierrc.yml . "!results/**" "!pnpm-lock.yaml"'
@@ -391,7 +372,7 @@ lint-load-tests: ## Lint and format-check the load-test JavaScript
 # ---------------------------------------------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: migrate migrate-rollback create-migration setup-test-db setup-load-test-db sqlx-prepare
+.PHONY: migrate migrate-rollback create-migration setup-test-db setup-load-test-db check-database-isolation sqlx-prepare
 
 migrate: ensure-database ## Apply all pending migrations to the development database
 	$(EXEC) cargo run --locked --quiet -p service -- migrate
@@ -409,6 +390,10 @@ setup-test-db: ensure-database ## Drop, create and migrate the test database
 setup-load-test-db: ## Drop, create and migrate the database of the isolated load-test environment
 	$(REQUIRE_DOCKER)
 	scripts/setup-load-test-db.sh
+
+check-database-isolation: ensure-database ## Prove that the application login opens its own database and no other (NFR-16)
+	$(REQUIRE_DOCKER)
+	scripts/compose/check-isolation.sh
 
 sqlx-prepare: setup-test-db ## Regenerate the offline query metadata in .sqlx from the freshly migrated test database
 	$(EXEC) $(TEST_ENV) cargo sqlx prepare --workspace -- --all-targets --all-features

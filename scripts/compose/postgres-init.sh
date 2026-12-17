@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# First-start initialisation of the development database, run by the postgres image as the administrator.
+#
+# Creates two logins. $DB_USER (the application) owns the database $DB_NAME, is no superuser, cannot create databases
+# and cannot open any other database that exists when the cluster is initialised: CONNECT is revoked from PUBLIC on
+# `postgres` and `template1`, and the database `other` exists only to prove the isolation
+# (scripts/compose/check-isolation.sh). $DB_TEST_USER (the test harness) may create databases, and may open `postgres`
+# because `sqlx database reset` and `#[sqlx::test]` drop and create databases through it; .env.test points the tests
+# at it, and `${DB_NAME}_test` is created by it. A database that the administrator creates later (the load-test
+# environment does) gets the schema grant of template1, so the application login can migrate it.
+# Reads DB_USER, DB_PASSWORD, DB_NAME, DB_TEST_USER, DB_TEST_PASSWORD (compose passes them) and POSTGRES_USER.
+# Exit status: 0 success; non-zero when a statement fails.
+set -euo pipefail
+
+: "${DB_USER:?DB_USER is required}" "${DB_PASSWORD:?DB_PASSWORD is required}" "${DB_NAME:?DB_NAME is required}"
+: "${DB_TEST_USER:?DB_TEST_USER is required}" "${DB_TEST_PASSWORD:?DB_TEST_PASSWORD is required}"
+
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+  -v login="$DB_USER" -v secret="$DB_PASSWORD" -v database="$DB_NAME" \
+  -v tester="$DB_TEST_USER" -v tester_secret="$DB_TEST_PASSWORD" <<'SQL'
+CREATE ROLE :"login" LOGIN PASSWORD :'secret';
+CREATE ROLE :"tester" LOGIN CREATEDB PASSWORD :'tester_secret';
+ALTER DATABASE :"database" OWNER TO :"login";
+REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
+REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
+GRANT CONNECT ON DATABASE postgres TO :"tester";
+CREATE DATABASE other;
+REVOKE CONNECT ON DATABASE other FROM PUBLIC;
+\connect template1
+GRANT ALL ON SCHEMA public TO :"login", :"tester";
+SQL

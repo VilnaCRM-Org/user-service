@@ -49,7 +49,7 @@ Procedure:
 1. After the first run of the smoke profile on a hosted runner, read the p99 of the `smoke` profile from the job log or from the `load-test-results` artifact.
 2. Compute the budget with the rule and record the measurement, its date and the budget in the table below.
 3. Change `threshold` of the smoke profile in `tests/Load/config.json.dist` in a pull request with the label `approved-config-change`.
-4. The average, stress and spike profiles run in no pipeline. They stay at their ceilings until a maintainer measures them on comparable hardware (the default AWS instance has 4 vCPU) and applies the same rule.
+4. The average, stress and spike profiles run in no pipeline. They stay at their ceilings until a maintainer measures them on comparable hardware and applies the same rule.
 
 ## Measured values
 
@@ -113,49 +113,9 @@ The assistant skill `load-testing` shows the same steps with the example resourc
 
 ## The isolated environment
 
-Schemathesis and K6 run against the production image in a compose project of their own, `<project>-load`, never against the development stack. The project has its own network and volumes, publishes no database or LocalStack port, and publishes the service on `LOAD_TEST_APP_PORT` (default `18081`). The development service on port 8081 is a debug build and keeps running next to it.
+Schemathesis and K6 run against the production image in a compose project of their own, `<project>-load`, never against the development stack. The project has its own network and volumes, publishes no port of the database or of another backing service, and publishes the service on `LOAD_TEST_APP_PORT` (default `18081`). The development service on port 8081 is a debug build and keeps running next to it.
 
 `scripts/with-load-test-stack.sh` builds the production image (unless `BUILD_IMAGE=0`), starts the project and waits until it is healthy, prepares the database, runs the given command with `API_HOST=localhost` and `API_PORT=$LOAD_TEST_APP_PORT`, and always removes the project with its volumes, also when the command fails. When the command fails (a crossed K6 threshold, a failed Schemathesis check), it prints a line with the exit status and the logs of the project, the service's included, to standard error before it removes the project, and exits with the status of the command. It exits with status 2 and prints the logs when the environment does not become healthy.
 
 To test a service that already runs elsewhere, call the runners directly with `API_HOST` and `API_PORT` set; no environment is started then.
 
-## The AWS runner
-
-`make aws-load-tests` runs the load tests on a temporary EC2 instance and `make aws-load-tests-cleanup` removes everything it created. Use it to measure on hardware that is not your own. The host needs Docker and git only: the AWS CLI runs from a pinned image, the run id comes from `/dev/urandom`, and the policy files are rendered with `sed`.
-
-```sh
-make aws-load-tests region=eu-west-1 instance_type=c6i.xlarge load_target=smoke-load-tests
-make aws-load-tests-cleanup
-```
-
-Parameters (all optional): `region`, `ami`, `instance_type`, `instance_tag`, `role`, `branch`, `repo_url`, `security_group`, `load_target`. Defaults: region `us-east-1`; instance type `c6i.xlarge` (4 vCPU, 8 GiB; a cold release build of the image takes about 5 minutes, which a `t2.micro` cannot do); the AMI is Ubuntu 24.04, resolved for the chosen region from the public SSM parameter `/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id`; the repository is `repo_url` (an http or https URL; credentials are removed) or else the `origin` remote of the checkout, converted to HTTPS (a remote that is a local path is refused with exit status 2: give `repo_url=https://…`); the branch is the checked-out branch, which must be pushed; the load target is `smoke-load-tests`.
-
-### Credentials
-
-The runner reads the AWS credentials from the environment of the host and never from a file of the repository:
-
-| Variable | Meaning |
-| --- | --- |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the access key of a user or role allowed to manage the resources listed below |
-| `AWS_SESSION_TOKEN` | only with temporary credentials |
-| `AWS_REGION` | the region, when the parameter `region` (option `-r`) is not given |
-
-The region is taken from the `region` Make parameter (option `-r`) first, then from the `AWS_REGION` variable of the caller's environment, then `us-east-1`; a value in `.env` is not read for it. The cleanup uses the region recorded in `tests/Load/aws-run.env`, whatever the parameter or the environment say.
-
-Without them (and without local mode) the script stops and names the variables. Export them in the shell, or let a profile tool export them; do not put them in `.env`. The identity needs permissions for EC2 (run and terminate instances, security groups), S3 (bucket, objects, bucket policy), IAM (role, instance profile, managed policy) and the SSM parameter read; use a sandbox account.
-
-### What it does
-
-1. Creates a security group, an S3 bucket, a role with a bucket policy, a managed policy rendered from `s3-access-policy.json`, and an instance profile. Their names carry a run id of 8 hexadecimal characters and are written to `tests/Load/aws-run.env`, which `make aws-load-tests-cleanup` reads. IAM changes need time to propagate: the script retries up to 53 times, 5 seconds apart.
-2. Starts the instance with a 30 GB root volume and the shutdown behaviour `terminate`. On the instance, `user-data.sh` installs Docker, git, make and the AWS CLI from Ubuntu packages and snap, clones the repository and branch, runs `make <load_target>`, and in an exit trap uploads `tests/Load/results/` and the cloud-init log, writes `DONE` or `FAILED` to the bucket and shuts the instance down, so it terminates on success and on failure.
-3. Waits for `<run-id>/DONE` or `<run-id>/FAILED`, polling every 30 seconds for at most 45 minutes (`wait=false` skips the wait), downloads the results to `tests/Load/results/aws/<run-id>/`, prints `Launched instance: <id>` and `You can access the S3 bucket here: <console URL>`, and exits with status 1 on `FAILED` or on timeout.
-
-Run `make aws-load-tests-cleanup` afterwards, also after a failure or a timeout. It skips resources that no longer exist and removes `aws-run.env`.
-
-### Costs
-
-A smoke run keeps one `c6i.xlarge` instance for the image build (about 5 minutes), the environment start and the profiles, in all roughly 15 minutes of instance time, plus a 30 GB volume and a few megabytes in S3. At the on-demand price of that instance type, which is of the order of 0.15 to 0.20 US dollars per hour in `us-east-1` and differs by region, a run costs a few cents. A run whose `FAILED` marker or timeout leaves the instance up costs by the hour until it is terminated: check the console after a timeout. Prices change; look up the current price of the instance type in your region before you run `average`, `stress` or `spike` profiles for a long time. The security group, bucket and role cost next to nothing, but the cleanup target removes them so that nothing is left behind.
-
-### What is verified
-
-The AWS flow is verified only against the LocalStack dry run: with `LOCAL_MODE_ENV=true` every call goes to the LocalStack container on `LOCALSTACK_PORT` with the placeholder credentials `test`, the AMI is a fixed placeholder, and the wait is skipped because the emulator does not execute user data. The Bats suite asserts the two output markers and a clean `make aws-load-tests-cleanup` in that mode. Nothing in CI starts a real instance. The first real run is yours: expect to adjust the permissions of the identity, the instance type or the region, and report what you had to change.

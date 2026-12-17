@@ -74,7 +74,7 @@ Create a repository from this template and follow [`docs/new-service.md`](docs/n
 
 ## Cloud load testing
 
-The k6 scenarios live in `tests/Load/`. `make load-tests` runs them locally, and `make aws-load-tests` runs them on a temporary AWS instance that `make aws-load-tests-cleanup` removes. Profiles, budgets, the isolated environment and costs are in [`docs/load-testing.md`](docs/load-testing.md).
+The k6 scenarios live in `tests/Load/`. `make load-tests` runs them locally. Profiles, budgets, the isolated environment and costs are in [`docs/load-testing.md`](docs/load-testing.md).
 
 ## Documentation
 

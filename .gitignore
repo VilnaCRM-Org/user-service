@@ -9,7 +9,6 @@ rustc-ice-*.txt
 .tools/
 node_modules/
 tests/Load/config.json
-tests/Load/aws-run.env
 workspace.json
 .structurizr/
 .env.local

@@ -13,7 +13,7 @@ description: Use when writing, running or debugging tests at any level.
 ## Commands
 
 - `make unit-tests` runs unit and documentation tests; no backing service is needed.
-- `make integration-tests` runs the integration binaries against PostgreSQL and LocalStack.
+- `make integration-tests` runs the integration binaries against the compose backing services (PostgreSQL, Valkey, Kafka, Mailpit, MinIO and the flag relay).
 - `make e2e-tests` runs the Gherkin scenarios under `features/`.
 - `make setup-test-db` drops, creates and migrates the test database.
 - `make tests-with-coverage` runs the unit and integration suites once under instrumentation and enforces the coverage floor.

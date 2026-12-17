@@ -1,0 +1,7 @@
+# The GO Feature Flag relay of the compose stack: OFREP at http://flags:1031/ofrep/v1/..., flags from a local file.
+listen: 1031
+pollingInterval: 1000
+startWithRetrieverError: false
+retrievers:
+  - kind: file
+    path: /goff/flags.yaml

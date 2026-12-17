@@ -198,15 +198,24 @@ Every variable below is optional: an unset or blank value takes the default of t
 
 | Name | Type | Default | Required | Consumer | PHP name |
 | --- | --- | --- | --- | --- | --- |
-| `DB_VERSION` | string | `16` | no | compose | `DB_VERSION` |
+| `DB_VERSION` | string | `19` | no | compose (the PostgreSQL major version of the image tag) | `DB_VERSION` |
 | `DB_HOST` | host name | `localhost` | no | `.env` interpolation; compose sets `database` inside containers | host part of `DB_URL` |
 | `DB_PORT` | integer | `5432` | no | compose (the host port of `database`); `.env` interpolation; compose sets `5432`, the port inside the compose network, in the `app` and `migrate` containers, so a changed host port does not change their URL | `DB_PORT` |
-| `DB_NAME` | string | `app` | no | compose; `.env` interpolation | `DB_NAME` |
-| `DB_USER` | string | `app` | no | compose; `.env` interpolation | `DB_USER` |
+| `DB_NAME` | string | `users` | no | compose (the database that the image creates and the init script hands to `DB_USER`); `.env` interpolation | `DB_NAME` |
+| `DB_USER` | string | `users` | no | compose (the application login, which owns `DB_NAME`, may create databases and opens no other one); `.env` interpolation | `DB_USER` |
 | `DB_PASSWORD` | string | `local-dev-only` | no | compose; `.env` interpolation | `DB_PASSWORD` |
-| `LOCALSTACK_HOST` | host name | `localhost` | no | `.env` interpolation; compose sets `localstack` inside containers | `AWS_SQS_ENDPOINT_BASE` |
-| `LOCALSTACK_PORT` | integer | `4566` | no | compose (the host port of `localstack`); `.env` interpolation; compose sets `4566`, the port inside the compose network, in the `app` container | `LOCALSTACK_PORT` |
-| `AWS_REGION` | string | `us-east-1` | no | compose only, for the LocalStack service of the previous stack; the service does not read it (removed with the compose files in story 1.6) | `AWS_SQS_REGION` |
+| `DB_TEST_USER` | string | `users_test` | no | compose (the login of the tests: it may create databases and open `postgres`, which `DB_USER` may not); `.env.test` interpolation | none |
+| `DB_TEST_PASSWORD` | string | `local-dev-only` | no | compose; `.env.test` interpolation | none |
+| `DB_ADMIN_PASSWORD` | string | `local-dev-only` | no | compose: the password of the `postgres` administrator, which only the `database` service uses | none |
+| `POOLER_PORT` | integer | `6432` | no | compose (the host port of the PgBouncer of the profile `pooler`) | none |
+| `VALKEY_PORT` | integer | `6379` | no | compose (the host port of `valkey`); `.env` interpolation of `VALKEY_URL` | none |
+| `KAFKA_PORT` | integer | `9095` | no | compose (the host port of the `EXTERNAL` listener of `kafka`, which it also advertises); `.env` interpolation of `KAFKA_BOOTSTRAP_SERVERS` | none |
+| `MAILPIT_SMTP_PORT` | integer | `1025` | no | compose (the host port of the SMTP listener of `mailpit`); `.env` interpolation of `SMTP_PORT` | none |
+| `MAILPIT_UI_PORT` | integer | `8025` | no | compose (the host port of the Mailpit web interface and API) | none |
+| `MINIO_PORT` | integer | `9000` | no | compose (the host port of the S3 API of `minio`); `.env` interpolation of `AVATAR_S3_ENDPOINT` | none |
+| `OBJECT_STORE_USER` | string | `users-dev` | no | compose (the root user of `minio`); `.env` interpolation of `AVATAR_S3_ACCESS_KEY_ID` | none |
+| `OBJECT_STORE_PASSWORD` | string | `local-dev-only` | no | compose (the root password of `minio`); `.env` interpolation of `AVATAR_S3_SECRET_ACCESS_KEY` | none |
+| `FLAGS_PORT` | integer | `1031` | no | compose (the host port of the GO Feature Flag relay); `.env` interpolation of `FEATURE_FLAGS_OFREP_URL` | none |
 | `STRUCTURIZR_PORT` | integer | `8080` | no | compose | `STRUCTURIZR_PORT` |
 | `GITHUB_TOKEN` | token | unset | no | compose: the source of the build secret `github_token` of the development image; raises the rate limit of the tool downloads | none |
 
@@ -240,7 +249,7 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `APP_IMAGE` | `$(PROJECT_NAME)-app:prod` | exported; image name used by the compose files | none |
 | `DEV_IMAGE` | `$(PROJECT_NAME)-app:dev` | exported; image name used by the compose files | none |
 | `BUILD_IMAGE` | `1` | exported; `0`: `start`, `build-prod-image` and the isolated-environment wrapper use images that are already built and pass `--no-build` | none |
-| `DEPS` | `database localstack` | compose services that `start-deps` starts | none |
+| `DEPS` | `database valkey kafka kafka-init mailpit minio minio-init flags` | compose services that `start-deps` starts | none |
 | `base_ref` | `origin/main` | base of `validate-configuration`, `openapi-diff`, `graphql-diff` and `mutation-tests-diff` | `base_ref` |
 | `CONFIG_CHANGE_APPROVED` | empty | `true` waives the approval of a protected-configuration change (set by CI from the label) | none |
 | `BREAKING_CHANGE_APPROVED` | empty | `true` waives the approval of a breaking API change (set by CI from the label) | none |
@@ -252,16 +261,6 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `runAverage` | `true` | parameter of `execute-load-tests-script` | `runAverage` |
 | `runStress` | `true` | parameter of `execute-load-tests-script` | `runStress` |
 | `runSpike` | `true` | parameter of `execute-load-tests-script` | `runSpike` |
-| `LOCAL_MODE_ENV` | `false` | `true`: the AWS load scripts talk to LocalStack | none |
-| `region` | empty (the script default applies) | `aws-load-tests`, passed as `-r` | none |
-| `ami` | empty (the script default applies) | `aws-load-tests`, passed as `-a` | none |
-| `instance_type` | empty (the script default applies) | `aws-load-tests`, passed as `-t` | none |
-| `instance_tag` | empty (the script default applies) | `aws-load-tests`, passed as `-i` | none |
-| `role` | empty (the script default applies) | `aws-load-tests`, passed as `-o` | none |
-| `branch` | empty (the script default applies) | `aws-load-tests`, passed as `-b` | none |
-| `repo_url` | empty (the `origin` remote is used) | `aws-load-tests`, passed as `-u` | none |
-| `security_group` | empty (the script default applies) | `aws-load-tests`, passed as `-s` | none |
-| `load_target` | empty (the script default applies) | `aws-load-tests`, passed as `-l` | none |
 | `name` | empty | parameter of `create-migration` (snake_case description) | none |
 | `group` | empty | parameter of `new-context` | none |
 | `context` | empty | parameter of `new-context` | none |
@@ -285,7 +284,7 @@ Four names that the `Makefile` computes are not rows of the table, because the d
 | PHP name | Rust name | Note |
 | --- | --- | --- |
 | `DB_URL` | `DATABASE_URL` | the URL is built from the `DB_*` parts in `.env` |
-| `APP_ENV`, `DB_VERSION`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `LOCALSTACK_PORT`, `STRUCTURIZR_PORT` | same names | kept |
+| `APP_ENV`, `DB_VERSION`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `STRUCTURIZR_PORT` | same names | kept (`DB_NAME` and `DB_USER` default to `users`) |
 
 PHP variables that are not carried over: `AWS_SQS_REGION`, `AWS_SQS_KEY`, `AWS_SQS_SECRET`, `AWS_SQS_ENDPOINT_BASE`, `AWS_SQS_VERSION`, `EMAIL_QUEUE_NAME`, `MESSENGER_TRANSPORT_DSN`, `CADDY_MERCURE_JWT_SECRET`, `SERVER_NAME`, `APP_RUNTIME_HTTP_ENV`, `XDEBUG_MODE`, `KERNEL_CLASS`, `PANTHER_*`, `SYMFONY_DEPRECATIONS_HELPER`, `LOAD_TEST_CONFIG`, `HTTP_PORT`, `HTTPS_PORT` and `HTTP3_PORT`. The framework, the mail queue, Mercure, the Caddy server and the PHP debugger have no counterpart in the Rust service.
 
@@ -294,8 +293,8 @@ PHP variables that are not carried over: `AWS_SQS_REGION`, `AWS_SQS_KEY`, `AWS_S
 `.env` and `.env.test` are tracked and are not git-ignored. They hold placeholders for the local compose stack only: nothing in them is a secret, and a value must never be reused outside a developer machine.
 
 - `.env` holds the development defaults, for the compose stack and for `cargo run -p service -- serve`.
-- `.env.test` holds only the values that differ from `.env` (`APP_ENV=test`, `LOG_LEVEL=warn` and a `DATABASE_URL` that ends in `_test`), so each value is defined in one place. It is always read after `.env`.
-- `${NAME}` references are resolved by the service (`dotenvy`), by Docker Compose and by `scripts/with-env.sh`, and in all three a value already present in the process environment wins. That is how the same file works on a host (`localhost`) and inside a container, where compose sets `DB_HOST=database` and `LOCALSTACK_HOST=localstack` and the in-network ports `DB_PORT=5432` and `LOCALSTACK_PORT=4566`, so a host port changed in `.env` changes only what compose publishes.
+- `.env.test` holds only the values that differ from `.env` (`APP_ENV=test`, `LOG_LEVEL=warn` and a `DATABASE_URL` of the test login that ends in `_test`), so each value is defined in one place. It is always read after `.env`.
+- `${NAME}` references are resolved by the service (`dotenvy`), by Docker Compose and by `scripts/with-env.sh`, and in all three a value already present in the process environment wins. That is how the same file works on a host (`localhost`) and inside a container, where compose sets `DB_HOST=database`, the in-network port `DB_PORT=5432` and the in-network URLs of Valkey, Kafka, the SMTP relay, the object store and the flag relay, so a host port changed in `.env` changes only what compose publishes.
 - The test targets run with the variables of `.env` and then of `.env.test` exported (`env -u DATABASE_URL scripts/with-env.sh .env .env.test --`); a variable the caller has already set overrides both, with one exception: `DATABASE_URL` is removed from the caller's environment first, so the test targets always use the `_test` database of `.env.test` and never the database that a `DATABASE_URL` exported in the shell names (for `sqlx-cli`, for example). To move the test database, set `DB_PORT`, `DB_HOST` or `DB_NAME`: the URL of `.env.test` is built from them. `scripts/setup-test-db.sh`, which drops and recreates its database, additionally refuses with status 2 any database whose name does not end in `_test`. The `Makefile` includes neither file.
 - `scripts/with-env.sh` reads a value like the service and Compose do, for the forms the three read the same way: `NAME=value`, a value in double quotes (`\"`, `\\` and `\n` are unescaped) or in single quotes (literal), and an inline comment after whitespace (`NAME=value # comment`). It refuses with status 2 the forms they read differently: an unquoted value that holds whitespace, a quote or a backslash, a `$` that does not start `${NAME}`, an unknown escape, a quote that does not close on its line, and a comment right after the `=`. Write such a value in quotes.
 - Sourcing a file in a shell (`set -a; . ./.env`) overrides the caller's values and must not be used.

@@ -9,6 +9,18 @@ services:
   database:
     ports: !reset []
     restart: 'no'
-  localstack:
+  valkey:
+    ports: !reset []
+    restart: 'no'
+  kafka:
+    ports: !reset []
+    restart: 'no'
+  mailpit:
+    ports: !reset []
+    restart: 'no'
+  minio:
+    ports: !reset []
+    restart: 'no'
+  flags:
     ports: !reset []
     restart: 'no'

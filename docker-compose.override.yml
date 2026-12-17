@@ -16,17 +16,24 @@ services:
     <<: *dev
     environment:
       IN_DEV_CONTAINER: '1'
-      # The services inside the compose network, at their in-network ports: DB_PORT and LOCALSTACK_PORT of .env
-      # are the published host ports, and the URLs of .env and .env.test are built from these four values.
+      # The services inside the compose network, at their in-network ports: DB_PORT and the other *_PORT variables of
+      # .env are the published host ports, and the URLs of .env and .env.test are built from these hosts and ports.
       DB_HOST: database
       DB_PORT: '5432'
-      LOCALSTACK_HOST: localstack
-      LOCALSTACK_PORT: '4566'
+      VALKEY_URL: redis://valkey:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      AVATAR_S3_ENDPOINT: http://minio:9000
+      FEATURE_FLAGS_OFREP_URL: http://flags:1031
       # Removed so that the binary reads .env and the test targets read .env.test.
       APP_ENV: !reset null
       LOG_LEVEL: !reset null
       DATABASE_URL: !reset null
-      AWS_ENDPOINT_URL_SQS: !reset null
+      AVATAR_S3_BUCKET: !reset null
+      AVATAR_S3_USE_PATH_STYLE: !reset null
+      AVATAR_S3_ACCESS_KEY_ID: !reset null
+      AVATAR_S3_SECRET_ACCESS_KEY: !reset null
     ports: !override
       - '127.0.0.1:${APP_PORT:-8081}:8081'
     healthcheck:
@@ -42,11 +49,6 @@ services:
       DB_HOST: database
       DB_PORT: '5432'
       DATABASE_URL: !reset null
-
-  localstack:
-    environment:
-      SERVICES: sqs,ec2,s3,iam,sts # ec2, s3, iam, sts: only for `make aws-load-tests LOCAL_MODE_ENV=true`
-      DEBUG: '1'
 
   structurizr:
     image: structurizr/structurizr:2026.10.26@sha256:8aebde645a7cc8d3b9e1e774cd6d75a84ce45d74ae70eb783876182fe7db31a2

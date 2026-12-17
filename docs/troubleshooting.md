@@ -33,7 +33,7 @@ The first `make start` builds the development image and compiles the workspace i
 
 ## Port clashes
 
-The environment publishes four ports on `127.0.0.1`: the service on `APP_PORT` (8081), PostgreSQL on `DB_PORT` (5432), LocalStack on `LOCALSTACK_PORT` (4566) and the Structurizr viewer on `STRUCTURIZR_PORT` (8080). When one is taken, `make start` or `make start-deps` fails with Docker's "port is already allocated" message.
+The environment publishes these ports on `127.0.0.1`: the service on `APP_PORT` (8081), PostgreSQL on `DB_PORT` (5432), Valkey on `VALKEY_PORT` (6379), Kafka on `KAFKA_PORT` (9095), Mailpit on `MAILPIT_SMTP_PORT` (1025) and `MAILPIT_UI_PORT` (8025), MinIO on `MINIO_PORT` (9000), the flag relay on `FLAGS_PORT` (1031), PgBouncer on `POOLER_PORT` (6432, profile `pooler`) and the Structurizr viewer on `STRUCTURIZR_PORT` (8080). When one is taken, `make start` or `make start-deps` fails with Docker's "port is already allocated" message.
 
 Pick another port for the run, for example:
 
