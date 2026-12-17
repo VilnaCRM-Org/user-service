@@ -7,4 +7,5 @@
 pub mod avatar;
 pub mod cache;
 pub mod crypto;
+pub mod jwt;
 pub mod persistence;

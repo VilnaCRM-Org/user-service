@@ -23,6 +23,7 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
 use tower::ServiceExt as _;
+use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 const REQUEST_ID: &str = "panic-test-1";
 
@@ -66,6 +67,8 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
         metrics: Arc::new(PrometheusMetrics::new()),
         audit: Arc::new(NoAudit),
+        access_tokens: Arc::new(UnavailableIssuer),
+        verifier: Arc::new(UnavailableVerifier),
     };
     let request = Request::get("/api/health")
         .header("x-request-id", REQUEST_ID)

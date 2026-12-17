@@ -19,3 +19,8 @@ fn database_is_not_available(world: &mut AppWorld) {
 fn message_broker_is_not_available(world: &mut AppWorld) {
     world.fail(Dependency::MessageBroker);
 }
+
+#[given("the key material is not readable")]
+fn key_material_is_not_readable(world: &mut AppWorld) {
+    world.fail(Dependency::KeyMaterial);
+}

@@ -5,10 +5,12 @@
 pub enum Dependency {
     /// The PostgreSQL database.
     Database,
-    /// The cache.
+    /// The Valkey that holds the cache and the counters.
     Cache,
     /// The message broker.
     MessageBroker,
+    /// The mounted key files of the access tokens.
+    KeyMaterial,
 }
 
 impl Dependency {
@@ -19,6 +21,7 @@ impl Dependency {
             Self::Database => "database",
             Self::Cache => "cache",
             Self::MessageBroker => "message_broker",
+            Self::KeyMaterial => "key_material",
         }
     }
 
@@ -29,6 +32,7 @@ impl Dependency {
             Self::Database => "Database is not available",
             Self::Cache => "Cache is not working",
             Self::MessageBroker => "Message broker is not available",
+            Self::KeyMaterial => "Key material is not readable",
         }
     }
 }

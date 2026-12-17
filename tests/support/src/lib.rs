@@ -6,6 +6,7 @@ pub mod cache;
 pub mod clock;
 pub mod flags;
 pub mod id;
+pub mod keys;
 pub mod kv;
 pub mod log;
 pub mod mailer;

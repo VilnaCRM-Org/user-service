@@ -43,6 +43,7 @@ shared-domain = { path = "crates/shared/domain" }
 shared-infrastructure = { path = "crates/shared/infrastructure" }
 test-support = { path = "tests/support" }
 user-domain = { path = "crates/identity/user/domain" }
+user-infrastructure = { path = "crates/identity/user/infrastructure" }
 
 # Runtime
 aes-gcm = "0.11.1"
@@ -57,6 +58,7 @@ dotenvy = "0.15.7"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 humantime = "2.4.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["use_pem", "aws_lc_rs"] }
 kamadak-exif = "0.6.2"
 krafka = { version = "=0.32.1", default-features = false, features = ["rustls-aws-lc-rs"] }
 moka = { version = "0.12.16", features = ["future"] }

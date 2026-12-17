@@ -1,7 +1,9 @@
 //! The assembled router: routes, fallbacks and the fixed middleware order (AD-15, AD-14).
 
+use std::sync::Arc;
+
 use axum::Router;
-use axum::middleware::from_fn;
+use axum::middleware::{from_fn, from_fn_with_state};
 use axum::routing::{get, post};
 use shared_application::http::fallback::{method_not_allowed, not_found};
 use shared_application::http::guards::reject_invalid_user_id;
@@ -9,6 +11,7 @@ use shared_application::http::guards::reject_invalid_user_id;
 use crate::config::{AppEnv, Config};
 use crate::graphql::handler::{execute, explorer};
 use crate::graphql::schema::ApiSchema;
+use crate::http::auth::authenticate;
 use crate::http::docs::{docs_asset, docs_page, openapi_json};
 use crate::http::ping::ping;
 use crate::http::{AppState, pipeline};
@@ -31,11 +34,16 @@ pub fn assemble(state: &AppState, schema: ApiSchema, config: &Config) -> Router 
     let routes = routes
         .route("/api/graphql", graphql.with_state(schema))
         .route("/ping", get(ping))
+        .route("/healthz", get(ping))
         .route("/api/docs", get(docs_page))
         .route("/api/docs/openapi.json", get(openapi_json))
         .route("/api/docs/{*file}", get(docs_asset))
         .fallback(not_found)
-        .method_not_allowed_fallback(method_not_allowed);
+        .method_not_allowed_fallback(method_not_allowed)
+        .layer(from_fn_with_state(
+            Arc::clone(&state.verifier),
+            authenticate,
+        ));
     pipeline::apply(routes, state, config)
 }
 

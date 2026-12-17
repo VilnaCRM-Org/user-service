@@ -10,6 +10,11 @@ use super::Dependency;
     "message_broker",
     "Message broker is not available"
 )]
+#[case::key_material(
+    Dependency::KeyMaterial,
+    "key_material",
+    "Key material is not readable"
+)]
 fn a_dependency_has_an_identifier_and_a_failure_message(
     #[case] dependency: Dependency,
     #[case] identifier: &str,

@@ -4,3 +4,5 @@
 api_docs.feature
 graphql.feature
 http_errors.feature
+access_token_gate.feature
+health_check.feature

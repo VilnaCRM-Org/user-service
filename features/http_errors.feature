@@ -9,6 +9,7 @@ Feature: HTTP surface
     And the response should contain "pong"
 
   Scenario: Unknown route
+    Given I am authenticated as user "unknown-route@test.com"
     When GET request is send to "/api/unknown"
     Then the response status code should be 404
     And the "content-type" header should contain "application/problem+json"

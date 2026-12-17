@@ -16,17 +16,21 @@ use serde_json::Value;
 use service::bootstrap::{Adapters, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
+use shared_domain::Clock;
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, ConnectOptions as _, Connection as _, PgConnection};
 use test_support::clock::FakeClock;
 use test_support::flags::FakeFlags;
+use test_support::keys::{jwt_private_key_file, jwt_public_key_file};
 use test_support::kv::FakeKeyValueStore;
 use test_support::mailer::FakeMailer;
 use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::provider::FakeProvider;
 use tower::ServiceExt as _;
+
+use crate::steps::auth::{claims, sign};
 
 /// Counter that makes the database names of the scenarios of one process unique.
 static DATABASES: AtomicUsize = AtomicUsize::new(0);
@@ -61,9 +65,7 @@ impl Reply {
     }
 }
 
-/// The user a scenario signed in as: the account that the request headers present.
-///
-/// Story 3.4 replaces [`Principal::token`] by a token that the access-token issuer signs.
+/// The user a scenario signed in as: the account that the access token names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Principal {
     pub(crate) email: Option<String>,
@@ -71,15 +73,16 @@ pub(crate) struct Principal {
     pub(crate) role: Option<String>,
 }
 
+/// The session every signed-in scenario user holds.
+const SESSION_ID: &str = "e2e-session";
+
 impl Principal {
-    /// The bearer token that stands for the principal in the `Authorization` header.
-    pub(crate) fn token(&self) -> String {
-        format!(
-            "test:{}:{}:{}",
-            self.id.as_deref().unwrap_or_default(),
-            self.email.as_deref().unwrap_or_default(),
-            self.role.as_deref().unwrap_or_default()
-        )
+    /// The access token that stands for the principal at `now` (seconds since the epoch): the id,
+    /// else the e-mail, else the role names the subject, as the PHP resolver reads it.
+    pub(crate) fn token(&self, now: u64) -> String {
+        let role = self.role.as_deref().unwrap_or("ROLE_USER");
+        let subject = self.id.as_deref().or(self.email.as_deref()).unwrap_or(role);
+        sign(&claims(subject, SESSION_ID, &[role], now))
     }
 }
 
@@ -125,6 +128,7 @@ pub(crate) struct AppWorld {
     remembered: Option<String>,
     fakes: Fakes,
     principal: Option<Principal>,
+    authorization: Option<String>,
     violation: usize,
 }
 
@@ -141,7 +145,14 @@ fn base_config() -> Config {
     config.database.acquire_timeout = Duration::from_secs(30);
     config.health_probe_timeout = Duration::from_secs(40);
     config.request_timeout = Duration::from_secs(60);
+    config.auth.jwt_private_key_file = key_file(&jwt_private_key_file());
+    config.auth.jwt_public_key_file = key_file(&jwt_public_key_file());
     config
+}
+
+/// The text of the path of a key file.
+fn key_file(path: &std::path::Path) -> String {
+    path.to_str().expect("the key file path is text").to_owned()
 }
 
 /// Connection options of the server of `DATABASE_URL`.
@@ -195,11 +206,27 @@ impl AppWorld {
         self.principal = Some(principal);
     }
 
+    /// Presents `value` as the whole `Authorization` header of every later request, whatever the
+    /// signed-in user is.
+    pub(crate) fn present_authorization(&mut self, value: String) {
+        self.authorization = Some(value);
+    }
+
     /// The index of the next violation to check; every call moves to the next one.
     pub(crate) const fn next_violation(&mut self) -> usize {
         let index = self.violation;
         self.violation = self.violation.saturating_add(1);
         index
+    }
+
+    /// The seconds since the epoch on the clock of the scenario.
+    pub(crate) fn now(&self) -> u64 {
+        self.fakes
+            .clock
+            .now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("the clock is after the epoch")
+            .as_secs()
     }
 
     /// The last response.
@@ -254,16 +281,27 @@ impl AppWorld {
         let url = self.database_url().await;
         let mut config = base_config();
         config.database.url = url;
-        let mut adapters = Adapters::connect(&config).expect("production wiring");
-        adapters.clock = Arc::<FakeClock>::clone(&self.fakes.clock);
+        let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&self.fakes.clock);
+        let mut adapters = Adapters::connect(&config)
+            .expect("production wiring")
+            .with_clock(&config, clock);
+        for dependency in [
+            Dependency::Cache,
+            Dependency::MessageBroker,
+            Dependency::KeyMaterial,
+        ] {
+            adapters = adapters.with_probe(Arc::new(StubProbe::healthy(dependency)));
+        }
         for dependency in &self.failing {
             adapters = adapters.with_probe(Arc::new(StubProbe::failing(*dependency)));
         }
         let mut request = Request::builder().method(method).uri(self.substitute(path));
-        if let Some(principal) = &self.principal {
+        if let Some(authorization) = &self.authorization {
+            request = request.header(header::AUTHORIZATION, authorization);
+        } else if let Some(principal) = &self.principal {
             request = request.header(
                 header::AUTHORIZATION,
-                format!("Bearer {}", principal.token()),
+                format!("Bearer {}", principal.token(self.now())),
             );
         }
         if let Some(content_type) = content_type {
