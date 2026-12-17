@@ -132,7 +132,7 @@ impl TokenGenerator for FixedTokens {
     }
 
     fn generate_url_safe(&self, byte_length: usize) -> String {
-        format!("token-{byte_length}")
+        self.generate(byte_length)
     }
 }
 

@@ -977,3 +977,60 @@ async fn a_registration_over_graphql_returns_the_user_and_stores_it() {
     assert!(answer.body.contains("\"confirmed\":false"));
     assert_eq!(registrations.emails(), ["gql@example.com"]);
 }
+
+#[tokio::test]
+async fn the_accept_header_picks_the_representation_of_a_user_read() {
+    let app = router(with_users(), &config("test")).unwrap();
+    let path = format!("/api/users/{OWNER}");
+    let mut statuses = Vec::new();
+
+    for accept in [
+        "application/ld+json",
+        "application/ld+json;q=0.5, */json;q=0.9; foo=1, text/html;q=x",
+        "text/html",
+        "*/json",
+    ] {
+        let mut asked = request_as(OWNER, Method::GET, &path, None);
+        asked
+            .headers_mut()
+            .insert(header::ACCEPT, accept.parse().unwrap());
+        let answer = send_to(&app, asked).await;
+        statuses.push((
+            answer.status.as_u16(),
+            answer.headers.get(header::CONTENT_TYPE).cloned(),
+        ));
+    }
+
+    assert_eq!(
+        statuses
+            .iter()
+            .map(|(status, _)| *status)
+            .collect::<Vec<_>>(),
+        [200, 200, 406, 200]
+    );
+    assert_eq!(
+        statuses
+            .first()
+            .and_then(|(_, kind)| kind.as_ref())
+            .unwrap(),
+        "application/ld+json; charset=utf-8"
+    );
+}
+
+#[test]
+fn the_registration_input_of_graphql_is_parsed_from_a_value() {
+    use async_graphql::{InputType as _, Value};
+    use user_application::graphql::create_user::CreateUserInput;
+
+    let object = Value::from_json(serde_json::json!({
+        "email": "a@example.com",
+        "initials": "AB",
+        "password": "Passw0rd1"
+    }))
+    .unwrap();
+
+    assert_eq!(
+        CreateUserInput::parse(Some(object)).unwrap().email,
+        "a@example.com"
+    );
+}

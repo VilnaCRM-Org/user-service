@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject, Object, SimpleObject};
+use async_graphql::{Context, Object, SimpleObject};
 use shared_application::graphql::problem_to_error;
 use shared_domain::{CommandBus, QueryBus, UuidGenerator};
 
@@ -10,19 +10,8 @@ use crate::graphql::get_user::User;
 use crate::http::create_user::input::RawRegistration;
 use crate::http::create_user::register;
 
-/// Creates a User.
-#[derive(Debug, InputObject)]
-#[graphql(name = "createUserInput")]
-#[expect(
-    missing_docs,
-    reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
-)]
-pub struct CreateUserInput {
-    pub client_mutation_id: Option<String>,
-    pub email: String,
-    pub initials: String,
-    pub password: String,
-}
+pub mod input;
+pub use input::CreateUserInput;
 
 /// Creates a User.
 #[derive(Debug, SimpleObject)]

@@ -7,8 +7,8 @@ use user_domain::session::{RevocationReason, SessionStore as _};
 use user_domain::user::{UserRepository as _, normalize_email};
 
 use super::doubles::{
-    CountingLockout, EMAIL, Failing, FixedIssuer, MemorySessions, PASSWORD, Parts, PlainHasher,
-    USER_ID, request, user,
+    CountingLockout, EMAIL, Failing, FixedIssuer, FixedTokens, MemorySessions, PASSWORD, Parts,
+    PlainHasher, USER_ID, request, user,
 };
 use super::{SignInError, SignInFailure, SignedIn, unknown_subject};
 use crate::command::sign_in::session::IssuedTokens;
@@ -601,4 +601,21 @@ async fn the_store_double_answers_empty_to_what_a_sign_in_does_not_use() {
             .is_none()
     );
     assert!(!store.delete_pending_two_factor("p").await.unwrap());
+}
+
+#[test]
+fn the_doubles_of_the_ports_answer_as_their_names_say() {
+    use std::time::Duration;
+    use user_domain::access_token::AccessTokenIssuer as _;
+    use user_domain::credential::{TokenGenerator as _, TokenHash as _};
+
+    assert_eq!(FixedTokens.generate(4), "token-4");
+    assert!(FixedTokens.matches("a", "digest:a"));
+    assert!(!FixedTokens.matches("a", "digest:b"));
+    assert_eq!(
+        FixedIssuer { failing: false }
+            .issue_service("client", "token", &["email"], Duration::from_secs(60))
+            .unwrap(),
+        "service:client:token"
+    );
 }

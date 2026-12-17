@@ -7,7 +7,7 @@ use axum::http::{Request, StatusCode, header};
 use health_check_domain::{Dependency, HealthProbe};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
-use shared_domain::{Metrics, NoAudit};
+use shared_domain::{Clock, Metrics, NoAudit};
 use shared_infrastructure::bus::{DuplicateHandler, InMemoryCommandBus, InMemoryQueryBus};
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
@@ -320,4 +320,13 @@ async fn a_replaced_clock_moves_the_tokens_with_it() {
     assert!(adapters.verifier.verify(&token).is_ok());
     clock.advance(std::time::Duration::from_secs(901));
     assert!(adapters.verifier.verify(&token).is_err());
+}
+
+#[tokio::test]
+async fn the_lockout_counters_move_to_the_store_of_a_test() {
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let store = Arc::new(FakeKeyValueStore::new(clock));
+    let adapters = adapters().with_lockout_store(&config("test"), store);
+
+    assert!(router(adapters, &config("test")).is_ok());
 }

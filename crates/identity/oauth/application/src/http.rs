@@ -225,14 +225,12 @@ fn failure(error: &OAuthError, authorization: Option<&HeaderValue>) -> Response 
     if status == StatusCode::UNAUTHORIZED
         && let Some(header) = authorization.filter(|header| !header.is_empty())
     {
-        let scheme = if header.as_bytes().starts_with(b"Bearer") {
-            "Bearer"
+        let challenge = if header.as_bytes().starts_with(b"Bearer") {
+            HeaderValue::from_static("Bearer realm=\"OAuth\"")
         } else {
-            "Basic"
+            HeaderValue::from_static("Basic realm=\"OAuth\"")
         };
-        if let Ok(challenge) = HeaderValue::from_str(&format!("{scheme} realm=\"OAuth\"")) {
-            answer.headers_mut().insert(WWW_AUTHENTICATE, challenge);
-        }
+        answer.headers_mut().insert(WWW_AUTHENTICATE, challenge);
     }
     answer
 }

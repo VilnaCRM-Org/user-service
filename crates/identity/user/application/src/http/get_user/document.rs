@@ -158,18 +158,20 @@ impl Format {
         }
     }
 
+    /// The `Content-Type` of a response in this format.
+    const fn content_type(self) -> &'static str {
+        match self {
+            Self::Json => "application/json; charset=utf-8",
+            Self::JsonLd => "application/ld+json; charset=utf-8",
+        }
+    }
+
     /// The 200 response with `body` in this format.
     #[must_use]
     pub fn respond<T: Serialize>(self, body: &T) -> Response {
         let mut response = Json(body).into_response();
         let headers = response.headers_mut();
-        headers.insert(
-            CONTENT_TYPE,
-            HeaderValue::from_static(match self {
-                Self::Json => "application/json; charset=utf-8",
-                Self::JsonLd => "application/ld+json; charset=utf-8",
-            }),
-        );
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static(self.content_type()));
         headers.insert(VARY, HeaderValue::from_static("Accept"));
         response
     }
@@ -181,7 +183,7 @@ fn ranges(accept: &str) -> Vec<(String, f32)> {
         .split(',')
         .filter_map(|element| {
             let mut parts = element.split(';');
-            let range = parts.next()?.trim().to_ascii_lowercase();
+            let range = parts.next().unwrap_or_default().trim().to_ascii_lowercase();
             let quality = parts
                 .filter_map(|parameter| parameter.trim().strip_prefix("q="))
                 .find_map(|value| value.trim().parse::<f32>().ok())

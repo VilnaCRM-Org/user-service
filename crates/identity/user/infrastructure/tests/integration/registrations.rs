@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use shared_domain::Locale;
 use shared_domain::port::mail::{
-    CurrencyCheck as _, DeliveryKey, MailIntent, MailTemplate, TokenKind, TokenReference,
+    CurrencyCheck as _, CurrencyError, DeliveryKey, MailIntent, MailTemplate, TokenKind,
+    TokenReference,
 };
 use shared_domain::port::outbox::OutboxMessage;
 use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
@@ -195,4 +196,19 @@ async fn the_currency_check_accepts_a_live_token_and_refuses_an_expired_or_unkno
     assert!(live.is_current(&reference).await.unwrap());
     assert!(!live.is_current(&unknown).await.unwrap());
     assert!(!expired.is_current(&reference).await.unwrap());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_currency_check_fails_when_the_store_does(pool: PgPool) {
+    let reference = TokenReference {
+        kind: TokenKind::Confirmation,
+        hash: token_hash(),
+    };
+    let check = PgConfirmationTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+    pool.close().await;
+
+    assert_eq!(
+        check.is_current(&reference).await,
+        Err(CurrencyError::Store)
+    );
 }

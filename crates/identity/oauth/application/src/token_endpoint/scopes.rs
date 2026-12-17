@@ -11,7 +11,7 @@ use super::request::TokenRequest;
 ///
 /// The `scope` parameter is a space-separated list; when it is absent the default scopes of the
 /// server are asked for. A client without a list of scopes may have any known scope; a client
-/// with one may have only those, and gets all of them when the request names none.
+/// with one may have only those.
 ///
 /// # Errors
 ///
@@ -24,9 +24,6 @@ pub fn resolve(request: &TokenRequest, client: &Client) -> Result<Vec<Scope>, OA
     };
     if client.scopes.is_empty() {
         return Ok(requested);
-    }
-    if requested.is_empty() {
-        return Ok(client.scopes.clone());
     }
     let denied = requested
         .iter()

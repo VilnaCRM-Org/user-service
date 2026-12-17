@@ -136,10 +136,7 @@ fn escape_html(text: &str) -> String {
 
 /// Whether `text` begins with `&name;`, `&#123;` or `&#x1F;`.
 fn starts_entity(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix('&') else {
-        return false;
-    };
-    let Some((name, _)) = rest.split_once(';') else {
+    let Some((name, _)) = text.strip_prefix('&').and_then(|rest| rest.split_once(';')) else {
         return false;
     };
     let all =
