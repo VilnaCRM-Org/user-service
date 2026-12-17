@@ -13,7 +13,8 @@ use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
 use health_check_infrastructure::{KafkaProbe, KeyMaterialProbe, PostgresProbe, ValkeyProbe};
-use shared_application::rate_limit::MissingLimit;
+use shared_application::rate_limit::{MissingLimit, PendingSessions};
+use shared_domain::port::kv::KeyValueStore;
 use shared_domain::port::rate_limit::TokenBucketStore;
 use shared_domain::{
     AuditLog, Clock, CommandBus, EventBus, Metrics, QueryBus, Translator, UuidGenerator,
@@ -52,9 +53,11 @@ use crate::graphql::schema;
 use crate::http::AppState;
 use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
+use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
 
 mod access_tokens;
 mod oauth;
+pub mod sign_in;
 
 /// Every driven port of the application.
 #[derive(Debug)]
@@ -86,6 +89,8 @@ pub struct Adapters {
     pub registrations: Arc<dyn RegistrationStore>,
     /// Hashes the passwords of new accounts.
     pub hasher: Arc<dyn PasswordHasher>,
+    /// The ports of the sign-in.
+    pub sign_in: SignInPorts,
 }
 
 /// The application could not be wired.
@@ -119,6 +124,17 @@ pub enum BootstrapError {
 /// The `Retry-After` hint of an unavailable Valkey.
 const VALKEY_RETRY_AFTER: Duration = Duration::from_secs(1);
 
+/// The Valkey client of `url` with the timeouts of the configuration.
+fn valkey_store(config: &Config, url: String) -> Result<ValkeyStore, InvalidValkeyUrl> {
+    ValkeyStore::new(ValkeySettings {
+        url,
+        connect_timeout: config.valkey.connect_timeout,
+        command_timeout: config.valkey.command_timeout,
+        retry_after: VALKEY_RETRY_AFTER,
+        ca_pem: None,
+    })
+}
+
 impl Adapters {
     /// The production wiring: a lazy connection pool, Valkey and Kafka clients that connect on
     /// their first use, the key files and the in-process event bus.
@@ -132,18 +148,17 @@ impl Adapters {
     /// [`BootstrapError::Kafka`] when the URL or the settings of the dependency are unusable.
     pub fn connect(config: &Config) -> Result<Self, BootstrapError> {
         let pool = connect_lazy(&config.database)?;
-        let valkey = Arc::new(ValkeyStore::new(ValkeySettings {
-            url: config.valkey.url.clone(),
-            connect_timeout: config.valkey.connect_timeout,
-            command_timeout: config.valkey.command_timeout,
-            retry_after: VALKEY_RETRY_AFTER,
-            ca_pem: None,
-        })?);
+        let valkey = Arc::new(valkey_store(config, config.valkey.url.clone())?);
         let users = CachedUserRepository::new(
             Arc::new(PgUserRepository::new(pool.clone())),
             Arc::<ValkeyStore>::clone(&valkey),
         );
         let kv = Arc::<ValkeyStore>::clone(&valkey);
+        let lockout_store: Arc<dyn KeyValueStore> = Arc::new(valkey_store(
+            config,
+            config.valkey.lockout_url().to_owned(),
+        )?);
+        let sign_in = SignInPorts::new(pool.clone(), lockout_store, lockout_policy(config));
         let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
@@ -178,6 +193,7 @@ impl Adapters {
             pool: Some(pool),
             registrations: Arc::new(registrations),
             hasher: Arc::new(BcryptPasswordHasher::new()),
+            sign_in,
         })
     }
 
@@ -190,6 +206,13 @@ impl Adapters {
         self.access_tokens = access_tokens;
         self.verifier = verifier;
         self.clock = clock;
+        self
+    }
+
+    /// Keeps the lockout counters in `store`, which a test replaces by a store of its clock.
+    #[must_use]
+    pub fn with_lockout_store(mut self, config: &Config, store: Arc<dyn KeyValueStore>) -> Self {
+        self.sign_in = self.sign_in.with_lockout_store(store, config);
         self
     }
 
@@ -286,20 +309,25 @@ fn avatar_urls(config: &Config) -> AvatarUrls {
     AvatarUrls::new(&config.avatars.public_base_url, prefix)
 }
 
-/// The rate limiters over `store`, when the adapters have one.
+/// The rate limiters over the buckets of the adapters, when they have some.
 fn rate_limit_state(
-    store: Option<Arc<dyn TokenBucketStore>>,
-    clock: &Arc<dyn Clock>,
-    verifier: &Arc<dyn AccessTokenVerifier>,
+    adapters: &Adapters,
     config: &Config,
 ) -> Result<Option<RateLimitState>, BootstrapError> {
-    store
+    let pending: Arc<dyn PendingSessions> = Arc::new(StoredPendingSessions::new(
+        Arc::clone(&adapters.sign_in.sessions),
+        Arc::clone(&adapters.clock),
+    ));
+    adapters
+        .rate_limits
+        .as_ref()
         .map(|store| {
             let gate = gate(
-                store,
-                Arc::clone(clock),
+                Arc::clone(store),
+                Arc::clone(&adapters.clock),
                 &config.rate_limits,
-                Arc::clone(verifier),
+                Arc::clone(&adapters.verifier),
+                pending,
             )?;
             Ok(RateLimitState {
                 gate: Arc::new(gate),
@@ -350,16 +378,12 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let recorder = Arc::clone(&adapters.metrics);
     let metrics: Arc<dyn Metrics> = recorder;
     let (commands, queries) = buses(&adapters, &metrics, config)?;
+    let sign_in = sign_in::state(&adapters, config);
+    let rate_limit = rate_limit_state(&adapters, config)?;
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
         service: Arc::new(service),
     };
-    let rate_limit = rate_limit_state(
-        adapters.rate_limits,
-        &adapters.clock,
-        &adapters.verifier,
-        config,
-    )?;
     let oauth = oauth::state(
         adapters.pool,
         config,
@@ -377,6 +401,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .data(adapters.event_bus)
         .data(Arc::clone(&metrics))
         .data(Arc::clone(&adapters.audit))
+        .data(Arc::clone(&sign_in.handler))
         .finish();
     let state = AppState {
         health_check,
@@ -389,6 +414,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         queries,
         commands,
         uuid_generator: adapters.uuid_generator,
+        sign_in,
     };
     Ok(assemble(&state, schema, config))
 }

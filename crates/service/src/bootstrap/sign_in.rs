@@ -1,0 +1,151 @@
+//! The wiring of the sign-in: its driven ports, its handler and the lookup of pending sessions for
+//! the rate limiter.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use shared_application::rate_limit::PendingSessions;
+use shared_domain::port::kv::KeyValueStore;
+use shared_infrastructure::persistence::connect_lazy;
+use sqlx::PgPool;
+use user_application::command::sign_in::{
+    CredentialPorts, SessionPorts, SessionSettings, SignInHandler,
+};
+use user_application::http::sign_in::SignInState;
+use user_application::http::sign_in::cookie::AuthCookie;
+use user_domain::credential::{PasswordHasher, TokenGenerator, TokenHash};
+use user_domain::lockout::{LockoutPolicy, LockoutStore};
+use user_domain::session::SessionStore;
+use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
+use user_infrastructure::lockout::KeyValueLockoutStore;
+use user_infrastructure::persistence::sessions::PgSessionStore;
+
+use super::{Adapters, BootstrapError};
+use crate::config::Config;
+
+/// The driven ports of the sign-in.
+#[derive(Debug, Clone)]
+pub struct SignInPorts {
+    /// The sessions, refresh tokens and pending second-factor steps.
+    pub sessions: Arc<dyn SessionStore>,
+    /// The counters of failed sign-ins.
+    pub lockout: Arc<dyn LockoutStore>,
+    /// Verifies and hashes passwords.
+    pub passwords: Arc<dyn PasswordHasher>,
+    /// Creates the secret of a refresh token.
+    pub tokens: Arc<dyn TokenGenerator>,
+    /// Hashes the secret of a refresh token for storage.
+    pub token_hashes: Arc<dyn TokenHash>,
+}
+
+/// The numbers of the lockout as the configuration sets them.
+#[must_use]
+pub const fn lockout_policy(config: &Config) -> LockoutPolicy {
+    LockoutPolicy {
+        max_attempts: config.auth.lockout_max_attempts,
+        attempt_window: config.auth.lockout_attempt_window,
+        lock_duration: config.auth.lockout_duration,
+    }
+}
+
+impl SignInPorts {
+    /// The ports over `pool` and over `store`, which holds the lockout counters.
+    #[must_use]
+    pub fn new(pool: PgPool, store: Arc<dyn KeyValueStore>, policy: LockoutPolicy) -> Self {
+        Self {
+            sessions: Arc::new(PgSessionStore::new(pool)),
+            lockout: Arc::new(KeyValueLockoutStore::new(store, policy)),
+            passwords: Arc::new(BcryptPasswordHasher::new()),
+            tokens: Arc::new(RandomTokenGenerator::new()),
+            token_hashes: Arc::new(Sha256TokenHash::new()),
+        }
+    }
+
+    /// The ports over a pool that connects on first use, for a test that never signs in.
+    ///
+    /// # Errors
+    ///
+    /// [`BootstrapError::Database`] when the database settings are unusable.
+    pub fn unconnected(
+        config: &Config,
+        store: Arc<dyn KeyValueStore>,
+    ) -> Result<Self, BootstrapError> {
+        Ok(Self::new(
+            connect_lazy(&config.database)?,
+            store,
+            lockout_policy(config),
+        ))
+    }
+
+    /// The same ports with the lockout counters in `store`.
+    #[must_use]
+    pub fn with_lockout_store(mut self, store: Arc<dyn KeyValueStore>, config: &Config) -> Self {
+        self.lockout = Arc::new(KeyValueLockoutStore::new(store, lockout_policy(config)));
+        self
+    }
+}
+
+/// The state of the sign-in route: the handler and the lifetime of the cookie.
+#[must_use]
+pub(super) fn state(adapters: &Adapters, config: &Config) -> SignInState {
+    let ports = &adapters.sign_in;
+    let handler = SignInHandler::new(
+        CredentialPorts {
+            users: Arc::clone(&adapters.users),
+            passwords: Arc::clone(&ports.passwords),
+            lockout: Arc::clone(&ports.lockout),
+        },
+        SessionPorts {
+            sessions: Arc::clone(&ports.sessions),
+            access_tokens: Arc::clone(&adapters.access_tokens),
+            tokens: Arc::clone(&ports.tokens),
+            hashes: Arc::clone(&ports.token_hashes),
+            clock: Arc::clone(&adapters.clock),
+            ids: Arc::clone(&adapters.uuid_generator),
+        },
+        SessionSettings {
+            standard_session_ttl: config.auth.standard_session_ttl,
+            remember_me_session_ttl: config.auth.remember_me_session_ttl,
+            refresh_token_lifetime: config.tokens.refresh_token_ttl,
+            pending_two_factor_ttl: config.tokens.pending_two_factor_ttl,
+        },
+        Arc::clone(&adapters.audit),
+    );
+    SignInState {
+        handler: Arc::new(handler),
+        cookie: AuthCookie {
+            standard_max_age: config.auth.standard_cookie_max_age,
+            remember_me_max_age: config.auth.remember_me_cookie_max_age,
+        },
+    }
+}
+
+/// The user behind a pending two-factor session, read from the session store.
+#[derive(Debug)]
+pub struct StoredPendingSessions {
+    sessions: Arc<dyn SessionStore>,
+    clock: Arc<dyn shared_domain::Clock>,
+}
+
+impl StoredPendingSessions {
+    /// The lookup over `sessions`, which treats a step as gone once `clock` passes its end.
+    #[must_use]
+    pub fn new(sessions: Arc<dyn SessionStore>, clock: Arc<dyn shared_domain::Clock>) -> Self {
+        Self { sessions, clock }
+    }
+}
+
+#[async_trait]
+impl PendingSessions for StoredPendingSessions {
+    async fn user_of(&self, session_id: &str) -> Option<String> {
+        self.sessions
+            .find_pending_two_factor(session_id, self.clock.now())
+            .await
+            .ok()
+            .flatten()
+            .map(|pending| pending.user_id)
+    }
+}
+
+#[cfg(test)]
+mod tests;

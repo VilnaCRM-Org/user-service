@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::SystemTime;
 
 use axum::Router;
 use axum::body::Body;
@@ -11,11 +12,13 @@ use shared_domain::NoAudit;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
+use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::{InMemoryUsers, record};
 use user_infrastructure::crypto::BcryptPasswordHasher;
 
+use crate::bootstrap::sign_in::SignInPorts;
 use crate::bootstrap::{Adapters, event_bus, router};
 use crate::cli::ServeArgs;
 use crate::config::Config;
@@ -52,7 +55,7 @@ fn config(app_env: &str) -> Config {
 
 /// The clock of the adapters: the epoch, at which the token of [`request`] is valid.
 fn clock() -> FakeClock {
-    FakeClock::at(std::time::SystemTime::UNIX_EPOCH)
+    FakeClock::at(SystemTime::UNIX_EPOCH)
 }
 
 fn jwt_settings() -> JwtSettings {
@@ -61,6 +64,11 @@ fn jwt_settings() -> JwtSettings {
         audience: "vilnacrm-api".to_owned(),
         ttl: Duration::from_mins(15),
     }
+}
+
+fn sign_in_ports(config: &Config) -> SignInPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
 }
 
 fn adapters() -> Adapters {
@@ -73,7 +81,7 @@ fn adapters() -> Adapters {
     Adapters {
         probes,
         event_bus: event_bus(),
-        clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
+        clock: Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
         metrics: Arc::new(PrometheusMetrics::new()),
         audit: Arc::new(NoAudit),
@@ -86,6 +94,7 @@ fn adapters() -> Adapters {
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        sign_in: sign_in_ports(&config("test")),
     }
 }
 
@@ -434,9 +443,10 @@ async fn no_response_is_compressed_and_no_other_protocol_is_advertised() {
 }
 
 /// The types a handler parameter of this crate may have: their rejections are problems.
-const ALLOWED_EXTRACTORS: [&str; 7] = [
+const ALLOWED_EXTRACTORS: [&str; 8] = [
     "State<ApiSchema>",
     "RequestLocale",
+    "ClientDetails",
     "MaybePrincipal",
     "ApiPath<",
     "ApiJson<",

@@ -5,6 +5,7 @@ use health_check_application::HealthCheckState;
 use oauth_application::http::OAuthState;
 use shared_domain::{AuditLog, CommandBus, Metrics, QueryBus, Translator, UuidGenerator};
 use std::sync::Arc;
+use user_application::http::sign_in::SignInState;
 use user_domain::access_token::AccessTokenVerifier;
 
 pub mod auth;
@@ -44,4 +45,6 @@ pub struct AppState {
     pub commands: Arc<dyn CommandBus>,
     /// Source of the identifiers of new resources.
     pub uuid_generator: Arc<dyn UuidGenerator>,
+    /// The state of the sign-in route.
+    pub sign_in: SignInState,
 }

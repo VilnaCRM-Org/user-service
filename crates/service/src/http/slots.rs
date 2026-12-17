@@ -13,7 +13,7 @@ use crate::http::AppState;
 /// Routes of sign-in, token refresh and sign-out.
 #[must_use]
 pub fn auth() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    user_application::http::auth_router()
 }
 
 /// Routes of registration, confirmation, reads and deletion of users.

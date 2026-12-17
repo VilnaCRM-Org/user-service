@@ -15,6 +15,7 @@ test-fixtures = []
 
 [dependencies]
 async-graphql.workspace = true
+async-trait.workspace = true
 axum.workspace = true
 clap.workspace = true
 dotenvy.workspace = true
@@ -46,7 +47,6 @@ user-domain.workspace = true
 user-infrastructure.workspace = true
 
 [dev-dependencies]
-async-trait.workspace = true
 http-body-util.workspace = true
 rstest.workspace = true
 test-support.workspace = true

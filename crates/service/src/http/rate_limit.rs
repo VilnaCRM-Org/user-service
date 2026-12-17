@@ -18,7 +18,7 @@ use axum::response::{IntoResponse as _, Response};
 use shared_application::http::Problem;
 use shared_application::rate_limit::catalogue::LIMITERS;
 use shared_application::rate_limit::{
-    BearerIdentity, Callers, MissingLimit, NoPendingSessions, RateLimitGate, RateLimiter,
+    BearerIdentity, Callers, MissingLimit, PendingSessions, RateLimitGate, RateLimiter,
     RequestFacts, Verdict,
 };
 use shared_domain::Clock;
@@ -69,8 +69,7 @@ impl BearerIdentity for VerifiedSubject {
 
 /// The gate over `store`, with the limits of `settings`; a caller is known by `verifier`.
 ///
-/// The pending two-factor sessions are wired by the story that owns them; until then none is
-/// known and the per-user two-factor limiter never applies.
+/// `pending` finds the user of a pending two-factor session.
 ///
 /// # Errors
 ///
@@ -80,11 +79,12 @@ pub fn gate(
     clock: Arc<dyn Clock>,
     settings: &RateLimitsSettings,
     verifier: Arc<dyn AccessTokenVerifier>,
+    pending: Arc<dyn PendingSessions>,
 ) -> Result<RateLimitGate, MissingLimit> {
     Ok(RateLimitGate::new(
         RateLimiter::new(store, clock, limits(settings))?,
         Callers::new(Arc::new(VerifiedSubject(verifier))),
-        Arc::new(NoPendingSessions),
+        pending,
     ))
 }
 

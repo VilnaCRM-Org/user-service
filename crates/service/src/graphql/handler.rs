@@ -10,7 +10,7 @@ use axum::http::header::CONTENT_SECURITY_POLICY;
 use axum::http::request::Parts;
 use axum::response::{Html, IntoResponse as _, Response};
 use serde_json::{Map, Value};
-use shared_application::http::{ApiJson, Problem};
+use shared_application::http::{ApiJson, ClientDetails, Problem};
 use shared_application::i18n::RequestLocale;
 use user_domain::access_token::Principal;
 
@@ -49,6 +49,7 @@ impl<S: Send + Sync> FromRequestParts<S> for MaybePrincipal {
 pub async fn execute(
     State(schema): State<ApiSchema>,
     RequestLocale(locale): RequestLocale,
+    client: ClientDetails,
     MaybePrincipal(principal): MaybePrincipal,
     ApiJson(body): ApiJson<Map<String, Value>>,
 ) -> Result<Json<async_graphql::Response>, Problem> {
@@ -56,7 +57,7 @@ pub async fn execute(
         Problem::new(StatusCode::UNPROCESSABLE_ENTITY)
             .with_detail("The request body is not a GraphQL request.")
     })?;
-    let request = request.data(locale);
+    let request = request.data(locale).data(client);
     let request = match principal {
         Some(principal) => request.data(principal),
         None => request,

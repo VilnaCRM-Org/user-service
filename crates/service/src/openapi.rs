@@ -22,6 +22,7 @@ pub const API_VERSION: &str = "1.0.0";
     ),
     servers((url = "/", description = "Current host")),
     tags(
+        (name = "Authentication", description = "Authentication and two-factor endpoints"),
         (name = "HealthCheck", description = "Runtime health-check endpoints."),
         (name = "User", description = "User account management operations"),
         (name = "OAuth", description = "OAuth 2.0 authorization and token endpoints"),

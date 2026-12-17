@@ -16,6 +16,7 @@ use oauth_domain::secret::ClientSecretHasher as _;
 use oauth_infrastructure::persistence::client::PgClientRepository;
 use oauth_infrastructure::secret::Sha256ClientSecrets;
 use serde_json::{Value, json};
+use service::bootstrap::sign_in::SignInPorts;
 use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
@@ -26,6 +27,7 @@ use sqlx::PgPool;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
+use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
@@ -59,6 +61,11 @@ fn settings() -> JwtSettings {
     }
 }
 
+fn sign_in_ports(config: &Config) -> SignInPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+}
+
 fn clock() -> Arc<dyn Clock> {
     Arc::new(FakeClock::at(
         SystemTime::UNIX_EPOCH
@@ -82,6 +89,7 @@ fn app(pool: PgPool) -> Router {
         users: Arc::new(InMemoryUsers::new()),
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        sign_in: sign_in_ports(&config()),
         pool: Some(pool),
     };
     router(adapters, &config()).unwrap()

@@ -13,6 +13,7 @@ use clap::Parser as _;
 use health_check_domain::Dependency;
 use http_body_util::BodyExt as _;
 use serde_json::Value;
+use service::bootstrap::sign_in::SignInPorts;
 use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
@@ -21,6 +22,7 @@ use shared_domain::NoAudit;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
+use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
@@ -58,6 +60,11 @@ fn config() -> Config {
     Config::from_args(args).unwrap()
 }
 
+fn sign_in_ports(config: &Config) -> SignInPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+}
+
 #[tokio::test]
 async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
     let output = Captured::default();
@@ -77,6 +84,7 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        sign_in: sign_in_ports(&config()),
     };
     let request = Request::get("/api/health")
         .header("x-request-id", REQUEST_ID)

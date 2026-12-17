@@ -9,6 +9,7 @@ pub mod create_user;
 pub mod get_user;
 pub mod list_users;
 pub mod me_user;
+pub mod sign_in;
 
 use async_graphql::MergedObject;
 
@@ -16,6 +17,7 @@ pub use create_user::CreateUserMutation;
 pub use get_user::GetUserQuery;
 pub use list_users::ListUsersQuery;
 pub use me_user::MeUserQuery;
+pub use sign_in::SignInMutation;
 
 /// The query fields of the `Users` area: `user`, `users` and `meUser`.
 #[derive(MergedObject, Default)]

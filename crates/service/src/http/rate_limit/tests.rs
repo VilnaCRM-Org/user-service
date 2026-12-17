@@ -9,7 +9,7 @@ use axum::http::{Method, StatusCode, header};
 use axum::routing::{get, post};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
-use shared_application::rate_limit::InMemoryBuckets;
+use shared_application::rate_limit::{InMemoryBuckets, NoPendingSessions};
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueError;
 use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore};
@@ -112,7 +112,16 @@ fn app(store: Arc<dyn TokenBucketStore>, max_requests: u32, max_body: usize) -> 
             .unwrap(),
     ));
     let state = RateLimitState {
-        gate: Arc::new(gate(store, clock, &settings(max_requests), Arc::new(Verifier)).unwrap()),
+        gate: Arc::new(
+            gate(
+                store,
+                clock,
+                &settings(max_requests),
+                Arc::new(Verifier),
+                Arc::new(NoPendingSessions),
+            )
+            .unwrap(),
+        ),
         max_body,
     };
     Router::new()
@@ -336,6 +345,7 @@ fn a_settings_group_that_lacks_a_limiter_is_refused() {
         clock,
         &empty,
         Arc::new(Verifier),
+        Arc::new(NoPendingSessions),
     );
 
     assert!(built.is_err());

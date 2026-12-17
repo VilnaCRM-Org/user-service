@@ -6,6 +6,8 @@ mod cache;
 #[cfg(test)]
 mod jwt;
 #[cfg(test)]
+mod lockout;
+#[cfg(test)]
 mod pending_two_factor;
 #[cfg(test)]
 mod refresh_tokens;

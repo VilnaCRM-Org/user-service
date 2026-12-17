@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use axum::Router;
 use axum::body::Body;
@@ -11,6 +12,7 @@ use shared_infrastructure::bus::{DuplicateHandler, InMemoryCommandBus, InMemoryQ
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
+use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
@@ -26,6 +28,7 @@ use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 use super::{
     Adapters, BootstrapError, avatar_urls, event_bus, register_commands, register_queries, router,
 };
+use crate::bootstrap::sign_in::SignInPorts;
 use crate::cli::ServeArgs;
 use crate::config::Config;
 
@@ -59,11 +62,16 @@ fn healthy_probes() -> Vec<Arc<dyn HealthProbe>> {
     ]
 }
 
+fn sign_in_ports(config: &Config) -> SignInPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+}
+
 fn adapters() -> Adapters {
     Adapters {
         probes: healthy_probes(),
         event_bus: event_bus(),
-        clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
+        clock: Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
         metrics: Arc::new(PrometheusMetrics::new()),
         audit: Arc::new(NoAudit),
@@ -74,6 +82,7 @@ fn adapters() -> Adapters {
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        sign_in: sign_in_ports(&config("test")),
     }
 }
 
@@ -183,8 +192,8 @@ async fn with_probe_keeps_the_order_and_the_other_probes() {
     assert_eq!(outcomes, [true, false, true, true]);
 }
 
-#[test]
-fn with_probe_ignores_a_probe_of_a_dependency_that_has_no_slot() {
+#[tokio::test]
+async fn with_probe_ignores_a_probe_of_a_dependency_that_has_no_slot() {
     let mut bare = adapters();
     bare.probes.truncate(1);
 
@@ -235,7 +244,7 @@ fn ports() -> CreateUserPorts {
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         tokens: Arc::new(RandomTokenGenerator::new()),
         token_hash: Arc::new(Sha256TokenHash::new()),
-        clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
+        clock: Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         metrics: Arc::new(PrometheusMetrics::new()),
     }
@@ -306,7 +315,7 @@ async fn a_replaced_clock_moves_the_tokens_with_it() {
     args.auth.jwt_private_key_file = Some(jwt_private_key_file().to_str().unwrap().to_owned());
     args.auth.jwt_public_key_file = Some(jwt_public_key_file().to_str().unwrap().to_owned());
     let config = Config::from_args(args).unwrap();
-    let clock = Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH));
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
 
     let adapters = adapters().with_clock(&config, Arc::<FakeClock>::clone(&clock));
 

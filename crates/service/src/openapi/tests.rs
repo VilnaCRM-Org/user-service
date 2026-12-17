@@ -77,6 +77,7 @@ fn documents_exactly_the_implemented_operations() {
         [
             "get /api/health",
             "post /api/oauth/token",
+            "post /api/signin",
             "get /api/users",
             "post /api/users",
             "get /api/users/{id}"
@@ -146,6 +147,7 @@ fn carries_the_server_the_tags_and_no_security_scheme() {
     assert_eq!(
         json["tags"],
         json!([
+            { "name": "Authentication", "description": "Authentication and two-factor endpoints" },
             { "name": "HealthCheck", "description": "Runtime health-check endpoints." },
             { "name": "User", "description": "User account management operations" },
             { "name": "OAuth", "description": "OAuth 2.0 authorization and token endpoints" },
@@ -165,6 +167,7 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
         names,
         [
             "DependencyFailure",
+            "EmptyResponse.SignInDto",
             "Problem",
             "User.UserRegisterDto",
             "UserOutput",

@@ -2,12 +2,16 @@
 //! and the last response. A new application instance is built for every request; the database,
 //! the clock and the fakes live as long as the scenario.
 
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::str::FromStr as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
+use tokio::time::Instant;
+
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Request, header};
 use clap::Parser as _;
 use health_check_domain::Dependency;
@@ -17,7 +21,8 @@ use service::bootstrap::{Adapters, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
 use shared_domain::Clock;
-use shared_infrastructure::persistence::MIGRATOR;
+use shared_domain::port::kv::KeyValueStore;
+use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, ConnectOptions as _, Connection as _, PgConnection};
 use test_support::clock::FakeClock;
@@ -29,9 +34,11 @@ use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::provider::FakeProvider;
 use tower::ServiceExt as _;
+use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
 use crate::steps::oauth::OAuthScenario;
+use crate::steps::sign_in::SignInScenario;
 
 /// Counter that makes the database names of the scenarios of one process unique.
 static DATABASES: AtomicUsize = AtomicUsize::new(0);
@@ -45,6 +52,8 @@ const START: Duration = Duration::from_hours(482_136);
 /// What the last request answered.
 #[derive(Debug)]
 pub(crate) struct Reply {
+    /// The milliseconds the application took to answer.
+    pub(crate) elapsed_ms: f64,
     pub(crate) status: u16,
     pub(crate) headers: HeaderMap,
     pub(crate) body: String,
@@ -148,6 +157,10 @@ pub(crate) struct AppWorld {
     pub(crate) oauth: OAuthScenario,
     /// The request the `Given` steps are building.
     pub(crate) draft: Draft,
+    request_body: Option<String>,
+    request_headers: Vec<(String, String)>,
+    peer: Option<IpAddr>,
+    pub(crate) sign_in: SignInScenario,
 }
 
 /// The configuration as the binary reads it from the environment.
@@ -230,6 +243,30 @@ impl AppWorld {
         self.authorization = Some(value);
     }
 
+    /// Sends `body` as the JSON body of the next request that has none of its own.
+    pub(crate) fn set_request_body(&mut self, body: String) {
+        self.request_body = Some(body);
+    }
+
+    /// Adds a header to every later request.
+    pub(crate) fn add_request_header(&mut self, name: &str, value: &str) {
+        self.request_headers
+            .push((name.to_owned(), value.to_owned()));
+    }
+
+    /// Makes every later request come from the peer `address`.
+    pub(crate) const fn set_peer(&mut self, address: IpAddr) {
+        self.peer = Some(address);
+    }
+
+    /// A connection to the database of the scenario, which is created on first use.
+    pub(crate) async fn connect(&mut self) -> PgConnection {
+        let url = self.database_url().await;
+        PgConnection::connect(&url)
+            .await
+            .expect("the scenario database is reachable")
+    }
+
     /// The index of the next violation to check; every call moves to the next one.
     pub(crate) const fn next_violation(&mut self) -> usize {
         let index = self.violation;
@@ -300,9 +337,17 @@ impl AppWorld {
         let mut config = base_config();
         config.database.url = url;
         let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&self.fakes.clock);
+        let kv: Arc<dyn KeyValueStore> = Arc::<FakeKeyValueStore>::clone(&self.fakes.kv);
         let mut adapters = Adapters::connect(&config)
             .expect("production wiring")
-            .with_clock(&config, clock);
+            .with_clock(&config, clock)
+            .with_lockout_store(&config, kv);
+        // The scenarios run without the in-app rate limiters (their own features test them), and
+        // read the users straight from the database, as no Valkey runs here.
+        adapters.rate_limits = None;
+        adapters.users = Arc::new(PgUserRepository::new(
+            connect_lazy(&config.database).expect("a lazy pool"),
+        ));
         for dependency in [
             Dependency::Cache,
             Dependency::MessageBroker,
@@ -333,17 +378,24 @@ impl AppWorld {
                 format!("Bearer {}", principal.token(self.now())),
             );
         }
+        for (name, value) in &self.request_headers {
+            request = request.header(name, value);
+        }
+        let (content_type, body) = match (&self.request_body, body.is_empty()) {
+            (Some(prepared), true) => (Some("application/json"), prepared.clone()),
+            _ => (content_type, body.to_owned()),
+        };
         if let Some(content_type) = content_type {
             request = request.header(header::CONTENT_TYPE, content_type);
         }
-        let request = request
-            .body(Body::from(self.substitute(body)))
+        let peer = SocketAddr::new(self.peer.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), 54_321);
+        let mut request = request
+            .body(Body::from(self.substitute(&body)))
             .expect("valid request");
-        let response = router(adapters, &config)
-            .expect("assembled router")
-            .oneshot(request)
-            .await
-            .expect("infallible");
+        request.extensions_mut().insert(ConnectInfo(peer));
+        let app = router(adapters, &config).expect("assembled router");
+        let started = Instant::now();
+        let response = app.oneshot(request).await.expect("infallible");
         let status = response.status().as_u16();
         let headers = response.headers().clone();
         let bytes = response
@@ -353,6 +405,7 @@ impl AppWorld {
             .expect("body")
             .to_bytes();
         let reply = Reply {
+            elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
             status,
             headers,
             body: String::from_utf8_lossy(&bytes).into_owned(),

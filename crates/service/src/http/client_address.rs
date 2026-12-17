@@ -11,9 +11,7 @@ use shared_domain::{Counter, Metrics};
 
 use crate::config::read::Cidr;
 
-/// The resolved address of the client, a request extension.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClientAddress(pub IpAddr);
+pub use shared_application::http::ClientAddress;
 
 /// Which peers may name the client, and in which header.
 #[derive(Debug, Clone)]
