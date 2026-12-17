@@ -1,0 +1,138 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $egress := $np.egress }}
+{{- $labels := include "user-service.np.releaseLabels" . }}
+{{- $webPort := int .Values.containerPort }}
+{{- $mgmtPort := int .Values.managementPort }}
+{{- $gateway := include "user-service.np.peer" (dict "name" "ingress.gateway" "target" $np.ingress.gateway) | fromYaml }}
+{{- $dns := list (include "user-service.np.peer" (dict "name" "egress.dns" "target" $egress.dns) | fromYaml) }}
+{{- $prometheus := dict }}
+{{- if $np.ingress.prometheus.enabled }}
+{{- $prometheus = include "user-service.np.peer" (dict "name" "ingress.prometheus" "target" $np.ingress.prometheus) | fromYaml }}
+{{- end }}
+# Default deny: every pod of this release may neither receive nor send until a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "user-service.fullname" . }}-default-deny
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# web: the gateway reaches the API port, Prometheus the management port; web reaches the pooler, Valkey, Kafka, the
+# flag relay, DNS and public HTTPS (the object store and the social sign-in providers).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "user-service.fullname" . }}-web
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "user-service.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        {{- toYaml (concat (list $gateway) $np.ingress.additionalFrom) | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $webPort }}
+    {{- if $np.ingress.prometheus.enabled }}
+    - from:
+        {{- toYaml (list $prometheus) | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $mgmtPort }}
+    {{- end }}
+  egress:
+    {{- include "user-service.np.egressRule" (dict "name" "egress.pooler" "target" $egress.pooler) | nindent 4 }}
+    {{- include "user-service.np.egressRule" (dict "name" "egress.valkey" "target" $egress.valkey) | nindent 4 }}
+    {{- include "user-service.np.egressRule" (dict "name" "egress.kafka" "target" $egress.kafka) | nindent 4 }}
+    {{- include "user-service.np.egressRule" (dict "name" "egress.flagRelay" "target" $egress.flagRelay) | nindent 4 }}
+    {{- include "user-service.np.dnsRule" (dict "dns" $dns) | nindent 4 }}
+    {{- include "user-service.np.publicRule" (dict "target" $egress.https "ranges" $egress.privateRanges) | nindent 4 }}
+    {{- with $egress.additionalWebEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+---
+# The workers (worker-outbox, worker-events): Prometheus in; the pooler, Kafka, SMTP and DNS out.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "user-service.fullname" . }}-workers
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - worker-outbox
+          - worker-events
+  policyTypes:
+    - Ingress
+    - Egress
+  {{- if $np.ingress.prometheus.enabled }}
+  ingress:
+    - from:
+        {{- toYaml (list $prometheus) | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $mgmtPort }}
+  {{- end }}
+  egress:
+    {{- include "user-service.np.egressRule" (dict "name" "egress.pooler" "target" $egress.pooler) | nindent 4 }}
+    {{- include "user-service.np.egressRule" (dict "name" "egress.kafka" "target" $egress.kafka) | nindent 4 }}
+    {{- include "user-service.np.dnsRule" (dict "dns" $dns) | nindent 4 }}
+    {{- include "user-service.np.publicRule" (dict "target" $egress.smtp "ranges" $egress.privateRanges) | nindent 4 }}
+---
+# The migrate Job: no ingress; the -rw service of the database (the primary, never the pooler) and DNS only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "user-service.fullname" . }}-migrate
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+      app.kubernetes.io/component: migrate
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    {{- include "user-service.np.egressRule" (dict "name" "egress.readWrite" "target" $egress.readWrite) | nindent 4 }}
+    {{- include "user-service.np.dnsRule" (dict "dns" $dns) | nindent 4 }}
+---
+# The reap CronJob: no ingress; the pooler and DNS only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "user-service.fullname" . }}-reap
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+      app.kubernetes.io/component: reap
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    {{- include "user-service.np.egressRule" (dict "name" "egress.pooler" "target" $egress.pooler) | nindent 4 }}
+    {{- include "user-service.np.dnsRule" (dict "dns" $dns) | nindent 4 }}
+{{- end }}
