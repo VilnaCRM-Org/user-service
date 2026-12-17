@@ -1,0 +1,117 @@
+# Secrets, network policy and pod security
+
+How the credentials of the service reach the cluster, who owns each one, how often it is rotated, and what the pods may reach. The chart is `deploy/helm/user-service/` (stories 15.2 and 15.4). No plaintext value is ever committed: a credential is sealed with `kubeseal` for one cluster and one namespace, and only the sealed blob is stored in the values of its environment.
+
+## Contents
+
+- [How the secrets are delivered](#how-the-secrets-are-delivered)
+- [Sealing a value](#sealing-a-value)
+- [Secret register and rotation cadence](#secret-register-and-rotation-cadence)
+- [Rotating a secret](#rotating-a-secret)
+- [Network policy](#network-policy)
+- [Pod security](#pod-security)
+
+## How the secrets are delivered
+
+With `sealedSecrets.enabled` the chart renders one `SealedSecret` for each Secret that the pods read, and the Sealed Secrets controller of the cluster unseals it into a `Secret` of the same name:
+
+| Secret (the value that names it) | Keys | Read by |
+| --- | --- | --- |
+| `secret.existingSecret` (`user-service`) | the credentials of the register below, one key for each environment variable | `envFrom` of the web and worker pods |
+| `keys.jwt.existingSecret` (`user-service-jwt-keys`) | `private.pem`, `public.pem` | mounted read-only at `keys.jwt.mountPath` |
+| `keys.oauth.existingSecret` (`user-service-oauth-keys`) | `private.pem`, `public.pem` | mounted read-only at `keys.oauth.mountPath` |
+
+The values files of the test and production environments carry the sealed blobs under `sealedSecrets.*.encryptedData`. The blobs in the repository are placeholders of the right shape (`AgPlaceholderReplaceWithKubesealOutput`): replace each one with the output of `kubeseal` before the first deployment. The render refuses a name that is not a credential of the chart, a missing required credential, a key pair without both halves and a value that is not a `kubeseal` blob (base64 that starts with `Ag`), so a plaintext value cannot be committed by mistake; `make secrets-scan` is the second line of defence. A local cluster sets `sealedSecrets.enabled: false` and creates the Secret named in `values-local.yaml` itself (development values only).
+
+The default scope of `kubeseal` is `strict`: a blob unseals only under the name and the namespace it was sealed for. Seal for the Secret name and the release namespace of the environment, and keep a different blob for each environment.
+
+## Sealing a value
+
+Install `kubeseal` and read the public certificate of the controller of the target cluster. Nothing below puts a value on the command line or in a file that outlives the command.
+
+```sh
+# Once for each cluster: the public certificate of the Sealed Secrets controller (it is not a secret).
+kubeseal --controller-namespace kube-system --controller-name sealed-secrets --fetch-cert > sealed-secrets-<environment>.pem
+
+# One credential: read the value from the terminal, seal it for the Secret and the namespace, print the blob.
+read -rs value
+printf '%s' "$value" | kubeseal --raw --cert sealed-secrets-<environment>.pem \
+  --namespace <namespace> --name user-service --scope strict --from-file=/dev/stdin
+unset value
+
+# A key pair: seal each PEM file for its own Secret.
+kubeseal --raw --cert sealed-secrets-<environment>.pem --namespace <namespace> \
+  --name user-service-jwt-keys --scope strict --from-file=private.pem
+```
+
+Paste the printed blob under the name of the variable in `sealedSecrets.secret.encryptedData` (or `private.pem` and `public.pem` under `sealedSecrets.keys.<jwt|oauth>.encryptedData`) in `values-test.yaml` or `values-prod.yaml`. Generate a fresh random key (`openssl rand -base64 48`) for each encryption key and a fresh RSA pair (`openssl genrsa`) for each key pair; never reuse a value between environments, and never reuse a development value.
+
+## Secret register and rotation cadence
+
+Every variable of `docs/environment.md` that holds a credential, with the team that owns it and how often it is rotated. "On compromise" means that the value is rotated at once when it leaks or when a person with access leaves, besides the cadence. `make helm-test` fails when a variable of the chart's credential list is not documented in `docs/environment.md`.
+
+| Variable | Purpose | Owner | Rotation | Notes |
+| --- | --- | --- | --- | --- |
+| `DATABASE_URL` | PostgreSQL through the PgBouncer pooler (application login) | Platform | 90 days | The password lives in the CloudNativePG role Secret; rotate there, then reseal the URL |
+| `DATABASE_MIGRATION_URL` | PostgreSQL through the `-rw` service (schema owner, migrate Job only) | Platform | 90 days | Rotate together with `DATABASE_URL` |
+| `APP_SECRET` | Application secret (signing of non-token values) | Service team | 180 days | Rotation invalidates what it signed; do it in a quiet window |
+| `OAUTH_ENCRYPTION_KEY` | Encrypts authorization codes and refresh tokens | Service team | 180 days | Rotation signs everyone out; announce it |
+| `TWO_FACTOR_ENCRYPTION_KEY` | Encrypts the two-factor secrets | Service team | 365 days | Re-encrypt the stored secrets first (a data migration); never swap the key alone |
+| `MAIL_PAYLOAD_ENCRYPTION_KEY` | Encrypts the payload of a pending mail | Service team | 180 days | Drain the mail backlog first, or pending mails become unreadable |
+| `OAUTH_PASSPHRASE` | Passphrase of the OAuth private key | Service team | With the OAuth key pair | Empty when the key has none |
+| `VALKEY_URL` | Valkey cache and rate-limit state | Platform | 90 days | The password is in the URL |
+| `VALKEY_LOCKOUT_URL` | Valkey of the sign-in lockout counters | Platform | 90 days | Omit when it equals `VALKEY_URL` |
+| `SMTP_PASSWORD` | Login at the SMTP relay | Platform | 180 days | Rotate at the provider, then reseal |
+| `KAFKA_SASL_PASSWORD` | SASL login to Kafka | Platform | 90 days | The consumer groups reconnect on the rolling restart |
+| `OAUTH_GITHUB_CLIENT_SECRET` | Client secret of the GitHub sign-in application | Service team | 365 days | Rotate in the provider console; on compromise at once |
+| `OAUTH_GOOGLE_CLIENT_SECRET` | Client secret of the Google sign-in application | Service team | 365 days | As above |
+| `OAUTH_FACEBOOK_CLIENT_SECRET` | Client secret of the Facebook sign-in application | Service team | 365 days | As above |
+| `OAUTH_TWITTER_CLIENT_SECRET` | Client secret of the Twitter sign-in application | Service team | 365 days | As above |
+| `AVATAR_S3_ACCESS_KEY_ID` | Access key id of the object store (R2) | Platform | 90 days | Rotate with the secret access key; create the new token before deleting the old |
+| `AVATAR_S3_SECRET_ACCESS_KEY` | Secret access key of the object store (R2) | Platform | 90 days | As above |
+| `JWT_PRIVATE_KEY_FILE`, `JWT_PUBLIC_KEY_FILE` | Key pair that signs and verifies the access tokens (`user-service-jwt-keys`) | Service team | 365 days | Access tokens live 15 minutes; roll the pair by publishing the new public half before signing with the new private half |
+| `OAUTH_PRIVATE_KEY_FILE`, `OAUTH_PUBLIC_KEY_FILE` | Key pair of the OAuth authorization server (`user-service-oauth-keys`) | Service team | 365 days | Clients that cache the public key need the new one first |
+
+Not secrets of the service, and never sealed into it: `DB_PASSWORD`, `DB_TEST_PASSWORD`, `DB_ADMIN_PASSWORD`, `OBJECT_STORE_PASSWORD` (the compose stack, development values only) and `GITHUB_TOKEN` (a build secret of the development image, owned by the person who runs the build).
+
+The Sealed Secrets controller key is owned by Platform. It renews itself every 30 days and keeps the old keys, so existing blobs stay valid; back it up outside the cluster and rotate the sealed values by the cadence above, not by the key.
+
+## Rotating a secret
+
+1. Create the new value at its source (database role, provider console, `openssl`).
+2. Seal it for each environment as above and replace the blob in the values file of that environment.
+3. Merge the change; Argo CD applies the `SealedSecret`, the controller updates the `Secret`. The pods read the environment at start, so the rolling update that the chart's checksum or a restart triggers picks the value up.
+4. Watch the sign-in and registration outcomes of the dashboard for one hour, then revoke the old value at its source.
+
+A key pair is rolled in two steps (publish the new public half, then sign with the new private half) so that no token or client sees a key it does not know.
+
+## Network policy
+
+With `networkPolicy.enabled` (the default) the chart renders a default-deny policy for every pod of the release and one policy for each role. A pod reaches only what its role needs:
+
+| Role (component label) | Ingress | Egress |
+| --- | --- | --- |
+| web (`web`) | the gateway to 8080; Prometheus to 9090 | the pooler, Valkey, Kafka, the GO Feature Flag relay, DNS, public HTTPS 443 (object store R2 and the social sign-in providers) |
+| workers (`worker-outbox`, `worker-events`) | Prometheus to 9090 | the pooler, Kafka, SMTP 587, DNS |
+| migrate Job (`migrate`) | none | the `-rw` service of the database (never the pooler), DNS |
+| reaper CronJob (`reap`) | none | the pooler, DNS |
+
+Public rules never reach RFC 1918 ranges, link-local (the cloud metadata address included), CGNAT, loopback or unique-local addresses (`networkPolicy.egress.privateRanges`); everything in the cluster is reached only through a named peer. `networkPolicy.egress.https.to` and `.smtp.to` narrow the public rules to an egress gateway or fixed addresses (NetworkPolicy cannot name a host, so allow-listing the provider hosts needs an egress gateway or a CNI that supports it). The namespaces and labels of the gateway, Prometheus, the pooler, Valkey, Kafka and the flag relay are values (`networkPolicy.ingress.*` and `networkPolicy.egress.*`); set them for the environment in its values file. A peer with neither a namespace nor a pod selector is refused, because an empty peer would admit every pod. The cluster CNI must enforce NetworkPolicy (k3s does, through its embedded controller, unless it is disabled).
+
+## Pod security
+
+Every pod of the chart meets the Pod Security Standard `restricted`: non-root (uid 10001), read-only root file system, `allowPrivilegeEscalation: false`, all capabilities dropped, `seccompProfile: RuntimeDefault`, no host namespaces, and no ServiceAccount token (`automountServiceAccountToken: false`; the service never calls the Kubernetes API). `values.schema.json` refuses a `podSecurityContext` or `containerSecurityContext` below that profile, and the unit tests check the rendered pods.
+
+The chart does not own the namespace. Label the namespace of each environment so that the cluster enforces the profile too:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: <namespace>
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+```

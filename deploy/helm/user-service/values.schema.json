@@ -109,8 +109,41 @@
         }
       }
     },
-    "podSecurityContext": { "type": "object" },
-    "containerSecurityContext": { "type": "object" },
+    "podSecurityContext": {
+      "type": "object",
+      "required": ["runAsNonRoot", "seccompProfile"],
+      "properties": {
+        "runAsNonRoot": { "const": true },
+        "runAsUser": { "type": "integer", "minimum": 1 },
+        "seccompProfile": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "RuntimeDefault" }
+          }
+        }
+      }
+    },
+    "containerSecurityContext": {
+      "type": "object",
+      "required": ["allowPrivilegeEscalation", "readOnlyRootFilesystem", "capabilities"],
+      "properties": {
+        "allowPrivilegeEscalation": { "const": false },
+        "readOnlyRootFilesystem": { "const": true },
+        "privileged": { "const": false },
+        "capabilities": {
+          "type": "object",
+          "required": ["drop"],
+          "properties": {
+            "drop": {
+              "type": "array",
+              "contains": { "const": "ALL" }
+            },
+            "add": { "type": "array", "maxItems": 0 }
+          }
+        }
+      }
+    },
     "podAnnotations": { "type": ["object", "null"] },
     "podLabels": { "type": ["object", "null"] },
     "priorityClassName": { "type": "string" },
@@ -124,7 +157,10 @@
         "enabled": { "type": "boolean" },
         "maxSkew": { "type": "integer", "minimum": 1 },
         "whenUnsatisfiable": { "enum": ["DoNotSchedule", "ScheduleAnyway"] },
-        "topologyKeys": { "type": "array", "items": { "type": "string" } }
+        "topologyKeys": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
       }
     },
     "podDisruptionBudget": {
@@ -150,7 +186,212 @@
     },
     "extraEnv": { "type": "array" },
     "extraVolumes": { "type": "array" },
-    "extraVolumeMounts": { "type": "array" }
+    "extraVolumeMounts": { "type": "array" },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gateway": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "namespaceSelector": { "type": ["object", "null"] },
+                "podSelector": { "type": ["object", "null"] }
+              }
+            },
+            "prometheus": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "namespaceSelector": { "type": ["object", "null"] },
+                "podSelector": { "type": ["object", "null"] },
+                "enabled": { "type": "boolean" }
+              }
+            },
+            "additionalFrom": { "type": "array" }
+          }
+        },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pooler": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "namespaceSelector": { "type": ["object", "null"] },
+                "podSelector": { "type": ["object", "null"] },
+                "ports": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                }
+              }
+            },
+            "readWrite": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "namespaceSelector": { "type": ["object", "null"] },
+                "podSelector": { "type": ["object", "null"] },
+                "ports": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                }
+              }
+            },
+            "valkey": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "namespaceSelector": { "type": ["object", "null"] },
+                "podSelector": { "type": ["object", "null"] },
+                "ports": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                }
+              }
+            },
+            "kafka": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "namespaceSelector": { "type": ["object", "null"] },
+                "podSelector": { "type": ["object", "null"] },
+                "ports": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                }
+              }
+            },
+            "flagRelay": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "namespaceSelector": { "type": ["object", "null"] },
+                "podSelector": { "type": ["object", "null"] },
+                "ports": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                }
+              }
+            },
+            "dns": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "namespaceSelector": { "type": ["object", "null"] },
+                "podSelector": { "type": ["object", "null"] }
+              }
+            },
+            "smtp": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ports": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                },
+                "to": { "type": "array" }
+              }
+            },
+            "https": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ports": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                },
+                "to": { "type": "array" }
+              }
+            },
+            "privateRanges": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ipv4", "ipv6"],
+              "properties": {
+                "ipv4": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string" }
+                },
+                "ipv6": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string" }
+                }
+              }
+            },
+            "additionalWebEgress": { "type": "array" }
+          }
+        }
+      }
+    },
+    "sealedSecrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "annotations": { "type": ["object", "null"] },
+        "secret": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "encryptedData": {
+              "type": ["object", "null"],
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^Ag[A-Za-z0-9+/]{16,}={0,2}$"
+              }
+            }
+          }
+        },
+        "keys": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "jwt": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "encryptedData": {
+                  "type": ["object", "null"],
+                  "additionalProperties": {
+                    "type": "string",
+                    "pattern": "^Ag[A-Za-z0-9+/]{16,}={0,2}$"
+                  }
+                }
+              }
+            },
+            "oauth": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "encryptedData": {
+                  "type": ["object", "null"],
+                  "additionalProperties": {
+                    "type": "string",
+                    "pattern": "^Ag[A-Za-z0-9+/]{16,}={0,2}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   },
   "definitions": {
     "keyPair": {
