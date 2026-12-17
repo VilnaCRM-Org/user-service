@@ -134,6 +134,10 @@ type Mutation {
   deleteUser(input: deleteUserInput!): deleteUserPayload
   "DisableTwoFactors a AuthPayload."
   disableTwoFactorUser(input: disableTwoFactorUserInput!): disableTwoFactorUserPayload
+  "Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
+  passkeySignUpCompleteUser(input: passkeySignUpCompleteUserInput!): passkeySignUpCompleteUserPayload
+  "Creates WebAuthn public key creation options for a new passkey-backed account."
+  passkeySignUpOptionsUser(input: passkeySignUpOptionsUserInput!): passkeySignUpOptionsUserPayload
   "RefreshTokens a AuthPayload."
   refreshTokenUser(input: refreshTokenUserInput!): refreshTokenUserPayload
   "RegenerateRecoveryCodess a AuthPayload."
@@ -491,6 +495,73 @@ type disableTwoFactorUserPayload {
 
 "DisableTwoFactors a AuthPayload."
 type disableTwoFactorUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
+input passkeySignUpCompleteUserInput {
+  challengeId: String!
+  clientMutationId: String
+  credential: Iterable!
+  label: String
+  rememberMe: Boolean
+}
+
+"Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
+type passkeySignUpCompleteUserPayload {
+  clientMutationId: String
+  user: passkeySignUpCompleteUserPayloadData
+}
+
+"Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
+type passkeySignUpCompleteUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"Creates WebAuthn public key creation options for a new passkey-backed account."
+input passkeySignUpOptionsUserInput {
+  clientMutationId: String
+  displayName: String
+  email: String!
+  initials: String!
+}
+
+"Creates WebAuthn public key creation options for a new passkey-backed account."
+type passkeySignUpOptionsUserPayload {
+  clientMutationId: String
+  user: passkeySignUpOptionsUserPayloadData
+}
+
+"Creates WebAuthn public key creation options for a new passkey-backed account."
+type passkeySignUpOptionsUserPayloadData implements Node {
   _id: String!
   accessToken: String
   challengeId: String

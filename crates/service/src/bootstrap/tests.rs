@@ -424,3 +424,35 @@ async fn the_sampler_reads_the_pool_gauges_only_when_there_is_a_pool() {
     let untouched = unconnected.metrics.render();
     assert!(untouched.contains("\nuser_service_db_pool_max_connections 0\n"));
 }
+
+#[tokio::test]
+async fn the_passkey_routes_are_wired_over_the_pool_of_the_adapters_or_a_lazy_one() {
+    let config = config("test");
+    let connected = Adapters::connect(&config).unwrap();
+    assert!(connected.pool.is_some());
+
+    assert!(router(connected, &config).is_ok());
+    assert!(router(adapters(), &config).is_ok());
+}
+
+#[tokio::test]
+async fn an_unusable_database_url_fails_the_passkey_wiring_without_a_pool() {
+    let mut config = config("test");
+    config.database.url = "not a url".to_owned();
+
+    let error = router(adapters(), &config).unwrap_err();
+
+    assert!(matches!(error, BootstrapError::Database(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn an_open_production_passkey_gate_with_development_settings_is_refused_at_startup() {
+    let mut config = config("test");
+    config.app_env = crate::config::AppEnv::Prod;
+    config.passkey.production_traffic_enabled = true;
+    config.passkey.production_monitoring_ready = true;
+
+    let error = router(adapters(), &config).unwrap_err();
+
+    assert!(matches!(error, BootstrapError::Passkey(_)), "{error:?}");
+}

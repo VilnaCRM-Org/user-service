@@ -5,6 +5,7 @@
   "initials.spaces": "Initials cannot consist only of spaces",
   "initials.starts_with_number": "Initials cannot start with a number",
   "initials.invalid.length": "This value is too long. It should have {limit} character or less.|This value is too long. It should have {limit} characters or less.",
+  "count.min": "This collection should contain {limit, plural, one {# element} other {# elements}} or more.",
   "length.max": "This value is too long. It should have {limit, plural, one {# character} other {# characters}} or less.",
   "initials.invalid.type": "Initials must be a string.",
   "password.invalid.length": "Password must be between 8 and 64 characters long",

@@ -5877,6 +5877,7 @@ dependencies = [
  "user-domain",
  "utoipa",
  "utoipa-axum",
+ "uuid",
  "validator",
 ]
 

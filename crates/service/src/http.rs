@@ -7,6 +7,7 @@ use shared_domain::{AuditLog, CommandBus, Metrics, QueryBus, Translator, UuidGen
 use std::sync::Arc;
 use user_application::http::complete_two_factor::CompleteTwoFactorState;
 use user_application::http::create_user_batch::BatchState;
+use user_application::http::passkey_sign_up::PasskeySignUpState;
 use user_application::http::refresh_token::RefreshTokenState;
 use user_application::http::sign_in::SignInState;
 use user_application::http::sign_out::SignOutState;
@@ -72,4 +73,6 @@ pub struct AppState {
     pub sign_out: SignOutState,
     /// The state of the sign-out-of-every-session route.
     pub sign_out_all: SignOutAllState,
+    /// The state of the passkey sign-up routes.
+    pub passkey_sign_up: PasskeySignUpState,
 }

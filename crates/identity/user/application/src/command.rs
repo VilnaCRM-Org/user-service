@@ -11,6 +11,7 @@ pub mod create_user_batch;
 pub mod delete_user;
 pub mod disable_two_factor;
 pub mod email_change;
+pub mod passkey_sign_up;
 pub mod refresh_token;
 pub mod regenerate_recovery_codes;
 pub mod remove_avatar;

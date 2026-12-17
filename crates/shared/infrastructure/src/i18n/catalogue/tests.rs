@@ -208,6 +208,27 @@ fn the_collection_messages_are_the_ones_of_symfony_in_both_languages() {
 }
 
 #[test]
+fn the_count_message_is_the_one_of_symfony_in_both_languages() {
+    let text = |locale| {
+        translator().translate(
+            locale,
+            Domain::Validators,
+            "count.min",
+            &[("limit", Arg::Number(1))],
+        )
+    };
+
+    assert_eq!(
+        text(Locale::En),
+        "This collection should contain 1 element or more."
+    );
+    assert_eq!(
+        text(Locale::Uk),
+        "Ця колекція повинна містити 1 елемент чи більше."
+    );
+}
+
+#[test]
 fn the_english_length_message_is_singular_for_one() {
     let text = translator().translate(
         Locale::En,

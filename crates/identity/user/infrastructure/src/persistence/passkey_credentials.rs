@@ -31,6 +31,40 @@ macro_rules! columns {
     };
 }
 
+/// Stores a new credential on `executor`, which is a pool or the connection of a transaction;
+/// answers `false` when the credential id is taken.
+pub(super) async fn insert_on<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    credential: &PasskeyCredential,
+) -> Result<bool, sqlx::Error> {
+    let record = &credential.record;
+    sqlx::query(
+        "INSERT INTO passkey_credentials (id, user_id, credential_id, public_key, sign_count, \
+         transports, aaguid, attestation_type, backup_eligible, backup_status, \
+         uv_initialized, user_handle, label, created_at, last_used_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
+         ON CONFLICT (credential_id) DO NOTHING",
+    )
+    .bind(&credential.id)
+    .bind(&credential.user_id)
+    .bind(&record.credential_id)
+    .bind(&record.public_key)
+    .bind(i64::from(record.sign_count))
+    .bind(&record.transports)
+    .bind(record.aaguid)
+    .bind(&record.attestation_type)
+    .bind(record.backup.eligible)
+    .bind(record.backup.status)
+    .bind(record.uv_initialized)
+    .bind(&record.user_handle)
+    .bind(&credential.label)
+    .bind(OffsetDateTime::from(credential.created_at))
+    .bind(credential.last_used_at.map(OffsetDateTime::from))
+    .execute(executor)
+    .await
+    .map(|done| done.rows_affected() > 0)
+}
+
 /// The passkey credentials over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgPasskeyCredentials {
@@ -45,32 +79,7 @@ impl PgPasskeyCredentials {
     }
 
     async fn insert(&self, credential: &PasskeyCredential) -> Result<bool, sqlx::Error> {
-        let record = &credential.record;
-        sqlx::query(
-            "INSERT INTO passkey_credentials (id, user_id, credential_id, public_key, sign_count, \
-             transports, aaguid, attestation_type, backup_eligible, backup_status, \
-             uv_initialized, user_handle, label, created_at, last_used_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
-             ON CONFLICT (credential_id) DO NOTHING",
-        )
-        .bind(&credential.id)
-        .bind(&credential.user_id)
-        .bind(&record.credential_id)
-        .bind(&record.public_key)
-        .bind(i64::from(record.sign_count))
-        .bind(&record.transports)
-        .bind(record.aaguid)
-        .bind(&record.attestation_type)
-        .bind(record.backup.eligible)
-        .bind(record.backup.status)
-        .bind(record.uv_initialized)
-        .bind(&record.user_handle)
-        .bind(&credential.label)
-        .bind(OffsetDateTime::from(credential.created_at))
-        .bind(credential.last_used_at.map(OffsetDateTime::from))
-        .execute(&self.pool)
-        .await
-        .map(|done| done.rows_affected() > 0)
+        insert_on(&self.pool, credential).await
     }
 
     async fn advance(

@@ -21,8 +21,11 @@ macro_rules! token_columns {
     };
 }
 
-/// Stores a new refresh token.
-pub(super) async fn insert(pool: &PgPool, token: &RefreshToken) -> Result<(), sqlx::Error> {
+/// Stores a new refresh token on `executor`, which is a pool or the connection of a transaction.
+pub(super) async fn insert<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    token: &RefreshToken,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO auth_refresh_tokens (id, session_id, user_id, token_hash, rotated_at, \
          grace_used, revoked_at, revoked_reason, expires_at) \
@@ -37,7 +40,7 @@ pub(super) async fn insert(pool: &PgPool, token: &RefreshToken) -> Result<(), sq
     .bind(token.revoked_at.map(OffsetDateTime::from))
     .bind(token.revoked_reason.map(RevocationReason::as_str))
     .bind(OffsetDateTime::from(token.expires_at))
-    .execute(pool)
+    .execute(executor)
     .await
     .map(|_inserted| ())
 }

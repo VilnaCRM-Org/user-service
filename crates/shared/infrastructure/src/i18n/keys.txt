@@ -64,6 +64,7 @@ en/validators initials.invalid.length
 en/validators initials.invalid.type
 en/validators initials.spaces
 en/validators initials.starts_with_number
+en/validators count.min
 en/validators length.max
 en/validators not.blank
 en/validators password.invalid.length
@@ -135,6 +136,7 @@ uk/validators initials.invalid.length
 uk/validators initials.invalid.type
 uk/validators initials.spaces
 uk/validators initials.starts_with_number
+uk/validators count.min
 uk/validators length.max
 uk/validators not.blank
 uk/validators password.invalid.length

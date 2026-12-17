@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use shared_domain::{Clock, Uuid, UuidGenerator};
-use user_domain::access_token::AccessTokenIssuer;
+use user_domain::access_token::{AccessTokenIssuer, IssueFailed};
 use user_domain::credential::{TokenGenerator, TokenHash};
 use user_domain::session::{ClientContext, PendingTwoFactor, RefreshToken, Session, SessionStore};
 use user_domain::user::User;
@@ -59,6 +59,20 @@ impl std::fmt::Debug for IssuedTokens {
     }
 }
 
+/// A session that is built and signed but not stored yet, for a use case that stores it together
+/// with other rows in one transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedSession {
+    /// The identifier of the session.
+    pub session_id: Uuid,
+    /// The session.
+    pub session: Session,
+    /// Its first refresh token, as stored: the digest of the secret.
+    pub refresh_token: RefreshToken,
+    /// What the client holds.
+    pub tokens: IssuedTokens,
+}
+
 /// Opens sessions and pending second-factor steps.
 ///
 /// The completion of the second factor (story 7.3) opens its session through
@@ -106,31 +120,51 @@ impl SessionIssuer {
         client: &ClientContext,
         remember_me: bool,
     ) -> Result<(Uuid, IssuedTokens), SignInFailure> {
+        let prepared = self
+            .prepare(user, remember_me, client)
+            .map_err(SignInFailure::Signing)?;
+        self.ports
+            .sessions
+            .insert_refresh_token(&prepared.refresh_token)
+            .await
+            .map_err(SignInFailure::Sessions)?;
+        self.ports
+            .sessions
+            .insert_session(&prepared.session)
+            .await
+            .map_err(SignInFailure::Sessions)?;
+        Ok((prepared.session_id, prepared.tokens))
+    }
+
+    /// Builds the session of `user` with its first refresh token and signs the access token,
+    /// without storing anything: the caller stores the rows, so that they commit with its own.
+    /// [`Self::open_for`] stores them one after the other.
+    ///
+    /// # Errors
+    ///
+    /// [`IssueFailed`] when the access token cannot be signed.
+    pub fn prepare(
+        &self,
+        user: &User,
+        remember_me: bool,
+        client: &ClientContext,
+    ) -> Result<PreparedSession, IssueFailed> {
         let now = self.ports.clock.now();
         let session_id = self.ports.ids.generate();
         let secret = self.ports.tokens.generate_url_safe(REFRESH_SECRET_BYTES);
-        self.ports
-            .sessions
-            .insert_refresh_token(&self.refresh_token(user, session_id, &secret, now))
-            .await
-            .map_err(SignInFailure::Sessions)?;
-        self.ports
-            .sessions
-            .insert_session(&self.session(user, session_id, (client, remember_me), now))
-            .await
-            .map_err(SignInFailure::Sessions)?;
         let access_token = self
             .ports
             .access_tokens
-            .issue(&user.id().to_string(), &session_id.to_string())
-            .map_err(SignInFailure::Signing)?;
-        Ok((
+            .issue(&user.id().to_string(), &session_id.to_string())?;
+        Ok(PreparedSession {
             session_id,
-            IssuedTokens {
+            session: self.session(user, session_id, (client, remember_me), now),
+            refresh_token: self.refresh_token(user, session_id, &secret, now),
+            tokens: IssuedTokens {
                 access_token,
                 refresh_token: secret,
             },
-        ))
+        })
     }
 
     /// Stores the step that waits for the second factor of `user` and returns its identifier.
