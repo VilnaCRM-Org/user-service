@@ -319,6 +319,8 @@ pub struct WorkerSettings {
     pub kafka: KafkaSettings,
     /// The connection settings of the Kafka clients, derived from `kafka`.
     pub client: KafkaClientSettings,
+    /// Where avatars are stored.
+    pub avatars: AvatarsSettings,
     /// Where the worker serves `/metrics`.
     pub management: Management,
 }
@@ -342,17 +344,24 @@ impl WorkerSettings {
                 })
                 .ok()
         });
+        let avatars = AvatarsSettings::parse(&mut collector, &args.avatars);
         let management = management(&mut collector, &args.management);
-        match (log_level, database, kafka, client, management) {
-            (Some(log_level), Some(database), Some(kafka), Some(client), Some(management)) => {
-                Ok(Self {
-                    log_level,
-                    database,
-                    kafka,
-                    client,
-                    management,
-                })
-            }
+        match (log_level, database, kafka, client, avatars, management) {
+            (
+                Some(log_level),
+                Some(database),
+                Some(kafka),
+                Some(client),
+                Some(avatars),
+                Some(management),
+            ) => Ok(Self {
+                log_level,
+                database,
+                kafka,
+                client,
+                avatars,
+                management,
+            }),
             _ => Err(ConfigErrors(collector.problems)),
         }
     }

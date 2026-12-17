@@ -10,7 +10,7 @@ use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::deletion::{DeletionTransaction, UserDeletionCleanup};
-use user_domain::user::{User, UserRepository as _};
+use user_domain::user::{AvatarKey, User, UserRepository as _};
 
 use super::{DeleteUser, DeleteUserHandler, DeleteUserPorts, UserDeletionError};
 use crate::deletion::UserDeletionCleanups;
@@ -106,7 +106,25 @@ async fn the_owner_deletes_the_own_account_and_the_event_goes_to_the_outbox() {
     let envelope: Value = serde_json::from_str(&message.payload).unwrap();
     assert_eq!(envelope["type"], "user.deleted");
     assert_eq!(envelope["data"]["userId"], OWNER);
+    assert_eq!(envelope["data"]["avatarKey"], Value::Null);
     assert!(!message.payload.contains("owner@example.com"));
+}
+
+#[tokio::test]
+async fn the_event_carries_the_key_of_the_avatar_for_its_subscriber() {
+    let mut account = record(OWNER, "owner@example.com");
+    account.avatar_key = Some(AvatarKey::parse("0123456789abcdef0123456789abcdef.webp").unwrap());
+    let users = Arc::new(InMemoryUsers::new().with(account));
+    let (handler, remover) = handler(&users);
+
+    handler.handle(command(OWNER, Some(owner()))).await.unwrap();
+
+    let recorded = remover.removed();
+    let envelope: Value = serde_json::from_str(&recorded[0].outbox[0].payload).unwrap();
+    assert_eq!(
+        envelope["data"]["avatarKey"],
+        "0123456789abcdef0123456789abcdef.webp"
+    );
 }
 
 #[tokio::test]

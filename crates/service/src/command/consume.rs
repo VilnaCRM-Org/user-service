@@ -4,11 +4,13 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use shared_application::consumer::dead_letter::retry_topic;
 use shared_application::consumer::{
     ConsumerPorts, ConsumerSettings, HandlerRegistry, MessageConsumer, RetryPolicy,
 };
+use shared_domain::port::storage::StorageError;
 use shared_domain::{BoxError, Clock};
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::heartbeat::FileHeartbeat;
@@ -17,34 +19,54 @@ use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::persistence::processed_messages::{
     PgProcessedMessages, ProcessedWindow,
 };
+use shared_infrastructure::storage::ObjectStorage;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
+use user_infrastructure::persistence::PgMailRecords;
 
+use crate::bootstrap::avatars::storage_settings;
 use crate::cli::WorkerArgs;
 use crate::command::serve;
 use crate::command::worker::{self, Stop};
 use crate::config::WorkerSettings;
+use crate::consumers::{SubscriberPorts, registry};
 
 /// The most records one poll hands out.
 const POLL_RECORDS: u16 = 100;
 
-/// The handlers of the consumer, one registration per event type. The stories that own a
-/// subscriber add its line here.
-fn handlers() -> HandlerRegistry {
-    HandlerRegistry::new()
+/// How long a request to the bucket of the avatars may take.
+const OBJECT_STORE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The handlers of the consumer: the subscribers of `crate::consumers` over the real adapters.
+fn handlers(
+    settings: &WorkerSettings,
+    pool: &PgPool,
+    metrics: Arc<PrometheusMetrics>,
+) -> Result<HandlerRegistry, StorageError> {
+    let store = ObjectStorage::new(&storage_settings(&settings.avatars, OBJECT_STORE_TIMEOUT))?;
+    Ok(registry(&SubscriberPorts {
+        store: Arc::new(store),
+        mail_records: Arc::new(PgMailRecords::new(pool.clone())),
+        metrics,
+    }))
 }
 
 /// The consumer over `pool` and the real adapters, counting in `metrics`. Nothing is contacted
 /// before the first poll.
+///
+/// # Errors
+///
+/// [`StorageError`] when the settings of the avatar store are unusable.
 fn consumer(
     settings: &WorkerSettings,
     pool: PgPool,
     metrics: Arc<PrometheusMetrics>,
-) -> MessageConsumer {
+) -> Result<MessageConsumer, StorageError> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let handlers = handlers(settings, &pool, Arc::clone(&metrics))?;
     let kafka = &settings.kafka;
     let topics = vec![kafka.events_topic.clone(), retry_topic(&kafka.events_topic)];
-    MessageConsumer::new(
+    Ok(MessageConsumer::new(
         ConsumerPorts {
             source: Arc::new(KrafkaSource::new(
                 settings.client.clone(),
@@ -67,7 +89,7 @@ fn consumer(
                 PathBuf::from(&kafka.worker_heartbeat_file),
                 Arc::clone(&clock),
             )),
-            handlers: Arc::new(handlers()),
+            handlers: Arc::new(handlers),
             metrics,
             clock,
         },
@@ -78,7 +100,7 @@ fn consumer(
             },
             poll_wait: kafka.consumer_poll_wait,
         },
-    )
+    ))
 }
 
 async fn execute(
@@ -88,7 +110,7 @@ async fn execute(
 ) -> Result<(), BoxError> {
     let pool = connect_lazy(&settings.database)?;
     let sampling = worker::sample_pool(&metrics, &pool);
-    let ended = consumer(settings, pool, metrics).run(stop).await;
+    let ended = consumer(settings, pool, metrics)?.run(stop).await;
     sampling.abort();
     Ok(ended?)
 }

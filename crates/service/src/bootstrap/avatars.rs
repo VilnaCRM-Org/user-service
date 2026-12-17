@@ -2,6 +2,7 @@
 //! the limits of the configuration.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use shared_domain::port::storage::{ObjectStore, StorageError};
 use shared_infrastructure::storage::{ObjectStorage, S3Settings, StorageSettings};
@@ -58,7 +59,12 @@ const fn limits(avatars: &AvatarsSettings) -> AvatarLimits {
 
 /// The driver and its settings.
 fn settings(config: &Config) -> StorageSettings {
-    let avatars = &config.avatars;
+    storage_settings(&config.avatars, config.request_timeout)
+}
+
+/// The driver of `avatars`, with `timeout` for each request to a bucket.
+#[must_use]
+pub fn storage_settings(avatars: &AvatarsSettings, timeout: Duration) -> StorageSettings {
     if avatars.storage_driver == LOCAL {
         StorageSettings::Local {
             directory: avatars.storage_path.clone().into(),
@@ -72,7 +78,7 @@ fn settings(config: &Config) -> StorageSettings {
             secret_access_key: avatars.s3_secret_access_key.expose().to_owned(),
             path_style: avatars.s3_use_path_style,
             prefix: avatars.s3_prefix.clone(),
-            timeout: config.request_timeout,
+            timeout,
         })
     }
 }

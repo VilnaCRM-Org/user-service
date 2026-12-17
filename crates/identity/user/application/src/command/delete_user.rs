@@ -119,12 +119,17 @@ impl DeleteUserHandler {
             })
     }
 
-    /// The envelopes of the events of `user`: the id of the user, never the address.
+    /// The envelopes of the events of `user`: the id of the user and the key of the avatar object
+    /// that the subscriber of the event removes, never the address.
     fn outbox(&self, user: &mut User) -> Result<Vec<OutboxMessage>, UserDeletionError> {
+        let avatar_key = user.avatar_key().map(|key| key.as_str().to_owned());
         user.pull_domain_events()
             .iter()
             .map(|event| {
-                let data = json!({ "userId": event.aggregate_id().to_string() });
+                let data = json!({
+                    "userId": event.aggregate_id().to_string(),
+                    "avatarKey": avatar_key,
+                });
                 user_event_message(&self.ports.events_topic, event.as_ref(), &data)
                     .map_err(UserDeletionError::Event)
             })

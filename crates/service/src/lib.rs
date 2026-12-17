@@ -11,6 +11,7 @@ pub mod bootstrap;
 pub mod cli;
 pub mod command;
 pub mod config;
+pub mod consumers;
 pub mod graphql;
 pub mod http;
 pub mod oauth_deletion;
