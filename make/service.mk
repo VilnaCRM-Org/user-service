@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint image-runtime-test helm-test observability-lint check-gate-lanes
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -26,6 +26,12 @@ observability-lint: ## Check the alerts (promtool check and test), runbooks, met
 
 check-gate-lanes: ## Fail when a lane of the post-deploy gate is removed, undeclared, switched off in TEST or its copy of the smoke scripts is stale
 	python3 scripts/service/check-gate-lanes.py
+
+ROUTES_FILE := deploy/routes/user-service.json
+ROUTES_EXPORT_CMD = cargo run --locked --quiet -p service -- routes-export
+
+routes-drift: ## Fail when deploy/routes/user-service.json differs from the routes that the router serves
+	@$(EXEC) $(ROUTES_EXPORT_CMD) | diff -u $(ROUTES_FILE) - || { echo 'routes-drift: $(ROUTES_FILE) is stale; regenerate it with: $(ROUTES_EXPORT_CMD) --output $(ROUTES_FILE)' >&2; exit 1; }
 
 integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests through PgBouncer in transaction mode
 	$(DOCKER_COMPOSE) --profile pooler up --detach --wait --no-recreate pooler
