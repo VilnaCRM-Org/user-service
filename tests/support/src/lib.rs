@@ -5,6 +5,7 @@ pub mod account_removal;
 pub mod bus;
 pub mod cache;
 pub mod clock;
+pub mod confirmations;
 pub mod flags;
 pub mod id;
 pub mod keys;

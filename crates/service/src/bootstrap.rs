@@ -32,17 +32,24 @@ use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
 use sqlx::PgPool;
 
+use user_application::command::confirm_user::{
+    ConfirmUser, ConfirmUserHandler, ConfirmUserPorts, ConfirmationTarget,
+    ConfirmationTargetHandler, TokenLookup,
+};
 use user_application::command::create_user::{
     CreateUser, CreateUserHandler, CreateUserPorts, CreateUserSettings,
 };
 use user_application::command::delete_user::{DeleteUser, DeleteUserHandler, DeleteUserPorts};
+use user_application::command::resend_confirmation::{
+    ResendConfirmation, ResendConfirmationHandler, ResendConfirmationPorts,
+};
 use user_application::deletion::UserDeletionCleanups;
 use user_application::query::email_taken::{EmailTaken, EmailTakenHandler};
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
 use user_application::query::me_user::{MeUser, MeUserHandler};
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
-use user_domain::confirmation::RegistrationStore;
+use user_domain::confirmation::{ConfirmationStore, RegistrationStore};
 use user_domain::credential::PasswordHasher;
 use user_domain::deletion::AccountRemover;
 use user_domain::user::UserRepository;
@@ -50,6 +57,7 @@ use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::persistence::PgAccountRemover;
 use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
+use user_infrastructure::persistence::confirmations::PgConfirmationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::config::{AppEnv, Config};
@@ -91,6 +99,8 @@ pub struct Adapters {
     pub pool: Option<PgPool>,
     /// Stores a registration: the account, its confirmation token, its event and its mail.
     pub registrations: Arc<dyn RegistrationStore>,
+    /// Reads, consumes and replaces the confirmation tokens.
+    pub confirmations: Arc<dyn ConfirmationStore>,
     /// Hashes the passwords of new accounts.
     pub hasher: Arc<dyn PasswordHasher>,
     /// The ports of the sign-in.
@@ -175,12 +185,7 @@ impl Adapters {
         let uuid_generator: Arc<dyn UuidGenerator> = Arc::new(UuidV7Generator);
         let (access_tokens, verifier) =
             access_tokens::access_tokens(config, &clock, &uuid_generator);
-        let registrations = PgRegistrationStore::new(
-            pool.clone(),
-            users.clone(),
-            mail_outbox(config),
-            Arc::clone(&clock),
-        );
+        let (registrations, confirmations) = stores(config, &pool, &users, &clock);
         Ok(Self {
             probes: vec![
                 Arc::new(PostgresProbe::new(pool.clone())),
@@ -198,7 +203,8 @@ impl Adapters {
             rate_limits: Some(buckets),
             users: Arc::new(users),
             pool: Some(pool),
-            registrations: Arc::new(registrations),
+            registrations,
+            confirmations,
             hasher: Arc::new(BcryptPasswordHasher::new()),
             sign_in,
             account_remover: Arc::new(account_remover),
@@ -340,15 +346,105 @@ fn register_queries(
         .register::<EmailTaken, _>(EmailTakenHandler::new(Arc::clone(repository)))?)
 }
 
+/// The lookup of a confirmation token over the adapters.
+fn token_lookup(adapters: &Adapters) -> TokenLookup {
+    TokenLookup::new(
+        Arc::clone(&adapters.users),
+        Arc::clone(&adapters.confirmations),
+        Arc::new(Sha256TokenHash::new()),
+        Arc::clone(&adapters.clock),
+    )
+}
+
+/// Registers the handlers of the e-mail confirmation and of its resend (story 6.2).
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a command has two handlers.
+fn register_confirmation_commands(
+    bus: InMemoryCommandBus,
+    adapters: &Adapters,
+    config: &Config,
+) -> Result<InMemoryCommandBus, BootstrapError> {
+    let confirm = ConfirmUserPorts {
+        users: Arc::clone(&adapters.users),
+        confirmations: Arc::clone(&adapters.confirmations),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+    };
+    let resend = ResendConfirmationPorts {
+        users: Arc::clone(&adapters.users),
+        confirmations: Arc::clone(&adapters.confirmations),
+        tokens: Arc::new(RandomTokenGenerator::new()),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+    };
+    Ok(bus
+        .register::<ConfirmUser, _>(ConfirmUserHandler::new(
+            confirm,
+            config.kafka.events_topic.clone(),
+        ))?
+        .register::<ResendConfirmation, _>(ResendConfirmationHandler::new(
+            resend,
+            config.app.frontend_base_url.clone(),
+        ))?)
+}
+
+/// Registers the query that finds the account of a confirmation token (story 6.2).
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a query has two handlers.
+fn register_confirmation_queries(
+    bus: InMemoryQueryBus,
+    adapters: &Adapters,
+    config: &Config,
+) -> Result<InMemoryQueryBus, BootstrapError> {
+    Ok(
+        bus.register::<ConfirmationTarget, _>(ConfirmationTargetHandler::new(
+            token_lookup(adapters),
+            AvatarUrls::new(&config.avatars.public_base_url, avatar_prefix(config)),
+        ))?,
+    )
+}
+
 /// Where the avatars are served from: the public origin, and for the S3 driver the key prefix of
 /// the bucket, which is part of the URL path.
 fn avatar_urls(config: &Config) -> AvatarUrls {
-    let prefix = if config.avatars.storage_driver == "s3" {
+    AvatarUrls::new(&config.avatars.public_base_url, avatar_prefix(config))
+}
+
+/// The stores that write a user together with its tokens and mails in one transaction.
+fn stores(
+    config: &Config,
+    pool: &PgPool,
+    users: &CachedUserRepository,
+    clock: &Arc<dyn Clock>,
+) -> (Arc<dyn RegistrationStore>, Arc<dyn ConfirmationStore>) {
+    let registrations = PgRegistrationStore::new(
+        pool.clone(),
+        users.clone(),
+        mail_outbox(config),
+        Arc::clone(clock),
+    );
+    let confirmations = PgConfirmationStore::new(
+        pool.clone(),
+        users.clone(),
+        mail_outbox(config),
+        Arc::clone(clock),
+    );
+    (Arc::new(registrations), Arc::new(confirmations))
+}
+
+/// The key prefix of the avatar bucket that is part of the URL path; empty for the local driver.
+fn avatar_prefix(config: &Config) -> &str {
+    if config.avatars.storage_driver == "s3" {
         config.avatars.s3_prefix.as_str()
     } else {
         ""
-    };
-    AvatarUrls::new(&config.avatars.public_base_url, prefix)
+    }
 }
 
 /// The rate limiters over the buckets of the adapters, when they have some.
@@ -388,17 +484,21 @@ fn buses(
     metrics: &Arc<dyn Metrics>,
     config: &Config,
 ) -> Result<Buses, BootstrapError> {
-    let commands: Arc<dyn CommandBus> = Arc::new(register_commands(
-        InMemoryCommandBus::new(),
-        create_user_handler(adapters, metrics, config),
-        delete_user_handler(adapters, config),
+    let commands: Arc<dyn CommandBus> = Arc::new(register_confirmation_commands(
+        register_commands(
+            InMemoryCommandBus::new(),
+            create_user_handler(adapters, metrics, config),
+            delete_user_handler(adapters, config),
+        )?,
+        adapters,
+        config,
     )?);
     let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));
-    let queries: Arc<dyn QueryBus> = Arc::new(register_queries(
-        InMemoryQueryBus::new(),
-        &reader,
-        &repository,
+    let queries: Arc<dyn QueryBus> = Arc::new(register_confirmation_queries(
+        register_queries(InMemoryQueryBus::new(), &reader, &repository)?,
+        adapters,
+        config,
     )?);
     Ok((commands, queries))
 }

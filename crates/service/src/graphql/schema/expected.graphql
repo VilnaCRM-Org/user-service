@@ -108,6 +108,8 @@ scalar Iterable
 
 "Mutation root."
 type Mutation {
+  "Confirms a User."
+  confirmUser(input: confirmUserInput!): confirmUserPayload
   "Creates a EmptyResponse."
   createEmptyResponse(input: createEmptyResponseInput!): createEmptyResponsePayload
   "Creates a HealthCheck."
@@ -120,6 +122,8 @@ type Mutation {
   deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
   "Deletes a User."
   deleteUser(input: deleteUserInput!): deleteUserPayload
+  "ResendEmailTos a User."
+  resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
   "SignIns a AuthPayload."
   signInUser(input: signInUserInput!): signInUserPayload
   "Updates a EmptyResponse."
@@ -230,6 +234,18 @@ type UserPageInfo {
   startCursor: String
 }
 
+"Confirms a User."
+input confirmUserInput {
+  clientMutationId: String
+  token: String!
+}
+
+"Confirms a User."
+type confirmUserPayload {
+  clientMutationId: String
+  user: User
+}
+
 "Input of `createEmptyResponse`."
 input createEmptyResponseInput {
   "Echoed in the payload."
@@ -319,6 +335,18 @@ type deleteUserPayload {
 "Deletes a User."
 type deleteUserPayloadData implements Node {
   id: ID!
+}
+
+"ResendEmailTos a User."
+input resendEmailToUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+"ResendEmailTos a User."
+type resendEmailToUserPayload {
+  clientMutationId: String
+  user: User
 }
 
 "SignIns a AuthPayload."

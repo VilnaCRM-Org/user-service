@@ -2,10 +2,12 @@
 //! them.
 
 pub mod caller;
+pub mod confirm_user;
 pub mod create_user;
 pub mod delete_user;
 pub mod get_user;
 pub mod list_users;
+pub mod resend_confirmation;
 pub mod sign_in;
 
 use std::sync::Arc;

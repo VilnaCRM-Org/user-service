@@ -6,12 +6,16 @@
 //! [`RESEND_BACKOFF_MINUTES`].
 
 pub mod registration;
+pub mod resend;
+pub mod store;
 
 use std::time::{Duration, SystemTime};
 
 use shared_domain::Uuid;
 
 pub use registration::{Registration, RegistrationStore};
+pub use resend::ResendTooSoon;
+pub use store::{ConfirmationStore, Consumption, Replacement};
 
 /// How many random bytes a confirmation token has.
 pub const TOKEN_BYTES: usize = 32;
@@ -53,6 +57,51 @@ impl ConfirmationToken {
             allowed_to_send_after: after(now, backoff(0)),
             expires_at: after(now, LIFETIME),
         }
+    }
+
+    /// Whether the token has expired at `now`.
+    #[must_use]
+    pub fn is_expired(&self, now: SystemTime) -> bool {
+        self.expires_at <= now
+    }
+
+    /// Whether the token can still confirm the account whose address is `email`: it has not
+    /// expired and was issued for that address.
+    #[must_use]
+    pub fn confirms(&self, email: &str, now: SystemTime) -> bool {
+        !self.is_expired(now) && self.email == email
+    }
+
+    /// The token of a resend at `now`, whose digest is `token_hash`, for the account `user_id`
+    /// with the address `email`; `previous` is the token the user has now.
+    ///
+    /// # Errors
+    ///
+    /// [`ResendTooSoon`] when `previous` is still valid and its wait has not passed.
+    pub fn resend(
+        previous: Option<&Self>,
+        token_hash: String,
+        user_id: Uuid,
+        email: String,
+        now: SystemTime,
+    ) -> Result<Self, ResendTooSoon> {
+        let Some(previous) = previous.filter(|token| !token.is_expired(now)) else {
+            return Ok(Self::issue(token_hash, user_id, email, now));
+        };
+        if now <= previous.allowed_to_send_after {
+            return Err(ResendTooSoon {
+                retry_at: previous.allowed_to_send_after,
+            });
+        }
+        let index = usize::try_from(previous.times_sent).unwrap_or(usize::MAX);
+        Ok(Self {
+            token_hash,
+            user_id,
+            email,
+            times_sent: previous.times_sent.saturating_add(1),
+            allowed_to_send_after: after(now, backoff(index)),
+            expires_at: after(now, LIFETIME),
+        })
     }
 }
 

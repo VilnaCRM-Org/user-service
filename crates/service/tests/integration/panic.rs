@@ -22,6 +22,7 @@ use shared_domain::NoAudit;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
+use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
 use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
@@ -84,6 +85,7 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         users: Arc::new(InMemoryUsers::new()),
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
+        confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config()),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),

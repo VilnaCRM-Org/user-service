@@ -30,8 +30,16 @@ fn the_oauth_area_serves_the_token_endpoint() {
 }
 
 #[test]
-fn the_users_area_holds_the_two_read_operations() {
-    assert_eq!(paths_of(users()), ["/users", "/users/{id}"]);
+fn the_users_area_holds_the_reads_the_registration_and_the_confirmation() {
+    assert_eq!(
+        paths_of(users()),
+        [
+            "/users",
+            "/users/confirm",
+            "/users/{id}",
+            "/users/{id}/resend-confirmation-email"
+        ]
+    );
 }
 
 #[test]
@@ -43,6 +51,13 @@ fn the_auth_area_holds_the_sign_in() {
 fn the_merged_routes_hold_every_filled_area() {
     assert_eq!(
         paths_of(routes()),
-        ["/oauth/token", "/signin", "/users", "/users/{id}"]
+        [
+            "/oauth/token",
+            "/signin",
+            "/users",
+            "/users/confirm",
+            "/users/{id}",
+            "/users/{id}/resend-confirmation-email"
+        ]
     );
 }

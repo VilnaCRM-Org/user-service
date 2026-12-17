@@ -12,6 +12,7 @@ use shared_infrastructure::bus::{DuplicateHandler, InMemoryCommandBus, InMemoryQ
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
+use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
 use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
@@ -81,6 +82,7 @@ fn adapters() -> Adapters {
         users: Arc::new(InMemoryUsers::new()),
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
+        confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),

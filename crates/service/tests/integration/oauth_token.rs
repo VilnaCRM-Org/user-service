@@ -26,6 +26,7 @@ use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
+use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
 use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
 use test_support::kv::FakeKeyValueStore;
@@ -89,6 +90,7 @@ fn app(pool: PgPool) -> Router {
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new()),
         registrations: Arc::new(InMemoryRegistrations::new()),
+        confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config()),
         pool: Some(pool),

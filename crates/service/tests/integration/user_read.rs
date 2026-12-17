@@ -16,6 +16,7 @@ use shared_domain::{Clock, NoAudit};
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
+use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
 use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
 use test_support::kv::FakeKeyValueStore;
@@ -76,6 +77,7 @@ fn adapters() -> Adapters {
         sign_in: SignInPorts::unconnected(&config(), Arc::new(FakeKeyValueStore::new(ports_clock)))
             .unwrap(),
         account_remover: Arc::new(FakeAccountRemover::new(users)),
+        confirmations: Arc::new(InMemoryConfirmations::new()),
     }
 }
 

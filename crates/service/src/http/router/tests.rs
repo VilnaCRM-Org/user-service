@@ -8,16 +8,19 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use health_check_domain::{Dependency, HealthProbe};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
-use shared_domain::NoAudit;
+use shared_domain::{NoAudit, Uuid};
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
+use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
 use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::{InMemoryUsers, record};
-use user_infrastructure::crypto::BcryptPasswordHasher;
+use user_domain::confirmation::ConfirmationToken;
+use user_domain::credential::TokenHash as _;
+use user_infrastructure::crypto::{BcryptPasswordHasher, Sha256TokenHash};
 
 use crate::bootstrap::sign_in::SignInPorts;
 use crate::bootstrap::{Adapters, event_bus, router};
@@ -94,6 +97,7 @@ fn adapters() -> Adapters {
         users: Arc::new(InMemoryUsers::new()),
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
+        confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
@@ -1032,5 +1036,119 @@ fn the_registration_input_of_graphql_is_parsed_from_a_value() {
     assert_eq!(
         CreateUserInput::parse(Some(object)).unwrap().email,
         "a@example.com"
+    );
+}
+
+fn confirmable(confirmations: &Arc<InMemoryConfirmations>) -> Adapters {
+    let mut adapters = with_users();
+    adapters.confirmations = Arc::<InMemoryConfirmations>::clone(confirmations);
+    adapters
+}
+
+fn token_of_owner(secret: &str, times_sent: u32, allowed_secs: u64) -> ConfirmationToken {
+    let at = |seconds| {
+        SystemTime::UNIX_EPOCH
+            .checked_add(Duration::from_secs(seconds))
+            .unwrap()
+    };
+    ConfirmationToken {
+        token_hash: Sha256TokenHash::new().digest(secret),
+        user_id: Uuid::parse(OWNER).unwrap(),
+        email: "owner@example.com".to_owned(),
+        times_sent,
+        allowed_to_send_after: at(allowed_secs),
+        expires_at: at(86_400),
+    }
+}
+
+#[tokio::test]
+async fn a_confirmation_over_rest_consumes_the_token_and_a_second_one_is_404() {
+    let confirmations = Arc::new(InMemoryConfirmations::new().with(token_of_owner("secret", 1, 0)));
+    let app = router(confirmable(&confirmations), &config("test")).unwrap();
+    let body = r#"{"token":"secret"}"#;
+    let patch = || {
+        let mut request = request(Method::PATCH, "/api/users/confirm", Some(body));
+        request.headers_mut().insert(
+            header::CONTENT_TYPE,
+            "application/merge-patch+json".parse().unwrap(),
+        );
+        request
+    };
+
+    let first = send_to(&app, patch()).await;
+    let second = send_to(&app, patch()).await;
+
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(second.status, StatusCode::NOT_FOUND);
+    assert!(second.body.contains("Token not found"), "{}", second.body);
+    assert_eq!(confirmations.consumed().len(), 1);
+}
+
+#[tokio::test]
+async fn a_confirmation_over_graphql_returns_the_confirmed_user() {
+    let confirmations = Arc::new(InMemoryConfirmations::new().with(token_of_owner("secret", 1, 0)));
+    let app = router(confirmable(&confirmations), &config("test")).unwrap();
+    let query =
+        r#"mutation { confirmUser(input: {token: \"secret\"}) { user { email confirmed } } }"#;
+    let body = format!(r#"{{"query":"{query}"}}"#);
+
+    let answer = send_to(&app, request(Method::POST, "/api/graphql", Some(&body))).await;
+
+    assert!(
+        answer.body.contains("\"confirmed\":true"),
+        "{}",
+        answer.body
+    );
+    assert_eq!(confirmations.consumed().len(), 1);
+}
+
+#[tokio::test]
+async fn a_resend_over_rest_replaces_the_token_and_the_next_one_is_429() {
+    let confirmations = Arc::new(InMemoryConfirmations::new());
+    let app = router(confirmable(&confirmations), &config("test")).unwrap();
+    let path = format!("/api/users/{OWNER}/resend-confirmation-email");
+
+    let first = send_to(&app, request_as(OWNER, Method::POST, &path, None)).await;
+    let second = send_to(&app, request_as(OWNER, Method::POST, &path, None)).await;
+    let other = send_to(&app, request_as(OTHER, Method::POST, &path, None)).await;
+
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(second.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        second
+            .body
+            .contains("Cannot send new email till 1970-01-01T00:01:00+00:00"),
+        "{}",
+        second.body
+    );
+    assert_eq!(other.status, StatusCode::FORBIDDEN);
+    assert_eq!(confirmations.replacements().len(), 1);
+}
+
+#[tokio::test]
+async fn a_resend_over_graphql_returns_the_user_and_then_the_retry_moment() {
+    let confirmations = Arc::new(InMemoryConfirmations::new());
+    let app = router(confirmable(&confirmations), &config("test")).unwrap();
+    let query = format!(
+        r#"mutation {{ resendEmailToUser(input: {{id: \"/api/users/{OWNER}\"}}) {{ user {{ email }} }} }}"#
+    );
+    let body = format!(r#"{{"query":"{query}"}}"#);
+    let send = || request_as(OWNER, Method::POST, "/api/graphql", Some(&body));
+
+    let first = send_to(&app, send()).await;
+    let second = send_to(&app, send()).await;
+
+    assert!(first.body.contains("owner@example.com"), "{}", first.body);
+    assert!(
+        second.body.contains("CONFIRMATION_RESEND_TOO_SOON"),
+        "{}",
+        second.body
+    );
+    assert!(
+        second
+            .body
+            .contains("\"retryAt\":\"1970-01-01T00:01:00+00:00\""),
+        "{}",
+        second.body
     );
 }

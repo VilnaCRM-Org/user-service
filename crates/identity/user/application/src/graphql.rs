@@ -5,29 +5,39 @@
     reason = "the `MergedObject` derive of async-graphql expands to a `let mut` followed by an `if`"
 )]
 
+pub mod confirm_user;
 pub mod create_user;
 pub mod delete_user;
 pub mod get_user;
 pub mod list_users;
 pub mod me_user;
+pub mod resend_confirmation;
 pub mod sign_in;
 
 use async_graphql::MergedObject;
 
+pub use confirm_user::ConfirmUserMutation;
 pub use create_user::CreateUserMutation;
 pub use delete_user::DeleteUserMutation;
 pub use get_user::GetUserQuery;
 pub use list_users::ListUsersQuery;
 pub use me_user::MeUserQuery;
+pub use resend_confirmation::ResendEmailToUserMutation;
 pub use sign_in::SignInMutation;
 
 /// The query fields of the `Users` area: `user`, `users` and `meUser`.
 #[derive(MergedObject, Default)]
 pub struct UsersQuery(GetUserQuery, ListUsersQuery, MeUserQuery);
 
-/// The mutation fields of the `Users` area: `createUser` and `deleteUser`.
+/// The mutation fields of the `Users` area: `createUser`, `deleteUser`, `confirmUser` and
+/// `resendEmailToUser`.
 #[derive(MergedObject, Default)]
-pub struct UsersMutation(CreateUserMutation, DeleteUserMutation);
+pub struct UsersMutation(
+    CreateUserMutation,
+    DeleteUserMutation,
+    ConfirmUserMutation,
+    ResendEmailToUserMutation,
+);
 
 impl std::fmt::Debug for UsersMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
