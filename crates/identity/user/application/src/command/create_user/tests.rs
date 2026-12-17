@@ -177,6 +177,14 @@ impl Metrics for Counting {
     }
 
     fn set(&self, _gauge: shared_domain::Gauge, _value: f64) {}
+
+    fn observe(
+        &self,
+        _histogram: shared_domain::Histogram,
+        _labels: &[(Label, &str)],
+        _value: f64,
+    ) {
+    }
 }
 
 struct Fixture {

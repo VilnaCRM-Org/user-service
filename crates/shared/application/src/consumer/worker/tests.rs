@@ -2,12 +2,13 @@ use std::sync::atomic::Ordering;
 
 use shared_domain::port::consumption::MessageKey;
 use shared_domain::value_object::uuid::Uuid;
+use test_support::clock::FakeClock;
 use tokio::sync::oneshot;
 
 use super::*;
 use crate::consumer::fakes::{
-    CountingBeat, EVENT_ID, MemoryLog, RecordingPublisher, ScriptedHandler, ScriptedSource,
-    envelope, record,
+    CountingBeat, EVENT_ID, MemoryLog, RecordedMetrics, RecordingPublisher, ScriptedHandler,
+    ScriptedSource, envelope, record,
 };
 
 const TYPE: &str = "user.registered";
@@ -18,8 +19,12 @@ struct Fixture {
     log: Arc<MemoryLog>,
     beat: Arc<CountingBeat>,
     handler: Arc<ScriptedHandler>,
+    metrics: Arc<RecordedMetrics>,
     consumer: MessageConsumer,
 }
+
+/// The time of the clock of the fixture, in seconds since the Unix epoch.
+const NOW: u64 = 1_000;
 
 fn fixture(
     polls: Vec<Result<Vec<IncomingRecord>, MessagingError>>,
@@ -30,6 +35,12 @@ fn fixture(
     let log = Arc::new(MemoryLog::default());
     let beat = Arc::new(CountingBeat::default());
     let handler = Arc::new(handler);
+    let metrics = Arc::new(RecordedMetrics::default());
+    let clock = FakeClock::at(
+        std::time::UNIX_EPOCH
+            .checked_add(Duration::from_secs(NOW))
+            .unwrap(),
+    );
     let consumer = MessageConsumer::new(
         ConsumerPorts {
             source: Arc::<ScriptedSource>::clone(&source),
@@ -39,6 +50,8 @@ fn fixture(
             handlers: Arc::new(
                 HandlerRegistry::new().with(TYPE, Arc::<ScriptedHandler>::clone(&handler)),
             ),
+            metrics: Arc::<RecordedMetrics>::clone(&metrics),
+            clock: Arc::new(clock),
         },
         ConsumerSettings {
             policy: RetryPolicy {
@@ -54,6 +67,7 @@ fn fixture(
         log,
         beat,
         handler,
+        metrics,
         consumer,
     }
 }
@@ -368,4 +382,99 @@ async fn the_loop_returns_the_error_of_a_failed_round() {
     let outcome = fixture.consumer.run(std::future::pending()).await;
 
     assert_eq!(outcome, Err(ConsumerError::Log(ProcessedStoreError)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn handled_messages_are_counted_by_topic_and_stamp_the_clock() {
+    let retried = IncomingRecord {
+        topic: "user.events.v1.retry".to_owned(),
+        ..delivery(&[])
+    };
+    let unknown = record(envelope(EVENT_ID, "user.deleted"), &[]);
+    let fixture = fixture(
+        vec![Ok(vec![delivery(&[]), unknown, retried])],
+        ScriptedHandler::default(),
+    );
+
+    fixture.consumer.run_once().await.unwrap();
+
+    let consumed = Counter::ConsumerMessagesConsumed;
+    assert_eq!(
+        fixture
+            .metrics
+            .count(consumed, Label::Topic, "user.events.v1"),
+        3
+    );
+    assert_eq!(
+        fixture
+            .metrics
+            .gauge(Gauge::ConsumerLastProcessedTimestampSeconds),
+        Some(1_000.0)
+    );
+    assert_eq!(
+        fixture
+            .metrics
+            .gauge(Gauge::ConsumerLastPollTimestampSeconds),
+        Some(1_000.0)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_messages_are_counted_by_topic_and_do_not_stamp_the_processing_time() {
+    let invalid = record(b"not an envelope".to_vec(), &[]);
+    let held = delivery(&[]);
+    let fixture = fixture(vec![Ok(vec![invalid, held])], ScriptedHandler::default());
+    fixture.log.put(&key(TYPE), "processing");
+
+    fixture.consumer.run_once().await.unwrap();
+
+    let failed = Counter::ConsumerMessagesFailed;
+    assert_eq!(
+        fixture
+            .metrics
+            .count(failed, Label::Topic, "user.events.v1"),
+        2
+    );
+    assert_eq!(
+        fixture.metrics.count(
+            Counter::ConsumerMessagesConsumed,
+            Label::Topic,
+            "user.events.v1"
+        ),
+        0
+    );
+    assert_eq!(
+        fixture
+            .metrics
+            .gauge(Gauge::ConsumerLastProcessedTimestampSeconds),
+        None
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_successful_poll_stamps_the_poll_time() {
+    let failing = fixture(
+        vec![Err(MessagingError::Unavailable)],
+        ScriptedHandler::default(),
+    );
+    failing.consumer.run_once().await.unwrap();
+    let empty = fixture(vec![Ok(vec![])], ScriptedHandler::default());
+    empty.consumer.run_once().await.unwrap();
+
+    assert_eq!(
+        failing
+            .metrics
+            .gauge(Gauge::ConsumerLastPollTimestampSeconds),
+        None
+    );
+    assert_eq!(
+        empty.metrics.gauge(Gauge::ConsumerLastPollTimestampSeconds),
+        Some(1_000.0)
+    );
+    assert_eq!(
+        empty
+            .metrics
+            .gauge(Gauge::ConsumerLastProcessedTimestampSeconds),
+        None
+    );
 }

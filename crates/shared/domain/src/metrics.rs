@@ -16,6 +16,10 @@ pub enum Label {
     Subscriber,
     /// Short, fixed reason of a failure.
     Reason,
+    /// Name of a Kafka topic, without the retry or dead-letter suffix.
+    Topic,
+    /// Name of a rate limiter of the catalogue.
+    Limiter,
 }
 
 impl Label {
@@ -28,6 +32,8 @@ impl Label {
             Self::Status => "status",
             Self::Subscriber => "subscriber",
             Self::Reason => "reason",
+            Self::Topic => "topic",
+            Self::Limiter => "limiter",
         }
     }
 }
@@ -51,11 +57,21 @@ pub enum Counter {
     OutboxPublishFailures,
     /// Requests whose client address fell back to the peer address (FR-35).
     ClientAddressFallbacks,
+    /// Accounts locked by too many failed sign-ins.
+    AccountLockouts,
+    /// Requests refused by a rate limiter.
+    RateLimitRejections,
+    /// Requests refused because the store of the rate limiters could not answer.
+    RateLimitStoreFailures,
+    /// Messages a consumer handled, by topic.
+    ConsumerMessagesConsumed,
+    /// Messages a consumer could not handle and sent to a retry or dead-letter topic, by topic.
+    ConsumerMessagesFailed,
 }
 
 impl Counter {
     /// Every counter, in the order of the exposition.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 13] = [
         Self::EndpointInvocations,
         Self::EndpointOperations,
         Self::UsersRegistered,
@@ -64,6 +80,11 @@ impl Counter {
         Self::EventSubscriberFailures,
         Self::OutboxPublishFailures,
         Self::ClientAddressFallbacks,
+        Self::AccountLockouts,
+        Self::RateLimitRejections,
+        Self::RateLimitStoreFailures,
+        Self::ConsumerMessagesConsumed,
+        Self::ConsumerMessagesFailed,
     ];
 
     /// The metric name in the exposition format.
@@ -78,6 +99,11 @@ impl Counter {
             Self::EventSubscriberFailures => "user_service_event_subscriber_failures_total",
             Self::OutboxPublishFailures => "user_service_outbox_publish_failures_total",
             Self::ClientAddressFallbacks => "user_service_client_address_fallbacks_total",
+            Self::AccountLockouts => "user_service_account_lockouts_total",
+            Self::RateLimitRejections => "user_service_rate_limit_rejections_total",
+            Self::RateLimitStoreFailures => "user_service_rate_limit_store_failures_total",
+            Self::ConsumerMessagesConsumed => "user_service_consumer_messages_consumed_total",
+            Self::ConsumerMessagesFailed => "user_service_consumer_messages_failed_total",
         }
     }
 
@@ -95,6 +121,15 @@ impl Counter {
             Self::ClientAddressFallbacks => {
                 "Requests whose client address fell back to the peer address."
             }
+            Self::AccountLockouts => "Accounts locked by too many failed sign-ins.",
+            Self::RateLimitRejections => "Requests refused by a rate limiter.",
+            Self::RateLimitStoreFailures => {
+                "Requests refused because the store of the rate limiters could not answer."
+            }
+            Self::ConsumerMessagesConsumed => "Messages a consumer handled.",
+            Self::ConsumerMessagesFailed => {
+                "Messages a consumer could not handle and sent to a retry or dead-letter topic."
+            }
         }
     }
 
@@ -103,13 +138,17 @@ impl Counter {
     pub const fn labels(self) -> &'static [Label] {
         match self {
             Self::EndpointInvocations => &[Label::Endpoint, Label::Operation],
-            Self::EndpointOperations => &[Label::Endpoint, Label::Status],
+            Self::EndpointOperations => &[Label::Endpoint, Label::Operation, Label::Status],
             Self::EventSubscriberFailures => &[Label::Subscriber],
             Self::OutboxPublishFailures => &[Label::Reason],
+            Self::RateLimitRejections => &[Label::Limiter],
+            Self::ConsumerMessagesConsumed | Self::ConsumerMessagesFailed => &[Label::Topic],
             Self::UsersRegistered
             | Self::UsersUpdated
             | Self::PasswordResetRequests
-            | Self::ClientAddressFallbacks => &[],
+            | Self::ClientAddressFallbacks
+            | Self::AccountLockouts
+            | Self::RateLimitStoreFailures => &[],
         }
     }
 }
@@ -125,15 +164,33 @@ pub enum Gauge {
     MailDeliveryBacklog,
     /// Failed mail deliveries nobody has acknowledged.
     MailDeliveriesFailedUnacknowledged,
+    /// Most connections the database pool opens.
+    DbPoolMaxConnections,
+    /// Connections the database pool holds open, idle or not.
+    DbPoolOpenConnections,
+    /// Open connections of the database pool that nobody uses.
+    DbPoolIdleConnections,
+    /// Open connections of the database pool that a query uses.
+    DbPoolInUseConnections,
+    /// Unix time in seconds of the last successful poll of the consumer.
+    ConsumerLastPollTimestampSeconds,
+    /// Unix time in seconds of the last message the consumer handled.
+    ConsumerLastProcessedTimestampSeconds,
 }
 
 impl Gauge {
     /// Every gauge, in the order of the exposition.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 10] = [
         Self::OutboxPending,
         Self::OutboxOldestAgeSeconds,
         Self::MailDeliveryBacklog,
         Self::MailDeliveriesFailedUnacknowledged,
+        Self::DbPoolMaxConnections,
+        Self::DbPoolOpenConnections,
+        Self::DbPoolIdleConnections,
+        Self::DbPoolInUseConnections,
+        Self::ConsumerLastPollTimestampSeconds,
+        Self::ConsumerLastProcessedTimestampSeconds,
     ];
 
     /// The metric name in the exposition format.
@@ -145,6 +202,16 @@ impl Gauge {
             Self::MailDeliveryBacklog => "user_service_mail_delivery_backlog",
             Self::MailDeliveriesFailedUnacknowledged => {
                 "user_service_mail_deliveries_failed_unacknowledged"
+            }
+            Self::DbPoolMaxConnections => "user_service_db_pool_max_connections",
+            Self::DbPoolOpenConnections => "user_service_db_pool_open_connections",
+            Self::DbPoolIdleConnections => "user_service_db_pool_idle_connections",
+            Self::DbPoolInUseConnections => "user_service_db_pool_in_use_connections",
+            Self::ConsumerLastPollTimestampSeconds => {
+                "user_service_consumer_last_poll_timestamp_seconds"
+            }
+            Self::ConsumerLastProcessedTimestampSeconds => {
+                "user_service_consumer_last_processed_timestamp_seconds"
             }
         }
     }
@@ -161,6 +228,59 @@ impl Gauge {
             Self::MailDeliveriesFailedUnacknowledged => {
                 "Failed mail deliveries nobody has acknowledged."
             }
+            Self::DbPoolMaxConnections => "Most connections the database pool opens.",
+            Self::DbPoolOpenConnections => "Connections the database pool holds open.",
+            Self::DbPoolIdleConnections => "Open database connections that nobody uses.",
+            Self::DbPoolInUseConnections => "Open database connections that a query uses.",
+            Self::ConsumerLastPollTimestampSeconds => {
+                "Unix time in seconds of the last successful poll of the consumer."
+            }
+            Self::ConsumerLastProcessedTimestampSeconds => {
+                "Unix time in seconds of the last message the consumer handled."
+            }
+        }
+    }
+}
+
+/// A histogram of the catalogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Histogram {
+    /// Seconds from the arrival of an API request to its response.
+    HttpRequestDuration,
+}
+
+impl Histogram {
+    /// Every histogram, in the order of the exposition.
+    pub const ALL: [Self; 1] = [Self::HttpRequestDuration];
+
+    /// Upper bounds of the buckets in seconds, ascending; the `+Inf` bucket is implied.
+    pub const BUCKETS: [f64; 11] = [
+        0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
+    ];
+
+    /// The metric name in the exposition format (the base of `_bucket`, `_sum` and `_count`).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::HttpRequestDuration => "user_service_http_request_duration_seconds",
+        }
+    }
+
+    /// The help text.
+    #[must_use]
+    pub const fn help(self) -> &'static str {
+        match self {
+            Self::HttpRequestDuration => {
+                "Seconds from the arrival of an API request to its response."
+            }
+        }
+    }
+
+    /// The labels of the histogram; nothing else may be attached to it.
+    #[must_use]
+    pub const fn labels(self) -> &'static [Label] {
+        match self {
+            Self::HttpRequestDuration => &[Label::Endpoint, Label::Operation, Label::Status],
         }
     }
 }
@@ -175,6 +295,10 @@ pub trait Metrics: std::fmt::Debug + Send + Sync {
 
     /// Sets `gauge` to `value`.
     fn set(&self, gauge: Gauge, value: f64);
+
+    /// Adds `value` to the series of `histogram` with `labels`, with the same rules for labels as
+    /// [`Metrics::increment`].
+    fn observe(&self, histogram: Histogram, labels: &[(Label, &str)], value: f64);
 }
 
 /// Records nothing; the default of a component that is not wired to a registry.
@@ -185,6 +309,8 @@ impl Metrics for NoMetrics {
     fn increment(&self, _counter: Counter, _labels: &[(Label, &str)]) {}
 
     fn set(&self, _gauge: Gauge, _value: f64) {}
+
+    fn observe(&self, _histogram: Histogram, _labels: &[(Label, &str)], _value: f64) {}
 }
 
 #[cfg(test)]

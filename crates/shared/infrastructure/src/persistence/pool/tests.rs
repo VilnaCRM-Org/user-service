@@ -77,3 +77,23 @@ async fn the_pool_keeps_no_statement_cache() {
 
     assert!(url.query().unwrap().contains("statement-cache-capacity=0"));
 }
+
+#[tokio::test]
+async fn a_pool_that_has_not_connected_is_empty_and_reports_its_maximum() {
+    let settings = PostgresSettings {
+        url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
+        max_connections: 7,
+        acquire_timeout: Duration::from_secs(1),
+        statement_timeout: Duration::from_secs(1),
+    };
+    let probe = PgPoolProbe::new(connect_lazy(&settings).unwrap());
+
+    assert_eq!(
+        probe.usage(),
+        PoolUsage {
+            max: 7,
+            open: 0,
+            idle: 0
+        }
+    );
+}

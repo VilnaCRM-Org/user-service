@@ -30,7 +30,7 @@ pub use error::{BoxError, Classified, ErrorClass, error_chain};
 pub use event::{DomainEvent, DomainEventSubscriber, EventMetadata};
 pub use i18n::{Arg, Domain, Locale, Translator};
 pub use id::UuidGenerator;
-pub use metrics::{Counter, Gauge, Label, Metrics, NoMetrics};
+pub use metrics::{Counter, Gauge, Histogram, Label, Metrics, NoMetrics};
 pub use port::cache::{Cache, CacheError};
 pub use value_object::page_request::{InvalidPageRequest, PageRequest};
 pub use value_object::uuid::{InvalidUuid, Uuid};

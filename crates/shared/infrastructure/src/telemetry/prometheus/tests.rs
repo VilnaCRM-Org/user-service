@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared_domain::{Counter, Gauge, Label, Metrics as _};
+use shared_domain::{Counter, Gauge, Histogram, Label, Metrics as _};
 
 use super::{MAX_SERIES, OVERFLOW_VALUE, PrometheusMetrics};
 
@@ -22,6 +22,9 @@ fn exposes_every_metric_of_the_catalogue_from_the_start() {
     for gauge in Gauge::ALL {
         assert!(text.contains(&format!("# TYPE {} gauge", gauge.name())));
         assert!(text.contains(&format!("\n{} 0\n", gauge.name())));
+    }
+    for histogram in Histogram::ALL {
+        assert!(text.contains(&format!("# TYPE {} histogram", histogram.name())));
     }
     assert!(text.contains("\nuser_service_users_registered_total 0\n"));
 }
@@ -77,9 +80,12 @@ fn a_missing_label_reads_as_empty() {
 
     metrics.increment(Counter::EndpointOperations, &[(Label::Status, "2xx")]);
 
-    assert!(lines(&metrics).contains(
-        &r#"user_service_endpoint_operations_total{endpoint="",status="2xx"} 1"#.to_owned()
-    ));
+    assert!(
+        lines(&metrics).contains(
+            &r#"user_service_endpoint_operations_total{endpoint="",operation="",status="2xx"} 1"#
+                .to_owned()
+        )
+    );
 }
 
 #[test]
@@ -169,4 +175,73 @@ fn survives_a_poisoned_lock() {
     metrics.increment(Counter::UsersRegistered, &[]);
 
     assert!(lines(&metrics).contains(&"user_service_users_registered_total 1".to_owned()));
+}
+
+#[test]
+fn a_histogram_has_no_sample_before_its_first_observation() {
+    let text = PrometheusMetrics::new().render();
+
+    assert!(!text.contains("user_service_http_request_duration_seconds_bucket"));
+    assert!(!text.contains("user_service_http_request_duration_seconds_count"));
+}
+
+#[test]
+fn observes_into_cumulative_buckets_with_sum_and_count() {
+    let metrics = PrometheusMetrics::new();
+    let labels = [
+        (Label::Endpoint, "/api/users"),
+        (Label::Operation, "get"),
+        (Label::Status, "2xx"),
+    ];
+
+    metrics.observe(Histogram::HttpRequestDuration, &labels, 0.004);
+    metrics.observe(Histogram::HttpRequestDuration, &labels, 0.3);
+    metrics.observe(Histogram::HttpRequestDuration, &labels, 60.0);
+
+    let lines = lines(&metrics);
+    let series = r#"endpoint="/api/users",operation="get",status="2xx""#;
+    let name = "user_service_http_request_duration_seconds";
+    for (bound, count) in [
+        ("0.005", 1),
+        ("0.25", 1),
+        ("0.5", 2),
+        ("10", 2),
+        ("+Inf", 3),
+    ] {
+        assert!(
+            lines.contains(&format!("{name}_bucket{{{series},le=\"{bound}\"}} {count}")),
+            "{bound}"
+        );
+    }
+    assert!(lines.contains(&format!("{name}_sum{{{series}}} 60.304")));
+    assert!(lines.contains(&format!("{name}_count{{{series}}} 3")));
+}
+
+#[test]
+fn a_histogram_stops_at_the_series_cap() {
+    let metrics = PrometheusMetrics::new();
+
+    for index in 0..MAX_SERIES + 5 {
+        let route = format!("/route-{index}");
+        metrics.observe(
+            Histogram::HttpRequestDuration,
+            &[(Label::Endpoint, &route)],
+            0.1,
+        );
+    }
+    metrics.observe(
+        Histogram::HttpRequestDuration,
+        &[(Label::Endpoint, "/route-0")],
+        0.1,
+    );
+
+    let lines = lines(&metrics);
+    let counts = lines
+        .iter()
+        .filter(|line| line.starts_with("user_service_http_request_duration_seconds_count{"))
+        .count();
+    assert_eq!(counts, MAX_SERIES + 1);
+    assert!(lines.contains(&format!(
+        "user_service_http_request_duration_seconds_count{{endpoint=\"{OVERFLOW_VALUE}\",operation=\"{OVERFLOW_VALUE}\",status=\"{OVERFLOW_VALUE}\"}} 5"
+    )));
 }

@@ -17,6 +17,8 @@ use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::persistence::processed_messages::{
     PgProcessedMessages, ProcessedWindow,
 };
+use shared_infrastructure::telemetry::PrometheusMetrics;
+use sqlx::PgPool;
 
 use crate::cli::WorkerArgs;
 use crate::command::serve;
@@ -32,14 +34,17 @@ fn handlers() -> HandlerRegistry {
     HandlerRegistry::new()
 }
 
-/// The consumer of the settings, over the real adapters. Nothing is contacted before the first
-/// poll.
-fn consumer(settings: &WorkerSettings) -> Result<MessageConsumer, BoxError> {
+/// The consumer over `pool` and the real adapters, counting in `metrics`. Nothing is contacted
+/// before the first poll.
+fn consumer(
+    settings: &WorkerSettings,
+    pool: PgPool,
+    metrics: Arc<PrometheusMetrics>,
+) -> MessageConsumer {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let kafka = &settings.kafka;
-    let pool = connect_lazy(&settings.database)?;
     let topics = vec![kafka.events_topic.clone(), retry_topic(&kafka.events_topic)];
-    Ok(MessageConsumer::new(
+    MessageConsumer::new(
         ConsumerPorts {
             source: Arc::new(KrafkaSource::new(
                 settings.client.clone(),
@@ -60,9 +65,11 @@ fn consumer(settings: &WorkerSettings) -> Result<MessageConsumer, BoxError> {
             )),
             heartbeat: Arc::new(FileHeartbeat::new(
                 PathBuf::from(&kafka.worker_heartbeat_file),
-                clock,
+                Arc::clone(&clock),
             )),
             handlers: Arc::new(handlers()),
+            metrics,
+            clock,
         },
         ConsumerSettings {
             policy: RetryPolicy {
@@ -71,19 +78,27 @@ fn consumer(settings: &WorkerSettings) -> Result<MessageConsumer, BoxError> {
             },
             poll_wait: kafka.consumer_poll_wait,
         },
-    ))
+    )
 }
 
-async fn execute(settings: &WorkerSettings, stop: Stop) -> Result<(), BoxError> {
-    consumer(settings)?.run(stop).await?;
-    Ok(())
+async fn execute(
+    settings: &WorkerSettings,
+    stop: Stop,
+    metrics: Arc<PrometheusMetrics>,
+) -> Result<(), BoxError> {
+    let pool = connect_lazy(&settings.database)?;
+    let sampling = worker::sample_pool(&metrics, &pool);
+    let ended = consumer(settings, pool, metrics).run(stop).await;
+    sampling.abort();
+    Ok(ended?)
 }
 
 fn body(
     settings: &WorkerSettings,
     stop: Stop,
+    metrics: Arc<PrometheusMetrics>,
 ) -> Pin<Box<dyn Future<Output = Result<(), BoxError>> + Send + '_>> {
-    Box::pin(execute(settings, stop))
+    Box::pin(execute(settings, stop, metrics))
 }
 
 /// Consumes until SIGTERM or SIGINT: 0 on a clean stop, 1 on a failure, 2 for an invalid

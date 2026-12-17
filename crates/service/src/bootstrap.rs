@@ -507,6 +507,7 @@ fn rate_limit_state(
             Ok(RateLimitState {
                 gate: Arc::new(gate),
                 max_body: config.max_body_bytes,
+                metrics: Arc::<PrometheusMetrics>::clone(&adapters.metrics),
             })
         })
         .transpose()

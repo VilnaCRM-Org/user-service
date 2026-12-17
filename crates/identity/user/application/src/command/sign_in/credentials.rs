@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Uuid};
+use shared_domain::{
+    AuditEvent, AuditKind, AuditLog, AuditSubject, Counter, Metrics, NoMetrics, Uuid,
+};
 use user_domain::credential::PasswordHasher;
 use user_domain::lockout::LockoutStore;
 use user_domain::user::{User, UserRepository, normalize_email};
@@ -36,11 +38,21 @@ pub struct CredentialPorts {
 pub(super) struct Credentials {
     ports: CredentialPorts,
     audit: Arc<dyn AuditLog>,
+    metrics: Arc<dyn Metrics>,
 }
 
 impl Credentials {
-    pub(super) const fn new(ports: CredentialPorts, audit: Arc<dyn AuditLog>) -> Self {
-        Self { ports, audit }
+    pub(super) fn new(ports: CredentialPorts, audit: Arc<dyn AuditLog>) -> Self {
+        Self {
+            ports,
+            audit,
+            metrics: Arc::new(NoMetrics),
+        }
+    }
+
+    pub(super) fn with_metrics(mut self, metrics: Arc<dyn Metrics>) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     /// The account whose address and password the request holds.
@@ -124,6 +136,7 @@ impl Credentials {
             request,
         ));
         if locked {
+            self.metrics.increment(Counter::AccountLockouts, &[]);
             return Ok(self.locked(email, account, request));
         }
         Ok(SignInError::InvalidCredentials)

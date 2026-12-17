@@ -1120,6 +1120,22 @@ As a developer, I want the service in the local cluster loop and its routes for 
 
 **Depends on:** 15.2
 
+### Story 15.9: Metrics needed by the observability pack
+
+As an on-call engineer, I want the service to expose the metrics that the alerts, the dashboard and the canary analysis query, so that none of them reads a series that does not exist.
+
+**Owns:** `crates/shared/domain/src/metrics.rs`, `crates/shared/domain/src/port/sampling.rs`, `crates/shared/application/src/metrics/`, `crates/shared/infrastructure/src/telemetry/prometheus.rs`, `crates/shared/infrastructure/src/persistence/backlog.rs`, `crates/service/src/command/worker.rs` (the management listener of the workers), `docs/metrics.md`.
+
+**Acceptance Criteria:**
+- **Given** an API request, **When** it completes, **Then** `user_service_http_request_duration_seconds` records its duration with the labels `endpoint` (route template), `operation` (method) and `status` (class), and `user_service_endpoint_operations_total` carries the same three labels.
+- **Given** a sign-in failure that reaches the limit, **When** the account is locked, **Then** `user_service_account_lockouts_total` grows once; a rate limiter that refuses a request grows `user_service_rate_limit_rejections_total{limiter}`, and a bucket store that does not answer grows `user_service_rate_limit_store_failures_total`.
+- **Given** a running web pod or worker, **When** `/metrics` is scraped, **Then** the database pool gauges (`max`, `open`, `idle`, `in_use`) are there, and a web pod also sets the outbox and mail backlog gauges from a sampler that runs every 15 seconds with plain queries that are safe behind `PgBouncer`.
+- **Given** the consumer, **When** it handles or parks a message, **Then** `user_service_consumer_messages_consumed_total{topic}` or `user_service_consumer_messages_failed_total{topic}` grows and the last-poll and last-processed timestamps move; the relay counts `user_service_outbox_publish_failures_total{reason="broker"}`.
+- **Given** `outbox-relay`, `consume` and `mail-relay`, **When** they run, **Then** each serves `/metrics` on `APP_MANAGEMENT_PORT`.
+- **Given** the story's change, **When** the DoD gates run, **Then** they pass at 100 % coverage.
+
+**Depends on:** 2.9, 13.1, 15.5
+
 ## Epic 16: Delivery, contracts and close-out
 
 ### Story 16.1: Contract snapshots and diffs against main

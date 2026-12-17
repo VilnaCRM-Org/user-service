@@ -8,4 +8,5 @@ pub mod mail;
 pub mod messaging;
 pub mod outbox;
 pub mod rate_limit;
+pub mod sampling;
 pub mod storage;

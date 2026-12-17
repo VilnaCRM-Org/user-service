@@ -1,9 +1,10 @@
-use super::{Counter, Gauge, Label, Metrics as _, NoMetrics};
+use super::{Counter, Gauge, Histogram, Label, Metrics as _, NoMetrics};
 
 #[test]
 fn every_metric_name_is_unique_and_prefixed() {
     let mut names: Vec<&str> = Counter::ALL.iter().map(|counter| counter.name()).collect();
     names.extend(Gauge::ALL.iter().map(|gauge| gauge.name()));
+    names.extend(Histogram::ALL.iter().map(|histogram| histogram.name()));
     let count = names.len();
     names.sort_unstable();
     names.dedup();
@@ -34,6 +35,11 @@ fn every_metric_has_a_help_text() {
             .all(|counter| counter.help().ends_with('.'))
     );
     assert!(Gauge::ALL.iter().all(|gauge| gauge.help().ends_with('.')));
+    assert!(
+        Histogram::ALL
+            .iter()
+            .all(|histogram| histogram.help().ends_with('.'))
+    );
 }
 
 #[test]
@@ -44,7 +50,7 @@ fn labels_are_the_declared_ones() {
     );
     assert_eq!(
         Counter::EndpointOperations.labels(),
-        [Label::Endpoint, Label::Status]
+        [Label::Endpoint, Label::Operation, Label::Status]
     );
     assert_eq!(
         Counter::EventSubscriberFailures.labels(),
@@ -55,6 +61,20 @@ fn labels_are_the_declared_ones() {
     assert_eq!(Counter::UsersUpdated.labels(), []);
     assert_eq!(Counter::PasswordResetRequests.labels(), []);
     assert_eq!(Counter::ClientAddressFallbacks.labels(), []);
+    assert_eq!(Counter::AccountLockouts.labels(), []);
+    assert_eq!(Counter::RateLimitRejections.labels(), [Label::Limiter]);
+    assert_eq!(Counter::RateLimitStoreFailures.labels(), []);
+    assert_eq!(Counter::ConsumerMessagesConsumed.labels(), [Label::Topic]);
+    assert_eq!(Counter::ConsumerMessagesFailed.labels(), [Label::Topic]);
+    assert_eq!(
+        Histogram::HttpRequestDuration.labels(),
+        [Label::Endpoint, Label::Operation, Label::Status]
+    );
+}
+
+#[test]
+fn histogram_buckets_ascend() {
+    assert!(Histogram::BUCKETS.windows(2).all(|pair| pair[0] < pair[1]));
 }
 
 #[test]
@@ -65,6 +85,8 @@ fn label_names_are_lower_case_words() {
         Label::Status,
         Label::Subscriber,
         Label::Reason,
+        Label::Topic,
+        Label::Limiter,
     ]
     .iter()
     .map(|label| label.name())
@@ -72,7 +94,15 @@ fn label_names_are_lower_case_words() {
 
     assert_eq!(
         names,
-        ["endpoint", "operation", "status", "subscriber", "reason"]
+        [
+            "endpoint",
+            "operation",
+            "status",
+            "subscriber",
+            "reason",
+            "topic",
+            "limiter"
+        ]
     );
 }
 
@@ -82,4 +112,5 @@ fn the_null_recorder_accepts_everything() {
 
     metrics.increment(Counter::UsersRegistered, &[]);
     metrics.set(Gauge::OutboxPending, 1.0);
+    metrics.observe(Histogram::HttpRequestDuration, &[], 0.1);
 }

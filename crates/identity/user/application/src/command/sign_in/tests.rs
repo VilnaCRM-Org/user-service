@@ -1,7 +1,7 @@
 use std::net::IpAddr;
 use std::time::{Duration, SystemTime};
 
-use shared_domain::{AuditKind, AuditSubject, NormalizedEmail, Uuid};
+use shared_domain::{AuditKind, AuditSubject, Counter, NormalizedEmail, Uuid};
 use test_support::users::record;
 use user_domain::session::{RevocationReason, SessionStore as _};
 use user_domain::user::{UserRepository as _, normalize_email};
@@ -209,6 +209,7 @@ async fn the_failure_that_reaches_the_limit_answers_locked() {
             AuditKind::Lockout
         ]
     );
+    assert_eq!(rig.metrics.count(Counter::AccountLockouts), 1);
 }
 
 #[tokio::test]
@@ -231,6 +232,7 @@ async fn a_locked_account_refuses_even_the_right_password_and_counts_nothing() {
     let events = rig.audit.events();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, AuditKind::Lockout);
+    assert_eq!(rig.metrics.count(Counter::AccountLockouts), 0);
 }
 
 #[tokio::test]

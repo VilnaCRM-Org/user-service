@@ -112,7 +112,24 @@ pub struct RedriveArgs {
     pub dry_run: bool,
 }
 
-/// Settings of the worker commands: the log filter, the database and Kafka.
+/// Where a worker serves `/metrics`: the same variables as `serve`.
+#[derive(Debug, Clone, Default, Args)]
+pub struct ManagementArgs {
+    /// IP address of the management listener (default `0.0.0.0`).
+    #[arg(long = "app-host", env = "APP_HOST", hide_env_values = true)]
+    pub app_host: Option<String>,
+    /// TCP port of the management listener that serves `/metrics`, 0 to 65535; 0 selects any free
+    /// port (default 9090).
+    #[arg(
+        long = "app-management-port",
+        env = "APP_MANAGEMENT_PORT",
+        hide_env_values = true
+    )]
+    pub app_management_port: Option<String>,
+}
+
+/// Settings of the worker commands: the log filter, the database, Kafka and the management
+/// listener.
 #[derive(Debug, Clone, Default, Args)]
 pub struct WorkerArgs {
     /// `tracing` filter directives of the log output (default `info`).
@@ -124,6 +141,9 @@ pub struct WorkerArgs {
     /// Kafka and event delivery.
     #[command(flatten)]
     pub kafka: KafkaArgs,
+    /// Where the worker serves `/metrics`.
+    #[command(flatten)]
+    pub management: ManagementArgs,
 }
 
 /// Settings of `mail-relay`: the log filter, the database, the SMTP relay with the key of the mail
@@ -146,6 +166,9 @@ pub struct MailRelayArgs {
         hide_env_values = true
     )]
     pub heartbeat_file: Option<String>,
+    /// Where the worker serves `/metrics`.
+    #[command(flatten)]
+    pub management: ManagementArgs,
 }
 
 /// Arguments of `replay-outbox`.
