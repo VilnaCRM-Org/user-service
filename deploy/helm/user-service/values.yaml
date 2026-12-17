@@ -286,3 +286,133 @@ reap:
     limits:
       cpu: 250m
       memory: 128Mi
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Network policy (story 15.4). Every pod of the release is denied all traffic by default; one policy per role then
+# opens exactly what the role needs. The roles are the component labels of the chart: web, worker-outbox and
+# worker-events (the workers), migrate (the schema Job) and reap (the reaper CronJob).
+#   web      : in from the gateway (containerPort) and Prometheus (managementPort); out to the pooler, Valkey, Kafka,
+#              the GO Feature Flag relay, DNS and public HTTPS (the object store R2 and the social sign-in providers).
+#   workers  : in from Prometheus; out to the pooler, Kafka, SMTP (587) and DNS.
+#   migrate  : no ingress; out to the read-write service of the database (-rw, never the pooler) and DNS.
+#   reap     : no ingress; out to the pooler and DNS.
+# A peer is a namespaceSelector and/or a podSelector, as in a NetworkPolicy. A peer with neither is refused, because an
+# empty peer would admit every pod. Set the namespaces and labels of the environment in values-*.yaml; the defaults
+# are the conventional names of the k3s cluster.
+# ---------------------------------------------------------------------------------------------------------------------
+networkPolicy:
+  enabled: true
+  ingress:
+    # The API gateway or the ingress controller that routes to the web Service.
+    gateway:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: gateway
+      podSelector:
+    # Prometheus scrapes /metrics on managementPort.
+    prometheus:
+      enabled: true
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+    # Further peers that may reach the API port (for example a smoke-test runner), raw NetworkPolicy peers.
+    additionalFrom: []
+  egress:
+    # The PgBouncer pooler of the CloudNativePG cluster (DATABASE_URL), used by web, the workers and the reaper.
+    pooler:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: database
+      podSelector:
+        matchLabels:
+          cnpg.io/poolerName: user-service-pooler
+      ports: [5432]
+    # The -rw service of the CloudNativePG cluster: the primary. Only the migrate Job reaches it (DATABASE_MIGRATION_URL).
+    readWrite:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: database
+      podSelector:
+        matchLabels:
+          cnpg.io/cluster: user-service
+          cnpg.io/instanceRole: primary
+      ports: [5432]
+    # Valkey (VALKEY_URL and VALKEY_LOCKOUT_URL); web only.
+    valkey:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: valkey
+      podSelector:
+      ports: [6379]
+    # Kafka (KAFKA_BOOTSTRAP_SERVERS); web and the workers.
+    kafka:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kafka
+      podSelector:
+      ports: [9092]
+    # The GO Feature Flag relay (FEATURE_FLAGS_OFREP_URL); web only.
+    flagRelay:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: flags
+      podSelector:
+      ports: [1031]
+    # The cluster DNS, for every role.
+    dns:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    # The SMTP relay (SMTP_HOST), for the workers. With `to` empty the relay is any public address, on `ports`; set
+    # `to` (raw peers) when it is inside the cluster or behind a fixed address.
+    smtp:
+      ports: [587]
+      to: []
+    # Public HTTPS for web: the object store (R2) and the social sign-in providers. With `to` empty it is any public
+    # address on 443; RFC 1918, link-local, loopback, CGNAT and unique-local ranges are always excluded (the cluster,
+    # the nodes and the cloud metadata service are never reachable this way). Set `to` (raw peers) to narrow it to an
+    # egress gateway or to fixed addresses.
+    https:
+      ports: [443]
+      to: []
+    # Address ranges never reached through a public rule. Add a range, never remove one (the unit tests check these).
+    privateRanges:
+      ipv4:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 169.254.0.0/16
+        - 100.64.0.0/10
+        - 127.0.0.0/8
+      ipv6:
+        - fc00::/7
+        - fe80::/10
+        - ::1/128
+    # Further egress rules appended to the web policy, raw NetworkPolicy egress rules.
+    additionalWebEgress: []
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Sealed secrets (story 15.4). With enabled, the chart renders a SealedSecret for secret.existingSecret and one for each
+# keys.*.existingSecret that is set; the controller unseals each into a Secret of the same name, which the pods read as
+# before. encryptedData holds the output of kubeseal for one environment and nothing else: never a plaintext value
+# (docs/secrets.md shows how to produce it). A name outside the credential list of the chart, a missing required name and a
+# value that is no kubeseal blob are refused at render time.
+# ---------------------------------------------------------------------------------------------------------------------
+sealedSecrets:
+  enabled: false
+  # Annotations of the SealedSecrets; set sealedsecrets.bitnami.com/cluster-wide: 'true' only for a cluster-wide scope.
+  annotations:
+  # The credentials of secret.existingSecret, by the name of the environment variable.
+  secret:
+    encryptedData:
+  keys:
+    # private.pem and public.pem of the access-token key pair (keys.jwt.existingSecret).
+    jwt:
+      encryptedData:
+    # private.pem and public.pem of the OAuth authorization server (keys.oauth.existingSecret).
+    oauth:
+      encryptedData:

@@ -41,3 +41,27 @@ migrate:
 workers:
   events:
     replicaCount: 2
+
+# The sealed secrets of this environment. The values below are placeholders of the right shape: replace each with the
+# output of kubeseal for this cluster and namespace (docs/secrets.md, "Sealing a value"). The credentials must be
+# sealed for this environment only: a blob of another namespace does not unseal here.
+sealedSecrets:
+  enabled: true
+  secret:
+    encryptedData:
+      DATABASE_URL: AgPlaceholderReplaceWithKubesealOutput
+      DATABASE_MIGRATION_URL: AgPlaceholderReplaceWithKubesealOutput
+      APP_SECRET: AgPlaceholderReplaceWithKubesealOutput
+      OAUTH_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+      TWO_FACTOR_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+      MAIL_PAYLOAD_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+      VALKEY_URL: AgPlaceholderReplaceWithKubesealOutput
+  keys:
+    jwt:
+      encryptedData:
+        private.pem: AgPlaceholderReplaceWithKubesealOutput
+        public.pem: AgPlaceholderReplaceWithKubesealOutput
+    oauth:
+      encryptedData:
+        private.pem: AgPlaceholderReplaceWithKubesealOutput
+        public.pem: AgPlaceholderReplaceWithKubesealOutput
