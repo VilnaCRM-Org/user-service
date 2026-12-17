@@ -1,13 +1,18 @@
 //! The GraphQL transport: `POST /api/graphql` and the development explorer (AD-18).
 
+use std::convert::Infallible;
+use std::future::{Future, ready};
+
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::header::CONTENT_SECURITY_POLICY;
+use axum::http::request::Parts;
 use axum::response::{Html, IntoResponse as _, Response};
 use serde_json::{Map, Value};
 use shared_application::http::{ApiJson, Problem};
 use shared_application::i18n::RequestLocale;
+use user_domain::access_token::Principal;
 
 use crate::graphql::schema::ApiSchema;
 
@@ -15,6 +20,22 @@ use crate::graphql::schema::ApiSchema;
 pub const EXPLORER_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src https://unpkg.com 'unsafe-inline'; style-src https://unpkg.com 'unsafe-inline'; img-src data:; font-src data:; connect-src 'self'; frame-ancestors 'none'";
 
 const EXPLORER_PAGE: &str = include_str!("explorer.html");
+
+/// The principal that the authentication layer verified, if there is one: `/api/graphql` is open to
+/// anybody, so the resolvers decide what an anonymous caller may do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaybePrincipal(pub Option<Principal>);
+
+impl<S: Send + Sync> FromRequestParts<S> for MaybePrincipal {
+    type Rejection = Infallible;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
+        ready(Ok(Self(parts.extensions.get::<Principal>().cloned())))
+    }
+}
 
 /// Executes one GraphQL operation.
 ///
@@ -28,13 +49,19 @@ const EXPLORER_PAGE: &str = include_str!("explorer.html");
 pub async fn execute(
     State(schema): State<ApiSchema>,
     RequestLocale(locale): RequestLocale,
+    MaybePrincipal(principal): MaybePrincipal,
     ApiJson(body): ApiJson<Map<String, Value>>,
 ) -> Result<Json<async_graphql::Response>, Problem> {
     let request = to_request(body).ok_or_else(|| {
         Problem::new(StatusCode::UNPROCESSABLE_ENTITY)
             .with_detail("The request body is not a GraphQL request.")
     })?;
-    Ok(Json(schema.execute(request.data(locale)).await))
+    let request = request.data(locale);
+    let request = match principal {
+        Some(principal) => request.data(principal),
+        None => request,
+    };
+    Ok(Json(schema.execute(request).await))
 }
 
 /// The request for a body that has a string member `query` and otherwise converts.

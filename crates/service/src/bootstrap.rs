@@ -29,7 +29,13 @@ use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
 
+use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
+use user_application::query::list_users::{ListUsers, ListUsersHandler};
+use user_application::query::me_user::{MeUser, MeUserHandler};
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
+use user_domain::user::UserRepository;
+use user_infrastructure::cache::CachedUserRepository;
+use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::config::{AppEnv, Config};
 use crate::graphql::schema;
@@ -60,6 +66,8 @@ pub struct Adapters {
     pub verifier: Arc<dyn AccessTokenVerifier>,
     /// The buckets of the in-app rate limiters; `None` leaves every request unlimited.
     pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
+    /// The users, behind their read cache.
+    pub users: Arc<dyn UserRepository>,
 }
 
 /// The application could not be wired.
@@ -106,15 +114,18 @@ impl Adapters {
     /// [`BootstrapError::Kafka`] when the URL or the settings of the dependency are unusable.
     pub fn connect(config: &Config) -> Result<Self, BootstrapError> {
         let pool = connect_lazy(&config.database)?;
-        let valkey = ValkeyStore::new(ValkeySettings {
+        let valkey = Arc::new(ValkeyStore::new(ValkeySettings {
             url: config.valkey.url.clone(),
             connect_timeout: config.valkey.connect_timeout,
             command_timeout: config.valkey.command_timeout,
             retry_after: VALKEY_RETRY_AFTER,
             ca_pem: None,
-        })?;
-        let valkey = Arc::new(valkey);
-        let kv = Arc::clone(&valkey);
+        })?);
+        let users = CachedUserRepository::new(
+            Arc::new(PgUserRepository::new(pool.clone())),
+            Arc::<ValkeyStore>::clone(&valkey),
+        );
+        let kv = Arc::<ValkeyStore>::clone(&valkey);
         let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
@@ -139,6 +150,7 @@ impl Adapters {
             access_tokens,
             verifier,
             rate_limits: Some(buckets),
+            users: Arc::new(users),
         })
     }
 
@@ -199,12 +211,29 @@ const fn register_commands(bus: InMemoryCommandBus) -> Result<InMemoryCommandBus
 }
 
 /// Registers the query handlers of every area; a feature story adds one line here.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the registrations of the feature stories end in `?`, which this signature carries"
-)]
-const fn register_queries(bus: InMemoryQueryBus) -> Result<InMemoryQueryBus, BootstrapError> {
-    Ok(bus)
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a query has two handlers.
+fn register_queries(
+    bus: InMemoryQueryBus,
+    users: &UserReader,
+) -> Result<InMemoryQueryBus, BootstrapError> {
+    Ok(bus
+        .register::<GetUser, _>(GetUserHandler::new(users.clone()))?
+        .register::<ListUsers, _>(ListUsersHandler::new(users.clone()))?
+        .register::<MeUser, _>(MeUserHandler::new(users.clone()))?)
+}
+
+/// Where the avatars are served from: the public origin, and for the S3 driver the key prefix of
+/// the bucket, which is part of the URL path.
+fn avatar_urls(config: &Config) -> AvatarUrls {
+    let prefix = if config.avatars.storage_driver == "s3" {
+        config.avatars.s3_prefix.as_str()
+    } else {
+        ""
+    };
+    AvatarUrls::new(&config.avatars.public_base_url, prefix)
 }
 
 /// The rate limiters over `store`, when the adapters have one.
@@ -232,7 +261,8 @@ fn rate_limit_state(
 /// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
 pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapError> {
     let commands: Arc<dyn CommandBus> = Arc::new(register_commands(InMemoryCommandBus::new())?);
-    let queries: Arc<dyn QueryBus> = Arc::new(register_queries(InMemoryQueryBus::new())?);
+    let reader = UserReader::new(adapters.users, avatar_urls(config));
+    let queries: Arc<dyn QueryBus> = Arc::new(register_queries(InMemoryQueryBus::new(), &reader)?);
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
         service: Arc::new(service),
@@ -243,7 +273,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)
         .data(Arc::clone(&translator))
         .data(commands)
-        .data(queries)
+        .data(Arc::clone(&queries))
         .data(adapters.clock)
         .data(adapters.uuid_generator)
         .data(adapters.event_bus)
@@ -257,6 +287,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         translator,
         verifier: adapters.verifier,
         rate_limit,
+        queries,
     };
     Ok(assemble(&state, schema, config))
 }

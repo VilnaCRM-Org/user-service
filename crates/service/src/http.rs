@@ -2,7 +2,7 @@
 
 use axum::extract::FromRef;
 use health_check_application::HealthCheckState;
-use shared_domain::{AuditLog, Metrics, Translator};
+use shared_domain::{AuditLog, Metrics, QueryBus, Translator};
 use std::sync::Arc;
 use user_domain::access_token::AccessTokenVerifier;
 
@@ -35,4 +35,6 @@ pub struct AppState {
     pub verifier: Arc<dyn AccessTokenVerifier>,
     /// The in-app rate limiters; `None` leaves every request unlimited (tests).
     pub rate_limit: Option<rate_limit::RateLimitState>,
+    /// The query bus of the read handlers.
+    pub queries: Arc<dyn QueryBus>,
 }

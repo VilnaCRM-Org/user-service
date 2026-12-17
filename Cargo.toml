@@ -42,6 +42,7 @@ shared-application = { path = "crates/shared/application" }
 shared-domain = { path = "crates/shared/domain" }
 shared-infrastructure = { path = "crates/shared/infrastructure" }
 test-support = { path = "tests/support" }
+user-application = { path = "crates/identity/user/application" }
 user-domain = { path = "crates/identity/user/domain" }
 user-infrastructure = { path = "crates/identity/user/infrastructure" }
 

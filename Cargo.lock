@@ -3765,6 +3765,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "user-application",
  "user-domain",
  "user-infrastructure",
  "utoipa",
@@ -4385,6 +4386,7 @@ dependencies = [
  "rand 0.10.3",
  "shared-domain",
  "tracing",
+ "user-domain",
  "uuid",
 ]
 
@@ -4944,6 +4946,25 @@ dependencies = [
 [[package]]
 name = "user-application"
 version = "0.1.0"
+dependencies = [
+ "async-graphql",
+ "async-trait",
+ "axum",
+ "http-body-util",
+ "rstest",
+ "serde",
+ "serde_json",
+ "shared-application",
+ "shared-domain",
+ "test-support",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "user-domain",
+ "utoipa",
+ "utoipa-axum",
+ "validator",
+]
 
 [[package]]
 name = "user-domain"

@@ -302,3 +302,24 @@ fn the_pin_check_accepts_exact_versions_only() {
     assert!(!is_pinned("https://unpkg.com/react/umd/react.js"));
     assert!(!is_pinned("https://unpkg.com/react@18.3.1"));
 }
+
+async fn principal_of(request: Request<Body>) -> MaybePrincipal {
+    let (mut parts, _body) = request.into_parts();
+    MaybePrincipal::from_request_parts(&mut parts, &())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_verified_principal_of_the_request_is_extracted() {
+    let principal = Principal::new("subject".to_owned(), None, vec!["ROLE_USER".to_owned()]);
+    let mut request = post_json("{}");
+    request.extensions_mut().insert(principal.clone());
+
+    assert_eq!(principal_of(request).await, MaybePrincipal(Some(principal)));
+}
+
+#[tokio::test]
+async fn a_request_without_a_principal_is_anonymous() {
+    assert_eq!(principal_of(post_json("{}")).await, MaybePrincipal(None));
+}

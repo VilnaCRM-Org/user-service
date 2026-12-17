@@ -12,10 +12,15 @@ use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
+use test_support::users::InMemoryUsers;
 use tower::ServiceExt as _;
+use user_application::query::get_user::UserReader;
+use user_domain::user::AvatarKey;
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
-use super::{Adapters, BootstrapError, event_bus, register_commands, register_queries, router};
+use super::{
+    Adapters, BootstrapError, avatar_urls, event_bus, register_commands, register_queries, router,
+};
 use crate::cli::ServeArgs;
 use crate::config::Config;
 
@@ -60,6 +65,7 @@ fn adapters() -> Adapters {
         access_tokens: Arc::new(UnavailableIssuer),
         verifier: Arc::new(UnavailableVerifier),
         rate_limits: None,
+        users: Arc::new(InMemoryUsers::new()),
     }
 }
 
@@ -206,10 +212,43 @@ async fn an_unparsable_database_url_is_a_database_error() {
     assert!(matches!(error, BootstrapError::Database(_)), "{error:?}");
 }
 
+fn reader() -> UserReader {
+    UserReader::new(Arc::new(InMemoryUsers::new()), avatar_urls(&config("test")))
+}
+
 #[test]
-fn the_registration_slots_keep_the_buses_as_they_are() {
+fn the_registration_slots_register_the_read_handlers() {
     assert!(register_commands(InMemoryCommandBus::new()).is_ok());
-    assert!(register_queries(InMemoryQueryBus::new()).is_ok());
+    let queries = register_queries(InMemoryQueryBus::new(), &reader()).unwrap();
+
+    let again = register_queries(queries, &reader()).unwrap_err();
+
+    assert!(
+        matches!(again, BootstrapError::DuplicateHandler(_)),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn avatars_are_served_from_the_public_origin_with_the_prefix_of_the_s3_driver_only() {
+    let mut config = config("test");
+    config.avatars.public_base_url = "https://cdn.example.com/".to_owned();
+    config.avatars.s3_prefix = "avatars/".to_owned();
+    let key = AvatarKey::parse("0123456789abcdef0123456789abcdef.webp").unwrap();
+
+    config.avatars.storage_driver = "s3".to_owned();
+    let s3 = avatar_urls(&config).url(&key);
+    config.avatars.storage_driver = "local".to_owned();
+    let local = avatar_urls(&config).url(&key);
+
+    assert_eq!(
+        s3,
+        "https://cdn.example.com/avatars/0123456789abcdef0123456789abcdef.webp"
+    );
+    assert_eq!(
+        local,
+        "https://cdn.example.com/0123456789abcdef0123456789abcdef.webp"
+    );
 }
 
 #[test]

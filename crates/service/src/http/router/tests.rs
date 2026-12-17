@@ -12,6 +12,7 @@ use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
+use test_support::users::{InMemoryUsers, record};
 
 use crate::bootstrap::{Adapters, event_bus, router};
 use crate::cli::ServeArgs;
@@ -79,6 +80,7 @@ fn adapters() -> Adapters {
             JwtVerifier::new(JWT_PUBLIC_PEM, jwt_settings(), Arc::new(clock())).unwrap(),
         ),
         rate_limits: None,
+        users: Arc::new(InMemoryUsers::new()),
     }
 }
 
@@ -100,6 +102,11 @@ async fn send(app_env: &str, request: Request<Body>) -> Answer {
 
 /// A request of a signed-in user.
 fn request(method: Method, path: &str, body: Option<&str>) -> Request<Body> {
+    request_as("user-1", method, path, body)
+}
+
+/// A request of the user whose identifier is `subject`.
+fn request_as(subject: &str, method: Method, path: &str, body: Option<&str>) -> Request<Body> {
     let token = JwtIssuer::new(
         JWT_PRIVATE_PEM,
         jwt_settings(),
@@ -107,7 +114,7 @@ fn request(method: Method, path: &str, body: Option<&str>) -> Request<Body> {
         Arc::new(SequenceUuidGenerator::starting_at(1)),
     )
     .unwrap()
-    .issue("user-1", "session-1")
+    .issue(subject, "session-1")
     .unwrap();
     let builder = Request::builder()
         .method(method)
@@ -422,9 +429,10 @@ async fn no_response_is_compressed_and_no_other_protocol_is_advertised() {
 }
 
 /// The types a handler parameter of this crate may have: their rejections are problems.
-const ALLOWED_EXTRACTORS: [&str; 6] = [
+const ALLOWED_EXTRACTORS: [&str; 7] = [
     "State<ApiSchema>",
     "RequestLocale",
+    "MaybePrincipal",
     "ApiPath<",
     "ApiJson<",
     "ValidatedQuery<",
@@ -697,4 +705,198 @@ async fn a_client_ip_header_that_is_not_a_header_name_falls_back_to_x_forwarded_
     let answer = send_to(&app, request(Method::GET, "/api/ping", None)).await;
 
     assert!(answer.headers.contains_key("x-request-id"));
+}
+
+const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
+const OTHER: &str = "8be90127-9840-4235-a6da-39b8debfb221";
+
+fn with_users() -> Adapters {
+    let mut adapters = adapters();
+    adapters.users = Arc::new(
+        InMemoryUsers::new()
+            .with(record(OWNER, "owner@example.com"))
+            .with(record(OTHER, "other@example.com")),
+    );
+    adapters
+}
+
+async fn read(subject: &str, path: &str, accept: Option<&str>) -> Answer {
+    let app = router(with_users(), &config("test")).unwrap();
+    let mut request = request_as(subject, Method::GET, path, None);
+    if let Some(accept) = accept {
+        request
+            .headers_mut()
+            .insert(header::ACCEPT, accept.parse().unwrap());
+    }
+    send_to(&app, request).await
+}
+
+async fn graphql(subject: Option<&str>, query: &str) -> Value {
+    let app = router(with_users(), &config("test")).unwrap();
+    let body = serde_json::json!({ "query": query }).to_string();
+    let mut request = match subject {
+        Some(subject) => request_as(subject, Method::POST, "/api/graphql", Some(&body)),
+        None => Request::builder()
+            .method(Method::POST)
+            .uri("/api/graphql")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap(),
+    };
+    request.headers_mut().remove(header::ACCEPT_LANGUAGE);
+    serde_json::from_str(&send_to(&app, request).await.body).unwrap()
+}
+
+#[tokio::test]
+async fn the_owner_reads_the_own_record_and_the_list_holds_it_alone() {
+    let item = read(OWNER, &format!("/api/users/{OWNER}"), None).await;
+    let list = read(OWNER, "/api/users?page=1&itemsPerPage=10", None).await;
+
+    assert_eq!(item.status, StatusCode::OK);
+    let item: Value = serde_json::from_str(&item.body).unwrap();
+    assert_eq!(item["id"], OWNER);
+    assert_eq!(item["email"], "owner@example.com");
+    assert_eq!(item["twoFactorEnabled"], false);
+    assert_eq!(item["avatarUrl"], Value::Null);
+    let list: Value = serde_json::from_str(&list.body).unwrap();
+    assert_eq!(list.as_array().map(Vec::len), Some(1));
+    assert_eq!(list[0]["id"], OWNER);
+}
+
+#[tokio::test]
+async fn the_list_is_a_hydra_collection_for_json_ld() {
+    let answer = read(OWNER, "/api/users?page=1", Some("application/ld+json")).await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(
+        answer.headers[header::CONTENT_TYPE],
+        "application/ld+json; charset=utf-8"
+    );
+    assert_eq!(answer.headers[header::CACHE_CONTROL], "no-store");
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body["@id"], "/api/users");
+    assert_eq!(body["totalItems"], 1);
+    assert_eq!(body["view"]["@id"], "/api/users?page=1");
+}
+
+#[tokio::test]
+async fn another_users_record_is_the_403_problem() {
+    let answer = read(OWNER, &format!("/api/users/{OTHER}"), None).await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body["type"], "/errors/403");
+    assert_eq!(body["detail"], "Access Denied.");
+    assert!(!answer.body.contains("twoFactorEnabled"));
+}
+
+#[rstest::rstest]
+#[case::missing("8be90127-9840-4235-a6da-39b8debfb999")]
+#[case::too_long("8be90127-9840-4235-a6da-39b8debfb221a")]
+#[case::not_a_uuid("aaaaaa")]
+#[tokio::test]
+async fn a_missing_or_malformed_id_is_the_404_problem(#[case] id: &str) {
+    let answer = read(OWNER, &format!("/api/users/{id}"), None).await;
+
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body["detail"], "Not Found");
+}
+
+#[rstest::rstest]
+#[case::unknown("/api/users?foo=1", "Invalid query parameter")]
+#[case::empty("/api/users?page=1&itemsPerPage=", "Invalid pagination value")]
+#[case::negative("/api/users?page=1&itemsPerPage=-100", "Invalid pagination value")]
+#[case::above("/api/users?itemsPerPage=101", "Invalid pagination value")]
+#[tokio::test]
+async fn a_bad_query_of_the_list_is_the_400_problem(#[case] path: &str, #[case] title: &str) {
+    let answer = read(OWNER, path, None).await;
+
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    let body: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(body["title"], title);
+    assert_eq!(body["type"], "/errors/400");
+}
+
+#[tokio::test]
+async fn an_anonymous_read_is_the_401_problem() {
+    let app = router(with_users(), &config("test")).unwrap();
+
+    for path in ["/api/users", &format!("/api/users/{OWNER}")] {
+        let request = Request::get(path).body(Body::empty()).unwrap();
+
+        let answer = send_to(&app, request).await;
+
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn graphql_reads_the_own_record_by_iri_and_through_the_connection() {
+    let query = format!(
+        r#"{{ user(id: "/api/users/{OWNER}") {{ id email twoFactorEnabled hasPassword avatarUrl }}
+            users(first: 1) {{ totalCount edges {{ cursor node {{ id }} }} pageInfo {{ hasNextPage }} }}
+            meUser {{ id initials confirmed }} }}"#
+    );
+
+    let body = graphql(Some(OWNER), &query).await;
+
+    assert!(body.get("errors").is_none(), "{body}");
+    let data = &body["data"];
+    assert_eq!(data["user"]["id"], format!("/api/users/{OWNER}"));
+    assert_eq!(data["user"]["twoFactorEnabled"], false);
+    assert_eq!(data["user"]["hasPassword"], true);
+    assert_eq!(data["user"]["avatarUrl"], Value::Null);
+    assert_eq!(data["users"]["totalCount"], 1);
+    assert_eq!(data["users"]["edges"][0]["cursor"], "MA==");
+    assert_eq!(data["users"]["pageInfo"]["hasNextPage"], false);
+    assert_eq!(data["meUser"]["id"], format!("/api/users/{OWNER}"));
+    assert_eq!(data["meUser"]["initials"], "AB");
+}
+
+#[rstest::rstest]
+#[case::missing("/api/users/8be90127-9840-4235-a6da-39b8debfb999")]
+#[case::too_long("/api/users/8be90127-9840-4235-a6da-39b8debfb221a")]
+#[case::not_an_iri("aaaaaa")]
+#[tokio::test]
+async fn graphql_answers_null_for_a_user_that_does_not_exist(#[case] id: &str) {
+    let body = graphql(Some(OWNER), &format!(r#"{{ user(id: "{id}") {{ id }} }}"#)).await;
+
+    assert_eq!(body, serde_json::json!({ "data": { "user": null } }));
+}
+
+#[tokio::test]
+async fn graphql_refuses_the_record_of_another_user() {
+    let body = graphql(
+        Some(OWNER),
+        &format!(r#"{{ user(id: "/api/users/{OTHER}") {{ id twoFactorEnabled }} }}"#),
+    )
+    .await;
+
+    let error = &body["errors"][0];
+    assert_eq!(error["message"], "Access Denied.");
+    assert_eq!(error["extensions"]["status"], 403);
+    assert_eq!(error["extensions"]["code"], "FORBIDDEN");
+    assert_eq!(body["data"]["user"], Value::Null);
+}
+
+#[rstest::rstest]
+#[case::user(r#"{ user(id: "/api/users/8be90127-9840-4235-a6da-39b8debfb220") { id } }"#)]
+#[case::users("{ users { totalCount } }")]
+#[case::me("{ meUser { id } }")]
+#[tokio::test]
+async fn graphql_refuses_an_anonymous_caller(#[case] query: &str) {
+    let body = graphql(None, query).await;
+
+    assert_eq!(body["errors"][0]["message"], "Access Denied.");
+}
+
+#[tokio::test]
+async fn a_token_of_a_deleted_account_reads_as_nothing() {
+    let ghost = "8be90127-9840-4235-a6da-39b8debfb998";
+
+    let body = graphql(Some(ghost), "{ meUser { id } users { totalCount } }").await;
+
+    assert_eq!(body["data"]["meUser"], Value::Null);
+    assert_eq!(body["data"]["users"]["totalCount"], 0);
 }

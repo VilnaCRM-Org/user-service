@@ -3,4 +3,13 @@
 //!
 //! This crate depends on the domain layer of its own context and of the shared kernel, never on the
 //! infrastructure layer. The use-case modules (`command`, `query`, `subscriber`, `error`) do not
-//! import `axum`, `utoipa` or `async_graphql`; only `http` and `graphql` may.
+//! import `axum`, `utoipa` or `async_graphql`; only `http`, `graphql` and `problem` may.
+
+pub mod error;
+pub mod graphql;
+pub mod http;
+pub mod problem;
+pub mod query;
+
+#[cfg(test)]
+mod testing;

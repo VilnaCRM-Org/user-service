@@ -17,7 +17,7 @@ pub fn auth() -> OpenApiRouter<AppState> {
 /// Routes of registration, confirmation, reads and deletion of users.
 #[must_use]
 pub fn users() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    user_application::http::router()
 }
 
 /// Routes of two-factor authentication.
