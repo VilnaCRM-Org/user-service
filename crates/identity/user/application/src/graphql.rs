@@ -16,6 +16,7 @@ pub mod request_password_reset;
 pub mod resend_confirmation;
 pub mod sign_in;
 pub mod two_factor;
+pub mod update_user;
 
 use async_graphql::MergedObject;
 
@@ -30,6 +31,7 @@ pub use request_password_reset::RequestPasswordResetMutation;
 pub use resend_confirmation::ResendEmailToUserMutation;
 pub use sign_in::SignInMutation;
 pub use two_factor::TwoFactorMutation;
+pub use update_user::UpdateUserMutation;
 
 /// The query fields of the `Users` area: `user`, `users` and `meUser`.
 #[derive(MergedObject, Default)]

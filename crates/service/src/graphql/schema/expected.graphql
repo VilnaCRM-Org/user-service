@@ -142,6 +142,8 @@ type Mutation {
   updateEmptyResponse(input: updateEmptyResponseInput!): updateEmptyResponsePayload
   "Updates a HealthCheck."
   updateHealthCheck(input: updateHealthCheckInput!): updateHealthCheckPayload
+  "Updates a User."
+  updateUser(input: updateUserInput!): updateUserPayload
 }
 
 "A node, according to the Relay specification."
@@ -589,6 +591,23 @@ type updateHealthCheckPayload {
   clientMutationId: String
   "The resource, always `null`."
   healthCheck: HealthCheck
+}
+
+"Updates a User."
+input updateUserInput {
+  clientMutationId: String
+  email: String
+  id: ID!
+  initials: String
+  newPassword: String
+  password: String
+  twoFactorCode: String
+}
+
+"Updates a User."
+type updateUserPayload {
+  clientMutationId: String
+  user: User
 }
 
 "Directs the executor to include this field or fragment only when the `if` argument is true."

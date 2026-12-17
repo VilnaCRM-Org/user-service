@@ -230,16 +230,18 @@ impl User {
     ///
     /// A different e-mail address becomes the pending address and records
     /// [`EmailChangeRequested`]; the current address withdraws a pending request. The initials
-    /// are replaced. A new password hash is stored and records [`PasswordChanged`].
+    /// are replaced when there are new ones. A new password hash is stored and records [`PasswordChanged`].
     pub fn update(
         &mut self,
         new_email: &str,
-        new_initials: &Initials,
+        new_initials: Option<&Initials>,
         new_password_hash: Option<String>,
         context: EventContext,
     ) {
         self.request_email_change(new_email, context);
-        new_initials.as_str().clone_into(&mut self.state.initials);
+        if let Some(initials) = new_initials {
+            initials.as_str().clone_into(&mut self.state.initials);
+        }
         if let Some(hash) = new_password_hash {
             self.state.password_hash = hash;
             self.state.has_password = Some(true);

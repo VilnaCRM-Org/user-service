@@ -4,6 +4,7 @@ pub mod refresh_token;
 pub mod request_password_reset;
 pub mod sign_in;
 pub mod two_factor;
+pub mod update_user;
 
 use axum::http::StatusCode;
 use shared_application::http::Problem;

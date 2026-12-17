@@ -1,0 +1,42 @@
+//! The step-up checks over doubles, for the tests of this module and of the use cases that need
+//! them.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use test_support::clock::FakeClock;
+
+use super::{StepUp, StepUpPorts};
+use crate::command::two_factor::doubles::{
+    FixedTotp, FoundSession, MemoryStore, PrefixCipher, PrefixHasher, now, session_aged,
+};
+use crate::command::two_factor::{CheckerPorts, CodeChecker};
+
+/// The checks over a session that was opened `session_age` ago (`None`: no such session) and the
+/// recovery-code `store`; `session_fails` makes the session store fail.
+pub(crate) fn step_up(
+    session_age: Option<Duration>,
+    store: MemoryStore,
+    session_fails: bool,
+) -> StepUp {
+    let clock = Arc::new(FakeClock::at(now()));
+    StepUp::new(StepUpPorts {
+        sessions: Arc::new(FoundSession {
+            session: session_age.map(session_aged),
+            failing: session_fails,
+        }),
+        checker: CodeChecker::new(CheckerPorts {
+            totp: Arc::new(FixedTotp),
+            cipher: Arc::new(PrefixCipher::default()),
+            store: Arc::new(store),
+            hasher: Arc::new(PrefixHasher::default()),
+            clock: Arc::<FakeClock>::clone(&clock),
+        }),
+        clock,
+    })
+}
+
+/// The checks of a caller who signed in 10 s ago.
+pub(crate) fn recent() -> StepUp {
+    step_up(Some(Duration::from_secs(10)), MemoryStore::default(), false)
+}

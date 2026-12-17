@@ -1,0 +1,264 @@
+//! `PATCH /api/users/{id}`, and the flow that `PUT` and the mutation `updateUser` share.
+//!
+//! The record is read first, so a missing user is a 404 for any signed-in caller and another
+//! user's record a 403, before the body is looked at. The input is then checked as a whole (422),
+//! resolved (400 for a null or blank field of a `PATCH`) and handed to the command, which answers
+//! for the proofs the change owes (400 for a wrong current password, 403 or 401 for the step-up of
+//! an address change). The answer is the account as it is after the update.
+
+pub mod input;
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{FromRef, FromRequestParts};
+use axum::http::HeaderMap;
+use axum::http::request::Parts;
+use axum::response::Response;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use shared_application::http::{ApiPath, Problem};
+use shared_domain::{CommandBus, QueryBus};
+use std::convert::Infallible;
+use user_domain::access_token::Principal;
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::command::update_user::UpdateUser;
+use crate::http::caller::Caller;
+use crate::http::get_user::document::{Format, UserOutput};
+use crate::problem::of_read;
+use crate::problem::update_user::{UpdateRejection, of_update};
+use crate::query::email_taken_by_other::EmailTakenByOther;
+use crate::query::get_user::{GetUser, UserView};
+use input::{Field, Mode, Resolved, Sent, check, resolve, resolve_patch};
+
+/// The two buses of the update, taken from the application state.
+#[derive(Debug, Clone)]
+pub struct UpdateBuses {
+    /// Reads the record and checks the address.
+    pub queries: Arc<dyn QueryBus>,
+    /// Takes the update.
+    pub commands: Arc<dyn CommandBus>,
+}
+
+impl<S> FromRequestParts<S> for UpdateBuses
+where
+    S: Send + Sync,
+    Arc<dyn QueryBus>: FromRef<S>,
+    Arc<dyn CommandBus>: FromRef<S>,
+{
+    type Rejection = Infallible;
+
+    fn from_request_parts(
+        _parts: &mut Parts,
+        state: &S,
+    ) -> impl Future<Output = Result<Self, Self::Rejection>> {
+        std::future::ready(Ok(Self {
+            queries: FromRef::from_ref(state),
+            commands: FromRef::from_ref(state),
+        }))
+    }
+}
+
+/// The body of a `PATCH`: every member is optional.
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = User::UserPatchDto::jsonMergePatch)]
+pub struct UserPatchDto {
+    /// The e-mail address of the account.
+    #[serde(default)]
+    #[schema(value_type = Option<String>, format = "email", max_length = 255, example = "update-user@example.com")]
+    pub email: Field,
+    /// The initials of the owner.
+    #[serde(default)]
+    #[schema(value_type = Option<String>, max_length = 255, pattern = r"^(?!\d).*\S.*$", example = "Update User")]
+    pub initials: Field,
+    /// The current password.
+    #[serde(default, rename = "oldPassword")]
+    #[schema(value_type = Option<String>, max_length = 255, pattern = r"\S", example = "Password1!")]
+    pub old_password: Field,
+    /// The new password.
+    #[serde(default, rename = "newPassword")]
+    #[schema(value_type = Option<String>, max_length = 64, pattern = r"^(?=.*[0-9])(?=.*[A-Z]).{8,64}$", example = "Password1!")]
+    pub new_password: Field,
+    /// The second-factor code, for a change of the address of an account with two-factor
+    /// authentication.
+    #[serde(default, rename = "twoFactorCode")]
+    #[schema(value_type = Option<String>, max_length = 32, example = "123456")]
+    pub two_factor_code: Field,
+}
+
+impl UserPatchDto {
+    fn sent(&self) -> Sent {
+        Sent {
+            email: self.email.value(),
+            initials: self.initials.value(),
+            old_password: self.old_password.value(),
+            new_password: self.new_password.value(),
+            two_factor_code: self.two_factor_code.value(),
+        }
+    }
+
+    /// The first member that is an explicit null, in the order the PHP checks read them.
+    fn first_null(&self) -> Option<&'static str> {
+        [
+            ("email", &self.email),
+            ("initials", &self.initials),
+            ("newPassword", &self.new_password),
+        ]
+        .into_iter()
+        .find_map(|(name, field)| field.is_null().then_some(name))
+    }
+}
+
+/// The body of a request, read after the record: the problem of a body that is not the expected
+/// JSON is the same as for every other operation.
+///
+/// # Errors
+///
+/// The 400 problem of a body that is not JSON or does not fit `T`.
+pub fn parse_body<T: DeserializeOwned>(body: &Bytes) -> Result<T, Problem> {
+    Json::<T>::from_bytes(body)
+        .map(|Json(value)| value)
+        .map_err(Problem::from)
+}
+
+/// Reads the record that is updated for `caller`.
+///
+/// # Errors
+///
+/// The 404 problem when nobody has the identifier, the 403 problem for another user's record.
+pub async fn read_target(
+    queries: &Arc<dyn QueryBus>,
+    caller: &Principal,
+    id: &str,
+) -> Result<UserView, Problem> {
+    queries
+        .ask(GetUser {
+            id: id.to_owned(),
+            caller: Some(caller.clone()),
+        })
+        .await
+        .map_err(of_read)
+}
+
+/// The checked input of an update, resolved into the values of the command.
+///
+/// # Errors
+///
+/// The 422 problem with every violation, the 400 problem of a null or blank field of a `PATCH`,
+/// and the 500 problem when the lookup of the address fails.
+pub async fn validated(
+    queries: &Arc<dyn QueryBus>,
+    target: &UserView,
+    mode: Mode,
+    sent: Sent,
+    first_null: Option<&'static str>,
+) -> Result<Resolved, Problem> {
+    let taken = match sent
+        .email
+        .as_deref()
+        .filter(|email| !email.trim().is_empty())
+    {
+        Some(email) => queries
+            .ask(EmailTakenByOther {
+                email: email.to_owned(),
+                except_user_id: target.id.clone(),
+            })
+            .await
+            .map_err(of_read)?,
+        None => false,
+    };
+    check(mode, &sent, taken).map_err(Problem::validation_failed)?;
+    if matches!(mode, Mode::Patch) {
+        resolve_patch(sent, first_null)
+    } else {
+        Ok(resolve(sent))
+    }
+}
+
+/// Applies the resolved update to `target` and returns the account as it is afterwards.
+///
+/// # Errors
+///
+/// The rejection of a failed update; see [`of_update`].
+pub async fn apply(
+    queries: &Arc<dyn QueryBus>,
+    commands: &Arc<dyn CommandBus>,
+    caller: Principal,
+    target: &UserView,
+    resolved: Resolved,
+) -> Result<UserView, UpdateRejection> {
+    let command = UpdateUser {
+        id: target.id.clone(),
+        caller: caller.clone(),
+        email: resolved.email.unwrap_or_else(|| target.email.clone()),
+        initials: resolved.initials,
+        new_password: resolved.new_password,
+        old_password: resolved.old_password,
+        two_factor_code: resolved.two_factor_code,
+    };
+    commands.dispatch(command).await.map_err(of_update)?;
+    Ok(read_target(queries, &caller, &target.id).await?)
+}
+
+/// Updates the record of the caller with the fields that the body holds.
+///
+/// # Errors
+///
+/// 406 for a format other than JSON and JSON-LD, 404 when nobody has the identifier, 403 for the
+/// record of another user, 400 for a body that is not the expected JSON, a null or blank field or
+/// a wrong current password, 422 for input that breaks a rule, 401 or 403 when the step-up of an
+/// address change fails.
+#[utoipa::path(
+    patch,
+    path = "/users/{id}",
+    operation_id = "api_users_id_patch",
+    tag = "User",
+    summary = "Updates the User resource.",
+    description = "Updates the User resource.",
+    params(
+        ("id" = String, Path, description = "User identifier", format = Uuid, example = "018dd6ba-e901-7a8c-b27d-65d122caca6c")
+    ),
+    request_body(content = UserPatchDto, content_type = "application/merge-patch+json"),
+    responses(
+        (status = 200, description = "User updated", body = UserOutput, content_type = "application/json"),
+        (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Validation error", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
+        (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub async fn update_user_http(
+    UpdateBuses { queries, commands }: UpdateBuses,
+    Caller(principal): Caller,
+    ApiPath(id): ApiPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, UpdateRejection> {
+    let format = Format::negotiate(&headers)?;
+    let target = read_target(&queries, &principal, &id).await?;
+    let dto: UserPatchDto = parse_body(&body)?;
+    let resolved = validated(&queries, &target, Mode::Patch, dto.sent(), dto.first_null()).await?;
+    let updated = apply(&queries, &commands, principal, &target, resolved).await?;
+    Ok(format.item(&updated))
+}
+
+/// The route of the update; `S` is the application state that holds the buses.
+pub fn router<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Arc<dyn QueryBus>: FromRef<S>,
+    Arc<dyn CommandBus>: FromRef<S>,
+{
+    OpenApiRouter::new().routes(routes!(update_user_http))
+}
+
+#[cfg(test)]
+pub(crate) mod doubles;
+#[cfg(test)]
+mod tests;

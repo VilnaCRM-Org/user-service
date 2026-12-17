@@ -167,6 +167,8 @@ fn documents_exactly_the_implemented_operations() {
             "patch /api/users/confirm",
             "delete /api/users/{id}",
             "get /api/users/{id}",
+            "patch /api/users/{id}",
+            "put /api/users/{id}",
             "post /api/users/{id}/resend-confirmation-email"
         ]
     );
@@ -265,6 +267,8 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
             "Problem",
             "User.ConfirmUserDto.jsonMergePatch",
             "User.RetryDto",
+            "User.UserPatchDto.jsonMergePatch",
+            "User.UserPutDto",
             "User.UserRegisterBatchDto",
             "User.UserRegisterDto",
             "UserOutput",

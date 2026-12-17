@@ -13,3 +13,4 @@ pub mod resend_confirmation;
 pub mod setup_two_factor;
 pub mod sign_in;
 pub mod two_factor;
+pub mod update_user;

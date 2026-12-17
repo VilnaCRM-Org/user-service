@@ -79,6 +79,7 @@ use two_factor::TwoFactorPorts;
 mod access_tokens;
 mod oauth;
 mod password_reset;
+pub mod profile;
 pub mod refresh_token;
 pub mod sign_in;
 pub mod two_factor;
@@ -521,23 +522,30 @@ fn buses(
     metrics: &Arc<dyn Metrics>,
     config: &Config,
 ) -> Result<Buses, BootstrapError> {
-    let commands: Arc<dyn CommandBus> = Arc::new(register_confirmation_commands(
-        register_commands(
-            InMemoryCommandBus::new(),
-            create_user_handler(adapters, metrics, config),
-            create_user_batch_handler(adapters, metrics, config),
-            delete_user_handler(adapters, config),
-            password_reset::handler(adapters, metrics, config)?,
+    let commands: Arc<dyn CommandBus> = Arc::new(profile::register_commands(
+        register_confirmation_commands(
+            register_commands(
+                InMemoryCommandBus::new(),
+                create_user_handler(adapters, metrics, config),
+                create_user_batch_handler(adapters, metrics, config),
+                delete_user_handler(adapters, config),
+                password_reset::handler(adapters, metrics, config)?,
+            )?,
+            adapters,
+            config,
         )?,
         adapters,
         config,
     )?);
     let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));
-    let queries: Arc<dyn QueryBus> = Arc::new(register_confirmation_queries(
-        register_queries(InMemoryQueryBus::new(), &reader, &repository)?,
-        adapters,
-        config,
+    let queries: Arc<dyn QueryBus> = Arc::new(profile::register_queries(
+        register_confirmation_queries(
+            register_queries(InMemoryQueryBus::new(), &reader, &repository)?,
+            adapters,
+            config,
+        )?,
+        &repository,
     )?);
     Ok((commands, queries))
 }
