@@ -11,5 +11,6 @@ pub mod credential;
 pub mod deletion;
 pub mod lockout;
 pub mod session;
+pub mod social;
 pub mod two_factor;
 pub mod user;

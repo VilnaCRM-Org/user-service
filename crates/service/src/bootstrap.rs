@@ -48,9 +48,9 @@ use user_domain::deletion::AccountRemover;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
-use user_infrastructure::persistence::PgAccountRemover;
 use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
+use user_infrastructure::persistence::{PgAccountRemover, SocialIdentityCleanup};
 
 use crate::config::{AppEnv, Config};
 use crate::graphql::schema;
@@ -316,7 +316,7 @@ fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandle
     DeleteUserHandler::new(DeleteUserPorts {
         users: Arc::clone(&adapters.users),
         remover: Arc::clone(&adapters.account_remover),
-        cleanups: UserDeletionCleanups::new(),
+        cleanups: UserDeletionCleanups::new().with(Arc::new(SocialIdentityCleanup)),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
         events_topic: config.kafka.events_topic.clone(),

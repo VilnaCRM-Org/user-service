@@ -14,6 +14,7 @@ pub mod mailer;
 pub mod object_store;
 pub mod probe;
 pub mod provider;
+pub mod provider_server;
 pub mod registrations;
 pub mod seed;
 pub mod users;

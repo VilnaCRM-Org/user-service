@@ -10,4 +10,5 @@ pub mod crypto;
 pub mod jwt;
 pub mod lockout;
 pub mod persistence;
+pub mod social;
 pub mod totp;
