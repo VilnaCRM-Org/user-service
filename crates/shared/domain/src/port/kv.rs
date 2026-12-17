@@ -26,6 +26,17 @@ pub struct Window {
     pub expires_in: Duration,
 }
 
+/// The numbers of [`KeyValueStore::count_failure`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FailureLimits {
+    /// How long the count lives from its first failure.
+    pub window: Duration,
+    /// The count at which the lock is set.
+    pub max_attempts: u64,
+    /// How long the lock lives.
+    pub lock_ttl: Duration,
+}
+
 /// A key-value store whose keys expire. Values are text (callers write JSON).
 #[async_trait::async_trait]
 pub trait KeyValueStore: std::fmt::Debug + Send + Sync {
@@ -55,6 +66,20 @@ pub trait KeyValueStore: std::fmt::Debug + Send + Sync {
 
     /// Removes `key` and returns its live value, atomically.
     async fn get_and_delete(&self, key: &str) -> Result<Option<String>, KeyValueError>;
+
+    /// Counts one failure of `counter` and locks `lock` when the count reaches `max_attempts`,
+    /// atomically; answers whether the lock stands.
+    ///
+    /// While `lock` is live nothing is counted and the lock is left alone (it is never extended).
+    /// The count lives `window` from its first failure. The failure that reaches `max_attempts`
+    /// stores `lock` for `lock_ttl` and removes `counter`, so exactly one of any number of
+    /// concurrent failures sets the lock and the count restarts from zero.
+    async fn count_failure(
+        &self,
+        counter: &str,
+        lock: &str,
+        limits: FailureLimits,
+    ) -> Result<bool, KeyValueError>;
 
     /// Removes `key`; answers whether a live value was removed.
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError>;

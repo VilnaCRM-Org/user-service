@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use shared_domain::port::kv::{KeyValueError, KeyValueStore, Window};
+use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
 
 use super::{FakeKeyValueStore, RETRY_AFTER};
 use crate::block_on;
@@ -144,6 +144,10 @@ fn a_failing_store_answers_unavailable_to_every_operation() {
     );
     assert_eq!(store.get_and_delete_now("key"), Err(UNAVAILABLE));
     assert_eq!(store.delete_now("key"), Err(UNAVAILABLE));
+    assert_eq!(
+        store.count_failure_now("count", "lock", LIMITS),
+        Err(UNAVAILABLE)
+    );
 }
 
 #[test]
@@ -212,4 +216,38 @@ fn a_failing_store_answers_the_port_with_unavailable() {
     let store: &dyn KeyValueStore = &store;
 
     assert_eq!(block_on(store.get("key")), Err(UNAVAILABLE));
+}
+
+const LIMITS: FailureLimits = FailureLimits {
+    window: MINUTE,
+    max_attempts: 3,
+    lock_ttl: Duration::from_secs(30),
+};
+
+#[test]
+fn the_failure_at_the_limit_locks_once_and_restarts_the_count() {
+    let (clock, store) = store();
+
+    assert_eq!(store.count_failure_now("count", "lock", LIMITS), Ok(false));
+    assert_eq!(store.count_failure_now("count", "lock", LIMITS), Ok(false));
+    assert_eq!(store.count_failure_now("count", "lock", LIMITS), Ok(true));
+    assert_eq!(store.get_now("count"), Ok(None));
+    assert_eq!(store.get_now("lock"), Ok(Some("1".to_owned())));
+
+    clock.advance(Duration::from_secs(20));
+    assert_eq!(store.count_failure_now("count", "lock", LIMITS), Ok(true));
+    assert_eq!(store.get_now("count"), Ok(None));
+    clock.advance(Duration::from_secs(10));
+    assert_eq!(store.get_now("lock"), Ok(None));
+    assert_eq!(store.count_failure_now("count", "lock", LIMITS), Ok(false));
+}
+
+#[test]
+fn the_port_counts_failures() {
+    let (_clock, store) = store();
+
+    assert_eq!(
+        block_on(store.count_failure("count", "lock", LIMITS)),
+        Ok(false)
+    );
 }

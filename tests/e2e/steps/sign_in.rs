@@ -120,6 +120,8 @@ fn signing_in_with_agent(world: &mut AppWorld, email: String, password: String, 
 
 #[given("sending empty body")]
 fn sending_empty_body(world: &mut AppWorld) {
+    // The one definition of the step: the sign-in and the user scenarios both send the body.
+    world.draft.body = Some("{}".to_owned());
     world.set_request_body("{}".to_owned());
 }
 

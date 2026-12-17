@@ -27,11 +27,6 @@ fn creating_user(world: &mut AppWorld, email: String, initials: String, password
         Some(json!({"email": email, "initials": initials, "password": password}).to_string());
 }
 
-#[given("sending empty body")]
-fn sending_empty_body(world: &mut AppWorld) {
-    world.draft.body = Some("{}".to_owned());
-}
-
 #[given(expr = "with language {string}")]
 fn with_language(world: &mut AppWorld, language: String) {
     world.draft.language = Some(language);
@@ -64,15 +59,6 @@ async fn register(world: &mut AppWorld, email: &str, password: &str) {
 #[given(expr = "user with email {string} exists")]
 async fn user_with_email_exists(world: &mut AppWorld, email: String) {
     register(world, &email, DEFAULT_PASSWORD).await;
-}
-
-#[given(expr = "user with email {string} and password {string} exists")]
-async fn user_with_email_and_password_exists(
-    world: &mut AppWorld,
-    email: String,
-    password: String,
-) {
-    register(world, &email, &password).await;
 }
 
 /// The string literal of GraphQL for `text`.

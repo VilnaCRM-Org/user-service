@@ -138,6 +138,10 @@ impl TokenGenerator for Tokens {
     fn generate(&self, byte_length: usize) -> String {
         "ab".repeat(byte_length)
     }
+
+    fn generate_url_safe(&self, byte_length: usize) -> String {
+        "ab".repeat(byte_length)
+    }
 }
 
 impl TokenHash for Tokens {

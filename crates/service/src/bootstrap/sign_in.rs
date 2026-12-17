@@ -113,6 +113,7 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> SignInState {
     );
     SignInState {
         handler: Arc::new(handler),
+        clock: Arc::clone(&adapters.clock),
         cookie: AuthCookie {
             standard_max_age: config.auth.standard_cookie_max_age,
             remember_me_max_age: config.auth.remember_me_cookie_max_age,

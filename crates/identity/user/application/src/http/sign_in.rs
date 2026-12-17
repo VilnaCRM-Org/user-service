@@ -12,6 +12,7 @@ use axum::http::header::SET_COOKIE;
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
 use shared_application::http::{ClientDetails, Problem, ValidatedJson};
+use shared_domain::Clock;
 use user_domain::session::ClientContext;
 
 use crate::command::sign_in::{SignInHandler, SignInRequest, SignedIn};
@@ -26,6 +27,8 @@ pub struct SignInState {
     pub handler: Arc<SignInHandler>,
     /// The lifetime of the cookie of the access token.
     pub cookie: AuthCookie,
+    /// Tells when the cookie starts.
+    pub clock: Arc<dyn Clock>,
 }
 
 /// How a sign-in ended, as the client reads it.
@@ -128,9 +131,10 @@ pub async fn signin_http(
 fn succeeded(state: &SignInState, request: &SignInRequest, signed_in: &SignedIn) -> Response {
     let mut response = (StatusCode::OK, Json(SignInOutput::of(signed_in))).into_response();
     if let SignedIn::Tokens(tokens) = signed_in
-        && let Some(cookie) = state
-            .cookie
-            .header(&tokens.access_token, request.remember_me)
+        && let Some(cookie) =
+            state
+                .cookie
+                .header(&tokens.access_token, request.remember_me, state.clock.now())
     {
         response.headers_mut().insert(SET_COOKIE, cookie);
     }

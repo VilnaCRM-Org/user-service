@@ -58,6 +58,35 @@ async fn an_unreachable_valkey_fails_closed_with_the_wait_of_the_store() {
     let lockout = KeyValueLockoutStore::new(dead, POLICY);
 
     let error = lockout.is_locked("a@example.com").await.unwrap_err();
+    let failure = lockout.record_failure("a@example.com").await.unwrap_err();
 
     assert!(error.retry_after > Duration::ZERO);
+    assert!(failure.retry_after > Duration::ZERO);
+}
+
+#[tokio::test]
+async fn twenty_five_parallel_wrong_passwords_lock_exactly_once_at_the_twentieth() {
+    let email = "lockout-parallel@example.com";
+    let store = Arc::new(ValkeyStore::new(valkey_settings()).unwrap());
+    store.delete(&attempts_key(email)).await.unwrap();
+    store.delete(&lock_key(email)).await.unwrap();
+    let port: Arc<dyn KeyValueStore> = Arc::<ValkeyStore>::clone(&store);
+    let lockout = Arc::new(KeyValueLockoutStore::new(port, LockoutPolicy::default()));
+
+    let mut tasks = Vec::new();
+    for _attempt in 0..25 {
+        let lockout = Arc::clone(&lockout);
+        tasks.push(tokio::spawn(async move {
+            lockout.record_failure(email).await.unwrap()
+        }));
+    }
+    let mut answers = Vec::new();
+    for task in tasks {
+        answers.push(task.await.unwrap());
+    }
+
+    assert_eq!(answers.iter().filter(|locked| !**locked).count(), 19);
+    assert_eq!(answers.iter().filter(|locked| **locked).count(), 6);
+    assert!(store.get(&attempts_key(email)).await.unwrap().is_none());
+    assert!(store.get(&lock_key(email)).await.unwrap().is_some());
 }

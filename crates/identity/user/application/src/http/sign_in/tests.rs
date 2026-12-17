@@ -10,6 +10,7 @@ use axum::response::Response;
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use shared_application::http::ClientAddress;
+use test_support::clock::FakeClock;
 use test_support::users::InMemoryUsers;
 use tower::ServiceExt as _;
 
@@ -35,6 +36,7 @@ fn app(parts: Parts) -> App {
     let state = SignInState {
         handler: Arc::new(rig.handler.clone()),
         cookie: COOKIE,
+        clock: Arc::<FakeClock>::clone(&rig.clock),
     };
     App {
         router: auth_router::<SignInState>()
@@ -87,7 +89,7 @@ async fn the_right_credentials_answer_200_with_tokens_and_the_cookie() {
     assert_eq!(
         response.headers()[SET_COOKIE],
         format!(
-            "__Host-auth_token=jwt:{USER_ID}:{}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=900",
+            "__Host-auth_token=jwt:{USER_ID}:{}; expires=Thu, 01 Jan 1970 00:31:40 GMT; Max-Age=900; path=/; secure; httponly; samesite=lax",
             session.id
         )
         .as_str()
@@ -106,7 +108,7 @@ async fn remember_me_lengthens_the_cookie() {
         response.headers()[SET_COOKIE]
             .to_str()
             .unwrap()
-            .ends_with("Max-Age=2592000")
+            .contains("expires=Sat, 31 Jan 1970 00:16:40 GMT; Max-Age=2592000; path=/;")
     );
 }
 

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use shared_domain::Clock;
-use shared_domain::port::kv::{KeyValueError, KeyValueStore, Window};
+use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
 
 /// The retry hint of the failure of a double built with [`FakeKeyValueStore::failing`].
 pub const RETRY_AFTER: Duration = Duration::from_secs(1);
@@ -159,6 +159,45 @@ impl FakeKeyValueStore {
         Ok(self.live()?.remove(key).map(|entry| entry.value))
     }
 
+    /// Counts one failure of `counter` and locks `lock` at the limit, as the script of Valkey does;
+    /// answers whether the lock stands.
+    ///
+    /// # Errors
+    ///
+    /// [`KeyValueError::Unavailable`] for a failing store.
+    pub fn count_failure_now(
+        &self,
+        counter: &str,
+        lock: &str,
+        limits: FailureLimits,
+    ) -> Result<bool, KeyValueError> {
+        let window_ends = self.expiry(limits.window);
+        let lock_ends = self.expiry(limits.lock_ttl);
+        let mut entries = self.live()?;
+        if entries.contains_key(lock) {
+            return Ok(true);
+        }
+        let entry = entries.entry(counter.to_owned()).or_insert_with(|| Entry {
+            value: String::from("0"),
+            expires_at: window_ends,
+        });
+        let count = entry.value.parse::<u64>().unwrap_or(0).saturating_add(1);
+        entry.value = count.to_string();
+        if count < limits.max_attempts {
+            return Ok(false);
+        }
+        entries.remove(counter);
+        entries.insert(
+            lock.to_owned(),
+            Entry {
+                value: String::from("1"),
+                expires_at: lock_ends,
+            },
+        );
+        drop(entries);
+        Ok(true)
+    }
+
     /// Removes `key`; answers whether a live value was removed.
     ///
     /// # Errors
@@ -198,6 +237,15 @@ impl KeyValueStore for FakeKeyValueStore {
 
     async fn get_and_delete(&self, key: &str) -> Result<Option<String>, KeyValueError> {
         self.get_and_delete_now(key)
+    }
+
+    async fn count_failure(
+        &self,
+        counter: &str,
+        lock: &str,
+        limits: FailureLimits,
+    ) -> Result<bool, KeyValueError> {
+        self.count_failure_now(counter, lock, limits)
     }
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {

@@ -1,5 +1,7 @@
 //! Random tokens and their SHA-256 form.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::RngExt as _;
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
@@ -19,10 +21,18 @@ impl RandomTokenGenerator {
 
 impl TokenGenerator for RandomTokenGenerator {
     fn generate(&self, byte_length: usize) -> String {
-        let mut bytes = vec![0_u8; byte_length];
-        rand::rng().fill(bytes.as_mut_slice());
-        hex(&bytes)
+        hex(&random_bytes(byte_length))
     }
+
+    fn generate_url_safe(&self, byte_length: usize) -> String {
+        URL_SAFE_NO_PAD.encode(random_bytes(byte_length))
+    }
+}
+
+fn random_bytes(byte_length: usize) -> Vec<u8> {
+    let mut bytes = vec![0_u8; byte_length];
+    rand::rng().fill(bytes.as_mut_slice());
+    bytes
 }
 
 /// Stores tokens as SHA-256 hex digests and compares them in constant time.

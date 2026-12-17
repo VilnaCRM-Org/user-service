@@ -5,22 +5,18 @@
 //! rule over the atomic primitives of the key-value port, so the fake of the tests can stand in for
 //! Valkey and a test can move the clock.
 //!
-//! The counter is an atomic increment inside a window, and the lock is set with "only if absent",
-//! so the lock is set once and never extended. The one difference from the script is that a failure
-//! that read "no lock" just before another request set the lock may count once more after the
-//! counter was reset; the lock still stands, so the extra count only matters when the lock ends and
-//! it is at most the number of requests that raced the locking attempt.
+//! Counting a failure is one atomic operation of the store (`count_failure`; a Lua script on
+//! Valkey, as in PHP): it answers a live lock without counting, otherwise counts inside the window
+//! and, at the limit, sets the lock once and restarts the count. However many failures race, the
+//! count never passes the limit and the lock is set by exactly one of them.
 
 use std::sync::Arc;
 
-use shared_domain::port::kv::{KeyValueError, KeyValueStore};
+use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore};
 use user_domain::credential::TokenHash as _;
 use user_domain::lockout::{LockoutPolicy, LockoutStore, LockoutStoreError};
 
 use crate::crypto::Sha256TokenHash;
-
-/// The value stored under the lock key.
-const LOCKED: &str = "1";
 
 /// Counts the failed sign-ins of an account in a key-value store.
 #[derive(Debug, Clone)]
@@ -41,22 +37,17 @@ impl KeyValueLockoutStore {
     }
 
     async fn failed(&self, email: &str) -> Result<bool, KeyValueError> {
-        if self.locked(email).await? {
-            return Ok(true);
-        }
-        let attempts = attempts_key(email);
-        let window = self
-            .store
-            .increment_with_window(&attempts, self.policy.attempt_window)
-            .await?;
-        if window.count < u64::from(self.policy.max_attempts) {
-            return Ok(false);
-        }
         self.store
-            .set_if_absent(&lock_key(email), LOCKED, self.policy.lock_duration)
-            .await?;
-        self.store.delete(&attempts).await?;
-        Ok(true)
+            .count_failure(
+                &attempts_key(email),
+                &lock_key(email),
+                FailureLimits {
+                    window: self.policy.attempt_window,
+                    max_attempts: u64::from(self.policy.max_attempts),
+                    lock_ttl: self.policy.lock_duration,
+                },
+            )
+            .await
     }
 
     async fn forgotten(&self, email: &str) -> Result<(), KeyValueError> {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use shared_domain::port::kv::{KeyValueError, KeyValueStore as _};
+use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore as _};
 use shared_infrastructure::valkey::ValkeyStore;
 
 use super::support::valkey_settings;
@@ -187,4 +187,34 @@ async fn a_failed_command_is_unavailable_and_the_next_call_reconnects() {
         })
     );
     assert_eq!(after, Ok(()));
+}
+
+const FAILURES: FailureLimits = FailureLimits {
+    window: MINUTE,
+    max_attempts: 5,
+    lock_ttl: Duration::from_secs(30),
+};
+
+#[tokio::test]
+async fn parallel_failures_lock_once_and_never_count_past_the_limit() {
+    let (counter, lock) = ("it:valkey:failures", "it:valkey:failures-lock");
+    let store = store_without(counter).await;
+    store.delete(lock).await.unwrap();
+
+    let mut tasks = Vec::new();
+    for _failure in 0..20 {
+        let store = Arc::clone(&store);
+        tasks.push(tokio::spawn(async move {
+            store.count_failure(counter, lock, FAILURES).await.unwrap()
+        }));
+    }
+    let mut answers = Vec::new();
+    for task in tasks {
+        answers.push(task.await.unwrap());
+    }
+
+    assert_eq!(answers.iter().filter(|locked| !**locked).count(), 4);
+    assert_eq!(answers.iter().filter(|locked| **locked).count(), 16);
+    assert_eq!(store.get(counter).await.unwrap(), None);
+    assert_eq!(store.get(lock).await.unwrap(), Some("1".to_owned()));
 }

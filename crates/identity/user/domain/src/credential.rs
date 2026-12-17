@@ -74,6 +74,10 @@ pub trait SecretCipher: Debug + Send + Sync {
 pub trait TokenGenerator: Debug + Send + Sync {
     /// A token of `byte_length` random bytes in lower-case hexadecimal.
     fn generate(&self, byte_length: usize) -> String;
+
+    /// A token of `byte_length` random bytes in unpadded URL-safe base64 (`A-Z a-z 0-9 - _`), the
+    /// alphabet of the opaque tokens of the PHP service.
+    fn generate_url_safe(&self, byte_length: usize) -> String;
 }
 
 /// The one-way form in which a token is stored.

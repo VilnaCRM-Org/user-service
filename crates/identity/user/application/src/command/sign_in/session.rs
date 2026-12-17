@@ -90,7 +90,7 @@ impl SessionIssuer {
     ) -> Result<(Uuid, IssuedTokens), SignInError> {
         let now = self.ports.clock.now();
         let session_id = self.ports.ids.generate();
-        let secret = self.ports.tokens.generate(REFRESH_SECRET_BYTES);
+        let secret = self.ports.tokens.generate_url_safe(REFRESH_SECRET_BYTES);
         self.ports
             .sessions
             .insert_refresh_token(&self.refresh_token(user, session_id, &secret, now))

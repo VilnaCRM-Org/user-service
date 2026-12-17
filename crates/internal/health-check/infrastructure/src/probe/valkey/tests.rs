@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use health_check_domain::{Dependency, HealthProbe as _};
 use shared_domain::Clock;
-use shared_domain::port::kv::{KeyValueError, KeyValueStore, Window};
+use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
 use test_support::clock::FakeClock;
 use test_support::kv::FakeKeyValueStore;
 
@@ -52,6 +52,15 @@ impl KeyValueStore for Reading {
 
     async fn set(&self, _key: &str, _value: &str, _ttl: Duration) -> Result<(), KeyValueError> {
         Ok(())
+    }
+
+    async fn count_failure(
+        &self,
+        _counter: &str,
+        _lock: &str,
+        _limits: FailureLimits,
+    ) -> Result<bool, KeyValueError> {
+        unavailable()
     }
 
     async fn get_and_delete(&self, _key: &str) -> Result<Option<String>, KeyValueError> {

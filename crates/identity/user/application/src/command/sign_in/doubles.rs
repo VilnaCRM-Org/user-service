@@ -130,6 +130,10 @@ impl TokenGenerator for FixedTokens {
     fn generate(&self, byte_length: usize) -> String {
         format!("token-{byte_length}")
     }
+
+    fn generate_url_safe(&self, byte_length: usize) -> String {
+        format!("token-{byte_length}")
+    }
 }
 
 impl TokenHash for FixedTokens {

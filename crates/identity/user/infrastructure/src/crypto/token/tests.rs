@@ -48,6 +48,31 @@ fn generates_hex_of_twice_the_byte_length(#[case] byte_length: usize, #[case] he
     );
 }
 
+#[rstest]
+#[case(0, 0)]
+#[case(1, 2)]
+#[case(32, 43)]
+fn generates_unpadded_url_safe_base64(#[case] byte_length: usize, #[case] length: usize) {
+    let token = RandomTokenGenerator::new().generate_url_safe(byte_length);
+
+    assert_eq!(token.len(), length);
+    assert!(
+        token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    );
+}
+
+#[test]
+fn url_safe_tokens_differ() {
+    let generator = RandomTokenGenerator::new();
+
+    assert_ne!(
+        generator.generate_url_safe(16),
+        generator.generate_url_safe(16)
+    );
+}
+
 #[test]
 fn generated_tokens_differ() {
     let generator = RandomTokenGenerator::new();

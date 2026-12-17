@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use redis::aio::MultiplexedConnection;
 use redis::{FromRedisValue, Script};
-use shared_domain::port::kv::{KeyValueError, KeyValueStore, Window};
+use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
 use tokio::sync::Mutex;
 
 mod endpoint;
@@ -21,6 +21,8 @@ pub use endpoint::{InvalidValkeyUrl, ValkeyEndpoint};
 /// The increment-with-window script, loaded by its digest.
 static INCREMENT: LazyLock<Script> =
     LazyLock::new(|| Script::new(include_str!("valkey/script.lua")));
+static FAILURE: LazyLock<Script> =
+    LazyLock::new(|| Script::new(include_str!("valkey/failure.lua")));
 
 /// How to reach Valkey.
 #[derive(Clone)]
@@ -178,6 +180,27 @@ impl ValkeyStore {
         Ok(window_of(reply))
     }
 
+    async fn failure(
+        &self,
+        counter: &str,
+        lock: &str,
+        limits: FailureLimits,
+    ) -> Result<bool, KeyValueError> {
+        let locked: i64 = self
+            .run(async |mut connection| {
+                FAILURE
+                    .key(counter)
+                    .key(lock)
+                    .arg(millis(limits.window))
+                    .arg(i64::try_from(limits.max_attempts).unwrap_or(i64::MAX))
+                    .arg(millis(limits.lock_ttl))
+                    .invoke_async(&mut connection)
+                    .await
+            })
+            .await?;
+        Ok(locked == 1)
+    }
+
     async fn store_if_absent(
         &self,
         key: &str,
@@ -266,6 +289,15 @@ impl KeyValueStore for ValkeyStore {
 
     async fn get_and_delete(&self, key: &str) -> Result<Option<String>, KeyValueError> {
         self.take(key).await
+    }
+
+    async fn count_failure(
+        &self,
+        counter: &str,
+        lock: &str,
+        limits: FailureLimits,
+    ) -> Result<bool, KeyValueError> {
+        self.failure(counter, lock, limits).await
     }
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
