@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use shared_infrastructure::persistence::{MIGRATOR, PostgresSettings, connect_lazy};
+use shared_infrastructure::persistence::{MIGRATOR, PostgresSettings, UnitOfWork, connect_lazy};
 use sqlx::pool::PoolConnection;
 use sqlx::{PgPool, Postgres, Row as _};
 use tokio::time::Instant;
@@ -172,4 +172,63 @@ async fn the_pool_never_holds_more_connections_than_max_connections() {
     assert!(matches!(second, Err(sqlx::Error::PoolTimedOut)));
     assert!(waited >= acquire_timeout, "{waited:?}");
     assert!(third.is_ok());
+}
+
+#[tokio::test]
+async fn a_unit_of_work_makes_its_changes_visible_only_after_the_commit() {
+    let pool = connect_lazy(&support::postgres_settings()).unwrap();
+    let mut work = UnitOfWork::begin(&pool).await.unwrap();
+    sqlx::query("CREATE TEMP TABLE IF NOT EXISTS uow_probe (id int)")
+        .execute(work.connection())
+        .await
+        .unwrap();
+    let inside: i64 = sqlx::query_scalar("SELECT count(*) FROM uow_probe")
+        .fetch_one(work.connection())
+        .await
+        .unwrap();
+
+    work.commit().await.unwrap();
+
+    assert_eq!(inside, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_rolled_back_unit_of_work_leaves_nothing_behind(pool: PgPool) {
+    sqlx::query("CREATE TABLE uow_rows (id int)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut work = UnitOfWork::begin(&pool).await.unwrap();
+    sqlx::query("INSERT INTO uow_rows VALUES (1)")
+        .execute(work.connection())
+        .await
+        .unwrap();
+    work.rollback().await.unwrap();
+    let mut committed = UnitOfWork::begin(&pool).await.unwrap();
+    sqlx::query("INSERT INTO uow_rows VALUES (2)")
+        .execute(committed.connection())
+        .await
+        .unwrap();
+    committed.commit().await.unwrap();
+
+    let ids: Vec<i32> = sqlx::query_scalar("SELECT id FROM uow_rows ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(ids, [2]);
+}
+
+#[tokio::test]
+async fn statements_work_on_a_pool_without_a_statement_cache() {
+    let pool = connect_lazy(&support::postgres_settings()).unwrap();
+
+    for round in 0..5_i32 {
+        let echoed: i32 = sqlx::query_scalar("SELECT $1::int")
+            .bind(round)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(echoed, round);
+    }
 }

@@ -15,6 +15,7 @@ A service that adds variables for its own adapters adds their rows here. The syn
 | `APP_PORT` | integer 0 to 65535 (0 = any free port, for tests) | `8081` | no | `service serve`, `service healthcheck`; compose | listener `:8081` in the Caddyfile |
 | `LOG_LEVEL` | `tracing` filter directives | `info` | no | `service serve` (the other commands write plain text) | none |
 | `DATABASE_URL` | `postgres://` or `postgresql://` URL | none | yes for `serve`, `migrate`, `migrate revert`, `check-config` | `service`; `sqlx-cli`; `#[sqlx::test]`; the end-to-end world | `DB_URL` |
+| `DATABASE_MIGRATION_URL` | `postgres://` or `postgresql://` URL | `DATABASE_URL` | no | `service migrate`, `service migrate revert` (a direct connection: a host named `pooler` or `pgbouncer` is refused) | none |
 | `DATABASE_MAX_CONNECTIONS` | integer 1 to 100 | `10` | no | `service` | none |
 | `DATABASE_ACQUIRE_TIMEOUT` | duration | `2s` | no | `service` | none |
 | `DATABASE_STATEMENT_TIMEOUT` | duration, `1ms` to `24d` (`0`, a value below `1ms` and a value above `24d` are rejected) | `5s` | no | `service`, including `service migrate` (see [Migrations and rollback](operations.md#migrations-and-rollback)) | none |
@@ -130,7 +131,13 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `ACCOUNT_NOTIFICATIONS_ENABLED` | `false` | Whether account notifications are published |
 | `PROCESSED_MESSAGE_TTL_SECONDS` | `604800` | Seconds a processed message is remembered for idempotence |
 | `PROCESSED_MESSAGE_LEASE_SECONDS` | `300` | Seconds a message being processed is leased to one worker |
+| `OUTBOX_BATCH_SIZE` | `100` | Outbox rows the relay publishes per round |
+| `OUTBOX_POLL_INTERVAL_MS` | `1000` | Milliseconds the relay waits when a round found nothing to publish or the broker failed |
+| `WORKER_HEARTBEAT_FILE` | `/tmp/user-service-worker.heartbeat` | File that a worker loop touches once per round; `service healthcheck --worker` reads its age |
+| `WORKER_HEARTBEAT_MAX_AGE_SECONDS` | `60` | Seconds after which the heartbeat file of a worker counts as stale |
 | `OUTBOX_PUBLISHED_RETENTION_DAYS` | `7` | Days a published outbox row is kept before `reap` removes it |
+| `CONSUMER_MAX_ATTEMPTS` | `3` | Handling attempts of one message, the first included, before it goes to the dead-letter topic |
+| `CONSUMER_POLL_WAIT_MS` | `1000` | Milliseconds one poll of the consumer waits for records, and its rest after a failed poll |
 | `FEATURE_FLAGS_OFREP_URL` | empty | Base URL of the OFREP flag relay; every flag takes its default when empty |
 | `FEATURE_FLAGS_TIMEOUT` | `200ms` | Timeout of one flag evaluation |
 | `GATEWAY_CLIENT_IP_HEADER` | `x-forwarded-for` | Header in which the trusted gateway passes the client address (PHP TRUSTED_HEADERS) |

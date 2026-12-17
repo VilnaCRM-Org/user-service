@@ -272,6 +272,33 @@ fn the_migrate_and_healthcheck_settings_are_bound_to_their_variables() {
     assert!(host.is_hide_env_values_set());
 }
 
+#[test]
+fn redrive_refuses_a_limit_of_zero() {
+    let error = parse(&["redrive", "--topic", "t", "--limit", "0"]).unwrap_err();
+
+    assert_eq!(error.kind(), ErrorKind::ValueValidation);
+}
+
+#[test]
+fn healthcheck_reads_the_heartbeat_of_a_worker() {
+    let cli = parse(&[
+        "healthcheck",
+        "--worker",
+        "--heartbeat-file",
+        "/tmp/beat",
+        "--heartbeat-max-age",
+        "30",
+    ])
+    .unwrap();
+
+    let Command::Healthcheck(args) = cli.command else {
+        panic!("the subcommand is healthcheck");
+    };
+    assert!(args.worker);
+    assert_eq!(args.heartbeat_file.as_deref(), Some("/tmp/beat"));
+    assert_eq!(args.heartbeat_max_age.as_deref(), Some("30"));
+}
+
 #[rstest]
 #[case(&["serve"], "serve")]
 #[case(&["migrate"], "migrate")]

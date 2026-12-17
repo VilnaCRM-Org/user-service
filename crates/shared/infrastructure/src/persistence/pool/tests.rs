@@ -1,3 +1,5 @@
+use sqlx::ConnectOptions as _;
+
 use super::*;
 
 #[test]
@@ -59,4 +61,19 @@ async fn a_valid_url_gives_a_pool_that_has_not_connected() {
         pool.options().get_acquire_timeout(),
         Duration::from_millis(100)
     );
+}
+
+#[tokio::test]
+async fn the_pool_keeps_no_statement_cache() {
+    let settings = PostgresSettings {
+        url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
+        max_connections: 1,
+        acquire_timeout: Duration::from_millis(100),
+        statement_timeout: Duration::from_secs(1),
+    };
+
+    let pool = connect_lazy(&settings).unwrap();
+    let url = pool.connect_options().to_url_lossy();
+
+    assert!(url.query().unwrap().contains("statement-cache-capacity=0"));
 }

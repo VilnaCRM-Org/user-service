@@ -126,3 +126,55 @@ fn an_unspecified_listener_is_probed_on_the_loopback_interface() {
     assert_eq!(alive, Some(0));
     assert_eq!(finished.code, Some(0));
 }
+
+#[test]
+fn a_worker_is_alive_while_its_heartbeat_file_is_fresh_and_dead_without_one() {
+    let scratch = Scratch::new();
+    let file = std::env::temp_dir().join(format!("worker-heartbeat-{}", std::process::id()));
+    std::fs::write(&file, b"").unwrap();
+    let path = file.to_string_lossy().into_owned();
+
+    let fresh = scratch
+        .run(&["healthcheck", "--worker", "--heartbeat-file", &path], &[])
+        .status
+        .code();
+    let too_old = scratch
+        .run(
+            &[
+                "healthcheck",
+                "--worker",
+                "--heartbeat-file",
+                &path,
+                "--heartbeat-max-age",
+                "1",
+            ],
+            &[],
+        )
+        .status
+        .code();
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    let stale = scratch
+        .run(
+            &[
+                "healthcheck",
+                "--worker",
+                "--heartbeat-file",
+                &path,
+                "--heartbeat-max-age",
+                "1",
+            ],
+            &[],
+        )
+        .status
+        .code();
+    drop(std::fs::remove_file(&file));
+    let missing = scratch
+        .run(&["healthcheck", "--worker", "--heartbeat-file", &path], &[])
+        .status
+        .code();
+
+    assert_eq!(fresh, Some(0));
+    assert_eq!(too_old, Some(0));
+    assert_eq!(stale, Some(1));
+    assert_eq!(missing, Some(1));
+}

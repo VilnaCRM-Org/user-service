@@ -46,11 +46,11 @@ pub enum Command {
     /// Ask a running service whether it is alive (on the loopback interface or the `APP_HOST` address).
     Healthcheck(HealthcheckArgs),
     /// Publish the unpublished outbox rows to Kafka until stopped.
-    OutboxRelay,
+    OutboxRelay(WorkerArgs),
     /// Send the pending mails over SMTP until stopped.
     MailRelay,
     /// Consume the domain events and run their subscribers until stopped.
-    Consume,
+    Consume(WorkerArgs),
     /// Delete the expired and the published rows that are past their retention.
     Reap(ReapArgs),
     /// Republish the messages of a dead-letter topic.
@@ -70,9 +70,9 @@ impl Command {
             Self::OpenapiExport(_) => "openapi-export",
             Self::GraphqlExport(_) => "graphql-export",
             Self::Healthcheck(_) => "healthcheck",
-            Self::OutboxRelay => "outbox-relay",
+            Self::OutboxRelay(_) => "outbox-relay",
             Self::MailRelay => "mail-relay",
-            Self::Consume => "consume",
+            Self::Consume(_) => "consume",
             Self::Reap(_) => "reap",
             Self::Redrive(_) => "redrive",
             Self::ReplayOutbox(_) => "replay-outbox",
@@ -91,20 +91,40 @@ pub struct ReapArgs {
 /// Arguments of `redrive`.
 #[derive(Debug, Clone, Args)]
 pub struct RedriveArgs {
+    /// The worker settings.
+    #[command(flatten)]
+    pub worker: WorkerArgs,
     /// The topic whose dead-letter topic is read.
     #[arg(long)]
     pub topic: String,
     /// The most messages to republish.
-    #[arg(long)]
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     pub limit: u32,
     /// List the messages without republishing them.
     #[arg(long)]
     pub dry_run: bool,
 }
 
+/// Settings of the worker commands: the log filter, the database and Kafka.
+#[derive(Debug, Clone, Default, Args)]
+pub struct WorkerArgs {
+    /// `tracing` filter directives of the log output (default `info`).
+    #[arg(long = "log-level", env = "LOG_LEVEL", hide_env_values = true)]
+    pub log_level: Option<String>,
+    /// Settings of the PostgreSQL pool.
+    #[command(flatten)]
+    pub database: DatabaseArgs,
+    /// Kafka and event delivery.
+    #[command(flatten)]
+    pub kafka: KafkaArgs,
+}
+
 /// Arguments of `replay-outbox`.
 #[derive(Debug, Clone, Args)]
 pub struct ReplayArgs {
+    /// The worker settings.
+    #[command(flatten)]
+    pub worker: WorkerArgs,
     /// First instant of the range (RFC 3339).
     #[arg(long)]
     pub from: String,
@@ -242,6 +262,14 @@ pub struct MigrateArgs {
     /// Settings of the PostgreSQL pool.
     #[command(flatten)]
     pub database: DatabaseArgs,
+    /// Direct (not pooled) URL that the migrations use; `DATABASE_URL` when absent. A host that
+    /// names the pooler is refused.
+    #[arg(
+        long = "migration-url",
+        env = "DATABASE_MIGRATION_URL",
+        hide_env_values = true
+    )]
+    pub migration_url: Option<String>,
     /// How long to wait for the database, one attempt per second (default 30s).
     #[arg(
         long = "wait-timeout",
@@ -272,6 +300,23 @@ pub struct HealthcheckArgs {
     /// unspecified address such as `0.0.0.0` (default `127.0.0.1`).
     #[arg(long = "host", env = "APP_HOST", hide_env_values = true)]
     pub host: Option<String>,
+    /// Check the heartbeat file of a worker (`outbox-relay`, `consume`) instead of the HTTP service.
+    #[arg(long)]
+    pub worker: bool,
+    /// The heartbeat file of the worker (default `/tmp/user-service-worker.heartbeat`).
+    #[arg(
+        long = "heartbeat-file",
+        env = "WORKER_HEARTBEAT_FILE",
+        hide_env_values = true
+    )]
+    pub heartbeat_file: Option<String>,
+    /// Seconds after which the heartbeat counts as stale (default 60).
+    #[arg(
+        long = "heartbeat-max-age",
+        env = "WORKER_HEARTBEAT_MAX_AGE_SECONDS",
+        hide_env_values = true
+    )]
+    pub heartbeat_max_age: Option<String>,
 }
 
 #[cfg(test)]

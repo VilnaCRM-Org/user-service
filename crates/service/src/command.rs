@@ -13,11 +13,16 @@ use crate::graphql::schema;
 use crate::openapi;
 
 pub mod check_config;
+pub mod consume;
 pub mod export;
 pub mod healthcheck;
 pub mod migrate;
 pub mod not_wired;
+pub mod outbox_relay;
+pub mod redrive;
+pub mod replay_outbox;
 pub mod serve;
+pub mod worker;
 
 /// Exit status of a command that failed while running.
 const FAILURE: u8 = 1;
@@ -36,12 +41,11 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
             export::run(|| Ok::<_, Infallible>(schema::sdl()), &args, stdout, stderr)
         }
         Command::Healthcheck(args) => healthcheck::run(&args),
-        unwired @ (Command::OutboxRelay
-        | Command::MailRelay
-        | Command::Consume
-        | Command::Reap(_)
-        | Command::Redrive(_)
-        | Command::ReplayOutbox(_)) => not_wired::run(unwired.name(), stderr),
+        Command::OutboxRelay(args) => outbox_relay::run(&args),
+        Command::Consume(args) => consume::run(&args),
+        Command::Redrive(args) => redrive::run(&args, stdout, stderr),
+        Command::ReplayOutbox(args) => replay_outbox::run(&args, stdout, stderr),
+        unwired @ (Command::MailRelay | Command::Reap(_)) => not_wired::run(unwired.name(), stderr),
     }
 }
 

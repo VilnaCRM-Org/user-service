@@ -1,0 +1,89 @@
+use super::*;
+use crate::cli::{DatabaseArgs, WorkerArgs};
+use crate::config::kafka::KafkaArgs;
+
+fn args(dry_run: bool) -> RedriveArgs {
+    RedriveArgs {
+        worker: WorkerArgs {
+            database: DatabaseArgs {
+                url: Some("postgres://app:pw@127.0.0.1:1/app".to_owned()),
+                ..DatabaseArgs::default()
+            },
+            kafka: KafkaArgs {
+                bootstrap_servers: Some("127.0.0.1:1".to_owned()),
+                delivery_timeout: Some("100".to_owned()),
+                ..KafkaArgs::default()
+            },
+            ..WorkerArgs::default()
+        },
+        topic: "user.events.v1".to_owned(),
+        limit: 5,
+        dry_run,
+    }
+}
+
+fn entry(event_id: Option<&str>) -> RedriveEntry {
+    RedriveEntry {
+        topic: "user.events.v1.dlq".to_owned(),
+        position: (2, 41),
+        event_id: event_id.map(str::to_owned),
+        event_type: event_id.map(|_| "user.registered".to_owned()),
+        error_class: Some("transient".to_owned()),
+        attempts: None,
+    }
+}
+
+#[test]
+fn a_dead_letter_is_one_line_with_a_dash_for_a_missing_header() {
+    assert_eq!(
+        line(&entry(Some("e1"))),
+        "user.events.v1.dlq[2]@41 event_id=e1 type=user.registered class=transient attempts=-"
+    );
+    assert_eq!(
+        line(&entry(None)),
+        "user.events.v1.dlq[2]@41 event_id=- type=- class=transient attempts=-"
+    );
+}
+
+#[test]
+fn a_dry_run_ends_with_the_number_listed_and_a_redrive_with_the_number_republished() {
+    let report = RedriveReport {
+        entries: vec![entry(Some("e1")), entry(Some("e2"))],
+        republished: 2,
+    };
+
+    assert!(render(&report, true).ends_with("\nlisted 2 message(s)"));
+    assert!(render(&report, false).ends_with("\nredriven 2 message(s)"));
+    assert_eq!(render(&report, true).lines().count(), 3);
+}
+
+#[test]
+fn an_empty_report_is_only_the_summary() {
+    assert_eq!(
+        render(&RedriveReport::default(), true),
+        "listed 0 message(s)"
+    );
+}
+
+#[test]
+fn an_invalid_configuration_is_status_2() {
+    let mut invalid = args(true);
+    invalid.worker.database.url = None;
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+
+    let status = run(&invalid, &mut stdout, &mut stderr);
+
+    assert_eq!(status, ExitCode::from(2));
+}
+
+#[test]
+fn an_unreachable_broker_is_status_1_with_one_error_line() {
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+
+    let status = run(&args(false), &mut stdout, &mut stderr);
+
+    assert_eq!(status, ExitCode::from(1));
+    assert_eq!(stdout, Vec::<u8>::new());
+    let message = String::from_utf8(stderr).unwrap();
+    assert!(message.starts_with("error: the redrive stopped after 0 message(s)"));
+}

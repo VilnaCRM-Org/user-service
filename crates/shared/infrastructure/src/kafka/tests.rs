@@ -1,0 +1,156 @@
+//! Tests of the connection settings, with the in-memory broker of the client.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use krafka::KrafkaError;
+use krafka::testing::FakeBroker;
+use rstest::rstest;
+
+use super::*;
+
+/// Topic that the test broker holds with one partition.
+pub(crate) const TOPIC: &str = "user.events.v1";
+
+/// Time-out of every client call of these tests.
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// The limit of every awaited call of a test.
+const TEST_LIMIT: Duration = Duration::from_secs(60);
+
+/// The settings of the adapters of these tests.
+pub(crate) fn settings(security: KafkaSecurity) -> KafkaSettings {
+    KafkaSettings {
+        bootstrap_servers: "localhost:9092".to_owned(),
+        client_id: "user-service".to_owned(),
+        security,
+        request_timeout: REQUEST_TIMEOUT,
+    }
+}
+
+/// Awaits `future` within [`TEST_LIMIT`].
+pub(crate) async fn bounded_test<F: Future>(future: F) -> F::Output {
+    tokio::time::timeout(TEST_LIMIT, future)
+        .await
+        .expect("the call must end on its own")
+}
+
+/// An in-memory broker of one node that holds the topics of the tests with one partition each.
+pub(crate) struct Broker {
+    pub(crate) fake: Arc<FakeBroker>,
+}
+
+impl Broker {
+    pub(crate) fn start(topics: &[&str]) -> Self {
+        let fake = FakeBroker::start_in_memory(1);
+        for topic in topics {
+            assert!(fake.create_topic(topic, 1));
+        }
+        Self {
+            fake: Arc::new(fake),
+        }
+    }
+
+    /// The connector of the plaintext test settings on this broker.
+    pub(crate) fn connector(&self) -> Connector {
+        let fake = Arc::clone(&self.fake);
+        Connector::with_builder(settings(KafkaSecurity::Plaintext), move || fake.kafka())
+    }
+}
+
+fn credentials(mechanism: SaslMechanism) -> SaslCredentials {
+    SaslCredentials {
+        mechanism,
+        username: "writer".to_owned(),
+        password: "not-a-real-pass".to_owned(),
+    }
+}
+
+#[test]
+fn the_debug_output_of_credentials_hides_the_password() {
+    let shown = format!("{:?}", credentials(SaslMechanism::Plain));
+
+    assert!(shown.contains("writer"));
+    assert!(shown.contains("<redacted>"));
+    assert!(!shown.contains("not-a-real-pass"));
+}
+
+#[test]
+fn a_connector_shows_no_secret_in_its_debug_output() {
+    let connector = Connector::new(settings(KafkaSecurity::SaslSsl(credentials(
+        SaslMechanism::ScramSha512,
+    ))));
+
+    let shown = format!("{connector:?}");
+
+    assert!(shown.contains("user-service"));
+    assert!(!shown.contains("not-a-real-pass"));
+}
+
+#[rstest]
+#[case::plaintext(KafkaSecurity::Plaintext)]
+#[case::ssl(KafkaSecurity::Ssl)]
+#[case::plain(KafkaSecurity::SaslPlaintext(credentials(SaslMechanism::Plain)))]
+#[case::scram_256(KafkaSecurity::SaslPlaintext(credentials(SaslMechanism::ScramSha256)))]
+#[case::scram_512(KafkaSecurity::SaslSsl(credentials(SaslMechanism::ScramSha512)))]
+fn every_security_protocol_has_a_client_configuration(#[case] security: KafkaSecurity) {
+    let _config = auth_config(&security);
+}
+
+#[test]
+fn a_client_error_is_classified_by_what_failed() {
+    let tls = KrafkaError::auth("TLS handshake failed: unknown issuer");
+    let credentials = KrafkaError::auth("SASL authentication failed");
+    let timeout = KrafkaError::Timeout {
+        operation: "metadata".to_owned(),
+    };
+    let other = KrafkaError::config("bad");
+
+    assert_eq!(Failure::of(&tls), Failure::Tls);
+    assert_eq!(Failure::of(&credentials), Failure::Credentials);
+    assert_eq!(Failure::of(&timeout), Failure::Timeout);
+    assert_eq!(Failure::of(&other), Failure::Broker);
+    assert_eq!(Failure::from(other), Failure::Broker);
+}
+
+#[rstest]
+#[case(Failure::Tls, "tls")]
+#[case(Failure::Credentials, "credentials")]
+#[case(Failure::Timeout, "timeout")]
+#[case(Failure::Broker, "broker")]
+fn a_failure_is_logged_as_a_fixed_word_and_is_unavailable(
+    #[case] failure: Failure,
+    #[case] word: &str,
+) {
+    assert_eq!(failure.word(), word);
+    assert_eq!(failure.log("publish"), MessagingError::Unavailable);
+}
+
+#[tokio::test]
+async fn a_connection_to_the_test_broker_is_made_with_the_settings() {
+    let broker = Broker::start(&[TOPIC]);
+
+    let connected = bounded_test(broker.connector().connect()).await;
+
+    assert!(connected.is_ok());
+    drop(connected);
+}
+
+#[tokio::test(start_paused = true)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test needs an address that accepts and never answers"
+)]
+async fn a_connection_to_a_silent_address_ends_within_the_request_timeout() {
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = silent.local_addr().unwrap();
+    let connector = Connector::new(KafkaSettings {
+        bootstrap_servers: address.to_string(),
+        ..settings(KafkaSecurity::Plaintext)
+    });
+
+    let failure = bounded_test(connector.connect()).await.unwrap_err();
+
+    assert!(matches!(failure, Failure::Timeout | Failure::Broker));
+    drop(silent);
+}

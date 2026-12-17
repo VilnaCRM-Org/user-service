@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+krafka.workspace = true
 moka.workspace = true
 object_store.workspace = true
 open-feature.workspace = true
@@ -18,12 +19,16 @@ redis.workspace = true
 shared-domain.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
+krafka = { workspace = true, features = ["test-broker"] }
 rstest.workspace = true
+test-support.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

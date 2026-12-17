@@ -10,7 +10,11 @@ mod flags;
 #[cfg(test)]
 mod id;
 #[cfg(test)]
+mod outbox;
+#[cfg(test)]
 mod persistence;
+#[cfg(test)]
+mod processed_messages;
 #[cfg(test)]
 mod storage;
 #[cfg(test)]

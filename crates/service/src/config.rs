@@ -11,12 +11,12 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use shared_infrastructure::persistence::{
-    MAX_STATEMENT_TIMEOUT, MIN_STATEMENT_TIMEOUT, PostgresSettings,
+    MAX_STATEMENT_TIMEOUT, MIN_STATEMENT_TIMEOUT, PostgresSettings, ensure_direct_url,
 };
 use sqlx::postgres::PgConnectOptions;
 use tracing_subscriber::EnvFilter;
 
-use crate::cli::{DatabaseArgs, MigrateArgs, ServeArgs};
+use crate::cli::{DatabaseArgs, MigrateArgs, ServeArgs, WorkerArgs};
 
 pub mod app;
 pub mod auth;
@@ -44,6 +44,7 @@ use limits::{LimitsSettings, RateLimitsSettings};
 use mail::MailSettings;
 use passkey::PasskeySettings;
 use read::{Collector, Parsed};
+use shared_infrastructure::kafka::KafkaSettings as KafkaClientSettings;
 use social::SocialSettings;
 use tokens::TokensSettings;
 use valkey::ValkeySettings;
@@ -263,15 +264,85 @@ impl MigrateSettings {
     /// Returns every problem found, each naming its environment variable.
     pub fn from_args(args: &MigrateArgs) -> Result<Self, ConfigErrors> {
         let mut collector = Collector::default();
-        let database = database(&mut collector, &args.database);
+        let url_variable = if args.migration_url.is_some() {
+            "DATABASE_MIGRATION_URL"
+        } else {
+            "DATABASE_URL"
+        };
+        let effective = DatabaseArgs {
+            url: args
+                .migration_url
+                .clone()
+                .or_else(|| args.database.url.clone()),
+            ..args.database.clone()
+        };
+        let database = database(&mut collector, &effective);
+        for problem in &mut collector.problems {
+            if problem.variable == "DATABASE_URL" {
+                problem.variable = url_variable;
+            }
+        }
         let wait = collector.collect(
             "DATABASE_WAIT_TIMEOUT",
             duration(args.wait_timeout.as_deref(), Duration::from_secs(30)),
         );
-        match (database, wait) {
-            (Some(database), Some(wait_timeout)) => Ok(Self {
+        // The migrator holds an advisory lock that a pooler in transaction mode cannot keep, so a
+        // host that names the pooler is refused whichever variable supplied it.
+        let direct = database.as_ref().and_then(|settings| {
+            collector.collect(
+                url_variable,
+                ensure_direct_url(&settings.url).map_err(|error| error.to_string()),
+            )
+        });
+        match (database, wait, direct) {
+            (Some(database), Some(wait_timeout), Some(())) => Ok(Self {
                 database,
                 wait_timeout,
+            }),
+            _ => Err(ConfigErrors(collector.problems)),
+        }
+    }
+}
+
+/// The settings of the worker commands (`outbox-relay`, `replay-outbox`, `consume`, `redrive`): the
+/// log filter, the database and Kafka.
+#[derive(Debug, Clone)]
+pub struct WorkerSettings {
+    /// `tracing` filter directives.
+    pub log_level: String,
+    /// PostgreSQL pool settings.
+    pub database: PostgresSettings,
+    /// Kafka and event delivery.
+    pub kafka: KafkaSettings,
+    /// The connection settings of the Kafka clients, derived from `kafka`.
+    pub client: KafkaClientSettings,
+}
+
+impl WorkerSettings {
+    /// Parses and validates the variables of a worker.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem found, each naming its environment variable.
+    pub fn from_args(args: &WorkerArgs) -> Result<Self, ConfigErrors> {
+        let mut collector = Collector::default();
+        let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
+        let database = database(&mut collector, &args.database);
+        let kafka = KafkaSettings::parse(&mut collector, &args.kafka);
+        let client = kafka.as_ref().and_then(|kafka| {
+            kafka
+                .client()
+                .map_err(|(variable, reason)| {
+                    collector.problems.push(ConfigProblem { variable, reason });
+                })
+                .ok()
+        });
+        match (log_level, database, kafka, client) {
+            (Some(log_level), Some(database), Some(kafka), Some(client)) => Ok(Self {
+                log_level,
+                database,
+                kafka,
+                client,
             }),
             _ => Err(ConfigErrors(collector.problems)),
         }

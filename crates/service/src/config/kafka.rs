@@ -2,6 +2,10 @@
 
 use std::time::Duration;
 
+use shared_infrastructure::kafka::{
+    KafkaSecurity, KafkaSettings as KafkaClientSettings, SaslCredentials, SaslMechanism,
+};
+
 use super::catalogue::{Fallback, group};
 use super::read::{self, Secret};
 
@@ -37,7 +41,71 @@ group! {
             "Seconds a processed message is remembered for idempotence";
         processed_message_lease: Duration = "PROCESSED_MESSAGE_LEASE_SECONDS" "processed-message-lease-seconds", Fallback::Value("300"), read::seconds(1..=86_400),
             "Seconds a message being processed is leased to one worker";
+        outbox_batch_size: u32 = "OUTBOX_BATCH_SIZE" "outbox-batch-size", Fallback::Value("100"), read::int(1..=1000),
+            "Outbox rows the relay publishes per round";
+        outbox_poll_interval: Duration = "OUTBOX_POLL_INTERVAL_MS" "outbox-poll-interval-ms", Fallback::Value("1000"), read::millis(10..=60_000),
+            "Milliseconds the relay waits when a round found nothing to publish or the broker failed";
+        worker_heartbeat_file: String = "WORKER_HEARTBEAT_FILE" "worker-heartbeat-file", Fallback::Value("/tmp/user-service-worker.heartbeat"), read::non_empty,
+            "File that a worker loop touches once per round; `service healthcheck --worker` reads its age";
+        worker_heartbeat_max_age: Duration = "WORKER_HEARTBEAT_MAX_AGE_SECONDS" "worker-heartbeat-max-age-seconds", Fallback::Value("60"), read::seconds(1..=3600),
+            "Seconds after which the heartbeat file of a worker counts as stale";
         outbox_retention_days: u32 = "OUTBOX_PUBLISHED_RETENTION_DAYS" "outbox-published-retention-days", Fallback::Value("7"), read::int(1..=365),
             "Days a published outbox row is kept before `reap` removes it";
+        consumer_max_attempts: u32 = "CONSUMER_MAX_ATTEMPTS" "consumer-max-attempts", Fallback::Value("3"), read::int(1..=20),
+            "Handling attempts of one message, the first included, before it goes to the dead-letter topic";
+        consumer_poll_wait: Duration = "CONSUMER_POLL_WAIT_MS" "consumer-poll-wait-ms", Fallback::Value("1000"), read::millis(10..=60_000),
+            "Milliseconds one poll of the consumer waits for records, and its rest after a failed poll";
     }
 }
+
+impl KafkaSettings {
+    /// The connection settings of the Kafka clients.
+    ///
+    /// # Errors
+    ///
+    /// The problem of `KAFKA_SASL_MECHANISM` or of `KAFKA_SASL_USERNAME` when the protocol is a SASL
+    /// one and the mechanism is not one of `PLAIN`, `SCRAM-SHA-256` and `SCRAM-SHA-512` or the user
+    /// name is empty. The reason never holds a value.
+    pub fn client(&self) -> Result<KafkaClientSettings, (&'static str, String)> {
+        let security = match self.security_protocol.as_str() {
+            "ssl" => KafkaSecurity::Ssl,
+            "sasl_plaintext" => KafkaSecurity::SaslPlaintext(self.credentials()?),
+            "sasl_ssl" => KafkaSecurity::SaslSsl(self.credentials()?),
+            _ => KafkaSecurity::Plaintext,
+        };
+        Ok(KafkaClientSettings {
+            bootstrap_servers: self.bootstrap_servers.clone(),
+            client_id: self.client_id.clone(),
+            security,
+            request_timeout: self.delivery_timeout,
+        })
+    }
+
+    fn credentials(&self) -> Result<SaslCredentials, (&'static str, String)> {
+        let mechanism = match self.sasl_mechanism.to_ascii_uppercase().as_str() {
+            "PLAIN" => SaslMechanism::Plain,
+            "SCRAM-SHA-256" => SaslMechanism::ScramSha256,
+            "SCRAM-SHA-512" => SaslMechanism::ScramSha512,
+            _ => {
+                return Err((
+                    "KAFKA_SASL_MECHANISM",
+                    "must be PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512 with a SASL protocol".to_owned(),
+                ));
+            }
+        };
+        if self.sasl_username.is_empty() {
+            return Err((
+                "KAFKA_SASL_USERNAME",
+                "must be set with a SASL protocol".to_owned(),
+            ));
+        }
+        Ok(SaslCredentials {
+            mechanism,
+            username: self.sasl_username.clone(),
+            password: self.sasl_password.expose().to_owned(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;
