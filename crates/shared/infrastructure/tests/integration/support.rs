@@ -57,3 +57,8 @@ pub(crate) fn bucket_settings(prefix: &str) -> shared_infrastructure::storage::S
         timeout: Duration::from_secs(10),
     }
 }
+
+/// The OFREP URL of the GO Feature Flag relay of the test stack.
+pub(crate) fn flags_url() -> String {
+    env("FEATURE_FLAGS_OFREP_URL")
+}

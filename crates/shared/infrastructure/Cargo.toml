@@ -12,11 +12,14 @@ repository.workspace = true
 async-trait.workspace = true
 moka.workspace = true
 object_store.workspace = true
+open-feature.workspace = true
+open-feature-ofrep.workspace = true
 redis.workspace = true
 shared-domain.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]

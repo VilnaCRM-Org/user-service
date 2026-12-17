@@ -7,6 +7,7 @@
 pub mod bus;
 pub mod cache;
 pub mod clock;
+pub mod flags;
 pub mod id;
 pub mod persistence;
 pub mod storage;

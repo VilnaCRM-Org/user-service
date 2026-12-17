@@ -6,6 +6,8 @@ mod cache;
 #[cfg(test)]
 mod clock;
 #[cfg(test)]
+mod flags;
+#[cfg(test)]
 mod id;
 #[cfg(test)]
 mod persistence;

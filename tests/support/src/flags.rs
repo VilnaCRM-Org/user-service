@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
+use shared_domain::port::flags::FlagEvaluator;
+
 /// A flag evaluator whose flags a test sets.
 ///
 /// An unset flag takes the default the caller passes, as an unknown flag does at the relay. A
@@ -42,7 +44,7 @@ impl FakeFlags {
 
     /// The value of `flag`, or `default` when it is unset or the relay is down.
     #[must_use]
-    pub fn evaluate(&self, flag: &str, default: bool) -> bool {
+    pub fn value_of(&self, flag: &str, default: bool) -> bool {
         if self.failing {
             return default;
         }
@@ -52,6 +54,13 @@ impl FakeFlags {
             .get(flag)
             .copied()
             .unwrap_or(default)
+    }
+}
+
+#[async_trait::async_trait]
+impl FlagEvaluator for FakeFlags {
+    async fn evaluate(&self, key: &str, default: bool) -> bool {
+        self.value_of(key, default)
     }
 }
 
