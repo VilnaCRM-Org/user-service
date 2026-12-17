@@ -22,7 +22,7 @@ const DETAIL_PARTIAL: &str = "The partial parameter must be either true or false
 pub async fn validate_query(request: Request, next: Next) -> Response {
     if request.uri().path() == USERS_PATH {
         let pairs = Query::<Vec<(String, String)>>::try_from_uri(request.uri())
-            .map_or_else(|_rejection| Vec::new(), |query| query.0);
+            .map_or_default(|query| query.0);
         if let Some(problem) = violation(&pairs) {
             return problem.into_response();
         }

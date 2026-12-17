@@ -247,11 +247,13 @@ impl Problem {
     /// The 404 problem of a missing resource; title and detail are `error.not.found.http`.
     #[must_use]
     pub fn not_found() -> Self {
-        let mut problem = Self::translated(StatusCode::NOT_FOUND, KEY_NOT_FOUND, Vec::new());
+        let mut problem = Self::new(StatusCode::NOT_FOUND).with_detail(KEY_NOT_FOUND);
         problem.title = KEY_NOT_FOUND;
-        if let Some(translation) = problem.extra_mut().translation.as_mut() {
-            translation.title_too = true;
-        }
+        problem.extra_mut().translation = Some(Translation {
+            key: KEY_NOT_FOUND,
+            args: Vec::new(),
+            title_too: true,
+        });
         problem
     }
 

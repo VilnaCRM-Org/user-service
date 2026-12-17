@@ -86,7 +86,16 @@ pub fn run(args: &ReplayArgs, stdout: &mut dyn Write, stderr: &mut dyn Write) ->
         Ok(settings) => settings,
         Err(errors) => return serve::reject(&errors),
     };
-    match execute(&settings, from, to) {
+    finish(execute(&settings, from, to), stdout, stderr)
+}
+
+/// Prints the outcome of the replay and returns the exit status.
+fn finish(
+    outcome: Result<u64, BoxError>,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> ExitCode {
+    match outcome {
         Ok(count) => writeln!(stdout, "replayed {count} message(s)").map_or_else(
             |error| command::failure(&error, stderr),
             |()| ExitCode::SUCCESS,

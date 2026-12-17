@@ -218,3 +218,20 @@ async fn a_record_without_a_value_or_a_valueless_header_is_read_as_empty() {
     assert_eq!(read.key, None);
     assert_eq!(read.headers, vec![("kept".to_owned(), b"v".to_vec())]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn forgetting_a_consumer_that_was_replaced_keeps_the_new_one() {
+    let broker = Broker::start(&[TOPIC]);
+    let source = KrafkaSource::on(broker.connector(), config());
+    let first = bounded_test(source.consumer()).await.unwrap();
+    source.forget(&first).await;
+    let second = bounded_test(source.consumer()).await.unwrap();
+
+    source.forget(&first).await;
+
+    assert!(Arc::ptr_eq(
+        source.consumer.lock().await.as_ref().unwrap(),
+        &second
+    ));
+    drop((first, second, source));
+}

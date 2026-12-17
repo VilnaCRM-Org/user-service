@@ -83,3 +83,6 @@ fn start_service(args: ServeArgs) -> ExitCode {
         Err(errors) => serve::reject(&errors),
     }
 }
+
+#[cfg(test)]
+mod tests;

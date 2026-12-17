@@ -73,8 +73,18 @@ pub fn run(args: &RedriveArgs, stdout: &mut dyn Write, stderr: &mut dyn Write) -
         Ok(settings) => settings,
         Err(errors) => return serve::reject(&errors),
     };
-    match start(&settings, args) {
-        Ok(report) => writeln!(stdout, "{}", render(&report, args.dry_run)).map_or_else(
+    finish(start(&settings, args), args.dry_run, stdout, stderr)
+}
+
+/// Prints the outcome of the redrive and returns the exit status.
+fn finish(
+    outcome: Result<RedriveReport, BoxError>,
+    dry_run: bool,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> ExitCode {
+    match outcome {
+        Ok(report) => writeln!(stdout, "{}", render(&report, dry_run)).map_or_else(
             |error| command::failure(&error, stderr),
             |()| ExitCode::SUCCESS,
         ),

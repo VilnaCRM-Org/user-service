@@ -12,7 +12,7 @@ fn a_storage_failure_is_a_503_without_the_text_of_the_store() {
     let problem = Problem::from(StorageError::new("bucket secret-name is gone"));
 
     assert_eq!(problem.status, StatusCode::SERVICE_UNAVAILABLE.as_u16());
-    assert_eq!(problem.title, "Service Unavailable");
+    assert_eq!(problem.title, "An error occurred");
     assert_eq!(problem.detail, None);
     let lines = recorder.lines();
     assert_eq!(lines.len(), 1);

@@ -102,11 +102,10 @@ impl KrafkaSource {
     async fn fetch(&self, wait: Duration) -> Result<Vec<IncomingRecord>, Failure> {
         let consumer = self.consumer().await?;
         let limit = wait.saturating_add(self.connector.settings.request_timeout);
-        let polled = tokio::time::timeout(limit, consumer.poll(wait)).await;
-        let outcome = match polled {
-            Ok(records) => records.map_err(Failure::from),
-            Err(elapsed) => Err(timed_out(elapsed)),
-        };
+        let outcome = tokio::time::timeout(limit, consumer.poll(wait))
+            .await
+            .map_err(timed_out)
+            .and_then(|records| records.map_err(Failure::from));
         if outcome.is_err() {
             self.forget(&consumer).await;
         }

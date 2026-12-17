@@ -49,15 +49,8 @@ impl AuditLog for TracingAuditLog {
         let (user_id, account_ref) = self.subject_fields(&event.subject);
         let session_id = event.session_id.map(|id| id.to_string());
         let client_ip = event.client_ip.map(|address| address.to_string());
-        tracing::info!(
-            target: "auth_audit",
-            event = event.kind.name(),
-            user_id,
-            account_ref,
-            session_id,
-            client_ip,
-            reason = event.reason,
-        );
+        let (name, reason) = (event.kind.name(), event.reason);
+        tracing::info!(target: "auth_audit", event = name, user_id, account_ref, session_id, client_ip, reason);
     }
 }
 

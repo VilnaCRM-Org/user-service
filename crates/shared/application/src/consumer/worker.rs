@@ -78,12 +78,7 @@ fn log_skipped(key: &MessageKey) {
 }
 
 fn log_parked(topic: &str, class: &str, attempts: u32) {
-    tracing::warn!(
-        topic,
-        class,
-        attempts,
-        "message parked in the dead-letter topic"
-    );
+    tracing::warn!(topic, class, attempts, "message parked as a dead letter");
 }
 
 impl MessageConsumer {

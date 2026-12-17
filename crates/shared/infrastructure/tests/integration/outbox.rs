@@ -230,3 +230,12 @@ async fn a_store_without_the_table_reports_a_store_failure(pool: PgPool) {
 
     assert!(outcome.is_err());
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_replay_without_the_table_reports_a_store_failure(pool: PgPool) {
+    let outcome = store(&pool)
+        .replay(at(0), at(10), &Recorder::default())
+        .await;
+
+    assert!(outcome.is_err());
+}

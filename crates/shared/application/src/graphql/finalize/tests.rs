@@ -56,6 +56,10 @@ impl Query {
         ready(Err(problem_to_error(problem))).await
     }
 
+    async fn bare(&self) -> Result<String, Error> {
+        ready(Err(problem_to_error(Problem::new(StatusCode::BAD_REQUEST)))).await
+    }
+
     async fn plain(&self) -> Result<String, Error> {
         ready(Err(Error::new("plain"))).await
     }
@@ -142,4 +146,12 @@ async fn a_suggestion_is_cut_from_every_message() {
     assert!(message.contains("Unknown field"), "{message}");
     assert!(!message.contains("Did you mean"), "{message}");
     assert_eq!(message, message.trim_end());
+}
+
+#[tokio::test]
+async fn a_client_error_without_a_detail_keeps_the_message_it_has() {
+    let error = first_error("{ bare }", Some(Locale::Uk), true).await;
+
+    assert_eq!(error["extensions"]["status"], 400);
+    assert!(error["message"].is_string());
 }

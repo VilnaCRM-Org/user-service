@@ -83,3 +83,32 @@ fn a_replay_against_an_unreachable_database_is_status_1() {
     assert_eq!(status, ExitCode::from(1));
     assert!(String::from_utf8(stderr).unwrap().starts_with("error: "));
 }
+
+struct Broken;
+
+impl Write for Broken {
+    fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("closed"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_count_is_printed_and_a_closed_output_is_status_1() {
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+
+    let printed = finish(Ok(3), &mut stdout, &mut stderr);
+    let closed = finish(Ok(3), &mut Broken, &mut stderr);
+
+    assert_eq!(printed, ExitCode::SUCCESS);
+    assert_eq!(
+        String::from_utf8(stdout).unwrap(),
+        "replayed 3 message(s)\n"
+    );
+    assert_eq!(closed, ExitCode::from(1));
+    assert_eq!(String::from_utf8(stderr).unwrap(), "error: closed\n");
+}

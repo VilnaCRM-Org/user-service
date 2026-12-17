@@ -78,15 +78,14 @@ impl PgProcessedMessages {
 
     /// Why a claim was refused: the status of the row that is there.
     async fn holder(&self, key: &MessageKey) -> Result<Claim, sqlx::Error> {
-        let status: Option<String> = sqlx::query(
+        let row = sqlx::query(
             "SELECT status FROM processed_messages WHERE event_id = $1 AND event_type = $2",
         )
         .bind(key.event_id.as_uuid())
         .bind(&key.event_type)
         .fetch_optional(&self.pool)
-        .await?
-        .map(|row| row.try_get("status"))
-        .transpose()?;
+        .await?;
+        let status: Option<String> = row.map(|row| row.try_get("status")).transpose()?;
         Ok(match status.as_deref() {
             Some("done") => Claim::Duplicate,
             _ => Claim::InFlight,

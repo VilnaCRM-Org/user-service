@@ -79,3 +79,12 @@ async fn every_operation_of_an_unreachable_store_is_unavailable_with_the_retry_h
     assert_eq!(store.get_and_delete("k").await, Err(unavailable));
     assert_eq!(store.delete("k").await, Err(unavailable));
 }
+
+#[tokio::test]
+async fn forgetting_a_generation_that_is_not_cached_changes_nothing() {
+    let store = ValkeyStore::new(settings("redis://127.0.0.1:1")).unwrap();
+
+    store.forget(99).await;
+
+    assert!(store.slot.lock().await.connection.is_none());
+}

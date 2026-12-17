@@ -105,3 +105,20 @@ fn the_debug_output_names_the_publisher_and_nothing_else() {
     assert_eq!(format!("{publisher:?}"), "KrafkaPublisher { .. }");
     drop(publisher);
 }
+
+#[tokio::test(start_paused = true)]
+async fn forgetting_a_producer_that_was_replaced_keeps_the_new_one() {
+    let broker = Broker::start(&[TOPIC]);
+    let publisher = KrafkaPublisher::on(broker.connector());
+    let first = bounded_test(publisher.producer()).await.unwrap();
+    publisher.forget(Some(Arc::clone(&first))).await;
+    let second = bounded_test(publisher.producer()).await.unwrap();
+
+    publisher.forget(Some(Arc::clone(&first))).await;
+
+    assert!(Arc::ptr_eq(
+        publisher.producer.lock().await.as_ref().unwrap(),
+        &second
+    ));
+    drop((first, second, publisher));
+}

@@ -43,11 +43,7 @@ impl FailMode {
 }
 
 fn warn_miss(family: &str, error: &KeyValueError) {
-    tracing::warn!(
-        key_family = family,
-        %error,
-        "key-value store unavailable, treated as a miss"
-    );
+    tracing::warn!(key_family = family, %error, "key-value store down, treated as a miss");
 }
 
 #[cfg(test)]

@@ -87,3 +87,37 @@ fn an_unreachable_broker_is_status_1_with_one_error_line() {
     let message = String::from_utf8(stderr).unwrap();
     assert!(message.starts_with("error: the redrive stopped after 0 message(s)"));
 }
+
+struct Broken;
+
+impl Write for Broken {
+    fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("closed"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_report_is_printed_and_a_closed_output_is_status_1() {
+    let report = || RedriveReport {
+        entries: vec![entry(Some("e1"))],
+        republished: 1,
+    };
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+
+    let printed = finish(Ok(report()), true, &mut stdout, &mut stderr);
+    let closed = finish(Ok(report()), true, &mut Broken, &mut stderr);
+
+    assert_eq!(printed, ExitCode::SUCCESS);
+    assert!(
+        String::from_utf8(stdout)
+            .unwrap()
+            .ends_with("listed 1 message(s)\n")
+    );
+    assert_eq!(closed, ExitCode::from(1));
+    assert_eq!(String::from_utf8(stderr).unwrap(), "error: closed\n");
+}

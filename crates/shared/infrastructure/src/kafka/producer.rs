@@ -86,11 +86,10 @@ impl KrafkaPublisher {
     async fn write(&self, record: OutgoingRecord) -> Result<(), Failure> {
         let mut used = None;
         let timeout = self.connector.settings.request_timeout;
-        let outcome = tokio::time::timeout(timeout, self.send(record, &mut used)).await;
-        let written = match outcome {
-            Ok(sent) => sent,
-            Err(elapsed) => Err(timed_out(elapsed)),
-        };
+        let written = tokio::time::timeout(timeout, self.send(record, &mut used))
+            .await
+            .map_err(timed_out)
+            .and_then(|sent| sent);
         if written.is_err() {
             self.forget(used.take()).await;
         }

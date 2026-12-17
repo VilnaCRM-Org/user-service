@@ -113,3 +113,66 @@ fn the_iterable_scalar_passes_any_value_through() {
 
     assert_eq!(parsed.to_value(), value);
 }
+
+#[test]
+fn the_inputs_describe_themselves_in_debug_form() {
+    use async_graphql::ID;
+
+    use super::{
+        CreateEmptyResponseInput, CreateHealthCheckInput, DeleteEmptyResponseInput,
+        DeleteHealthCheckInput, UpdateEmptyResponseInput, UpdateHealthCheckInput,
+    };
+
+    let id = || ID::from("/api/x/1");
+    let created = CreateEmptyResponseInput {
+        client_mutation_id: Some("a".to_owned()),
+    };
+    let updated = UpdateEmptyResponseInput {
+        id: id(),
+        client_mutation_id: None,
+    };
+    let deleted = DeleteEmptyResponseInput {
+        id: id(),
+        client_mutation_id: None,
+    };
+    let health = (
+        CreateHealthCheckInput {
+            client_mutation_id: None,
+        },
+        UpdateHealthCheckInput {
+            id: id(),
+            client_mutation_id: None,
+        },
+        DeleteHealthCheckInput {
+            id: id(),
+            client_mutation_id: None,
+        },
+    );
+
+    assert!(format!("{created:?}").contains("CreateEmptyResponseInput"));
+    assert!(format!("{updated:?}").contains("UpdateEmptyResponseInput"));
+    assert!(format!("{deleted:?}").contains("DeleteEmptyResponseInput"));
+    assert!(format!("{:?}", health.0).contains("CreateHealthCheckInput"));
+    assert!(format!("{:?}", health.1).contains("UpdateHealthCheckInput"));
+    assert!(format!("{:?}", health.2).contains("DeleteHealthCheckInput"));
+}
+
+#[test]
+fn every_input_is_parsed_from_its_graphql_value() {
+    use async_graphql::{InputType as _, Value};
+
+    use super::{
+        CreateEmptyResponseInput, CreateHealthCheckInput, DeleteEmptyResponseInput,
+        DeleteHealthCheckInput, UpdateEmptyResponseInput, UpdateHealthCheckInput,
+    };
+
+    let value =
+        || Some(Value::from_json(json!({"id": "/api/x/1", "clientMutationId": "m"})).unwrap());
+
+    assert!(CreateEmptyResponseInput::parse(value()).is_ok());
+    assert!(UpdateEmptyResponseInput::parse(value()).is_ok());
+    assert!(DeleteEmptyResponseInput::parse(value()).is_ok());
+    assert!(CreateHealthCheckInput::parse(value()).is_ok());
+    assert!(UpdateHealthCheckInput::parse(value()).is_ok());
+    assert!(DeleteHealthCheckInput::parse(value()).is_ok());
+}

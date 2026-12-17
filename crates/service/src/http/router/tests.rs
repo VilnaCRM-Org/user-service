@@ -649,3 +649,14 @@ async fn a_graphql_error_carries_status_and_code() {
     assert_eq!(error["extensions"]["code"], "BAD_REQUEST");
     assert_eq!(error["message"], "The cursor is invalid.");
 }
+
+#[tokio::test]
+async fn a_client_ip_header_that_is_not_a_header_name_falls_back_to_x_forwarded_for() {
+    let mut config = config("dev");
+    config.gateway.client_ip_header = "not a header".to_owned();
+    let app = router(adapters(), &config).unwrap();
+
+    let answer = send_to(&app, request(Method::GET, "/api/ping", None)).await;
+
+    assert!(answer.headers.contains_key("x-request-id"));
+}

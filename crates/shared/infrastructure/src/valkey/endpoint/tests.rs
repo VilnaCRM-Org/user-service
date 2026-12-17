@@ -59,6 +59,7 @@ fn a_tls_sentinel_url_shares_its_credentials_between_the_nodes() {
 #[case("redis+sentinel://:1/master", InvalidValkeyUrl::SentinelNodes)]
 #[case("redis+sentinel://user@s1/master", InvalidValkeyUrl::SentinelNodes)]
 #[case("redis+sentinel://s1?x/master", InvalidValkeyUrl::SentinelNodes)]
+#[case("redis+sentinel://s 1/master", InvalidValkeyUrl::SentinelNodes)]
 fn a_wrong_url_names_its_first_problem(#[case] url: &str, #[case] expected: InvalidValkeyUrl) {
     assert_eq!(ValkeyEndpoint::parse(url), Err(expected));
 }
@@ -102,4 +103,27 @@ async fn nothing_listening_is_a_connection_error(#[case] url: &str, #[case] ca: 
     let connected = endpoint.connect(ca, TIMEOUT, TIMEOUT).await;
 
     assert!(connected.is_err());
+}
+
+#[rstest]
+#[case(&["not a url"])]
+#[case(&[])]
+#[tokio::test]
+async fn a_sentinel_endpoint_without_usable_nodes_is_a_connection_error(#[case] nodes: &[&str]) {
+    let endpoint = ValkeyEndpoint::Sentinel {
+        nodes: nodes.iter().map(|node| (*node).to_owned()).collect(),
+        service: "master".to_owned(),
+    };
+
+    let connected = endpoint.connect(None, TIMEOUT, TIMEOUT).await;
+
+    assert!(connected.is_err());
+}
+
+#[rstest]
+#[case("no scheme at all", "no scheme at all")]
+#[case("redis://valkey:6379", "redis://valkey:6379")]
+#[case("redis://user:pw@valkey:6379", "redis://<redacted>@valkey:6379")]
+fn the_credentials_of_an_url_are_redacted(#[case] url: &str, #[case] expected: &str) {
+    assert_eq!(super::redacted(url), expected);
 }

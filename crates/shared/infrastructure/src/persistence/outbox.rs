@@ -82,17 +82,15 @@ impl PgOutboxStore {
         publisher: &dyn MessagePublisher,
     ) -> Result<RelayReport, sqlx::Error> {
         let mut work = UnitOfWork::begin(&self.pool).await?;
-        let rows = sqlx::query(
+        let fetched = sqlx::query(
             "SELECT position, id, topic, record_key, event_type, payload, occurred_at \
              FROM outbox_messages WHERE published_at IS NULL \
              ORDER BY position LIMIT $1 FOR UPDATE",
         )
         .bind(i64::from(limit))
         .fetch_all(work.connection())
-        .await?
-        .iter()
-        .map(row_of)
-        .collect::<Result<Vec<_>, _>>()?;
+        .await?;
+        let rows = fetched.iter().map(row_of).collect::<Result<Vec<_>, _>>()?;
         let mut done = Vec::with_capacity(rows.len());
         let mut failure = None;
         for row in rows {

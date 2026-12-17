@@ -13,7 +13,7 @@ use validator::Validate;
 
 use super::{
     DependencyFailure, PROBLEM_CONTENT_TYPE, Problem, TITLE_ERROR, TYPE_BLANK,
-    TYPE_DEPENDENCY_UNAVAILABLE, Violation, camel_case, violation_lines,
+    TYPE_DEPENDENCY_UNAVAILABLE, Violation, camel_case, error_type, violation_lines,
 };
 
 async fn body_of(problem: Problem) -> (StatusCode, String, Value) {
@@ -430,4 +430,42 @@ fn the_detail_of_a_422_has_one_line_per_violation() {
     let lines = violation_lines(&[violation("a", "x"), violation("b", "y")]);
 
     assert_eq!(lines, "a: a is invalid\nb: b is invalid");
+}
+
+#[rstest]
+#[case(400)]
+#[case(401)]
+#[case(403)]
+#[case(404)]
+#[case(405)]
+#[case(409)]
+#[case(410)]
+#[case(413)]
+#[case(415)]
+#[case(422)]
+#[case(423)]
+#[case(428)]
+#[case(429)]
+#[case(500)]
+#[case(501)]
+#[case(502)]
+#[case(503)]
+#[case(504)]
+fn every_status_the_service_answers_with_has_its_error_type(#[case] status: u16) {
+    assert_eq!(error_type(status), format!("/errors/{status}"));
+}
+
+#[test]
+fn another_status_is_typed_about_blank() {
+    assert_eq!(error_type(418), "about:blank");
+}
+
+#[test]
+fn a_problem_without_a_translation_drops_nothing_when_it_has_none() {
+    let plain = Problem::new(StatusCode::CONFLICT).without_translation();
+    let translated =
+        Problem::translated(StatusCode::CONFLICT, "error.x", Vec::new()).without_translation();
+
+    assert!(plain.translation().is_none());
+    assert!(translated.translation().is_none());
 }

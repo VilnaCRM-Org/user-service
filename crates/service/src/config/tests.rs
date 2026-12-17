@@ -1190,3 +1190,34 @@ fn migrate_names_the_migration_url_when_it_is_malformed_or_missing() {
     assert_eq!(malformed[0].0, "DATABASE_MIGRATION_URL");
     assert_eq!(missing, [("DATABASE_URL", "is required".to_owned())]);
 }
+
+#[test]
+fn migrate_keeps_the_name_of_a_problem_that_is_not_the_url() {
+    let mut args = migrate_args(None, Some("postgres://owner:pw@database:5432/app"));
+    args.database.acquire_timeout = Some("soon".to_owned());
+
+    let found = migrate_problems(&args);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_ACQUIRE_TIMEOUT");
+}
+
+#[test]
+fn a_worker_whose_sasl_protocol_has_no_mechanism_names_the_variable() {
+    let args = WorkerArgs {
+        database: DatabaseArgs {
+            url: Some("postgres://app:pw@database:5432/app".to_owned()),
+            ..DatabaseArgs::default()
+        },
+        kafka: KafkaArgs {
+            security_protocol: Some("sasl_ssl".to_owned()),
+            ..KafkaArgs::default()
+        },
+        ..WorkerArgs::default()
+    };
+
+    let errors = WorkerSettings::from_args(&args).err().unwrap();
+
+    assert_eq!(errors.problems().len(), 1);
+    assert_eq!(errors.problems()[0].variable, "KAFKA_SASL_MECHANISM");
+}

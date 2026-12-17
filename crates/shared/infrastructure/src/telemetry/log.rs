@@ -129,9 +129,8 @@ where
 
 fn timestamp() -> String {
     let mut text = String::new();
-    SystemTime
-        .format_time(&mut Writer::new(&mut text))
-        .map_or_else(|_error| String::new(), |()| text)
+    let _written = SystemTime.format_time(&mut Writer::new(&mut text));
+    text
 }
 
 #[cfg(test)]
