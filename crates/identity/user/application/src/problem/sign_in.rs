@@ -28,6 +28,15 @@ pub struct SignInRejection {
 }
 
 impl SignInRejection {
+    /// A rejection that answers `problem` and, when given, asks the client to wait `retry_after`.
+    #[must_use]
+    pub const fn new(problem: Problem, retry_after: Option<Duration>) -> Self {
+        Self {
+            problem,
+            retry_after,
+        }
+    }
+
     /// The problem document.
     #[must_use]
     pub const fn problem(&self) -> &Problem {
@@ -91,10 +100,7 @@ pub fn of_sign_in(error: SignInError) -> SignInRejection {
         ),
         failure @ SignInError::Failed(_) => (Problem::internal(&failure), None),
     };
-    SignInRejection {
-        problem,
-        retry_after,
-    }
+    SignInRejection::new(problem, retry_after)
 }
 
 #[cfg(test)]

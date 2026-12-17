@@ -5,6 +5,7 @@ pub mod caller;
 pub mod create_user;
 pub mod get_user;
 pub mod list_users;
+pub mod refresh_token;
 pub mod sign_in;
 
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use shared_domain::QueryBus;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use refresh_token::RefreshTokenState;
 use sign_in::SignInState;
 
 /// The routes of the user reads; `S` is the application state that holds the query bus.
@@ -34,6 +36,16 @@ where
     SignInState: FromRef<S>,
 {
     OpenApiRouter::new().routes(routes!(sign_in::signin_http))
+}
+
+/// The route of the token refresh; `S` is the application state that holds the
+/// [`RefreshTokenState`].
+pub fn refresh_token_router<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    RefreshTokenState: FromRef<S>,
+{
+    OpenApiRouter::new().routes(routes!(refresh_token::refresh_token_http))
 }
 
 #[cfg(test)]

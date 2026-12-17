@@ -36,3 +36,24 @@ fn the_area_adds_the_three_query_fields_and_the_user_type() {
 fn the_query_object_has_a_debug_form_without_its_fields() {
     assert_eq!(format!("{:?}", UsersQuery::default()), "UsersQuery { .. }");
 }
+
+#[test]
+fn the_auth_mutation_holds_both_fields_and_has_a_debug_form() {
+    let sdl = Schema::build(
+        UsersQuery::default(),
+        super::AuthMutation::default(),
+        EmptySubscription,
+    )
+    .finish()
+    .sdl();
+
+    assert!(sdl.contains("signInUser(input: signInUserInput!)"), "{sdl}");
+    assert!(
+        sdl.contains("refreshTokenUser(input: refreshTokenUserInput!)"),
+        "{sdl}"
+    );
+    assert_eq!(
+        format!("{:?}", super::AuthMutation::default()),
+        "AuthMutation { .. }"
+    );
+}

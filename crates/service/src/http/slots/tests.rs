@@ -35,14 +35,14 @@ fn the_users_area_holds_the_two_read_operations() {
 }
 
 #[test]
-fn the_auth_area_holds_the_sign_in() {
-    assert_eq!(paths_of(auth()), ["/signin"]);
+fn the_auth_area_holds_the_sign_in_and_the_token_refresh() {
+    assert_eq!(paths_of(auth()), ["/signin", "/token"]);
 }
 
 #[test]
 fn the_merged_routes_hold_every_filled_area() {
     assert_eq!(
         paths_of(routes()),
-        ["/oauth/token", "/signin", "/users", "/users/{id}"]
+        ["/oauth/token", "/signin", "/token", "/users", "/users/{id}"]
     );
 }

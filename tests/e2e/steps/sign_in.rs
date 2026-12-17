@@ -233,7 +233,7 @@ fn minutes_passed_since_lockout(world: &mut AppWorld, minutes: u64) {
 
 // Responses.
 
-fn access_token(world: &AppWorld) -> String {
+pub(crate) fn access_token(world: &AppWorld) -> String {
     world
         .reply()
         .json()
@@ -243,7 +243,7 @@ fn access_token(world: &AppWorld) -> String {
         .to_owned()
 }
 
-fn claims_of(token: &str) -> Value {
+pub(crate) fn claims_of(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a JWT has a payload");
     let bytes = URL_SAFE_NO_PAD
         .decode(payload)
@@ -251,7 +251,7 @@ fn claims_of(token: &str) -> Value {
     serde_json::from_slice(&bytes).expect("a JSON payload")
 }
 
-fn assert_signed(token: &str) {
+pub(crate) fn assert_signed(token: &str) {
     let key = DecodingKey::from_rsa_pem(JWT_PUBLIC_PEM).expect("an RSA public key");
     let mut validation = Validation::new(Algorithm::RS256);
     validation.set_audience(&["vilnacrm-api"]);
@@ -275,7 +275,7 @@ fn cookie_value(world: &AppWorld, name: &str) -> String {
         .to_owned()
 }
 
-fn claim(world: &AppWorld, name: &str) -> Value {
+pub(crate) fn claim(world: &AppWorld, name: &str) -> Value {
     claims_of(&access_token(world))
         .get(name)
         .cloned()
