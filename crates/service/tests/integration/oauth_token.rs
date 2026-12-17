@@ -1,0 +1,220 @@
+//! `POST /api/oauth/token` over the assembled router and a database of its own: the client
+//! credentials grant stores its token and the service accepts the token it signed.
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use clap::Parser as _;
+use health_check_domain::Dependency;
+use http_body_util::BodyExt as _;
+use oauth_domain::client::{Client, ClientId, RedirectUri};
+use oauth_domain::repository::ClientRepository as _;
+use oauth_domain::secret::ClientSecretHasher as _;
+use oauth_infrastructure::persistence::client::PgClientRepository;
+use oauth_infrastructure::secret::Sha256ClientSecrets;
+use serde_json::{Value, json};
+use service::bootstrap::{Adapters, event_bus, router};
+use service::cli::{Cli, Command};
+use service::config::Config;
+use shared_domain::{Clock, NoAudit};
+use shared_infrastructure::persistence::MIGRATOR;
+use shared_infrastructure::telemetry::PrometheusMetrics;
+use sqlx::PgPool;
+use test_support::clock::FakeClock;
+use test_support::id::SequenceUuidGenerator;
+use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
+use test_support::probe::StubProbe;
+use test_support::users::InMemoryUsers;
+use tower::ServiceExt as _;
+use user_domain::access_token::{AccessTokenVerifier as _, ROLE_SERVICE};
+use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier};
+
+const CLIENT_ID: &str = "ClientCredId";
+const CLIENT_SECRET: &str = "ClientCredSecret";
+/// `ClientCredId:ClientCredSecret`.
+const BASIC: &str = "Basic Q2xpZW50Q3JlZElkOkNsaWVudENyZWRTZWNyZXQ=";
+/// `ClientCredId:wrong`.
+const BASIC_WRONG: &str = "Basic Q2xpZW50Q3JlZElkOndyb25n";
+
+fn config() -> Config {
+    let Command::Serve(mut args) =
+        Cli::parse_from(["service", "serve", "--app-env", "dev"]).command
+    else {
+        panic!("`serve` arguments expected");
+    };
+    args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
+    Config::from_args(args).unwrap()
+}
+
+fn settings() -> JwtSettings {
+    JwtSettings {
+        issuer: "vilnacrm-user-service".to_owned(),
+        audience: "vilnacrm-api".to_owned(),
+        ttl: Duration::from_mins(15),
+    }
+}
+
+fn clock() -> Arc<dyn Clock> {
+    Arc::new(FakeClock::at(
+        SystemTime::UNIX_EPOCH
+            .checked_add(Duration::from_hours(500_000))
+            .unwrap(),
+    ))
+}
+
+fn app(pool: PgPool) -> Router {
+    let ids = Arc::new(SequenceUuidGenerator::starting_at(1));
+    let adapters = Adapters {
+        probes: vec![Arc::new(StubProbe::healthy(Dependency::Database))],
+        event_bus: event_bus(),
+        clock: clock(),
+        uuid_generator: Arc::<SequenceUuidGenerator>::clone(&ids),
+        metrics: Arc::new(PrometheusMetrics::new()),
+        audit: Arc::new(NoAudit),
+        access_tokens: Arc::new(JwtIssuer::new(JWT_PRIVATE_PEM, settings(), clock(), ids).unwrap()),
+        verifier: Arc::new(JwtVerifier::new(JWT_PUBLIC_PEM, settings(), clock()).unwrap()),
+        rate_limits: None,
+        users: Arc::new(InMemoryUsers::new()),
+        pool: Some(pool),
+    };
+    router(adapters, &config()).unwrap()
+}
+
+async fn seed(pool: &PgPool) {
+    let hash = Sha256ClientSecrets::new().hash(CLIENT_SECRET);
+    let client = Client::new(
+        ClientId::parse(CLIENT_ID).unwrap(),
+        "Service".to_owned(),
+        Some(hash),
+    )
+    .with_redirect_uris(vec![RedirectUri::parse("https://example.com").unwrap()]);
+    PgClientRepository::new(pool.clone())
+        .save(&client)
+        .await
+        .unwrap();
+}
+
+async fn post(
+    app: Router,
+    content_type: &str,
+    authorization: Option<&str>,
+    body: &str,
+) -> (StatusCode, Value) {
+    let mut request = Request::post("/api/oauth/token").header(header::CONTENT_TYPE, content_type);
+    if let Some(authorization) = authorization {
+        request = request.header(header::AUTHORIZATION, authorization);
+    }
+    let response = app
+        .oneshot(request.body(Body::from(body.to_owned())).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_client_gets_a_service_token_that_the_service_verifies_and_that_is_stored(pool: PgPool) {
+    seed(&pool).await;
+
+    let (status, body) = post(
+        app(pool.clone()),
+        "application/json",
+        Some(BASIC),
+        r#"{"grant_type":"client_credentials","scope":"email profile"}"#,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["token_type"], "Bearer");
+    assert_eq!(body["expires_in"], 3600);
+    let token = body["access_token"].as_str().unwrap();
+    let verifier = JwtVerifier::new(JWT_PUBLIC_PEM, settings(), clock()).unwrap();
+    let principal = verifier.verify(token).unwrap();
+    assert_eq!(principal.subject(), CLIENT_ID);
+    assert!(principal.has_role(ROLE_SERVICE));
+    let (client, scopes): (String, String) =
+        sqlx::query_as("SELECT client, scopes::text FROM oauth2_access_tokens")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(client, CLIENT_ID);
+    assert!(scopes.contains("email") && scopes.contains("profile"));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_form_with_body_credentials_gets_a_token(pool: PgPool) {
+    seed(&pool).await;
+
+    let (status, body) = post(
+        app(pool),
+        "application/x-www-form-urlencoded",
+        None,
+        "grant_type=client_credentials&client_id=ClientCredId&client_secret=ClientCredSecret",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["access_token"].is_string());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn bad_credentials_the_password_grant_and_unknown_grants_are_refused(pool: PgPool) {
+    seed(&pool).await;
+    let grant = |name: &str| json!({ "grant_type": name }).to_string();
+
+    let wrong = post(
+        app(pool.clone()),
+        "application/json",
+        Some(BASIC_WRONG),
+        &grant("client_credentials"),
+    )
+    .await;
+    let unknown = post(
+        app(pool.clone()),
+        "application/json",
+        None,
+        r#"{"grant_type":"client_credentials","client_id":"invalidId","client_secret":"invalidSecret"}"#,
+    )
+    .await;
+    let password = post(
+        app(pool.clone()),
+        "application/json",
+        Some(BASIC),
+        r#"{"grant_type":"password","username":"a@b.c","password":"pass"}"#,
+    )
+    .await;
+    let invalid = post(
+        app(pool.clone()),
+        "application/json",
+        Some(BASIC),
+        &grant("invalidGrant"),
+    )
+    .await;
+    let missing = post(app(pool.clone()), "application/json", Some(BASIC), "{}").await;
+
+    for (status, body) in [&wrong, &unknown] {
+        assert_eq!(*status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body["error"], "invalid_client");
+        assert_eq!(body["error_description"], "Client authentication failed");
+    }
+    for (status, body) in [&password, &invalid, &missing] {
+        assert_eq!(*status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "unsupported_grant_type");
+        assert_eq!(
+            body["error_description"],
+            "The authorization grant type is not supported by the authorization server."
+        );
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM oauth2_access_tokens")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+}

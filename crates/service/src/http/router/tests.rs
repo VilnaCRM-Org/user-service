@@ -81,6 +81,7 @@ fn adapters() -> Adapters {
         ),
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new()),
+        pool: None,
     }
 }
 

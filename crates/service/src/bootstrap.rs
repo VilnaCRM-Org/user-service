@@ -28,6 +28,7 @@ use shared_infrastructure::kafka::KrafkaMetadata;
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
 use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
+use sqlx::PgPool;
 
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
@@ -44,6 +45,7 @@ use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
 
 mod access_tokens;
+mod oauth;
 
 /// Every driven port of the application.
 #[derive(Debug)]
@@ -68,6 +70,9 @@ pub struct Adapters {
     pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
     /// The users, behind their read cache.
     pub users: Arc<dyn UserRepository>,
+    /// The connection pool of the repositories; `None` leaves the routes that need the database
+    /// answering 503.
+    pub pool: Option<PgPool>,
 }
 
 /// The application could not be wired.
@@ -137,7 +142,7 @@ impl Adapters {
             access_tokens::access_tokens(config, &clock, &uuid_generator);
         Ok(Self {
             probes: vec![
-                Arc::new(PostgresProbe::new(pool)),
+                Arc::new(PostgresProbe::new(pool.clone())),
                 Arc::new(ValkeyProbe::new(kv)),
                 Arc::new(KafkaProbe::new(Arc::new(KrafkaMetadata::new(kafka)))),
                 Arc::new(KeyMaterialProbe::new(key_files(config))),
@@ -151,6 +156,7 @@ impl Adapters {
             verifier,
             rate_limits: Some(buckets),
             users: Arc::new(users),
+            pool: Some(pool),
         })
     }
 
@@ -279,6 +285,13 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         &adapters.verifier,
         config,
     )?;
+    let oauth = oauth::state(
+        adapters.pool,
+        config,
+        &adapters.access_tokens,
+        &adapters.clock,
+        &adapters.uuid_generator,
+    );
     let metrics: Arc<dyn Metrics> = adapters.metrics;
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)
@@ -293,6 +306,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .finish();
     let state = AppState {
         health_check,
+        oauth,
         metrics,
         audit: adapters.audit,
         translator,

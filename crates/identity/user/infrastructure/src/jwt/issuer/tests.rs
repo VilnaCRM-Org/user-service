@@ -81,7 +81,7 @@ fn a_key_that_is_no_pem_is_refused() {
 
 #[test]
 fn a_clock_before_the_epoch_issues_at_zero() {
-    let before = std::time::SystemTime::UNIX_EPOCH - std::time::Duration::from_secs(10);
+    let before = std::time::SystemTime::UNIX_EPOCH - Duration::from_secs(10);
     let issuer = JwtIssuer::new(
         PRIVATE_PEM,
         settings(),
@@ -102,4 +102,45 @@ fn the_debug_output_names_the_settings_and_no_key() {
     assert!(shown.contains("JwtIssuer"));
     assert!(shown.contains(ISSUER));
     assert!(!shown.contains("PRIVATE"));
+}
+
+#[test]
+fn a_service_token_carries_the_role_the_scopes_and_the_token_id() {
+    let token = issuer()
+        .issue_service(
+            "ClientId",
+            "token-id",
+            &["email", "profile"],
+            Duration::from_hours(1),
+        )
+        .expect("signs");
+
+    let claims = decode(&token);
+
+    assert_eq!(claims["sub"], "ClientId");
+    assert_eq!(claims["iss"], ISSUER);
+    assert_eq!(claims["aud"], AUDIENCE);
+    assert_eq!(claims["iat"], NOW);
+    assert_eq!(claims["nbf"], NOW);
+    assert_eq!(claims["exp"], NOW + 3600);
+    assert_eq!(claims["jti"], "token-id");
+    assert_eq!(claims["sid"], "token-id");
+    assert_eq!(claims["roles"], serde_json::json!(["ROLE_SERVICE"]));
+    assert_eq!(claims["scopes"], serde_json::json!(["email", "profile"]));
+}
+
+#[test]
+fn the_verifier_accepts_a_service_token_as_a_service_principal() {
+    use user_domain::access_token::{AccessTokenVerifier as _, ROLE_SERVICE};
+
+    let token = issuer()
+        .issue_service("ClientId", "token-id", &["email"], Duration::from_hours(1))
+        .expect("signs");
+    let verifier = crate::jwt::JwtVerifier::new(PUBLIC_PEM, settings(), clock())
+        .expect("the fixture key is valid");
+
+    let principal = verifier.verify(&token).expect("accepted");
+
+    assert_eq!(principal.subject(), "ClientId");
+    assert!(principal.has_role(ROLE_SERVICE));
 }

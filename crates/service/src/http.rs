@@ -2,6 +2,7 @@
 
 use axum::extract::FromRef;
 use health_check_application::HealthCheckState;
+use oauth_application::http::OAuthState;
 use shared_domain::{AuditLog, Metrics, QueryBus, Translator};
 use std::sync::Arc;
 use user_domain::access_token::AccessTokenVerifier;
@@ -25,6 +26,8 @@ pub mod trace;
 pub struct AppState {
     /// State of the health-check routes.
     pub health_check: HealthCheckState,
+    /// State of the OAuth server routes.
+    pub oauth: OAuthState,
     /// Where the handlers record the metrics of the catalogue.
     pub metrics: Arc<dyn Metrics>,
     /// The `auth_audit` channel.

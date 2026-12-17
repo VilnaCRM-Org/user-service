@@ -31,6 +31,7 @@ use test_support::provider::FakeProvider;
 use tower::ServiceExt as _;
 
 use crate::steps::auth::{claims, sign};
+use crate::steps::oauth::OAuthScenario;
 
 /// Counter that makes the database names of the scenarios of one process unique.
 static DATABASES: AtomicUsize = AtomicUsize::new(0);
@@ -130,6 +131,7 @@ pub(crate) struct AppWorld {
     principal: Option<Principal>,
     authorization: Option<String>,
     violation: usize,
+    pub(crate) oauth: OAuthScenario,
 }
 
 /// The configuration as the binary reads it from the environment.
@@ -242,7 +244,7 @@ impl AppWorld {
     }
 
     /// Creates the scenario database on first use and returns its URL.
-    async fn database_url(&mut self) -> String {
+    pub(crate) async fn database_url(&mut self) -> String {
         let options = server_options();
         if self.database.is_none() {
             let name = format!(

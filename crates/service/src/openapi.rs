@@ -24,6 +24,7 @@ pub const API_VERSION: &str = "1.0.0";
     tags(
         (name = "HealthCheck", description = "Runtime health-check endpoints."),
         (name = "User", description = "User account management operations"),
+        (name = "OAuth", description = "OAuth 2.0 authorization and token endpoints"),
     )
 )]
 pub struct ApiDoc;
