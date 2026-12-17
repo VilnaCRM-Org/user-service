@@ -9,6 +9,8 @@ mod export;
 #[cfg(test)]
 mod healthcheck;
 #[cfg(test)]
+mod mail_relay;
+#[cfg(test)]
 mod migrate;
 #[cfg(test)]
 mod migrations;

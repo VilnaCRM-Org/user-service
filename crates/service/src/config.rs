@@ -16,7 +16,7 @@ use shared_infrastructure::persistence::{
 use sqlx::postgres::PgConnectOptions;
 use tracing_subscriber::EnvFilter;
 
-use crate::cli::{DatabaseArgs, MigrateArgs, ServeArgs, WorkerArgs};
+use crate::cli::{DatabaseArgs, MailRelayArgs, MigrateArgs, ServeArgs, WorkerArgs};
 
 pub mod app;
 pub mod auth;
@@ -347,6 +347,59 @@ impl WorkerSettings {
                 kafka,
                 client,
             }),
+            _ => Err(ConfigErrors(collector.problems)),
+        }
+    }
+}
+
+/// The settings of `mail-relay`: the log filter, the database, the mail group and the heartbeat file.
+#[derive(Debug, Clone)]
+pub struct MailWorkerSettings {
+    /// `tracing` filter directives.
+    pub log_level: String,
+    /// PostgreSQL pool settings.
+    pub database: PostgresSettings,
+    /// The sender, the SMTP relay and the key of the payloads.
+    pub mail: MailSettings,
+    /// The file the worker touches once per round.
+    pub heartbeat_file: String,
+}
+
+impl MailWorkerSettings {
+    /// Parses and validates the variables of `mail-relay`. The payload key must be set: a relay
+    /// that opened payloads with an empty key would read what no one sealed.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem found, each naming its environment variable.
+    pub fn from_args(args: &MailRelayArgs) -> Result<Self, ConfigErrors> {
+        let mut collector = Collector::default();
+        let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
+        let database = database(&mut collector, &args.database);
+        let mail = MailSettings::parse(&mut collector, &args.mail);
+        let key = mail.as_ref().and_then(|mail| {
+            collector.collect(
+                "MAIL_PAYLOAD_ENCRYPTION_KEY",
+                read::non_empty(mail.payload_encryption_key.expose()),
+            )
+        });
+        let heartbeat_file = collector.collect(
+            "WORKER_HEARTBEAT_FILE",
+            read::non_empty(
+                args.heartbeat_file
+                    .as_deref()
+                    .unwrap_or("/tmp/user-service-worker.heartbeat"),
+            ),
+        );
+        match (log_level, database, mail, key, heartbeat_file) {
+            (Some(log_level), Some(database), Some(mail), Some(_key), Some(heartbeat_file)) => {
+                Ok(Self {
+                    log_level,
+                    database,
+                    mail,
+                    heartbeat_file,
+                })
+            }
             _ => Err(ConfigErrors(collector.problems)),
         }
     }

@@ -11,6 +11,7 @@ pub mod graphql;
 pub mod http;
 pub mod i18n;
 pub mod kv;
+pub mod mail;
 pub mod metrics;
 pub mod outbox;
 pub mod storage;

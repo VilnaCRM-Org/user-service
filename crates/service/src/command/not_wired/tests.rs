@@ -32,7 +32,6 @@ fn it_writes_one_error_line_and_fails() {
 }
 
 #[rstest]
-#[case::mail_relay(&["mail-relay"], "mail-relay")]
 #[case::reap(&["reap"], "reap")]
 #[case::reap_before(&["reap", "--before", "2027-01-01T00:00:00Z"], "reap")]
 fn every_unimplemented_subcommand_exits_with_a_clear_error(

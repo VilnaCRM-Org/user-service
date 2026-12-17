@@ -12,6 +12,7 @@ pub mod heartbeat;
 pub mod i18n;
 pub mod id;
 pub mod kafka;
+pub mod mail;
 pub mod persistence;
 pub mod storage;
 pub mod telemetry;
