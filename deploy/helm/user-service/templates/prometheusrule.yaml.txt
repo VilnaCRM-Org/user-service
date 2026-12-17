@@ -1,0 +1,175 @@
+{{- if .Values.observability.enabled }}
+{{- $o := .Values.observability }}
+{{- $ns := .Release.Namespace }}
+{{- $svc := include "user-service.metricsName" . }}
+{{- $sel := printf "namespace=%q, service=%q" $ns $svc }}
+{{- $web := printf "%s-.*" (include "user-service.webName" .) }}
+{{- $workers := printf "%s-worker-(outbox|events)" (include "user-service.fullname" .) }}
+{{- $budget := $o.slo.errorBudget }}
+{{- $base := $o.prometheusRule.runbookBaseUrl | trimSuffix "/" }}
+# Story 15.5: the alerts of the service. Every metric below is exported by the service (the catalogue of
+# crates/shared/domain/src/metrics.rs) or by kube-state-metrics. Every alert links a runbook in docs/runbooks/.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "user-service.fullname" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    {{- with $o.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: user-service.recording
+      rules:
+        # The share of requests that ended in a 5xx, for the two endpoints the availability SLO covers: sign-in and
+        # registration. `/api/users` also counts the collection reads, because the counter has no method label.
+        {{- range $window := list "5m" "30m" "1h" "6h" }}
+        - record: user_service:endpoint_error_ratio:rate{{ $window }}
+          expr: >-
+            sum by (endpoint) (rate(user_service_endpoint_operations_total{ {{ $sel }}, endpoint=~"/api/signin|/api/users", status="5xx" }[{{ $window }}]))
+            / sum by (endpoint) (rate(user_service_endpoint_operations_total{ {{ $sel }}, endpoint=~"/api/signin|/api/users" }[{{ $window }}]))
+        {{- end }}
+    - name: user-service.slo
+      rules:
+        # 99.5 % availability over 30 days (NFR-21), so an error budget of {{ $budget }}. Multiwindow, multi-burn-rate:
+        # a fast burn (14.4 times the budget over 1 hour and 5 minutes) pages, a slow burn (6 times over 6 hours and
+        # 30 minutes) opens a ticket.
+        {{- range $slo := list (dict "name" "Signin" "slo" "signin" "endpoint" "/api/signin") (dict "name" "Registration" "slo" "registration" "endpoint" "/api/users") }}
+        - alert: UserService{{ $slo.name }}ErrorBudgetBurnFast
+          expr: >-
+            user_service:endpoint_error_ratio:rate1h{endpoint="{{ $slo.endpoint }}"} > (14.4 * {{ $budget }})
+            and user_service:endpoint_error_ratio:rate5m{endpoint="{{ $slo.endpoint }}"} > (14.4 * {{ $budget }})
+          for: 2m
+          labels:
+            severity: critical
+            slo: {{ $slo.slo }}
+          annotations:
+            summary: {{ printf "%s is burning its error budget 14.4 times too fast" $slo.endpoint | quote }}
+            description: {{ printf "More than 7.2 percent of the requests to %s end in a 5xx over 1 hour and 5 minutes, which spends the 30-day budget of the 99.5 percent SLO in about 2 days." $slo.endpoint | quote }}
+            runbook_url: {{ printf "%s/UserService%sErrorBudgetBurnFast.md" $base $slo.name }}
+        - alert: UserService{{ $slo.name }}ErrorBudgetBurnSlow
+          expr: >-
+            user_service:endpoint_error_ratio:rate6h{endpoint="{{ $slo.endpoint }}"} > (6 * {{ $budget }})
+            and user_service:endpoint_error_ratio:rate30m{endpoint="{{ $slo.endpoint }}"} > (6 * {{ $budget }})
+          for: 15m
+          labels:
+            severity: warning
+            slo: {{ $slo.slo }}
+          annotations:
+            summary: {{ printf "%s is burning its error budget 6 times too fast" $slo.endpoint | quote }}
+            description: {{ printf "More than 3 percent of the requests to %s end in a 5xx over 6 hours and 30 minutes, which spends the 30-day budget of the 99.5 percent SLO in about 5 days." $slo.endpoint | quote }}
+            runbook_url: {{ printf "%s/UserService%sErrorBudgetBurnSlow.md" $base $slo.name }}
+        {{- end }}
+    - name: user-service.service
+      rules:
+        - alert: UserServiceTargetDown
+          expr: up{ {{ $sel }} } == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "A web pod does not answer its metrics scrape"
+            description: "The management port of {{ `{{ $labels.pod }}` }} has not answered for 5 minutes."
+            runbook_url: {{ $base }}/UserServiceTargetDown.md
+        - alert: UserServiceWebNotReady
+          # The readiness probe (/api/health) checks the database and Valkey, so a pod that is not ready points at the
+          # pool, the pooler, Valkey (the rate limiter and lockout store) or a rollout.
+          expr: >-
+            sum(kube_pod_status_ready{namespace="{{ $ns }}", pod=~"{{ $web }}", condition="false"})
+            / count(kube_pod_status_ready{namespace="{{ $ns }}", pod=~"{{ $web }}", condition="true"}) > 0.5
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "More than half of the web pods are not ready"
+            description: "The readiness probe fails on most web pods: the database, its pool, Valkey (rate limiter and lockout store) or a rollout."
+            runbook_url: {{ $base }}/UserServiceWebNotReady.md
+        - alert: UserServiceWorkerUnavailable
+          expr: >-
+            kube_deployment_status_replicas_available{namespace="{{ $ns }}", deployment=~"{{ $workers }}"} < 1
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ `{{ $labels.deployment }}` }} has no available pod"
+            description: "No pod of the worker is available for 5 minutes: the outbox relay, the mail relay or the event consumer is stopped."
+            runbook_url: {{ $base }}/UserServiceWorkerUnavailable.md
+        - alert: UserServicePodRestarting
+          expr: >-
+            increase(kube_pod_container_status_restarts_total{namespace="{{ $ns }}", pod=~"{{ include "user-service.fullname" . }}-(web|worker-outbox|worker-events)-.*"}[30m]) > 2
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ `{{ $labels.pod }}` }} restarts again and again"
+            description: "The container {{ `{{ $labels.container }}` }} restarted more than twice in 30 minutes."
+            runbook_url: {{ $base }}/UserServicePodRestarting.md
+        - alert: UserServiceClientAddressFallback
+          # Rate limits are per client address (FR-35): a fallback to the peer address means the gateway CIDRs are wrong.
+          expr: >-
+            sum(increase(user_service_client_address_fallbacks_total{ {{ $sel }} }[15m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Requests fall back to the peer address as the client address"
+            description: "The gateway does not match GATEWAY_TRUSTED_CIDRS, so every client looks like the gateway and the rate limits act on it."
+            runbook_url: {{ $base }}/UserServiceClientAddressFallback.md
+    - name: user-service.background
+      rules:
+        - alert: UserServiceOutboxBacklog
+          expr: max(user_service_outbox_pending{ {{ $sel }} }) > {{ $o.thresholds.outboxPending }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The outbox holds a backlog of unpublished events"
+            description: "More than {{ $o.thresholds.outboxPending }} outbox messages wait for the relay for 10 minutes."
+            runbook_url: {{ $base }}/UserServiceOutboxBacklog.md
+        - alert: UserServiceOutboxOldestMessageAge
+          expr: max(user_service_outbox_oldest_age_seconds{ {{ $sel }} }) > {{ $o.thresholds.outboxOldestAgeSeconds }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "The oldest unpublished outbox message is too old"
+            description: "The oldest outbox message has waited more than {{ $o.thresholds.outboxOldestAgeSeconds }} seconds: events reach the other services late."
+            runbook_url: {{ $base }}/UserServiceOutboxOldestMessageAge.md
+        - alert: UserServiceOutboxPublishFailures
+          expr: sum(increase(user_service_outbox_publish_failures_total{ {{ $sel }} }[10m])) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The broker does not take outbox messages"
+            description: "Outbox messages failed to publish during the last 10 minutes."
+            runbook_url: {{ $base }}/UserServiceOutboxPublishFailures.md
+        - alert: UserServiceMailBacklog
+          expr: max(user_service_mail_delivery_backlog{ {{ $sel }} }) > {{ $o.thresholds.mailBacklog }}
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Mails wait to be sent"
+            description: "More than {{ $o.thresholds.mailBacklog }} mail deliveries wait for the mail relay for 15 minutes."
+            runbook_url: {{ $base }}/UserServiceMailBacklog.md
+        - alert: UserServiceMailDeliveriesFailed
+          expr: max(user_service_mail_deliveries_failed_unacknowledged{ {{ $sel }} }) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Failed mail deliveries wait for an operator"
+            description: "Mail deliveries that exhausted their attempts (the dead letters) have not been acknowledged for 15 minutes."
+            runbook_url: {{ $base }}/UserServiceMailDeliveriesFailed.md
+        - alert: UserServiceEventSubscriberFailures
+          expr: sum by (subscriber) (increase(user_service_event_subscriber_failures_total{ {{ $sel }} }[15m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The subscriber {{ `{{ $labels.subscriber }}` }} keeps failing"
+            description: "The event consumer failed to handle messages of {{ `{{ $labels.subscriber }}` }} over the last 15 minutes; the message goes to the retry and dead-letter topics."
+            runbook_url: {{ $base }}/UserServiceEventSubscriberFailures.md
+{{- end }}

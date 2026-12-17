@@ -1,0 +1,281 @@
+# promtool unit tests of the alerts of the chart (story 15.5). scripts/service/observability-lint.sh renders the
+# PrometheusRule of the chart (release rel, namespace users) into user-service.rules.yaml next to this file and runs
+# `promtool test rules`. Every alert of the chart has a case that fires and the SLO alerts have one that stays silent.
+rule_files:
+  - user-service.rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    name: fast burn of sign-in
+    input_series:
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",status="2xx"}'
+        values: '0+90x180'
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",status="5xx"}'
+        values: '0+10x180'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: UserServiceSigninErrorBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: signin
+              endpoint: /api/signin
+            exp_annotations:
+              summary: '/api/signin is burning its error budget 14.4 times too fast'
+              description: 'More than 7.2 percent of the requests to /api/signin end in a 5xx over 1 hour and 5 minutes, which spends the 30-day budget of the 99.5 percent SLO in about 2 days.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceSigninErrorBudgetBurnFast.md
+      - eval_time: 100m
+        alertname: UserServiceRegistrationErrorBudgetBurnFast
+        exp_alerts: []
+
+  - interval: 1m
+    name: slow burn of sign-in and registration, no fast burn
+    input_series:
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",status="2xx"}'
+        values: '0+96x480'
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",status="5xx"}'
+        values: '0+4x480'
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/users",status="2xx"}'
+        values: '0+96x480'
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/users",status="5xx"}'
+        values: '0+4x480'
+    alert_rule_test:
+      - eval_time: 400m
+        alertname: UserServiceSigninErrorBudgetBurnSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              slo: signin
+              endpoint: /api/signin
+            exp_annotations:
+              summary: '/api/signin is burning its error budget 6 times too fast'
+              description: 'More than 3 percent of the requests to /api/signin end in a 5xx over 6 hours and 30 minutes, which spends the 30-day budget of the 99.5 percent SLO in about 5 days.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceSigninErrorBudgetBurnSlow.md
+      - eval_time: 400m
+        alertname: UserServiceRegistrationErrorBudgetBurnSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              slo: registration
+              endpoint: /api/users
+            exp_annotations:
+              summary: '/api/users is burning its error budget 6 times too fast'
+              description: 'More than 3 percent of the requests to /api/users end in a 5xx over 6 hours and 30 minutes, which spends the 30-day budget of the 99.5 percent SLO in about 5 days.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceRegistrationErrorBudgetBurnSlow.md
+      - eval_time: 400m
+        alertname: UserServiceSigninErrorBudgetBurnFast
+        exp_alerts: []
+
+  - interval: 1m
+    name: fast burn of registration
+    input_series:
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/users",status="2xx"}'
+        values: '0+80x180'
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/users",status="5xx"}'
+        values: '0+20x180'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: UserServiceRegistrationErrorBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: registration
+              endpoint: /api/users
+            exp_annotations:
+              summary: '/api/users is burning its error budget 14.4 times too fast'
+              description: 'More than 7.2 percent of the requests to /api/users end in a 5xx over 1 hour and 5 minutes, which spends the 30-day budget of the 99.5 percent SLO in about 2 days.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceRegistrationErrorBudgetBurnFast.md
+
+  - interval: 1m
+    name: a healthy service does not burn
+    input_series:
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",status="2xx"}'
+        values: '0+100x480'
+      - series: 'user_service_endpoint_operations_total{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",status="5xx"}'
+        values: '0+0x480'
+    alert_rule_test:
+      - eval_time: 400m
+        alertname: UserServiceSigninErrorBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: UserServiceSigninErrorBudgetBurnSlow
+        exp_alerts: []
+
+  - interval: 1m
+    name: scrape target down
+    input_series:
+      - series: 'up{namespace="users",service="rel-user-service-metrics",pod="rel-user-service-web-abc"}'
+        values: '1x5 0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: UserServiceTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: users
+              service: rel-user-service-metrics
+              pod: rel-user-service-web-abc
+            exp_annotations:
+              summary: A web pod does not answer its metrics scrape
+              description: The management port of rel-user-service-web-abc has not answered for 5 minutes.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceTargetDown.md
+
+  - interval: 1m
+    name: web pods not ready
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="users",pod="rel-user-service-web-a",condition="true"}'
+        values: '0x20'
+      - series: 'kube_pod_status_ready{namespace="users",pod="rel-user-service-web-a",condition="false"}'
+        values: '1x20'
+      - series: 'kube_pod_status_ready{namespace="users",pod="rel-user-service-web-b",condition="true"}'
+        values: '0x20'
+      - series: 'kube_pod_status_ready{namespace="users",pod="rel-user-service-web-b",condition="false"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: UserServiceWebNotReady
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: More than half of the web pods are not ready
+              description: 'The readiness probe fails on most web pods: the database, its pool, Valkey (rate limiter and lockout store) or a rollout.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceWebNotReady.md
+
+  - interval: 1m
+    name: worker without an available pod
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="users",deployment="rel-user-service-worker-outbox"}'
+        values: '1x5 0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: UserServiceWorkerUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: users
+              deployment: rel-user-service-worker-outbox
+            exp_annotations:
+              summary: rel-user-service-worker-outbox has no available pod
+              description: 'No pod of the worker is available for 5 minutes: the outbox relay, the mail relay or the event consumer is stopped.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceWorkerUnavailable.md
+
+  - interval: 1m
+    name: pod that restarts again and again
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="users",pod="rel-user-service-worker-events-x",container="consume"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: UserServicePodRestarting
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: users
+              pod: rel-user-service-worker-events-x
+              container: consume
+            exp_annotations:
+              summary: rel-user-service-worker-events-x restarts again and again
+              description: The container consume restarted more than twice in 30 minutes.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServicePodRestarting.md
+
+  - interval: 1m
+    name: client address falls back to the peer address
+    input_series:
+      - series: 'user_service_client_address_fallbacks_total{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '0+5x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: UserServiceClientAddressFallback
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Requests fall back to the peer address as the client address
+              description: The gateway does not match GATEWAY_TRUSTED_CIDRS, so every client looks like the gateway and the rate limits act on it.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceClientAddressFallback.md
+
+  - interval: 1m
+    name: outbox backlog, age and publish failures
+    input_series:
+      - series: 'user_service_outbox_pending{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '5000x40'
+      - series: 'user_service_outbox_oldest_age_seconds{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '900x40'
+      - series: 'user_service_outbox_publish_failures_total{namespace="users",service="rel-user-service-metrics",pod="a",reason="broker"}'
+        values: '0+2x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: UserServiceOutboxBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The outbox holds a backlog of unpublished events
+              description: More than 1000 outbox messages wait for the relay for 10 minutes.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceOutboxBacklog.md
+      - eval_time: 30m
+        alertname: UserServiceOutboxOldestMessageAge
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The oldest unpublished outbox message is too old
+              description: 'The oldest outbox message has waited more than 300 seconds: events reach the other services late.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceOutboxOldestMessageAge.md
+      - eval_time: 30m
+        alertname: UserServiceOutboxPublishFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The broker does not take outbox messages
+              description: Outbox messages failed to publish during the last 10 minutes.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceOutboxPublishFailures.md
+      - eval_time: 5m
+        alertname: UserServiceOutboxBacklog
+        exp_alerts: []
+
+  - interval: 1m
+    name: mail backlog and dead letters
+    input_series:
+      - series: 'user_service_mail_delivery_backlog{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '800x40'
+      - series: 'user_service_mail_deliveries_failed_unacknowledged{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '3x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: UserServiceMailBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Mails wait to be sent
+              description: More than 500 mail deliveries wait for the mail relay for 15 minutes.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceMailBacklog.md
+      - eval_time: 30m
+        alertname: UserServiceMailDeliveriesFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Failed mail deliveries wait for an operator
+              description: Mail deliveries that exhausted their attempts (the dead letters) have not been acknowledged for 15 minutes.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceMailDeliveriesFailed.md
+
+  - interval: 1m
+    name: event subscriber failures
+    input_series:
+      - series: 'user_service_event_subscriber_failures_total{namespace="users",service="rel-user-service-metrics",pod="a",subscriber="welcome-mail"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: UserServiceEventSubscriberFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              subscriber: welcome-mail
+            exp_annotations:
+              summary: The subscriber welcome-mail keeps failing
+              description: The event consumer failed to handle messages of welcome-mail over the last 15 minutes; the message goes to the retry and dead-letter topics.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceEventSubscriberFailures.md

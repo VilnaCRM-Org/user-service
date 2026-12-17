@@ -71,7 +71,10 @@ common=("${docker_cmd}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp "${extr
 helm=("${common[@]}" --entrypoint helm "${HELM_UNITTEST_IMAGE}")
 unittest=("${docker_cmd}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "${work_dir}/chart:/chart" -w /chart "${HELM_UNITTEST_IMAGE}")
 kubeconform=("${common[@]}" -i "${KUBECONFORM_IMAGE}")
-kubeconform_args=(-strict -summary -kubernetes-version "${KUBERNETES_SCHEMA_VERSION}")
+# The SealedSecret (bitnami.com) has no schema in the Kubernetes set; the CRD catalog of Datree supplies it (story 15.4).
+crd_catalog='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+CRD_SCHEMA_LOCATION="${CRD_SCHEMA_LOCATION:-${crd_catalog}}"
+kubeconform_args=(-strict -summary -kubernetes-version "${KUBERNETES_SCHEMA_VERSION}" -schema-location default -schema-location "${CRD_SCHEMA_LOCATION}")
 
 status=0
 fail() {
