@@ -4,6 +4,12 @@
 #[cfg(test)]
 mod cache;
 #[cfg(test)]
+mod pending_two_factor;
+#[cfg(test)]
+mod refresh_tokens;
+#[cfg(test)]
+mod sessions;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod users;

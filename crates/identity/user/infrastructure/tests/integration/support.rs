@@ -1,6 +1,6 @@
 //! Settings of the test stack and the fixtures the tests share.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use shared_domain::Uuid;
 use shared_infrastructure::valkey::ValkeySettings;
@@ -49,6 +49,14 @@ pub(crate) async fn busy_pool(options: PgPoolOptions, connect: PgConnectOptions)
         .max_connections(u32::try_from(WRITERS).unwrap())
         .connect_with(connect)
         .await
+        .unwrap()
+}
+
+/// A whole-second instant, which PostgreSQL stores without rounding.
+pub(crate) fn at(seconds: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH
+        .checked_add(Duration::from_hours(498_514))
+        .and_then(|base| base.checked_add(Duration::from_secs(seconds)))
         .unwrap()
 }
 

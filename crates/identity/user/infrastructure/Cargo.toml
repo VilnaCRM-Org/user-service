@@ -23,6 +23,7 @@ sha2.workspace = true
 shared-domain.workspace = true
 sqlx.workspace = true
 subtle.workspace = true
+time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 user-domain.workspace = true
