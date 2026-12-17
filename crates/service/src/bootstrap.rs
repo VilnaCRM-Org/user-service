@@ -8,11 +8,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_graphql::{EmptySubscription, SchemaBuilder};
 use axum::Router;
 use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
 use health_check_infrastructure::{KafkaProbe, KeyMaterialProbe, PostgresProbe, ValkeyProbe};
+use oauth_application::authorize_endpoint::consent::AuthorizationConsent;
 use shared_application::rate_limit::{MissingLimit, PendingSessions};
 use shared_domain::port::kv::KeyValueStore;
 use shared_domain::port::rate_limit::TokenBucketStore;
@@ -35,6 +37,10 @@ use sqlx::PgPool;
 use user_application::command::confirm_password_reset::{
     ConfirmPasswordReset, ConfirmPasswordResetHandler,
 };
+use user_application::command::confirm_user::{
+    ConfirmUser, ConfirmUserHandler, ConfirmUserPorts, ConfirmationTarget,
+    ConfirmationTargetHandler, TokenLookup,
+};
 use user_application::command::create_user::{
     CreateUser, CreateUserHandler, CreateUserPorts, CreateUserSettings,
 };
@@ -42,36 +48,44 @@ use user_application::command::delete_user::{DeleteUser, DeleteUserHandler, Dele
 use user_application::command::request_password_reset::{
     RequestPasswordReset, RequestPasswordResetHandler,
 };
+use user_application::command::resend_confirmation::{
+    ResendConfirmation, ResendConfirmationHandler, ResendConfirmationPorts,
+};
 use user_application::deletion::UserDeletionCleanups;
 use user_application::query::email_taken::{EmailTaken, EmailTakenHandler};
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
 use user_application::query::me_user::{MeUser, MeUserHandler};
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
-use user_domain::confirmation::RegistrationStore;
-use user_domain::credential::PasswordHasher;
+use user_domain::confirmation::{ConfirmationStore, RegistrationStore};
+use user_domain::credential::{CipherError, PasswordHasher};
 use user_domain::deletion::AccountRemover;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
+use user_infrastructure::persistence::confirmations::PgConfirmationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
 use user_infrastructure::persistence::{
     PasskeyCredentialsCleanup, PasswordResetTokensCleanup, PgAccountRemover,
 };
 
 use crate::config::{AppEnv, Config};
-use crate::graphql::schema;
+use crate::graphql::schema::{self, Mutation, Query};
 use crate::http::AppState;
 use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
 use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
+use two_factor::TwoFactorPorts;
 
 mod access_tokens;
+pub mod complete_two_factor;
 mod oauth;
 mod passkey;
 mod password_reset;
+pub mod refresh_token;
 pub mod sign_in;
+pub mod two_factor;
 
 /// Every driven port of the application.
 #[derive(Debug)]
@@ -101,6 +115,8 @@ pub struct Adapters {
     pub pool: Option<PgPool>,
     /// Stores a registration: the account, its confirmation token, its event and its mail.
     pub registrations: Arc<dyn RegistrationStore>,
+    /// Reads, consumes and replaces the confirmation tokens.
+    pub confirmations: Arc<dyn ConfirmationStore>,
     /// Hashes the passwords of new accounts.
     pub hasher: Arc<dyn PasswordHasher>,
     /// The ports of the sign-in.
@@ -109,6 +125,8 @@ pub struct Adapters {
     pub account_remover: Arc<dyn AccountRemover>,
     /// The users with their read cache, for the writes that forget the cached keys themselves.
     pub user_cache: CachedUserRepository,
+    /// The ports of the two-factor use cases.
+    pub two_factor: TwoFactorPorts,
 }
 
 /// The application could not be wired.
@@ -140,6 +158,9 @@ pub enum BootstrapError {
     /// The passkey relying party is misconfigured.
     #[error(transparent)]
     Passkey(#[from] user_infrastructure::webauthn::ConfigurationError),
+    /// The key of the two-factor secrets is not a base64 key of 32 bytes.
+    #[error("TWO_FACTOR_ENCRYPTION_KEY is not a base64 key of 32 bytes")]
+    TwoFactorKey(#[source] CipherError),
 }
 
 /// The `Retry-After` hint of an unavailable Valkey.
@@ -181,6 +202,8 @@ impl Adapters {
             config.valkey.lockout_url().to_owned(),
         )?);
         let sign_in = SignInPorts::new(pool.clone(), lockout_store, lockout_policy(config));
+        let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), config)?;
+        let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
             .kafka
             .client()
@@ -189,12 +212,7 @@ impl Adapters {
         let uuid_generator: Arc<dyn UuidGenerator> = Arc::new(UuidV7Generator);
         let (access_tokens, verifier) =
             access_tokens::access_tokens(config, &clock, &uuid_generator);
-        let registrations = PgRegistrationStore::new(
-            pool.clone(),
-            users.clone(),
-            mail_outbox(config),
-            Arc::clone(&clock),
-        );
+        let (registrations, confirmations) = stores(config, &pool, &users, &clock);
         Ok(Self {
             probes: vec![
                 Arc::new(PostgresProbe::new(pool.clone())),
@@ -209,14 +227,16 @@ impl Adapters {
             audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
             access_tokens,
             verifier,
-            rate_limits: Some(valkey),
+            rate_limits: Some(buckets),
             users: Arc::new(users.clone()),
             pool: Some(pool),
-            registrations: Arc::new(registrations),
+            registrations,
+            confirmations,
             hasher: Arc::new(BcryptPasswordHasher::new()),
             sign_in,
             account_remover: Arc::new(account_remover),
             user_cache: users,
+            two_factor,
         })
     }
 
@@ -361,15 +381,105 @@ fn register_queries(
         .register::<EmailTaken, _>(EmailTakenHandler::new(Arc::clone(repository)))?)
 }
 
+/// The lookup of a confirmation token over the adapters.
+fn token_lookup(adapters: &Adapters) -> TokenLookup {
+    TokenLookup::new(
+        Arc::clone(&adapters.users),
+        Arc::clone(&adapters.confirmations),
+        Arc::new(Sha256TokenHash::new()),
+        Arc::clone(&adapters.clock),
+    )
+}
+
+/// Registers the handlers of the e-mail confirmation and of its resend (story 6.2).
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a command has two handlers.
+fn register_confirmation_commands(
+    bus: InMemoryCommandBus,
+    adapters: &Adapters,
+    config: &Config,
+) -> Result<InMemoryCommandBus, BootstrapError> {
+    let confirm = ConfirmUserPorts {
+        users: Arc::clone(&adapters.users),
+        confirmations: Arc::clone(&adapters.confirmations),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+    };
+    let resend = ResendConfirmationPorts {
+        users: Arc::clone(&adapters.users),
+        confirmations: Arc::clone(&adapters.confirmations),
+        tokens: Arc::new(RandomTokenGenerator::new()),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+    };
+    Ok(bus
+        .register::<ConfirmUser, _>(ConfirmUserHandler::new(
+            confirm,
+            config.kafka.events_topic.clone(),
+        ))?
+        .register::<ResendConfirmation, _>(ResendConfirmationHandler::new(
+            resend,
+            config.app.frontend_base_url.clone(),
+        ))?)
+}
+
+/// Registers the query that finds the account of a confirmation token (story 6.2).
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a query has two handlers.
+fn register_confirmation_queries(
+    bus: InMemoryQueryBus,
+    adapters: &Adapters,
+    config: &Config,
+) -> Result<InMemoryQueryBus, BootstrapError> {
+    Ok(
+        bus.register::<ConfirmationTarget, _>(ConfirmationTargetHandler::new(
+            token_lookup(adapters),
+            AvatarUrls::new(&config.avatars.public_base_url, avatar_prefix(config)),
+        ))?,
+    )
+}
+
 /// Where the avatars are served from: the public origin, and for the S3 driver the key prefix of
 /// the bucket, which is part of the URL path.
 fn avatar_urls(config: &Config) -> AvatarUrls {
-    let prefix = if config.avatars.storage_driver == "s3" {
+    AvatarUrls::new(&config.avatars.public_base_url, avatar_prefix(config))
+}
+
+/// The stores that write a user together with its tokens and mails in one transaction.
+fn stores(
+    config: &Config,
+    pool: &PgPool,
+    users: &CachedUserRepository,
+    clock: &Arc<dyn Clock>,
+) -> (Arc<dyn RegistrationStore>, Arc<dyn ConfirmationStore>) {
+    let registrations = PgRegistrationStore::new(
+        pool.clone(),
+        users.clone(),
+        mail_outbox(config),
+        Arc::clone(clock),
+    );
+    let confirmations = PgConfirmationStore::new(
+        pool.clone(),
+        users.clone(),
+        mail_outbox(config),
+        Arc::clone(clock),
+    );
+    (Arc::new(registrations), Arc::new(confirmations))
+}
+
+/// The key prefix of the avatar bucket that is part of the URL path; empty for the local driver.
+fn avatar_prefix(config: &Config) -> &str {
+    if config.avatars.storage_driver == "s3" {
         config.avatars.s3_prefix.as_str()
     } else {
         ""
-    };
-    AvatarUrls::new(&config.avatars.public_base_url, prefix)
+    }
 }
 
 /// The rate limiters over the buckets of the adapters, when they have some.
@@ -409,19 +519,23 @@ fn buses(
     metrics: &Arc<dyn Metrics>,
     config: &Config,
 ) -> Result<Buses, BootstrapError> {
-    let commands: Arc<dyn CommandBus> = Arc::new(register_commands(
-        InMemoryCommandBus::new(),
-        create_user_handler(adapters, metrics, config),
-        delete_user_handler(adapters, config),
-        password_reset::handler(adapters, metrics, config)?,
-        password_reset::confirm_handler(adapters, config)?,
+    let commands: Arc<dyn CommandBus> = Arc::new(register_confirmation_commands(
+        register_commands(
+            InMemoryCommandBus::new(),
+            create_user_handler(adapters, metrics, config),
+            delete_user_handler(adapters, config),
+            password_reset::handler(adapters, metrics, config)?,
+            password_reset::confirm_handler(adapters, config)?,
+        )?,
+        adapters,
+        config,
     )?);
     let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));
-    let queries: Arc<dyn QueryBus> = Arc::new(register_queries(
-        InMemoryQueryBus::new(),
-        &reader,
-        &repository,
+    let queries: Arc<dyn QueryBus> = Arc::new(register_confirmation_queries(
+        register_queries(InMemoryQueryBus::new(), &reader, &repository)?,
+        adapters,
+        config,
     )?);
     Ok((commands, queries))
 }
@@ -433,25 +547,42 @@ fn buses(
 ///
 /// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
 pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapError> {
+    let consent = oauth::configured_consent(config.auth.oauth_authorize_implicit_consent);
+    router_with_consent(adapters, config, consent)
+}
+
+/// [`router`] with the decision of the authorization endpoint in the hands of the caller; the
+/// end-to-end tests use it to refuse a request that a signed-in user would grant.
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
+pub fn router_with_consent(
+    adapters: Adapters,
+    config: &Config,
+    consent: Arc<dyn AuthorizationConsent>,
+) -> Result<Router, BootstrapError> {
     let recorder = Arc::clone(&adapters.metrics);
     let metrics: Arc<dyn Metrics> = recorder;
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
     let passkey_sign_up = passkey::sign_up_state(&adapters, &metrics, config)?;
+    let complete_two_factor = complete_two_factor::state(&adapters, config);
+    let refresh_token = refresh_token::state(&adapters, config);
+    let two_factor = two_factor::state(&adapters, config);
     let rate_limit = rate_limit_state(&adapters, config)?;
-    let service = HealthService::new(adapters.probes, config.health_probe_timeout);
-    let health_check = HealthCheckState {
-        service: Arc::new(service),
-    };
-    let oauth = oauth::state(
-        adapters.pool,
+    let oauth = oauth::state(&oauth::Dependencies {
+        pool: adapters.pool,
         config,
-        &adapters.access_tokens,
-        &adapters.clock,
-        &adapters.uuid_generator,
-    );
+        issuer: &adapters.access_tokens,
+        clock: &adapters.clock,
+        ids: &adapters.uuid_generator,
+        users: &adapters.users,
+        sessions: &adapters.sign_in.sessions,
+        consent,
+    });
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
-    let schema = schema::builder_for(config.app_env != AppEnv::Prod)
+    let base = schema::builder_for(config.app_env != AppEnv::Prod)
         .data(Arc::clone(&translator))
         .data(Arc::clone(&commands))
         .data(Arc::clone(&queries))
@@ -459,12 +590,9 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .data(Arc::clone(&adapters.uuid_generator))
         .data(adapters.event_bus)
         .data(Arc::clone(&metrics))
-        .data(Arc::clone(&adapters.audit))
-        .data(Arc::clone(&sign_in.handler))
-        .data(Arc::clone(&passkey_sign_up.handler))
-        .finish();
+        .data(Arc::clone(&adapters.audit));
     let state = AppState {
-        health_check,
+        health_check: health_check_state(adapters.probes, config),
         oauth,
         metrics,
         audit: adapters.audit,
@@ -476,8 +604,33 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         uuid_generator: adapters.uuid_generator,
         sign_in,
         passkey_sign_up,
+        complete_two_factor,
+        refresh_token,
+        two_factor,
     };
+    let schema = with_auth_handlers(base, &state).finish();
     Ok(assemble(&state, schema, config))
+}
+
+/// The schema with the handlers of the authentication operations, which the resolvers read from
+/// the context.
+fn with_auth_handlers(
+    builder: SchemaBuilder<Query, Mutation, EmptySubscription>,
+    state: &AppState,
+) -> SchemaBuilder<Query, Mutation, EmptySubscription> {
+    builder
+        .data(Arc::clone(&state.sign_in.handler))
+        .data(Arc::clone(&state.passkey_sign_up.handler))
+        .data(Arc::clone(&state.complete_two_factor.handler))
+        .data(Arc::clone(&state.refresh_token.handler))
+        .data(state.two_factor.clone())
+}
+
+fn health_check_state(probes: Vec<Arc<dyn HealthProbe>>, config: &Config) -> HealthCheckState {
+    let service = HealthService::new(probes, config.health_probe_timeout);
+    HealthCheckState {
+        service: Arc::new(service),
+    }
 }
 
 #[cfg(test)]

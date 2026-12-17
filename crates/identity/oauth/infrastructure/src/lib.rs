@@ -5,4 +5,5 @@
 //! application layer. SQL lives here and nowhere else.
 
 pub mod persistence;
+pub mod pkce;
 pub mod secret;

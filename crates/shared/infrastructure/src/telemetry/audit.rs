@@ -1,7 +1,7 @@
 //! The `auth_audit` channel: one JSON line per event, with the allow-listed fields only.
 
 use sha2::{Digest as _, Sha256};
-use shared_domain::{AuditEvent, AuditLog, AuditSubject, NormalizedEmail};
+use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, NormalizedEmail};
 
 /// Target of the events of the channel; the log format marks them with `channel`.
 pub const AUDIT_TARGET: &str = "auth_audit";
@@ -44,13 +44,59 @@ impl TracingAuditLog {
     }
 }
 
+/// The fields of one line of the channel.
+struct Line<'a> {
+    event: &'static str,
+    user_id: Option<String>,
+    account_ref: Option<String>,
+    session_id: Option<String>,
+    client_ip: Option<String>,
+    reason: Option<&'a str>,
+}
+
+impl Line<'_> {
+    fn info(&self) {
+        let Self {
+            event,
+            user_id,
+            account_ref,
+            session_id,
+            client_ip,
+            reason,
+        } = self;
+        tracing::info!(target: "auth_audit", event, user_id, account_ref, session_id, client_ip, reason);
+    }
+
+    /// PHP logs the replay of a refresh token at CRITICAL; `ERROR` is the highest level here.
+    fn critical(&self) {
+        let Self {
+            event,
+            user_id,
+            account_ref,
+            session_id,
+            client_ip,
+            reason,
+        } = self;
+        tracing::error!(target: "auth_audit", event, user_id, account_ref, session_id, client_ip, reason);
+    }
+}
+
 impl AuditLog for TracingAuditLog {
     fn record(&self, event: &AuditEvent) {
         let (user_id, account_ref) = self.subject_fields(&event.subject);
-        let session_id = event.session_id.map(|id| id.to_string());
-        let client_ip = event.client_ip.map(|address| address.to_string());
-        let (name, reason) = (event.kind.name(), event.reason);
-        tracing::info!(target: "auth_audit", event = name, user_id, account_ref, session_id, client_ip, reason);
+        let line = Line {
+            event: event.kind.name(),
+            user_id,
+            account_ref,
+            session_id: event.session_id.map(|id| id.to_string()),
+            client_ip: event.client_ip.map(|address| address.to_string()),
+            reason: event.reason,
+        };
+        if event.kind == AuditKind::TokenRefreshReuse {
+            line.critical();
+        } else {
+            line.info();
+        }
     }
 }
 

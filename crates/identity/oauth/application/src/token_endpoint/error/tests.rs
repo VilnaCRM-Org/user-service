@@ -101,3 +101,49 @@ fn the_errors_describe_themselves() {
         "invalid_client: Client authentication failed"
     );
 }
+
+#[test]
+fn an_invalid_request_may_carry_its_own_hint() {
+    let error = OAuthError::invalid_request_hint("Authorization code malformed");
+
+    assert_eq!(error.status(), 400);
+    assert_eq!(error.error(), "invalid_request");
+    assert_eq!(error.hint(), Some("Authorization code malformed"));
+    assert_eq!(error.redirect(), None);
+}
+
+#[test]
+fn an_invalid_grant_explains_what_is_wrong_with_the_grant() {
+    let error = OAuthError::invalid_grant("Authorization code has expired");
+
+    assert_eq!(error.status(), 400);
+    assert_eq!(error.error(), "invalid_grant");
+    assert_eq!(
+        error.message(),
+        "The provided authorization grant (e.g., authorization code, resource owner credentials) \
+         or refresh token is invalid, expired, revoked, does not match the redirection URI used \
+         in the authorization request, or was issued to another client."
+    );
+    assert_eq!(error.hint(), Some("Authorization code has expired"));
+}
+
+#[test]
+fn an_access_denied_is_answered_as_a_redirect() {
+    let error = OAuthError::access_denied("The user denied the request", "https://a.b?".to_owned());
+
+    assert_eq!(error.status(), 401);
+    assert_eq!(error.error(), "access_denied");
+    assert_eq!(
+        error.message(),
+        "The resource owner or authorization server denied the request."
+    );
+    assert_eq!(error.redirect(), Some("https://a.b?"));
+}
+
+#[test]
+fn any_error_can_be_answered_as_a_redirect() {
+    let error = OAuthError::invalid_scope("x").with_redirect("https://a.b?".to_owned());
+
+    assert_eq!(error.error(), "invalid_scope");
+    assert_eq!(error.redirect(), Some("https://a.b?"));
+}

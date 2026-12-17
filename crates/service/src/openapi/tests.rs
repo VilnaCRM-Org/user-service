@@ -62,6 +62,64 @@ fn documents_every_operation(
     );
 }
 
+#[rstest]
+#[case(
+    "/api/2fa/setup",
+    "post",
+    "setup_2fa_http",
+    "Authentication",
+    ("Set up two-factor authentication", "Generates a TOTP secret and provisioning URI for the authenticated user.", "200 400 401 409 500")
+)]
+#[case(
+    "/api/2fa/confirm",
+    "post",
+    "confirm_2fa_http",
+    "Authentication",
+    ("Confirm two-factor authentication setup", "Validates TOTP code, enables 2FA, generates recovery codes, and revokes other sessions.", "200 401 409 422 500")
+)]
+#[case(
+    "/api/2fa/disable",
+    "post",
+    "disable_2fa_http",
+    "Authentication",
+    ("Disable two-factor authentication", "Verifies TOTP or recovery code, disables 2FA, clears secret, and deletes all recovery codes.", "204 401 403 422 500")
+)]
+#[case(
+    "/api/2fa/recovery-codes",
+    "post",
+    "regenerate_recovery_codes_http",
+    "Authentication",
+    ("Regenerate recovery codes", "Invalidates all existing recovery codes and generates 8 new ones. Requires recent authentication (sudo mode).", "200 401 403 500")
+)]
+fn documents_the_two_factor_operations(
+    #[case] path: &str,
+    #[case] method: &str,
+    #[case] operation_id: &str,
+    #[case] tag: &str,
+    #[case] texts: (&str, &str, &str),
+) {
+    let (summary, description, statuses) = texts;
+    let json = json_document();
+    let operation = &json["paths"][path][method];
+
+    assert_eq!(operation["operationId"], operation_id);
+    assert_eq!(operation["tags"], json!([tag]));
+    assert_eq!(operation["summary"], summary);
+    assert_eq!(operation["description"], description);
+    let mut documented: Vec<&str> = operation["responses"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    documented.sort_unstable();
+    assert_eq!(documented, statuses.split(' ').collect::<Vec<_>>());
+    assert_eq!(
+        operation["responses"]["500"]["content"]["application/problem+json"]["schema"]["$ref"],
+        "#/components/schemas/Problem"
+    );
+}
+
 #[test]
 fn documents_the_deletion_of_a_user_as_the_snapshot_does() {
     let json = json_document();
@@ -93,17 +151,26 @@ fn documents_exactly_the_implemented_operations() {
     assert_eq!(
         operations,
         [
+            "post /api/2fa/confirm",
+            "post /api/2fa/disable",
+            "post /api/2fa/recovery-codes",
+            "post /api/2fa/setup",
             "get /api/health",
+            "get /api/oauth/authorize",
             "post /api/oauth/token",
             "post /api/passkeys/signup/complete",
             "post /api/passkeys/signup/options",
             "post /api/reset-password",
             "post /api/reset-password/confirm",
             "post /api/signin",
+            "post /api/signin/2fa",
+            "post /api/token",
             "get /api/users",
             "post /api/users",
+            "patch /api/users/confirm",
             "delete /api/users/{id}",
-            "get /api/users/{id}"
+            "get /api/users/{id}",
+            "post /api/users/{id}/resend-confirmation-email"
         ]
     );
 }
@@ -191,12 +258,20 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
         names,
         [
             "DependencyFailure",
+            "EmptyResponse.CompleteTwoFactorDto",
             "EmptyResponse.ConfirmPasswordResetDto",
+            "EmptyResponse.ConfirmTwoFactorDto",
+            "EmptyResponse.DisableTwoFactorDto",
             "EmptyResponse.PasskeySignUpCompleteDto",
             "EmptyResponse.PasskeySignUpOptionsDto",
+            "EmptyResponse.RefreshTokenDto",
+            "EmptyResponse.RegenerateRecoveryCodesDto",
             "EmptyResponse.RequestPasswordResetDto",
+            "EmptyResponse.SetupTwoFactorDto",
             "EmptyResponse.SignInDto",
             "Problem",
+            "User.ConfirmUserDto.jsonMergePatch",
+            "User.RetryDto",
             "User.UserRegisterDto",
             "UserOutput",
             "Violation"

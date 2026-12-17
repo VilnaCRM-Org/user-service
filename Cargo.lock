@@ -1415,6 +1415,7 @@ dependencies = [
  "health-check-domain",
  "http-body-util",
  "jsonwebtoken",
+ "oauth-application",
  "oauth-domain",
  "oauth-infrastructure",
  "serde_json",
@@ -1424,6 +1425,7 @@ dependencies = [
  "sqlx",
  "test-support",
  "tokio",
+ "totp-rs",
  "tower",
  "user-domain",
  "user-infrastructure",
@@ -3144,6 +3146,7 @@ name = "oauth-infrastructure"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "oauth-domain",
  "serde_json",
  "sha2 0.11.1",
@@ -4554,6 +4557,7 @@ dependencies = [
  "health-check-infrastructure",
  "http-body-util",
  "humantime",
+ "jsonwebtoken",
  "oauth-application",
  "oauth-domain",
  "oauth-infrastructure",

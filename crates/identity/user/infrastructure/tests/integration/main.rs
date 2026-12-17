@@ -6,6 +6,8 @@ mod account_removal;
 #[cfg(test)]
 mod cache;
 #[cfg(test)]
+mod confirmations;
+#[cfg(test)]
 mod jwt;
 #[cfg(test)]
 mod lockout;
@@ -31,5 +33,7 @@ mod sessions;
 mod support;
 #[cfg(test)]
 mod two_factor;
+#[cfg(test)]
+mod two_factor_enrollment;
 #[cfg(test)]
 mod users;

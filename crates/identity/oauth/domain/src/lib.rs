@@ -10,6 +10,7 @@
 pub mod client;
 pub mod code;
 pub mod grant;
+pub mod pkce;
 pub mod repository;
 pub mod scope;
 pub mod secret;

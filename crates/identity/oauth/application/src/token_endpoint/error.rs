@@ -11,6 +11,11 @@ const UNSUPPORTED_GRANT_MESSAGE: &str =
 const UNSUPPORTED_GRANT_HINT: &str = "Check that all required parameters have been provided";
 const INVALID_SCOPE_MESSAGE: &str = "The requested scope is invalid, unknown, or malformed";
 const NO_SCOPE_HINT: &str = "Specify a scope in the request or set a default scope";
+const INVALID_GRANT_MESSAGE: &str = "The provided authorization grant (e.g., authorization code, \
+    resource owner credentials) or refresh token is invalid, expired, revoked, does not match the \
+    redirection URI used in the authorization request, or was issued to another client.";
+const ACCESS_DENIED_MESSAGE: &str =
+    "The resource owner or authorization server denied the request.";
 
 /// An error that RFC 6749 defines: the client gets its code, message and hint.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -20,6 +25,7 @@ pub struct OAuthError {
     error: &'static str,
     message: &'static str,
     hint: Option<String>,
+    redirect: Option<String>,
 }
 
 impl OAuthError {
@@ -31,6 +37,7 @@ impl OAuthError {
             error: "invalid_request",
             message: INVALID_REQUEST_MESSAGE,
             hint: Some(format!("Check the `{parameter}` parameter")),
+            redirect: None,
         }
     }
 
@@ -43,6 +50,7 @@ impl OAuthError {
             error: "invalid_client",
             message: INVALID_CLIENT_MESSAGE,
             hint: None,
+            redirect: None,
         }
     }
 
@@ -54,6 +62,7 @@ impl OAuthError {
             error: "unsupported_grant_type",
             message: UNSUPPORTED_GRANT_MESSAGE,
             hint: Some(UNSUPPORTED_GRANT_HINT.to_owned()),
+            redirect: None,
         }
     }
 
@@ -71,7 +80,59 @@ impl OAuthError {
             error: "invalid_scope",
             message: INVALID_SCOPE_MESSAGE,
             hint: Some(hint),
+            redirect: None,
         }
+    }
+
+    /// `invalid_request` with the hint `hint` instead of the one that names the parameter.
+    #[must_use]
+    pub fn invalid_request_hint(hint: &str) -> Self {
+        Self {
+            status: 400,
+            error: "invalid_request",
+            message: INVALID_REQUEST_MESSAGE,
+            hint: Some(hint.to_owned()),
+            redirect: None,
+        }
+    }
+
+    /// `invalid_grant`: the code or the token is unknown, expired, revoked, issued to another
+    /// client, or does not match the request; `hint` says which.
+    #[must_use]
+    pub fn invalid_grant(hint: &str) -> Self {
+        Self {
+            status: 400,
+            error: "invalid_grant",
+            message: INVALID_GRANT_MESSAGE,
+            hint: Some(hint.to_owned()),
+            redirect: None,
+        }
+    }
+
+    /// `access_denied`: the resource owner or the server refused the authorization request;
+    /// the answer is a redirect to `redirect`.
+    #[must_use]
+    pub fn access_denied(hint: &str, redirect: String) -> Self {
+        Self {
+            status: 401,
+            error: "access_denied",
+            message: ACCESS_DENIED_MESSAGE,
+            hint: Some(hint.to_owned()),
+            redirect: Some(redirect),
+        }
+    }
+
+    /// The same error, answered as a redirect to `redirect` (the base URI, with its `state`).
+    #[must_use]
+    pub fn with_redirect(mut self, redirect: String) -> Self {
+        self.redirect = Some(redirect);
+        self
+    }
+
+    /// The URI the error is answered with, when it is a redirect.
+    #[must_use]
+    pub fn redirect(&self) -> Option<&str> {
+        self.redirect.as_deref()
     }
 
     /// The HTTP status.
@@ -136,10 +197,7 @@ fn escape_html(text: &str) -> String {
 
 /// Whether `text` begins with `&name;`, `&#123;` or `&#x1F;`.
 fn starts_entity(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix('&') else {
-        return false;
-    };
-    let Some((name, _)) = rest.split_once(';') else {
+    let Some((name, _)) = text.strip_prefix('&').and_then(|rest| rest.split_once(';')) else {
         return false;
     };
     let all =

@@ -11,3 +11,6 @@ signin_story_1_2.feature
 account_lockout.feature
 graphql_password_reset.feature
 passkey_input_validation.feature
+signin_story_2_2.feature
+signin_story_2_1.feature
+signin.feature

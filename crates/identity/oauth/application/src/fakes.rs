@@ -213,3 +213,6 @@ pub(crate) fn restricted(grant: Grant, scope: Scope) -> Client {
         .with_grants(vec![grant])
         .with_scopes(vec![scope])
 }
+
+#[cfg(test)]
+mod tests;

@@ -7,11 +7,12 @@ use axum::http::{Request, StatusCode, header};
 use health_check_domain::{Dependency, HealthProbe};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
-use shared_domain::{Metrics, NoAudit};
+use shared_domain::{Clock, Metrics, NoAudit};
 use shared_infrastructure::bus::{DuplicateHandler, InMemoryCommandBus, InMemoryQueryBus};
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
+use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
 use test_support::kv::FakeKeyValueStore;
 use test_support::probe::StubProbe;
@@ -30,6 +31,7 @@ use super::{
     register_commands, register_queries, router,
 };
 use crate::bootstrap::sign_in::SignInPorts;
+use crate::bootstrap::two_factor::TwoFactorPorts;
 use crate::cli::ServeArgs;
 use crate::config::Config;
 
@@ -68,6 +70,11 @@ fn sign_in_ports(config: &Config) -> SignInPorts {
     SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
 }
 
+fn two_factor_ports(config: &Config) -> TwoFactorPorts {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+}
+
 fn adapters() -> Adapters {
     Adapters {
         probes: healthy_probes(),
@@ -82,6 +89,7 @@ fn adapters() -> Adapters {
         users: Arc::new(InMemoryUsers::new()),
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
+        confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config("test")),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
@@ -91,6 +99,7 @@ fn adapters() -> Adapters {
                 SystemTime::UNIX_EPOCH,
             )))),
         ),
+        two_factor: two_factor_ports(&config("test")),
     }
 }
 
@@ -121,6 +130,29 @@ async fn the_assembled_router_answers_health_and_liveness() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(send(&app, get("/ping")).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_two_factor_routes_are_wired_and_need_a_token() {
+    let app = app(adapters());
+
+    for path in [
+        "/api/2fa/setup",
+        "/api/2fa/confirm",
+        "/api/2fa/disable",
+        "/api/2fa/recovery-codes",
+    ] {
+        let request = Request::post(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap();
+
+        assert_eq!(
+            send(&app, request).await.status,
+            StatusCode::UNAUTHORIZED,
+            "{path}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -362,4 +394,13 @@ async fn an_open_production_passkey_gate_with_development_settings_is_refused_at
     let error = router(adapters(), &config).unwrap_err();
 
     assert!(matches!(error, BootstrapError::Passkey(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn the_lockout_counters_move_to_the_store_of_a_test() {
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let store = Arc::new(FakeKeyValueStore::new(clock));
+    let adapters = adapters().with_lockout_store(&config("test"), store);
+
+    assert!(router(adapters, &config("test")).is_ok());
 }

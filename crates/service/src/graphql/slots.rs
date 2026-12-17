@@ -16,7 +16,7 @@ pub type Placeholder = EmptyMutation;
 /// Query object of the `Auth` area.
 pub type AuthQuery = Placeholder;
 /// Mutation object of the `Auth` area.
-pub type AuthMutation = user_application::graphql::SignInMutation;
+pub type AuthMutation = user_application::graphql::AuthMutation;
 /// Query object of the `Users` area.
 pub type UsersQuery = user_application::graphql::UsersQuery;
 /// Mutation object of the `Users` area.
@@ -24,7 +24,7 @@ pub type UsersMutation = user_application::graphql::UsersMutation;
 /// Query object of the `TwoFactor` area.
 pub type TwoFactorQuery = Placeholder;
 /// Mutation object of the `TwoFactor` area.
-pub type TwoFactorMutation = Placeholder;
+pub type TwoFactorMutation = user_application::graphql::TwoFactorMutation;
 /// Query object of the `Profile` area.
 pub type ProfileQuery = Placeholder;
 /// Mutation object of the `Profile` area.

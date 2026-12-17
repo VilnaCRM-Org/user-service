@@ -9,4 +9,6 @@ pub(crate) mod oauth;
 mod passkey;
 pub(crate) mod password_reset;
 pub(crate) mod sign_in;
+pub(crate) mod token_refresh;
+mod two_factor;
 mod users;

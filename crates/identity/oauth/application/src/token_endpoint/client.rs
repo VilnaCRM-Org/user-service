@@ -28,9 +28,10 @@ impl ClientAuthenticator {
     ///
     /// The credentials are the `client_id` and `client_secret` parameters, each falling back to
     /// the user and the password of the `Basic` header. A client is refused with the same
-    /// `invalid_client` whether it is unknown, inactive, not allowed `grant`, public while
-    /// `confidential_only` is set, or given a wrong secret; a confidential client without a secret
-    /// is `invalid_request`, as in League. The redirect URI is the business of the grants that
+    /// `invalid_client` whether it is unknown, public while `confidential_only` is set, or, for a
+    /// confidential client, inactive, not allowed `grant` or given a wrong secret; a confidential
+    /// client without a secret is `invalid_request`, as in League. A public client skips the
+    /// active, grant and secret checks, as in League 9.3.0. The redirect URI is the business of the grants that
     /// use one.
     ///
     /// # Errors
@@ -45,13 +46,18 @@ impl ClientAuthenticator {
     ) -> Result<Client, TokenError> {
         let (id, secret) = credentials(request)?;
         let client = self.find(&id).await?;
-        if client.is_confidential() && secret.is_empty() {
+        if confidential_only && !client.is_confidential() {
+            return Err(OAuthError::invalid_client().into());
+        }
+        if !client.is_confidential() {
+            // League 9.3.0 `AbstractGrant::validateClient` runs the repository check (active,
+            // grant, secret) for a confidential client only; a public one goes through as found.
+            return Ok(client);
+        }
+        if secret.is_empty() {
             return Err(OAuthError::invalid_request("client_secret").into());
         }
-        if !client.active
-            || (confidential_only && !client.is_confidential())
-            || !client.supports_grant(grant)
-            || !self.secret_matches(&client, &secret)
+        if !client.active || !client.supports_grant(grant) || !self.secret_matches(&client, &secret)
         {
             return Err(OAuthError::invalid_client().into());
         }

@@ -14,23 +14,27 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use cucumber::{given, then};
+use cucumber::{given, then, when};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde_json::{Value, json};
 use shared_domain::UuidGenerator as _;
 use shared_domain::port::kv::KeyValueStore;
 use shared_infrastructure::id::UuidV7Generator;
 use test_support::keys::JWT_PUBLIC_PEM;
+use totp_rs::{Builder, Secret};
 use user_domain::credential::PasswordHasher as _;
+use user_domain::credential::SecretCipher as _;
 use user_domain::lockout::{LockoutPolicy, LockoutStore as _};
 use user_domain::user::normalize_email;
-use user_infrastructure::crypto::BcryptPasswordHasher;
+use user_infrastructure::crypto::{AesGcmSecretCipher, BcryptPasswordHasher};
 use user_infrastructure::lockout::KeyValueLockoutStore;
 
-use crate::world::AppWorld;
+use crate::world::{AppWorld, TWO_FACTOR_KEY};
 
 /// The name of the cookie of the access token.
 const COOKIE: &str = "__Host-auth_token";
+/// The TOTP secret of the PHP scenarios.
+const DEFAULT_TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 /// What a sign-in may differ from another in time: the larger of this and 70 % of the first.
 const TIMING_FLOOR_MS: f64 = 250.0;
 
@@ -132,14 +136,72 @@ fn requesting_password_reset(world: &mut AppWorld, email: String) {
 
 #[given("completing 2FA with the stored pending_session_id and a valid TOTP code")]
 fn completing_two_factor(world: &mut AppWorld) {
-    let pending = world
+    complete_with_secret(world, DEFAULT_TOTP_SECRET);
+}
+
+#[given(expr = "completing 2FA with stored pending session and secret {string}")]
+#[then(expr = "completing 2FA with stored pending session and secret {string}")]
+fn completing_with_secret(world: &mut AppWorld, secret: String) {
+    complete_with_secret(world, &secret);
+}
+
+#[given(expr = "completing 2FA with stored pending session and code {string}")]
+fn completing_with_code(world: &mut AppWorld, code: String) {
+    let pending = pending_session_id(world);
+    world.set_request_body(
+        json!({ "pendingSessionId": pending, "twoFactorCode": code }).to_string(),
+    );
+}
+
+fn complete_with_secret(world: &mut AppWorld, secret: &str) {
+    let code = totp_code(secret, world.now());
+    let pending = pending_session_id(world);
+    world.set_request_body(
+        json!({ "pendingSessionId": pending, "twoFactorCode": code }).to_string(),
+    );
+}
+
+/// The pending session of the scenario: the stored one, else the one of the last response.
+fn pending_session_id(world: &AppWorld) -> String {
+    world
         .sign_in
         .texts
         .get("pending_session_id")
         .cloned()
-        .expect("a pending_session_id was stored");
-    // The second factor is completed by story 7.x, which owns the computation of the code.
-    world.set_request_body(json!({ "pending_session_id": pending, "code": "123456" }).to_string());
+        .or_else(|| {
+            world
+                .reply()
+                .json()
+                .get("pending_session_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .expect("a pending_session_id was stored or answered")
+}
+
+/// The six-digit code of `secret` at `seconds` since the epoch (SHA-1, 30 s steps).
+fn totp_code(secret: &str, seconds: u64) -> String {
+    Builder::new()
+        .with_secret(Secret::try_from_base32(secret).expect("a base32 secret"))
+        .with_digits(6)
+        .with_skew(0)
+        .build_noncompliant()
+        .generate(seconds)
+        .to_string()
+}
+
+#[given(expr = "user with email {string} has two-factor enabled with secret {string}")]
+async fn user_has_two_factor_with_secret(world: &mut AppWorld, email: String, secret: String) {
+    let cipher = AesGcmSecretCipher::new("v1", TWO_FACTOR_KEY).expect("the key of the scenarios");
+    let sealed = cipher.encrypt(&secret).expect("the secret is sealed");
+    sqlx::query(
+        "UPDATE users SET two_factor_enabled = true, two_factor_secret = $1 WHERE normalized_email = $2",
+    )
+    .bind(sealed)
+    .bind(normalize_email(&email))
+    .execute(&mut world.connect().await)
+    .await
+    .expect("the secret is stored");
 }
 
 // Users.
@@ -235,7 +297,7 @@ fn minutes_passed_since_lockout(world: &mut AppWorld, minutes: u64) {
 
 // Responses.
 
-fn access_token(world: &AppWorld) -> String {
+pub(crate) fn access_token(world: &AppWorld) -> String {
     world
         .reply()
         .json()
@@ -245,7 +307,7 @@ fn access_token(world: &AppWorld) -> String {
         .to_owned()
 }
 
-fn claims_of(token: &str) -> Value {
+pub(crate) fn claims_of(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a JWT has a payload");
     let bytes = URL_SAFE_NO_PAD
         .decode(payload)
@@ -253,7 +315,7 @@ fn claims_of(token: &str) -> Value {
     serde_json::from_slice(&bytes).expect("a JSON payload")
 }
 
-fn assert_signed(token: &str) {
+pub(crate) fn assert_signed(token: &str) {
     let key = DecodingKey::from_rsa_pem(JWT_PUBLIC_PEM).expect("an RSA public key");
     let mut validation = Validation::new(Algorithm::RS256);
     validation.set_audience(&["vilnacrm-api"]);
@@ -277,7 +339,7 @@ fn cookie_value(world: &AppWorld, name: &str) -> String {
         .to_owned()
 }
 
-fn claim(world: &AppWorld, name: &str) -> Value {
+pub(crate) fn claim(world: &AppWorld, name: &str) -> Value {
     claims_of(&access_token(world))
         .get(name)
         .cloned()
@@ -340,6 +402,7 @@ async fn jwt_subject_is_user(world: &mut AppWorld, name: String) {
     assert_eq!(claim(world, &name), json!(id));
 }
 
+#[given(expr = "I store the JWT {string} claim as {string}")]
 #[then(expr = "I store the JWT {string} claim as {string}")]
 fn store_claim(world: &mut AppWorld, name: String, key: String) {
     let value = claim(world, &name)
@@ -363,6 +426,7 @@ fn claim_differs(world: &mut AppWorld, name: String, key: String) {
     );
 }
 
+#[given(expr = "I store the access token from the response as {string}")]
 #[then(expr = "I store the access token from the response as {string}")]
 fn store_token(world: &mut AppWorld, key: String) {
     let token = access_token(world);
@@ -374,6 +438,8 @@ fn token_differs(world: &mut AppWorld, key: String) {
     assert_ne!(Some(&access_token(world)), world.sign_in.texts.get(&key));
 }
 
+#[given("I store the pending_session_id from the response")]
+#[when("I store the pending_session_id from the response")]
 #[then("I store the pending_session_id from the response")]
 fn store_pending(world: &mut AppWorld) {
     let pending = world
@@ -389,6 +455,7 @@ fn store_pending(world: &mut AppWorld) {
         .insert("pending_session_id".to_owned(), pending);
 }
 
+#[given(expr = "I store the response time as {string}")]
 #[then(expr = "I store the response time as {string}")]
 fn store_time(world: &mut AppWorld, key: String) {
     let elapsed = world.reply().elapsed_ms;
@@ -456,4 +523,15 @@ async fn session_has_ip(world: &mut AppWorld, ip: String) {
 #[then(expr = "the AuthSession should have User-Agent {string}")]
 async fn session_has_agent(world: &mut AppWorld, agent: String) {
     assert_eq!(latest_session(world).await.1, agent);
+}
+
+#[then("the response should set auth cookie")]
+fn response_sets_auth_cookie(world: &mut AppWorld) {
+    let cookies = world.reply().header_values("set-cookie");
+    assert!(
+        cookies
+            .iter()
+            .any(|cookie| cookie.starts_with(&format!("{COOKIE}="))),
+        "no {COOKIE} cookie was set: {cookies:?}"
+    );
 }

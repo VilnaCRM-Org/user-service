@@ -85,3 +85,27 @@ fn an_anonymous_event_names_nobody() {
     assert_eq!(line["event"], "auth.lockout");
     assert!(!line.contains_key("user_id") && !line.contains_key("account_ref"));
 }
+
+#[test]
+fn writes_the_replay_of_a_refresh_token_at_the_highest_level() {
+    let log = TracingAuditLog::new(SALT);
+    let theft = AuditEvent::new(
+        AuditKind::TokenRefreshReuse,
+        AuditSubject::User(Uuid::parse(USER).unwrap()),
+    )
+    .with_reason("grace_period_expired");
+    let refresh = AuditEvent::new(
+        AuditKind::TokenRefresh,
+        AuditSubject::User(Uuid::parse(USER).unwrap()),
+    );
+
+    let lines = capture(|| {
+        log.record(&theft);
+        log.record(&refresh);
+    });
+
+    assert_eq!(lines[0]["level"], "ERROR");
+    assert_eq!(lines[0]["event"], "auth.token.refresh.reuse");
+    assert_eq!(lines[0]["reason"], "grace_period_expired");
+    assert_eq!(lines[1]["level"], "INFO");
+}

@@ -1,0 +1,105 @@
+//! Issuing refresh tokens: the record that is stored and the sealed text that is returned
+//! (League's `issueRefreshToken` and the payload of `BearerTokenResponse`).
+
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use oauth_domain::client::Client;
+use oauth_domain::repository::RefreshTokenRepository;
+use oauth_domain::scope::Scope;
+use oauth_domain::token::{RefreshToken, TokenId};
+use serde::Serialize;
+use shared_domain::{Clock, UuidGenerator};
+
+use super::access_token::IssuedAccessToken;
+use super::error::TokenError;
+use super::sealer::{PayloadSealer, Purpose};
+
+/// The payload of a refresh token, in the keys and the order of League.
+#[derive(Debug, Serialize)]
+struct RefreshPayload<'a> {
+    client_id: &'a str,
+    refresh_token_id: &'a str,
+    access_token_id: &'a str,
+    scopes: Vec<&'static str>,
+    user_id: Option<&'a str>,
+    expire_time: u64,
+}
+
+/// Creates, stores and seals refresh tokens.
+#[derive(Debug)]
+pub struct RefreshTokenIssuance {
+    tokens: Arc<dyn RefreshTokenRepository>,
+    sealer: Arc<dyn PayloadSealer>,
+    clock: Arc<dyn Clock>,
+    ids: Arc<dyn UuidGenerator>,
+    lifetime: Duration,
+}
+
+impl RefreshTokenIssuance {
+    /// The issuance over its ports; a refresh token is valid for `lifetime` (`REFRESH_TOKEN_TTL`).
+    #[must_use]
+    pub fn new(
+        tokens: Arc<dyn RefreshTokenRepository>,
+        sealer: Arc<dyn PayloadSealer>,
+        clock: Arc<dyn Clock>,
+        ids: Arc<dyn UuidGenerator>,
+        lifetime: Duration,
+    ) -> Self {
+        Self {
+            tokens,
+            sealer,
+            clock,
+            ids,
+            lifetime,
+        }
+    }
+
+    /// The refresh token that goes with `access`, issued to `client` for `user` and `scopes`.
+    ///
+    /// The record points to the access token only when that one was stored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TokenError::Unavailable`] when the token cannot be stored or sealed.
+    pub async fn issue(
+        &self,
+        client: &Client,
+        access: &IssuedAccessToken,
+        user: Option<&str>,
+        scopes: &[Scope],
+    ) -> Result<String, TokenError> {
+        let expiry = self
+            .clock
+            .now()
+            .checked_add(self.lifetime)
+            .ok_or(TokenError::Unavailable)?;
+        let id = TokenId::from_uuids(&self.ids.generate(), &self.ids.generate());
+        let linked = access.stored.then(|| access.id.clone());
+        self.tokens
+            .save(&RefreshToken::new(id.clone(), expiry, linked))
+            .await?;
+        let payload = RefreshPayload {
+            client_id: client.id.as_str(),
+            refresh_token_id: id.as_str(),
+            access_token_id: access.id.as_str(),
+            scopes: scopes.iter().map(|scope| scope.as_str()).collect(),
+            user_id: user,
+            expire_time: expiry
+                .duration_since(UNIX_EPOCH)
+                .ok()
+                .ok_or(TokenError::Unavailable)?
+                .as_secs(),
+        };
+        let text = serde_json::to_string(&payload)
+            .ok()
+            .ok_or(TokenError::Unavailable)?;
+        self.sealer
+            .seal(Purpose::RefreshToken, &text)
+            .ok()
+            .ok_or(TokenError::Unavailable)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -29,4 +29,7 @@ mod serve;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
+mod user_read;
+
+#[cfg(test)]
 mod worker_commands;

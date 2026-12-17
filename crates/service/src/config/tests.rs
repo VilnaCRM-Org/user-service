@@ -741,6 +741,7 @@ fn the_defaults_of_every_group_are_the_documented_ones() {
     assert_eq!(config.auth.jwt_token_ttl, Duration::from_secs(3600));
     assert_eq!(config.auth.lockout_max_attempts, 20);
     assert!(!config.auth.oauth_enable_implicit_grant);
+    assert!(!config.auth.oauth_authorize_implicit_consent);
     assert!(config.auth.oauth_persist_access_token);
     assert_eq!(config.tokens.access_token_ttl, Duration::from_secs(3600));
     assert_eq!(config.tokens.auth_code_ttl, Duration::from_secs(600));
@@ -812,6 +813,7 @@ fn every_group_accepts_valid_values() {
         ("JWT_ISSUER", "issuer"),
         ("AUTH_ACCESS_TOKEN_TTL_SECONDS", "120"),
         ("SIGNIN_LOCKOUT_MAX_ATTEMPTS", "5"),
+        ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "1"),
         ("OAUTH_ENABLE_IMPLICIT_GRANT", "1"),
         ("OAUTH_PERSIST_ACCESS_TOKEN", "false"),
         ("ACCESS_TOKEN_TTL", "PT2H"),
@@ -844,6 +846,7 @@ fn every_group_accepts_valid_values() {
     assert_eq!(config.valkey.command_timeout, Duration::from_millis(100));
     assert_eq!(config.auth.lockout_max_attempts, 5);
     assert!(config.auth.oauth_enable_implicit_grant);
+    assert!(config.auth.oauth_authorize_implicit_consent);
     assert!(!config.auth.oauth_persist_access_token);
     assert_eq!(config.tokens.access_token_ttl, Duration::from_secs(7200));
     assert_eq!(

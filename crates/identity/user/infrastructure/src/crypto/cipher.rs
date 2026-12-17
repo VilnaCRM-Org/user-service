@@ -15,7 +15,9 @@ const MAX_KEY_ID_LENGTH: usize = 32;
 ///
 /// The output is `<key id>:<base64 of IV (12) ‖ tag (16) ‖ ciphertext>`. A payload that names
 /// another key identifier is refused before any decryption; a payload under the same identifier
-/// but another key fails authentication.
+/// but another key fails authentication. A payload without an identifier is read as the PHP
+/// `TwoFactorSecretEncryptor` wrote it: the base64 of the same layout, under the same key, with
+/// no associated data.
 pub struct AesGcmSecretCipher {
     key_id: String,
     cipher: Aes256Gcm,
@@ -67,12 +69,13 @@ impl AesGcmSecretCipher {
     }
 
     fn open(&self, payload: &str) -> Result<String, CipherError> {
-        let (key_id, encoded) = payload
-            .split_once(':')
-            .ok_or(CipherError::MalformedPayload)?;
-        if key_id != self.key_id {
-            return Err(CipherError::UnknownKeyId);
-        }
+        let encoded = match payload.split_once(':') {
+            Some((key_id, encoded)) if key_id == self.key_id => encoded,
+            Some(_other_key) => return Err(CipherError::UnknownKeyId),
+            // The PHP service wrote the bare base64 of `IV ‖ tag ‖ ciphertext` under the same key
+            // and no identifier; base64 has no `:`, so the two forms cannot be confused.
+            None => payload,
+        };
         let raw = STANDARD
             .decode(encoded)
             .ok()

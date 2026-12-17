@@ -2,7 +2,7 @@ use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::two_factor::{RecoveryCode, TwoFactorStore as _};
-use user_domain::user::UserRepository as _;
+use user_domain::user::{EventContext, UserRepository as _};
 use user_infrastructure::persistence::{PgTwoFactorStore, PgUserRepository};
 
 use crate::support::{WRITERS, at, busy_pool, id, user};
@@ -140,7 +140,10 @@ async fn the_time_step_only_moves_forward(pool: PgPool) {
     let users = PgUserRepository::new(pool.clone());
     let store = PgTwoFactorStore::new(pool);
     let mut stored = user(1, "ann@example.com");
-    stored.disable_two_factor();
+    stored.disable_two_factor(EventContext {
+        event_id: id(90),
+        occurred_at: at(0),
+    });
     users.save(&stored).await.unwrap();
     let user_id = id(1).to_string();
 
@@ -174,7 +177,10 @@ async fn of_eight_parallel_checks_of_one_code_exactly_one_wins(
     let pool = busy_pool(options, connect).await;
     let users = PgUserRepository::new(pool.clone());
     let mut stored = user(1, "ann@example.com");
-    stored.disable_two_factor();
+    stored.disable_two_factor(EventContext {
+        event_id: id(90),
+        occurred_at: at(0),
+    });
     users.save(&stored).await.unwrap();
     let store = PgTwoFactorStore::new(pool);
     let user_id = id(1).to_string();

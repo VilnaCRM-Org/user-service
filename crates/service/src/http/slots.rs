@@ -6,10 +6,9 @@
 
 use user_application::http as user_http;
 use user_application::http::confirm_password_reset;
-use user_application::http::create_user;
-use user_application::http::delete_user;
 use user_application::http::passkey_sign_up;
 use user_application::http::request_password_reset;
+use user_application::http::{confirm_user, create_user, delete_user, resend_confirmation};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::http::AppState;
@@ -18,6 +17,8 @@ use crate::http::AppState;
 #[must_use]
 pub fn auth() -> OpenApiRouter<AppState> {
     user_application::http::auth_router()
+        .merge(user_application::http::complete_two_factor_router())
+        .merge(user_application::http::refresh_token_router())
 }
 
 /// Routes of registration, confirmation, reads and deletion of users.
@@ -26,12 +27,14 @@ pub fn users() -> OpenApiRouter<AppState> {
     user_http::router()
         .merge(create_user::router())
         .merge(delete_user::router())
+        .merge(confirm_user::router())
+        .merge(resend_confirmation::router())
 }
 
 /// Routes of two-factor authentication.
 #[must_use]
 pub fn two_factor() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    user_http::two_factor_router()
 }
 
 /// Routes of profile and e-mail changes.

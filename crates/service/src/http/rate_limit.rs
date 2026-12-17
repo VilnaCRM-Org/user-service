@@ -23,6 +23,7 @@ use shared_application::rate_limit::{
 };
 use shared_domain::Clock;
 use shared_domain::port::rate_limit::{BucketSpec, TokenBucketStore};
+use tracing::warn;
 use user_domain::access_token::AccessTokenVerifier;
 
 use crate::config::limits::RateLimitsSettings;
@@ -206,14 +207,13 @@ fn with_retry_after(mut response: Response, wait: Duration) -> Response {
     response
 }
 
+/// The `event` of the log line of a request that was limited.
+const EVENT: &str = "api.rate_limit.exceeded";
+
 fn limited(parts: &Parts, limiter: &str, wait: Duration) -> Response {
-    tracing::warn!(
-        event = "api.rate_limit.exceeded",
-        endpoint = parts.uri.path(),
-        method = parts.method.as_str(),
-        limiter,
-        "Rate limit exceeded"
-    );
+    let (endpoint, method) = (parts.uri.path(), parts.method.as_str());
+    #[rustfmt::skip]
+    warn!(event = EVENT, endpoint, method, limiter, "Rate limit exceeded");
     let problem = Problem::titled(StatusCode::TOO_MANY_REQUESTS, "Too Many Requests")
         .with_detail("Rate limit exceeded. Please try again later.");
     with_retry_after(problem.into_response(), wait)

@@ -68,6 +68,7 @@ async fn count(pool: &PgPool, table: &str) -> i64 {
         "outbox_messages" => "SELECT count(*) AS n FROM outbox_messages",
         "pending_two_factor" => "SELECT count(*) AS n FROM pending_two_factor",
         "recovery_codes" => "SELECT count(*) AS n FROM recovery_codes",
+        "users" => "SELECT count(*) AS n FROM users",
         other => panic!("no counter for {other}"),
     };
     sqlx::query(statement)
@@ -295,7 +296,7 @@ async fn a_failing_outbox_write_rolls_the_removal_back(pool: PgPool) {
     let owner = populated(&pool, 1, EMAIL).await;
     let mut broken = removal(owner);
     broken.outbox = vec![OutboxMessage {
-        topic: "t".repeat(1_000),
+        topic: "a\0b".to_owned(),
         ..message(900)
     }];
 
@@ -323,6 +324,66 @@ async fn a_user_that_is_gone_is_reported_and_writes_nothing(pool: PgPool) {
         .unwrap_err();
 
     assert!(matches!(error, AccountRemovalError::Gone));
+    assert_eq!(count(&pool, "outbox_messages").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_closed_pool_is_unavailable(pool: PgPool) {
+    let stack = stack(pool.clone());
+    let owner = populated(&pool, 1, EMAIL).await;
+    pool.close().await;
+
+    let error = stack
+        .remover
+        .remove(&removal(owner), &[])
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, AccountRemovalError::Unavailable));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_table_that_cannot_be_cleaned_is_unavailable_and_keeps_the_user(pool: PgPool) {
+    let stack = stack(pool.clone());
+    let owner = populated(&pool, 1, EMAIL).await;
+    sqlx::query("DROP TABLE recovery_codes")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let error = stack
+        .remover
+        .remove(&removal(owner), &[])
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, AccountRemovalError::Unavailable));
+    assert_eq!(count(&pool, "users").await, 1);
+    assert_eq!(count(&pool, "outbox_messages").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_commit_that_the_database_refuses_leaves_the_user_in_place(pool: PgPool) {
+    let stack = stack(pool.clone());
+    let owner = populated(&pool, 1, EMAIL).await;
+    sqlx::raw_sql(
+        "CREATE FUNCTION refuse_at_commit() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'refused at commit'; END $$; \
+         CREATE CONSTRAINT TRIGGER refuse_at_commit AFTER INSERT ON outbox_messages \
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_at_commit();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let error = stack
+        .remover
+        .remove(&removal(owner), &[])
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, AccountRemovalError::Unavailable));
+    assert_eq!(count(&pool, "users").await, 1);
     assert_eq!(count(&pool, "outbox_messages").await, 0);
 }
 

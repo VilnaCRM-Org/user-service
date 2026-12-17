@@ -75,3 +75,24 @@ fn the_reset_area_adds_the_request_field_with_its_input_and_payload() {
         "{sdl}"
     );
 }
+
+#[test]
+fn the_auth_mutation_holds_both_fields_and_has_a_debug_form() {
+    let sdl = Schema::build(
+        UsersQuery::default(),
+        super::AuthMutation::default(),
+        EmptySubscription,
+    )
+    .finish()
+    .sdl();
+
+    assert!(sdl.contains("signInUser(input: signInUserInput!)"), "{sdl}");
+    assert!(
+        sdl.contains("refreshTokenUser(input: refreshTokenUserInput!)"),
+        "{sdl}"
+    );
+    assert_eq!(
+        format!("{:?}", super::AuthMutation::default()),
+        "AuthMutation { .. }"
+    );
+}

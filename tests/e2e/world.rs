@@ -16,10 +16,14 @@ use axum::http::{HeaderMap, Request, header};
 use clap::Parser as _;
 use health_check_domain::Dependency;
 use http_body_util::BodyExt as _;
+use oauth_application::authorize_endpoint::consent::{
+    AuthorizationConsent, DeniedConsent, ImplicitConsent,
+};
 use serde_json::Value;
-use service::bootstrap::{Adapters, router};
+use service::bootstrap::{Adapters, router_with_consent};
 use service::cli::{Cli, Command};
 use service::config::Config;
+use service::config::read::Secret;
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueStore;
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
@@ -34,12 +38,14 @@ use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::provider::FakeProvider;
 use tower::ServiceExt as _;
+use user_domain::user::normalize_email;
 use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
 use crate::steps::oauth::OAuthScenario;
 use crate::steps::password_reset::PasswordResetScenario;
 use crate::steps::sign_in::SignInScenario;
+use crate::steps::token_refresh::TokenRefreshScenario;
 
 /// Counter that makes the database names of the scenarios of one process unique.
 static DATABASES: AtomicUsize = AtomicUsize::new(0);
@@ -163,7 +169,12 @@ pub(crate) struct AppWorld {
     request_headers: Vec<(String, String)>,
     peer: Option<IpAddr>,
     pub(crate) sign_in: SignInScenario,
+    pub(crate) token_refresh: TokenRefreshScenario,
+    consent_denied: bool,
 }
+
+/// A key of 32 bytes in base64 for the secrets of the second factor.
+pub(crate) const TWO_FACTOR_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
 /// The configuration as the binary reads it from the environment.
 pub(crate) fn base_config() -> Config {
@@ -180,6 +191,10 @@ pub(crate) fn base_config() -> Config {
     config.request_timeout = Duration::from_secs(60);
     config.auth.jwt_private_key_file = key_file(&jwt_private_key_file());
     config.auth.jwt_public_key_file = key_file(&jwt_public_key_file());
+    config.auth.oauth_private_key_file = key_file(&jwt_private_key_file());
+    config.auth.oauth_public_key_file = key_file(&jwt_public_key_file());
+    // The development default is an empty key, with which no secret can be encrypted.
+    config.auth.two_factor_encryption_key = Secret::new(TWO_FACTOR_KEY);
     config
 }
 
@@ -243,6 +258,17 @@ impl AppWorld {
     /// signed-in user is.
     pub(crate) fn present_authorization(&mut self, value: String) {
         self.authorization = Some(value);
+    }
+
+    /// Stops presenting an `Authorization` header that [`Self::present_authorization`] set.
+    pub(crate) fn forget_authorization(&mut self) {
+        self.authorization = None;
+    }
+
+    /// Makes the authorization endpoint refuse every later request, as a resource owner who
+    /// denies the access does.
+    pub(crate) const fn deny_consent(&mut self) {
+        self.consent_denied = true;
     }
 
     /// Sends `body` as the JSON body of the next request that has none of its own.
@@ -327,6 +353,24 @@ impl AppWorld {
         }
     }
 
+    /// The signed-in principal; one that is known by its e-mail only stands for the account of
+    /// that address when the scenario created it, so that the token names its identifier as the
+    /// access token of a sign-in does.
+    async fn principal_with_id(&mut self) -> Option<Principal> {
+        let mut principal = self.principal.clone()?;
+        if let (None, Some(email)) = (&principal.id, &principal.email) {
+            let mut connection = self.connect().await;
+            principal.id = sqlx::query_scalar::<_, String>(
+                "SELECT id::text FROM users WHERE normalized_email = $1",
+            )
+            .bind(normalize_email(email))
+            .fetch_optional(&mut connection)
+            .await
+            .expect("look the account up");
+        }
+        Some(principal)
+    }
+
     /// Builds a new application instance and sends one request to it.
     pub(crate) async fn send(
         &mut self,
@@ -374,7 +418,7 @@ impl AppWorld {
         });
         if let Some(authorization) = &self.authorization {
             request = request.header(header::AUTHORIZATION, authorization);
-        } else if let Some(principal) = &self.principal {
+        } else if let Some(principal) = self.principal_with_id().await {
             request = request.header(
                 header::AUTHORIZATION,
                 format!("Bearer {}", principal.token(self.now())),
@@ -395,7 +439,12 @@ impl AppWorld {
             .body(Body::from(self.substitute(&body)))
             .expect("valid request");
         request.extensions_mut().insert(ConnectInfo(peer));
-        let app = router(adapters, &config).expect("assembled router");
+        let consent: Arc<dyn AuthorizationConsent> = if self.consent_denied {
+            Arc::new(DeniedConsent)
+        } else {
+            Arc::new(ImplicitConsent)
+        };
+        let app = router_with_consent(adapters, &config, consent).expect("assembled router");
         let started = Instant::now();
         let response = app.oneshot(request).await.expect("infallible");
         let status = response.status().as_u16();

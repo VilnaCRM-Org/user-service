@@ -121,5 +121,25 @@ user_event! {
     }
 }
 
+user_event! {
+    /// A user turned two-factor authentication on.
+    TwoFactorEnabled, "user.two_factor_enabled" {}
+}
+
+user_event! {
+    /// A user turned two-factor authentication off.
+    TwoFactorDisabled, "user.two_factor_disabled" {}
+}
+
+user_event! {
+    /// Every session of a user except, possibly, the current one was revoked at once.
+    AllSessionsRevoked, "user.all_sessions_revoked" {
+        /// Why the sessions were revoked, one of the reasons of `RevocationReason`.
+        reason: String,
+        /// How many sessions were revoked.
+        revoked_count: u64,
+    }
+}
+
 #[cfg(test)]
 mod tests;

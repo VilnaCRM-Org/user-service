@@ -2,7 +2,7 @@ use super::{auth, avatars, oauth, passkeys, profile, reset, routes, social, two_
 
 #[test]
 fn every_area_but_the_filled_ones_is_empty_until_its_story_fills_it() {
-    let areas = [two_factor(), profile(), social(), avatars()];
+    let areas = [profile(), social(), avatars()];
 
     for area in areas {
         let (_router, document) = area.split_for_parts();
@@ -26,18 +26,39 @@ fn the_passkeys_area_holds_the_two_steps_of_the_sign_up() {
 }
 
 #[test]
-fn the_oauth_area_serves_the_token_endpoint() {
-    assert_eq!(paths_of(oauth()), ["/oauth/token"]);
+fn the_oauth_area_serves_the_authorize_and_token_endpoints() {
+    assert_eq!(paths_of(oauth()), ["/oauth/authorize", "/oauth/token"]);
 }
 
 #[test]
-fn the_users_area_holds_the_two_read_operations() {
-    assert_eq!(paths_of(users()), ["/users", "/users/{id}"]);
+fn the_users_area_holds_the_reads_the_registration_and_the_confirmation() {
+    assert_eq!(
+        paths_of(users()),
+        [
+            "/users",
+            "/users/confirm",
+            "/users/{id}",
+            "/users/{id}/resend-confirmation-email"
+        ]
+    );
 }
 
 #[test]
-fn the_auth_area_holds_the_sign_in() {
-    assert_eq!(paths_of(auth()), ["/signin"]);
+fn the_auth_area_holds_the_sign_in_and_the_token_refresh() {
+    assert_eq!(paths_of(auth()), ["/signin", "/signin/2fa", "/token"]);
+}
+
+#[test]
+fn the_two_factor_area_holds_the_four_operations() {
+    assert_eq!(
+        paths_of(two_factor()),
+        [
+            "/2fa/confirm",
+            "/2fa/disable",
+            "/2fa/recovery-codes",
+            "/2fa/setup"
+        ]
+    );
 }
 
 #[test]
@@ -53,14 +74,23 @@ fn the_merged_routes_hold_every_filled_area() {
     assert_eq!(
         paths_of(routes()),
         [
+            "/2fa/confirm",
+            "/2fa/disable",
+            "/2fa/recovery-codes",
+            "/2fa/setup",
+            "/oauth/authorize",
             "/oauth/token",
             "/passkeys/signup/complete",
             "/passkeys/signup/options",
             "/reset-password",
             "/reset-password/confirm",
             "/signin",
+            "/signin/2fa",
+            "/token",
             "/users",
-            "/users/{id}"
+            "/users/confirm",
+            "/users/{id}",
+            "/users/{id}/resend-confirmation-email"
         ]
     );
 }

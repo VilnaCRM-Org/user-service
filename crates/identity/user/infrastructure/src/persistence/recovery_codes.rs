@@ -9,7 +9,7 @@ use std::time::SystemTime;
 
 use shared_domain::Uuid;
 use sqlx::postgres::PgRow;
-use sqlx::{PgPool, Row as _};
+use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::two_factor::{RecoveryCode, TwoFactorStore, TwoFactorStoreError};
 
@@ -28,22 +28,7 @@ impl PgTwoFactorStore {
 
     async fn replace(&self, user_id: &str, codes: &[RecoveryCode]) -> Result<(), sqlx::Error> {
         let mut transaction = self.pool.begin().await?;
-        sqlx::query("DELETE FROM recovery_codes WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *transaction)
-            .await?;
-        for code in codes {
-            sqlx::query(
-                "INSERT INTO recovery_codes (id, user_id, code_hash, used_at) \
-                 VALUES ($1, $2, $3, $4)",
-            )
-            .bind(&code.id)
-            .bind(user_id)
-            .bind(&code.code_hash)
-            .bind(code.used_at.map(OffsetDateTime::from))
-            .execute(&mut *transaction)
-            .await?;
-        }
+        replace_on(&mut transaction, user_id, codes).await?;
         transaction.commit().await
     }
 
@@ -82,11 +67,8 @@ impl PgTwoFactorStore {
     }
 
     async fn delete(&self, user_id: &str) -> Result<u64, sqlx::Error> {
-        sqlx::query("DELETE FROM recovery_codes WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&self.pool)
-            .await
-            .map(|done| done.rows_affected())
+        let mut connection = self.pool.acquire().await?;
+        delete_on(&mut connection, user_id).await
     }
 
     async fn advance(&self, user_id: &str, timestep: i64) -> Result<bool, sqlx::Error> {
@@ -104,6 +86,46 @@ impl PgTwoFactorStore {
         .await
         .map(|done| done.rows_affected() > 0)
     }
+}
+
+/// Replaces the codes of `user_id` by `codes` on `connection`, so that the replacement can share
+/// the transaction of the change that asks for it.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn replace_on(
+    connection: &mut PgConnection,
+    user_id: &str,
+    codes: &[RecoveryCode],
+) -> Result<(), sqlx::Error> {
+    delete_on(connection, user_id).await?;
+    for code in codes {
+        sqlx::query(
+            "INSERT INTO recovery_codes (id, user_id, code_hash, used_at) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&code.id)
+        .bind(user_id)
+        .bind(&code.code_hash)
+        .bind(code.used_at.map(OffsetDateTime::from))
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Deletes the codes of `user_id` on `connection` and answers how many there were.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn delete_on(connection: &mut PgConnection, user_id: &str) -> Result<u64, sqlx::Error> {
+    sqlx::query("DELETE FROM recovery_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(connection)
+        .await
+        .map(|done| done.rows_affected())
 }
 
 fn code_of(row: &PgRow) -> Result<RecoveryCode, sqlx::Error> {
