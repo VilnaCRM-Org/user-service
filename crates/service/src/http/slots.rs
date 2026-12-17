@@ -7,6 +7,7 @@
 use user_application::http as user_http;
 use user_application::http::create_user;
 use user_application::http::delete_user;
+use user_application::http::request_password_reset;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::http::AppState;
@@ -40,7 +41,7 @@ pub fn profile() -> OpenApiRouter<AppState> {
 /// Routes of password reset.
 #[must_use]
 pub fn reset() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    request_password_reset::router()
 }
 
 /// Routes of passkeys.

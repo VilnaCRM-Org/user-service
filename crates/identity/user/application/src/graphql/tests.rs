@@ -44,3 +44,34 @@ fn the_mutation_object_has_a_debug_form_without_its_fields() {
         "UsersMutation { .. }"
     );
 }
+
+#[test]
+fn the_reset_mutation_object_has_a_debug_form_without_its_fields() {
+    assert_eq!(
+        format!("{:?}", super::ResetMutation::default()),
+        "ResetMutation { .. }"
+    );
+}
+
+#[test]
+fn the_reset_area_adds_the_request_field_with_its_input_and_payload() {
+    let sdl = Schema::build(
+        UsersQuery::default(),
+        super::ResetMutation::default(),
+        EmptySubscription,
+    )
+    .finish()
+    .sdl();
+
+    assert!(
+        sdl.contains(
+            "requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload"
+        ),
+        "{sdl}"
+    );
+    assert!(sdl.contains("input requestPasswordResetUserInput"), "{sdl}");
+    assert!(
+        sdl.contains("type requestPasswordResetUserPayload"),
+        "{sdl}"
+    );
+}

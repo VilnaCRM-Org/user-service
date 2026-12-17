@@ -120,6 +120,8 @@ type Mutation {
   deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
   "Deletes a User."
   deleteUser(input: deleteUserInput!): deleteUserPayload
+  "RequestPasswordResets a User."
+  requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
   "SignIns a AuthPayload."
   signInUser(input: signInUserInput!): signInUserPayload
   "Updates a EmptyResponse."
@@ -319,6 +321,18 @@ type deleteUserPayload {
 "Deletes a User."
 type deleteUserPayloadData implements Node {
   id: ID!
+}
+
+"RequestPasswordResets a User."
+input requestPasswordResetUserInput {
+  clientMutationId: String
+  email: String!
+}
+
+"RequestPasswordResets a User."
+type requestPasswordResetUserPayload {
+  clientMutationId: String
+  user: User
 }
 
 "SignIns a AuthPayload."

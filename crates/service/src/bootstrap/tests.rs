@@ -245,14 +245,15 @@ async fn the_registration_slots_register_the_handlers_once() {
         (
             create_user_handler(&adapters(), &metrics, &config("test")),
             delete_user_handler(&adapters(), &config("test")),
+            super::password_reset::handler(&adapters(), &metrics, &config("test")).unwrap(),
         )
     };
-    let (create, delete) = handlers();
-    let commands = register_commands(InMemoryCommandBus::new(), create, delete).unwrap();
+    let (create, delete, reset) = handlers();
+    let commands = register_commands(InMemoryCommandBus::new(), create, delete, reset).unwrap();
     let queries = register_queries(InMemoryQueryBus::new(), &reader(), &repository()).unwrap();
 
-    let (create, delete) = handlers();
-    let command_again = register_commands(commands, create, delete).unwrap_err();
+    let (create, delete, reset) = handlers();
+    let command_again = register_commands(commands, create, delete, reset).unwrap_err();
     let query_again = register_queries(queries, &reader(), &repository()).unwrap_err();
 
     assert!(matches!(command_again, BootstrapError::DuplicateHandler(_)));

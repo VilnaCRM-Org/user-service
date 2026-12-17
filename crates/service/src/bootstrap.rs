@@ -36,6 +36,9 @@ use user_application::command::create_user::{
     CreateUser, CreateUserHandler, CreateUserPorts, CreateUserSettings,
 };
 use user_application::command::delete_user::{DeleteUser, DeleteUserHandler, DeleteUserPorts};
+use user_application::command::request_password_reset::{
+    RequestPasswordReset, RequestPasswordResetHandler,
+};
 use user_application::deletion::UserDeletionCleanups;
 use user_application::query::email_taken::{EmailTaken, EmailTakenHandler};
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
@@ -48,9 +51,9 @@ use user_domain::deletion::AccountRemover;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
-use user_infrastructure::persistence::PgAccountRemover;
 use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
+use user_infrastructure::persistence::{PasswordResetTokensCleanup, PgAccountRemover};
 
 use crate::config::{AppEnv, Config};
 use crate::graphql::schema;
@@ -61,6 +64,7 @@ use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
 
 mod access_tokens;
 mod oauth;
+mod password_reset;
 pub mod sign_in;
 
 /// Every driven port of the application.
@@ -281,10 +285,12 @@ fn register_commands(
     bus: InMemoryCommandBus,
     create_user: CreateUserHandler,
     delete_user: DeleteUserHandler,
+    request_password_reset: RequestPasswordResetHandler,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     Ok(bus
         .register::<CreateUser, _>(create_user)?
-        .register::<DeleteUser, _>(delete_user)?)
+        .register::<DeleteUser, _>(delete_user)?
+        .register::<RequestPasswordReset, _>(request_password_reset)?)
 }
 
 /// The handler of the registration of an account.
@@ -316,7 +322,7 @@ fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandle
     DeleteUserHandler::new(DeleteUserPorts {
         users: Arc::clone(&adapters.users),
         remover: Arc::clone(&adapters.account_remover),
-        cleanups: UserDeletionCleanups::new(),
+        cleanups: UserDeletionCleanups::new().with(Arc::new(PasswordResetTokensCleanup)),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
         events_topic: config.kafka.events_topic.clone(),
@@ -392,6 +398,7 @@ fn buses(
         InMemoryCommandBus::new(),
         create_user_handler(adapters, metrics, config),
         delete_user_handler(adapters, config),
+        password_reset::handler(adapters, metrics, config)?,
     )?);
     let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));

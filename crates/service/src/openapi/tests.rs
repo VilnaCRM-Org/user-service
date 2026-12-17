@@ -95,6 +95,7 @@ fn documents_exactly_the_implemented_operations() {
         [
             "get /api/health",
             "post /api/oauth/token",
+            "post /api/reset-password",
             "post /api/signin",
             "get /api/users",
             "post /api/users",
@@ -169,6 +170,7 @@ fn carries_the_server_the_tags_and_no_security_scheme() {
             { "name": "Authentication", "description": "Authentication and two-factor endpoints" },
             { "name": "HealthCheck", "description": "Runtime health-check endpoints." },
             { "name": "User", "description": "User account management operations" },
+            { "name": "User reset password", "description": "Password reset workflows" },
             { "name": "OAuth", "description": "OAuth 2.0 authorization and token endpoints" },
         ])
     );
@@ -186,6 +188,7 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
         names,
         [
             "DependencyFailure",
+            "EmptyResponse.RequestPasswordResetDto",
             "EmptyResponse.SignInDto",
             "Problem",
             "User.UserRegisterDto",

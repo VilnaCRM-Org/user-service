@@ -32,7 +32,7 @@ pub type ProfileMutation = Placeholder;
 /// Query object of the `Reset` area.
 pub type ResetQuery = Placeholder;
 /// Mutation object of the `Reset` area.
-pub type ResetMutation = Placeholder;
+pub type ResetMutation = user_application::graphql::ResetMutation;
 /// Query object of the `Passkeys` area.
 pub type PasskeysQuery = Placeholder;
 /// Mutation object of the `Passkeys` area.

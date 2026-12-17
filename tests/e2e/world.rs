@@ -38,6 +38,7 @@ use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
 use crate::steps::oauth::OAuthScenario;
+use crate::steps::password_reset::PasswordResetScenario;
 use crate::steps::sign_in::SignInScenario;
 
 /// Counter that makes the database names of the scenarios of one process unique.
@@ -155,6 +156,7 @@ pub(crate) struct AppWorld {
     authorization: Option<String>,
     violation: usize,
     pub(crate) oauth: OAuthScenario,
+    pub(crate) password_reset: PasswordResetScenario,
     /// The request the `Given` steps are building.
     pub(crate) draft: Draft,
     request_body: Option<String>,

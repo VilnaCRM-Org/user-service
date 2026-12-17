@@ -10,6 +10,7 @@ pub mod delete_user;
 pub mod get_user;
 pub mod list_users;
 pub mod me_user;
+pub mod request_password_reset;
 pub mod sign_in;
 
 use async_graphql::MergedObject;
@@ -19,6 +20,7 @@ pub use delete_user::DeleteUserMutation;
 pub use get_user::GetUserQuery;
 pub use list_users::ListUsersQuery;
 pub use me_user::MeUserQuery;
+pub use request_password_reset::RequestPasswordResetMutation;
 pub use sign_in::SignInMutation;
 
 /// The query fields of the `Users` area: `user`, `users` and `meUser`.
@@ -28,6 +30,16 @@ pub struct UsersQuery(GetUserQuery, ListUsersQuery, MeUserQuery);
 /// The mutation fields of the `Users` area: `createUser` and `deleteUser`.
 #[derive(MergedObject, Default)]
 pub struct UsersMutation(CreateUserMutation, DeleteUserMutation);
+
+/// The mutation fields of the `Reset` area: `requestPasswordResetUser`.
+#[derive(MergedObject, Default)]
+pub struct ResetMutation(RequestPasswordResetMutation);
+
+impl std::fmt::Debug for ResetMutation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResetMutation").finish_non_exhaustive()
+    }
+}
 
 impl std::fmt::Debug for UsersMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
