@@ -9,3 +9,4 @@ pub mod cache;
 pub mod crypto;
 pub mod jwt;
 pub mod persistence;
+pub mod totp;

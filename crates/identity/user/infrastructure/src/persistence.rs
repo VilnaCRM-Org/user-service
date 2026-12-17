@@ -5,9 +5,11 @@
 //! conditional write whose affected-row count is the answer.
 
 pub mod pending_two_factor;
+pub mod recovery_codes;
 pub mod refresh_tokens;
 pub mod sessions;
 pub mod users;
 
+pub use recovery_codes::PgTwoFactorStore;
 pub use sessions::PgSessionStore;
 pub use users::PgUserRepository;

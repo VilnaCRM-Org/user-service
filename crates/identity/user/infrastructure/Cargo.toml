@@ -27,6 +27,7 @@ subtle.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true
+totp-rs.workspace = true
 tracing.workspace = true
 user-domain.workspace = true
 uuid.workspace = true
