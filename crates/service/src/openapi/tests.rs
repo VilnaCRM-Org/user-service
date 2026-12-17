@@ -15,6 +15,20 @@ fn json_document() -> Value {
     "HealthCheck",
     ("Checks the health of the service.", "Returns 204 when the database, the cache and the message broker respond. Returns a 500 problem document that lists every failing dependency otherwise.", "204 500 default")
 )]
+#[case(
+    "/api/users",
+    "get",
+    "api_users_get_collection",
+    "User",
+    ("Retrieves the collection of User resources.", "Retrieves the collection of User resources.", "200 400 401 500 default")
+)]
+#[case(
+    "/api/users/{id}",
+    "get",
+    "api_users_id_get",
+    "User",
+    ("Retrieves a User resource.", "Retrieves a User resource.", "200 401 403 404 500 default")
+)]
 fn documents_every_operation(
     #[case] path: &str,
     #[case] method: &str,
@@ -49,7 +63,7 @@ fn documents_every_operation(
 }
 
 #[test]
-fn documents_exactly_the_health_operation() {
+fn documents_exactly_the_health_and_the_user_read_operations() {
     let json = json_document();
     let mut operations = Vec::new();
     for (path, item) in json["paths"].as_object().unwrap() {
@@ -58,7 +72,10 @@ fn documents_exactly_the_health_operation() {
         }
     }
 
-    assert_eq!(operations, ["get /api/health"]);
+    assert_eq!(
+        operations,
+        ["get /api/health", "get /api/users", "get /api/users/{id}"]
+    );
 }
 
 #[test]
@@ -124,6 +141,7 @@ fn carries_the_server_the_tags_and_no_security_scheme() {
         json["tags"],
         json!([
             { "name": "HealthCheck", "description": "Runtime health-check endpoints." },
+            { "name": "User", "description": "User account management operations" },
         ])
     );
     assert!(json["components"].get("securitySchemes").is_none());
@@ -131,12 +149,15 @@ fn carries_the_server_the_tags_and_no_security_scheme() {
 }
 
 #[test]
-fn defines_exactly_the_three_schemas() {
+fn defines_exactly_the_problem_and_the_user_schemas() {
     let json = json_document();
     let schemas = json["components"]["schemas"].as_object().unwrap();
 
     let names: Vec<&str> = schemas.keys().map(String::as_str).collect();
-    assert_eq!(names, ["DependencyFailure", "Problem", "Violation"]);
+    assert_eq!(
+        names,
+        ["DependencyFailure", "Problem", "UserOutput", "Violation"]
+    );
 }
 
 #[test]

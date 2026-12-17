@@ -1,0 +1,38 @@
+use async_graphql::{EmptyMutation, EmptySubscription, Schema};
+
+use super::UsersQuery;
+
+fn sdl() -> String {
+    Schema::build(UsersQuery::default(), EmptyMutation, EmptySubscription)
+        .finish()
+        .sdl()
+}
+
+#[test]
+fn the_area_adds_the_three_query_fields_and_the_user_type() {
+    let sdl = sdl();
+
+    assert!(sdl.contains("user(id: ID!): User"), "{sdl}");
+    assert!(sdl.contains("users("), "{sdl}");
+    assert!(sdl.contains("): UserCursorConnection"), "{sdl}");
+    assert!(sdl.contains("meUser: User"), "{sdl}");
+    for field in [
+        "id: ID!",
+        "confirmed: Boolean!",
+        "twoFactorEnabled: Boolean",
+        "hasPassword: Boolean",
+        "pendingEmail: String",
+        "avatarUrl: String",
+        "email: String!",
+        "initials: String!",
+    ] {
+        assert!(sdl.contains(field), "{field}\n{sdl}");
+    }
+    assert!(sdl.contains("type UserEdge"), "{sdl}");
+    assert!(sdl.contains("type UserPageInfo"), "{sdl}");
+}
+
+#[test]
+fn the_query_object_has_a_debug_form_without_its_fields() {
+    assert_eq!(format!("{:?}", UsersQuery::default()), "UsersQuery { .. }");
+}

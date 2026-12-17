@@ -2,7 +2,7 @@
 
 use axum::extract::FromRef;
 use health_check_application::HealthCheckState;
-use shared_domain::{AuditLog, Metrics, Translator};
+use shared_domain::{AuditLog, Metrics, QueryBus, Translator};
 use std::sync::Arc;
 use user_domain::access_token::AccessTokenVerifier;
 
@@ -32,4 +32,6 @@ pub struct AppState {
     pub translator: Arc<dyn Translator>,
     /// Verifies the access token of every request.
     pub verifier: Arc<dyn AccessTokenVerifier>,
+    /// The query bus of the read handlers.
+    pub queries: Arc<dyn QueryBus>,
 }

@@ -14,6 +14,7 @@ pub mod object_store;
 pub mod probe;
 pub mod provider;
 pub mod seed;
+pub mod users;
 
 /// Runs a future that completes without waiting for anything, such as the doubles of this crate.
 #[cfg(test)]

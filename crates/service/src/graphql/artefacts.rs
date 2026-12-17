@@ -11,6 +11,7 @@ use std::future::ready;
 
 use async_graphql::{ID, Interface, Object, ScalarType, SimpleObject, Value};
 use shared_application::graphql::{CursorConnection, PageArgs, Resource, cursor, problem_to_error};
+use user_application::graphql::get_user::User;
 
 /// Value of the `Iterable` scalar: any list or object.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +39,8 @@ pub enum Node {
     HealthCheck(HealthCheck),
     /// An [`AuthPayload`].
     AuthPayload(AuthPayload),
+    /// A [`User`].
+    User(User),
 }
 
 /// The query field `node`: nothing is a node of its own, so the answer is `null`.
