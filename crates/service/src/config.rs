@@ -398,6 +398,13 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
     })
 }
 
+/// The PostgreSQL settings of a command that reads no other variable.
+#[cfg(feature = "test-fixtures")]
+pub(crate) fn database_settings(args: &DatabaseArgs) -> Result<PostgresSettings, ConfigErrors> {
+    let mut collector = Collector::default();
+    database(&mut collector, args).ok_or(ConfigErrors(collector.problems))
+}
+
 fn http_limits(collector: &mut Collector, args: &ServeArgs) -> Option<HttpLimits> {
     let probe = collector.collect(
         "HEALTH_PROBE_TIMEOUT",

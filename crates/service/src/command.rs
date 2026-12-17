@@ -21,6 +21,8 @@ pub mod not_wired;
 pub mod outbox_relay;
 pub mod redrive;
 pub mod replay_outbox;
+#[cfg(feature = "test-fixtures")]
+pub mod seed_oauth_client;
 pub mod serve;
 pub mod worker;
 
@@ -45,6 +47,8 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
         Command::Consume(args) => consume::run(&args),
         Command::Redrive(args) => redrive::run(&args, stdout, stderr),
         Command::ReplayOutbox(args) => replay_outbox::run(&args, stdout, stderr),
+        #[cfg(feature = "test-fixtures")]
+        Command::SeedOauthClient(args) => seed_oauth_client::run(&args, stdout, stderr),
         unwired @ (Command::MailRelay | Command::Reap(_)) => not_wired::run(unwired.name(), stderr),
     }
 }

@@ -1,0 +1,188 @@
+//! Revoking credentials, and the guarantees of the schema, against PostgreSQL.
+
+use std::sync::Arc;
+
+use oauth_domain::repository::{
+    AccessTokenRepository as _, AuthorizationCodeRepository as _, ClientRepository as _,
+    CredentialsRevoker as _, RefreshTokenRepository as _,
+};
+use oauth_infrastructure::persistence::access_token::PgAccessTokenRepository;
+use oauth_infrastructure::persistence::authorization_code::PgAuthorizationCodeRepository;
+use oauth_infrastructure::persistence::client::PgClientRepository;
+use oauth_infrastructure::persistence::credentials_revoker::PgCredentialsRevoker;
+use oauth_infrastructure::persistence::refresh_token::PgRefreshTokenRepository;
+use shared_infrastructure::persistence::MIGRATOR;
+use sqlx::PgPool;
+
+use crate::support::{access_token, client, client_id, clock, code, refresh_token, token_id};
+
+struct Store {
+    clients: PgClientRepository,
+    access: PgAccessTokenRepository,
+    codes: PgAuthorizationCodeRepository,
+    refresh: PgRefreshTokenRepository,
+    revoker: PgCredentialsRevoker,
+}
+
+fn store(pool: &PgPool) -> Store {
+    let (_clock, port) = clock();
+    Store {
+        clients: PgClientRepository::new(pool.clone()),
+        access: PgAccessTokenRepository::new(pool.clone(), Arc::clone(&port)),
+        codes: PgAuthorizationCodeRepository::new(pool.clone(), Arc::clone(&port)),
+        refresh: PgRefreshTokenRepository::new(pool.clone(), port),
+        revoker: PgCredentialsRevoker::new(pool.clone()),
+    }
+}
+
+/// Two users of two clients, each with an access token, a code and a refresh token.
+async fn seed(store: &Store) {
+    store.clients.save(&client("alpha")).await.unwrap();
+    store.clients.save(&client("beta")).await.unwrap();
+    for (suffix, client, user) in [
+        ("a", "alpha", "ann@example.com"),
+        ("b", "beta", "bob@example.com"),
+    ] {
+        store
+            .access
+            .save(&access_token(&format!("t-{suffix}"), client, Some(user)))
+            .await
+            .unwrap();
+        store
+            .codes
+            .save(&code(&format!("c-{suffix}"), client, Some(user)))
+            .await
+            .unwrap();
+        store
+            .refresh
+            .save(&refresh_token(
+                &format!("r-{suffix}"),
+                Some(&format!("t-{suffix}")),
+            ))
+            .await
+            .unwrap();
+    }
+}
+
+async fn revoked(store: &Store, suffix: &str) -> [bool; 3] {
+    [
+        store
+            .access
+            .find(&token_id(&format!("t-{suffix}")))
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked,
+        store
+            .codes
+            .find(&token_id(&format!("c-{suffix}")))
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked,
+        store
+            .refresh
+            .find(&token_id(&format!("r-{suffix}")))
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked,
+    ]
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_user_revokes_the_tokens_codes_and_refresh_tokens_of_that_user_only(
+    pool: PgPool,
+) {
+    let store = store(&pool);
+    seed(&store).await;
+
+    store
+        .revoker
+        .revoke_for_user("ann@example.com")
+        .await
+        .unwrap();
+
+    assert_eq!(revoked(&store, "a").await, [true, true, true]);
+    assert_eq!(revoked(&store, "b").await, [false, false, false]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_user_with_no_credentials_changes_nothing(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+
+    store
+        .revoker
+        .revoke_for_user("nobody@example.com")
+        .await
+        .unwrap();
+
+    assert_eq!(revoked(&store, "a").await, [false, false, false]);
+    assert_eq!(revoked(&store, "b").await, [false, false, false]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_client_revokes_what_was_issued_to_that_client_only(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+
+    store
+        .revoker
+        .revoke_for_client(&client_id("beta"))
+        .await
+        .unwrap();
+
+    assert_eq!(revoked(&store, "a").await, [false, false, false]);
+    assert_eq!(revoked(&store, "b").await, [true, true, true]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_client_that_is_not_registered_changes_nothing(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+    store.clients.remove(&client_id("alpha")).await.unwrap();
+
+    store
+        .revoker
+        .revoke_for_client(&client_id("alpha"))
+        .await
+        .unwrap();
+
+    assert_eq!(revoked(&store, "a").await, [false, false, false]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn removing_a_client_leaves_its_tokens_codes_and_refresh_tokens_valid(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+
+    store.clients.remove(&client_id("alpha")).await.unwrap();
+
+    assert!(store.access.find(&token_id("t-a")).await.unwrap().is_some());
+    assert!(store.codes.find(&token_id("c-a")).await.unwrap().is_some());
+    assert_eq!(
+        store
+            .refresh
+            .find(&token_id("r-a"))
+            .await
+            .unwrap()
+            .unwrap()
+            .access_token,
+        Some(token_id("t-a"))
+    );
+    assert_eq!(revoked(&store, "a").await, [false, false, false]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_database_without_the_tables_fails_both_revocations(pool: PgPool) {
+    let revoker = PgCredentialsRevoker::new(pool);
+
+    assert!(revoker.revoke_for_user("ann@example.com").await.is_err());
+    assert!(
+        revoker
+            .revoke_for_client(&client_id("alpha"))
+            .await
+            .is_err()
+    );
+}
