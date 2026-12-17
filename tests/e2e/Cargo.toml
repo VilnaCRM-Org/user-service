@@ -15,6 +15,7 @@ base64.workspace = true
 clap.workspace = true
 cucumber.workspace = true
 health-check-domain.workspace = true
+oauth-application.workspace = true
 oauth-domain.workspace = true
 oauth-infrastructure.workspace = true
 http-body-util.workspace = true

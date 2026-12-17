@@ -16,8 +16,11 @@ use axum::http::{HeaderMap, Request, header};
 use clap::Parser as _;
 use health_check_domain::Dependency;
 use http_body_util::BodyExt as _;
+use oauth_application::authorize_endpoint::consent::{
+    AuthorizationConsent, DeniedConsent, ImplicitConsent,
+};
 use serde_json::Value;
-use service::bootstrap::{Adapters, router};
+use service::bootstrap::{Adapters, router_with_consent};
 use service::cli::{Cli, Command};
 use service::config::Config;
 use shared_domain::Clock;
@@ -161,6 +164,7 @@ pub(crate) struct AppWorld {
     request_headers: Vec<(String, String)>,
     peer: Option<IpAddr>,
     pub(crate) sign_in: SignInScenario,
+    consent_denied: bool,
 }
 
 /// The configuration as the binary reads it from the environment.
@@ -178,6 +182,8 @@ fn base_config() -> Config {
     config.request_timeout = Duration::from_secs(60);
     config.auth.jwt_private_key_file = key_file(&jwt_private_key_file());
     config.auth.jwt_public_key_file = key_file(&jwt_public_key_file());
+    config.auth.oauth_private_key_file = key_file(&jwt_private_key_file());
+    config.auth.oauth_public_key_file = key_file(&jwt_public_key_file());
     config
 }
 
@@ -241,6 +247,17 @@ impl AppWorld {
     /// signed-in user is.
     pub(crate) fn present_authorization(&mut self, value: String) {
         self.authorization = Some(value);
+    }
+
+    /// Stops presenting an `Authorization` header that [`Self::present_authorization`] set.
+    pub(crate) fn forget_authorization(&mut self) {
+        self.authorization = None;
+    }
+
+    /// Makes the authorization endpoint refuse every later request, as a resource owner who
+    /// denies the access does.
+    pub(crate) const fn deny_consent(&mut self) {
+        self.consent_denied = true;
     }
 
     /// Sends `body` as the JSON body of the next request that has none of its own.
@@ -393,7 +410,12 @@ impl AppWorld {
             .body(Body::from(self.substitute(&body)))
             .expect("valid request");
         request.extensions_mut().insert(ConnectInfo(peer));
-        let app = router(adapters, &config).expect("assembled router");
+        let consent: Arc<dyn AuthorizationConsent> = if self.consent_denied {
+            Arc::new(DeniedConsent)
+        } else {
+            Arc::new(ImplicitConsent)
+        };
+        let app = router_with_consent(adapters, &config, consent).expect("assembled router");
         let started = Instant::now();
         let response = app.oneshot(request).await.expect("infallible");
         let status = response.status().as_u16();

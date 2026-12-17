@@ -13,6 +13,7 @@ use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
 use health_check_infrastructure::{KafkaProbe, KeyMaterialProbe, PostgresProbe, ValkeyProbe};
+use oauth_application::authorize_endpoint::consent::AuthorizationConsent;
 use shared_application::rate_limit::{MissingLimit, PendingSessions};
 use shared_domain::port::kv::KeyValueStore;
 use shared_domain::port::rate_limit::TokenBucketStore;
@@ -375,6 +376,20 @@ fn buses(
 ///
 /// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
 pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapError> {
+    router_with_consent(adapters, config, oauth::implicit_consent())
+}
+
+/// [`router`] with the decision of the authorization endpoint in the hands of the caller; the
+/// end-to-end tests use it to refuse a request that a signed-in user would grant.
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
+pub fn router_with_consent(
+    adapters: Adapters,
+    config: &Config,
+    consent: Arc<dyn AuthorizationConsent>,
+) -> Result<Router, BootstrapError> {
     let recorder = Arc::clone(&adapters.metrics);
     let metrics: Arc<dyn Metrics> = recorder;
     let (commands, queries) = buses(&adapters, &metrics, config)?;
@@ -384,13 +399,16 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let health_check = HealthCheckState {
         service: Arc::new(service),
     };
-    let oauth = oauth::state(
-        adapters.pool,
+    let oauth = oauth::state(&oauth::Dependencies {
+        pool: adapters.pool,
         config,
-        &adapters.access_tokens,
-        &adapters.clock,
-        &adapters.uuid_generator,
-    );
+        issuer: &adapters.access_tokens,
+        clock: &adapters.clock,
+        ids: &adapters.uuid_generator,
+        users: &adapters.users,
+        sessions: &adapters.sign_in.sessions,
+        consent,
+    });
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)
         .data(Arc::clone(&translator))

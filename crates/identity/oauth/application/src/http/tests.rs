@@ -30,6 +30,7 @@ fn app(state: OAuthState) -> Router {
 fn working_app() -> Router {
     app(OAuthState {
         token_endpoint: Some(endpoint(&working(vec![confidential()]))),
+        ..OAuthState::default()
     })
 }
 
@@ -185,6 +186,7 @@ async fn a_server_failure_is_the_generic_problem() {
     let broken = fixture(vec![confidential()], Fault::Signer, SETTINGS);
     let app = app(OAuthState {
         token_endpoint: Some(endpoint(&broken)),
+        ..OAuthState::default()
     });
 
     let answer = post(

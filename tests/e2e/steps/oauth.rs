@@ -19,7 +19,12 @@ use oauth_domain::secret::ClientSecretHasher as _;
 use oauth_infrastructure::persistence::client::PgClientRepository;
 use oauth_infrastructure::secret::Sha256ClientSecrets;
 use serde_json::{Map, Value, json};
+use shared_domain::UuidGenerator as _;
+use shared_infrastructure::id::UuidV7Generator;
 use sqlx::PgPool;
+use user_domain::credential::PasswordHasher as _;
+use user_domain::user::normalize_email;
+use user_infrastructure::crypto::BcryptPasswordHasher;
 
 use crate::world::AppWorld;
 
@@ -28,7 +33,18 @@ use crate::world::AppWorld;
 pub(crate) struct OAuthScenario {
     credentials: Option<(String, String)>,
     parameters: Map<String, Value>,
+    /// The query of the authorization request.
+    query: Vec<(String, String)>,
+    /// The access token of the signed-in user.
+    bearer: Option<String>,
+    /// The authorization code the endpoint handed out.
+    code: Option<String>,
 }
+
+/// The `code_verifier` of RFC 7636 appendix B and its `S256` challenge.
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+const WRONG_VERIFIER: &str = "wrongVerifierwrongVerifierwrongVerifierwrong";
 
 /// Registers a client with the redirect URI `uri`; a client without a secret is public.
 async fn register(world: &mut AppWorld, id: &str, secret: Option<&str>, uri: &str) {
@@ -159,4 +175,344 @@ fn unsupported_grant_type_error(world: &mut AppWorld) {
 #[then(expr = "invalid credentials error should be returned")]
 fn invalid_credentials_error(world: &mut AppWorld) {
     assert_error(world, 401, "invalid_client", "Client authentication failed");
+}
+
+// The authorization endpoint.
+
+fn set_query(world: &mut AppWorld, name: &str, value: &str) {
+    let query = &mut world.oauth.query;
+    query.retain(|(existing, _)| existing != name);
+    query.push((name.to_owned(), value.to_owned()));
+}
+
+#[given(expr = "passing client id {string} and redirect_uri {string}")]
+fn passing_id_and_redirect_uri(world: &mut AppWorld, id: String, uri: String) {
+    set_query(world, "client_id", &id);
+    set_query(world, "redirect_uri", &uri);
+}
+
+#[given(expr = "using response type {string}")]
+fn using_response_type(world: &mut AppWorld, response_type: String) {
+    set_query(world, "response_type", &response_type);
+}
+
+#[given(expr = "requesting scope {string}")]
+fn requesting_scope(world: &mut AppWorld, scope: String) {
+    set_query(world, "scope", &scope);
+}
+
+#[given(expr = "using code challenge {string}")]
+fn using_code_challenge(world: &mut AppWorld, challenge: String) {
+    set_query(world, "code_challenge", &challenge);
+}
+
+#[given(expr = "using code challenge {string} and method {string}")]
+fn using_code_challenge_and_method(world: &mut AppWorld, challenge: String, method: String) {
+    set_query(world, "code_challenge", &challenge);
+    set_query(world, "code_challenge_method", &method);
+}
+
+#[given(expr = "using PKCE with S256 method")]
+fn using_pkce(world: &mut AppWorld) {
+    set_query(world, "code_challenge", CHALLENGE);
+    set_query(world, "code_challenge_method", "S256");
+}
+
+#[given(expr = "authenticating user with email {string} and password {string}")]
+async fn authenticating_user(world: &mut AppWorld, email: String, password: String) {
+    let hash = BcryptPasswordHasher::new()
+        .hash(&password)
+        .await
+        .expect("a hash");
+    sqlx::query(
+        "INSERT INTO users (id, email, normalized_email, initials, password, confirmed, has_password) \
+         VALUES ($1::uuid, $2, $3, 'TU', $4, true, true)",
+    )
+    .bind(UuidV7Generator.generate().to_string())
+    .bind(&email)
+    .bind(normalize_email(&email))
+    .bind(hash)
+    .execute(&mut world.connect().await)
+    .await
+    .expect("the user is stored");
+    world.forget_authorization();
+    let body = json!({ "email": email, "password": password }).to_string();
+    world
+        .send("POST", "/api/signin", Some("application/json"), &body)
+        .await;
+    let token = world.reply().json()["access_token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("the user signs in: {}", world.reply().body))
+        .to_owned();
+    world.oauth.bearer = Some(token);
+}
+
+async fn request_authorization(world: &mut AppWorld) {
+    if let Some(token) = world.oauth.bearer.clone() {
+        world.present_authorization(format!("Bearer {token}"));
+    }
+    let mut query = world.oauth.query.clone();
+    if !query.iter().any(|(name, _)| name == "response_type") {
+        query.push(("response_type".to_owned(), "code".to_owned()));
+    }
+    let query = query
+        .iter()
+        .map(|(name, value)| format!("{}={}", encode(name), encode(value)))
+        .collect::<Vec<_>>()
+        .join("&");
+    world
+        .send("GET", &format!("/api/oauth/authorize?{query}"), None, "")
+        .await;
+    world.forget_authorization();
+}
+
+#[when(expr = "I request the authorization endpoint")]
+async fn requesting_authorization(world: &mut AppWorld) {
+    request_authorization(world).await;
+}
+
+#[when(expr = "I request the authorization endpoint without approval")]
+async fn requesting_authorization_without_approval(world: &mut AppWorld) {
+    world.deny_consent();
+    request_authorization(world).await;
+}
+
+async fn obtain_code(world: &mut AppWorld) {
+    request_authorization(world).await;
+    let reply = world.reply();
+    assert_eq!(reply.status, 302, "body: {}", reply.body);
+    let code = redirect_parameters(world)
+        .into_iter()
+        .find(|(name, _)| name == "code")
+        .map(|(_, value)| value)
+        .expect("the redirect carries a code");
+    world.oauth.code = Some(code);
+}
+
+#[given(expr = "obtaining auth code")]
+async fn obtaining_auth_code(world: &mut AppWorld) {
+    obtain_code(world).await;
+}
+
+#[given(expr = "obtaining auth code with PKCE")]
+async fn obtaining_auth_code_with_pkce(world: &mut AppWorld) {
+    using_pkce(world);
+    obtain_code(world).await;
+}
+
+/// What the token request of the `authorization_code` grant carries.
+struct Redemption<'a> {
+    /// The client id and secret of a confidential client; a public client has none.
+    credentials: Option<(&'a str, &'a str)>,
+    id: &'a str,
+    uri: &'a str,
+    /// The code to pass; the one the endpoint handed out when absent.
+    code: Option<String>,
+    verifier: Option<&'a str>,
+}
+
+fn pass_code(world: &mut AppWorld, redemption: Redemption<'_>) {
+    let mut parameters = Map::new();
+    parameters.insert("redirect_uri".to_owned(), json!(redemption.uri));
+    if let Some(code) = redemption.code.or_else(|| world.oauth.code.clone()) {
+        parameters.insert("code".to_owned(), json!(code));
+    }
+    if let Some(verifier) = redemption.verifier {
+        parameters.insert("code_verifier".to_owned(), json!(verifier));
+    }
+    if redemption.credentials.is_none() {
+        parameters.insert("client_id".to_owned(), json!(redemption.id));
+    }
+    let scenario = &mut world.oauth;
+    scenario.credentials = redemption
+        .credentials
+        .map(|(id, secret)| (id.to_owned(), secret.to_owned()));
+    scenario.parameters = parameters;
+}
+
+#[given(
+    expr = "passing client id {string}, client secret {string}, redirect_uri {string} and auth code"
+)]
+fn passing_confidential_code(world: &mut AppWorld, id: String, secret: String, uri: String) {
+    pass_code(
+        world,
+        Redemption {
+            credentials: Some((&id, &secret)),
+            id: &id,
+            uri: &uri,
+            code: None,
+            verifier: None,
+        },
+    );
+}
+
+#[given(
+    expr = "passing client id {string}, client secret {string}, redirect_uri {string} and auth code {string}"
+)]
+fn passing_confidential_given_code(
+    world: &mut AppWorld,
+    id: String,
+    secret: String,
+    uri: String,
+    code: String,
+) {
+    pass_code(
+        world,
+        Redemption {
+            credentials: Some((&id, &secret)),
+            id: &id,
+            uri: &uri,
+            code: Some(code),
+            verifier: None,
+        },
+    );
+}
+
+#[given(expr = "passing client id {string}, redirect_uri {string}, auth code and code verifier")]
+fn passing_public_code(world: &mut AppWorld, id: String, uri: String) {
+    pass_code(
+        world,
+        Redemption {
+            credentials: None,
+            id: &id,
+            uri: &uri,
+            code: None,
+            verifier: Some(VERIFIER),
+        },
+    );
+}
+
+#[given(
+    expr = "passing client id {string}, redirect_uri {string}, auth code and wrong code verifier"
+)]
+fn passing_public_code_with_wrong_verifier(world: &mut AppWorld, id: String, uri: String) {
+    pass_code(
+        world,
+        Redemption {
+            credentials: None,
+            id: &id,
+            uri: &uri,
+            code: None,
+            verifier: Some(WRONG_VERIFIER),
+        },
+    );
+}
+
+// The answers.
+
+/// The text of `value` as a query component: everything but the unreserved characters is escaped.
+fn encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
+fn decode(value: &str) -> String {
+    let bytes = value.replace('+', " ").into_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut rest = bytes.as_slice();
+    while let Some((&byte, tail)) = rest.split_first() {
+        let escaped = (byte == b'%')
+            .then(|| tail.get(..2))
+            .flatten()
+            .and_then(|digits| std::str::from_utf8(digits).ok())
+            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+        if let Some(value) = escaped {
+            decoded.push(value);
+            rest = tail.get(2..).unwrap_or_default();
+        } else {
+            decoded.push(byte);
+            rest = tail;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+/// The parameters of the `Location` of the last reply: the query, or the fragment.
+fn redirect_parameters(world: &AppWorld) -> Vec<(String, String)> {
+    let location = world
+        .reply()
+        .header_values("location")
+        .first()
+        .copied()
+        .expect("the reply redirects")
+        .to_owned();
+    let (_, parameters) = location
+        .split_once(['?', '#'])
+        .expect("the location has parameters");
+    parameters
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (decode(name), decode(value))
+        })
+        .collect()
+}
+
+#[then(expr = "authorization redirect error {string} with description {string} should be returned")]
+fn authorization_redirect_error(world: &mut AppWorld, error: String, description: String) {
+    let reply = world.reply();
+    assert_eq!(reply.status, 302, "body: {}", reply.body);
+    let parameters = redirect_parameters(world);
+    let value = |name: &str| {
+        parameters
+            .iter()
+            .find(|(existing, _)| existing == name)
+            .map(|(_, value)| value.as_str())
+    };
+    assert_eq!(value("error"), Some(error.as_str()), "{parameters:?}");
+    assert_eq!(
+        value("error_description"),
+        Some(description.as_str()),
+        "{parameters:?}"
+    );
+}
+
+#[then(expr = "unauthorized error should be returned")]
+fn unauthorized_error(world: &mut AppWorld) {
+    let reply = world.reply();
+    let json = reply.json();
+    assert_eq!(reply.status, 401, "body: {}", reply.body);
+    assert_eq!(json["title"], "Unauthorized", "body: {}", reply.body);
+    assert_eq!(
+        json["detail"], "Authentication required.",
+        "body: {}",
+        reply.body
+    );
+}
+
+#[then(expr = "unsupported response type error should be returned")]
+fn unsupported_response_type_error(world: &mut AppWorld) {
+    unsupported_grant_type_error(world);
+}
+
+#[then(expr = "invalid request error should be returned")]
+fn invalid_request_error(world: &mut AppWorld) {
+    assert_error(
+        world,
+        400,
+        "invalid_request",
+        "The request is missing a required parameter, includes an invalid parameter value, \
+         includes a parameter more than once, or is otherwise malformed.",
+    );
+}
+
+#[then(expr = "invalid grant error should be returned")]
+fn invalid_grant_error(world: &mut AppWorld) {
+    assert_error(
+        world,
+        400,
+        "invalid_grant",
+        "The provided authorization grant (e.g., authorization code, resource owner \
+         credentials) or refresh token is invalid, expired, revoked, does not match the \
+         redirection URI used in the authorization request, or was issued to another client.",
+    );
 }

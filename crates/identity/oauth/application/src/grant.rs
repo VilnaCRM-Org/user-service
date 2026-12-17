@@ -3,6 +3,7 @@
 //! A handler authenticates the client its own way and issues the tokens of its grant; the
 //! endpoint only finds it by the `grant_type` of the request.
 
+pub mod authorization_code;
 pub mod client_credentials;
 
 use std::fmt::Debug;

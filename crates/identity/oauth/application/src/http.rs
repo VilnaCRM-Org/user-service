@@ -5,6 +5,8 @@
 //! not as a problem document: an RFC 6749 error is `{error, error_description, hint}`.
 //! Only a failure of the server itself is the generic 500 problem.
 
+pub mod authorize;
+
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -20,7 +22,10 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use crate::authorize_endpoint::AuthorizeEndpoint;
+use crate::authorize_endpoint::redirect::error_location;
 use crate::token_endpoint::{OAuthError, TokenEndpoint, TokenError, TokenRequest, TokenResponse};
+use authorize::ResourceOwners;
 
 /// The `Content-Type` of a token response, as League sets it.
 const TOKEN_CONTENT_TYPE: &str = "application/json; charset=UTF-8";
@@ -30,6 +35,10 @@ const TOKEN_CONTENT_TYPE: &str = "application/json; charset=UTF-8";
 pub struct OAuthState {
     /// The token endpoint; `None` while the service has no database, which answers 503.
     pub token_endpoint: Option<Arc<TokenEndpoint>>,
+    /// The authorization endpoint; `None` while the service has no database, which answers 503.
+    pub authorize_endpoint: Option<Arc<AuthorizeEndpoint>>,
+    /// Resolves the signed-in user of an authorization request.
+    pub resource_owners: Option<Arc<dyn ResourceOwners>>,
 }
 
 /// The routes of the OAuth server; `S` is the application state that holds an [`OAuthState`].
@@ -38,7 +47,9 @@ where
     S: Clone + Send + Sync + 'static,
     OAuthState: FromRef<S>,
 {
-    OpenApiRouter::new().routes(routes!(token))
+    OpenApiRouter::new()
+        .routes(routes!(authorize::authorize))
+        .routes(routes!(token))
 }
 
 /// The body of a request, as the contract documents it.
@@ -212,9 +223,20 @@ fn php_json(body: &ErrorBody) -> String {
     out
 }
 
-/// The error answer; a 401 to a request with an `Authorization` header names the scheme the
-/// client has to use, as League does.
+/// The error answer: the redirect that carries an authorization error to the client, or the JSON
+/// of the error; a 401 to a request with an `Authorization` header names the scheme the client has
+/// to use, as League does.
 fn failure(error: &OAuthError, authorization: Option<&HeaderValue>) -> Response {
+    if let Some(base) = error.redirect() {
+        return authorize::redirect(&error_location(
+            base,
+            &[
+                ("error", Some(error.error())),
+                ("error_description", Some(error.message())),
+                ("hint", error.hint()),
+            ],
+        ));
+    }
     let status = StatusCode::from_u16(error.status()).unwrap_or(StatusCode::BAD_REQUEST);
     let mut answer = (
         status,

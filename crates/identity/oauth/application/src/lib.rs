@@ -5,9 +5,12 @@
 //! infrastructure layer. The use-case modules (`token_endpoint`, `grant`) do not import `axum` or
 //! `utoipa`; only `http` and `graphql` may.
 
+pub mod authorize_endpoint;
 pub mod grant;
 pub mod http;
 pub mod token_endpoint;
 
 #[cfg(test)]
 pub(crate) mod fakes;
+#[cfg(test)]
+pub(crate) mod fakes_authorization;
