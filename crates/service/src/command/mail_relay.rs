@@ -12,6 +12,7 @@ use std::sync::Arc;
 use shared_application::mail::{
     CurrencyRegistry, MailRelay, MailRelayPorts, MailRelaySettings as Pacing,
 };
+use shared_domain::port::mail::TokenKind;
 use shared_domain::{BoxError, Clock};
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::heartbeat::FileHeartbeat;
@@ -21,6 +22,8 @@ use shared_infrastructure::mail::{
     TemplateRenderer,
 };
 use shared_infrastructure::persistence::connect_lazy;
+
+use user_infrastructure::persistence::confirmation_tokens::PgConfirmationTokens;
 
 use crate::cli::MailRelayArgs;
 use crate::command::serve::{self, Signals, log_signal};
@@ -49,22 +52,24 @@ fn smtp(mail: &MailSettings) -> SmtpSettings {
 
 /// The relay of the settings, over the real adapters. Nothing is contacted before the first round.
 ///
-/// The registry holds no currency check yet: the stories of the confirmation, password-reset and
-/// e-mail-change tokens register theirs here, and a mail whose kind has none waits unsent.
+/// The registry holds the currency check of the confirmation token; the stories of the
+/// password-reset and e-mail-change tokens register theirs here, and a mail whose kind has none
+/// waits unsent.
 fn relay(settings: &MailWorkerSettings) -> Result<MailRelay, BoxError> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let cipher = Arc::new(PayloadCipher::new(
         settings.mail.payload_encryption_key.expose(),
     ));
     let translator = Arc::new(CatalogueTranslator::embedded()?);
+    let pool = connect_lazy(&settings.database)?;
+    let currency = CurrencyRegistry::new().with(
+        TokenKind::Confirmation,
+        Arc::new(PgConfirmationTokens::new(pool.clone(), Arc::clone(&clock))),
+    );
     Ok(MailRelay::new(
         MailRelayPorts {
-            store: Arc::new(PgMailDeliveryStore::new(
-                connect_lazy(&settings.database)?,
-                Arc::clone(&clock),
-                cipher,
-            )),
-            currency: Arc::new(CurrencyRegistry::new()),
+            store: Arc::new(PgMailDeliveryStore::new(pool, Arc::clone(&clock), cipher)),
+            currency: Arc::new(currency),
             renderer: Arc::new(TemplateRenderer::new(translator)?),
             transport: Arc::new(SmtpTransport::new(
                 &smtp(&settings.mail),

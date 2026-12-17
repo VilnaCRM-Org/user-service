@@ -6,3 +6,4 @@ mod graphql;
 mod health_check;
 mod http;
 pub(crate) mod oauth;
+mod users;

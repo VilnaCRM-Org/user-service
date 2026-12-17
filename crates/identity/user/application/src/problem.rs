@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use shared_application::http::Problem;
 use shared_domain::BusError;
 
+use crate::command::create_user::CreateUserError;
 use crate::error::UserReadError;
 
 /// The detail of the 403 document, as the access-control layer words it.
@@ -23,6 +24,24 @@ pub fn of_read(error: BusError<UserReadError>) -> Problem {
         BusError::Handler(UserReadError::Forbidden) => access_denied(),
         failure @ (BusError::NotRegistered { .. }
         | BusError::Handler(UserReadError::Unavailable(_))) => Problem::internal(&failure),
+    }
+}
+
+/// The problem of a failed registration: the 409 of an address that another account took while the
+/// registration ran, or the 500 problem, whose cause is logged once.
+#[must_use]
+pub fn of_create(error: BusError<CreateUserError>) -> Problem {
+    match error {
+        BusError::Handler(CreateUserError::DuplicateEmail { .. }) => Problem::translated(
+            StatusCode::CONFLICT,
+            CreateUserError::DUPLICATE_EMAIL_TEMPLATE,
+            Vec::new(),
+        )
+        .with_code(CreateUserError::DUPLICATE_EMAIL_CODE),
+        failure @ (BusError::NotRegistered { .. }
+        | BusError::Handler(
+            CreateUserError::Hashing(_) | CreateUserError::Event(_) | CreateUserError::Store(_),
+        )) => Problem::internal(&failure),
     }
 }
 

@@ -120,6 +120,20 @@ impl Default for Fakes {
     }
 }
 
+/// The request a scenario is still putting together: the `Given` steps fill it and the `When`
+/// sends it.
+#[derive(Debug, Default)]
+pub(crate) struct Draft {
+    /// The JSON body of a REST request, used when the `When` step carries none.
+    pub(crate) body: Option<String>,
+    /// The language asked for, as the `Accept-Language` header.
+    pub(crate) language: Option<String>,
+    /// The `GraphQL` mutation field and its arguments, such as `createUser(input: {...})`.
+    pub(crate) mutation: Option<String>,
+    /// The selection of the `GraphQL` operation.
+    pub(crate) selection: Vec<String>,
+}
+
 /// One instance per scenario; cucumber builds it with `Default`.
 #[derive(Debug, Default, cucumber::World)]
 pub(crate) struct AppWorld {
@@ -132,6 +146,8 @@ pub(crate) struct AppWorld {
     authorization: Option<String>,
     violation: usize,
     pub(crate) oauth: OAuthScenario,
+    /// The request the `Given` steps are building.
+    pub(crate) draft: Draft,
 }
 
 /// The configuration as the binary reads it from the environment.
@@ -298,6 +314,17 @@ impl AppWorld {
             adapters = adapters.with_probe(Arc::new(StubProbe::failing(*dependency)));
         }
         let mut request = Request::builder().method(method).uri(self.substitute(path));
+        if let Some(language) = &self.draft.language {
+            request = request.header(header::ACCEPT_LANGUAGE, language);
+        }
+        let drafted = if body.is_empty() && content_type.is_none() {
+            self.draft.body.clone()
+        } else {
+            None
+        };
+        let (content_type, body) = drafted.as_deref().map_or((content_type, body), |drafted| {
+            (Some("application/json"), drafted)
+        });
         if let Some(authorization) = &self.authorization {
             request = request.header(header::AUTHORIZATION, authorization);
         } else if let Some(principal) = &self.principal {

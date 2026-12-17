@@ -12,10 +12,15 @@ use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
+use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
 use tower::ServiceExt as _;
+use user_application::command::create_user::CreateUserPorts;
 use user_application::query::get_user::UserReader;
 use user_domain::user::AvatarKey;
+use user_domain::user::UserRepository;
+use user_infrastructure::crypto::BcryptPasswordHasher;
+use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{
@@ -67,6 +72,8 @@ fn adapters() -> Adapters {
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new()),
         pool: None,
+        registrations: Arc::new(InMemoryRegistrations::new()),
+        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
     }
 }
 
@@ -217,17 +224,33 @@ fn reader() -> UserReader {
     UserReader::new(Arc::new(InMemoryUsers::new()), avatar_urls(&config("test")))
 }
 
+fn repository() -> Arc<dyn UserRepository> {
+    Arc::new(InMemoryUsers::new())
+}
+
+fn ports() -> CreateUserPorts {
+    CreateUserPorts {
+        users: repository(),
+        registrations: Arc::new(InMemoryRegistrations::new()),
+        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        tokens: Arc::new(RandomTokenGenerator::new()),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
+        ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        metrics: Arc::new(PrometheusMetrics::new()),
+    }
+}
+
 #[test]
-fn the_registration_slots_register_the_read_handlers() {
-    assert!(register_commands(InMemoryCommandBus::new()).is_ok());
-    let queries = register_queries(InMemoryQueryBus::new(), &reader()).unwrap();
+fn the_registration_slots_register_the_handlers_once() {
+    let commands = register_commands(InMemoryCommandBus::new(), ports(), &config("test")).unwrap();
+    let queries = register_queries(InMemoryQueryBus::new(), &reader(), &repository()).unwrap();
 
-    let again = register_queries(queries, &reader()).unwrap_err();
+    let command_again = register_commands(commands, ports(), &config("test")).unwrap_err();
+    let query_again = register_queries(queries, &reader(), &repository()).unwrap_err();
 
-    assert!(
-        matches!(again, BootstrapError::DuplicateHandler(_)),
-        "{again:?}"
-    );
+    assert!(matches!(command_again, BootstrapError::DuplicateHandler(_)));
+    assert!(matches!(query_again, BootstrapError::DuplicateHandler(_)));
 }
 
 #[test]

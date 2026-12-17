@@ -22,6 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 shared-domain.workspace = true
+shared-infrastructure.workspace = true
 sqlx.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
@@ -35,7 +36,6 @@ uuid.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 rstest.workspace = true
-shared-infrastructure.workspace = true
 test-support.workspace = true
 
 [lints]

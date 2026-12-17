@@ -1,0 +1,198 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use shared_domain::Locale;
+use shared_domain::port::mail::{
+    CurrencyCheck as _, DeliveryKey, MailIntent, MailTemplate, TokenKind, TokenReference,
+};
+use shared_domain::port::outbox::OutboxMessage;
+use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
+use shared_infrastructure::persistence::MIGRATOR;
+use sqlx::PgPool;
+use test_support::clock::FakeClock;
+use user_domain::confirmation::{ConfirmationToken, Registration, RegistrationStore as _};
+use user_domain::user::{EventContext, Initials, User, UserRepository as _, UserRepositoryError};
+use user_infrastructure::cache::CachedUserRepository;
+use user_infrastructure::persistence::{
+    PgConfirmationTokens, PgRegistrationStore, PgUserRepository,
+};
+
+use crate::support::{at, id, valkey_settings};
+
+const HASH: &str = "ab";
+
+fn token_hash() -> String {
+    HASH.repeat(32)
+}
+
+fn registration(number: u128, email: &str) -> Registration {
+    let user_id = id(number);
+    let event_id = id(number.saturating_add(100));
+    let context = EventContext {
+        event_id,
+        occurred_at: at(0),
+    };
+    let initials = Initials::parse("AB").unwrap();
+    let user = User::register(user_id, email, &initials, "$2y$12$hash".to_owned(), context);
+    Registration {
+        user,
+        token: ConfirmationToken::issue(token_hash(), user_id, email.to_owned(), at(0)),
+        outbox: vec![OutboxMessage {
+            id: event_id,
+            topic: "user.events.v1".to_owned(),
+            key: user_id.to_string(),
+            event_type: "user.registered".to_owned(),
+            payload: "{}".to_owned(),
+            occurred_at: at(0),
+        }],
+        mails: vec![MailIntent {
+            key: DeliveryKey {
+                event_id,
+                event_type: "user.registered".to_owned(),
+                subscriber: "confirmation_email".to_owned(),
+                role: "recipient".to_owned(),
+            },
+            recipient: email.to_owned(),
+            locale: Locale::En,
+            template: MailTemplate::EmailConfirmation,
+            subject_key: "email.confirm.subject".to_owned(),
+            text_key: "email.confirm.text".to_owned(),
+            variables: BTreeMap::from([(
+                "confirmationUrl".to_owned(),
+                "https://app.example/confirm-email?token=raw".to_owned(),
+            )]),
+            token: Some(TokenReference {
+                kind: TokenKind::Confirmation,
+                hash: token_hash(),
+            }),
+        }],
+    }
+}
+
+fn store(pool: &PgPool) -> PgRegistrationStore {
+    let valkey =
+        Arc::new(shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap());
+    let cache = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey);
+    let mail = MailOutbox::new(
+        Arc::new(PayloadCipher::new("integration-key")),
+        "example.com",
+    );
+    PgRegistrationStore::new(pool.clone(), cache, mail, Arc::new(FakeClock::at(at(0))))
+}
+
+async fn count(pool: &PgPool, table: &str) -> i64 {
+    let query = match table {
+        "users" => "SELECT COUNT(*) FROM users",
+        "confirmation_tokens" => "SELECT COUNT(*) FROM confirmation_tokens",
+        "outbox_messages" => "SELECT COUNT(*) FROM outbox_messages",
+        "mail_deliveries" => "SELECT COUNT(*) FROM mail_deliveries",
+        other => panic!("no count for {other}"),
+    };
+    sqlx::query_scalar(query).fetch_one(pool).await.unwrap()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_registration_writes_the_account_the_token_the_event_and_the_mail_together(pool: PgPool) {
+    store(&pool)
+        .register(&registration(1, "ann@example.com"))
+        .await
+        .unwrap();
+
+    let saved = PgUserRepository::new(pool.clone())
+        .find_by_email("ann@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!saved.record().confirmed);
+    let (stored_hash, sent, user_id): (String, i32, String) =
+        sqlx::query_as("SELECT token_hash, times_sent, user_id FROM confirmation_tokens")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored_hash, token_hash());
+    assert_eq!(sent, 1);
+    assert_eq!(user_id, id(1).to_string());
+    assert_eq!(count(&pool, "outbox_messages").await, 1);
+    assert_eq!(count(&pool, "mail_deliveries").await, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_raw_token_is_in_no_table_but_the_sealed_mail_payload(pool: PgPool) {
+    store(&pool)
+        .register(&registration(1, "ann@example.com"))
+        .await
+        .unwrap();
+
+    let plain: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM mail_deliveries WHERE payload LIKE '%token=raw%'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    assert_eq!(plain, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_duplicate_address_writes_nothing_and_is_reported_as_one(pool: PgPool) {
+    let store = store(&pool);
+    store
+        .register(&registration(1, "ann@example.com"))
+        .await
+        .unwrap();
+
+    let error = store
+        .register(&registration(2, "ann@example.com"))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(error, UserRepositoryError::DuplicateEmail { .. }),
+        "{error:?}"
+    );
+    assert_eq!(count(&pool, "users").await, 1);
+    assert_eq!(count(&pool, "confirmation_tokens").await, 1);
+    assert_eq!(count(&pool, "outbox_messages").await, 1);
+    assert_eq!(count(&pool, "mail_deliveries").await, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_failure_after_the_account_rolls_the_account_back(pool: PgPool) {
+    let store = store(&pool);
+    store
+        .register(&registration(1, "ann@example.com"))
+        .await
+        .unwrap();
+    // The same token digest for another user violates the primary key after the account is saved.
+    let error = store
+        .register(&registration(2, "bob@example.com"))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, UserRepositoryError::Unavailable);
+    assert_eq!(count(&pool, "users").await, 1);
+    assert_eq!(count(&pool, "outbox_messages").await, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_currency_check_accepts_a_live_token_and_refuses_an_expired_or_unknown_one(
+    pool: PgPool,
+) {
+    store(&pool)
+        .register(&registration(1, "ann@example.com"))
+        .await
+        .unwrap();
+    let reference = TokenReference {
+        kind: TokenKind::Confirmation,
+        hash: token_hash(),
+    };
+    let unknown = TokenReference {
+        kind: TokenKind::Confirmation,
+        hash: "cd".repeat(32),
+    };
+    let live = PgConfirmationTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+    let expired = PgConfirmationTokens::new(pool, Arc::new(FakeClock::at(at(24 * 3_600 + 1))));
+
+    assert!(live.is_current(&reference).await.unwrap());
+    assert!(!live.is_current(&unknown).await.unwrap());
+    assert!(!expired.is_current(&reference).await.unwrap());
+}

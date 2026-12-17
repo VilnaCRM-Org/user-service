@@ -27,9 +27,11 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
 use test_support::probe::StubProbe;
+use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
 use tower::ServiceExt as _;
 use user_domain::access_token::{AccessTokenVerifier as _, ROLE_SERVICE};
+use user_infrastructure::crypto::BcryptPasswordHasher;
 use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier};
 
 const CLIENT_ID: &str = "ClientCredId";
@@ -78,6 +80,8 @@ fn app(pool: PgPool) -> Router {
         verifier: Arc::new(JwtVerifier::new(JWT_PUBLIC_PEM, settings(), clock()).unwrap()),
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new()),
+        registrations: Arc::new(InMemoryRegistrations::new()),
+        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         pool: Some(pool),
     };
     router(adapters, &config()).unwrap()

@@ -102,6 +102,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 userApplication -> sharedApplication "Uses extractors and problem documents"
                 userInfrastructure -> userDomain "Implements the repository ports"
                 userInfrastructure -> sharedDomain "Uses shared value objects"
+                userInfrastructure -> sharedInfrastructure "Writes a registration through the unit of work, the outbox and the mail intents"
                 compositionRoot -> oauthApplication "Mounts routes and registers handlers"
                 compositionRoot -> oauthInfrastructure "Registers the repositories"
                 compositionRoot -> oauthDomain "Holds the repositories behind their ports"
