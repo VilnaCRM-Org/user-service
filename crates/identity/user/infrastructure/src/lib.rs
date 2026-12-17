@@ -3,3 +3,5 @@
 //!
 //! This crate depends on the domain layer of its own context and of the shared kernel, never on the
 //! application layer. SQL lives here and nowhere else.
+
+pub mod crypto;

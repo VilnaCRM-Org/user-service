@@ -40,11 +40,16 @@ shared-application = { path = "crates/shared/application" }
 shared-domain = { path = "crates/shared/domain" }
 shared-infrastructure = { path = "crates/shared/infrastructure" }
 test-support = { path = "tests/support" }
+user-domain = { path = "crates/identity/user/domain" }
 
 # Runtime
+aes-gcm = "0.11.1"
+argon2 = "0.6.0"
 async-graphql = { version = "7.2.1", default-features = false, features = ["uuid"] }
 async-trait = "0.1.92"
 axum = { version = "0.8.9", features = ["macros"] }
+base64 = "0.23.1"
+bcrypt = "0.19.3"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 dotenvy = "0.15.7"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
@@ -52,6 +57,7 @@ humantime = "2.4.0"
 moka = { version = "0.12.16", features = ["future"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+sha2 = "0.11.1"
 sqlx = { version = "0.9.0", default-features = false, features = [
     "runtime-tokio",
     "tls-rustls-aws-lc-rs",
@@ -60,6 +66,7 @@ sqlx = { version = "0.9.0", default-features = false, features = [
     "migrate",
     "uuid",
 ] }
+subtle = "2.6.1"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = [
     "macros",
