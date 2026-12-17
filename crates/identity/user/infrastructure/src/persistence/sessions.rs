@@ -49,23 +49,7 @@ impl PgSessionStore {
     }
 
     async fn insert(&self, session: &Session) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO auth_sessions (id, user_id, ip_address, user_agent, created_at, \
-             expires_at, revoked_at, revoked_reason, remember_me) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-        )
-        .bind(&session.id)
-        .bind(&session.user_id)
-        .bind(&session.ip_address)
-        .bind(&session.user_agent)
-        .bind(OffsetDateTime::from(session.created_at))
-        .bind(OffsetDateTime::from(session.expires_at))
-        .bind(session.revoked_at.map(OffsetDateTime::from))
-        .bind(session.revoked_reason.map(RevocationReason::as_str))
-        .bind(session.remember_me)
-        .execute(&self.pool)
-        .await
-        .map(|_inserted| ())
+        insert_session_on(&self.pool, session).await
     }
 
     async fn find(&self, id: &str, now: SystemTime) -> Result<Option<Session>, sqlx::Error> {
@@ -125,6 +109,30 @@ impl PgSessionStore {
         let mut connection = self.pool.acquire().await?;
         revoke_on(&mut connection, user_id, except_session_id, at, reason).await
     }
+}
+
+/// Stores a new session on `executor`, which is a pool or the connection of a transaction.
+pub(super) async fn insert_session_on<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    session: &Session,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO auth_sessions (id, user_id, ip_address, user_agent, created_at, \
+         expires_at, revoked_at, revoked_reason, remember_me) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(&session.id)
+    .bind(&session.user_id)
+    .bind(&session.ip_address)
+    .bind(&session.user_agent)
+    .bind(OffsetDateTime::from(session.created_at))
+    .bind(OffsetDateTime::from(session.expires_at))
+    .bind(session.revoked_at.map(OffsetDateTime::from))
+    .bind(session.revoked_reason.map(RevocationReason::as_str))
+    .bind(session.remember_me)
+    .execute(executor)
+    .await
+    .map(|_inserted| ())
 }
 
 /// Revokes the sessions and the refresh tokens of `user_id` on `connection`, so that the

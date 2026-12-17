@@ -331,3 +331,35 @@ async fn a_replaced_clock_moves_the_tokens_with_it() {
     clock.advance(std::time::Duration::from_secs(901));
     assert!(adapters.verifier.verify(&token).is_err());
 }
+
+#[tokio::test]
+async fn the_passkey_routes_are_wired_over_the_pool_of_the_adapters_or_a_lazy_one() {
+    let config = config("test");
+    let connected = Adapters::connect(&config).unwrap();
+    assert!(connected.pool.is_some());
+
+    assert!(router(connected, &config).is_ok());
+    assert!(router(adapters(), &config).is_ok());
+}
+
+#[tokio::test]
+async fn an_unusable_database_url_fails_the_passkey_wiring_without_a_pool() {
+    let mut config = config("test");
+    config.database.url = "not a url".to_owned();
+
+    let error = router(adapters(), &config).unwrap_err();
+
+    assert!(matches!(error, BootstrapError::Database(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn an_open_production_passkey_gate_with_development_settings_is_refused_at_startup() {
+    let mut config = config("test");
+    config.app_env = crate::config::AppEnv::Prod;
+    config.passkey.production_traffic_enabled = true;
+    config.passkey.production_monitoring_ready = true;
+
+    let error = router(adapters(), &config).unwrap_err();
+
+    assert!(matches!(error, BootstrapError::Passkey(_)), "{error:?}");
+}

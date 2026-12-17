@@ -5,6 +5,7 @@ use health_check_application::HealthCheckState;
 use oauth_application::http::OAuthState;
 use shared_domain::{AuditLog, CommandBus, Metrics, QueryBus, Translator, UuidGenerator};
 use std::sync::Arc;
+use user_application::http::passkey_sign_up::PasskeySignUpState;
 use user_application::http::sign_in::SignInState;
 use user_domain::access_token::AccessTokenVerifier;
 
@@ -48,4 +49,6 @@ pub struct AppState {
     pub uuid_generator: Arc<dyn UuidGenerator>,
     /// The state of the sign-in route.
     pub sign_in: SignInState,
+    /// The state of the passkey sign-up routes.
+    pub passkey_sign_up: PasskeySignUpState,
 }

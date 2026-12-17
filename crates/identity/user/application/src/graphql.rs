@@ -11,6 +11,7 @@ pub mod delete_user;
 pub mod get_user;
 pub mod list_users;
 pub mod me_user;
+pub mod passkey_sign_up;
 pub mod request_password_reset;
 pub mod sign_in;
 
@@ -22,6 +23,7 @@ pub use delete_user::DeleteUserMutation;
 pub use get_user::GetUserQuery;
 pub use list_users::ListUsersQuery;
 pub use me_user::MeUserQuery;
+pub use passkey_sign_up::PasskeySignUpMutation;
 pub use request_password_reset::RequestPasswordResetMutation;
 pub use sign_in::SignInMutation;
 

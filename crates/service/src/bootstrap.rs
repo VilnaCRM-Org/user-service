@@ -69,6 +69,7 @@ use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
 
 mod access_tokens;
 mod oauth;
+mod passkey;
 mod password_reset;
 pub mod sign_in;
 
@@ -136,6 +137,9 @@ pub enum BootstrapError {
     /// A rate limiter has no limit.
     #[error(transparent)]
     RateLimit(#[from] MissingLimit),
+    /// The passkey relying party is misconfigured.
+    #[error(transparent)]
+    Passkey(#[from] user_infrastructure::webauthn::ConfigurationError),
 }
 
 /// The `Retry-After` hint of an unavailable Valkey.
@@ -433,6 +437,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
     let metrics: Arc<dyn Metrics> = recorder;
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
+    let passkey_sign_up = passkey::sign_up_state(&adapters, &metrics, config)?;
     let rate_limit = rate_limit_state(&adapters, config)?;
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
@@ -456,6 +461,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .data(Arc::clone(&metrics))
         .data(Arc::clone(&adapters.audit))
         .data(Arc::clone(&sign_in.handler))
+        .data(Arc::clone(&passkey_sign_up.handler))
         .finish();
     let state = AppState {
         health_check,
@@ -469,6 +475,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         commands,
         uuid_generator: adapters.uuid_generator,
         sign_in,
+        passkey_sign_up,
     };
     Ok(assemble(&state, schema, config))
 }

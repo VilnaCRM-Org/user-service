@@ -2,7 +2,7 @@ use super::{auth, avatars, oauth, passkeys, profile, reset, routes, social, two_
 
 #[test]
 fn every_area_but_the_filled_ones_is_empty_until_its_story_fills_it() {
-    let areas = [two_factor(), profile(), passkeys(), social(), avatars()];
+    let areas = [two_factor(), profile(), social(), avatars()];
 
     for area in areas {
         let (_router, document) = area.split_for_parts();
@@ -15,6 +15,14 @@ fn paths_of(area: utoipa_axum::router::OpenApiRouter<crate::http::AppState>) -> 
     let mut paths: Vec<String> = document.paths.paths.keys().cloned().collect();
     paths.sort_unstable();
     paths
+}
+
+#[test]
+fn the_passkeys_area_holds_the_two_steps_of_the_sign_up() {
+    assert_eq!(
+        paths_of(passkeys()),
+        ["/passkeys/signup/complete", "/passkeys/signup/options"]
+    );
 }
 
 #[test]
@@ -46,6 +54,8 @@ fn the_merged_routes_hold_every_filled_area() {
         paths_of(routes()),
         [
             "/oauth/token",
+            "/passkeys/signup/complete",
+            "/passkeys/signup/options",
             "/reset-password",
             "/reset-password/confirm",
             "/signin",

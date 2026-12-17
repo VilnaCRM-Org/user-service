@@ -51,7 +51,7 @@ pub struct ValidRegistration {
     pub password: Password,
 }
 
-fn violation(path: &str, message: &str, code: &str) -> Violation {
+pub(crate) fn violation(path: &str, message: &str, code: &str) -> Violation {
     Violation {
         property_path: path.to_owned(),
         message: message.to_owned(),
@@ -59,15 +59,15 @@ fn violation(path: &str, message: &str, code: &str) -> Violation {
     }
 }
 
-fn blank(path: &str) -> Violation {
+pub(crate) fn blank(path: &str) -> Violation {
     violation(path, "not.blank", CODE_BLANK)
 }
 
-fn too_long(path: &str) -> Violation {
+pub(crate) fn too_long(path: &str) -> Violation {
     violation(path, TOO_LONG_KEY, CODE_TOO_LONG)
 }
 
-fn email_violations(email: &str, taken: bool) -> Vec<Violation> {
+pub(crate) fn email_violations(email: &str, taken: bool) -> Vec<Violation> {
     let mut found = Vec::new();
     let length = email.chars().count();
     if length > 0 && !is_email(email) {
@@ -90,7 +90,7 @@ fn is_email(text: &str) -> bool {
     text.trim() == text && NormalizedEmail::parse(text).is_ok()
 }
 
-fn initials_violations(initials: &str) -> (Option<Initials>, Vec<Violation>) {
+pub(crate) fn initials_violations(initials: &str) -> (Option<Initials>, Vec<Violation>) {
     if initials.is_empty() {
         return (None, vec![blank("initials")]);
     }

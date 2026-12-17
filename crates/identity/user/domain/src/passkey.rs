@@ -10,6 +10,7 @@
 pub mod challenge;
 pub mod credential;
 pub mod ports;
+pub mod sign_up;
 
 pub use challenge::{ChallengeContext, PasskeyChallenge, PasskeyPurpose};
 pub use credential::{Backup, DEFAULT_LABEL, PasskeyCredential, PasskeyRecord, PasskeyUsage};
@@ -17,6 +18,7 @@ pub use ports::{
     ASSERTION_REQUIRED, ATTESTATION_REQUIRED, INVALID_PAYLOAD, PasskeyChallengeStore,
     PasskeyCredentialStore, PasskeyError, PasskeyStoreError, PasskeyVerifier, StartedCeremony,
 };
+pub use sign_up::{PasskeySignUp, PasskeySignUpStore, PasskeySignUpStoreError};
 
 #[cfg(test)]
 mod tests;

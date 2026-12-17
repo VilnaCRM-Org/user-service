@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use shared_domain::{Clock, Uuid, UuidGenerator};
-use user_domain::access_token::AccessTokenIssuer;
+use user_domain::access_token::{AccessTokenIssuer, IssueFailed};
 use user_domain::credential::{TokenGenerator, TokenHash};
-use user_domain::session::{PendingTwoFactor, RefreshToken, Session, SessionStore};
+use user_domain::session::{ClientContext, PendingTwoFactor, RefreshToken, Session, SessionStore};
 use user_domain::user::User;
 
 use super::{SignInError, SignInRequest};
@@ -57,6 +57,20 @@ impl std::fmt::Debug for IssuedTokens {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("IssuedTokens").finish_non_exhaustive()
     }
+}
+
+/// A session that is built and signed but not stored yet, for a use case that stores it together
+/// with other rows in one transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedSession {
+    /// The identifier of the session.
+    pub session_id: Uuid,
+    /// The session.
+    pub session: Session,
+    /// Its first refresh token, as stored: the digest of the secret.
+    pub refresh_token: RefreshToken,
+    /// What the client holds.
+    pub tokens: IssuedTokens,
 }
 
 /// Opens sessions and pending second-factor steps.
@@ -110,6 +124,47 @@ impl SessionIssuer {
                 refresh_token: secret,
             },
         ))
+    }
+
+    /// Builds the session of `user` with its first refresh token and signs the access token,
+    /// without storing anything: the caller stores the rows, so that they commit with its own.
+    ///
+    /// # Errors
+    ///
+    /// [`IssueFailed`] when the access token cannot be signed.
+    pub fn prepare(
+        &self,
+        user: &User,
+        remember_me: bool,
+        client: &ClientContext,
+    ) -> Result<PreparedSession, IssueFailed> {
+        let now = self.ports.clock.now();
+        let session_id = self.ports.ids.generate();
+        let secret = self.ports.tokens.generate_url_safe(REFRESH_SECRET_BYTES);
+        let ttl = if remember_me {
+            self.settings.remember_me_session_ttl
+        } else {
+            self.settings.standard_session_ttl
+        };
+        let access_token = self
+            .ports
+            .access_tokens
+            .issue(&user.id().to_string(), &session_id.to_string())?;
+        Ok(PreparedSession {
+            session_id,
+            session: Session::open(
+                session_id.to_string(),
+                user.id().to_string(),
+                client.clone(),
+                (now, after(now, ttl)),
+                remember_me,
+            ),
+            refresh_token: self.refresh_token(user, session_id, &secret, now),
+            tokens: IssuedTokens {
+                access_token,
+                refresh_token: secret,
+            },
+        })
     }
 
     /// Stores the step that waits for the second factor of `user` and returns its identifier.

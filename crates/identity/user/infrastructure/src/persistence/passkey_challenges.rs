@@ -99,11 +99,7 @@ impl PgPasskeyChallenges {
     }
 
     async fn remove(&self, id: &str) -> Result<bool, sqlx::Error> {
-        sqlx::query("DELETE FROM passkey_challenges WHERE id = $1")
-            .bind(id)
-            .execute(&self.pool)
-            .await
-            .map(|done| done.rows_affected() > 0)
+        remove_on(&self.pool, id).await
     }
 
     async fn purge(&self, now: SystemTime) -> Result<u64, sqlx::Error> {
@@ -113,6 +109,19 @@ impl PgPasskeyChallenges {
             .await
             .map(|done| done.rows_affected())
     }
+}
+
+/// Deletes the challenge `id` on `executor`, which is a pool or the connection of a transaction;
+/// answers whether there was one.
+pub(super) async fn remove_on<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query("DELETE FROM passkey_challenges WHERE id = $1")
+        .bind(id)
+        .execute(executor)
+        .await
+        .map(|done| done.rows_affected() > 0)
 }
 
 fn challenge_of(row: &PgRow) -> Result<PasskeyChallenge, sqlx::Error> {

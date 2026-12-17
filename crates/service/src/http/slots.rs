@@ -8,6 +8,7 @@ use user_application::http as user_http;
 use user_application::http::confirm_password_reset;
 use user_application::http::create_user;
 use user_application::http::delete_user;
+use user_application::http::passkey_sign_up;
 use user_application::http::request_password_reset;
 use utoipa_axum::router::OpenApiRouter;
 
@@ -48,7 +49,7 @@ pub fn reset() -> OpenApiRouter<AppState> {
 /// Routes of passkeys.
 #[must_use]
 pub fn passkeys() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    passkey_sign_up::router()
 }
 
 /// Routes of social sign-in and identity linking.
