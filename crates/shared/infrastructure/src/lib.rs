@@ -7,5 +7,6 @@
 pub mod bus;
 pub mod cache;
 pub mod clock;
+pub mod i18n;
 pub mod id;
 pub mod persistence;

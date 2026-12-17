@@ -2596,6 +2596,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "moka",
+ "rstest",
+ "serde_json",
  "shared-domain",
  "sqlx",
  "thiserror",

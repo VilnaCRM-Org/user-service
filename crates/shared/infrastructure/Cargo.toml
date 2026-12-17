@@ -11,12 +11,14 @@ repository.workspace = true
 [dependencies]
 async-trait.workspace = true
 moka.workspace = true
+serde_json.workspace = true
 shared-domain.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
+rstest.workspace = true
 tokio.workspace = true
 
 [lints]
