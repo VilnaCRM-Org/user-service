@@ -118,7 +118,7 @@ impl TwoFactorPorts {
 }
 
 /// The check of the codes and the issuer of the recovery codes, which three handlers share.
-fn code_services(adapters: &Adapters) -> (CodeChecker, RecoveryCodeIssuer) {
+pub(super) fn code_services(adapters: &Adapters) -> (CodeChecker, RecoveryCodeIssuer) {
     let ports = &adapters.two_factor;
     let hasher: Arc<dyn RecoveryCodeHasher> = Arc::new(Argon2RecoveryCodeHasher::new());
     let issuer = RecoveryCodeIssuer::new(

@@ -16,7 +16,9 @@ use crate::http::AppState;
 /// Routes of sign-in, token refresh and sign-out.
 #[must_use]
 pub fn auth() -> OpenApiRouter<AppState> {
-    user_application::http::auth_router().merge(user_application::http::refresh_token_router())
+    user_application::http::auth_router()
+        .merge(user_application::http::complete_two_factor_router())
+        .merge(user_application::http::refresh_token_router())
 }
 
 /// Routes of registration, confirmation, reads and deletion of users.
