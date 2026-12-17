@@ -5,6 +5,7 @@ pub mod confirm_password_reset;
 pub mod refresh_token;
 pub mod request_password_reset;
 pub mod sign_in;
+pub mod sign_out;
 pub mod two_factor;
 
 use axum::http::StatusCode;

@@ -315,7 +315,7 @@ fn cookie(headers: &HeaderMap) -> Option<String> {
 }
 
 /// The 401 document with its challenge.
-fn unauthorized() -> Response {
+pub(crate) fn unauthorized() -> Response {
     let mut response = Problem::blank(StatusCode::UNAUTHORIZED)
         .with_detail(AUTHENTICATION_REQUIRED)
         .into_response();

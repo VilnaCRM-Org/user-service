@@ -8,6 +8,7 @@ mod health_check;
 mod http;
 pub(crate) mod oauth;
 pub(crate) mod password_reset;
+pub(crate) mod session;
 pub(crate) mod sign_in;
 pub(crate) mod token_refresh;
 mod two_factor;

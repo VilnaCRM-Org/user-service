@@ -18,6 +18,7 @@ pub mod provider;
 pub mod provider_server;
 pub mod registrations;
 pub mod seed;
+pub mod sessions;
 pub mod users;
 
 /// Runs a future that completes without waiting for anything, such as the doubles of this crate.

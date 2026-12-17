@@ -37,8 +37,11 @@ fn the_users_area_holds_the_reads_the_registrations_the_confirmation_and_the_del
 }
 
 #[test]
-fn the_auth_area_holds_the_sign_in_and_the_token_refresh() {
-    assert_eq!(paths_of(auth()), ["/signin", "/token"]);
+fn the_auth_area_holds_the_sign_in_the_token_refresh_and_the_sign_outs() {
+    assert_eq!(
+        paths_of(auth()),
+        ["/signin", "/signout", "/signout/all", "/token"]
+    );
 }
 
 #[test]
@@ -85,6 +88,8 @@ fn the_merged_routes_hold_every_filled_area() {
             "/reset-password",
             "/reset-password/confirm",
             "/signin",
+            "/signout",
+            "/signout/all",
             "/token",
             "/users",
             "/users/batch",

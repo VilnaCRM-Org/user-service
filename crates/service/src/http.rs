@@ -8,6 +8,8 @@ use std::sync::Arc;
 use user_application::http::create_user_batch::BatchState;
 use user_application::http::refresh_token::RefreshTokenState;
 use user_application::http::sign_in::SignInState;
+use user_application::http::sign_out::SignOutState;
+use user_application::http::sign_out_all::SignOutAllState;
 use user_application::http::two_factor::TwoFactorState;
 use user_domain::access_token::AccessTokenVerifier;
 
@@ -21,6 +23,7 @@ pub mod pipeline;
 pub mod rate_limit;
 pub mod request_id;
 pub mod router;
+pub mod session_gate;
 pub mod slots;
 pub mod trace;
 
@@ -40,6 +43,8 @@ pub struct AppState {
     pub translator: Arc<dyn Translator>,
     /// Verifies the access token of every request.
     pub verifier: Arc<dyn AccessTokenVerifier>,
+    /// Refuses a token whose session is revoked or ended.
+    pub session_gate: session_gate::SessionGate,
     /// The in-app rate limiters; `None` leaves every request unlimited (tests).
     pub rate_limit: Option<rate_limit::RateLimitState>,
     /// The query bus of the read handlers.
@@ -56,4 +61,8 @@ pub struct AppState {
     pub two_factor: TwoFactorState,
     /// The state of the batch registration route.
     pub user_batch: BatchState,
+    /// The state of the sign-out route.
+    pub sign_out: SignOutState,
+    /// The state of the sign-out-of-every-session route.
+    pub sign_out_all: SignOutAllState,
 }

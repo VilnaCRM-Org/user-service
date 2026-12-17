@@ -18,9 +18,11 @@ use test_support::kv::FakeKeyValueStore;
 use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
+use test_support::sessions::InMemorySessions;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::confirmation::ConfirmationToken;
 use user_domain::credential::TokenHash as _;
+use user_domain::session::{ClientContext, RevocationReason, Session};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{BcryptPasswordHasher, Sha256TokenHash};
 
@@ -76,7 +78,30 @@ fn jwt_settings() -> JwtSettings {
 
 fn sign_in_ports(config: &Config) -> SignInPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock)))
+        .unwrap()
+        .with_sessions(Arc::new(
+            InMemorySessions::default().with(session("session-1")),
+        ))
+}
+
+/// The session that the tokens of [`request_as`] name.
+fn session(id: &str) -> Session {
+    Session::open(
+        id.to_owned(),
+        "user-1".to_owned(),
+        ClientContext {
+            ip_address: "203.0.113.9".to_owned(),
+            user_agent: "agent".to_owned(),
+        },
+        (
+            SystemTime::UNIX_EPOCH,
+            SystemTime::UNIX_EPOCH
+                .checked_add(Duration::from_hours(1))
+                .unwrap(),
+        ),
+        false,
+    )
 }
 
 fn two_factor_ports(config: &Config) -> TwoFactorPorts {
@@ -582,6 +607,7 @@ fn handlers_use_only_the_problem_aware_extractors() {
                 "http/headers.rs",
                 "http/rate_limit.rs",
                 "http/request_id.rs",
+                "http/session_gate.rs",
             ]
             .map(str::to_owned),
         )
@@ -939,6 +965,40 @@ async fn a_token_of_a_deleted_account_reads_as_nothing() {
 
     assert_eq!(body["data"]["meUser"], Value::Null);
     assert_eq!(body["data"]["users"]["totalCount"], 0);
+}
+
+#[tokio::test]
+async fn a_token_whose_session_was_revoked_is_the_401_problem_until_it_expires() {
+    let mut revoked = session("session-1");
+    revoked.revoke(SystemTime::UNIX_EPOCH, RevocationReason::Logout);
+    let mut adapters = with_users();
+    adapters.sign_in = adapters
+        .sign_in
+        .with_sessions(Arc::new(InMemorySessions::default().with(revoked)));
+    let app = router(adapters, &config("test")).unwrap();
+
+    let answer = send_to(&app, request_as(OWNER, Method::GET, "/api/users", None)).await;
+
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{}", answer.body);
+    assert_eq!(answer.headers[header::WWW_AUTHENTICATE], "Bearer");
+}
+
+#[tokio::test]
+async fn a_session_store_that_fails_answers_503_to_an_authenticated_request() {
+    let mut adapters = with_users();
+    adapters.sign_in = adapters
+        .sign_in
+        .with_sessions(Arc::new(InMemorySessions::default().failing()));
+    let app = router(adapters, &config("test")).unwrap();
+
+    let answer = send_to(&app, request_as(OWNER, Method::GET, "/api/users", None)).await;
+
+    assert_eq!(
+        answer.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        answer.body
+    );
 }
 
 fn registered(registrations: &Arc<InMemoryRegistrations>) -> Adapters {

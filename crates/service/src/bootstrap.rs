@@ -93,6 +93,7 @@ mod oauth;
 mod password_reset;
 pub mod refresh_token;
 pub mod sign_in;
+mod sign_out;
 pub mod two_factor;
 
 pub use avatars::AvatarPorts;
@@ -610,6 +611,11 @@ fn buses(
     Ok((commands, queries))
 }
 
+/// The metrics recorder of the adapters, as the port the handlers know.
+fn metrics_port(adapters: &Adapters) -> Arc<dyn Metrics> {
+    Arc::<PrometheusMetrics>::clone(&adapters.metrics)
+}
+
 /// Registers every handler, builds the command and query buses, the state, the `GraphQL` schema
 /// and the router with its middleware.
 ///
@@ -632,24 +638,15 @@ pub fn router_with_consent(
     config: &Config,
     consent: Arc<dyn AuthorizationConsent>,
 ) -> Result<Router, BootstrapError> {
-    let recorder = Arc::clone(&adapters.metrics);
-    let metrics: Arc<dyn Metrics> = recorder;
+    let metrics = metrics_port(&adapters);
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
     let refresh_token = refresh_token::state(&adapters, config);
     let two_factor = two_factor::state(&adapters, config);
+    let (sign_out_state, sign_out_all_state, session_gate) = sign_out::wiring(&adapters, config);
     let rate_limit = rate_limit_state(&adapters, config)?;
+    let oauth = oauth::state_of(&adapters, config, consent);
     let health_check = health_check_state(adapters.probes, config);
-    let oauth = oauth::state(&oauth::Dependencies {
-        pool: adapters.pool,
-        config,
-        issuer: &adapters.access_tokens,
-        clock: &adapters.clock,
-        ids: &adapters.uuid_generator,
-        users: &adapters.users,
-        sessions: &adapters.sign_in.sessions,
-        consent,
-    });
     let translator: Arc<dyn Translator> = Arc::new(CatalogueTranslator::embedded()?);
     let schema = schema::builder_for(config.app_env != AppEnv::Prod)
         .data(Arc::clone(&translator))
@@ -663,6 +660,8 @@ pub fn router_with_consent(
         .data(Arc::clone(&sign_in.handler))
         .data(Arc::clone(&refresh_token.handler))
         .data(two_factor.clone())
+        .data(Arc::clone(&sign_out_state.handler))
+        .data(Arc::clone(&sign_out_all_state.handler))
         .finish();
     let user_batch = batch_state(&commands, &queries, &adapters.uuid_generator, config);
     let state = AppState {
@@ -672,6 +671,7 @@ pub fn router_with_consent(
         audit: adapters.audit,
         translator,
         verifier: adapters.verifier,
+        session_gate,
         rate_limit,
         queries,
         commands,
@@ -680,6 +680,8 @@ pub fn router_with_consent(
         refresh_token,
         two_factor,
         user_batch,
+        sign_out: sign_out_state,
+        sign_out_all: sign_out_all_state,
     };
     Ok(assemble(&state, schema, config))
 }

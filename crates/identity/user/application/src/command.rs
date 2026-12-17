@@ -14,5 +14,7 @@ pub mod request_password_reset;
 pub mod resend_confirmation;
 pub mod setup_two_factor;
 pub mod sign_in;
+pub mod sign_out;
+pub mod sign_out_all;
 pub mod two_factor;
 pub mod upload_avatar;

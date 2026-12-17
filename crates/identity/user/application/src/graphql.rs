@@ -17,6 +17,8 @@ pub mod remove_avatar;
 pub mod request_password_reset;
 pub mod resend_confirmation;
 pub mod sign_in;
+pub mod sign_out;
+pub mod sign_out_all;
 pub mod two_factor;
 
 use async_graphql::MergedObject;
@@ -33,6 +35,8 @@ pub use remove_avatar::RemoveAvatarMutation;
 pub use request_password_reset::RequestPasswordResetMutation;
 pub use resend_confirmation::ResendEmailToUserMutation;
 pub use sign_in::SignInMutation;
+pub use sign_out::SignOutMutation;
+pub use sign_out_all::SignOutAllMutation;
 pub use two_factor::TwoFactorMutation;
 
 /// The query fields of the `Users` area: `user`, `users` and `meUser`.
@@ -49,9 +53,15 @@ pub struct UsersMutation(
     ResendEmailToUserMutation,
 );
 
-/// The mutation fields of the `Auth` area: `signInUser` and `refreshTokenUser`.
+/// The mutation fields of the `Auth` area: `signInUser`, `refreshTokenUser`, `signOutUser` and
+/// `signOutAllUser`.
 #[derive(MergedObject, Default)]
-pub struct AuthMutation(SignInMutation, RefreshTokenMutation);
+pub struct AuthMutation(
+    SignInMutation,
+    RefreshTokenMutation,
+    SignOutMutation,
+    SignOutAllMutation,
+);
 
 impl std::fmt::Debug for AuthMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

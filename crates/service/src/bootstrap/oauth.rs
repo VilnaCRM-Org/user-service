@@ -38,6 +38,7 @@ use user_domain::access_token::AccessTokenIssuer;
 use user_domain::session::SessionStore;
 use user_domain::user::UserRepository;
 
+use super::Adapters;
 use crate::config::Config;
 use crate::oauth_resource_owner::PrincipalResourceOwners;
 
@@ -129,6 +130,24 @@ pub(super) struct Dependencies<'a> {
     pub(super) sessions: &'a Arc<dyn SessionStore>,
     /// Decides whether the signed-in user grants the access.
     pub(super) consent: Arc<dyn AuthorizationConsent>,
+}
+
+/// The state of the OAuth routes over the adapters; without a pool they answer 503.
+pub(super) fn state_of(
+    adapters: &Adapters,
+    config: &Config,
+    consent: Arc<dyn AuthorizationConsent>,
+) -> OAuthState {
+    state(&Dependencies {
+        pool: adapters.pool.clone(),
+        config,
+        issuer: &adapters.access_tokens,
+        clock: &adapters.clock,
+        ids: &adapters.uuid_generator,
+        users: &adapters.users,
+        sessions: &adapters.sign_in.sessions,
+        consent,
+    })
 }
 
 /// The state of the OAuth routes over the pool; without a pool they answer 503.

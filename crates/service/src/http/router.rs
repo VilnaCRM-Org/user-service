@@ -14,6 +14,7 @@ use crate::graphql::schema::ApiSchema;
 use crate::http::auth::authenticate;
 use crate::http::docs::{docs_asset, docs_page, openapi_json};
 use crate::http::ping::ping;
+use crate::http::session_gate::require_active_session;
 use crate::http::{AppState, pipeline};
 use crate::openapi::api_router;
 
@@ -40,6 +41,10 @@ pub fn assemble(state: &AppState, schema: ApiSchema, config: &Config) -> Router 
         .route("/api/docs/{*file}", get(docs_asset))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
+        .layer(from_fn_with_state(
+            state.session_gate.clone(),
+            require_active_session,
+        ))
         .layer(from_fn_with_state(
             Arc::clone(&state.verifier),
             authenticate,

@@ -19,6 +19,8 @@ pub mod resend_confirmation;
 pub mod serve_avatar;
 pub mod setup_two_factor;
 pub mod sign_in;
+pub mod sign_out;
+pub mod sign_out_all;
 pub mod two_factor;
 pub mod upload_avatar;
 
@@ -31,6 +33,8 @@ use utoipa_axum::routes;
 
 use refresh_token::RefreshTokenState;
 use sign_in::SignInState;
+use sign_out::SignOutState;
+use sign_out_all::SignOutAllState;
 use two_factor::TwoFactorState;
 
 /// The routes of the user reads; `S` is the application state that holds the query bus.
@@ -77,6 +81,19 @@ where
         .routes(routes!(
             regenerate_recovery_codes::regenerate_recovery_codes_http
         ))
+}
+
+/// The routes of the sign-out of one session and of every session; `S` is the application state
+/// that holds the [`SignOutState`] and the [`SignOutAllState`].
+pub fn sign_out_router<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    SignOutState: FromRef<S>,
+    SignOutAllState: FromRef<S>,
+{
+    OpenApiRouter::new()
+        .routes(routes!(sign_out::signout_http))
+        .routes(routes!(sign_out_all::signout_all_http))
 }
 
 #[cfg(test)]
