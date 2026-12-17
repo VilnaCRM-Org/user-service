@@ -11,6 +11,7 @@ pub mod delete_user;
 pub mod disable_two_factor;
 pub mod get_user;
 pub mod list_users;
+pub mod passkey_sign_in;
 pub mod passkey_sign_up;
 pub mod refresh_token;
 pub mod regenerate_recovery_codes;

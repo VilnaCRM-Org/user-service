@@ -567,6 +567,7 @@ pub fn router_with_consent(
     let (commands, queries) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
     let passkey_sign_up = passkey::sign_up_state(&adapters, &metrics, config)?;
+    let passkey_sign_in = passkey::sign_in_state(&adapters, config)?;
     let complete_two_factor = complete_two_factor::state(&adapters, config);
     let refresh_token = refresh_token::state(&adapters, config);
     let two_factor = two_factor::state(&adapters, config);
@@ -604,6 +605,7 @@ pub fn router_with_consent(
         uuid_generator: adapters.uuid_generator,
         sign_in,
         passkey_sign_up,
+        passkey_sign_in,
         complete_two_factor,
         refresh_token,
         two_factor,
@@ -621,6 +623,7 @@ fn with_auth_handlers(
     builder
         .data(Arc::clone(&state.sign_in.handler))
         .data(Arc::clone(&state.passkey_sign_up.handler))
+        .data(Arc::clone(&state.passkey_sign_in.handler))
         .data(Arc::clone(&state.complete_two_factor.handler))
         .data(Arc::clone(&state.refresh_token.handler))
         .data(state.two_factor.clone())

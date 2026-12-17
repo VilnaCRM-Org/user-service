@@ -5,14 +5,18 @@ use std::sync::Arc;
 
 use shared_domain::Metrics;
 use shared_infrastructure::persistence::connect_lazy;
+use user_application::command::passkey_sign_in::{PasskeySignInHandler, PasskeySignInPorts};
 use user_application::command::passkey_sign_up::{
     PasskeySignUpHandler, PasskeySignUpPorts, PasskeySignUpSettings,
 };
 use user_application::command::sign_in::{SessionPorts, SessionSettings};
+use user_application::http::passkey_sign_in::PasskeySignInState;
 use user_application::http::passkey_sign_up::PasskeySignUpState;
 use user_application::http::sign_in::cookie::AuthCookie;
 use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
-use user_infrastructure::persistence::{PgPasskeyChallenges, PgPasskeySignUpStore};
+use user_infrastructure::persistence::{
+    PgPasskeyChallenges, PgPasskeyCredentials, PgPasskeySignUpStore,
+};
 use user_infrastructure::webauthn::{
     ConfigurationError, PasskeyConfiguration, PasskeySettings, WebauthnPasskeys,
 };
@@ -107,6 +111,56 @@ pub(super) fn sign_up_state(
         Arc::clone(&adapters.audit),
     );
     Ok(PasskeySignUpState {
+        handler: Arc::new(handler),
+        clock: Arc::clone(&adapters.clock),
+        cookie: AuthCookie {
+            standard_max_age: config.auth.standard_cookie_max_age,
+            remember_me_max_age: config.auth.remember_me_cookie_max_age,
+        },
+    })
+}
+
+/// The state of the passkey sign-in routes.
+///
+/// The stores work over the pool of the adapters, as those of the sign-up do; the lockout is the
+/// one of the password sign-in, which the passkey sign-in reads and never counts.
+///
+/// # Errors
+///
+/// [`BootstrapError::Database`] when the database settings are unusable and
+/// [`BootstrapError::Passkey`] when the relying party is misconfigured.
+pub(super) fn sign_in_state(
+    adapters: &Adapters,
+    config: &Config,
+) -> Result<PasskeySignInState, BootstrapError> {
+    let pool = match &adapters.pool {
+        Some(pool) => pool.clone(),
+        None => connect_lazy(&config.database)?,
+    };
+    let verifier = WebauthnPasskeys::new(&configuration(config)?);
+    let sessions = &adapters.sign_in;
+    let handler = PasskeySignInHandler::new(
+        PasskeySignInPorts {
+            users: Arc::clone(&adapters.users),
+            challenges: Arc::new(PgPasskeyChallenges::new(pool.clone())),
+            credentials: Arc::new(PgPasskeyCredentials::new(pool)),
+            verifier: Arc::new(verifier),
+            lockout: Arc::clone(&sessions.lockout),
+            clock: Arc::clone(&adapters.clock),
+            ids: Arc::clone(&adapters.uuid_generator),
+        },
+        SessionPorts {
+            sessions: Arc::clone(&sessions.sessions),
+            access_tokens: Arc::clone(&adapters.access_tokens),
+            tokens: Arc::clone(&sessions.tokens),
+            hashes: Arc::clone(&sessions.token_hashes),
+            clock: Arc::clone(&adapters.clock),
+            ids: Arc::clone(&adapters.uuid_generator),
+        },
+        session_settings(config),
+        Arc::clone(&adapters.audit),
+    );
+    Ok(PasskeySignInState {
         handler: Arc::new(handler),
         clock: Arc::clone(&adapters.clock),
         cookie: AuthCookie {

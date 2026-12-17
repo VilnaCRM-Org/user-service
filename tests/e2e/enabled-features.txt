@@ -14,3 +14,4 @@ passkey_input_validation.feature
 signin_story_2_2.feature
 signin_story_2_1.feature
 signin.feature
+password_reset.feature

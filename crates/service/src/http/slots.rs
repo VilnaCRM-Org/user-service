@@ -6,6 +6,7 @@
 
 use user_application::http as user_http;
 use user_application::http::confirm_password_reset;
+use user_application::http::passkey_sign_in;
 use user_application::http::passkey_sign_up;
 use user_application::http::request_password_reset;
 use user_application::http::{confirm_user, create_user, delete_user, resend_confirmation};
@@ -52,7 +53,7 @@ pub fn reset() -> OpenApiRouter<AppState> {
 /// Routes of passkeys.
 #[must_use]
 pub fn passkeys() -> OpenApiRouter<AppState> {
-    passkey_sign_up::router()
+    passkey_sign_up::router().merge(passkey_sign_in::router())
 }
 
 /// Routes of social sign-in and identity linking.

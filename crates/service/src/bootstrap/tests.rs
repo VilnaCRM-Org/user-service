@@ -404,3 +404,30 @@ async fn the_lockout_counters_move_to_the_store_of_a_test() {
 
     assert!(router(adapters, &config("test")).is_ok());
 }
+
+#[tokio::test]
+async fn the_passkey_sign_in_is_wired_over_the_pool_of_the_adapters_or_a_lazy_one() {
+    let config = config("test");
+
+    assert!(super::passkey::sign_in_state(&adapters(), &config).is_ok());
+    assert!(super::passkey::sign_in_state(&Adapters::connect(&config).unwrap(), &config).is_ok());
+}
+
+#[tokio::test]
+async fn an_unusable_database_url_or_an_open_production_gate_fails_the_passkey_sign_in_wiring() {
+    let mut unusable = config("test");
+    unusable.database.url = "not a url".to_owned();
+    let mut open = config("test");
+    open.app_env = crate::config::AppEnv::Prod;
+    open.passkey.production_traffic_enabled = true;
+    open.passkey.production_monitoring_ready = true;
+
+    assert!(matches!(
+        super::passkey::sign_in_state(&adapters(), &unusable),
+        Err(BootstrapError::Database(_))
+    ));
+    assert!(matches!(
+        super::passkey::sign_in_state(&adapters(), &open),
+        Err(BootstrapError::Passkey(_))
+    ));
+}

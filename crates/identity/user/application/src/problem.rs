@@ -2,6 +2,7 @@
 
 pub mod complete_two_factor;
 pub mod confirm_password_reset;
+pub mod passkey_sign_in;
 pub mod passkey_sign_up;
 pub mod refresh_token;
 pub mod request_password_reset;

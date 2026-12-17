@@ -18,10 +18,15 @@ fn paths_of(area: utoipa_axum::router::OpenApiRouter<crate::http::AppState>) -> 
 }
 
 #[test]
-fn the_passkeys_area_holds_the_two_steps_of_the_sign_up() {
+fn the_passkeys_area_holds_the_two_steps_of_the_sign_up_and_of_the_sign_in() {
     assert_eq!(
         paths_of(passkeys()),
-        ["/passkeys/signup/complete", "/passkeys/signup/options"]
+        [
+            "/passkeys/signin/complete",
+            "/passkeys/signin/options",
+            "/passkeys/signup/complete",
+            "/passkeys/signup/options"
+        ]
     );
 }
 
@@ -80,6 +85,8 @@ fn the_merged_routes_hold_every_filled_area() {
             "/2fa/setup",
             "/oauth/authorize",
             "/oauth/token",
+            "/passkeys/signin/complete",
+            "/passkeys/signin/options",
             "/passkeys/signup/complete",
             "/passkeys/signup/options",
             "/reset-password",

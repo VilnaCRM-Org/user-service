@@ -6,7 +6,9 @@ use std::time::{Duration, SystemTime};
 use shared_domain::{Clock, Uuid, UuidGenerator};
 use user_domain::access_token::{AccessTokenIssuer, IssueFailed};
 use user_domain::credential::{TokenGenerator, TokenHash};
-use user_domain::session::{ClientContext, PendingTwoFactor, RefreshToken, Session, SessionStore};
+use user_domain::session::{
+    ClientContext, PendingTwoFactor, RefreshToken, Session, SessionStore, SessionStoreError,
+};
 use user_domain::user::User;
 
 use super::{SignInError, SignInFailure, SignInRequest};
@@ -187,6 +189,21 @@ impl SessionIssuer {
         user: &User,
         request: &SignInRequest,
     ) -> Result<String, SignInError> {
+        Ok(self.begin_pending(user, request.remember_me).await?)
+    }
+
+    /// Stores the step that waits for the second factor of `user`, as
+    /// [`Self::begin_two_factor`] does for a sign-in, for a caller that has no password request:
+    /// the sign-in with a passkey.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionStoreError`] when the store fails.
+    pub async fn begin_pending(
+        &self,
+        user: &User,
+        remember_me: bool,
+    ) -> Result<String, SessionStoreError> {
         let now = self.ports.clock.now();
         let mut pending = PendingTwoFactor::begin(
             self.ports.ids.generate().to_string(),
@@ -194,7 +211,7 @@ impl SessionIssuer {
             now,
         );
         pending.expires_at = after(now, self.settings.pending_two_factor_ttl);
-        if request.remember_me {
+        if remember_me {
             pending = pending.with_remember_me();
         }
         self.ports

@@ -13,7 +13,7 @@ pub const COMPLETE_IRI: &str = "/api/auth_payloads/auth-passkey-signup-complete"
 /// The identifier behind the IRI of the second step.
 pub const COMPLETE_ID: &str = "auth-passkey-signup-complete";
 
-const fn empty_list() -> Iterable {
+pub(crate) const fn empty_list() -> Iterable {
     Iterable(Value::List(Vec::new()))
 }
 
@@ -150,6 +150,8 @@ macro_rules! step {
         }
     };
 }
+
+pub(crate) use step;
 
 step!(
     PasskeySignUpOptionsUserPayloadData,

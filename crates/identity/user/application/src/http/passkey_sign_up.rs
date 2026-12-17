@@ -86,12 +86,12 @@ impl std::fmt::Debug for PasskeySignUpCompleteBody {
     }
 }
 
-const fn no_credential() -> Value {
+pub(crate) const fn no_credential() -> Value {
     Value::Array(Vec::new())
 }
 
 /// The credential is a PHP `array`: a JSON object or list; any other value is a type error.
-fn collection<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Value, D::Error> {
+pub(crate) fn collection<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Value, D::Error> {
     match Value::deserialize(deserializer)? {
         collection @ (Value::Object(_) | Value::Array(_)) => Ok(collection),
         other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => Err(
