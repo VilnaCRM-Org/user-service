@@ -10,9 +10,6 @@ use std::ops::RangeInclusive;
 use std::str::FromStr;
 use std::time::Duration;
 
-use axum::http::Uri;
-use axum::http::uri::Authority;
-use shared_infrastructure::messaging::SqsSettings;
 use shared_infrastructure::persistence::{
     MAX_STATEMENT_TIMEOUT, MIN_STATEMENT_TIMEOUT, PostgresSettings,
 };
@@ -20,6 +17,36 @@ use sqlx::postgres::PgConnectOptions;
 use tracing_subscriber::EnvFilter;
 
 use crate::cli::{DatabaseArgs, MigrateArgs, ServeArgs};
+
+pub mod app;
+pub mod auth;
+pub mod avatars;
+pub mod catalogue;
+pub mod flags;
+pub mod gateway;
+pub mod kafka;
+pub mod limits;
+pub mod mail;
+pub mod passkey;
+pub mod read;
+pub mod rules;
+pub mod social;
+pub mod tokens;
+pub mod valkey;
+
+use app::AppSettings;
+use auth::AuthSettings;
+use avatars::AvatarsSettings;
+use flags::FlagsSettings;
+use gateway::GatewaySettings;
+use kafka::KafkaSettings;
+use limits::{LimitsSettings, RateLimitsSettings};
+use mail::MailSettings;
+use passkey::PasskeySettings;
+use read::{Collector, Parsed};
+use social::SocialSettings;
+use tokens::TokensSettings;
+use valkey::ValkeySettings;
 
 /// Deployment environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,8 +95,6 @@ pub struct Config {
     pub log_level: String,
     /// PostgreSQL pool settings.
     pub database: PostgresSettings,
-    /// SQS client settings.
-    pub sqs: SqsSettings,
     /// Timeout of one health probe.
     pub health_probe_timeout: Duration,
     /// Budget of one HTTP request.
@@ -78,6 +103,84 @@ pub struct Config {
     pub max_body_bytes: usize,
     /// Time the in-flight requests get to finish after a termination signal.
     pub shutdown_grace_period: Duration,
+    /// Application identity, public URLs and CORS.
+    pub app: AppSettings,
+    /// Valkey connection and read cache.
+    pub valkey: ValkeySettings,
+    /// Token issuer, sessions, lockout and keys.
+    pub auth: AuthSettings,
+    /// Token lifetimes and lengths.
+    pub tokens: TokensSettings,
+    /// Social sign-in providers.
+    pub social: SocialSettings,
+    /// Passkey relying party.
+    pub passkey: PasskeySettings,
+    /// Avatar storage and limits.
+    pub avatars: AvatarsSettings,
+    /// Mail sender and SMTP relay.
+    pub mail: MailSettings,
+    /// Kafka and event delivery.
+    pub kafka: KafkaSettings,
+    /// Feature flags.
+    pub flags: FlagsSettings,
+    /// Batch limits.
+    pub limits: LimitsSettings,
+    /// The in-app rate limiters.
+    pub rate_limits: RateLimitsSettings,
+    /// Gateway trust.
+    pub gateway: GatewaySettings,
+}
+
+/// The settings of the groups of the catalogue.
+struct Groups {
+    app: AppSettings,
+    valkey: ValkeySettings,
+    auth: AuthSettings,
+    tokens: TokensSettings,
+    social: SocialSettings,
+    passkey: PasskeySettings,
+    avatars: AvatarsSettings,
+    mail: MailSettings,
+    kafka: KafkaSettings,
+    flags: FlagsSettings,
+    limits: LimitsSettings,
+    rate_limits: RateLimitsSettings,
+    gateway: GatewaySettings,
+}
+
+impl Groups {
+    fn parse(collector: &mut Collector, args: &ServeArgs) -> Option<Self> {
+        let app = AppSettings::parse(collector, &args.app);
+        let valkey = ValkeySettings::parse(collector, &args.valkey);
+        let auth = AuthSettings::parse(collector, &args.auth);
+        let tokens = TokensSettings::parse(collector, &args.tokens);
+        let social = SocialSettings::parse(collector, &args.social);
+        let passkey = PasskeySettings::parse(collector, &args.passkey);
+        let avatars = AvatarsSettings::parse(collector, &args.avatars);
+        let mail = MailSettings::parse(collector, &args.mail);
+        let kafka = KafkaSettings::parse(collector, &args.kafka);
+        let flags = FlagsSettings::parse(collector, &args.flags);
+        let limits = LimitsSettings::parse(collector, &args.limits);
+        let rate_limits = RateLimitsSettings::parse(collector, &args.rate_limits);
+        let gateway = GatewaySettings::parse(collector, &args.gateway);
+        let app = app?;
+        let social = social?.with_redirect_defaults(&app.api_base_url);
+        Some(Self {
+            app,
+            valkey: valkey?,
+            auth: auth?,
+            tokens: tokens?,
+            social,
+            passkey: passkey?,
+            avatars: avatars?,
+            mail: mail?,
+            kafka: kafka?,
+            flags: flags?,
+            limits: limits?,
+            rate_limits: rate_limits?,
+            gateway: gateway?,
+        })
+    }
 }
 
 impl Config {
@@ -94,32 +197,51 @@ impl Config {
         let mut collector = Collector::default();
         let server = server(&mut collector, &args);
         let database = database(&mut collector, &args.database);
-        let sqs = sqs(&mut collector, &args);
-        let limits = limits(&mut collector, &args);
-        collector.cross_field_rules(
-            database.as_ref().map(|settings| settings.acquire_timeout),
-            sqs.as_ref().map(|settings| settings.operation_timeout),
-            limits.as_ref().map(|limits| limits.health_probe_timeout),
-            limits.as_ref().map(|limits| limits.request_timeout),
-        );
-        match (server, database, sqs, limits) {
-            (Some(server), Some(database), Some(sqs), Some(limits))
-                if collector.problems.is_empty() =>
-            {
-                Ok(Self {
-                    app_env: server.app_env,
-                    host: server.host,
-                    port: server.port,
-                    log_level: server.log_level,
-                    database,
-                    sqs,
-                    health_probe_timeout: limits.health_probe_timeout,
-                    request_timeout: limits.request_timeout,
-                    max_body_bytes: limits.max_body_bytes,
-                    shutdown_grace_period: limits.shutdown_grace_period,
-                })
-            }
-            _ => Err(ConfigErrors(collector.problems)),
+        let http = http_limits(&mut collector, &args);
+        let groups = Groups::parse(&mut collector, &args);
+        let (Some(server), Some(database), Some(http), Some(groups)) =
+            (server, database, http, groups)
+        else {
+            return Err(ConfigErrors(collector.problems));
+        };
+        let mut config = Self::assemble(server, database, &http, groups);
+        rules::check(&mut collector, &mut config);
+        if collector.problems.is_empty() {
+            Ok(config)
+        } else {
+            Err(ConfigErrors(collector.problems))
+        }
+    }
+
+    fn assemble(
+        server: Server,
+        database: PostgresSettings,
+        http: &HttpLimits,
+        groups: Groups,
+    ) -> Self {
+        Self {
+            app_env: server.app_env,
+            host: server.host,
+            port: server.port,
+            log_level: server.log_level,
+            database,
+            health_probe_timeout: http.health_probe_timeout,
+            request_timeout: http.request_timeout,
+            max_body_bytes: http.max_body_bytes,
+            shutdown_grace_period: http.shutdown_grace_period,
+            app: groups.app,
+            valkey: groups.valkey,
+            auth: groups.auth,
+            tokens: groups.tokens,
+            social: groups.social,
+            passkey: groups.passkey,
+            avatars: groups.avatars,
+            mail: groups.mail,
+            kafka: groups.kafka,
+            flags: groups.flags,
+            limits: groups.limits,
+            rate_limits: groups.rate_limits,
+            gateway: groups.gateway,
         }
     }
 }
@@ -163,102 +285,11 @@ struct Server {
     log_level: String,
 }
 
-struct Limits {
+struct HttpLimits {
     health_probe_timeout: Duration,
     request_timeout: Duration,
     max_body_bytes: usize,
     shutdown_grace_period: Duration,
-}
-
-type Parsed<T> = Result<T, String>;
-
-/// Gathers the problems of all variables.
-#[derive(Default)]
-struct Collector {
-    problems: Vec<ConfigProblem>,
-}
-
-impl Collector {
-    fn collect<T>(&mut self, variable: &'static str, outcome: Parsed<T>) -> Option<T> {
-        outcome
-            .map_err(|reason| self.problems.push(ConfigProblem { variable, reason }))
-            .ok()
-    }
-
-    fn credentials(&mut self, key_id: Option<&str>, secret: Option<&str>) {
-        let problem = match (key_id.is_some(), secret.is_some()) {
-            (true, false) => Some(("AWS_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID")),
-            (false, true) => Some(("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")),
-            (true, true) | (false, false) => None,
-        };
-        if let Some((missing, present)) = problem {
-            self.problems.push(ConfigProblem {
-                variable: missing,
-                reason: format!("is required when {present} is set"),
-            });
-        }
-    }
-
-    fn cross_field_rules(
-        &mut self,
-        acquire: Option<Duration>,
-        operation: Option<Duration>,
-        probe: Option<Duration>,
-        request: Option<Duration>,
-    ) {
-        self.at_least(
-            "HEALTH_PROBE_TIMEOUT",
-            probe,
-            "DATABASE_ACQUIRE_TIMEOUT",
-            acquire,
-        );
-        self.at_least(
-            "HEALTH_PROBE_TIMEOUT",
-            probe,
-            "SQS_OPERATION_TIMEOUT",
-            operation,
-        );
-        self.longer_than(
-            "HTTP_REQUEST_TIMEOUT",
-            request,
-            "HEALTH_PROBE_TIMEOUT",
-            probe,
-        );
-    }
-
-    fn at_least(
-        &mut self,
-        variable: &'static str,
-        value: Option<Duration>,
-        other_name: &str,
-        other: Option<Duration>,
-    ) {
-        if let (Some(value), Some(other)) = (value, other)
-            && value < other
-        {
-            self.problems.push(ConfigProblem {
-                variable,
-                reason: format!("must not be shorter than {other_name}"),
-            });
-        }
-    }
-
-    fn longer_than(
-        &mut self,
-        variable: &'static str,
-        value: Option<Duration>,
-        other_name: &str,
-        other: Option<Duration>,
-    ) {
-        if let (Some(value), Some(other)) = (value, other)
-            && value <= other
-        {
-            self.problems.push(ConfigProblem {
-                variable,
-                reason: format!("must be longer than {other_name}"),
-            });
-        }
-    }
 }
 
 fn server(collector: &mut Collector, args: &ServeArgs) -> Option<Server> {
@@ -296,44 +327,7 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
     })
 }
 
-fn sqs(collector: &mut Collector, args: &ServeArgs) -> Option<SqsSettings> {
-    let region = collector.collect("AWS_REGION", required(args.aws_region.as_deref()));
-    let endpoint = collector.collect(
-        "AWS_ENDPOINT_URL_SQS",
-        endpoint(args.aws_endpoint_url_sqs.as_deref()),
-    );
-    collector.credentials(
-        args.aws_access_key_id.as_deref(),
-        args.aws_secret_access_key.as_deref(),
-    );
-    let connect = collector.collect(
-        "SQS_CONNECT_TIMEOUT",
-        duration(
-            args.sqs_connect_timeout.as_deref(),
-            Duration::from_millis(500),
-        ),
-    );
-    let operation = collector.collect(
-        "SQS_OPERATION_TIMEOUT",
-        duration(
-            args.sqs_operation_timeout.as_deref(),
-            Duration::from_secs(2),
-        ),
-    );
-    let attempts = collector.collect(
-        "SQS_MAX_ATTEMPTS",
-        bounded(args.sqs_max_attempts.as_deref(), 1, 1..=5),
-    );
-    Some(SqsSettings {
-        region: region?,
-        endpoint_url: endpoint?,
-        connect_timeout: connect?,
-        operation_timeout: operation?,
-        max_attempts: attempts?,
-    })
-}
-
-fn limits(collector: &mut Collector, args: &ServeArgs) -> Option<Limits> {
+fn http_limits(collector: &mut Collector, args: &ServeArgs) -> Option<HttpLimits> {
     let probe = collector.collect(
         "HEALTH_PROBE_TIMEOUT",
         duration(args.health_probe_timeout.as_deref(), Duration::from_secs(3)),
@@ -360,7 +354,7 @@ fn limits(collector: &mut Collector, args: &ServeArgs) -> Option<Limits> {
             Duration::from_secs(10),
         ),
     );
-    Some(Limits {
+    Some(HttpLimits {
         health_probe_timeout: probe?,
         request_timeout: request?,
         max_body_bytes: body?,
@@ -404,39 +398,6 @@ fn database_url(raw: Option<&str>) -> Parsed<String> {
     } else {
         Err("must be a postgres:// or postgresql:// URL".to_owned())
     }
-}
-
-fn endpoint(raw: Option<&str>) -> Parsed<Option<String>> {
-    let Some(url) = raw else {
-        return Ok(None);
-    };
-    let is_http_url = Uri::from_str(url).is_ok_and(|uri| {
-        matches!(uri.scheme_str(), Some("http" | "https"))
-            && uri.authority().is_some_and(has_host_and_valid_port)
-    });
-    if is_http_url {
-        Ok(Some(url.to_owned()))
-    } else {
-        Err("must be an http:// or https:// URL".to_owned())
-    }
-}
-
-/// `http::Uri` checks the port only when it is read, so the authority (after the optional user
-/// information) must be the host alone, or the host followed by `:` and a port from 0 to 65535.
-fn has_host_and_valid_port(authority: &Authority) -> bool {
-    let text = authority.as_str();
-    let address = text.rsplit_once('@').map_or(text, |(_, after)| after);
-    let host = authority.host();
-    !host.is_empty() && address.strip_prefix(host).is_some_and(is_empty_or_port)
-}
-
-/// The text after the host: nothing, or `:` followed by ASCII digits only (no sign) that fit a
-/// `u16`.
-fn is_empty_or_port(rest: &str) -> bool {
-    rest.is_empty()
-        || rest.strip_prefix(':').is_some_and(|digits| {
-            digits.bytes().all(|byte| byte.is_ascii_digit()) && digits.parse::<u16>().is_ok()
-        })
 }
 
 fn required(raw: Option<&str>) -> Parsed<String> {

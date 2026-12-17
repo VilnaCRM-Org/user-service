@@ -3,9 +3,9 @@ use std::process::Stdio;
 
 use rstest::rstest;
 
-use crate::support::{Scratch, VALID_ENVIRONMENT, stderr, stdout};
+use crate::support::{Scratch, VALID_ENVIRONMENT, stderr, stdout, valid_with};
 
-const FULL_ENVIRONMENT: [(&str, &str); 19] = [
+const FULL_ENVIRONMENT: [(&str, &str); 24] = [
     ("APP_ENV", "dev"),
     ("APP_HOST", "127.0.0.1"),
     ("APP_PORT", "0"),
@@ -17,17 +17,22 @@ const FULL_ENVIRONMENT: [(&str, &str); 19] = [
     ("DATABASE_MAX_CONNECTIONS", "5"),
     ("DATABASE_ACQUIRE_TIMEOUT", "1s"),
     ("DATABASE_STATEMENT_TIMEOUT", "2s"),
-    ("AWS_REGION", "us-east-1"),
-    ("AWS_ENDPOINT_URL_SQS", "http://127.0.0.1:1"),
-    ("AWS_ACCESS_KEY_ID", "test"),
-    ("AWS_SECRET_ACCESS_KEY", "test"),
-    ("SQS_CONNECT_TIMEOUT", "300ms"),
-    ("SQS_OPERATION_TIMEOUT", "1s"),
-    ("SQS_MAX_ATTEMPTS", "2"),
     ("HEALTH_PROBE_TIMEOUT", "2s"),
     ("HTTP_REQUEST_TIMEOUT", "5s"),
     ("HTTP_MAX_BODY_BYTES", "2048"),
     ("SHUTDOWN_GRACE_PERIOD", "3s"),
+    ("FRONTEND_BASE_URL", "http://localhost:3000"),
+    ("VALKEY_URL", "redis://127.0.0.1:6379/1"),
+    ("VALKEY_COMMAND_TIMEOUT", "100ms"),
+    ("JWT_ISSUER", "issuer"),
+    ("ACCESS_TOKEN_TTL", "PT2H"),
+    ("OAUTH_GITHUB_CLIENT_ID", "id"),
+    ("PASSKEY_ALLOWED_ORIGINS", "https://a.test,https://b.test"),
+    ("AVATAR_STORAGE_DRIVER", "local"),
+    ("SMTP_PORT", "2525"),
+    ("KAFKA_SECURITY_PROTOCOL", "ssl"),
+    ("FEATURE_FLAGS_OFREP_URL", "http://127.0.0.1:8016"),
+    ("GATEWAY_TRUSTED_CIDRS", "10.0.0.0/8,127.0.0.1/32"),
 ];
 
 #[test]
@@ -60,8 +65,10 @@ fn flags_replace_variables() {
             "check-config",
             "--database-url",
             "postgres://u@h/d",
-            "--aws-region",
-            "eu-west-1",
+            "--app-env",
+            "dev",
+            "--valkey-url",
+            "redis://valkey:6379/2",
         ],
         &[],
     );
@@ -86,34 +93,26 @@ fn every_invalid_or_missing_variable_is_named_in_one_run_without_its_value() {
     assert_eq!(stdout(&output), "");
     let errors = stderr(&output);
     let lines: Vec<&str> = errors.lines().collect();
-    assert_eq!(lines.len(), 4, "{errors}");
+    assert_eq!(lines.len(), 3, "{errors}");
     assert!(lines[0].starts_with("APP_ENV: "));
     assert!(lines[1].starts_with("APP_PORT: "));
     assert!(lines[2].starts_with("DATABASE_URL: "));
-    assert!(lines[3].starts_with("AWS_REGION: "));
     assert!(!errors.contains("hunter2"));
     assert!(!errors.contains("99999"));
     assert!(!errors.contains("staging"));
 }
 
 #[test]
-fn an_sqs_endpoint_with_a_malformed_host_is_named_without_its_value() {
+fn a_malformed_valkey_url_is_named_without_its_value() {
     let scratch = Scratch::new();
-    let variables = [
-        VALID_ENVIRONMENT[0],
-        VALID_ENVIRONMENT[1],
-        ("AWS_ENDPOINT_URL_SQS", "http://exa mple:4566"),
-    ];
+    let variables = valid_with(&[("VALKEY_URL", "http://exa mple:6379")]);
 
     let output = scratch.run(&["check-config"], &variables);
 
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(stdout(&output), "");
     let errors = stderr(&output);
-    assert_eq!(
-        errors,
-        "AWS_ENDPOINT_URL_SQS: must be an http:// or https:// URL\n"
-    );
+    assert_eq!(errors, "VALKEY_URL: must be a redis:// or rediss:// URL\n");
     assert!(!errors.contains("exa mple"));
 }
 
@@ -123,11 +122,7 @@ fn an_sqs_endpoint_with_a_malformed_host_is_named_without_its_value() {
 #[case("30d")]
 fn a_statement_timeout_outside_its_range_is_rejected(#[case] value: &str) {
     let scratch = Scratch::new();
-    let variables = [
-        VALID_ENVIRONMENT[0],
-        VALID_ENVIRONMENT[1],
-        ("DATABASE_STATEMENT_TIMEOUT", value),
-    ];
+    let variables = valid_with(&[("DATABASE_STATEMENT_TIMEOUT", value)]);
 
     let output = scratch.run(&["check-config"], &variables);
 
@@ -139,60 +134,58 @@ fn a_statement_timeout_outside_its_range_is_rejected(#[case] value: &str) {
     );
 }
 
-#[test]
-fn a_key_id_without_a_secret_names_the_missing_variable() {
+#[rstest]
+#[case::empty_secret("APP_SECRET", "")]
+#[case::development_secret("APP_SECRET", "2e222659c5b006df8d0e68cc33913706")]
+#[case::empty_oauth_key("OAUTH_ENCRYPTION_KEY", "")]
+#[case::development_two_factor_key("TWO_FACTOR_ENCRYPTION_KEY", "local-dev-only")]
+#[case::development_mail_key("MAIL_PAYLOAD_ENCRYPTION_KEY", "test")]
+fn production_refuses_an_empty_or_development_secret_and_never_prints_it(
+    #[case] variable: &str,
+    #[case] value: &str,
+) {
     let scratch = Scratch::new();
-    let variables = [
-        VALID_ENVIRONMENT[0],
-        VALID_ENVIRONMENT[1],
-        ("AWS_ACCESS_KEY_ID", "key"),
-    ];
+    let variables = valid_with(&[(variable, value)]);
 
     let output = scratch.run(&["check-config"], &variables);
 
     assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), "");
+    let errors = stderr(&output);
     assert_eq!(
-        stderr(&output),
-        "AWS_SECRET_ACCESS_KEY: is required when AWS_ACCESS_KEY_ID is set\n"
+        errors,
+        format!(
+            "{variable}: must be set to a production secret, not an empty or a development value\n"
+        )
     );
 }
 
-#[test]
-fn a_secret_without_a_key_id_names_the_missing_variable() {
+#[rstest]
+#[case::missing("")]
+#[case::http("http://app.example.com")]
+#[case::with_path("https://app.example.com/app")]
+#[case::not_a_url("app")]
+fn production_refuses_a_frontend_base_url_that_is_not_an_https_origin(#[case] value: &str) {
     let scratch = Scratch::new();
-    let variables = [
-        VALID_ENVIRONMENT[0],
-        VALID_ENVIRONMENT[1],
-        ("AWS_SECRET_ACCESS_KEY", "secret"),
-    ];
+    let variables = valid_with(&[("FRONTEND_BASE_URL", value)]);
 
     let output = scratch.run(&["check-config"], &variables);
 
     assert_eq!(output.status.code(), Some(2));
-    assert_eq!(
-        stderr(&output),
-        "AWS_ACCESS_KEY_ID: is required when AWS_SECRET_ACCESS_KEY is set\n"
-    );
+    let errors = stderr(&output);
+    assert!(errors.starts_with("FRONTEND_BASE_URL: "), "{errors}");
+    assert_eq!(errors.lines().count(), 1);
 }
 
 #[test]
-fn both_credentials_set_or_both_unset_is_valid() {
+fn a_development_environment_needs_no_secret_and_falls_back_to_the_local_frontend() {
     let scratch = Scratch::new();
-    let both = [
-        VALID_ENVIRONMENT[0],
-        VALID_ENVIRONMENT[1],
-        ("AWS_ACCESS_KEY_ID", "key"),
-        ("AWS_SECRET_ACCESS_KEY", "secret"),
-    ];
+    let variables = [VALID_ENVIRONMENT[0], ("APP_ENV", "dev")];
 
-    assert_eq!(scratch.run(&["check-config"], &both).status.code(), Some(0));
-    assert_eq!(
-        scratch
-            .run(&["check-config"], &VALID_ENVIRONMENT)
-            .status
-            .code(),
-        Some(0)
-    );
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(stdout(&output), "configuration OK\n");
 }
 
 #[test]
@@ -200,7 +193,7 @@ fn the_help_lists_every_flag_and_never_a_value() {
     let scratch = Scratch::new();
     let variables = [
         ("DATABASE_URL", "postgres://u:topsecret@h/db"),
-        ("AWS_SECRET_ACCESS_KEY", "credentialvalue"),
+        ("APP_SECRET", "credentialvalue"),
         ("APP_PORT", "4242"),
     ];
 
@@ -214,7 +207,10 @@ fn the_help_lists_every_flag_and_never_a_value() {
         assert!(!text.contains("credentialvalue"));
         assert!(!text.contains("4242"));
     }
-    let help = stdout(&serve);
+    let help = stdout(&serve)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     for flag in [
         "--app-env",
         "--app-host",
@@ -224,11 +220,20 @@ fn the_help_lists_every_flag_and_never_a_value() {
         "--database-max-connections",
         "--database-acquire-timeout",
         "--database-statement-timeout",
-        "--aws-region",
-        "--aws-endpoint-url-sqs",
-        "--sqs-connect-timeout",
-        "--sqs-operation-timeout",
-        "--sqs-max-attempts",
+        "--app-secret",
+        "--frontend-base-url",
+        "--valkey-url",
+        "--jwt-issuer",
+        "--access-token-ttl",
+        "--oauth-github-client-id",
+        "--passkey-rp-id",
+        "--avatar-storage-driver",
+        "--smtp-host",
+        "--kafka-bootstrap-servers",
+        "--feature-flags-ofrep-url",
+        "--user-batch-max-size",
+        "--password-reset-rate-limit-max-requests",
+        "--gateway-trusted-cidrs",
         "--health-probe-timeout",
         "--http-request-timeout",
         "--http-max-body-bytes",
@@ -236,9 +241,8 @@ fn the_help_lists_every_flag_and_never_a_value() {
     ] {
         assert!(help.contains(flag), "{flag} is missing from the help");
     }
-    assert!(help.contains("[env: DATABASE_URL]"));
-    assert!(!help.contains("AWS_ACCESS_KEY_ID"));
-    assert!(!help.contains("AWS_SECRET_ACCESS_KEY"));
+    assert!(help.contains("[env: DATABASE_URL]"), "{help}");
+    assert!(help.contains("[env: APP_SECRET]"));
     assert!(stdout(&root).contains("check-config"));
 }
 
@@ -274,7 +278,7 @@ fn the_env_file_of_the_working_directory_is_loaded() {
     let scratch = Scratch::new();
     scratch.write(
         ".env",
-        "DB_USER=u\nDATABASE_URL=postgres://${DB_USER}:p@h/d\nAWS_REGION=us-east-1\n",
+        "APP_ENV=dev\nDB_USER=u\nDATABASE_URL=postgres://${DB_USER}:p@h/d\n",
     );
 
     let output = scratch.run(&["check-config"], &[]);
@@ -290,21 +294,10 @@ fn the_process_environment_wins_over_the_env_file() {
 
     let invalid_in_the_process = scratch.run(
         &["check-config"],
-        &[
-            VALID_ENVIRONMENT[0],
-            VALID_ENVIRONMENT[1],
-            ("APP_PORT", "not-a-port"),
-        ],
+        &valid_with(&[("APP_PORT", "not-a-port")]),
     );
     scratch.write(".env", "APP_PORT=not-a-port\n");
-    let valid_in_the_process = scratch.run(
-        &["check-config"],
-        &[
-            VALID_ENVIRONMENT[0],
-            VALID_ENVIRONMENT[1],
-            ("APP_PORT", "9001"),
-        ],
-    );
+    let valid_in_the_process = scratch.run(&["check-config"], &valid_with(&[("APP_PORT", "9001")]));
 
     assert_eq!(invalid_in_the_process.status.code(), Some(2));
     assert!(stderr(&invalid_in_the_process).starts_with("APP_PORT: "));
@@ -320,8 +313,7 @@ fn a_directory_without_an_env_file_has_no_configuration() {
 
     assert_eq!(output.status.code(), Some(2));
     let errors = stderr(&output);
-    assert!(errors.starts_with("DATABASE_URL: is required\n"));
-    assert!(errors.contains("AWS_REGION: is required\n"));
+    assert_eq!(errors, "DATABASE_URL: is required\n");
 }
 
 #[test]

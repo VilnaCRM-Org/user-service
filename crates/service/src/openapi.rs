@@ -4,7 +4,7 @@ use shared_domain::BoxError;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::http::AppState;
+use crate::http::{AppState, slots};
 
 /// Version of the API contract, not of the release.
 ///
@@ -22,7 +22,6 @@ pub const API_VERSION: &str = "1.0.0";
     ),
     servers((url = "/", description = "Current host")),
     tags(
-        (name = "ExampleApiResource", description = "Template example resource endpoints."),
         (name = "HealthCheck", description = "Runtime health-check endpoints."),
     )
 )]
@@ -54,12 +53,14 @@ pub fn api_router() -> OpenApiRouter<AppState> {
         env!("CARGO_PKG_DESCRIPTION")
     ));
     API_VERSION.clone_into(&mut document.info.version);
-    if let Some(contact) = document.info.contact.as_mut() {
-        contact.url = Some(env!("CARGO_PKG_REPOSITORY").to_owned());
-    }
+    document
+        .info
+        .contact
+        .iter_mut()
+        .for_each(|contact| contact.url = Some(env!("CARGO_PKG_REPOSITORY").to_owned()));
     OpenApiRouter::with_openapi(document)
         .nest("/api", health_check_application::router())
-        .nest("/api", some_module_application::http::router())
+        .nest("/api", slots::routes())
 }
 
 /// The document.

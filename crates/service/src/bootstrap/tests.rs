@@ -1,48 +1,31 @@
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::http::{Request, StatusCode, header};
 use health_check_domain::{Dependency, HealthProbe};
 use health_check_infrastructure::CacheProbe;
 use http_body_util::BodyExt as _;
 use serde_json::Value;
-use shared_domain::EventBus;
-use shared_infrastructure::bus::{InMemoryCommandBus, InMemoryQueryBus};
-use some_module_application::{CreateExampleApiResourceHandler, GetExampleApiResourceHandler};
-use some_module_domain::ExampleApiResourceRepository;
-use test_support::bus::RecordingEventBus;
+use shared_infrastructure::bus::{DuplicateHandler, InMemoryCommandBus, InMemoryQueryBus};
 use test_support::cache::StubCache;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
-use test_support::log::LogRecorder;
 use test_support::probe::StubProbe;
-use test_support::repository::InMemoryExampleApiResourceRepository;
 use tower::ServiceExt as _;
 
 use super::{Adapters, BootstrapError, event_bus, register_commands, register_queries, router};
 use crate::cli::ServeArgs;
 use crate::config::Config;
 
-const FIRST_ID: &str = "00000000-0000-7000-8000-000000000001";
-
 struct Answer {
     status: StatusCode,
-    headers: HeaderMap,
     body: String,
-}
-
-impl Answer {
-    fn json(&self) -> Value {
-        serde_json::from_str(&self.body).unwrap()
-    }
 }
 
 fn config(app_env: &str) -> Config {
     let mut args = ServeArgs {
         app_env: Some(app_env.to_owned()),
-        aws_region: Some("us-east-1".to_owned()),
         ..ServeArgs::default()
     };
     args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
@@ -53,16 +36,14 @@ fn healthy_probes() -> Vec<Arc<dyn HealthProbe>> {
     vec![
         Arc::new(StubProbe::healthy(Dependency::Database)),
         Arc::new(StubProbe::healthy(Dependency::Cache)),
-        Arc::new(StubProbe::healthy(Dependency::MessageBroker)),
     ]
 }
 
 fn adapters() -> Adapters {
     Adapters {
-        repository: Arc::new(InMemoryExampleApiResourceRepository::new()),
         probes: healthy_probes(),
         event_bus: event_bus(),
-        clock: Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
+        clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
     }
 }
@@ -77,7 +58,6 @@ async fn send(app: &Router, request: Request<Body>) -> Answer {
     let bytes = body.collect().await.unwrap().to_bytes();
     Answer {
         status: parts.status,
-        headers: parts.headers,
         body: String::from_utf8(bytes.to_vec()).unwrap(),
     }
 }
@@ -86,83 +66,29 @@ fn get(path: &str) -> Request<Body> {
     Request::get(path).body(Body::empty()).unwrap()
 }
 
-fn post(path: &str, body: &str) -> Request<Body> {
-    Request::post(path)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_owned()))
-        .unwrap()
-}
-
-fn create() -> Request<Body> {
-    post(
-        "/api/example_api_resources",
-        r#"{"name":"Name","description":"Description"}"#,
-    )
-}
-
-fn graphql(query: &str) -> Request<Body> {
-    post(
-        "/api/graphql",
-        &serde_json::json!({ "query": query }).to_string(),
-    )
-}
-
 #[tokio::test]
-async fn every_handler_subscriber_and_probe_is_registered() {
+async fn the_assembled_router_answers_health_and_liveness() {
     let app = app(adapters());
 
-    let created = send(&app, create()).await;
-    assert_eq!(created.status, StatusCode::CREATED);
-    let id = created.json()["id"].as_str().unwrap().to_owned();
-    let one = send(&app, get(&format!("/api/example_api_resources/{id}"))).await;
-    assert_eq!(one.status, StatusCode::OK);
-    assert_eq!(one.json()["name"], "Name");
-    let list = send(&app, get("/api/example_api_resources")).await;
-    assert_eq!(list.status, StatusCode::OK);
-    assert_eq!(list.json().as_array().unwrap().len(), 1);
-
-    let mutation = graphql(
-        r#"mutation { createExampleApiResource(input: {name: "G", description: "D"}) { id name } }"#,
+    assert_eq!(
+        send(&app, get("/api/health")).await.status,
+        StatusCode::NO_CONTENT
     );
-    let query_one = graphql(&format!(
-        r#"{{ exampleApiResource(id: "{id}") {{ id name }} }}"#
-    ));
-    let query_list = graphql("{ exampleApiResources { id name } }");
-    for request in [mutation, query_one, query_list] {
-        let answer = send(&app, request).await;
-        assert_eq!(answer.status, StatusCode::OK);
-        assert!(answer.json().get("errors").is_none(), "{}", answer.body);
-    }
-
-    let health = send(&app, get("/api/health")).await;
-    assert_eq!(health.status, StatusCode::NO_CONTENT);
+    assert_eq!(send(&app, get("/ping")).await.status, StatusCode::OK);
 }
 
 #[tokio::test]
-async fn a_created_resource_is_audited_by_the_registered_subscriber() {
-    let (recorder, _guard) = LogRecorder::install();
-    let app = app(adapters());
+async fn the_graphql_schema_is_served_with_the_ports_in_its_context() {
+    let request = Request::post("/api/graphql")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"query":"{ __typename }"}"#))
+        .unwrap();
 
-    let created = send(&app, create()).await;
+    let answer = send(&app(adapters()), request).await;
 
-    assert_eq!(created.status, StatusCode::CREATED);
-    let audit: Vec<_> = recorder
-        .lines()
-        .into_iter()
-        .filter(|line| line.target == "audit")
-        .collect();
-    assert_eq!(audit.len(), 1);
-    assert_eq!(audit[0].field("aggregate_id"), Some(FIRST_ID));
-}
-
-#[tokio::test]
-async fn a_replaced_repository_serves_the_requests() {
-    let mut adapters = adapters();
-    adapters.repository = Arc::new(InMemoryExampleApiResourceRepository::failing());
-
-    let answer = send(&app(adapters), create()).await;
-
-    assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(answer.status, StatusCode::OK);
+    let json: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(json["data"]["__typename"], "Query");
 }
 
 #[tokio::test]
@@ -197,74 +123,6 @@ async fn a_failing_cache_behind_the_cache_probe_is_reported() {
         "{}",
         answer.body
     );
-    assert!(
-        !answer.body.contains("Database is not available"),
-        "{}",
-        answer.body
-    );
-}
-
-#[tokio::test]
-async fn a_replaced_event_bus_receives_the_event() {
-    let recording = Arc::new(RecordingEventBus::new());
-    let mut adapters = adapters();
-    adapters.event_bus = {
-        let port: Arc<dyn EventBus> = Arc::<RecordingEventBus>::clone(&recording);
-        port
-    };
-
-    let answer = send(&app(adapters), create()).await;
-
-    assert_eq!(answer.status, StatusCode::CREATED);
-    let published = recording.published();
-    assert_eq!(published.len(), 1);
-    assert_eq!(published[0].aggregate_id.to_string(), FIRST_ID);
-}
-
-#[tokio::test]
-async fn a_failing_event_bus_does_not_fail_the_create_request() {
-    let mut adapters = adapters();
-    adapters.event_bus = Arc::new(RecordingEventBus::failing());
-
-    let answer = send(&app(adapters), create()).await;
-
-    assert_eq!(answer.status, StatusCode::CREATED);
-    assert_eq!(answer.json()["id"], FIRST_ID);
-}
-
-#[tokio::test]
-async fn a_replaced_clock_stamps_the_event() {
-    let (recorder, _guard) = LogRecorder::install();
-    let moment = SystemTime::UNIX_EPOCH
-        .checked_add(Duration::from_secs(1_700_000_000))
-        .unwrap();
-    let mut adapters = adapters();
-    adapters.clock = Arc::new(FakeClock::at(moment));
-
-    let answer = send(&app(adapters), create()).await;
-
-    assert_eq!(answer.status, StatusCode::CREATED);
-    let lines = recorder.lines();
-    let audit = lines.iter().find(|line| line.target == "audit").unwrap();
-    assert_eq!(
-        audit.field("occurred_at"),
-        Some("2023-11-14T22:13:20.000000Z")
-    );
-}
-
-#[tokio::test]
-async fn a_replaced_uuid_generator_chooses_the_identifier() {
-    let mut adapters = adapters();
-    adapters.uuid_generator = Arc::new(SequenceUuidGenerator::starting_at(42));
-
-    let answer = send(&app(adapters), create()).await;
-
-    assert_eq!(answer.status, StatusCode::CREATED);
-    assert_eq!(answer.json()["id"], "00000000-0000-7000-8000-00000000002a");
-    assert_eq!(
-        answer.headers[header::LOCATION],
-        "/api/example_api_resources/00000000-0000-7000-8000-00000000002a"
-    );
 }
 
 #[tokio::test]
@@ -276,73 +134,64 @@ async fn with_probe_keeps_the_order_and_the_other_probes() {
         .iter()
         .map(|probe| probe.dependency())
         .collect();
-    assert_eq!(
-        dependencies,
-        [
-            Dependency::Database,
-            Dependency::Cache,
-            Dependency::MessageBroker
-        ]
-    );
-    let outcomes: Vec<_> = {
-        let mut outcomes = Vec::new();
-        for probe in &adapters.probes {
-            outcomes.push(probe.check().await.is_ok());
-        }
-        outcomes
-    };
-    assert_eq!(outcomes, [true, false, true]);
-}
-
-fn create_handler(
-    repository: &Arc<dyn ExampleApiResourceRepository>,
-) -> CreateExampleApiResourceHandler {
-    CreateExampleApiResourceHandler::new(
-        Arc::clone(repository),
-        event_bus(),
-        Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
-        Arc::new(SequenceUuidGenerator::starting_at(1)),
-    )
-}
-
-fn repository() -> Arc<dyn ExampleApiResourceRepository> {
-    Arc::new(InMemoryExampleApiResourceRepository::new())
+    assert_eq!(dependencies, [Dependency::Database, Dependency::Cache]);
+    let mut outcomes = Vec::new();
+    for probe in &adapters.probes {
+        outcomes.push(probe.check().await.is_ok());
+    }
+    assert_eq!(outcomes, [true, false]);
 }
 
 #[test]
-fn a_second_command_handler_is_a_duplicate_that_names_the_message() {
-    let repository = repository();
-    let bus = register_commands(InMemoryCommandBus::new(), create_handler(&repository)).unwrap();
+fn with_probe_ignores_a_probe_of_a_dependency_that_has_no_slot() {
+    let mut bare = adapters();
+    bare.probes.truncate(1);
 
-    let error = register_commands(bus, create_handler(&repository)).unwrap_err();
+    let adapters = bare.with_probe(Arc::new(StubProbe::failing(Dependency::Cache)));
 
-    assert!(
-        matches!(error, BootstrapError::DuplicateHandler(_)),
-        "{error:?}"
-    );
-    assert!(
-        error.to_string().contains("CreateExampleApiResource"),
-        "{error}"
-    );
+    let dependencies: Vec<_> = adapters
+        .probes
+        .iter()
+        .map(|probe| probe.dependency())
+        .collect();
+    assert_eq!(dependencies, [Dependency::Database]);
+}
+
+#[tokio::test]
+async fn the_production_wiring_probes_the_database_and_the_cache_without_connecting() {
+    let adapters = Adapters::connect(&config("test")).unwrap();
+
+    let dependencies: Vec<_> = adapters
+        .probes
+        .iter()
+        .map(|probe| probe.dependency())
+        .collect();
+    assert_eq!(dependencies, [Dependency::Database, Dependency::Cache]);
+}
+
+#[tokio::test]
+async fn an_unparsable_database_url_is_a_database_error() {
+    let mut config = config("test");
+    config.database.url = "not a url".to_owned();
+
+    let error = Adapters::connect(&config).unwrap_err();
+
+    assert!(matches!(error, BootstrapError::Database(_)), "{error:?}");
 }
 
 #[test]
-fn a_second_query_handler_is_a_duplicate_that_names_the_message() {
-    let repository = repository();
-    let bus = InMemoryQueryBus::new()
-        .register(GetExampleApiResourceHandler::new(Arc::clone(&repository)))
-        .unwrap();
+fn the_registration_slots_keep_the_buses_as_they_are() {
+    assert!(register_commands(InMemoryCommandBus::new()).is_ok());
+    assert!(register_queries(InMemoryQueryBus::new()).is_ok());
+}
 
-    let error = register_queries(bus, &repository).unwrap_err();
+#[test]
+fn a_duplicate_handler_names_the_message() {
+    let error = BootstrapError::from(DuplicateHandler {
+        message: "RegisterUser",
+    });
 
-    assert!(
-        matches!(error, BootstrapError::DuplicateHandler(_)),
-        "{error:?}"
-    );
-    assert!(
-        error.to_string().contains("GetExampleApiResource"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("RegisterUser"), "{error}");
 }
 
 #[test]

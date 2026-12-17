@@ -19,19 +19,180 @@ A service that adds variables for its own adapters adds their rows here. The syn
 | `DATABASE_ACQUIRE_TIMEOUT` | duration | `2s` | no | `service` | none |
 | `DATABASE_STATEMENT_TIMEOUT` | duration, `1ms` to `24d` (`0`, a value below `1ms` and a value above `24d` are rejected) | `5s` | no | `service`, including `service migrate` (see [Migrations and rollback](operations.md#migrations-and-rollback)) | none |
 | `DATABASE_WAIT_TIMEOUT` | duration | `30s` | no | `service migrate` (one attempt per second until it elapses) | entrypoint loop, 60 tries |
-| `AWS_REGION` | string | none | yes for `serve`, `check-config` | `service` | `AWS_SQS_REGION` |
-| `AWS_ENDPOINT_URL_SQS` | `http://` or `https://` URL | unset (regional AWS endpoint) | no | `service` | `AWS_SQS_ENDPOINT_BASE` + `LOCALSTACK_PORT` |
-| `AWS_ACCESS_KEY_ID` | string | unset (the provider's default credential chain: role credentials) | no; both keys set or both unset | validated as a pair by `service serve` and `check-config`; the AWS SDK credential chain reads the value | `AWS_SQS_KEY` |
-| `AWS_SECRET_ACCESS_KEY` | string | unset (the provider's default credential chain: role credentials) | no; both keys set or both unset | validated as a pair by `service serve` and `check-config`; the AWS SDK credential chain reads the value | `AWS_SQS_SECRET` |
-| `SQS_CONNECT_TIMEOUT` | duration | `500ms` | no | `service` | none |
-| `SQS_OPERATION_TIMEOUT` | duration | `2s` | no | `service` (attempt and operation timeout) | none |
-| `SQS_MAX_ATTEMPTS` | integer 1 to 5 | `1` | no | `service` | none |
 | `HEALTH_PROBE_TIMEOUT` | duration | `3s` | no | `service` | none |
 | `HTTP_REQUEST_TIMEOUT` | duration | `10s` | no | `service` | none |
 | `HTTP_MAX_BODY_BYTES` | integer 1 024 to 10 485 760 | `65536` | no | `service` | none |
 | `SHUTDOWN_GRACE_PERIOD` | duration | `10s` | no | `service` | none |
 
-Cross-field rules checked at start-up: `HEALTH_PROBE_TIMEOUT >= DATABASE_ACQUIRE_TIMEOUT`; `HEALTH_PROBE_TIMEOUT >= SQS_OPERATION_TIMEOUT`; `HTTP_REQUEST_TIMEOUT > HEALTH_PROBE_TIMEOUT`; the two AWS key variables are both set or both unset (the error names the missing one). A configuration problem never prints the value of a variable.
+Cross-field rules checked at start-up: `HEALTH_PROBE_TIMEOUT >= DATABASE_ACQUIRE_TIMEOUT`; `HEALTH_PROBE_TIMEOUT >= VALKEY_COMMAND_TIMEOUT`; `HTTP_REQUEST_TIMEOUT > HEALTH_PROBE_TIMEOUT`. In `prod`, `APP_SECRET`, `OAUTH_ENCRYPTION_KEY`, `TWO_FACTOR_ENCRYPTION_KEY` and `MAIL_PAYLOAD_ENCRYPTION_KEY` must be set to a non-development value, so must the secret of every integration that is switched on (`SMTP_PASSWORD` with `SMTP_USERNAME`, `KAFKA_SASL_PASSWORD` with `KAFKA_SASL_MECHANISM`, `AVATAR_S3_SECRET_ACCESS_KEY` with `AVATAR_S3_ACCESS_KEY_ID` and the client secret of each social provider with its client id), the password of `DATABASE_URL` must not be a development value and `FRONTEND_BASE_URL` must be an `https` origin without a path. In `dev` and `test` an empty `FRONTEND_BASE_URL` falls back to `http://localhost:3000`. A configuration problem names its variable and never prints the value of one.
+
+## Application settings
+
+Every variable below is optional: an unset or blank value takes the default of the table. The exceptions are the secrets and `FRONTEND_BASE_URL`, which production refuses to leave empty (see the rules above). Each has a flag of the same name in lower case with hyphens (`--valkey-url`) on `service serve` and `service check-config`. Durations in seconds are plain integers; `*_TTL` variables of the tokens group use ISO 8601 (`PT1H`, `P1M`). The names are those of the PHP service where one existed; the new ones (`VALKEY_*`, `SMTP_*`, `KAFKA_*`, `FEATURE_FLAGS_*`, `GATEWAY_*`, the `*_KEY_FILE` paths) replace its Symfony, AWS and Mercure configuration. The limiters keep the names, defaults and intervals of the PHP `.env`.
+
+| Name | Default | Description |
+| --- | --- | --- |
+| `APP_SECRET` | empty | Application secret; a non-development value is required in prod |
+| `API_BASE_URL` | `https://localhost` | Public base URL of this service, which the social sign-in callbacks are built on |
+| `FRONTEND_BASE_URL` | empty | Origin of the frontend, which every link in a mail is built on; an https origin without a path, required in prod (dev and test fall back to http://localhost:3000) |
+| `CORS_ALLOW_ORIGIN` | `(?!)` | Regular expression of the origins that CORS allows; the default matches nothing |
+| `VALKEY_URL` | `redis://valkey:6379/0` | redis:// or rediss:// URL of Valkey (PHP REDIS_URL) |
+| `VALKEY_LOCKOUT_URL` | empty | redis:// or rediss:// URL of the Valkey that holds the sign-in lockout counters; VALKEY_URL when empty (PHP REDIS_LOCKOUT_URL) |
+| `VALKEY_CONNECT_TIMEOUT` | `500ms` | Timeout of opening a Valkey connection |
+| `VALKEY_COMMAND_TIMEOUT` | `250ms` | Timeout of one Valkey command |
+| `USER_CACHE_TTL_SECONDS` | `600` | Seconds a user stays in the read cache by id |
+| `USER_EMAIL_CACHE_TTL_SECONDS` | `300` | Seconds a user stays in the read cache by e-mail |
+| `JWT_ISSUER` | `vilnacrm-user-service` | Issuer claim of every access token |
+| `JWT_AUDIENCE` | `vilnacrm-api` | Audience claim of every access token |
+| `JWT_TOKEN_TTL` | `3600` | Seconds a JWT stays valid |
+| `AUTH_ACCESS_TOKEN_TTL_SECONDS` | `900` | Seconds an access token of a session stays valid |
+| `AUTH_STANDARD_SESSION_TTL_SECONDS` | `900` | Seconds a session without remember-me lasts |
+| `AUTH_REMEMBER_ME_SESSION_TTL_SECONDS` | `2592000` | Seconds a remember-me session lasts |
+| `AUTH_STANDARD_COOKIE_MAX_AGE` | `900` | Max-Age of the cookie of a session without remember-me |
+| `AUTH_REMEMBER_ME_COOKIE_MAX_AGE` | `2592000` | Max-Age of the cookie of a remember-me session |
+| `SIGNIN_LOCKOUT_MAX_ATTEMPTS` | `20` | Failed sign-ins inside the window that lock the account |
+| `SIGNIN_LOCKOUT_SECONDS` | `900` | Seconds a locked account stays locked |
+| `SIGNIN_LOCKOUT_ATTEMPT_WINDOW_SECONDS` | `3600` | Seconds a failed sign-in counts towards the lockout |
+| `JWT_PRIVATE_KEY_FILE` | `/run/secrets/jwt/private.pem` | Path of the mounted PEM private key that signs the access tokens |
+| `JWT_PUBLIC_KEY_FILE` | `/run/secrets/jwt/public.pem` | Path of the mounted PEM public key that verifies the access tokens |
+| `OAUTH_PRIVATE_KEY_FILE` | `/run/secrets/oauth/private.pem` | Path of the mounted PEM private key of the OAuth authorization server (PHP OAUTH_PRIVATE_KEY) |
+| `OAUTH_PUBLIC_KEY_FILE` | `/run/secrets/oauth/public.pem` | Path of the mounted PEM public key of the OAuth authorization server (PHP OAUTH_PUBLIC_KEY) |
+| `OAUTH_PASSPHRASE` | empty | Passphrase of the OAuth private key; empty when the key has none |
+| `OAUTH_ENCRYPTION_KEY` | empty | Key that encrypts authorization codes and refresh tokens; a non-development value is required in prod |
+| `OAUTH_ENABLE_IMPLICIT_GRANT` | `0` | Whether the implicit grant is enabled |
+| `OAUTH_PERSIST_ACCESS_TOKEN` | `1` | Whether issued access tokens are stored |
+| `TWO_FACTOR_ENCRYPTION_KEY` | empty | Key that encrypts the two-factor secrets; a non-development value is required in prod |
+| `ACCESS_TOKEN_TTL` | `PT1H` | ISO 8601 lifetime of an OAuth access token |
+| `AUTH_CODE_TTL` | `PT10M` | ISO 8601 lifetime of an authorization code |
+| `REFRESH_TOKEN_TTL` | `P1M` | ISO 8601 lifetime of a refresh token |
+| `REFRESH_TOKEN_GRACE_WINDOW_SECONDS` | `60` | Seconds in which a rotated refresh token is still accepted |
+| `PENDING_2FA_TTL_SECONDS` | `300` | Seconds a sign-in waits for its second factor |
+| `CONFIRMATION_TOKEN_LENGTH` | `32` | Length of an e-mail confirmation token, at least 32 |
+| `PASSWORD_RESET_TOKEN_LENGTH` | `32` | Length of a password-reset token, at least 32 |
+| `PASSWORD_RESET_TOKEN_EXPIRATION_HOURS` | `1` | Hours a password-reset token stays valid |
+| `OAUTH_STATE_TTL_SECONDS` | `600` | Seconds the state of a social sign-in flow stays valid |
+| `OAUTH_GITHUB_CLIENT_ID` | empty | Client id of the Github OAuth application; the provider is off when empty |
+| `OAUTH_GITHUB_CLIENT_SECRET` | empty | Client secret of the Github OAuth application |
+| `OAUTH_GITHUB_REDIRECT_URI` | empty | Redirect URI registered with Github; API_BASE_URL/api/auth/social/github/callback when empty |
+| `OAUTH_GOOGLE_CLIENT_ID` | empty | Client id of the Google OAuth application; the provider is off when empty |
+| `OAUTH_GOOGLE_CLIENT_SECRET` | empty | Client secret of the Google OAuth application |
+| `OAUTH_GOOGLE_REDIRECT_URI` | empty | Redirect URI registered with Google; API_BASE_URL/api/auth/social/google/callback when empty |
+| `OAUTH_FACEBOOK_CLIENT_ID` | empty | Client id of the Facebook OAuth application; the provider is off when empty |
+| `OAUTH_FACEBOOK_CLIENT_SECRET` | empty | Client secret of the Facebook OAuth application |
+| `OAUTH_FACEBOOK_REDIRECT_URI` | empty | Redirect URI registered with Facebook; API_BASE_URL/api/auth/social/facebook/callback when empty |
+| `OAUTH_TWITTER_CLIENT_ID` | empty | Client id of the Twitter OAuth application; the provider is off when empty |
+| `OAUTH_TWITTER_CLIENT_SECRET` | empty | Client secret of the Twitter OAuth application |
+| `OAUTH_TWITTER_REDIRECT_URI` | empty | Redirect URI registered with Twitter; API_BASE_URL/api/auth/social/twitter/callback when empty |
+| `OAUTH_FACEBOOK_GRAPH_API_VERSION` | `v19.0` | Version of the Facebook Graph API |
+| `OAUTH_PROVIDER_HTTP_CONNECT_TIMEOUT_MS` | `1500` | Milliseconds to open a connection to a provider |
+| `OAUTH_PROVIDER_HTTP_MAX_RETRIES` | `1` | Retries of a failed provider call |
+| `OAUTH_PROVIDER_HTTP_TIMEOUT_MS` | `5000` | Milliseconds a provider call may take |
+| `OAUTH_SOCIAL_LINK_REDIRECT_PATH` | `/settings/social-networks` | Frontend path that a social account linking returns to |
+| `PASSKEY_RP_ID` | `localhost` | Relying party id, the registrable domain of the frontend |
+| `PASSKEY_RP_NAME` | `VilnaCRM User Service` | Relying party name shown by the authenticator |
+| `PASSKEY_ALLOWED_ORIGINS` | `http://localhost,https://localhost,http://localhost:8080` | Comma-separated origins that may start a passkey ceremony |
+| `PASSKEY_TIMEOUT_SECONDS` | `300` | Seconds a ceremony may take in the browser |
+| `PASSKEY_CHALLENGE_TTL_SECONDS` | `300` | Seconds a challenge stays valid |
+| `PASSKEY_PRODUCTION_TRAFFIC_ENABLED` | `false` | Whether passkeys are open to production traffic |
+| `PASSKEY_PRODUCTION_MONITORING_READY` | `false` | Whether the passkey monitoring is in place, which production traffic requires |
+| `AVATAR_STORAGE_DRIVER` | `s3` | Where avatars are stored: s3 (an S3-compatible object store) or local (a directory) |
+| `AVATAR_S3_BUCKET` | empty | Bucket of the object store |
+| `AVATAR_S3_REGION` | `eu-central-1` | Region of the object store |
+| `AVATAR_S3_ENDPOINT` | empty | Endpoint of the object store; the regional endpoint when empty |
+| `AVATAR_S3_USE_PATH_STYLE` | `false` | Whether bucket names go in the path instead of the host |
+| `AVATAR_S3_PREFIX` | `avatars/` | Key prefix of every avatar |
+| `AVATAR_S3_ACCESS_KEY_ID` | empty | Access key id of the object store |
+| `AVATAR_S3_SECRET_ACCESS_KEY` | empty | Secret access key of the object store |
+| `AVATAR_STORAGE_PATH` | `/srv/app/var/avatars` | Directory of the local driver |
+| `AVATAR_PUBLIC_BASE_URL` | `https://cdn.example.com` | Public base URL that an avatar is served from |
+| `AVATAR_MAX_BYTES` | `2097152` | Largest upload in bytes |
+| `AVATAR_MAX_DIMENSION` | `4096` | Largest width or height of an upload in pixels |
+| `AVATAR_MAX_PIXELS` | `16000000` | Largest number of pixels of an upload |
+| `MAIL_SENDER` | `vilnaCRM@example.com` | Address that every mail is sent from |
+| `SMTP_HOST` | `mailer` | Host of the SMTP relay (PHP MAILER_DSN) |
+| `SMTP_PORT` | `1025` | Port of the SMTP relay |
+| `SMTP_USERNAME` | empty | User name at the SMTP relay; no authentication when empty |
+| `SMTP_PASSWORD` | empty | Password at the SMTP relay |
+| `SMTP_ENCRYPTION` | `none` | Transport security of the SMTP relay: none, starttls or tls |
+| `SMTP_TIMEOUT` | `5s` | Timeout of one SMTP exchange |
+| `MAIL_PAYLOAD_ENCRYPTION_KEY` | empty | Key that encrypts the payload of a pending mail; a non-development value is required in prod |
+| `KAFKA_BOOTSTRAP_SERVERS` | `kafka:9092` | Comma-separated bootstrap servers of the Kafka cluster |
+| `KAFKA_CLIENT_ID` | `user-service` | Client id the service presents to Kafka |
+| `KAFKA_SECURITY_PROTOCOL` | `plaintext` | Security protocol: plaintext, ssl, sasl_plaintext or sasl_ssl |
+| `KAFKA_SASL_MECHANISM` | empty | SASL mechanism when the protocol is a SASL one |
+| `KAFKA_SASL_USERNAME` | empty | SASL user name |
+| `KAFKA_SASL_PASSWORD` | empty | SASL password |
+| `KAFKA_NOTIFICATION_TOPIC` | `notifications` | Topic of the account notifications |
+| `KAFKA_EVENTS_TOPIC` | `user.events.v1` | Topic of the domain events |
+| `KAFKA_CONSUMER_GROUP` | `user-service` | Consumer group of the consumers of this service |
+| `KAFKA_DELIVERY_TIMEOUT_MS` | `5000` | Milliseconds a produced message may take to be acknowledged |
+| `KAFKA_RETRY_DELAY_MS` | `60000` | Milliseconds before a failed message is retried (PHP MESSENGER_RETRY_DELAY_MS) |
+| `ACCOUNT_NOTIFICATIONS_ENABLED` | `false` | Whether account notifications are published |
+| `PROCESSED_MESSAGE_TTL_SECONDS` | `604800` | Seconds a processed message is remembered for idempotence |
+| `PROCESSED_MESSAGE_LEASE_SECONDS` | `300` | Seconds a message being processed is leased to one worker |
+| `OUTBOX_PUBLISHED_RETENTION_DAYS` | `7` | Days a published outbox row is kept before `reap` removes it |
+| `FEATURE_FLAGS_OFREP_URL` | empty | Base URL of the OFREP flag relay; every flag takes its default when empty |
+| `FEATURE_FLAGS_TIMEOUT` | `200ms` | Timeout of one flag evaluation |
+| `GATEWAY_CLIENT_IP_HEADER` | `x-forwarded-for` | Header in which the trusted gateway passes the client address (PHP TRUSTED_HEADERS) |
+| `GATEWAY_TRUSTED_CIDRS` | `127.0.0.1/32` | Comma-separated networks of the gateway peers that are trusted (PHP TRUSTED_PROXIES) |
+| `USER_BATCH_MAX_SIZE` | `100` | Largest number of users in one batch registration |
+| `USER_INSERT_BATCH_SIZE` | `5000` | Number of users written to the database in one statement of a batch |
+| `PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS` | `3` | Requests the password_reset limiter allows per interval |
+| `PASSWORD_RESET_RATE_LIMIT_INTERVAL` | `1 hour` | Interval of the password_reset limiter, such as "1 minute" |
+| `PASSWORD_RESET_IP_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the password_reset_ip limiter allows per interval |
+| `PASSWORD_RESET_IP_RATE_LIMIT_INTERVAL` | `1 hour` | Interval of the password_reset_ip limiter, such as "1 minute" |
+| `PASSWORD_RESET_CONFIRM_RATE_LIMIT_MAX_REQUESTS` | `10` | Requests the password_reset_confirm limiter allows per interval |
+| `PASSWORD_RESET_CONFIRM_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the password_reset_confirm limiter, such as "1 minute" |
+| `GLOBAL_API_ANONYMOUS_RATE_LIMIT_MAX_REQUESTS` | `100` | Requests the global_api_anonymous limiter allows per interval |
+| `GLOBAL_API_ANONYMOUS_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the global_api_anonymous limiter, such as "1 minute" |
+| `GLOBAL_API_AUTHENTICATED_RATE_LIMIT_MAX_REQUESTS` | `300` | Requests the global_api_authenticated limiter allows per interval |
+| `GLOBAL_API_AUTHENTICATED_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the global_api_authenticated limiter, such as "1 minute" |
+| `REGISTRATION_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the registration limiter allows per interval |
+| `REGISTRATION_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the registration limiter, such as "1 minute" |
+| `OAUTH_SOCIAL_CALLBACK_RATE_LIMIT_MAX_REQUESTS` | `10` | Requests the oauth_social_callback limiter allows per interval |
+| `OAUTH_SOCIAL_CALLBACK_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the oauth_social_callback limiter, such as "1 minute" |
+| `OAUTH_SOCIAL_INITIATE_RATE_LIMIT_MAX_REQUESTS` | `10` | Requests the oauth_social_initiate limiter allows per interval |
+| `OAUTH_SOCIAL_INITIATE_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the oauth_social_initiate limiter, such as "1 minute" |
+| `OAUTH_TOKEN_RATE_LIMIT_MAX_REQUESTS` | `10` | Requests the oauth_token limiter allows per interval |
+| `OAUTH_TOKEN_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the oauth_token limiter, such as "1 minute" |
+| `SIGNIN_IP_RATE_LIMIT_MAX_REQUESTS` | `10` | Requests the signin_ip limiter allows per interval |
+| `SIGNIN_IP_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the signin_ip limiter, such as "1 minute" |
+| `SIGNIN_EMAIL_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the signin_email limiter allows per interval |
+| `SIGNIN_EMAIL_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the signin_email limiter, such as "1 minute" |
+| `TWOFA_VERIFICATION_USER_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the twofa_verification_user limiter allows per interval |
+| `TWOFA_VERIFICATION_USER_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the twofa_verification_user limiter, such as "1 minute" |
+| `TWOFA_VERIFICATION_IP_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the twofa_verification_ip limiter allows per interval |
+| `TWOFA_VERIFICATION_IP_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the twofa_verification_ip limiter, such as "1 minute" |
+| `TWOFA_SETUP_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the twofa_setup limiter allows per interval |
+| `TWOFA_SETUP_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the twofa_setup limiter, such as "1 minute" |
+| `TWOFA_CONFIRM_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the twofa_confirm limiter allows per interval |
+| `TWOFA_CONFIRM_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the twofa_confirm limiter, such as "1 minute" |
+| `TWOFA_DISABLE_RATE_LIMIT_MAX_REQUESTS` | `3` | Requests the twofa_disable limiter allows per interval |
+| `TWOFA_DISABLE_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the twofa_disable limiter, such as "1 minute" |
+| `EMAIL_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS` | `10` | Requests the email_confirmation limiter allows per interval |
+| `EMAIL_CONFIRMATION_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the email_confirmation limiter, such as "1 minute" |
+| `USER_COLLECTION_RATE_LIMIT_MAX_REQUESTS` | `30` | Requests the user_collection limiter allows per interval |
+| `USER_COLLECTION_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the user_collection limiter, such as "1 minute" |
+| `USER_UPDATE_RATE_LIMIT_MAX_REQUESTS` | `10` | Requests the user_update limiter allows per interval |
+| `USER_UPDATE_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the user_update limiter, such as "1 minute" |
+| `USER_DELETE_RATE_LIMIT_MAX_REQUESTS` | `3` | Requests the user_delete limiter allows per interval |
+| `USER_DELETE_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the user_delete limiter, such as "1 minute" |
+| `USER_AVATAR_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the user_avatar limiter allows per interval |
+| `USER_AVATAR_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the user_avatar limiter, such as "1 minute" |
+| `RESEND_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS` | `3` | Requests the resend_confirmation limiter allows per interval |
+| `RESEND_CONFIRMATION_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the resend_confirmation limiter, such as "1 minute" |
+| `RESEND_CONFIRMATION_TARGET_RATE_LIMIT_MAX_REQUESTS` | `3` | Requests the resend_confirmation_target limiter allows per interval |
+| `RESEND_CONFIRMATION_TARGET_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the resend_confirmation_target limiter, such as "1 minute" |
+| `RECOVERY_CODES_RATE_LIMIT_MAX_REQUESTS` | `3` | Requests the recovery_codes limiter allows per interval |
+| `RECOVERY_CODES_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the recovery_codes limiter, such as "1 minute" |
+| `SOCIAL_LINK_START_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the social_link_start limiter allows per interval |
+| `SOCIAL_LINK_START_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the social_link_start limiter, such as "1 minute" |
+| `SOCIAL_UNLINK_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the social_unlink limiter allows per interval |
+| `SOCIAL_UNLINK_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the social_unlink limiter, such as "1 minute" |
+| `SIGNOUT_RATE_LIMIT_MAX_REQUESTS` | `10` | Requests the signout limiter allows per interval |
+| `SIGNOUT_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the signout limiter, such as "1 minute" |
+| `SIGNOUT_ALL_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the signout_all limiter allows per interval |
+| `SIGNOUT_ALL_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the signout_all limiter, such as "1 minute" |
 
 ## Compose and local stack
 
@@ -45,6 +206,7 @@ Cross-field rules checked at start-up: `HEALTH_PROBE_TIMEOUT >= DATABASE_ACQUIRE
 | `DB_PASSWORD` | string | `local-dev-only` | no | compose; `.env` interpolation | `DB_PASSWORD` |
 | `LOCALSTACK_HOST` | host name | `localhost` | no | `.env` interpolation; compose sets `localstack` inside containers | `AWS_SQS_ENDPOINT_BASE` |
 | `LOCALSTACK_PORT` | integer | `4566` | no | compose (the host port of `localstack`); `.env` interpolation; compose sets `4566`, the port inside the compose network, in the `app` container | `LOCALSTACK_PORT` |
+| `AWS_REGION` | string | `us-east-1` | no | compose only, for the LocalStack service of the previous stack; the service does not read it (removed with the compose files in story 1.6) | `AWS_SQS_REGION` |
 | `STRUCTURIZR_PORT` | integer | `8080` | no | compose | `STRUCTURIZR_PORT` |
 | `GITHUB_TOKEN` | token | unset | no | compose: the source of the build secret `github_token` of the development image; raises the rate limit of the tool downloads | none |
 
@@ -123,12 +285,9 @@ Four names that the `Makefile` computes are not rows of the table, because the d
 | PHP name | Rust name | Note |
 | --- | --- | --- |
 | `DB_URL` | `DATABASE_URL` | the URL is built from the `DB_*` parts in `.env` |
-| `AWS_SQS_REGION` | `AWS_REGION` | the standard AWS name |
-| `AWS_SQS_KEY`, `AWS_SQS_SECRET` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the standard AWS names; both or neither |
-| `AWS_SQS_ENDPOINT_BASE` and `LOCALSTACK_PORT` | `AWS_ENDPOINT_URL_SQS` | one URL; in `.env` it is built from `LOCALSTACK_HOST` and `LOCALSTACK_PORT` |
 | `APP_ENV`, `DB_VERSION`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `LOCALSTACK_PORT`, `STRUCTURIZR_PORT` | same names | kept |
 
-PHP variables that are not carried over: `APP_SECRET`, `AWS_SQS_VERSION`, `EMAIL_QUEUE_NAME`, `MESSENGER_TRANSPORT_DSN`, `CADDY_MERCURE_JWT_SECRET`, `SERVER_NAME`, `APP_RUNTIME_HTTP_ENV`, `XDEBUG_MODE`, `KERNEL_CLASS`, `PANTHER_*`, `SYMFONY_DEPRECATIONS_HELPER`, `LOAD_TEST_CONFIG`, `HTTP_PORT`, `HTTPS_PORT` and `HTTP3_PORT`. The framework, the mail queue, Mercure, the Caddy server and the PHP debugger have no counterpart in the Rust service.
+PHP variables that are not carried over: `AWS_SQS_REGION`, `AWS_SQS_KEY`, `AWS_SQS_SECRET`, `AWS_SQS_ENDPOINT_BASE`, `AWS_SQS_VERSION`, `EMAIL_QUEUE_NAME`, `MESSENGER_TRANSPORT_DSN`, `CADDY_MERCURE_JWT_SECRET`, `SERVER_NAME`, `APP_RUNTIME_HTTP_ENV`, `XDEBUG_MODE`, `KERNEL_CLASS`, `PANTHER_*`, `SYMFONY_DEPRECATIONS_HELPER`, `LOAD_TEST_CONFIG`, `HTTP_PORT`, `HTTPS_PORT` and `HTTP3_PORT`. The framework, the mail queue, Mercure, the Caddy server and the PHP debugger have no counterpart in the Rust service.
 
 ## Committed environment files
 
@@ -140,4 +299,4 @@ PHP variables that are not carried over: `APP_SECRET`, `AWS_SQS_VERSION`, `EMAIL
 - The test targets run with the variables of `.env` and then of `.env.test` exported (`env -u DATABASE_URL scripts/with-env.sh .env .env.test --`); a variable the caller has already set overrides both, with one exception: `DATABASE_URL` is removed from the caller's environment first, so the test targets always use the `_test` database of `.env.test` and never the database that a `DATABASE_URL` exported in the shell names (for `sqlx-cli`, for example). To move the test database, set `DB_PORT`, `DB_HOST` or `DB_NAME`: the URL of `.env.test` is built from them. `scripts/setup-test-db.sh`, which drops and recreates its database, additionally refuses with status 2 any database whose name does not end in `_test`. The `Makefile` includes neither file.
 - `scripts/with-env.sh` reads a value like the service and Compose do, for the forms the three read the same way: `NAME=value`, a value in double quotes (`\"`, `\\` and `\n` are unescaped) or in single quotes (literal), and an inline comment after whitespace (`NAME=value # comment`). It refuses with status 2 the forms they read differently: an unquoted value that holds whitespace, a quote or a backslash, a `$` that does not start `${NAME}`, an unknown escape, a quote that does not close on its line, and a comment right after the `=`. Write such a value in quotes.
 - Sourcing a file in a shell (`set -a; . ./.env`) overrides the caller's values and must not be used.
-- The production image contains no env file. Supply every required variable at run time: `DATABASE_URL` and `AWS_REGION` have no default.
+- The production image contains no env file. Supply every required variable at run time: `DATABASE_URL`, `FRONTEND_BASE_URL` and the four keys of production (`APP_SECRET`, `OAUTH_ENCRYPTION_KEY`, `TWO_FACTOR_ENCRYPTION_KEY`, `MAIL_PAYLOAD_ENCRYPTION_KEY`) have no usable default.

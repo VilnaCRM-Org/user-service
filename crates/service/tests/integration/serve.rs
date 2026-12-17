@@ -14,10 +14,13 @@ use crate::support::{
 const REQUEST_ID: &str = "serve-test-1";
 
 /// The configuration of a service that starts but whose dependencies do not answer.
-const DEAD_DEPENDENCIES: [(&str, &str); 3] = [
+const DEAD_DEPENDENCIES: [(&str, &str); 6] = [
     ("DATABASE_URL", DEAD_DATABASE_URL),
-    ("AWS_REGION", "us-east-1"),
-    ("AWS_ENDPOINT_URL_SQS", "http://127.0.0.1:1"),
+    VALID_ENVIRONMENT[1],
+    VALID_ENVIRONMENT[2],
+    VALID_ENVIRONMENT[3],
+    VALID_ENVIRONMENT[4],
+    VALID_ENVIRONMENT[5],
 ];
 
 /// Messages written outside a request.
@@ -49,15 +52,10 @@ async fn a_request_sequence_is_logged_as_json_with_the_request_id(pool: PgPool) 
     let url = database_url(&pool).await;
     let owned = stack_with(&url);
     let server = serve(&scratch, &as_pairs(&owned));
-    let headers = [
-        ("x-request-id", REQUEST_ID),
-        ("content-type", "application/json"),
-    ];
-    let body = r#"{"name":"Serve test","description":"Created through the spawned binary"}"#;
+    let headers = [("x-request-id", REQUEST_ID)];
 
     let ping = server.request("GET", "/ping", &headers, "");
     let health = server.request("GET", "/api/health", &headers, "");
-    let created = server.request("POST", "/api/example_api_resources", &headers, body);
     let unknown = server.request("GET", "/no-such-route", &headers, "");
     let finished = server.terminate();
 
@@ -68,7 +66,6 @@ async fn a_request_sequence_is_logged_as_json_with_the_request_id(pool: PgPool) 
         "{}",
         ping.head
     );
-    assert_eq!(created.status, 201, "{}", created.body);
     assert_eq!(unknown.status, 404);
     assert_eq!(finished.code, Some(0));
     assert_eq!(finished.stderr, "");
@@ -81,7 +78,7 @@ async fn a_request_sequence_is_logged_as_json_with_the_request_id(pool: PgPool) 
             .unwrap()
             .starts_with("127.0.0.1:")
     );
-    assert_eq!(listening["env"], "prod");
+    assert_eq!(listening["env"], "test");
     assert_eq!(listening["version"], env!("CARGO_PKG_VERSION"));
     for line in &finished.lines {
         for key in ["timestamp", "level", "message"] {
@@ -99,8 +96,7 @@ async fn a_request_sequence_is_logged_as_json_with_the_request_id(pool: PgPool) 
             .all(|line| line["span"]["request_id"] == REQUEST_ID),
         "{inside:?}"
     );
-    assert_eq!(messages_of(&finished.lines, "request completed").len(), 4);
-    assert_eq!(messages_of(&finished.lines, "domain event").len(), 1);
+    assert_eq!(messages_of(&finished.lines, "request completed").len(), 3);
 }
 
 #[test]
@@ -264,7 +260,7 @@ fn an_invalid_variable_is_one_json_entry_per_problem_and_exit_status_2() {
         .iter()
         .map(|line| line["variable"].as_str().unwrap())
         .collect();
-    assert_eq!(named, ["APP_PORT", "DATABASE_URL", "AWS_REGION"]);
+    assert_eq!(named, ["APP_PORT", "DATABASE_URL"]);
     for line in &lines {
         assert_eq!(line["message"], "invalid configuration");
         assert_eq!(line["level"], "ERROR");
@@ -295,7 +291,6 @@ fn unreachable_dependencies_do_not_stop_ping_and_health_names_them() {
     assert_eq!(health.status, 500);
     assert!(probe_took < Duration::from_secs(4), "{probe_took:?}");
     assert!(health.body.contains("Database"), "{}", health.body);
-    assert!(health.body.contains("Message broker"), "{}", health.body);
     assert!(!health.body.contains("Cache"), "{}", health.body);
     assert_eq!(finished.code, Some(0));
 }
@@ -304,7 +299,6 @@ fn unreachable_dependencies_do_not_stop_ping_and_health_names_them() {
 fn the_database_url_and_credentials_are_never_logged() {
     let scratch = Scratch::new();
     let mut variables = VALID_ENVIRONMENT.to_vec();
-    variables.push(("AWS_ENDPOINT_URL_SQS", "http://127.0.0.1:1"));
     variables[0] = ("DATABASE_URL", "postgres://app:s3cret-pass@127.0.0.1:1/app");
     let server = serve(&scratch, &variables);
     let _answer = server.get("/api/health");
@@ -323,18 +317,13 @@ async fn serve_applies_no_migration_to_a_database_that_was_never_migrated(pool: 
     let server = serve(&scratch, &as_pairs(&owned));
 
     let ping = server.get("/ping");
-    let list = server.get("/api/example_api_resources");
+    let health = server.get("/api/health");
     let finished = server.terminate();
 
     assert_eq!(ping.status, 200);
-    assert_eq!(list.status, 500, "{}", list.body);
-    assert!(
-        list.head.contains("content-type: application/problem+json"),
-        "{}",
-        list.head
-    );
+    assert_eq!(health.status, 204, "{}", health.body);
     assert_eq!(finished.code, Some(0));
-    for table in ["example_api_resources", "_sqlx_migrations"] {
+    for table in ["_sqlx_migrations"] {
         let found: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
             .bind(table)
             .fetch_one(&pool)
@@ -345,7 +334,7 @@ async fn serve_applies_no_migration_to_a_database_that_was_never_migrated(pool: 
 }
 
 #[sqlx::test(migrations = false)]
-async fn entries_inside_nested_spans_carry_the_request_id(pool: PgPool) {
+async fn entries_written_while_a_request_runs_carry_the_request_id(pool: PgPool) {
     let scratch = Scratch::new();
     let url = database_url(&pool).await;
     let mut owned = stack_with(&url);
@@ -358,7 +347,7 @@ async fn entries_inside_nested_spans_carry_the_request_id(pool: PgPool) {
     assert_eq!(health.status, 204, "{}", health.body);
     assert_eq!(finished.code, Some(0));
     // The one request is the only work between the start-up marker and the signal; entries of
-    // start-up (the AWS configuration is read in spans of its own) come before the marker.
+    // start-up come before the marker.
     let listening = finished
         .lines
         .iter()
@@ -368,12 +357,7 @@ async fn entries_inside_nested_spans_carry_the_request_id(pool: PgPool) {
         .iter()
         .position(|line| line["message"] == "shutdown signal received");
     let inside = &finished.lines[listening.unwrap().saturating_add(1)..signal.unwrap()];
-    assert!(
-        inside
-            .iter()
-            .any(|line| line["span"]["name"] != "http.request"),
-        "no entry was written inside a nested span: {inside:?}"
-    );
+    assert!(!inside.is_empty(), "the request wrote no entry");
     for line in inside {
         assert_eq!(line["spans"][0]["name"], "http.request", "{line}");
         assert_eq!(line["spans"][0]["request_id"], REQUEST_ID, "{line}");

@@ -8,6 +8,19 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
+use crate::config::app::AppArgs;
+use crate::config::auth::AuthArgs;
+use crate::config::avatars::AvatarsArgs;
+use crate::config::flags::FlagsArgs;
+use crate::config::gateway::GatewayArgs;
+use crate::config::kafka::KafkaArgs;
+use crate::config::limits::{LimitsArgs, RateLimitsArgs};
+use crate::config::mail::MailArgs;
+use crate::config::passkey::PasskeyArgs;
+use crate::config::social::SocialArgs;
+use crate::config::tokens::TokensArgs;
+use crate::config::valkey::ValkeyArgs;
+
 /// Service binary of the template: serves the API and runs the maintenance commands.
 #[derive(Debug, Parser)]
 #[command(name = "service", version, about)]
@@ -32,6 +45,72 @@ pub enum Command {
     GraphqlExport(ExportArgs),
     /// Ask a running service whether it is alive (on the loopback interface or the `APP_HOST` address).
     Healthcheck(HealthcheckArgs),
+    /// Publish the unpublished outbox rows to Kafka until stopped.
+    OutboxRelay,
+    /// Send the pending mails over SMTP until stopped.
+    MailRelay,
+    /// Consume the domain events and run their subscribers until stopped.
+    Consume,
+    /// Delete the expired and the published rows that are past their retention.
+    Reap(ReapArgs),
+    /// Republish the messages of a dead-letter topic.
+    Redrive(RedriveArgs),
+    /// Publish the outbox rows of a time range again.
+    ReplayOutbox(ReplayArgs),
+}
+
+impl Command {
+    /// The name of the subcommand as it is typed.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Serve(_) => "serve",
+            Self::Migrate(_) => "migrate",
+            Self::CheckConfig(_) => "check-config",
+            Self::OpenapiExport(_) => "openapi-export",
+            Self::GraphqlExport(_) => "graphql-export",
+            Self::Healthcheck(_) => "healthcheck",
+            Self::OutboxRelay => "outbox-relay",
+            Self::MailRelay => "mail-relay",
+            Self::Consume => "consume",
+            Self::Reap(_) => "reap",
+            Self::Redrive(_) => "redrive",
+            Self::ReplayOutbox(_) => "replay-outbox",
+        }
+    }
+}
+
+/// Arguments of `reap`.
+#[derive(Debug, Clone, Args)]
+pub struct ReapArgs {
+    /// Delete only the rows older than this instant (RFC 3339); the retention of each table when absent.
+    #[arg(long)]
+    pub before: Option<String>,
+}
+
+/// Arguments of `redrive`.
+#[derive(Debug, Clone, Args)]
+pub struct RedriveArgs {
+    /// The topic whose dead-letter topic is read.
+    #[arg(long)]
+    pub topic: String,
+    /// The most messages to republish.
+    #[arg(long)]
+    pub limit: u32,
+    /// List the messages without republishing them.
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+/// Arguments of `replay-outbox`.
+#[derive(Debug, Clone, Args)]
+pub struct ReplayArgs {
+    /// First instant of the range (RFC 3339).
+    #[arg(long)]
+    pub from: String,
+    /// Last instant of the range (RFC 3339).
+    #[arg(long)]
+    pub to: String,
 }
 
 /// What `service migrate` does besides applying the pending migrations.
@@ -88,48 +167,6 @@ pub struct ServeArgs {
     /// Settings of the PostgreSQL pool.
     #[command(flatten)]
     pub database: DatabaseArgs,
-    /// AWS region of the message broker (required).
-    #[arg(long = "aws-region", env = "AWS_REGION", hide_env_values = true)]
-    pub aws_region: Option<String>,
-    /// `http://` or `https://` endpoint of SQS (default: the regional AWS endpoint).
-    #[arg(
-        long = "aws-endpoint-url-sqs",
-        env = "AWS_ENDPOINT_URL_SQS",
-        hide_env_values = true
-    )]
-    pub aws_endpoint_url_sqs: Option<String>,
-    /// Access key id; only validated as a pair with the secret, the AWS SDK reads it itself.
-    #[arg(long, env = "AWS_ACCESS_KEY_ID", hide_env_values = true, hide = true)]
-    pub aws_access_key_id: Option<String>,
-    /// Secret access key; only validated as a pair with the key id, the AWS SDK reads it itself.
-    #[arg(
-        long,
-        env = "AWS_SECRET_ACCESS_KEY",
-        hide_env_values = true,
-        hide = true
-    )]
-    pub aws_secret_access_key: Option<String>,
-    /// Timeout of establishing an SQS connection (default 500ms).
-    #[arg(
-        long = "sqs-connect-timeout",
-        env = "SQS_CONNECT_TIMEOUT",
-        hide_env_values = true
-    )]
-    pub sqs_connect_timeout: Option<String>,
-    /// Timeout of one SQS attempt and of the whole operation (default 2s).
-    #[arg(
-        long = "sqs-operation-timeout",
-        env = "SQS_OPERATION_TIMEOUT",
-        hide_env_values = true
-    )]
-    pub sqs_operation_timeout: Option<String>,
-    /// SQS attempts per operation, 1 to 5 (default 1).
-    #[arg(
-        long = "sqs-max-attempts",
-        env = "SQS_MAX_ATTEMPTS",
-        hide_env_values = true
-    )]
-    pub sqs_max_attempts: Option<String>,
     /// Timeout of one health probe (default 3s).
     #[arg(
         long = "health-probe-timeout",
@@ -158,6 +195,45 @@ pub struct ServeArgs {
         hide_env_values = true
     )]
     pub shutdown_grace_period: Option<String>,
+    /// Application identity, public URLs and CORS.
+    #[command(flatten)]
+    pub app: AppArgs,
+    /// Valkey connection and read cache.
+    #[command(flatten)]
+    pub valkey: ValkeyArgs,
+    /// Token issuer, sessions, lockout and keys.
+    #[command(flatten)]
+    pub auth: AuthArgs,
+    /// Token lifetimes and lengths.
+    #[command(flatten)]
+    pub tokens: TokensArgs,
+    /// Social sign-in providers.
+    #[command(flatten)]
+    pub social: SocialArgs,
+    /// Passkey relying party.
+    #[command(flatten)]
+    pub passkey: PasskeyArgs,
+    /// Avatar storage and limits.
+    #[command(flatten)]
+    pub avatars: AvatarsArgs,
+    /// Mail sender and SMTP relay.
+    #[command(flatten)]
+    pub mail: MailArgs,
+    /// Kafka and event delivery.
+    #[command(flatten)]
+    pub kafka: KafkaArgs,
+    /// Feature flags.
+    #[command(flatten)]
+    pub flags: FlagsArgs,
+    /// Batch limits.
+    #[command(flatten)]
+    pub limits: LimitsArgs,
+    /// The in-app rate limiters.
+    #[command(flatten)]
+    pub rate_limits: RateLimitsArgs,
+    /// Gateway trust.
+    #[command(flatten)]
+    pub gateway: GatewayArgs,
 }
 
 /// Settings of `migrate` and `migrate revert`.

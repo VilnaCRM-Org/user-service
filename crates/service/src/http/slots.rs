@@ -1,0 +1,84 @@
+//! One set of routes per feature area, merged into the REST router.
+//!
+//! A feature story fills the function of its area with its routes and leaves the other areas as
+//! they are. Every function returns a router without state; the state is supplied once, by the
+//! router assembly.
+
+use utoipa_axum::router::OpenApiRouter;
+
+use crate::http::AppState;
+
+/// Routes of sign-in, token refresh and sign-out.
+#[must_use]
+pub fn auth() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
+/// Routes of registration, confirmation, reads and deletion of users.
+#[must_use]
+pub fn users() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
+/// Routes of two-factor authentication.
+#[must_use]
+pub fn two_factor() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
+/// Routes of profile and e-mail changes.
+#[must_use]
+pub fn profile() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
+/// Routes of password reset.
+#[must_use]
+pub fn reset() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
+/// Routes of passkeys.
+#[must_use]
+pub fn passkeys() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
+/// Routes of social sign-in and identity linking.
+#[must_use]
+pub fn social() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
+/// Routes of avatars.
+#[must_use]
+pub fn avatars() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
+/// Routes of the OAuth 2 authorization server.
+#[must_use]
+pub fn oauth() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
+/// The routes of every area, merged.
+#[must_use]
+pub fn routes() -> OpenApiRouter<AppState> {
+    [
+        auth(),
+        users(),
+        two_factor(),
+        profile(),
+        reset(),
+        passkeys(),
+        social(),
+        avatars(),
+        oauth(),
+    ]
+    .into_iter()
+    .fold(OpenApiRouter::new(), OpenApiRouter::merge)
+}
+
+#[cfg(test)]
+mod tests;

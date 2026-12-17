@@ -55,7 +55,8 @@ pub(crate) struct AppWorld {
 
 /// The configuration as the binary reads it from the environment.
 fn base_config() -> Config {
-    let Command::Serve(args) = Cli::parse_from(["service", "serve"]).command else {
+    let Command::Serve(args) = Cli::parse_from(["service", "serve", "--app-env", "dev"]).command
+    else {
         panic!("`serve` arguments expected");
     };
     let mut config = Config::from_args(args).expect("valid configuration");
@@ -63,8 +64,6 @@ fn base_config() -> Config {
     // needs to open the first connection, so the budgets are long and keep the order the
     // configuration requires (request > probe >= acquire and operation).
     config.database.acquire_timeout = Duration::from_secs(30);
-    config.sqs.connect_timeout = Duration::from_secs(10);
-    config.sqs.operation_timeout = Duration::from_secs(30);
     config.health_probe_timeout = Duration::from_secs(40);
     config.request_timeout = Duration::from_secs(60);
     config
@@ -182,7 +181,7 @@ impl AppWorld {
         let url = self.database_url().await;
         let mut config = base_config();
         config.database.url = url;
-        let mut adapters = Adapters::connect(&config).await.expect("production wiring");
+        let mut adapters = Adapters::connect(&config).expect("production wiring");
         for dependency in &self.failing {
             adapters = adapters.with_probe(Arc::new(StubProbe::failing(*dependency)));
         }
@@ -215,13 +214,13 @@ impl AppWorld {
         self.reply = Some(reply);
     }
 
-    /// Remembers the id of a created resource: a 201 body or a GraphQL mutation result.
+    /// Remembers the id of a created resource: the body of a 201.
     fn record(&mut self, reply: &Reply) {
         let json = reply.json();
         let created = if reply.status == 201 {
             json.get("id")
         } else {
-            json.pointer("/data/createExampleApiResource/id")
+            None
         };
         if let Some(id) = created.and_then(Value::as_str) {
             self.created.push(id.to_owned());

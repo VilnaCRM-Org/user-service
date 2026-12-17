@@ -15,27 +15,6 @@ fn json_document() -> Value {
     "HealthCheck",
     ("Checks the health of the service.", "Returns 204 when the database, the cache and the message broker respond. Returns a 500 problem document that lists every failing dependency otherwise.", "204 500 default")
 )]
-#[case(
-    "/api/example_api_resources",
-    "get",
-    "api_example_api_resources_get",
-    "ExampleApiResource",
-    ("Retrieves the collection of ExampleApiResource resources.", "Returns one page of resources, newest first.", "200 400 422 default")
-)]
-#[case(
-    "/api/example_api_resources",
-    "post",
-    "api_example_api_resources_post",
-    "ExampleApiResource",
-    ("Creates an ExampleApiResource resource.", "Validates the input, stores the resource and returns it.", "201 400 413 415 422 default")
-)]
-#[case(
-    "/api/example_api_resources/{id}",
-    "get",
-    "api_example_api_resources_id_get",
-    "ExampleApiResource",
-    ("Retrieves an ExampleApiResource resource.", "Returns the resource identified by id.", "200 400 404 default")
-)]
 fn documents_every_operation(
     #[case] path: &str,
     #[case] method: &str,
@@ -70,7 +49,7 @@ fn documents_every_operation(
 }
 
 #[test]
-fn documents_exactly_the_four_operations() {
+fn documents_exactly_the_health_operation() {
     let json = json_document();
     let mut operations = Vec::new();
     for (path, item) in json["paths"].as_object().unwrap() {
@@ -79,15 +58,7 @@ fn documents_exactly_the_four_operations() {
         }
     }
 
-    assert_eq!(
-        operations,
-        [
-            "get /api/example_api_resources",
-            "post /api/example_api_resources",
-            "get /api/example_api_resources/{id}",
-            "get /api/health",
-        ]
-    );
+    assert_eq!(operations, ["get /api/health"]);
 }
 
 #[test]
@@ -152,7 +123,6 @@ fn carries_the_server_the_tags_and_no_security_scheme() {
     assert_eq!(
         json["tags"],
         json!([
-            { "name": "ExampleApiResource", "description": "Template example resource endpoints." },
             { "name": "HealthCheck", "description": "Runtime health-check endpoints." },
         ])
     );
@@ -161,37 +131,12 @@ fn carries_the_server_the_tags_and_no_security_scheme() {
 }
 
 #[test]
-fn defines_exactly_the_five_schemas() {
+fn defines_exactly_the_three_schemas() {
     let json = json_document();
     let schemas = json["components"]["schemas"].as_object().unwrap();
 
     let names: Vec<&str> = schemas.keys().map(String::as_str).collect();
-    assert_eq!(
-        names,
-        [
-            "CreateExampleApiResourceRequest",
-            "DependencyFailure",
-            "ExampleApiResource",
-            "Problem",
-            "Violation"
-        ]
-    );
-    assert_eq!(
-        schemas["CreateExampleApiResourceRequest"]["additionalProperties"],
-        false
-    );
-    assert_eq!(
-        schemas["ExampleApiResource"]["properties"]["id"]["format"],
-        "uuid"
-    );
-}
-
-#[test]
-fn the_create_response_documents_the_location_header() {
-    let json = json_document();
-
-    let created = &json["paths"]["/api/example_api_resources"]["post"]["responses"]["201"];
-    assert!(created["headers"]["location"].is_object());
+    assert_eq!(names, ["DependencyFailure", "Problem", "Violation"]);
 }
 
 #[test]

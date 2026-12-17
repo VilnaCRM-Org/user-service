@@ -16,6 +16,7 @@ pub mod check_config;
 pub mod export;
 pub mod healthcheck;
 pub mod migrate;
+pub mod not_wired;
 pub mod serve;
 
 /// Exit status of a command that failed while running.
@@ -35,6 +36,12 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
             export::run(|| Ok::<_, Infallible>(schema::sdl()), &args, stdout, stderr)
         }
         Command::Healthcheck(args) => healthcheck::run(&args),
+        unwired @ (Command::OutboxRelay
+        | Command::MailRelay
+        | Command::Consume
+        | Command::Reap(_)
+        | Command::Redrive(_)
+        | Command::ReplayOutbox(_)) => not_wired::run(unwired.name(), stderr),
     }
 }
 

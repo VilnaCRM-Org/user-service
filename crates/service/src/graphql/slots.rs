@@ -1,0 +1,94 @@
+//! One query object and one mutation object per feature area, merged into the roots of the schema.
+//!
+//! A feature story replaces the placeholder of its area with its own object by a single line
+//! (`pub type <Area>Query = <crate>::graphql::<Area>Query;`) and leaves the other areas as they are.
+#![expect(
+    clippy::useless_let_if_seq,
+    reason = "the `MergedObject` derive of async-graphql expands to a `let mut` followed by an `if`"
+)]
+
+use async_graphql::{EmptyMutation, MergedObject};
+
+/// What an area contributes until its story fills it: an object without fields, which merges into
+/// the root and adds nothing.
+pub type Placeholder = EmptyMutation;
+
+/// Query object of the `Auth` area.
+pub type AuthQuery = Placeholder;
+/// Mutation object of the `Auth` area.
+pub type AuthMutation = Placeholder;
+/// Query object of the `Users` area.
+pub type UsersQuery = Placeholder;
+/// Mutation object of the `Users` area.
+pub type UsersMutation = Placeholder;
+/// Query object of the `TwoFactor` area.
+pub type TwoFactorQuery = Placeholder;
+/// Mutation object of the `TwoFactor` area.
+pub type TwoFactorMutation = Placeholder;
+/// Query object of the `Profile` area.
+pub type ProfileQuery = Placeholder;
+/// Mutation object of the `Profile` area.
+pub type ProfileMutation = Placeholder;
+/// Query object of the `Reset` area.
+pub type ResetQuery = Placeholder;
+/// Mutation object of the `Reset` area.
+pub type ResetMutation = Placeholder;
+/// Query object of the `Passkeys` area.
+pub type PasskeysQuery = Placeholder;
+/// Mutation object of the `Passkeys` area.
+pub type PasskeysMutation = Placeholder;
+/// Query object of the `Social` area.
+pub type SocialQuery = Placeholder;
+/// Mutation object of the `Social` area.
+pub type SocialMutation = Placeholder;
+/// Query object of the `Avatars` area.
+pub type AvatarsQuery = Placeholder;
+/// Mutation object of the `Avatars` area.
+pub type AvatarsMutation = Placeholder;
+/// Query object of the `Oauth` area.
+pub type OauthQuery = Placeholder;
+/// Mutation object of the `Oauth` area.
+pub type OauthMutation = Placeholder;
+
+/// The query objects of every area.
+#[derive(MergedObject, Default)]
+pub struct QuerySlots(
+    AuthQuery,
+    UsersQuery,
+    TwoFactorQuery,
+    ProfileQuery,
+    ResetQuery,
+    PasskeysQuery,
+    SocialQuery,
+    AvatarsQuery,
+    OauthQuery,
+);
+
+/// The mutation objects of every area.
+#[derive(MergedObject, Default)]
+pub struct MutationSlots(
+    AuthMutation,
+    UsersMutation,
+    TwoFactorMutation,
+    ProfileMutation,
+    ResetMutation,
+    PasskeysMutation,
+    SocialMutation,
+    AvatarsMutation,
+    OauthMutation,
+);
+
+impl std::fmt::Debug for QuerySlots {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QuerySlots").finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for MutationSlots {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MutationSlots").finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests;

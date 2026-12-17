@@ -2,41 +2,12 @@ use async_graphql::Request;
 
 use super::*;
 
-const EXPECTED_SDL: &str = r#""Input of the create mutation."
-input CreateExampleApiResourceInput {
-  "Description."
-  description: String!
-  "Name."
-  name: String!
-}
-
-"Template example resource."
-type ExampleApiResource {
-  "Description."
-  description: String!
-  "Identifier."
-  id: ID!
-  "Name."
-  name: String!
-}
-
-"Mutation root."
+const EXPECTED_SDL: &str = r#""Mutation root."
 type Mutation {
-  "Creates an example API resource."
-  createExampleApiResource(input: CreateExampleApiResourceInput!): ExampleApiResource!
 }
 
 "Query root."
 type Query {
-  "Retrieves an example API resource by id."
-  exampleApiResource(id: ID!): ExampleApiResource
-  "Retrieves one page of example API resources, newest first."
-  exampleApiResources(
-    "Number of items per page, from 1 to 100."
-    itemsPerPage: Int! = 30,
-    "Page number, from 1."
-    page: Int! = 1
-  ): [ExampleApiResource!]!
 }
 
 "Directs the executor to include this field or fragment only when the `if` argument is true."
@@ -55,18 +26,14 @@ fn the_sdl_is_the_documented_schema() {
 }
 
 #[test]
-fn the_sdl_has_the_three_operations_and_nothing_else_to_call() {
+fn the_sdl_has_no_operation_until_a_feature_story_adds_one() {
     let text = sdl();
 
-    assert!(text.contains("exampleApiResource(id: ID!)"));
-    assert!(text.contains("exampleApiResources("));
-    assert!(text.contains("createExampleApiResource(input: CreateExampleApiResourceInput!)"));
     for absent in [
         "node",
         "Connection",
-        "update",
-        "delete",
         "type Subscription",
+        "ExampleApiResource",
     ] {
         assert!(!text.contains(absent), "the SDL contains `{absent}`");
     }

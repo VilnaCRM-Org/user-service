@@ -1,19 +1,19 @@
-//! The merged GraphQL schema: one root per operation type, one field per bounded context.
+//! The merged GraphQL schema: one root per operation type, one merged object per feature area.
 #![expect(
     clippy::useless_let_if_seq,
     reason = "the MergedObject derive expands to code that triggers this lint"
 )]
 
+use crate::graphql::slots::{MutationSlots, QuerySlots};
 use async_graphql::{EmptySubscription, MergedObject, SDLExportOptions, Schema, SchemaBuilder};
-use some_module_application::graphql::{ExampleApiResourceMutation, ExampleApiResourceQuery};
 
 /// Query root.
 #[derive(Debug, MergedObject, Default)]
-pub struct Query(ExampleApiResourceQuery);
+pub struct Query(QuerySlots);
 
 /// Mutation root.
 #[derive(Debug, MergedObject, Default)]
-pub struct Mutation(ExampleApiResourceMutation);
+pub struct Mutation(MutationSlots);
 
 /// The schema type of the service: no subscription.
 pub type ApiSchema = Schema<Query, Mutation, EmptySubscription>;

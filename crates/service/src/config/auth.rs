@@ -1,0 +1,52 @@
+//! Authentication: token issuer, session and cookie lifetimes, the sign-in lockout and the keys.
+
+use std::time::Duration;
+
+use super::catalogue::{Fallback, group};
+use super::read::{self, Secret};
+
+group! {
+    /// The arguments of the authentication group.
+    AuthArgs, AuthSettings, AUTH {
+        jwt_issuer: String = "JWT_ISSUER" "jwt-issuer", Fallback::Value("vilnacrm-user-service"), read::non_empty,
+            "Issuer claim of every access token";
+        jwt_audience: String = "JWT_AUDIENCE" "jwt-audience", Fallback::Value("vilnacrm-api"), read::non_empty,
+            "Audience claim of every access token";
+        jwt_token_ttl: Duration = "JWT_TOKEN_TTL" "jwt-token-ttl", Fallback::Value("3600"), read::seconds(1..=31_536_000),
+            "Seconds a JWT stays valid";
+        access_token_ttl: Duration = "AUTH_ACCESS_TOKEN_TTL_SECONDS" "auth-access-token-ttl-seconds", Fallback::Value("900"), read::seconds(1..=86_400),
+            "Seconds an access token of a session stays valid";
+        standard_session_ttl: Duration = "AUTH_STANDARD_SESSION_TTL_SECONDS" "auth-standard-session-ttl-seconds", Fallback::Value("900"), read::seconds(1..=31_536_000),
+            "Seconds a session without remember-me lasts";
+        remember_me_session_ttl: Duration = "AUTH_REMEMBER_ME_SESSION_TTL_SECONDS" "auth-remember-me-session-ttl-seconds", Fallback::Value("2592000"), read::seconds(1..=31_536_000),
+            "Seconds a remember-me session lasts";
+        standard_cookie_max_age: Duration = "AUTH_STANDARD_COOKIE_MAX_AGE" "auth-standard-cookie-max-age", Fallback::Value("900"), read::seconds(1..=31_536_000),
+            "Max-Age of the cookie of a session without remember-me";
+        remember_me_cookie_max_age: Duration = "AUTH_REMEMBER_ME_COOKIE_MAX_AGE" "auth-remember-me-cookie-max-age", Fallback::Value("2592000"), read::seconds(1..=31_536_000),
+            "Max-Age of the cookie of a remember-me session";
+        lockout_max_attempts: u32 = "SIGNIN_LOCKOUT_MAX_ATTEMPTS" "signin-lockout-max-attempts", Fallback::Value("20"), read::int(1..=1_000_000),
+            "Failed sign-ins inside the window that lock the account";
+        lockout_duration: Duration = "SIGNIN_LOCKOUT_SECONDS" "signin-lockout-seconds", Fallback::Value("900"), read::seconds(1..=31_536_000),
+            "Seconds a locked account stays locked";
+        lockout_attempt_window: Duration = "SIGNIN_LOCKOUT_ATTEMPT_WINDOW_SECONDS" "signin-lockout-attempt-window-seconds", Fallback::Value("3600"), read::seconds(1..=31_536_000),
+            "Seconds a failed sign-in counts towards the lockout";
+        jwt_private_key_file: String = "JWT_PRIVATE_KEY_FILE" "jwt-private-key-file", Fallback::Value("/run/secrets/jwt/private.pem"), read::non_empty,
+            "Path of the mounted PEM private key that signs the access tokens";
+        jwt_public_key_file: String = "JWT_PUBLIC_KEY_FILE" "jwt-public-key-file", Fallback::Value("/run/secrets/jwt/public.pem"), read::non_empty,
+            "Path of the mounted PEM public key that verifies the access tokens";
+        oauth_private_key_file: String = "OAUTH_PRIVATE_KEY_FILE" "oauth-private-key-file", Fallback::Value("/run/secrets/oauth/private.pem"), read::non_empty,
+            "Path of the mounted PEM private key of the OAuth authorization server (PHP `OAUTH_PRIVATE_KEY`)";
+        oauth_public_key_file: String = "OAUTH_PUBLIC_KEY_FILE" "oauth-public-key-file", Fallback::Value("/run/secrets/oauth/public.pem"), read::non_empty,
+            "Path of the mounted PEM public key of the OAuth authorization server (PHP `OAUTH_PUBLIC_KEY`)";
+        oauth_passphrase: Secret = "OAUTH_PASSPHRASE" "oauth-passphrase", Fallback::Value(""), read::secret,
+            "Passphrase of the OAuth private key; empty when the key has none";
+        oauth_encryption_key: Secret = "OAUTH_ENCRYPTION_KEY" "oauth-encryption-key", Fallback::Value(""), read::secret,
+            "Key that encrypts authorization codes and refresh tokens; a non-development value is required in prod";
+        oauth_enable_implicit_grant: bool = "OAUTH_ENABLE_IMPLICIT_GRANT" "oauth-enable-implicit-grant", Fallback::Value("0"), read::flag,
+            "Whether the implicit grant is enabled";
+        oauth_persist_access_token: bool = "OAUTH_PERSIST_ACCESS_TOKEN" "oauth-persist-access-token", Fallback::Value("1"), read::flag,
+            "Whether issued access tokens are stored";
+        two_factor_encryption_key: Secret = "TWO_FACTOR_ENCRYPTION_KEY" "two-factor-encryption-key", Fallback::Value(""), read::secret,
+            "Key that encrypts the two-factor secrets; a non-development value is required in prod";
+    }
+}

@@ -103,7 +103,7 @@ async fn bind(config: &Config) -> std::io::Result<TcpListener> {
 /// Wires the application, binds, serves and drains. Nothing here contacts a dependency.
 async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     let signals = Signals::install()?;
-    let adapters = Adapters::connect(config).await?;
+    let adapters = Adapters::connect(config)?;
     let router = bootstrap::router(adapters, config)?;
     let listener = bind(config).await?;
     let addr = listener.local_addr()?;

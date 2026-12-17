@@ -10,7 +10,6 @@ use serde_json::Value;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
-use test_support::repository::InMemoryExampleApiResourceRepository;
 
 use crate::bootstrap::{Adapters, event_bus, router};
 use crate::cli::ServeArgs;
@@ -19,8 +18,6 @@ use crate::graphql::handler::EXPLORER_CONTENT_SECURITY_POLICY;
 use crate::http::docs::DOCS_CONTENT_SECURITY_POLICY;
 use crate::http::security_headers::DEFAULT_CONTENT_SECURITY_POLICY;
 use tower::ServiceExt as _;
-
-const MISSING_ID: &str = "00000000-0000-7000-8000-0000000000ff";
 
 /// Method, path, body, expected status and expected content security policy.
 type Route<'a> = (Method, String, Option<&'a str>, StatusCode, &'a str);
@@ -34,10 +31,14 @@ struct Answer {
 fn config(app_env: &str) -> Config {
     let mut args = ServeArgs {
         app_env: Some(app_env.to_owned()),
-        aws_region: Some("us-east-1".to_owned()),
         ..ServeArgs::default()
     };
     args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
+    args.app.secret = Some("a-production-application-secret".to_owned());
+    args.app.frontend_base_url = Some("https://app.example.com".to_owned());
+    args.auth.oauth_encryption_key = Some("a-production-oauth-key".to_owned());
+    args.auth.two_factor_encryption_key = Some("a-production-two-factor-key".to_owned());
+    args.mail.payload_encryption_key = Some("a-production-mail-key".to_owned());
     Config::from_args(args).unwrap()
 }
 
@@ -45,10 +46,8 @@ fn adapters() -> Adapters {
     let probes: Vec<Arc<dyn HealthProbe>> = vec![
         Arc::new(StubProbe::healthy(Dependency::Database)),
         Arc::new(StubProbe::healthy(Dependency::Cache)),
-        Arc::new(StubProbe::healthy(Dependency::MessageBroker)),
     ];
     Adapters {
-        repository: Arc::new(InMemoryExampleApiResourceRepository::new()),
         probes,
         event_bus: event_bus(),
         clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
@@ -96,31 +95,8 @@ fn assert_common_headers(answer: &Answer, policy: &str, route: &str) {
 
 #[tokio::test]
 async fn every_route_carries_the_request_id_and_the_security_headers() {
-    let graphql = r#"{"query":"{ exampleApiResources { id } }"}"#;
-    let create = r#"{"name":"Name","description":"Description"}"#;
-    let resource = format!("/api/example_api_resources/{MISSING_ID}");
+    let graphql = r#"{"query":"{ __typename }"}"#;
     let routes: Vec<Route<'_>> = vec![
-        (
-            Method::POST,
-            "/api/example_api_resources".into(),
-            Some(create),
-            StatusCode::CREATED,
-            DEFAULT_CONTENT_SECURITY_POLICY,
-        ),
-        (
-            Method::GET,
-            resource,
-            None,
-            StatusCode::NOT_FOUND,
-            DEFAULT_CONTENT_SECURITY_POLICY,
-        ),
-        (
-            Method::GET,
-            "/api/example_api_resources".into(),
-            None,
-            StatusCode::OK,
-            DEFAULT_CONTENT_SECURITY_POLICY,
-        ),
         (
             Method::POST,
             "/api/graphql".into(),
@@ -193,7 +169,7 @@ async fn every_route_carries_the_request_id_and_the_security_headers() {
         ),
         (
             Method::DELETE,
-            "/api/example_api_resources".into(),
+            "/api/health".into(),
             None,
             StatusCode::METHOD_NOT_ALLOWED,
             DEFAULT_CONTENT_SECURITY_POLICY,
@@ -224,11 +200,7 @@ async fn an_unknown_route_is_the_404_problem() {
 
 #[tokio::test]
 async fn a_wrong_method_is_the_405_problem_with_the_allowed_methods() {
-    let answer = send(
-        "test",
-        request(Method::DELETE, "/api/example_api_resources", None),
-    )
-    .await;
+    let answer = send("test", request(Method::DELETE, "/api/health", None)).await;
 
     assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(
@@ -242,7 +214,7 @@ async fn a_wrong_method_is_the_405_problem_with_the_allowed_methods() {
         .map(str::trim)
         .collect();
     allowed.sort_unstable();
-    assert_eq!(allowed, ["GET", "HEAD", "POST"]);
+    assert_eq!(allowed, ["GET", "HEAD"]);
     let body: Value = serde_json::from_str(&answer.body).unwrap();
     assert_eq!(body["status"], 405);
 }
@@ -271,13 +243,12 @@ async fn a_body_over_the_limit_is_the_413_problem() {
     let mut config = config("test");
     config.max_body_bytes = 1024;
     let app = router(adapters(), &config).unwrap();
-    let body = format!(r#"{{"name":"{}","description":"d"}}"#, "x".repeat(2048));
+    let body = format!(
+        r#"{{"query":"{{ __typename }}","padding":"{}"}}"#,
+        "x".repeat(2048)
+    );
 
-    let answer = send_to(
-        &app,
-        request(Method::POST, "/api/example_api_resources", Some(&body)),
-    )
-    .await;
+    let answer = send_to(&app, request(Method::POST, "/api/graphql", Some(&body))).await;
 
     assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(
@@ -338,12 +309,11 @@ async fn the_other_routes_behave_the_same_in_every_mode() {
     let probes = [
         (Method::GET, "/ping", None),
         (Method::GET, "/api/health", None),
-        (Method::GET, "/api/example_api_resources", None),
         (Method::GET, "/api/unknown", None),
         (
             Method::POST,
             "/api/graphql",
-            Some(r#"{"query":"{ exampleApiResources { id } }"}"#),
+            Some(r#"{"query":"{ __typename }"}"#),
         ),
     ];
     for (method, path, body) in probes {
@@ -377,12 +347,7 @@ async fn a_valid_inbound_request_id_is_kept_and_an_invalid_one_is_replaced() {
 #[tokio::test]
 async fn no_response_is_compressed_and_no_other_protocol_is_advertised() {
     let app = router(adapters(), &config("test")).unwrap();
-    for path in [
-        "/ping",
-        "/api/example_api_resources",
-        "/api/docs/swagger-ui-bundle.js",
-        "/api/unknown",
-    ] {
+    for path in ["/ping", "/api/docs/swagger-ui-bundle.js", "/api/unknown"] {
         let mut bodies = Vec::new();
         for accept_encoding in [None, Some("gzip, deflate, br, zstd")] {
             let mut builder = Request::get(path);

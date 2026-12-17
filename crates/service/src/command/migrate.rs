@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
-use sqlx::migrate::Migrate as _;
+use sqlx::migrate::{Migrate as _, Migrator};
 use sqlx::{ConnectOptions as _, PgPool};
 use tokio::runtime::Runtime;
 use tokio::time::Instant;
@@ -75,15 +75,23 @@ fn execute(
     wait_for_database(&runtime, &pool, wait, stderr)?;
     match action {
         None => {
-            let applied = runtime.block_on(apply(&pool))?;
+            let applied = runtime.block_on(apply(&pool, &MIGRATOR))?;
             writeln!(stdout, "applied {applied} migration(s)")?;
         }
-        Some(MigrateAction::Revert) => match runtime.block_on(revert(&pool))? {
-            Some(version) => writeln!(stdout, "reverted {version}")?,
-            None => writeln!(stdout, "nothing to revert")?,
-        },
+        Some(MigrateAction::Revert) => {
+            let version = runtime.block_on(revert(&pool, &MIGRATOR))?;
+            report_revert(version, stdout)?;
+        }
     }
     Ok(())
+}
+
+/// Writes `reverted <version>` or `nothing to revert`.
+fn report_revert(version: Option<i64>, stdout: &mut dyn Write) -> io::Result<()> {
+    match version {
+        Some(version) => writeln!(stdout, "reverted {version}"),
+        None => writeln!(stdout, "nothing to revert"),
+    }
 }
 
 /// Tries to open a connection, one attempt per second, until the wait timeout has elapsed, and
@@ -150,40 +158,51 @@ fn attempt(
     Err(error.into())
 }
 
-/// Applies every pending migration and returns how many were applied.
-async fn apply(pool: &PgPool) -> Result<usize, Box<dyn Error>> {
+/// Applies every pending migration of `migrator` and returns how many were applied.
+///
+/// # Errors
+///
+/// Returns the error of the database or of a migration.
+pub async fn apply(pool: &PgPool, migrator: &Migrator) -> Result<usize, Box<dyn Error>> {
     let mut connection = pool.acquire().await?;
     connection
-        .ensure_migrations_table(&MIGRATOR.table_name)
+        .ensure_migrations_table(&migrator.table_name)
         .await?;
     let before = connection
-        .list_applied_migrations(&MIGRATOR.table_name)
+        .list_applied_migrations(&migrator.table_name)
         .await?
         .len();
-    MIGRATOR.run(&mut *connection).await?;
+    migrator.run(&mut *connection).await?;
     let after = connection
-        .list_applied_migrations(&MIGRATOR.table_name)
+        .list_applied_migrations(&migrator.table_name)
         .await?
         .len();
     Ok(after.saturating_sub(before))
 }
 
-/// Reverts the most recently applied migration and returns its version, or `None` when no
-/// migration is applied.
-async fn revert(pool: &PgPool) -> Result<Option<i64>, Box<dyn Error>> {
+/// Reverts the most recently applied migration of `migrator` and returns its version, or `None`
+/// when no migration is applied.
+///
+/// # Errors
+///
+/// Returns the error of the database or of the down migration.
+pub async fn revert(pool: &PgPool, migrator: &Migrator) -> Result<Option<i64>, Box<dyn Error>> {
     let mut connection = pool.acquire().await?;
     connection
-        .ensure_migrations_table(&MIGRATOR.table_name)
+        .ensure_migrations_table(&migrator.table_name)
         .await?;
     let applied = connection
-        .list_applied_migrations(&MIGRATOR.table_name)
+        .list_applied_migrations(&migrator.table_name)
         .await?;
     let Some(latest) = applied.last() else {
         return Ok(None);
     };
     // `undo` reverts every applied version above its target; the latest is the highest applied.
-    MIGRATOR
+    migrator
         .undo(&mut *connection, latest.version.saturating_sub(1))
         .await?;
     Ok(Some(latest.version))
 }
+
+#[cfg(test)]
+mod tests;

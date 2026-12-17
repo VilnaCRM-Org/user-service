@@ -11,6 +11,8 @@ mod healthcheck;
 #[cfg(test)]
 mod migrate;
 #[cfg(test)]
+mod migrations;
+#[cfg(test)]
 mod panic;
 #[cfg(test)]
 mod serve;

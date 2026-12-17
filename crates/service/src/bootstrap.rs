@@ -10,7 +10,7 @@ use axum::Router;
 use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
-use health_check_infrastructure::{CacheProbe, PostgresProbe, SqsProbe};
+use health_check_infrastructure::{CacheProbe, PostgresProbe};
 use shared_domain::{Clock, CommandBus, EventBus, QueryBus, UuidGenerator};
 use shared_infrastructure::bus::{
     DuplicateHandler, InMemoryCommandBus, InMemoryEventBus, InMemoryQueryBus,
@@ -18,15 +18,7 @@ use shared_infrastructure::bus::{
 use shared_infrastructure::cache::MokaCache;
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::id::UuidV7Generator;
-use shared_infrastructure::messaging::sqs_client;
 use shared_infrastructure::persistence::connect_lazy;
-use some_module_application::http::SomeModuleState;
-use some_module_application::{
-    AuditExampleApiResourceCreated, CreateExampleApiResourceHandler, GetExampleApiResourceHandler,
-    ListExampleApiResourcesHandler,
-};
-use some_module_domain::ExampleApiResourceRepository;
-use some_module_infrastructure::PgExampleApiResourceRepository;
 
 use crate::config::Config;
 use crate::graphql::schema;
@@ -36,9 +28,7 @@ use crate::http::router::assemble;
 /// Every driven port of the application.
 #[derive(Debug)]
 pub struct Adapters {
-    /// Repository of the example context.
-    pub repository: Arc<dyn ExampleApiResourceRepository>,
-    /// Health probes in the order database, cache, message broker.
+    /// Health probes in the order database, cache.
     pub probes: Vec<Arc<dyn HealthProbe>>,
     /// Bus the command handlers publish domain events to.
     pub event_bus: Arc<dyn EventBus>,
@@ -61,7 +51,7 @@ pub enum BootstrapError {
 
 impl Adapters {
     /// The production wiring: a lazy connection pool, an in-process cache behind the cache
-    /// probe, the SQS client and the in-process event bus.
+    /// probe and the in-process event bus.
     ///
     /// Nothing here touches the network; the first connection is made by the first request that
     /// needs it.
@@ -69,16 +59,13 @@ impl Adapters {
     /// # Errors
     ///
     /// Returns [`BootstrapError::Database`] when the database URL cannot be parsed.
-    pub async fn connect(config: &Config) -> Result<Self, BootstrapError> {
+    pub fn connect(config: &Config) -> Result<Self, BootstrapError> {
         let pool = connect_lazy(&config.database)?;
-        let sqs = sqs_client(&config.sqs).await;
         let cache = Arc::new(MokaCache::new());
         Ok(Self {
-            repository: Arc::new(PgExampleApiResourceRepository::new(pool.clone())),
             probes: vec![
                 Arc::new(PostgresProbe::new(pool)),
                 Arc::new(CacheProbe::new(cache)),
-                Arc::new(SqsProbe::new(sqs)),
             ],
             event_bus: event_bus(),
             clock: Arc::new(SystemClock),
@@ -101,28 +88,28 @@ impl Adapters {
     }
 }
 
-/// The in-process event bus with every subscriber registered.
+/// The in-process event bus; a feature story registers its subscribers here.
 #[must_use]
 pub fn event_bus() -> Arc<dyn EventBus> {
-    Arc::new(InMemoryEventBus::new().subscribe(AuditExampleApiResourceCreated))
+    Arc::new(InMemoryEventBus::new())
 }
 
-/// Registers the command handlers of the example context.
-fn register_commands(
-    bus: InMemoryCommandBus,
-    create: CreateExampleApiResourceHandler,
-) -> Result<InMemoryCommandBus, BootstrapError> {
-    Ok(bus.register(create)?)
+/// Registers the command handlers of every area; a feature story adds one line here.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the registrations of the feature stories end in `?`, which this signature carries"
+)]
+const fn register_commands(bus: InMemoryCommandBus) -> Result<InMemoryCommandBus, BootstrapError> {
+    Ok(bus)
 }
 
-/// Registers the query handlers of the example context.
-fn register_queries(
-    bus: InMemoryQueryBus,
-    repository: &Arc<dyn ExampleApiResourceRepository>,
-) -> Result<InMemoryQueryBus, BootstrapError> {
-    let get = GetExampleApiResourceHandler::new(Arc::clone(repository));
-    let list = ListExampleApiResourcesHandler::new(Arc::clone(repository));
-    Ok(bus.register(get)?.register(list)?)
+/// Registers the query handlers of every area; a feature story adds one line here.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the registrations of the feature stories end in `?`, which this signature carries"
+)]
+const fn register_queries(bus: InMemoryQueryBus) -> Result<InMemoryQueryBus, BootstrapError> {
+    Ok(bus)
 }
 
 /// Registers every handler, builds the command and query buses, the state, the `GraphQL` schema
@@ -132,30 +119,20 @@ fn register_queries(
 ///
 /// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
 pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapError> {
-    let create = CreateExampleApiResourceHandler::new(
-        Arc::clone(&adapters.repository),
-        adapters.event_bus,
-        adapters.clock,
-        Arc::clone(&adapters.uuid_generator),
-    );
-    let command_bus = register_commands(InMemoryCommandBus::new(), create)?;
-    let query_bus = register_queries(InMemoryQueryBus::new(), &adapters.repository)?;
-    let commands: Arc<dyn CommandBus> = Arc::new(command_bus);
-    let queries: Arc<dyn QueryBus> = Arc::new(query_bus);
-    let some_module = SomeModuleState {
-        command_bus: commands,
-        query_bus: queries,
-        uuid_generator: adapters.uuid_generator,
-    };
+    let commands: Arc<dyn CommandBus> = Arc::new(register_commands(InMemoryCommandBus::new())?);
+    let queries: Arc<dyn QueryBus> = Arc::new(register_queries(InMemoryQueryBus::new())?);
     let service = HealthService::new(adapters.probes, config.health_probe_timeout);
     let health_check = HealthCheckState {
         service: Arc::new(service),
     };
-    let schema = schema::builder().data(some_module.clone()).finish();
-    let state = AppState {
-        health_check,
-        some_module,
-    };
+    let schema = schema::builder()
+        .data(commands)
+        .data(queries)
+        .data(adapters.clock)
+        .data(adapters.uuid_generator)
+        .data(adapters.event_bus)
+        .finish();
+    let state = AppState { health_check };
     Ok(assemble(state, schema, config))
 }
 

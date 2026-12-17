@@ -21,7 +21,7 @@ description: Use when adding or changing a REST or GraphQL operation, a command,
 
 ## Rules
 
-- Copy the shape of the example slice under `crates/company-subdomain/some-module/`:
+- Give a new context the shape of the layers of `crates/internal/health-check/` (`make new-context` scaffolds it):
   - domain, in `domain/src/`: `aggregate.rs`, `event.rs`, `error.rs`, `repository.rs`, `value_object/`;
   - application, in `application/src/`: `command/`, `query/`, `subscriber/`, `http/dto.rs`, `http/handler.rs`, `graphql.rs`, `error.rs`;
   - infrastructure, in `infrastructure/src/`: `persistence.rs`, with its integration tests under `infrastructure/tests/integration/`.

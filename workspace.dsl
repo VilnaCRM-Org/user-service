@@ -5,9 +5,6 @@ workspace "Service architecture" "C4 model of the service: system context, conta
             "structurizr.groupSeparator" "/"
         }
         apiClient = person "API client" "A person or program that calls the REST and GraphQL API."
-        messageBroker = softwareSystem "Message broker" "Amazon SQS, or LocalStack in development." {
-            tags "External"
-        }
         system = softwareSystem "Service" "A VilnaCRM service built from the Rust service template." {
             database = container "Database" "Stores the data of every bounded context." "PostgreSQL 16" {
                 tags "Database"
@@ -26,7 +23,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                         }
                     }
                     group "Shared/Infrastructure" {
-                        sharedInfrastructure = component "shared-infrastructure" "In-process buses, cache adapter, clock, UUID generator, connection pool, migrator, SQS client factory." "Rust crate" {
+                        sharedInfrastructure = component "shared-infrastructure" "In-process buses, cache adapter, clock, UUID generator, connection pool, migrator." "Rust crate" {
                             tags "Infrastructure"
                         }
                     }
@@ -43,24 +40,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                         }
                     }
                     group "Internal/HealthCheck/Infrastructure" {
-                        healthCheckInfrastructure = component "health-check-infrastructure" "PostgreSQL, cache and SQS probes." "Rust crate" {
-                            tags "Infrastructure"
-                        }
-                    }
-                }
-                group "CompanySubdomain/SomeModule" {
-                    group "CompanySubdomain/SomeModule/Domain" {
-                        someModuleDomain = component "some-module-domain" "ExampleApiResource aggregate, value objects, created event, repository port." "Rust crate" {
-                            tags "Domain"
-                        }
-                    }
-                    group "CompanySubdomain/SomeModule/Application" {
-                        someModuleApplication = component "some-module-application" "Create command, get and list queries, audit subscriber, REST handlers, GraphQL resolvers." "Rust crate" {
-                            tags "Application"
-                        }
-                    }
-                    group "CompanySubdomain/SomeModule/Infrastructure" {
-                        someModuleInfrastructure = component "some-module-infrastructure" "PostgreSQL repository adapter." "Rust crate" {
+                        healthCheckInfrastructure = component "health-check-infrastructure" "PostgreSQL and cache probes." "Rust crate" {
                             tags "Infrastructure"
                         }
                     }
@@ -100,14 +80,11 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                     }
                 }
                 compositionRoot -> sharedApplication "Uses fallbacks and middleware"
-                compositionRoot -> sharedInfrastructure "Builds buses, cache, pool and SQS client"
+                compositionRoot -> sharedInfrastructure "Builds buses, cache and pool"
                 compositionRoot -> healthCheckApplication "Mounts the health route"
                 compositionRoot -> healthCheckInfrastructure "Registers the probes"
-                compositionRoot -> someModuleApplication "Mounts routes, registers handlers and subscribers"
-                compositionRoot -> someModuleInfrastructure "Registers the repository"
                 compositionRoot -> sharedDomain "Wires the bus, clock and UUID ports"
                 compositionRoot -> healthCheckDomain "Collects the probes behind the HealthProbe port"
-                compositionRoot -> someModuleDomain "Holds the repository behind the repository port"
                 sharedApplication -> sharedDomain "Uses bus errors"
                 sharedInfrastructure -> sharedDomain "Implements bus, cache, clock and UUID ports"
                 healthCheckDomain -> sharedDomain "Uses the shared error type"
@@ -116,12 +93,6 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 healthCheckApplication -> sharedDomain "Formats the error chain of a failed probe"
                 healthCheckInfrastructure -> healthCheckDomain "Implements HealthProbe"
                 healthCheckInfrastructure -> sharedDomain "Uses the Cache port"
-                someModuleDomain -> sharedDomain "Uses aggregate root, events and value objects"
-                someModuleApplication -> someModuleDomain "Uses the aggregate and the repository port"
-                someModuleApplication -> sharedDomain "Dispatches through the bus ports"
-                someModuleApplication -> sharedApplication "Uses extractors and problem documents"
-                someModuleInfrastructure -> someModuleDomain "Implements the repository port"
-                someModuleInfrastructure -> sharedDomain "Uses shared value objects"
                 compositionRoot -> userApplication "Mounts routes and registers handlers"
                 compositionRoot -> userInfrastructure "Registers the repositories"
                 compositionRoot -> userDomain "Holds the repositories behind their ports"
@@ -142,13 +113,11 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 oauthInfrastructure -> sharedDomain "Uses shared value objects"
                 sharedInfrastructure -> database "Opens the connection pool and applies migrations" "SQL over TCP"
                 healthCheckInfrastructure -> database "Runs SELECT 1" "SQL over TCP"
-                someModuleInfrastructure -> database "Reads and writes example_api_resources" "SQL over TCP"
                 userInfrastructure -> database "Reads and writes the user tables" "SQL over TCP"
                 oauthInfrastructure -> database "Reads and writes the OAuth tables" "SQL over TCP"
             }
         }
         apiClient -> system.service "Calls the REST and GraphQL API" "HTTP, JSON"
-        system.service.healthCheckInfrastructure -> messageBroker "Calls ListQueues" "HTTPS, AWS SDK"
     }
     views {
         systemContext system "SystemContext" "The service, its callers and the systems it depends on." {

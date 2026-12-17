@@ -20,7 +20,6 @@ use service::telemetry;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
-use test_support::repository::InMemoryExampleApiResourceRepository;
 use tower::ServiceExt as _;
 
 const REQUEST_ID: &str = "panic-test-1";
@@ -44,10 +43,11 @@ impl io::Write for Captured {
 }
 
 fn config() -> Config {
-    let Command::Serve(mut args) = Cli::parse_from(["service", "serve"]).command else {
+    let Command::Serve(mut args) =
+        Cli::parse_from(["service", "serve", "--app-env", "dev"]).command
+    else {
         panic!("`serve` arguments expected");
     };
-    args.aws_region = Some("us-east-1".to_owned());
     args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
     Config::from_args(args).unwrap()
 }
@@ -58,7 +58,6 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
     let sink = output.clone();
     telemetry::init("info", move || sink.clone()).unwrap();
     let adapters = Adapters {
-        repository: Arc::new(InMemoryExampleApiResourceRepository::new()),
         probes: vec![Arc::new(StubProbe::panicking(Dependency::Database))],
         event_bus: event_bus(),
         clock: Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
