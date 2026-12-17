@@ -8,6 +8,7 @@
 pub mod authorize_endpoint;
 pub mod grant;
 pub mod http;
+pub mod revocation;
 pub mod token_endpoint;
 
 #[cfg(test)]

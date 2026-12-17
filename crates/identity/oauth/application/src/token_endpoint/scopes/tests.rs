@@ -87,3 +87,41 @@ fn a_scope_that_is_no_text_is_an_invalid_request() {
         Err(OAuthError::invalid_request("scope"))
     );
 }
+
+#[test]
+fn a_client_without_scopes_has_what_was_requested() {
+    assert_eq!(
+        finalize(vec![Scope::Profile], &confidential()),
+        Ok(vec![Scope::Profile])
+    );
+    assert_eq!(finalize(vec![], &confidential()), Ok(vec![]));
+}
+
+#[test]
+fn a_request_without_scopes_gets_the_scopes_of_the_client() {
+    assert_eq!(
+        finalize(vec![], &restricted_to(Scope::Profile)),
+        Ok(vec![Scope::Profile])
+    );
+}
+
+#[test]
+fn a_scope_that_the_client_may_not_have_is_refused() {
+    assert_eq!(
+        finalize(vec![Scope::Profile], &restricted_to(Scope::Email)),
+        Err(OAuthError::invalid_scope("profile"))
+    );
+    assert_eq!(
+        finalize(vec![Scope::Email], &restricted_to(Scope::Email)),
+        Ok(vec![Scope::Email])
+    );
+}
+
+#[test]
+fn a_list_of_scopes_skips_blank_items() {
+    assert_eq!(
+        parse(" email  profile "),
+        Ok(vec![Scope::Email, Scope::Profile])
+    );
+    assert_eq!(parse(""), Ok(vec![]));
+}

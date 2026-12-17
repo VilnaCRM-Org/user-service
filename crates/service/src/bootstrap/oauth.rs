@@ -14,6 +14,7 @@ use oauth_application::grant::authorization_code::{
     AuthorizationCodeGrant, AuthorizationCodePorts,
 };
 use oauth_application::grant::client_credentials::ClientCredentialsGrant;
+use oauth_application::grant::refresh_token::{RefreshTokenGrant, RefreshTokenPorts};
 use oauth_application::http::OAuthState;
 use oauth_application::token_endpoint::TokenEndpoint;
 use oauth_application::token_endpoint::access_token::{
@@ -22,7 +23,9 @@ use oauth_application::token_endpoint::access_token::{
 use oauth_application::token_endpoint::client::ClientAuthenticator;
 use oauth_application::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
 use oauth_application::token_endpoint::sealer::{OpenFailed, PayloadSealer, Purpose, SealFailed};
-use oauth_domain::repository::{AuthorizationCodeRepository, ClientRepository};
+use oauth_domain::repository::{
+    AccessTokenRepository, AuthorizationCodeRepository, ClientRepository, RefreshTokenRepository,
+};
 use oauth_domain::token::AccessToken;
 use oauth_infrastructure::persistence::access_token::PgAccessTokenRepository;
 use oauth_infrastructure::persistence::authorization_code::PgAuthorizationCodeRepository;
@@ -189,25 +192,33 @@ fn server(
     (token_endpoint, Arc::new(authorize))
 }
 
-fn token_endpoint(
+/// What the grants of the token endpoint share: client authentication, the stores of the tokens
+/// and the issuance of the access tokens and of the refresh tokens.
+struct Issuers {
+    clients: Arc<ClientAuthenticator>,
+    access_store: Arc<dyn AccessTokenRepository>,
+    refresh_store: Arc<dyn RefreshTokenRepository>,
+    access_tokens: Arc<AccessTokenIssuance>,
+    refresh_tokens: Arc<RefreshTokenIssuance>,
+}
+
+fn issuers(
     pool: PgPool,
     dependencies: &Dependencies<'_>,
     registry: Arc<dyn ClientRepository>,
-    codes: Arc<dyn AuthorizationCodeRepository>,
-    sealer: Arc<dyn PayloadSealer>,
-) -> Arc<TokenEndpoint> {
+    sealer: &Arc<dyn PayloadSealer>,
+) -> Issuers {
     let config = dependencies.config;
     let clock = dependencies.clock;
     let ids = dependencies.ids;
-    let clients = Arc::new(ClientAuthenticator::new(
-        registry,
-        Arc::new(Sha256ClientSecrets::new()),
+    let access_store: Arc<dyn AccessTokenRepository> = Arc::new(PgAccessTokenRepository::new(
+        pool.clone(),
+        Arc::clone(clock),
     ));
-    let issuance = Arc::new(AccessTokenIssuance::new(
-        Arc::new(PgAccessTokenRepository::new(
-            pool.clone(),
-            Arc::clone(clock),
-        )),
+    let refresh_store: Arc<dyn RefreshTokenRepository> =
+        Arc::new(PgRefreshTokenRepository::new(pool, Arc::clone(clock)));
+    let access_tokens = Arc::new(AccessTokenIssuance::new(
+        Arc::clone(&access_store),
         Arc::new(ServiceTokenSigner {
             issuer: Arc::clone(dependencies.issuer),
             user_key: user_key(&config.auth.oauth_private_key_file),
@@ -220,24 +231,58 @@ fn token_endpoint(
         },
     ));
     let refresh_tokens = Arc::new(RefreshTokenIssuance::new(
-        Arc::new(PgRefreshTokenRepository::new(pool, Arc::clone(clock))),
-        Arc::clone(&sealer),
+        Arc::clone(&refresh_store),
+        Arc::clone(sealer),
         Arc::clone(clock),
         Arc::clone(ids),
         config.tokens.refresh_token_ttl,
     ));
-    let authorization_code = AuthorizationCodeGrant::new(AuthorizationCodePorts {
-        clients: Arc::clone(&clients),
-        codes,
-        sealer,
-        access_tokens: Arc::clone(&issuance),
+    Issuers {
+        clients: Arc::new(ClientAuthenticator::new(
+            registry,
+            Arc::new(Sha256ClientSecrets::new()),
+        )),
+        access_store,
+        refresh_store,
+        access_tokens,
         refresh_tokens,
+    }
+}
+
+fn token_endpoint(
+    pool: PgPool,
+    dependencies: &Dependencies<'_>,
+    registry: Arc<dyn ClientRepository>,
+    codes: Arc<dyn AuthorizationCodeRepository>,
+    sealer: Arc<dyn PayloadSealer>,
+) -> Arc<TokenEndpoint> {
+    let clock = dependencies.clock;
+    let issuers = issuers(pool, dependencies, registry, &sealer);
+    let authorization_code = AuthorizationCodeGrant::new(AuthorizationCodePorts {
+        clients: Arc::clone(&issuers.clients),
+        codes,
+        sealer: Arc::clone(&sealer),
+        access_tokens: Arc::clone(&issuers.access_tokens),
+        refresh_tokens: Arc::clone(&issuers.refresh_tokens),
         clock: Arc::clone(clock),
         challenges: Arc::new(Sha256Challenges::new()),
     });
+    let refresh_token = RefreshTokenGrant::new(RefreshTokenPorts {
+        clients: Arc::clone(&issuers.clients),
+        sealer,
+        refresh_tokens: issuers.refresh_store,
+        access_token_store: issuers.access_store,
+        access_tokens: Arc::clone(&issuers.access_tokens),
+        issuance: issuers.refresh_tokens,
+        clock: Arc::clone(clock),
+    });
     let handlers: Vec<Arc<dyn GrantHandler>> = vec![
-        Arc::new(ClientCredentialsGrant::new(clients, issuance)),
+        Arc::new(ClientCredentialsGrant::new(
+            issuers.clients,
+            issuers.access_tokens,
+        )),
         Arc::new(authorization_code),
+        Arc::new(refresh_token),
     ];
     Arc::new(TokenEndpoint::new(handlers))
 }

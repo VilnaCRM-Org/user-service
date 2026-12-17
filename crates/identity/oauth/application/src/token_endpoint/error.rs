@@ -14,6 +14,7 @@ const NO_SCOPE_HINT: &str = "Specify a scope in the request or set a default sco
 const INVALID_GRANT_MESSAGE: &str = "The provided authorization grant (e.g., authorization code, \
     resource owner credentials) or refresh token is invalid, expired, revoked, does not match the \
     redirection URI used in the authorization request, or was issued to another client.";
+const INVALID_REFRESH_TOKEN_MESSAGE: &str = "The refresh token is invalid.";
 const ACCESS_DENIED_MESSAGE: &str =
     "The resource owner or authorization server denied the request.";
 
@@ -104,6 +105,20 @@ impl OAuthError {
             status: 400,
             error: "invalid_grant",
             message: INVALID_GRANT_MESSAGE,
+            hint: Some(hint.to_owned()),
+            redirect: None,
+        }
+    }
+
+    /// `invalid_grant` with the message of League's `invalidRefreshToken`: the refresh token
+    /// cannot be opened, belongs to another client, has expired or was revoked; `hint` says
+    /// which.
+    #[must_use]
+    pub fn invalid_refresh_token(hint: &str) -> Self {
+        Self {
+            status: 400,
+            error: "invalid_grant",
+            message: INVALID_REFRESH_TOKEN_MESSAGE,
             hint: Some(hint.to_owned()),
             redirect: None,
         }

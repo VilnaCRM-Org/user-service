@@ -17,6 +17,8 @@ mod migrations;
 #[cfg(test)]
 mod not_wired;
 #[cfg(test)]
+mod oauth_deletion;
+#[cfg(test)]
 mod oauth_token;
 #[cfg(test)]
 mod panic;

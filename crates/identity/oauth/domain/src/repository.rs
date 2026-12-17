@@ -67,6 +67,13 @@ pub trait RefreshTokenRepository: Debug + Send + Sync {
     /// Creates the token or replaces the one with the same identifier.
     async fn save(&self, token: &RefreshToken) -> Result<(), OAuthStoreError>;
 
+    /// Revokes the token `id` if it exists, has not expired and is not revoked yet, and returns
+    /// whether this call did.
+    ///
+    /// The check and the revocation are one step, so of two requests that redeem the same refresh
+    /// token only one gets `true`.
+    async fn revoke(&self, id: &TokenId) -> Result<bool, OAuthStoreError>;
+
     /// Removes the expired tokens and returns how many went.
     async fn clear_expired(&self) -> Result<u64, OAuthStoreError>;
 }

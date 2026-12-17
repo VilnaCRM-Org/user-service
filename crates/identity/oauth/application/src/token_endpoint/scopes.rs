@@ -35,7 +35,36 @@ pub fn resolve(request: &TokenRequest, client: &Client) -> Result<Vec<Scope>, OA
     )
 }
 
-fn parse(text: &str) -> Result<Vec<Scope>, OAuthError> {
+/// The scopes that `client` has for the `requested` ones (the bundle's `finalizeScopes`).
+///
+/// A client without a list of scopes has what was requested, a request that names none gets the
+/// scopes of the client, and a scope that the client may not have is refused.
+///
+/// # Errors
+///
+/// Returns `invalid_scope` for the first requested scope that the client may not have.
+pub fn finalize(requested: Vec<Scope>, client: &Client) -> Result<Vec<Scope>, OAuthError> {
+    if client.scopes.is_empty() {
+        return Ok(requested);
+    }
+    if requested.is_empty() {
+        return Ok(client.scopes.clone());
+    }
+    let refused = requested
+        .iter()
+        .find(|scope| !client.permits_scope(**scope))
+        .copied();
+    refused.map_or(Ok(requested), |scope| {
+        Err(OAuthError::invalid_scope(scope.as_str()))
+    })
+}
+
+/// The scopes of a space-separated list, each known to the server; blank items are skipped.
+///
+/// # Errors
+///
+/// Returns `invalid_scope` for the first name that is no scope of the server.
+pub fn parse(text: &str) -> Result<Vec<Scope>, OAuthError> {
     text.trim()
         .split(' ')
         .filter(|name| !name.is_empty())

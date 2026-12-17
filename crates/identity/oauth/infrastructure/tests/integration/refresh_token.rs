@@ -72,6 +72,38 @@ async fn an_expired_token_is_not_found_and_is_cleared_alone(pool: PgPool) {
     assert!(refresh.find(&token_id("r-new")).await.unwrap().is_some());
 }
 
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_token_is_revoked_once(pool: PgPool) {
+    let (_clock, port) = clock();
+    let refresh = PgRefreshTokenRepository::new(pool, port);
+    refresh.save(&refresh_token("r1", None)).await.unwrap();
+
+    let first = refresh.revoke(&token_id("r1")).await.unwrap();
+    let second = refresh.revoke(&token_id("r1")).await.unwrap();
+
+    assert!(first);
+    assert!(!second);
+    assert!(
+        refresh
+            .find(&token_id("r1"))
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_unknown_or_expired_token_is_not_revoked(pool: PgPool) {
+    let (clock, port) = clock();
+    let refresh = PgRefreshTokenRepository::new(pool, port);
+    refresh.save(&refresh_token("r1", None)).await.unwrap();
+    clock.advance(Duration::from_hours(24 * 31));
+
+    assert!(!refresh.revoke(&token_id("missing")).await.unwrap());
+    assert!(!refresh.revoke(&token_id("r1")).await.unwrap());
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_database_without_the_tables_fails_every_operation(pool: PgPool) {
     let (_clock, port) = clock();
@@ -80,4 +112,5 @@ async fn a_database_without_the_tables_fails_every_operation(pool: PgPool) {
     assert!(refresh.find(&token_id("r1")).await.is_err());
     assert!(refresh.save(&refresh_token("r1", None)).await.is_err());
     assert!(refresh.clear_expired().await.is_err());
+    assert!(refresh.revoke(&token_id("r1")).await.is_err());
 }
