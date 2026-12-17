@@ -25,7 +25,7 @@ fn token_hash() -> String {
     HASH.repeat(32)
 }
 
-fn registration(number: u128, email: &str) -> Registration {
+pub(crate) fn registration(number: u128, email: &str) -> Registration {
     let user_id = id(number);
     let event_id = id(number.saturating_add(100));
     let context = EventContext {
@@ -69,7 +69,7 @@ fn registration(number: u128, email: &str) -> Registration {
     }
 }
 
-fn store(pool: &PgPool) -> PgRegistrationStore {
+pub(crate) fn store(pool: &PgPool) -> PgRegistrationStore {
     let valkey =
         Arc::new(shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap());
     let cache = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey);
@@ -80,7 +80,7 @@ fn store(pool: &PgPool) -> PgRegistrationStore {
     PgRegistrationStore::new(pool.clone(), cache, mail, Arc::new(FakeClock::at(at(0))))
 }
 
-async fn count(pool: &PgPool, table: &str) -> i64 {
+pub(crate) async fn count(pool: &PgPool, table: &str) -> i64 {
     let query = match table {
         "users" => "SELECT COUNT(*) FROM users",
         "confirmation_tokens" => "SELECT COUNT(*) FROM confirmation_tokens",

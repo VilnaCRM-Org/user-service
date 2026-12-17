@@ -27,6 +27,57 @@ fn creating_user(world: &mut AppWorld, email: String, initials: String, password
         Some(json!({"email": email, "initials": initials, "password": password}).to_string());
 }
 
+/// Adds `user` to the `users` list of the batch body that "sending a batch of users" started.
+fn add_to_batch(world: &mut AppWorld, user: Value) {
+    let text = world
+        .draft
+        .body
+        .as_deref()
+        .expect("`sending a batch of users` comes first");
+    let mut body: Value = serde_json::from_str(text).expect("the draft body is JSON");
+    body.get_mut("users")
+        .and_then(Value::as_array_mut)
+        .expect("the draft body is a batch")
+        .push(user);
+    world.draft.body = Some(body.to_string());
+}
+
+#[given("sending a batch of users")]
+fn sending_a_batch_of_users(world: &mut AppWorld) {
+    world.draft.body = Some(json!({"users": []}).to_string());
+}
+
+#[given(expr = "with user with email {string}, initials {string}, password {string}")]
+fn with_user_in_batch(world: &mut AppWorld, email: String, initials: String, password: String) {
+    add_to_batch(
+        world,
+        json!({"email": email, "initials": initials, "password": password}),
+    );
+}
+
+#[given(expr = "with {int} generated users in the batch")]
+fn with_generated_users_in_batch(world: &mut AppWorld, count: usize) {
+    for index in 0..count {
+        add_to_batch(
+            world,
+            json!({
+                "email": format!("{index}generated@batch.example.com"),
+                "initials": "name surname",
+                "password": "passWORD1",
+            }),
+        );
+    }
+}
+
+#[then("the response should contain a list of users")]
+fn response_contains_a_list_of_users(world: &mut AppWorld) {
+    assert!(
+        world.reply().json().is_array(),
+        "body: {}",
+        world.reply().body
+    );
+}
+
 #[given(expr = "with language {string}")]
 fn with_language(world: &mut AppWorld, language: String) {
     world.draft.language = Some(language);

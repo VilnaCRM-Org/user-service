@@ -25,8 +25,8 @@ use user_infrastructure::crypto::BcryptPasswordHasher;
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{
-    Adapters, BootstrapError, avatar_urls, create_user_handler, delete_user_handler, event_bus,
-    register_commands, register_queries, router,
+    Adapters, BootstrapError, avatar_urls, create_user_batch_handler, create_user_handler,
+    delete_user_handler, event_bus, register_commands, register_queries, router,
 };
 use crate::bootstrap::sign_in::SignInPorts;
 use crate::cli::ServeArgs;
@@ -244,15 +244,16 @@ async fn the_registration_slots_register_the_handlers_once() {
     let handlers = || {
         (
             create_user_handler(&adapters(), &metrics, &config("test")),
+            create_user_batch_handler(&adapters(), &metrics, &config("test")),
             delete_user_handler(&adapters(), &config("test")),
         )
     };
-    let (create, delete) = handlers();
-    let commands = register_commands(InMemoryCommandBus::new(), create, delete).unwrap();
+    let (create, batch, delete) = handlers();
+    let commands = register_commands(InMemoryCommandBus::new(), create, batch, delete).unwrap();
     let queries = register_queries(InMemoryQueryBus::new(), &reader(), &repository()).unwrap();
 
-    let (create, delete) = handlers();
-    let command_again = register_commands(commands, create, delete).unwrap_err();
+    let (create, batch, delete) = handlers();
+    let command_again = register_commands(commands, create, batch, delete).unwrap_err();
     let query_again = register_queries(queries, &reader(), &repository()).unwrap_err();
 
     assert!(matches!(command_again, BootstrapError::DuplicateHandler(_)));

@@ -191,3 +191,28 @@ async fn a_plain_problem_and_a_normal_response_pass_through() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(json!(response.headers().contains_key(ALLOW)), json!(false));
 }
+
+#[test]
+fn a_violation_key_carries_its_numeric_arguments() {
+    let problem = Problem::validation_failed(vec![
+        violation("batch.too_large?max=100"),
+        violation("what?is=this"),
+        violation("what?is"),
+    ]);
+
+    let problem = localize(problem, Locale::En, &Echo);
+
+    let messages: Vec<&str> = problem
+        .violations
+        .iter()
+        .map(|violation| violation.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "en/Validators/batch.too_large/1",
+            "en/Validators/what?is=this/0",
+            "en/Validators/what?is/0",
+        ]
+    );
+}

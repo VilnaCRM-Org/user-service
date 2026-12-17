@@ -103,6 +103,16 @@ impl RegistrationStore for Store {
         drop(kept);
         Ok(())
     }
+
+    async fn register_all(
+        &self,
+        registrations: &[Registration],
+    ) -> Result<(), UserRepositoryError> {
+        for registration in registrations {
+            self.register(registration).await?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug)]

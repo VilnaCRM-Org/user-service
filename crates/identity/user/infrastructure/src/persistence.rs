@@ -11,6 +11,7 @@ pub mod recovery_codes;
 pub mod refresh_tokens;
 pub mod sessions;
 pub mod users;
+pub mod users_batch;
 
 pub use account_removal::{PgAccountRemover, PgDeletionTransaction};
 pub use confirmation_tokens::{PgConfirmationTokens, PgRegistrationStore};

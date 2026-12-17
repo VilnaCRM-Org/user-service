@@ -38,6 +38,16 @@ pub trait RegistrationStore: std::fmt::Debug + Send + Sync {
     /// [`UserRepositoryError::DuplicateEmail`] when another account owns the normalised address,
     /// [`UserRepositoryError::Unavailable`] when the store fails.
     async fn register(&self, registration: &Registration) -> Result<(), UserRepositoryError>;
+
+    /// Inserts every registration of a batch, with their tokens, outbox rows and mail intents, in
+    /// one transaction: when one of them fails, none is stored.
+    ///
+    /// # Errors
+    ///
+    /// [`UserRepositoryError::DuplicateEmail`] when another account owns the normalised address of
+    /// one of them, [`UserRepositoryError::Unavailable`] when the store fails.
+    async fn register_all(&self, registrations: &[Registration])
+    -> Result<(), UserRepositoryError>;
 }
 
 #[cfg(test)]

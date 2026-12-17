@@ -35,8 +35,10 @@ use sqlx::PgPool;
 use user_application::command::create_user::{
     CreateUser, CreateUserHandler, CreateUserPorts, CreateUserSettings,
 };
+use user_application::command::create_user_batch::{CreateUserBatch, CreateUserBatchHandler};
 use user_application::command::delete_user::{DeleteUser, DeleteUserHandler, DeleteUserPorts};
 use user_application::deletion::UserDeletionCleanups;
+use user_application::http::create_user_batch::BatchState;
 use user_application::query::email_taken::{EmailTaken, EmailTakenHandler};
 use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
@@ -280,10 +282,12 @@ pub fn event_bus() -> Arc<dyn EventBus> {
 fn register_commands(
     bus: InMemoryCommandBus,
     create_user: CreateUserHandler,
+    create_user_batch: CreateUserBatchHandler,
     delete_user: DeleteUserHandler,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     Ok(bus
         .register::<CreateUser, _>(create_user)?
+        .register::<CreateUserBatch, _>(create_user_batch)?
         .register::<DeleteUser, _>(delete_user)?)
 }
 
@@ -308,6 +312,18 @@ fn create_user_handler(
         events_topic: config.kafka.events_topic.clone(),
     };
     CreateUserHandler::new(ports, settings)
+}
+
+/// The handler of the registration of a batch of accounts, built on the handler of one.
+fn create_user_batch_handler(
+    adapters: &Adapters,
+    metrics: &Arc<dyn Metrics>,
+    config: &Config,
+) -> CreateUserBatchHandler {
+    CreateUserBatchHandler::new(
+        create_user_handler(adapters, metrics, config),
+        avatar_urls(config),
+    )
 }
 
 /// The handler of the deletion of an account. A story that keeps rows of a user registers its
@@ -391,6 +407,7 @@ fn buses(
     let commands: Arc<dyn CommandBus> = Arc::new(register_commands(
         InMemoryCommandBus::new(),
         create_user_handler(adapters, metrics, config),
+        create_user_batch_handler(adapters, metrics, config),
         delete_user_handler(adapters, config),
     )?);
     let repository = Arc::clone(&adapters.users);
@@ -438,6 +455,12 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         .data(Arc::clone(&adapters.audit))
         .data(Arc::clone(&sign_in.handler))
         .finish();
+    let user_batch = BatchState {
+        queries: Arc::clone(&queries),
+        commands: Arc::clone(&commands),
+        ids: Arc::clone(&adapters.uuid_generator),
+        max_size: usize::try_from(config.limits.user_batch_max_size).unwrap_or(usize::MAX),
+    };
     let state = AppState {
         health_check,
         oauth,
@@ -450,6 +473,7 @@ pub fn router(adapters: Adapters, config: &Config) -> Result<Router, BootstrapEr
         commands,
         uuid_generator: adapters.uuid_generator,
         sign_in,
+        user_batch,
     };
     Ok(assemble(&state, schema, config))
 }

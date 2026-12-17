@@ -51,4 +51,25 @@ impl RegistrationStore for InMemoryRegistrations {
             .push(registration.token.email.clone());
         Ok(())
     }
+
+    async fn register_all(
+        &self,
+        registrations: &[Registration],
+    ) -> Result<(), UserRepositoryError> {
+        if self.failing {
+            return Err(UserRepositoryError::Unavailable);
+        }
+        self.emails
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(
+                registrations
+                    .iter()
+                    .map(|registration| registration.token.email.clone()),
+            );
+        Ok(())
+    }
 }
+
+#[cfg(test)]
+mod tests;

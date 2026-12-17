@@ -15,6 +15,22 @@ const LENGTH_MESSAGES: [&str; 2] = ["length.max", "initials.invalid.length"];
 /// The longest text that the maximum-length rules accept.
 const LENGTH_LIMIT: i64 = 255;
 
+/// The key of a violation message and its numeric arguments: `batch.too_large?max=100` is the key
+/// `batch.too_large` with `max` 100. A message without a well-formed argument list is one key.
+fn split_arguments(message: &str) -> (&str, Vec<(&str, Arg)>) {
+    let Some((key, list)) = message.split_once('?') else {
+        return (message, Vec::new());
+    };
+    let pairs: Option<Vec<(&str, Arg)>> = list
+        .split('&')
+        .map(|pair| {
+            let (name, value) = pair.split_once('=')?;
+            Some((name, Arg::Number(value.parse().ok()?)))
+        })
+        .collect();
+    pairs.map_or((message, Vec::new()), |pairs| (key, pairs))
+}
+
 /// The problem with its title, its detail and its violation messages translated.
 ///
 /// A problem without a translation key keeps its text, a violation message that is not a key of
@@ -32,14 +48,12 @@ pub fn localize(mut problem: Problem, locale: Locale, translator: &dyn Translato
     }
     if !problem.violations.is_empty() {
         for violation in &mut problem.violations {
-            let limit = [("limit", Arg::Number(LENGTH_LIMIT))];
-            let args: &[(&str, Arg)] = if LENGTH_MESSAGES.contains(&violation.message.as_str()) {
-                &limit
-            } else {
-                &[]
-            };
-            violation.message =
-                translator.translate(locale, Domain::Validators, &violation.message, args);
+            let (key, mut args) = split_arguments(&violation.message);
+            if LENGTH_MESSAGES.contains(&key) {
+                args.push(("limit", Arg::Number(LENGTH_LIMIT)));
+            }
+            let text = translator.translate(locale, Domain::Validators, key, &args);
+            violation.message = text;
         }
         problem.detail = Some(violation_lines(&problem.violations));
     }
