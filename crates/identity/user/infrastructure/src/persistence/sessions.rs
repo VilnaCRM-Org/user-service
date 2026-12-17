@@ -138,7 +138,7 @@ impl PgSessionStore {
 
 fn count_of(row: &PgRow, column: &str) -> Result<u64, sqlx::Error> {
     let count: i64 = row.try_get(column)?;
-    u64::try_from(count).map_err(|error| sqlx::Error::Decode(Box::new(error)))
+    Ok(u64::try_from(count).unwrap_or_default())
 }
 
 /// Reads a stored revocation reason.

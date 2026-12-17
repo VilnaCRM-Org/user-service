@@ -9,7 +9,7 @@
 
 use std::future::ready;
 
-use async_graphql::{ID, InputObject, Interface, Object, ScalarType, SimpleObject, Value};
+use async_graphql::{ID, Interface, Object, ScalarType, SimpleObject, Value};
 use shared_application::graphql::{CursorConnection, PageArgs, Resource, cursor, problem_to_error};
 
 /// Value of the `Iterable` scalar: any list or object.
@@ -131,12 +131,20 @@ macro_rules! scaffold {
 
         $(
             #[doc = concat!("Input of `", $create_name, "`.")]
-            #[derive(Debug, InputObject)]
-            #[graphql(name = $create_input_name)]
+            #[derive(Debug)]
             pub struct $create_input {
                 /// Echoed in the payload.
                 pub client_mutation_id: Option<String>,
             }
+
+            input::input_type!(
+                $create_input,
+                $create_input_name,
+                concat!("Input of `", $create_name, "`."),
+                with_id: false,
+                |_id, echoed| Self { client_mutation_id: echoed },
+                |this| input::write(None, this.client_mutation_id.as_ref())
+            );
 
             #[doc = concat!("Payload of `", $create_name, "`.")]
             #[derive(Debug, SimpleObject)]
@@ -149,14 +157,22 @@ macro_rules! scaffold {
             }
 
             #[doc = concat!("Input of `", $update_name, "`.")]
-            #[derive(Debug, InputObject)]
-            #[graphql(name = $update_input_name)]
+            #[derive(Debug)]
             pub struct $update_input {
                 /// The IRI of the resource.
                 pub id: ID,
                 /// Echoed in the payload.
                 pub client_mutation_id: Option<String>,
             }
+
+            input::input_type!(
+                $update_input,
+                $update_input_name,
+                concat!("Input of `", $update_name, "`."),
+                with_id: true,
+                |id, echoed| Self { id, client_mutation_id: echoed },
+                |this| input::write(Some(&this.id), this.client_mutation_id.as_ref())
+            );
 
             #[doc = concat!("Payload of `", $update_name, "`.")]
             #[derive(Debug, SimpleObject)]
@@ -169,14 +185,22 @@ macro_rules! scaffold {
             }
 
             #[doc = concat!("Input of `", $delete_name, "`.")]
-            #[derive(Debug, InputObject)]
-            #[graphql(name = $delete_input_name)]
+            #[derive(Debug)]
             pub struct $delete_input {
                 /// The IRI of the resource.
                 pub id: ID,
                 /// Echoed in the payload.
                 pub client_mutation_id: Option<String>,
             }
+
+            input::input_type!(
+                $delete_input,
+                $delete_input_name,
+                concat!("Input of `", $delete_name, "`."),
+                with_id: true,
+                |id, echoed| Self { id, client_mutation_id: echoed },
+                |this| input::write(Some(&this.id), this.client_mutation_id.as_ref())
+            );
 
             #[doc = concat!("Payload of `", $delete_name, "`.")]
             #[derive(Debug, SimpleObject)]
@@ -249,6 +273,8 @@ scaffold!(
     auth_payload,
     auth_payloads
 );
+
+mod input;
 
 #[cfg(test)]
 mod tests;

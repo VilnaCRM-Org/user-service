@@ -61,19 +61,16 @@ impl PgRefreshTokenRepository {
     }
 
     async fn lookup(&self, id: &TokenId) -> Result<Option<RefreshToken>, sqlx::Error> {
-        sqlx::query(
+        let row = sqlx::query(
             "SELECT identifier, expiry, revoked, access_token FROM oauth2_refresh_tokens \
              WHERE identifier = $1 AND expiry > $2",
         )
         .bind(id.as_str())
         .bind(column_time(self.clock.now()))
         .fetch_optional(&self.pool)
-        .await?
-        .as_ref()
-        .map(Stored::from_row)
-        .transpose()?
-        .map(Stored::check)
-        .transpose()
+        .await?;
+        let stored = row.as_ref().map(Stored::from_row).transpose()?;
+        stored.map(Stored::check).transpose()
     }
 
     async fn store(&self, token: &RefreshToken) -> Result<(), sqlx::Error> {

@@ -247,3 +247,17 @@ async fn a_write_joins_the_transaction_it_is_given(pool: PgPool) {
             .is_none()
     );
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_stored_avatar_key_that_the_model_refuses_is_a_read_error(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    users.save(&user(1, "ann@example.com")).await.unwrap();
+    sqlx::query("UPDATE users SET avatar_key = 'not-a-key'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let found = users.find_by_id(&id(1).to_string()).await;
+
+    assert!(found.is_err());
+}

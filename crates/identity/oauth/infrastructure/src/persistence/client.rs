@@ -88,19 +88,16 @@ impl PgClientRepository {
     }
 
     async fn lookup(&self, id: &ClientId) -> Result<Option<Client>, sqlx::Error> {
-        sqlx::query(concat!(
+        let row = sqlx::query(concat!(
             "SELECT ",
             columns!(),
             " FROM oauth2_clients WHERE identifier = $1"
         ))
         .bind(id.as_str())
         .fetch_optional(&self.pool)
-        .await?
-        .as_ref()
-        .map(Stored::from_row)
-        .transpose()?
-        .map(Stored::check)
-        .transpose()
+        .await?;
+        let stored = row.as_ref().map(Stored::from_row).transpose()?;
+        stored.map(Stored::check).transpose()
     }
 
     async fn store(&self, client: &Client) -> Result<(), sqlx::Error> {

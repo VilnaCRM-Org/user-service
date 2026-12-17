@@ -75,9 +75,8 @@ impl CachedUserRepository {
 
     /// Stores `user` under `key` for `ttl`; a failure is logged.
     async fn remember(&self, key: &str, user: &User, ttl: std::time::Duration) {
-        if let Some(text) = CachedUser::encode(user) {
-            Self::open(self.store.set(key, &text, ttl).await, ());
-        }
+        let text = CachedUser::encode(user);
+        Self::open(self.store.set(key, &text, ttl).await, ());
     }
 
     async fn id_lookup(&self, id: &str) -> Result<Option<User>, UserRepositoryError> {
@@ -124,11 +123,7 @@ impl CachedUserRepository {
 }
 
 fn warn_miss(error: &KeyValueError) {
-    tracing::warn!(
-        key_family = FAMILY,
-        %error,
-        "key-value store unavailable, treated as a miss"
-    );
+    tracing::warn!(key_family = FAMILY, %error, "key-value store down, treated as a miss");
 }
 
 fn warn_unreadable(key: &str) {

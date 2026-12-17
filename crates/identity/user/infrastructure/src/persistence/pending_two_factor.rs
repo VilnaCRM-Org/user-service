@@ -88,7 +88,7 @@ pub(super) async fn delete(pool: &PgPool, id: &str) -> Result<bool, sqlx::Error>
 
 fn attempts_of(row: &PgRow, column: &str) -> Result<u32, sqlx::Error> {
     let attempts: i32 = row.try_get(column)?;
-    u32::try_from(attempts).map_err(|error| sqlx::Error::Decode(Box::new(error)))
+    Ok(u32::try_from(attempts).unwrap_or_default())
 }
 
 fn pending_of(row: &PgRow) -> Result<PendingTwoFactor, sqlx::Error> {

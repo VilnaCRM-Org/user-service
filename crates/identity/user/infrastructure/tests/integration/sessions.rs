@@ -215,3 +215,17 @@ async fn revoking_the_other_sessions_of_a_user_spares_the_current_one(pool: PgPo
         Some(RevocationReason::TwoFactorEnabled)
     );
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_stored_revocation_reason_that_the_model_refuses_is_a_store_error(pool: PgPool) {
+    let store = PgSessionStore::new(pool.clone());
+    store.insert_session(&session("s1", "u1")).await.unwrap();
+    sqlx::query("UPDATE auth_sessions SET revoked_reason = 'bogus', revoked_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let found = store.find_session("s1", at(10)).await;
+
+    assert!(found.is_err());
+}

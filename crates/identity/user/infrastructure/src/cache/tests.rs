@@ -328,7 +328,7 @@ async fn an_unreadable_entry_is_removed_and_the_database_answers() {
 #[tokio::test]
 async fn an_entry_of_another_address_is_removed_and_the_database_answers() {
     let f = fixture(FakeUsers::holding("a@example.com"));
-    let other = CachedUser::encode(&user("other@example.com")).unwrap();
+    let other = CachedUser::encode(&user("other@example.com"));
     f.store
         .set(&email_key("a@example.com"), &other, Duration::from_secs(60))
         .await

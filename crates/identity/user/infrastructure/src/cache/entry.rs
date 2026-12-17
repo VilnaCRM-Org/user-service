@@ -21,10 +21,11 @@ pub struct CachedUser {
 }
 
 impl CachedUser {
-    /// The JSON text of `user`; `None` when it cannot be written.
+    /// The JSON text of `user`; empty when it cannot be written, which [`CachedUser::decode`] reads
+    /// as an entry that is not one.
     #[must_use]
-    pub fn encode(user: &User) -> Option<String> {
-        serde_json::to_string(&Self::of(user.record())).ok()
+    pub fn encode(user: &User) -> String {
+        serde_json::to_string(&Self::of(user.record())).unwrap_or_default()
     }
 
     /// The user of a JSON text; `None` when the text is not what [`CachedUser::encode`] writes.

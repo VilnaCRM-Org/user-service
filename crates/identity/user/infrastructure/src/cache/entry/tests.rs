@@ -37,7 +37,7 @@ fn bare() -> UserRecord {
 #[case::every_field(record())]
 #[case::no_optional_field(bare())]
 fn a_user_reads_back_as_written(#[case] record: UserRecord) {
-    let text = CachedUser::encode(&User::restore(record.clone())).unwrap();
+    let text = CachedUser::encode(&User::restore(record.clone()));
 
     let user = CachedUser::decode(&text).unwrap();
 
@@ -46,7 +46,7 @@ fn a_user_reads_back_as_written(#[case] record: UserRecord) {
 
 #[test]
 fn the_text_is_json_with_the_hash_under_its_own_name() {
-    let text = CachedUser::encode(&User::restore(bare())).unwrap();
+    let text = CachedUser::encode(&User::restore(bare()));
 
     assert!(text.contains(r#""password_hash":"$2y$12$hash""#));
     assert!(text.contains(r#""id":"00000000-0000-0000-0000-000000000005""#));

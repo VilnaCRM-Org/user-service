@@ -22,3 +22,5 @@ mod seed_oauth_client;
 mod serve;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod worker_commands;

@@ -176,3 +176,34 @@ fn every_input_is_parsed_from_its_graphql_value() {
     assert!(UpdateHealthCheckInput::parse(value()).is_ok());
     assert!(DeleteHealthCheckInput::parse(value()).is_ok());
 }
+
+#[test]
+fn an_input_is_written_back_and_a_wrong_value_is_refused() {
+    use async_graphql::{InputType as _, Value};
+
+    use super::{CreateEmptyResponseInput, UpdateEmptyResponseInput};
+
+    let update = UpdateEmptyResponseInput {
+        id: async_graphql::ID::from("/api/x/1"),
+        client_mutation_id: Some("m".to_owned()),
+    };
+    let create = CreateEmptyResponseInput {
+        client_mutation_id: None,
+    };
+
+    assert_eq!(
+        update.to_value().into_json().unwrap(),
+        json!({"id": "/api/x/1", "clientMutationId": "m"})
+    );
+    assert_eq!(
+        create.to_value().into_json().unwrap(),
+        json!({"clientMutationId": null})
+    );
+    assert!(update.as_raw_value().is_some());
+    assert!(CreateEmptyResponseInput::parse(Some(Value::from(1))).is_err());
+    assert!(CreateEmptyResponseInput::parse(None).is_err());
+    let bad_echo = Value::from_json(json!({"clientMutationId": 5})).unwrap();
+    assert!(CreateEmptyResponseInput::parse(Some(bad_echo)).is_err());
+    let no_id = Value::from_json(json!({"clientMutationId": "m"})).unwrap();
+    assert!(UpdateEmptyResponseInput::parse(Some(no_id)).is_err());
+}
