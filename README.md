@@ -2,13 +2,13 @@
 
 # User Service
 
-[![Quality](https://github.com/VilnaCRM-Org/rust-service-template/actions/workflows/quality.yml/badge.svg)](https://github.com/VilnaCRM-Org/rust-service-template/actions/workflows/quality.yml)
-[![Tests](https://github.com/VilnaCRM-Org/rust-service-template/actions/workflows/tests.yml/badge.svg)](https://github.com/VilnaCRM-Org/rust-service-template/actions/workflows/tests.yml)
-[![Contracts](https://github.com/VilnaCRM-Org/rust-service-template/actions/workflows/contracts.yml/badge.svg)](https://github.com/VilnaCRM-Org/rust-service-template/actions/workflows/contracts.yml)
-[![Security](https://github.com/VilnaCRM-Org/rust-service-template/actions/workflows/security.yml/badge.svg)](https://github.com/VilnaCRM-Org/rust-service-template/actions/workflows/security.yml)
-[![codecov](https://codecov.io/gh/VilnaCRM-Org/rust-service-template/graph/badge.svg)](https://codecov.io/gh/VilnaCRM-Org/rust-service-template)
-[![Latest release](https://img.shields.io/github/v/release/VilnaCRM-Org/rust-service-template)](https://github.com/VilnaCRM-Org/rust-service-template/releases/latest)
-[![License](https://img.shields.io/github/license/VilnaCRM-Org/rust-service-template)](LICENSE)
+[![Quality](https://github.com/VilnaCRM-Org/user-service/actions/workflows/quality.yml/badge.svg)](https://github.com/VilnaCRM-Org/user-service/actions/workflows/quality.yml)
+[![Tests](https://github.com/VilnaCRM-Org/user-service/actions/workflows/tests.yml/badge.svg)](https://github.com/VilnaCRM-Org/user-service/actions/workflows/tests.yml)
+[![Contracts](https://github.com/VilnaCRM-Org/user-service/actions/workflows/contracts.yml/badge.svg)](https://github.com/VilnaCRM-Org/user-service/actions/workflows/contracts.yml)
+[![Security](https://github.com/VilnaCRM-Org/user-service/actions/workflows/security.yml/badge.svg)](https://github.com/VilnaCRM-Org/user-service/actions/workflows/security.yml)
+[![codecov](https://codecov.io/gh/VilnaCRM-Org/user-service/graph/badge.svg)](https://codecov.io/gh/VilnaCRM-Org/user-service)
+[![Latest release](https://img.shields.io/github/v/release/VilnaCRM-Org/user-service)](https://github.com/VilnaCRM-Org/user-service/releases/latest)
+[![License](https://img.shields.io/github/license/VilnaCRM-Org/user-service)](LICENSE)
 
 User Service
 

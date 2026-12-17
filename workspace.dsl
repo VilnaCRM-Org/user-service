@@ -65,6 +65,23 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                         }
                     }
                 }
+                group "Identity/User" {
+                    group "Identity/User/Domain" {
+                        userDomain = component "user-domain" "User aggregate, credentials, sessions, two-factor and passkey policies, domain events and the repository ports." "Rust crate" {
+                            tags "Domain"
+                        }
+                    }
+                    group "Identity/User/Application" {
+                        userApplication = component "user-application" "User commands, queries and event subscribers, REST handlers and GraphQL resolvers." "Rust crate" {
+                            tags "Application"
+                        }
+                    }
+                    group "Identity/User/Infrastructure" {
+                        userInfrastructure = component "user-infrastructure" "PostgreSQL repositories and the persistence adapters of the user context." "Rust crate" {
+                            tags "Infrastructure"
+                        }
+                    }
+                }
                 compositionRoot -> sharedApplication "Uses fallbacks and middleware"
                 compositionRoot -> sharedInfrastructure "Builds buses, cache, pool and SQS client"
                 compositionRoot -> healthCheckApplication "Mounts the health route"
@@ -88,9 +105,19 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 someModuleApplication -> sharedApplication "Uses extractors and problem documents"
                 someModuleInfrastructure -> someModuleDomain "Implements the repository port"
                 someModuleInfrastructure -> sharedDomain "Uses shared value objects"
+                compositionRoot -> userApplication "Mounts routes and registers handlers"
+                compositionRoot -> userInfrastructure "Registers the repositories"
+                compositionRoot -> userDomain "Holds the repositories behind their ports"
+                userDomain -> sharedDomain "Uses events, identifiers and value objects"
+                userApplication -> userDomain "Uses the aggregates and the repository ports"
+                userApplication -> sharedDomain "Uses the clock and identifier ports"
+                userApplication -> sharedApplication "Uses extractors and problem documents"
+                userInfrastructure -> userDomain "Implements the repository ports"
+                userInfrastructure -> sharedDomain "Uses shared value objects"
                 sharedInfrastructure -> database "Opens the connection pool and applies migrations" "SQL over TCP"
                 healthCheckInfrastructure -> database "Runs SELECT 1" "SQL over TCP"
                 someModuleInfrastructure -> database "Reads and writes example_api_resources" "SQL over TCP"
+                userInfrastructure -> database "Reads and writes the user tables" "SQL over TCP"
             }
         }
         apiClient -> system.service "Calls the REST and GraphQL API" "HTTP, JSON"

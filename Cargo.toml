@@ -4,6 +4,9 @@ members = [
     "crates/company-subdomain/some-module/application",
     "crates/company-subdomain/some-module/domain",
     "crates/company-subdomain/some-module/infrastructure",
+    "crates/identity/user/application",
+    "crates/identity/user/domain",
+    "crates/identity/user/infrastructure",
     "crates/internal/health-check/application",
     "crates/internal/health-check/domain",
     "crates/internal/health-check/infrastructure",
@@ -25,7 +28,7 @@ license = "CC0-1.0"
 publish = false
 # Service identity: the OpenAPI title is "<description> API" and the contact URL is `repository`.
 description = "User Service"
-repository = "https://github.com/VilnaCRM-Org/rust-service-template"
+repository = "https://github.com/VilnaCRM-Org/user-service"
 
 [workspace.dependencies]
 # Workspace crates
