@@ -8,3 +8,4 @@
 pub mod graphql;
 pub mod http;
 pub mod kv;
+pub mod storage;

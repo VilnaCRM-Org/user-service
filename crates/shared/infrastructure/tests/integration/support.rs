@@ -42,3 +42,18 @@ pub(crate) fn valkey_settings() -> shared_infrastructure::valkey::ValkeySettings
         ca_pem: None,
     }
 }
+
+/// Settings of the avatar bucket of the test stack (`MinIO`), read from the environment the Make
+/// targets export.
+pub(crate) fn bucket_settings(prefix: &str) -> shared_infrastructure::storage::S3Settings {
+    shared_infrastructure::storage::S3Settings {
+        endpoint: Some(env("AVATAR_S3_ENDPOINT")),
+        region: "auto".to_owned(),
+        bucket: env("AVATAR_S3_BUCKET"),
+        access_key_id: env("AVATAR_S3_ACCESS_KEY_ID"),
+        secret_access_key: env("AVATAR_S3_SECRET_ACCESS_KEY"),
+        path_style: true,
+        prefix: prefix.to_owned(),
+        timeout: Duration::from_secs(10),
+    }
+}

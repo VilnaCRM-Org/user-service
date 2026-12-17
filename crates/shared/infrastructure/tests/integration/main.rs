@@ -10,6 +10,8 @@ mod id;
 #[cfg(test)]
 mod persistence;
 #[cfg(test)]
+mod storage;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod valkey;

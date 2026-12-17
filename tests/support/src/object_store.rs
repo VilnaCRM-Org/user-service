@@ -3,14 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
-/// An object: its bytes and its content type.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredObject {
-    /// The content.
-    pub bytes: Vec<u8>,
-    /// The media type it was stored with.
-    pub content_type: String,
-}
+pub use shared_domain::port::storage::StoredObject;
+use shared_domain::port::storage::{ObjectStore, StorageError};
 
 /// The store is unavailable: the failure of a double built with [`FakeObjectStore::failing`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +17,12 @@ impl std::fmt::Display for Unavailable {
 }
 
 impl std::error::Error for Unavailable {}
+
+impl From<Unavailable> for StorageError {
+    fn from(error: Unavailable) -> Self {
+        Self(Box::new(error))
+    }
+}
 
 /// An in-memory object store, keyed by the object key.
 #[derive(Debug)]
@@ -64,7 +64,12 @@ impl FakeObjectStore {
     /// # Errors
     ///
     /// [`Unavailable`] for a failing store.
-    pub fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), Unavailable> {
+    pub fn put_now(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+    ) -> Result<(), Unavailable> {
         self.objects()?.insert(
             key.to_owned(),
             StoredObject {
@@ -80,7 +85,7 @@ impl FakeObjectStore {
     /// # Errors
     ///
     /// [`Unavailable`] for a failing store.
-    pub fn get(&self, key: &str) -> Result<Option<StoredObject>, Unavailable> {
+    pub fn get_now(&self, key: &str) -> Result<Option<StoredObject>, Unavailable> {
         Ok(self.objects()?.get(key).cloned())
     }
 
@@ -89,7 +94,7 @@ impl FakeObjectStore {
     /// # Errors
     ///
     /// [`Unavailable`] for a failing store.
-    pub fn delete(&self, key: &str) -> Result<bool, Unavailable> {
+    pub fn delete_now(&self, key: &str) -> Result<bool, Unavailable> {
         Ok(self.objects()?.remove(key).is_some())
     }
 
@@ -100,6 +105,22 @@ impl FakeObjectStore {
     /// [`Unavailable`] for a failing store.
     pub fn keys(&self) -> Result<Vec<String>, Unavailable> {
         Ok(self.objects()?.keys().cloned().collect())
+    }
+}
+
+#[async_trait::async_trait]
+impl ObjectStore for FakeObjectStore {
+    async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), StorageError> {
+        Ok(self.put_now(key, bytes, content_type)?)
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<StoredObject>, StorageError> {
+        Ok(self.get_now(key)?)
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), StorageError> {
+        self.delete_now(key)?;
+        Ok(())
     }
 }
 

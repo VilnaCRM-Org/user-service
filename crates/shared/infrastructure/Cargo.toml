@@ -11,6 +11,7 @@ repository.workspace = true
 [dependencies]
 async-trait.workspace = true
 moka.workspace = true
+object_store.workspace = true
 redis.workspace = true
 shared-domain.workspace = true
 sqlx.workspace = true
