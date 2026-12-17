@@ -16,6 +16,7 @@ use oauth_domain::secret::ClientSecretHasher as _;
 use oauth_infrastructure::persistence::client::PgClientRepository;
 use oauth_infrastructure::secret::Sha256ClientSecrets;
 use serde_json::{Value, json};
+use service::bootstrap::AvatarPorts;
 use service::bootstrap::sign_in::SignInPorts;
 use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
@@ -29,6 +30,7 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM};
 use test_support::kv::FakeKeyValueStore;
+use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
@@ -91,6 +93,7 @@ fn app(pool: PgPool) -> Router {
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
         sign_in: sign_in_ports(&config()),
+        avatars: AvatarPorts::unconnected(&config(), Arc::new(FakeObjectStore::new())),
         pool: Some(pool),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
     };

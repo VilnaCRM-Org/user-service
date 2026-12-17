@@ -93,13 +93,16 @@ fn documents_exactly_the_implemented_operations() {
     assert_eq!(
         operations,
         [
+            "get /api/avatars/{key}",
             "get /api/health",
             "post /api/oauth/token",
             "post /api/signin",
             "get /api/users",
             "post /api/users",
             "delete /api/users/{id}",
-            "get /api/users/{id}"
+            "get /api/users/{id}",
+            "delete /api/users/{id}/avatar",
+            "post /api/users/{id}/avatar"
         ]
     );
 }

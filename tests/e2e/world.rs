@@ -17,7 +17,7 @@ use clap::Parser as _;
 use health_check_domain::Dependency;
 use http_body_util::BodyExt as _;
 use serde_json::Value;
-use service::bootstrap::{Adapters, router};
+use service::bootstrap::{Adapters, AvatarPorts, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
 use shared_domain::Clock;
@@ -37,6 +37,7 @@ use tower::ServiceExt as _;
 use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
+use crate::steps::avatar::AvatarScenario;
 use crate::steps::oauth::OAuthScenario;
 use crate::steps::sign_in::SignInScenario;
 
@@ -49,6 +50,46 @@ const ID_TOKEN: &str = "{id}";
 /// The instant every scenario starts at: 2025-01-01T00:00:00Z.
 const START: Duration = Duration::from_hours(482_136);
 
+/// A request that a step sends as it is: its bytes, and whether it presents the signed-in user.
+#[derive(Debug)]
+pub(crate) struct Outgoing<'a> {
+    pub(crate) method: &'a str,
+    pub(crate) path: &'a str,
+    pub(crate) content_type: Option<&'a str>,
+    pub(crate) body: Vec<u8>,
+    pub(crate) signed_in: bool,
+}
+
+impl<'a> Outgoing<'a> {
+    /// A request of the signed-in user.
+    pub(crate) const fn signed_in(method: &'a str, path: &'a str, body: Vec<u8>) -> Self {
+        Self {
+            method,
+            path,
+            content_type: None,
+            body,
+            signed_in: true,
+        }
+    }
+
+    /// A request without a body that presents no user.
+    pub(crate) const fn anonymous(method: &'a str, path: &'a str) -> Self {
+        Self {
+            method,
+            path,
+            content_type: None,
+            body: Vec::new(),
+            signed_in: false,
+        }
+    }
+
+    /// The same request with a `Content-Type`.
+    pub(crate) const fn with_content_type(mut self, content_type: &'a str) -> Self {
+        self.content_type = Some(content_type);
+        self
+    }
+}
+
 /// What the last request answered.
 #[derive(Debug)]
 pub(crate) struct Reply {
@@ -57,6 +98,8 @@ pub(crate) struct Reply {
     pub(crate) status: u16,
     pub(crate) headers: HeaderMap,
     pub(crate) body: String,
+    /// The body as it arrived, for the answers that are not text.
+    pub(crate) bytes: Vec<u8>,
 }
 
 impl Reply {
@@ -161,6 +204,7 @@ pub(crate) struct AppWorld {
     request_headers: Vec<(String, String)>,
     peer: Option<IpAddr>,
     pub(crate) sign_in: SignInScenario,
+    pub(crate) avatar: AvatarScenario,
 }
 
 /// The configuration as the binary reads it from the environment.
@@ -235,6 +279,11 @@ impl AppWorld {
     /// Signs the scenario in as `principal`: later requests present it.
     pub(crate) fn authenticate(&mut self, principal: Principal) {
         self.principal = Some(principal);
+    }
+
+    /// The user the scenario is signed in as.
+    pub(crate) const fn principal(&self) -> Option<&Principal> {
+        self.principal.as_ref()
     }
 
     /// Presents `value` as the whole `Authorization` header of every later request, whatever the
@@ -333,6 +382,34 @@ impl AppWorld {
         content_type: Option<&str>,
         body: &str,
     ) {
+        let drafted = if body.is_empty() && content_type.is_none() {
+            self.draft.body.clone()
+        } else {
+            None
+        };
+        let (content_type, body) = drafted.as_deref().map_or((content_type, body), |drafted| {
+            (Some("application/json"), drafted)
+        });
+        let (content_type, body) = match (&self.request_body, body.is_empty()) {
+            (Some(prepared), true) => (Some("application/json"), prepared.clone()),
+            _ => (content_type, body.to_owned()),
+        };
+        let body = self.substitute(&body).into_bytes();
+        let mut outgoing = Outgoing::signed_in(method, path, body);
+        outgoing.content_type = content_type;
+        self.deliver(outgoing).await;
+    }
+
+    /// Builds a new application instance and sends one request with the bytes `body`; the request
+    /// presents the signed-in user only when `signed_in` is true.
+    pub(crate) async fn deliver(&mut self, outgoing: Outgoing<'_>) {
+        let Outgoing {
+            method,
+            path,
+            content_type,
+            body,
+            signed_in,
+        } = outgoing;
         let url = self.database_url().await;
         let mut config = base_config();
         config.database.url = url;
@@ -348,6 +425,13 @@ impl AppWorld {
         adapters.users = Arc::new(PgUserRepository::new(
             connect_lazy(&config.database).expect("a lazy pool"),
         ));
+        // The avatars live in the fake store, which serves them like the local driver.
+        config.avatars.storage_driver = "local".to_owned();
+        config.avatars.public_base_url = "https://localhost/api/avatars".to_owned();
+        adapters.avatars = AvatarPorts::unconnected(
+            &config,
+            Arc::<FakeObjectStore>::clone(&self.fakes.object_store),
+        );
         for dependency in [
             Dependency::Cache,
             Dependency::MessageBroker,
@@ -362,17 +446,9 @@ impl AppWorld {
         if let Some(language) = &self.draft.language {
             request = request.header(header::ACCEPT_LANGUAGE, language);
         }
-        let drafted = if body.is_empty() && content_type.is_none() {
-            self.draft.body.clone()
-        } else {
-            None
-        };
-        let (content_type, body) = drafted.as_deref().map_or((content_type, body), |drafted| {
-            (Some("application/json"), drafted)
-        });
         if let Some(authorization) = &self.authorization {
             request = request.header(header::AUTHORIZATION, authorization);
-        } else if let Some(principal) = &self.principal {
+        } else if let Some(principal) = self.principal.as_ref().filter(|_| signed_in) {
             request = request.header(
                 header::AUTHORIZATION,
                 format!("Bearer {}", principal.token(self.now())),
@@ -381,17 +457,11 @@ impl AppWorld {
         for (name, value) in &self.request_headers {
             request = request.header(name, value);
         }
-        let (content_type, body) = match (&self.request_body, body.is_empty()) {
-            (Some(prepared), true) => (Some("application/json"), prepared.clone()),
-            _ => (content_type, body.to_owned()),
-        };
         if let Some(content_type) = content_type {
             request = request.header(header::CONTENT_TYPE, content_type);
         }
         let peer = SocketAddr::new(self.peer.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), 54_321);
-        let mut request = request
-            .body(Body::from(self.substitute(&body)))
-            .expect("valid request");
+        let mut request = request.body(Body::from(body)).expect("valid request");
         request.extensions_mut().insert(ConnectInfo(peer));
         let app = router(adapters, &config).expect("assembled router");
         let started = Instant::now();
@@ -409,6 +479,7 @@ impl AppWorld {
             status,
             headers,
             body: String::from_utf8_lossy(&bytes).into_owned(),
+            bytes: bytes.to_vec(),
         };
         self.record(&reply);
         self.reply = Some(reply);

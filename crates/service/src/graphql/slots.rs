@@ -44,7 +44,7 @@ pub type SocialMutation = Placeholder;
 /// Query object of the `Avatars` area.
 pub type AvatarsQuery = Placeholder;
 /// Mutation object of the `Avatars` area.
-pub type AvatarsMutation = Placeholder;
+pub type AvatarsMutation = user_application::graphql::RemoveAvatarMutation;
 /// Query object of the `Oauth` area.
 pub type OauthQuery = Placeholder;
 /// Mutation object of the `Oauth` area.

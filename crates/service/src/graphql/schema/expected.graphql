@@ -120,6 +120,8 @@ type Mutation {
   deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
   "Deletes a User."
   deleteUser(input: deleteUserInput!): deleteUserPayload
+  "RemoveAvatars a User."
+  removeAvatarUser(input: removeAvatarUserInput!): removeAvatarUserPayload
   "SignIns a AuthPayload."
   signInUser(input: signInUserInput!): signInUserPayload
   "Updates a EmptyResponse."
@@ -319,6 +321,18 @@ type deleteUserPayload {
 "Deletes a User."
 type deleteUserPayloadData implements Node {
   id: ID!
+}
+
+"RemoveAvatars a User."
+input removeAvatarUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+"RemoveAvatars a User."
+type removeAvatarUserPayload {
+  clientMutationId: String
+  user: User
 }
 
 "SignIns a AuthPayload."

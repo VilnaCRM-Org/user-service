@@ -6,7 +6,10 @@ pub mod create_user;
 pub mod delete_user;
 pub mod get_user;
 pub mod list_users;
+pub mod remove_avatar;
+pub mod serve_avatar;
 pub mod sign_in;
+pub mod upload_avatar;
 
 use std::sync::Arc;
 
