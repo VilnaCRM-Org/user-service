@@ -8,13 +8,15 @@ use sqlx::Row as _;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::deletion::{AccountRemoval, AccountRemover as _, UserDeletionCleanup};
 use user_domain::social::{
-    SocialIdentity, SocialIdentityError, SocialIdentityRepository as _, SocialProvider,
-    SocialUnlinkRepository as _, UnlinkedSocialIdentity,
+    EventsFailed, SocialEventSink as _, SocialIdentity, SocialIdentityError,
+    SocialIdentityRepository as _, SocialProvider, SocialUnlinkRepository as _,
+    UnlinkedSocialIdentity,
 };
 use user_domain::user::UserRepository as _;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::{
-    PgAccountRemover, PgSocialIdentities, PgSocialUnlinks, PgUserRepository, SocialIdentityCleanup,
+    PgAccountRemover, PgSocialEvents, PgSocialIdentities, PgSocialUnlinks, PgUserRepository,
+    SocialIdentityCleanup,
 };
 
 use crate::support::{WRITERS, at, busy_pool, id, user, valkey_settings};
@@ -417,4 +419,49 @@ async fn the_deletion_of_a_user_removes_the_links_and_the_tombstones_of_that_use
         [other]
     );
     assert_eq!(count(&pool, "social_identity_unlinks").await, 1);
+}
+
+fn event(number: u128) -> OutboxMessage {
+    OutboxMessage {
+        id: id(number),
+        topic: "user.events.v1".to_owned(),
+        key: id(1).to_string(),
+        event_type: "oauth.social_identity_linked".to_owned(),
+        payload: r#"{"type":"oauth.social_identity_linked"}"#.to_owned(),
+        occurred_at: at(5),
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_event_of_a_change_is_appended_to_the_outbox(pool: PgPool) {
+    let events = PgSocialEvents::new(pool.clone());
+
+    events.append(event(1)).await.unwrap();
+
+    let rows = sqlx::query("SELECT topic, record_key, event_type, published_at IS NULL AS pending FROM outbox_messages")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].get::<String, _>("topic"), "user.events.v1");
+    assert_eq!(rows[0].get::<String, _>("record_key"), id(1).to_string());
+    assert_eq!(
+        rows[0].get::<String, _>("event_type"),
+        "oauth.social_identity_linked"
+    );
+    assert!(rows[0].get::<bool, _>("pending"));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_outbox_that_cannot_be_written_fails_the_append(pool: PgPool) {
+    let events = PgSocialEvents::new(pool.clone());
+    sqlx::query("DROP TABLE outbox_messages")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(events.append(event(1)).await, Err(EventsFailed));
+
+    pool.close().await;
+    assert_eq!(events.append(event(2)).await, Err(EventsFailed));
 }

@@ -21,6 +21,7 @@ use crate::command::social_sign_in::doubles::{
     BINDING, CODE, EMAIL, FlowFault, Flows, Parts, Rig, STATE, USER_ID, known_user, profile,
 };
 use crate::http::sign_in::cookie::AuthCookie;
+use crate::http::social_link::redirect::LinkRedirect;
 
 const COOKIE_LIFETIME: AuthCookie = AuthCookie {
     standard_max_age: Duration::from_mins(15),
@@ -41,6 +42,7 @@ fn app(parts: Parts) -> App {
             max_age: Duration::from_mins(10),
         },
         clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
+        link_redirect: LinkRedirect::new("https://app.test/", "/settings/social"),
     };
     App {
         router: router::<SocialSignInState>()
@@ -224,6 +226,60 @@ async fn a_refused_consent_screen_consumes_the_state_and_is_a_400() {
     assert_eq!(app.rig.flows.consumed.lock().unwrap().len(), 1);
     let (again, body) = send(&app, get(&uri, Some(&binding_cookie()))).await;
     assert_eq!(again.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error_code"], "invalid_state");
+}
+
+fn link_app() -> App {
+    let mut parts = github(true);
+    parts.flows = Flows::of(SocialProvider::Github, true);
+    parts.users = parts.users.with(known_user());
+    app(parts)
+}
+
+#[tokio::test]
+async fn a_link_flow_redirects_to_the_frontend_and_issues_no_token() {
+    let app = link_app();
+
+    let (response, body) = send(&app, get(&callback_uri(), Some(&binding_cookie()))).await;
+
+    assert_eq!(response.status(), StatusCode::FOUND);
+    assert_eq!(
+        response.headers()[LOCATION],
+        "https://app.test/settings/social?social_link=linked&provider=github"
+    );
+    assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+    assert_eq!(response.headers()["pragma"], "no-cache");
+    assert!(response.headers().get(SET_COOKIE).is_none());
+    assert_eq!(body, Value::Null);
+    assert!(app.rig.sessions.sessions.lock().unwrap().is_empty());
+    assert_eq!(app.rig.identities.identities.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_refused_consent_screen_of_a_link_redirects_with_cancelled() {
+    let app = link_app();
+    let uri = format!("/auth/social/github/callback?error=access_denied&state={STATE}");
+
+    let (response, _) = send(&app, get(&uri, Some(&binding_cookie()))).await;
+
+    assert_eq!(response.status(), StatusCode::FOUND);
+    assert_eq!(
+        response.headers()[LOCATION],
+        "https://app.test/settings/social?social_link=cancelled&provider=github"
+    );
+}
+
+#[tokio::test]
+async fn a_link_flow_that_fails_without_a_result_code_is_a_problem() {
+    let mut parts = github(true);
+    parts.flows = Flows::of(SocialProvider::Github, true);
+    parts.users = parts.users.with(known_user());
+    parts.exchange = Err(SocialFlowError::InvalidState);
+    let app = app(parts);
+
+    let (response, body) = send(&app, get(&callback_uri(), Some(&binding_cookie()))).await;
+
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["error_code"], "invalid_state");
 }
 

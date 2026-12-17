@@ -14,6 +14,7 @@ pub mod profile_updates;
 pub mod recovery_codes;
 pub mod refresh_tokens;
 pub mod sessions;
+pub mod social_events;
 pub mod social_identities;
 pub mod social_identity_unlinks;
 pub mod two_factor_enrollment;
@@ -32,6 +33,7 @@ pub use password_reset_tokens::{
 pub use profile_updates::PgProfileStore;
 pub use recovery_codes::PgTwoFactorStore;
 pub use sessions::PgSessionStore;
+pub use social_events::PgSocialEvents;
 pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup};
 pub use social_identity_unlinks::PgSocialUnlinks;
 pub use two_factor_enrollment::PgTwoFactorEnrollment;

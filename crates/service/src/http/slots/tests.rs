@@ -47,7 +47,8 @@ fn the_social_area_holds_the_initiation_and_the_callback() {
         paths_of(social()),
         [
             "/auth/social/{provider}",
-            "/auth/social/{provider}/callback"
+            "/auth/social/{provider}/callback",
+            "/social-identities/{provider}/link"
         ]
     );
 }
@@ -86,6 +87,7 @@ fn the_merged_routes_hold_every_filled_area() {
             "/reset-password",
             "/signin",
             "/signin/2fa",
+            "/social-identities/{provider}/link",
             "/token",
             "/users",
             "/users/batch",

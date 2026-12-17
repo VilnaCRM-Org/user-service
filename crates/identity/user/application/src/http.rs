@@ -18,6 +18,7 @@ pub mod request_password_reset;
 pub mod resend_confirmation;
 pub mod setup_two_factor;
 pub mod sign_in;
+pub mod social_link;
 pub mod social_sign_in;
 pub mod two_factor;
 pub mod update_user;

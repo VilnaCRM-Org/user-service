@@ -7,11 +7,20 @@ use user_domain::user::UserRepository as _;
 use super::doubles::{
     BINDING, CODE, EMAIL, FlowFault, Flows, Parts, STATE, USER_ID, callback, known_user, profile,
 };
-use super::{SocialDenial, SocialSignInError};
+use super::{SocialDenial, SocialOutcome, SocialSignInError};
 use crate::command::sign_in::SignedIn;
 use crate::command::sign_in::doubles::Failing;
+use crate::command::two_factor::doubles::caller;
 
 const SUBJECT: &str = "gh-1";
+
+/// The sign-in that a callback ended with.
+fn signed(outcome: SocialOutcome) -> SignedIn {
+    match outcome {
+        SocialOutcome::SignedIn(signed_in) => signed_in,
+        SocialOutcome::Link(result) => panic!("a link flow ended with {result}"),
+    }
+}
 
 fn github(email: &str, verified: bool) -> Parts {
     Parts::github(profile(SUBJECT, email, verified))
@@ -66,7 +75,7 @@ async fn start_passes_the_refusal_of_the_flow_on() {
 async fn a_new_verified_address_creates_a_confirmed_account_without_a_known_password() {
     let rig = github("New.User@Example.com", true).rig();
 
-    let signed_in = rig.handler.callback(&callback("github")).await.unwrap();
+    let signed_in = signed(rig.handler.callback(&callback("github")).await.unwrap());
 
     let SignedIn::Tokens(tokens) = signed_in else {
         panic!("expected tokens");
@@ -124,7 +133,7 @@ async fn the_initials_come_from_the_address_when_the_provider_has_no_name() {
 async fn a_confirmed_account_with_the_address_is_linked_and_signed_in() {
     let rig = with_known_user(github("KNOWN@example.com", true)).rig();
 
-    let signed_in = rig.handler.callback(&callback("github")).await.unwrap();
+    let signed_in = signed(rig.handler.callback(&callback("github")).await.unwrap());
 
     assert!(matches!(signed_in, SignedIn::Tokens(_)));
     let identities = rig.identities.identities.lock().unwrap().clone();
@@ -191,7 +200,7 @@ async fn a_linked_account_signs_in_without_a_verified_address_and_records_its_us
         .push(stored_identity(USER_ID));
     let rig = parts.rig();
 
-    let signed_in = rig.handler.callback(&callback("github")).await.unwrap();
+    let signed_in = signed(rig.handler.callback(&callback("github")).await.unwrap());
 
     assert!(matches!(signed_in, SignedIn::Tokens(_)));
     let identities = rig.identities.identities.lock().unwrap().clone();
@@ -247,7 +256,7 @@ async fn a_user_with_two_factor_gets_a_pending_step_and_no_session() {
     });
     let rig = parts.rig();
 
-    let signed_in = rig.handler.callback(&callback("github")).await.unwrap();
+    let signed_in = signed(rig.handler.callback(&callback("github")).await.unwrap());
 
     let SignedIn::TwoFactorPending { pending_session_id } = signed_in else {
         panic!("expected a pending step");
@@ -289,18 +298,67 @@ async fn a_state_of_another_provider_is_refused() {
 }
 
 #[tokio::test]
-async fn a_link_flow_is_no_sign_in() {
+async fn a_link_flow_links_the_user_of_the_state_and_opens_no_session() {
     let mut parts = github(EMAIL, true);
     parts.flows = Flows::of(SocialProvider::Github, true);
+    parts.users = parts.users.with(known_user());
+    let rig = parts.rig();
+
+    let outcome = rig.handler.callback(&callback("github")).await.unwrap();
+
+    assert!(matches!(outcome, SocialOutcome::Link("linked")));
+    assert_eq!(rig.identities.identities.lock().unwrap().len(), 1);
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    assert_eq!(rig.audit.events().len(), 0);
+}
+
+#[tokio::test]
+async fn a_link_flow_that_fails_without_a_result_code_is_an_error() {
+    let mut parts = github(EMAIL, true);
+    parts.flows = Flows::of(SocialProvider::Github, true);
+    parts.users = parts.users.with(known_user());
+    parts.identities.failing = true;
     let rig = parts.rig();
 
     let error = rig.handler.callback(&callback("github")).await.unwrap_err();
 
-    assert!(matches!(
-        error,
-        SocialSignInError::Flow(SocialFlowError::InvalidState)
-    ));
+    assert!(matches!(error, SocialSignInError::Link(_)));
+}
+
+#[tokio::test]
+async fn a_refusal_of_the_consent_screen_ends_a_link_flow_as_cancelled() {
+    let mut parts = github(EMAIL, true);
+    parts.flows = Flows::of(SocialProvider::Github, true);
+    let rig = parts.rig();
+    let denial = SocialDenial {
+        provider: "github".to_owned(),
+        state: STATE.to_owned(),
+        flow_binding: BINDING.to_owned(),
+    };
+
+    let result = rig.handler.deny(&denial).await.unwrap();
+
+    assert_eq!(result, "cancelled");
     assert!(rig.provider.exchanged.lock().unwrap().is_empty());
+    assert!(rig.identities.identities.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_signed_in_user_starts_a_link_through_the_handler() {
+    let mut parts = github(EMAIL, true);
+    parts.users = parts.users.with(known_user());
+    let rig = parts.rig();
+    let caller = caller();
+
+    let started = rig
+        .handler
+        .start_link(&caller, "github", "https://api.test/cb", None)
+        .await
+        .unwrap();
+
+    assert_eq!(started.state, STATE);
+    let requests = rig.flows.started.lock().unwrap().clone();
+    assert_eq!(requests[0].link.as_ref().unwrap().user_id, USER_ID);
 }
 
 #[tokio::test]
@@ -434,14 +492,14 @@ async fn a_refusal_of_the_consent_screen_consumes_the_state_and_asks_for_the_par
         flow_binding: BINDING.to_owned(),
     };
 
-    let error = rig.handler.deny(&denial).await;
+    let error = rig.handler.deny(&denial).await.unwrap_err();
 
     assert!(matches!(
         error,
         SocialSignInError::Flow(SocialFlowError::MissingParameters)
     ));
     assert_eq!(rig.flows.consumed.lock().unwrap().len(), 1);
-    let again = rig.handler.deny(&denial).await;
+    let again = rig.handler.deny(&denial).await.unwrap_err();
     assert!(matches!(
         again,
         SocialSignInError::Flow(SocialFlowError::InvalidState)

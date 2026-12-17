@@ -59,7 +59,7 @@ pub fn passkeys() -> OpenApiRouter<AppState> {
 /// Routes of social sign-in and identity linking.
 #[must_use]
 pub fn social() -> OpenApiRouter<AppState> {
-    user_http::social_sign_in::router()
+    user_http::social_sign_in::router().merge(user_http::social_link::router())
 }
 
 /// Routes of avatars.

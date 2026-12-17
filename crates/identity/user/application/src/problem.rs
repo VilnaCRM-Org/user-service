@@ -5,6 +5,7 @@ pub mod email_change;
 pub mod refresh_token;
 pub mod request_password_reset;
 pub mod sign_in;
+pub mod social_identity;
 pub mod two_factor;
 pub mod update_user;
 

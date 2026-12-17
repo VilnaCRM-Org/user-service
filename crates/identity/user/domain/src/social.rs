@@ -10,6 +10,7 @@
 //! provider proves it is verified (Facebook never does).
 
 pub mod error;
+pub mod events;
 pub mod flow;
 pub mod identity;
 pub mod profile;
@@ -17,6 +18,7 @@ pub mod provider;
 pub mod providers;
 
 pub use error::SocialFlowError;
+pub use events::{EventsFailed, SocialEventSink};
 pub use flow::{
     FLOW_BINDING_COOKIE, FLOW_COOKIE_PATH, FlowRequest, FlowState, FlowStateStore, LinkContext,
     STATE_TTL, SocialFlows, StartedFlow,

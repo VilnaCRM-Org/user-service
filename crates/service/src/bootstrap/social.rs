@@ -9,18 +9,20 @@ use sqlx::PgPool;
 use user_application::command::sign_in::{SessionPorts, SessionSettings};
 use user_application::command::social_sign_in::{SocialSignInHandler, SocialSignInPorts};
 use user_application::http::sign_in::cookie::AuthCookie;
+use user_application::http::social_link::redirect::LinkRedirect;
 use user_application::http::social_sign_in::SocialSignInState;
 use user_application::http::social_sign_in::cookie::FlowCookie;
 use user_domain::social::{
-    FlowStateStore, SocialIdentityRepository, SocialProviders, SocialUnlinkRepository,
+    FlowStateStore, SocialEventSink, SocialFlows, SocialIdentityRepository, SocialProviders,
+    SocialUnlinkRepository,
 };
-use user_infrastructure::persistence::{PgSocialIdentities, PgSocialUnlinks};
+use user_infrastructure::persistence::{PgSocialEvents, PgSocialIdentities, PgSocialUnlinks};
 use user_infrastructure::social::{
     HttpBudget, KeyValueFlowStateStore, ProviderCredentials, SocialFlowPorts, SocialFlowService,
     SocialSettings,
 };
 
-use super::{Adapters, BootstrapError};
+use super::{Adapters, BootstrapError, social_identity};
 use crate::config::Config;
 use crate::config::social::SocialSettings as SocialConfig;
 
@@ -35,6 +37,8 @@ pub struct SocialPorts {
     pub identities: Arc<dyn SocialIdentityRepository>,
     /// The records of unlinks.
     pub unlinks: Arc<dyn SocialUnlinkRepository>,
+    /// Where the events of a link and of an unlink are stored.
+    pub events: Arc<dyn SocialEventSink>,
 }
 
 impl SocialPorts {
@@ -52,7 +56,8 @@ impl SocialPorts {
             providers: settings(&config.social).providers()?,
             states: Arc::new(KeyValueFlowStateStore::new(store)),
             identities: Arc::new(PgSocialIdentities::new(pool.clone())),
-            unlinks: Arc::new(PgSocialUnlinks::new(pool)),
+            unlinks: Arc::new(PgSocialUnlinks::new(pool.clone())),
+            events: Arc::new(PgSocialEvents::new(pool)),
         })
     }
 
@@ -125,12 +130,10 @@ fn settings(config: &SocialConfig) -> SocialSettings {
     }
 }
 
-/// The state of the social routes: the handler over the ports of the sign-in and of the social
-/// accounts, and the two cookies.
-#[must_use]
-pub(super) fn state(adapters: &Adapters, config: &Config) -> SocialSignInState {
+/// The start and the consumption of the flows, over the store of the states.
+fn flows(adapters: &Adapters, config: &Config) -> Arc<dyn SocialFlows> {
     let ports = &adapters.sign_in;
-    let flows = SocialFlowService::new(
+    Arc::new(SocialFlowService::new(
         SocialFlowPorts {
             providers: adapters.social.providers.clone(),
             store: Arc::clone(&adapters.social.states),
@@ -139,19 +142,29 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> SocialSignInState {
             clock: Arc::clone(&adapters.clock),
         },
         config.tokens.social_state_ttl,
-    );
-    let handler = SocialSignInHandler::new(
-        SocialSignInPorts {
-            flows: Arc::new(flows),
-            providers: adapters.social.providers.clone(),
-            identities: Arc::clone(&adapters.social.identities),
-            unlinks: Arc::clone(&adapters.social.unlinks),
-            users: Arc::clone(&adapters.users),
-            hasher: Arc::clone(&ports.passwords),
-            tokens: Arc::clone(&ports.tokens),
-            clock: Arc::clone(&adapters.clock),
-            ids: Arc::clone(&adapters.uuid_generator),
-        },
+    ))
+}
+
+/// What the sign-in with a social account reads and writes.
+fn sign_in_ports(adapters: &Adapters, flows: Arc<dyn SocialFlows>) -> SocialSignInPorts {
+    let ports = &adapters.sign_in;
+    SocialSignInPorts {
+        flows,
+        providers: adapters.social.providers.clone(),
+        identities: Arc::clone(&adapters.social.identities),
+        unlinks: Arc::clone(&adapters.social.unlinks),
+        users: Arc::clone(&adapters.users),
+        hasher: Arc::clone(&ports.passwords),
+        tokens: Arc::clone(&ports.tokens),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+    }
+}
+
+/// The ports and the lifetimes of the sessions that a social sign-in opens.
+fn sessions(adapters: &Adapters, config: &Config) -> (SessionPorts, SessionSettings) {
+    let ports = &adapters.sign_in;
+    (
         SessionPorts {
             sessions: Arc::clone(&ports.sessions),
             access_tokens: Arc::clone(&adapters.access_tokens),
@@ -166,7 +179,22 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> SocialSignInState {
             refresh_token_lifetime: config.tokens.refresh_token_ttl,
             pending_two_factor_ttl: config.tokens.pending_two_factor_ttl,
         },
+    )
+}
+
+/// The state of the social routes: the handler over the ports of the sign-in and of the social
+/// accounts, the two cookies and the page that a link flow ends on.
+#[must_use]
+pub(super) fn state(adapters: &Adapters, config: &Config) -> SocialSignInState {
+    let flows = flows(adapters, config);
+    let link = Arc::new(social_identity::link_handler(adapters, config, &flows));
+    let (session_ports, settings) = sessions(adapters, config);
+    let handler = SocialSignInHandler::new(
+        sign_in_ports(adapters, flows),
+        session_ports,
+        settings,
         Arc::clone(&adapters.audit),
+        link,
     );
     SocialSignInState {
         handler: Arc::new(handler),
@@ -178,5 +206,9 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> SocialSignInState {
             max_age: config.tokens.social_state_ttl,
         },
         clock: Arc::clone(&adapters.clock),
+        link_redirect: LinkRedirect::new(
+            &config.app.frontend_base_url,
+            &config.social.link_redirect_path,
+        ),
     }
 }

@@ -146,6 +146,8 @@ type Mutation {
   setupTwoFactorUser(input: setupTwoFactorUserInput!): setupTwoFactorUserPayload
   "SignIns a AuthPayload."
   signInUser(input: signInUserInput!): signInUserPayload
+  "UnlinkSocialIdentitys a AuthPayload."
+  unlinkSocialIdentityUser(input: unlinkSocialIdentityUserInput!): unlinkSocialIdentityUserPayload
   "Updates a EmptyResponse."
   updateEmptyResponse(input: updateEmptyResponseInput!): updateEmptyResponsePayload
   "Updates a HealthCheck."
@@ -201,6 +203,27 @@ type Query {
     "ID of the object."
     id: ID!
   ): Node
+  """
+  Read model of a linked social provider, as shown to its owner.
+  
+  It deliberately carries neither the provider account id nor any token.
+  """
+  socialIdentities(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
+    "Returns the first n elements from the list."
+    first: Int,
+    "Returns the last n elements from the list."
+    last: Int
+  ): SocialIdentityCursorConnection
+  """
+  Read model of a linked social provider, as shown to its owner.
+  
+  It deliberately carries neither the provider account id nor any token.
+  """
+  socialIdentity(id: ID!): SocialIdentity
   user(id: ID!): User
   users(
     "Returns the elements in the list that come after the specified cursor."
@@ -212,6 +235,49 @@ type Query {
     "Returns the last n elements from the list."
     last: Int
   ): UserCursorConnection
+}
+
+"""
+Read model of a linked social provider, as shown to its owner.
+
+It deliberately carries neither the provider account id nor any token.
+"""
+type SocialIdentity implements Node {
+  _id: String!
+  createdAt: String!
+  id: ID!
+  lastUsedAt: String!
+  provider: String!
+}
+
+"Cursor connection of a resource."
+type SocialIdentityCursorConnection {
+  "The edges of the page."
+  edges: [SocialIdentityEdge]
+  "The page."
+  pageInfo: SocialIdentityPageInfo!
+  "The number of items of the whole collection."
+  totalCount: Int!
+}
+
+"Edge of a resource."
+type SocialIdentityEdge {
+  "The offset cursor of the item."
+  cursor: String!
+  "The item."
+  node: SocialIdentity
+}
+
+"Information about the current page."
+type SocialIdentityPageInfo {
+  "Cursor of the last item."
+  endCursor: String
+  "Whether an item follows the page."
+  hasNextPage: Boolean!
+  "Whether an item precedes the page."
+  hasPreviousPage: Boolean!
+  "Cursor of the first item."
+  startCursor: String
 }
 
 type User implements Node {
@@ -632,6 +698,38 @@ type signInUserPayload {
 
 "SignIns a AuthPayload."
 type signInUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"UnlinkSocialIdentitys a AuthPayload."
+input unlinkSocialIdentityUserInput {
+  clientMutationId: String
+  provider: String!
+  twoFactorCode: String
+}
+
+"UnlinkSocialIdentitys a AuthPayload."
+type unlinkSocialIdentityUserPayload {
+  clientMutationId: String
+  user: unlinkSocialIdentityUserPayloadData
+}
+
+"UnlinkSocialIdentitys a AuthPayload."
+type unlinkSocialIdentityUserPayloadData implements Node {
   _id: String!
   accessToken: String
   challengeId: String

@@ -30,8 +30,8 @@ const UNVERIFIED_EMAIL_CODE: &str = "unverified-email";
 /// What the steps of a scenario stored from the responses: states and cookies by name.
 #[derive(Debug, Default)]
 pub(crate) struct SocialScenario {
-    states: BTreeMap<String, String>,
-    cookies: BTreeMap<String, String>,
+    pub(super) states: BTreeMap<String, String>,
+    pub(super) cookies: BTreeMap<String, String>,
 }
 
 /// A provider that answers from the code of the callback.
@@ -56,6 +56,11 @@ fn slugify(value: &str) -> String {
     } else {
         trimmed.to_owned()
     }
+}
+
+/// The provider account id of the deterministic provider for the `code` of its callback.
+pub(super) fn account_id(provider: &str, code: &str) -> String {
+    format!("{}-id", slugify(&format!("{provider}-{code}")))
 }
 
 fn ucfirst(text: &str) -> String {

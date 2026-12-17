@@ -20,6 +20,8 @@ pub mod request_password_reset;
 pub mod resend_confirmation;
 pub mod set_password;
 pub mod sign_in;
+pub mod social_identities;
+pub mod social_unlink;
 pub mod two_factor;
 pub mod update_user;
 
@@ -39,6 +41,8 @@ pub use request_password_reset::RequestPasswordResetMutation;
 pub use resend_confirmation::ResendEmailToUserMutation;
 pub use set_password::SetPasswordMutation;
 pub use sign_in::SignInMutation;
+pub use social_identities::SocialIdentityQuery;
+pub use social_unlink::SocialUnlinkMutation;
 pub use two_factor::TwoFactorMutation;
 pub use update_user::UpdateUserMutation;
 
