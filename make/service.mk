@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf flags-lint routes-drift
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -10,6 +10,12 @@ migration-lint: ## Fail when a migration drops, renames, narrows a type or adds 
 
 flags-lint: ## Fail when a flag file has no default-off, a flag in use is removed or a step above 5 percent has no signed record
 	sh scripts/service/flags-lint.sh
+
+ROUTES_FILE := deploy/routes/user-service.json
+ROUTES_EXPORT_CMD = cargo run --locked --quiet -p service -- routes-export
+
+routes-drift: ## Fail when deploy/routes/user-service.json differs from the routes that the router serves
+	@$(EXEC) $(ROUTES_EXPORT_CMD) | diff -u $(ROUTES_FILE) - || { echo 'routes-drift: $(ROUTES_FILE) is stale; regenerate it with: $(ROUTES_EXPORT_CMD) --output $(ROUTES_FILE)' >&2; exit 1; }
 
 integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests through PgBouncer in transaction mode
 	$(DOCKER_COMPOSE) --profile pooler up --detach --wait --no-recreate pooler

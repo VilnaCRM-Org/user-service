@@ -106,15 +106,20 @@ fn migrate_applies_by_default_and_reverts_on_request() {
 #[rstest]
 #[case("openapi-export")]
 #[case("graphql-export")]
+#[case("routes-export")]
 fn the_exports_take_an_optional_output_path(#[case] name: &str) {
     let to_stdout = parse(&[name]).unwrap();
     let to_file = parse(&[name, "--output", "out.txt"]).unwrap();
 
-    let (Command::OpenapiExport(stdout) | Command::GraphqlExport(stdout)) = to_stdout.command
+    let (Command::OpenapiExport(stdout)
+    | Command::GraphqlExport(stdout)
+    | Command::RoutesExport(stdout)) = to_stdout.command
     else {
         panic!("expected an export");
     };
-    let (Command::OpenapiExport(file) | Command::GraphqlExport(file)) = to_file.command else {
+    let (Command::OpenapiExport(file) | Command::GraphqlExport(file) | Command::RoutesExport(file)) =
+        to_file.command
+    else {
         panic!("expected an export");
     };
     assert_eq!(stdout.output, None);
@@ -306,6 +311,7 @@ fn healthcheck_reads_the_heartbeat_of_a_worker() {
 #[case(&["check-config"], "check-config")]
 #[case(&["openapi-export"], "openapi-export")]
 #[case(&["graphql-export"], "graphql-export")]
+#[case(&["routes-export"], "routes-export")]
 #[case(&["healthcheck"], "healthcheck")]
 #[case(&["outbox-relay"], "outbox-relay")]
 #[case(&["mail-relay"], "mail-relay")]

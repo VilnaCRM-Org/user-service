@@ -45,6 +45,8 @@ pub enum Command {
     OpenapiExport(ExportArgs),
     /// Write the GraphQL schema (SDL) to a file or to standard output.
     GraphqlExport(ExportArgs),
+    /// Write the route file of the API gateway (JSON, derived from the REST API contract) to a file or to standard output.
+    RoutesExport(ExportArgs),
     /// Ask a running service whether it is alive (on the loopback interface or the `APP_HOST` address).
     Healthcheck(HealthcheckArgs),
     /// Publish the unpublished outbox rows to Kafka until stopped.
@@ -74,6 +76,7 @@ impl Command {
             Self::CheckConfig(_) => "check-config",
             Self::OpenapiExport(_) => "openapi-export",
             Self::GraphqlExport(_) => "graphql-export",
+            Self::RoutesExport(_) => "routes-export",
             Self::Healthcheck(_) => "healthcheck",
             Self::OutboxRelay(_) => "outbox-relay",
             Self::MailRelay(_) => "mail-relay",

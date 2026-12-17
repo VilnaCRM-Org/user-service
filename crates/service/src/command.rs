@@ -22,6 +22,7 @@ pub mod not_wired;
 pub mod outbox_relay;
 pub mod redrive;
 pub mod replay_outbox;
+pub mod routes_export;
 #[cfg(feature = "test-fixtures")]
 pub mod seed_oauth_client;
 pub mod serve;
@@ -43,6 +44,12 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
         Command::GraphqlExport(args) => {
             export::run(|| Ok::<_, Infallible>(schema::sdl()), &args, stdout, stderr)
         }
+        Command::RoutesExport(args) => export::run(
+            || Ok::<_, Infallible>(routes_export::json()),
+            &args,
+            stdout,
+            stderr,
+        ),
         Command::Healthcheck(args) => healthcheck::run(&args),
         Command::OutboxRelay(args) => outbox_relay::run(&args),
         Command::MailRelay(args) => mail_relay::run(&args),

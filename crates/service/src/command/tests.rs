@@ -33,3 +33,18 @@ fn every_worker_command_is_dispatched_and_rejects_an_empty_configuration() {
     assert_eq!(status(Command::Redrive(redrive)), rejected);
     assert_eq!(status(Command::ReplayOutbox(replay)), rejected);
 }
+
+#[test]
+fn routes_export_writes_the_route_file_of_the_router_to_standard_output() {
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+
+    let code = run(
+        Command::RoutesExport(crate::cli::ExportArgs { output: None }),
+        &mut stdout,
+        &mut stderr,
+    );
+
+    assert_eq!(code, ExitCode::SUCCESS);
+    assert_eq!(String::from_utf8(stdout).unwrap(), routes_export::json());
+    assert_eq!(stderr, Vec::<u8>::new());
+}
