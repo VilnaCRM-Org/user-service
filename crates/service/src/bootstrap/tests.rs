@@ -299,11 +299,14 @@ async fn the_profile_slots_register_the_handlers_once() {
     let commands =
         super::profile::register_commands(InMemoryCommandBus::new(), &adapters(), &config("test"))
             .unwrap();
-    let queries = super::profile::register_queries(InMemoryQueryBus::new(), &repository()).unwrap();
+    let queries =
+        super::profile::register_queries(InMemoryQueryBus::new(), &repository(), &adapters())
+            .unwrap();
 
     let command_again =
         super::profile::register_commands(commands, &adapters(), &config("test")).unwrap_err();
-    let query_again = super::profile::register_queries(queries, &repository()).unwrap_err();
+    let query_again =
+        super::profile::register_queries(queries, &repository(), &adapters()).unwrap_err();
 
     assert!(matches!(command_again, BootstrapError::DuplicateHandler(_)));
     assert!(matches!(query_again, BootstrapError::DuplicateHandler(_)));

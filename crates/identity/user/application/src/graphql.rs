@@ -5,9 +5,12 @@
     reason = "the `MergedObject` derive of async-graphql expands to a `let mut` followed by an `if`"
 )]
 
+pub mod cancel_email_change;
+pub mod confirm_email_change;
 pub mod confirm_user;
 pub mod create_user;
 pub mod delete_user;
+pub mod email_change;
 pub mod get_user;
 pub mod list_users;
 pub mod me_user;
@@ -20,6 +23,8 @@ pub mod update_user;
 
 use async_graphql::MergedObject;
 
+pub use cancel_email_change::CancelEmailChangeMutation;
+pub use confirm_email_change::ConfirmEmailChangeMutation;
 pub use confirm_user::ConfirmUserMutation;
 pub use create_user::CreateUserMutation;
 pub use delete_user::DeleteUserMutation;
@@ -54,6 +59,21 @@ pub struct AuthMutation(SignInMutation, RefreshTokenMutation);
 impl std::fmt::Debug for AuthMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AuthMutation").finish_non_exhaustive()
+    }
+}
+
+/// The mutation fields of the `Profile` area: `updateUser`, `confirmEmailChangeUser` and
+/// `cancelEmailChangeUser`.
+#[derive(MergedObject, Default)]
+pub struct ProfileMutation(
+    UpdateUserMutation,
+    ConfirmEmailChangeMutation,
+    CancelEmailChangeMutation,
+);
+
+impl std::fmt::Debug for ProfileMutation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProfileMutation").finish_non_exhaustive()
     }
 }
 

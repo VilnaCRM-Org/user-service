@@ -2,6 +2,7 @@
 
 pub(crate) mod auth;
 mod common;
+mod email_change;
 mod graphql;
 mod health_check;
 mod http;

@@ -1,0 +1,49 @@
+use async_graphql::{EmptySubscription, Request, Schema};
+
+use crate::graphql::{ProfileMutation, UsersQuery};
+
+#[tokio::test]
+async fn the_contract_names_the_input_the_payload_and_its_data() {
+    let schema = Schema::build(
+        UsersQuery::default(),
+        ProfileMutation::default(),
+        EmptySubscription,
+    )
+    .finish();
+    let sdl = schema.sdl();
+
+    assert!(sdl.contains(
+        "cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload"
+    ));
+    assert!(sdl.contains(
+        "input cancelEmailChangeUserInput {\n\tclientMutationId: String\n\ttoken: String!\n}"
+    ));
+    assert!(sdl.contains("type cancelEmailChangeUserPayloadData {\n\tid: ID!\n}"));
+    assert!(sdl.contains("type cancelEmailChangeUserPayload {"));
+}
+
+#[tokio::test]
+async fn the_input_does_not_print_the_token() {
+    let query = r#"mutation { cancelEmailChangeUser(input: { token: "t" }) { clientMutationId } }"#;
+    let schema = Schema::build(
+        UsersQuery::default(),
+        ProfileMutation::default(),
+        EmptySubscription,
+    )
+    .finish();
+
+    // Without the buses in the context the resolver answers an error, never the token.
+    let response = schema.execute(Request::new(query)).await;
+
+    assert!(!format!("{:?}", response.errors).contains("\"t\""));
+}
+
+#[test]
+fn the_debug_form_of_the_input_leaves_the_token_out() {
+    let input = super::CancelEmailChangeUserInput {
+        client_mutation_id: None,
+        token: "secret".to_owned(),
+    };
+
+    assert_eq!(format!("{input:?}"), "CancelEmailChangeUserInput { .. }");
+}

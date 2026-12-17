@@ -65,7 +65,7 @@ use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
 use user_infrastructure::persistence::confirmations::PgConfirmationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
 use user_infrastructure::persistence::{
-    PasswordResetTokensCleanup, PgAccountRemover, SocialIdentityCleanup,
+    EmailChangeRequestsCleanup, PasswordResetTokensCleanup, PgAccountRemover, SocialIdentityCleanup,
 };
 
 use crate::config::{AppEnv, Config};
@@ -360,6 +360,7 @@ fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandle
         remover: Arc::clone(&adapters.account_remover),
         cleanups: UserDeletionCleanups::new()
             .with(Arc::new(PasswordResetTokensCleanup))
+            .with(Arc::new(EmailChangeRequestsCleanup))
             .with(Arc::new(SocialIdentityCleanup)),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
@@ -546,6 +547,7 @@ fn buses(
             config,
         )?,
         &repository,
+        adapters,
     )?);
     Ok((commands, queries))
 }

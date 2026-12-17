@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -9,7 +10,8 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::access_token::{Principal, ROLE_USER};
-use user_domain::credential::{HashingFailed, PasswordHasher};
+use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
+use user_domain::email_change::{EmailChangeIssue, EmailChangeWrite};
 use user_domain::profile::{ProfileChange, ProfileError, ProfileEvents, ProfileStore};
 use user_domain::session::RevokedCount;
 use user_domain::user::{Initials, UserRecord};
@@ -33,6 +35,14 @@ struct Written {
     revoked: bool,
     keeps: Option<String>,
     messages: Vec<OutboxMessage>,
+    email_change: EmailChange,
+}
+
+/// What the update did to the request of the account.
+#[derive(Debug, Clone)]
+enum EmailChange {
+    Withdrawn,
+    Replaced(Box<EmailChangeIssue>),
 }
 
 #[derive(Debug, Default)]
@@ -80,6 +90,12 @@ impl ProfileStore for FakeStore {
                     .revoke_others
                     .and_then(|others| others.keep_session_id.map(str::to_owned)),
                 messages,
+                email_change: match change.email_change {
+                    EmailChangeWrite::Withdraw => EmailChange::Withdrawn,
+                    EmailChangeWrite::Replace(issue) => {
+                        EmailChange::Replaced(Box::new(issue.clone()))
+                    }
+                },
             });
         Ok(())
     }
@@ -103,6 +119,34 @@ impl PasswordHasher for VerifiesOnly {
 
     fn needs_rehash(&self, _hash: &str) -> bool {
         false
+    }
+}
+
+/// Hands out `confirm-token` and then `cancel-token`, and digests to `digest:<token>`.
+#[derive(Debug, Default)]
+struct Tokens(AtomicUsize);
+
+impl TokenGenerator for Tokens {
+    fn generate(&self, byte_length: usize) -> String {
+        assert_eq!(byte_length, 32);
+        match self.0.fetch_add(1, Ordering::SeqCst) {
+            0 => "confirm-token".to_owned(),
+            _ => "cancel-token".to_owned(),
+        }
+    }
+
+    fn generate_url_safe(&self, byte_length: usize) -> String {
+        self.generate(byte_length)
+    }
+}
+
+impl TokenHash for Tokens {
+    fn digest(&self, token: &str) -> String {
+        format!("digest:{token}")
+    }
+
+    fn matches(&self, candidate: &str, stored_hash: &str) -> bool {
+        self.digest(candidate) == stored_hash
     }
 }
 
@@ -154,6 +198,9 @@ impl Setup {
             ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
             audit: Arc::<RecordedAudit>::clone(&audit),
             events_topic: TOPIC.to_owned(),
+            tokens: Arc::new(Tokens::default()),
+            token_hash: Arc::new(Tokens::default()),
+            frontend_base_url: "https://app.example.com".to_owned(),
         });
         Rig {
             handler,
@@ -605,4 +652,107 @@ fn the_invalid_password_error_has_its_php_text_and_code() {
         UpdateUserError::INVALID_PASSWORD_TEMPLATE,
         "error.invalid-password"
     );
+}
+
+#[tokio::test]
+async fn a_new_address_issues_the_request_with_its_two_tokens_and_mails() {
+    let rig = setup().rig();
+
+    rig.handler
+        .handle(UpdateUser {
+            email: "new@example.com".to_owned(),
+            ..command()
+        })
+        .await
+        .unwrap();
+
+    let written = rig.store.only();
+    let EmailChange::Replaced(issue) = written.email_change else {
+        panic!("the request was not replaced");
+    };
+    let request = &issue.request;
+    assert_eq!(request.confirmation_token_hash, "digest:confirm-token");
+    assert_eq!(request.cancellation_token_hash, "digest:cancel-token");
+    assert_eq!(request.old_email, "owner@example.com");
+    assert_eq!(request.new_email, "new@example.com");
+    assert_eq!(request.user_id.to_string(), OWNER);
+    assert_eq!(request.created_at, at(1_000));
+    assert_eq!(request.expires_at, at(1_000 + 86_400));
+    assert_eq!(issue.mails.len(), 2);
+    assert_eq!(issue.mails[0].recipient, "new@example.com");
+    assert_eq!(
+        issue.mails[0].variables["confirmUrl"],
+        "https://app.example.com/email-change/confirm?token=confirm-token"
+    );
+    assert_eq!(issue.mails[1].recipient, "owner@example.com");
+    assert_eq!(
+        issue.mails[1].variables["cancelUrl"],
+        "https://app.example.com/email-change/cancel?token=cancel-token"
+    );
+    assert_eq!(written.record.email, "owner@example.com");
+    assert_eq!(
+        written.record.pending_email.as_deref(),
+        Some("new@example.com")
+    );
+}
+
+#[tokio::test]
+async fn the_mails_share_the_id_of_the_event_that_requested_the_change() {
+    let rig = setup().rig();
+
+    rig.handler
+        .handle(UpdateUser {
+            email: "new@example.com".to_owned(),
+            ..command()
+        })
+        .await
+        .unwrap();
+
+    let written = rig.store.only();
+    let EmailChange::Replaced(issue) = written.email_change else {
+        panic!("the request was not replaced");
+    };
+    let requested = written
+        .messages
+        .iter()
+        .find(|message| message.event_type == "email.change_requested")
+        .unwrap();
+    assert_eq!(issue.mails[0].key.event_id, requested.id);
+    assert_eq!(issue.mails[1].key.event_id, requested.id);
+}
+
+#[tokio::test]
+async fn the_current_address_withdraws_the_request() {
+    let rig = setup().rig();
+
+    rig.handler.handle(command()).await.unwrap();
+
+    assert!(matches!(
+        rig.store.only().email_change,
+        EmailChange::Withdrawn
+    ));
+}
+
+#[tokio::test]
+async fn the_current_address_in_another_case_withdraws_the_request_too() {
+    let rig = setup().rig();
+
+    rig.handler
+        .handle(UpdateUser {
+            email: "Owner@Example.com".to_owned(),
+            ..command()
+        })
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        rig.store.only().email_change,
+        EmailChange::Withdrawn
+    ));
+}
+
+fn at(seconds: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH
+        .checked_add(Duration::from_secs(seconds))
+        .unwrap()
 }

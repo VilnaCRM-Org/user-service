@@ -1,14 +1,21 @@
 use std::sync::Arc;
 
+use shared_domain::port::mail::{DeliveryKey, MailIntent, MailTemplate};
 use shared_domain::port::outbox::OutboxMessage;
+use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
+use test_support::clock::FakeClock;
+use user_domain::email_change::{
+    EmailChangeIssue, EmailChangeRequest, EmailChangeWrite, RequestedChange,
+};
 use user_domain::profile::{
     EventsFailed, OtherSessions, ProfileChange, ProfileError, ProfileStore as _,
 };
 use user_domain::session::SessionStore as _;
 use user_domain::user::{User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
+use user_infrastructure::persistence::email_change_requests::replace_on;
 use user_infrastructure::persistence::{PgProfileStore, PgSessionStore, PgUserRepository};
 
 use crate::sessions::{session, token};
@@ -18,7 +25,19 @@ fn store(pool: &PgPool) -> PgProfileStore {
     let valkey =
         Arc::new(shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap());
     let cache = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey);
-    PgProfileStore::new(pool.clone(), cache)
+    PgProfileStore::new(
+        pool.clone(),
+        cache,
+        mail_outbox(),
+        Arc::new(FakeClock::at(at(0))),
+    )
+}
+
+fn mail_outbox() -> MailOutbox {
+    MailOutbox::new(
+        Arc::new(PayloadCipher::new("integration-key")),
+        "example.com",
+    )
 }
 
 fn message(event_type: &str) -> OutboxMessage {
@@ -71,6 +90,7 @@ async fn a_password_change_stores_the_account_and_revokes_the_other_sessions(poo
                     keep_session_id: Some("current"),
                     at: at(5),
                 }),
+                email_change: EmailChangeWrite::Withdraw,
             },
             &|revoked| {
                 *seen.lock().unwrap() = Some(revoked);
@@ -125,6 +145,7 @@ async fn an_update_without_a_password_change_leaves_every_session(pool: PgPool) 
             &ProfileChange {
                 user: &user,
                 revoke_others: None,
+                email_change: EmailChangeWrite::Withdraw,
             },
             &|revoked| {
                 *seen.lock().unwrap() = Some(revoked);
@@ -155,6 +176,7 @@ async fn an_event_that_cannot_be_built_stores_nothing(pool: PgPool) {
             &ProfileChange {
                 user: &user,
                 revoke_others: None,
+                email_change: EmailChangeWrite::Withdraw,
             },
             &|_revoked| Err(EventsFailed),
         )
@@ -185,6 +207,7 @@ async fn a_failed_outbox_write_rolls_the_update_back(pool: PgPool) {
             &ProfileChange {
                 user: &user,
                 revoke_others: None,
+                email_change: EmailChangeWrite::Withdraw,
             },
             &|_revoked| Ok(vec![broken.clone()]),
         )
@@ -210,6 +233,7 @@ async fn an_address_that_another_account_owns_stores_nothing(pool: PgPool) {
             &ProfileChange {
                 user: &other,
                 revoke_others: None,
+                email_change: EmailChangeWrite::Withdraw,
             },
             &|_revoked| Ok(vec![message("user.updated")]),
         )
@@ -219,6 +243,211 @@ async fn an_address_that_another_account_owns_stores_nothing(pool: PgPool) {
     assert_eq!(error, ProfileError::Unavailable);
     assert_eq!(
         count(&pool, "SELECT COUNT(*) FROM outbox_messages").await,
+        0
+    );
+}
+
+fn intent(role: &str, recipient: &str) -> MailIntent {
+    MailIntent {
+        key: DeliveryKey {
+            event_id: id(700),
+            event_type: "email.change_requested".to_owned(),
+            subscriber: "email_change_requested".to_owned(),
+            role: role.to_owned(),
+        },
+        recipient: recipient.to_owned(),
+        locale: shared_domain::Locale::En,
+        template: MailTemplate::Notice,
+        subject_key: "email_change.confirm.subject".to_owned(),
+        text_key: "email_change.confirm.text".to_owned(),
+        variables: std::collections::BTreeMap::new(),
+        token: None,
+    }
+}
+
+fn issue(confirm: char, cancel: char, new_email: &str) -> EmailChangeIssue {
+    EmailChangeIssue {
+        request: EmailChangeRequest::issue(
+            RequestedChange {
+                confirmation_token_hash: confirm.to_string().repeat(64),
+                cancellation_token_hash: cancel.to_string().repeat(64),
+                user_id: id(1),
+                old_email: "ann@example.com".to_owned(),
+                new_email: new_email.to_owned(),
+            },
+            at(0),
+        ),
+        mails: vec![
+            intent("new-address", new_email),
+            intent("old-address", "ann@example.com"),
+        ],
+    }
+}
+
+async fn request_of(pool: &PgPool) -> Option<(String, String, i64)> {
+    sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT confirmation_token_hash, new_email, request_seq FROM email_change_requests",
+    )
+    .fetch_optional(pool)
+    .await
+    .unwrap()
+}
+
+async fn replace(pool: &PgPool, issue: &EmailChangeIssue) {
+    let mut user = stored_user_ref(pool).await;
+    user.update("new@example.com", None, None, crate::support::context(1));
+    store(pool)
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: None,
+                email_change: EmailChangeWrite::Replace(issue),
+            },
+            &|_revoked| Ok(vec![message("email.change_requested")]),
+        )
+        .await
+        .unwrap();
+}
+
+async fn stored_user_ref(pool: &PgPool) -> User {
+    PgUserRepository::new(pool.clone())
+        .find_by_id(&id(1).to_string())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_new_address_stores_the_request_with_the_bumped_counter_and_queues_both_mails(
+    pool: PgPool,
+) {
+    stored_user(&pool).await;
+
+    replace(&pool, &issue('a', 'b', "new@example.com")).await;
+
+    let (confirm, new_email, sequence) = request_of(&pool).await.unwrap();
+    assert_eq!(confirm, "a".repeat(64));
+    assert_eq!(new_email, "new@example.com");
+    assert_eq!(sequence, 1);
+    assert_eq!(count(&pool, "SELECT email_change_seq FROM users").await, 1);
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM mail_deliveries").await,
+        2
+    );
+    let found = stored_user_ref(&pool).await;
+    assert_eq!(found.pending_email(), Some("new@example.com"));
+    assert_eq!(found.email(), "ann@example.com");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_newer_request_replaces_the_older_one_and_numbers_it_higher(pool: PgPool) {
+    stored_user(&pool).await;
+    replace(&pool, &issue('a', 'b', "new@example.com")).await;
+
+    replace(&pool, &issue('c', 'd', "newer@example.com")).await;
+
+    let (confirm, new_email, sequence) = request_of(&pool).await.unwrap();
+    assert_eq!(confirm, "c".repeat(64));
+    assert_eq!(new_email, "newer@example.com");
+    assert_eq!(sequence, 2);
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM email_change_requests").await,
+        1
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_older_request_never_replaces_a_newer_one(pool: PgPool) {
+    stored_user(&pool).await;
+    let mut connection = pool.acquire().await.unwrap();
+    let newer = EmailChangeRequest {
+        sequence: 5,
+        ..issue('c', 'd', "newer@example.com").request
+    };
+    let older = EmailChangeRequest {
+        sequence: 4,
+        ..issue('a', 'b', "new@example.com").request
+    };
+
+    let stored_newer = replace_on(&mut connection, &newer).await.unwrap();
+    let stored_older = replace_on(&mut connection, &older).await.unwrap();
+
+    assert!(stored_newer);
+    assert!(!stored_older);
+    let (confirm, _new_email, sequence) = request_of(&pool).await.unwrap();
+    assert_eq!(confirm, "c".repeat(64));
+    assert_eq!(sequence, 5);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_older_request_queues_no_mail(pool: PgPool) {
+    stored_user(&pool).await;
+    sqlx::query("UPDATE users SET email_change_seq = 9")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut connection = pool.acquire().await.unwrap();
+    let newer = EmailChangeRequest {
+        sequence: 50,
+        ..issue('c', 'd', "newer@example.com").request
+    };
+    replace_on(&mut connection, &newer).await.unwrap();
+
+    replace(&pool, &issue('a', 'b', "new@example.com")).await;
+
+    // The counter is 10 and the stored request has 50: the new one is skipped and writes no mail.
+    let (confirm, _new_email, _sequence) = request_of(&pool).await.unwrap();
+    assert_eq!(confirm, "c".repeat(64));
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM mail_deliveries").await,
+        0
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn resubmitting_the_current_address_withdraws_the_request(pool: PgPool) {
+    stored_user(&pool).await;
+    replace(&pool, &issue('a', 'b', "new@example.com")).await;
+    let user = stored_user_ref(&pool).await;
+
+    store(&pool)
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: None,
+                email_change: EmailChangeWrite::Withdraw,
+            },
+            &|_revoked| Ok(vec![message("user.updated")]),
+        )
+        .await
+        .unwrap();
+
+    assert!(request_of(&pool).await.is_none());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_failed_event_leaves_no_request_behind(pool: PgPool) {
+    stored_user(&pool).await;
+    let mut user = stored_user_ref(&pool).await;
+    user.update("new@example.com", None, None, crate::support::context(1));
+    let new_request = issue('a', 'b', "new@example.com");
+
+    let error = store(&pool)
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: None,
+                email_change: EmailChangeWrite::Replace(&new_request),
+            },
+            &|_revoked| Err(EventsFailed),
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, ProfileError::Events(EventsFailed));
+    assert!(request_of(&pool).await.is_none());
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM mail_deliveries").await,
         0
     );
 }

@@ -108,6 +108,10 @@ scalar Iterable
 
 "Mutation root."
 type Mutation {
+  "CancelEmailChanges a User."
+  cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload
+  "ConfirmEmailChanges a User."
+  confirmEmailChangeUser(input: confirmEmailChangeUserInput!): confirmEmailChangeUserPayload
   "ConfirmTwoFactors a AuthPayload."
   confirmTwoFactorUser(input: confirmTwoFactorUserInput!): confirmTwoFactorUserPayload
   "Confirms a User."
@@ -246,6 +250,40 @@ type UserPageInfo {
   hasPreviousPage: Boolean!
   "Cursor of the first item."
   startCursor: String
+}
+
+"CancelEmailChanges a User."
+input cancelEmailChangeUserInput {
+  clientMutationId: String
+  token: String!
+}
+
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayload {
+  clientMutationId: String
+  user: cancelEmailChangeUserPayloadData
+}
+
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayloadData implements Node {
+  id: ID!
+}
+
+"ConfirmEmailChanges a User."
+input confirmEmailChangeUserInput {
+  clientMutationId: String
+  token: String!
+}
+
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayload {
+  clientMutationId: String
+  user: confirmEmailChangeUserPayloadData
+}
+
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayloadData implements Node {
+  id: ID!
 }
 
 "ConfirmTwoFactors a AuthPayload."
