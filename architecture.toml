@@ -92,6 +92,7 @@ external = [
     "redis",
     "reqwest",
     "serde",
+    "serde_cbor_2",
     "serde_json",
     "sha2",
     "sqlx",
@@ -103,10 +104,11 @@ external = [
     "tracing",
     "tracing-subscriber",
     "ulid",
+    "url",
     "uuid",
-    "webauthn-rs",
+    "webauthn-rs-core",
 ]
-dev_external = ["aws-smithy-mocks", "proptest", "rstest", "serde_json", "tokio"]
+dev_external = ["aws-smithy-mocks", "crypto-glue", "proptest", "rstest", "serde_json", "tokio"]
 forbidden_transitive = ["async-graphql", "axum", "utoipa"]
 
 [[layer]]

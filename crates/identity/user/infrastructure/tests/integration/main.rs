@@ -14,6 +14,10 @@ mod jwt;
 #[cfg(test)]
 mod lockout;
 #[cfg(test)]
+mod passkey_challenges;
+#[cfg(test)]
+mod passkey_credentials;
+#[cfg(test)]
 mod password_reset_confirmation;
 #[cfg(test)]
 mod password_reset_tokens;

@@ -23,11 +23,12 @@ use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::TraceLayer;
 
-use crate::config::Config;
+use crate::config::{AppEnv, Config};
 use crate::http::AppState;
 use crate::http::client_address::{ClientAddressPolicy, resolve_client_address};
 use crate::http::cors::{Cors, cross_origin};
 use crate::http::headers::secure_response;
+use crate::http::passkey_gate::{PasskeyGate, Readiness, gate_passkeys};
 use crate::http::rate_limit::limit_rate;
 use crate::http::request_id::{REQUEST_ID_HEADER, sanitize_request_id};
 use crate::http::trace;
@@ -43,6 +44,18 @@ fn gateway_policy(state: &AppState, config: &Config) -> ClientAddressPolicy {
         config.gateway.trusted_cidrs.clone(),
         Arc::clone(&state.metrics),
     )
+}
+
+/// The gate of the passkeys as the configuration sets it.
+fn passkey_gate(config: &Config) -> PasskeyGate {
+    PasskeyGate {
+        production: config.app_env == AppEnv::Prod,
+        readiness: Readiness {
+            traffic_enabled: config.passkey.production_traffic_enabled,
+            monitoring_ready: config.passkey.production_monitoring_ready,
+        },
+        max_body: config.max_body_bytes,
+    }
 }
 
 /// Wraps `router` in the whole stack.
@@ -90,6 +103,7 @@ pub fn apply(router: Router, state: &AppState, config: &Config) -> Router {
                 .clone()
                 .map(|limiter| from_fn_with_state(limiter, limit_rate)),
         )
+        .layer(from_fn_with_state(passkey_gate(config), gate_passkeys))
         .layer(from_fn(validate_query));
     router.layer(middleware)
 }

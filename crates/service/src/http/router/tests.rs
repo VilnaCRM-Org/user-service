@@ -605,6 +605,7 @@ fn handlers_use_only_the_problem_aware_extractors() {
                 "http/client_address.rs",
                 "http/cors.rs",
                 "http/headers.rs",
+                "http/passkey_gate.rs",
                 "http/rate_limit.rs",
                 "http/request_id.rs",
                 "http/session_gate.rs",

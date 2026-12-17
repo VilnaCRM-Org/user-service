@@ -22,6 +22,7 @@ oauth2.workspace = true
 rand.workspace = true
 reqwest.workspace = true
 serde.workspace = true
+serde_cbor_2.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 shared-domain.workspace = true
@@ -33,10 +34,13 @@ time.workspace = true
 tokio.workspace = true
 totp-rs.workspace = true
 tracing.workspace = true
+url.workspace = true
 user-domain.workspace = true
 uuid.workspace = true
+webauthn-rs-core.workspace = true
 
 [dev-dependencies]
+crypto-glue.workspace = true
 proptest.workspace = true
 rstest.workspace = true
 test-support.workspace = true

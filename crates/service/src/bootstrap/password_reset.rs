@@ -18,7 +18,9 @@ use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::password_reset_limiter::{
     BucketPasswordResetLimiter, LIMITER, UnlimitedPasswordResets,
 };
-use user_infrastructure::persistence::{PgPasswordResetConfirmer, PgPasswordResetStore};
+use user_infrastructure::persistence::{
+    PasskeyCredentialsReset, PgPasswordResetConfirmer, PgPasswordResetStore,
+};
 
 use super::{Adapters, BootstrapError, mail_outbox};
 use crate::config::Config;
@@ -103,8 +105,8 @@ pub(super) fn handler(
 ///
 /// The confirmer works over the pool of the adapters; without a pool it works over one that
 /// connects on first use, so that the handler is built for a test that never reaches it. The
-/// registry of the credential-reset hooks starts empty: the story of the passkeys registers its
-/// hook here.
+/// registry of the credential-reset hooks holds the hook that removes the passkeys of the user;
+/// a story that keeps other credentials registers its hook here.
 ///
 /// # Errors
 ///
@@ -125,7 +127,7 @@ pub(super) fn confirm_handler(
                 mail_outbox(config),
                 adapters.user_cache.clone(),
             )),
-            hooks: CredentialResetHooks::new(),
+            hooks: CredentialResetHooks::new().with(Arc::new(PasskeyCredentialsReset)),
             hasher: Arc::clone(&adapters.hasher),
             token_hash: Arc::new(Sha256TokenHash::new()),
             lockout: Arc::clone(&adapters.sign_in.lockout),

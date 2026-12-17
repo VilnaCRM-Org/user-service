@@ -178,7 +178,7 @@ impl OAuthProviderClient {
 
     /// The Graph API call: the token travels in the query with its `appsecret_proof`.
     fn facebook_owner_url(&self, access_token: &str) -> Result<String, SocialFlowError> {
-        let mut url = oauth2::url::Url::parse(&self.urls.userinfo)
+        let mut url = url::Url::parse(&self.urls.userinfo)
             .map_err(|_invalid| SocialFlowError::ProviderUnavailable)?;
         url.query_pairs_mut()
             .append_pair("fields", FACEBOOK_FIELDS)

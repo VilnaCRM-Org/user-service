@@ -76,7 +76,7 @@ use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
 use user_infrastructure::persistence::confirmations::PgConfirmationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
 use user_infrastructure::persistence::{
-    PasswordResetTokensCleanup, PgAccountRemover, SocialIdentityCleanup,
+    PasskeyCredentialsCleanup, PasswordResetTokensCleanup, PgAccountRemover, SocialIdentityCleanup,
 };
 
 use crate::config::{AppEnv, Config};
@@ -423,7 +423,8 @@ fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandle
         cleanups: UserDeletionCleanups::new()
             .with(Arc::new(PasswordResetTokensCleanup))
             .with(Arc::new(SocialIdentityCleanup))
-            .with(Arc::new(OAuthCredentialsCleanup)),
+            .with(Arc::new(OAuthCredentialsCleanup))
+            .with(Arc::new(PasskeyCredentialsCleanup)),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
         events_topic: config.kafka.events_topic.clone(),
