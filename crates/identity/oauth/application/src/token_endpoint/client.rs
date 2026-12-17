@@ -8,9 +8,9 @@ use oauth_domain::repository::ClientRepository;
 use oauth_domain::secret::ClientSecretHasher;
 
 use super::error::{OAuthError, TokenError};
-use super::request::{Parameter, TokenRequest};
+use super::request::TokenRequest;
 
-/// Finds the client of a request and checks its secret, its grants and its redirect URI.
+/// Finds the client of a request and checks its secret and its grants.
 #[derive(Debug)]
 pub struct ClientAuthenticator {
     clients: Arc<dyn ClientRepository>,
@@ -29,8 +29,9 @@ impl ClientAuthenticator {
     /// The credentials are the `client_id` and `client_secret` parameters, each falling back to
     /// the user and the password of the `Basic` header. A client is refused with the same
     /// `invalid_client` whether it is unknown, inactive, not allowed `grant`, public while
-    /// `confidential_only` is set, given a wrong or missing secret, or given a redirect URI it
-    /// has not registered.
+    /// `confidential_only` is set, or given a wrong secret; a confidential client without a secret
+    /// is `invalid_request`, as in League. The redirect URI is the business of the grants that
+    /// use one.
     ///
     /// # Errors
     ///
@@ -44,57 +45,50 @@ impl ClientAuthenticator {
     ) -> Result<Client, TokenError> {
         let (id, secret) = credentials(request)?;
         let client = self.find(&id).await?;
-        if confidential_only && !client.is_confidential() {
-            return Err(OAuthError::invalid_client().into());
+        if client.is_confidential() && secret.is_empty() {
+            return Err(OAuthError::invalid_request("client_secret").into());
         }
-        if !client.supports_grant(grant) || !self.secret_matches(&client, secret.as_deref()) {
-            return Err(OAuthError::invalid_client().into());
-        }
-        if let Some(uri) = request.text("redirect_uri")?
-            && !client.has_redirect_uri(uri)
+        if !client.active
+            || (confidential_only && !client.is_confidential())
+            || !client.supports_grant(grant)
+            || !self.secret_matches(&client, &secret)
         {
             return Err(OAuthError::invalid_client().into());
         }
         Ok(client)
     }
 
-    /// The active client `id`; no such client is `invalid_client`.
+    /// The client `id`, active or not; no such client is `invalid_client`.
     async fn find(&self, id: &str) -> Result<Client, TokenError> {
         let Ok(id) = ClientId::parse(id) else {
             return Err(OAuthError::invalid_client().into());
         };
-        match self.clients.find(&id).await? {
-            Some(client) if client.active => Ok(client),
-            Some(_) | None => Err(OAuthError::invalid_client().into()),
-        }
+        let found = self.clients.find(&id).await?;
+        found.ok_or_else(|| OAuthError::invalid_client().into())
     }
 
     /// A public client needs no secret; a confidential one needs the one it was registered with.
-    fn secret_matches(&self, client: &Client, secret: Option<&str>) -> bool {
+    fn secret_matches(&self, client: &Client, secret: &str) -> bool {
         client
             .secret
             .as_ref()
-            .is_none_or(|stored| self.hasher.matches(secret.unwrap_or_default(), stored))
+            .is_none_or(|stored| self.hasher.matches(secret, stored))
     }
 }
 
 /// The client id and the secret of the request: the body wins over the `Basic` header, each
-/// parameter on its own.
-fn credentials(request: &TokenRequest) -> Result<(String, Option<String>), OAuthError> {
+/// parameter on its own, and a blank value counts as absent.
+fn credentials(request: &TokenRequest) -> Result<(String, String), OAuthError> {
     let basic = request.basic_credentials();
-    let id = match request.parameter("client_id") {
-        Some(Parameter::Text(id)) => id.clone(),
-        Some(Parameter::Other) => return Err(OAuthError::invalid_request("client_id")),
-        None => basic
-            .map(|(user, _password)| user.to_owned())
-            .ok_or_else(|| OAuthError::invalid_request("client_id"))?,
-    };
-    let secret = match request.parameter("client_secret") {
-        Some(Parameter::Text(secret)) => Some(secret.clone()),
-        Some(Parameter::Other) => return Err(OAuthError::invalid_request("client_secret")),
-        None => basic.map(|(_user, password)| password.to_owned()),
-    };
-    Ok((id, secret))
+    let id = request
+        .trimmed("client_id")?
+        .or_else(|| basic.map(|(user, _password)| user))
+        .ok_or_else(|| OAuthError::invalid_request("client_id"))?;
+    let secret = request
+        .trimmed("client_secret")?
+        .or_else(|| basic.map(|(_user, password)| password))
+        .unwrap_or_default();
+    Ok((id.to_owned(), secret.to_owned()))
 }
 
 #[cfg(test)]

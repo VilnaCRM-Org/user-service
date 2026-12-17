@@ -28,14 +28,14 @@ fn the_scopes_asked_for_are_given_in_order() {
 }
 
 #[test]
-fn an_empty_scope_gives_none_to_an_open_client_and_all_to_a_restricted_one() {
+fn a_blank_scope_is_the_default_scope_as_in_league() {
     assert_eq!(
-        resolve(&request(r#"{"scope":""}"#), &confidential()),
-        Ok(vec![])
+        resolve(&request(r#"{"scope":" "}"#), &confidential()),
+        Ok(vec![Scope::Email])
     );
     assert_eq!(
         resolve(&request(r#"{"scope":""}"#), &restricted_to(Scope::Profile)),
-        Ok(vec![Scope::Profile])
+        Err(OAuthError::invalid_scope("email"))
     );
 }
 

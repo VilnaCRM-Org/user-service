@@ -11,9 +11,9 @@ use super::error::OAuthError;
 /// The value of a parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Parameter {
-    /// A text: every form value, and a JSON string.
+    /// A scalar as PHP reads it: every form value, a JSON string, number or boolean.
     Text(String),
-    /// Anything else (a JSON number, boolean, array or object, a form array): present, but no text.
+    /// Anything else (a JSON array or object, a form array): present, but no scalar.
     Other,
 }
 
@@ -62,6 +62,19 @@ impl TokenRequest {
         }
     }
 
+    /// The value of `name` as League's `parseParam` reads it: trimmed, and `None` when it is
+    /// absent or blank.
+    ///
+    /// # Errors
+    ///
+    /// Returns `invalid_request` for `name` when the parameter is an array or an object.
+    pub fn trimmed(&self, name: &str) -> Result<Option<&str>, OAuthError> {
+        Ok(self
+            .text(name)?
+            .map(str::trim)
+            .filter(|text| !text.is_empty()))
+    }
+
     /// The `grant_type`, when it is a text.
     #[must_use]
     pub fn grant_type(&self) -> Option<&str> {
@@ -89,11 +102,24 @@ fn json_parameters(text: &str) -> HashMap<String, Parameter> {
         .filter_map(|(name, value)| match value {
             Value::Null => None,
             Value::String(text) => Some((name, Parameter::Text(text))),
-            Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
-                Some((name, Parameter::Other))
-            }
+            Value::Bool(flag) => Some((
+                name,
+                Parameter::Text(if flag { "1" } else { "" }.to_owned()),
+            )),
+            Value::Number(number) => Some((name, Parameter::Text(php_number(&number)))),
+            Value::Array(_) | Value::Object(_) => Some((name, Parameter::Other)),
         })
         .collect()
+}
+
+/// A number as PHP's string cast writes it: a whole float has no fraction.
+fn php_number(number: &serde_json::Number) -> String {
+    match number.as_f64() {
+        Some(float) if number.is_f64() && float.fract() == 0.0 && float.abs() < 1e15 => {
+            format!("{float:.0}")
+        }
+        _ => number.to_string(),
+    }
 }
 
 /// The pairs of the form; the last of a repeated name wins and `name[...]` is an array.
@@ -116,6 +142,9 @@ fn basic_credentials(header: &str) -> Option<(String, String)> {
     let decoded = base64_decode(header.get(6..)?)?;
     let decoded = String::from_utf8_lossy(&decoded);
     let (user, password) = decoded.split_once(':')?;
+    if user.is_empty() {
+        return None;
+    }
     Some((user.to_owned(), password.to_owned()))
 }
 

@@ -51,6 +51,13 @@ impl TokenId {
         }
     }
 
+    /// An identifier of 64 hexadecimal characters from two generated UUIDs: it has the form by
+    /// construction, so there is no failure to handle.
+    #[must_use]
+    pub fn from_uuids(first: &dyn std::fmt::Display, second: &dyn std::fmt::Display) -> Self {
+        Self(format!("{first}{second}").replace('-', ""))
+    }
+
     /// The identifier text.
     #[must_use]
     pub fn as_str(&self) -> &str {

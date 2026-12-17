@@ -78,9 +78,9 @@ async fn a_missing_client_id_is_an_invalid_request() {
 }
 
 #[tokio::test]
-async fn a_client_id_that_is_no_text_is_an_invalid_request() {
+async fn a_client_id_that_is_no_scalar_is_an_invalid_request() {
     assert_eq!(
-        authenticate(vec![], &request(r#"{"client_id":5}"#, None), true).await,
+        authenticate(vec![], &request(r#"{"client_id":[5]}"#, None), true).await,
         Err(OAuthError::invalid_request("client_id").into())
     );
 }
@@ -132,28 +132,28 @@ async fn an_inactive_client_is_an_invalid_client() {
 }
 
 #[tokio::test]
-async fn a_wrong_or_missing_secret_is_an_invalid_client() {
-    for authorization in [BASIC_WRONG, "Basic Q2xpZW50Q3JlZElk"] {
-        assert_eq!(
-            authenticate(
-                vec![crate::fakes::confidential()],
-                &request(r#"{"client_id":"ClientCredId"}"#, Some(authorization)),
-                true
-            )
-            .await,
-            Err(invalid_client()),
-            "{authorization}"
-        );
-    }
+async fn a_wrong_secret_is_an_invalid_client_and_a_missing_one_an_invalid_request() {
     assert_eq!(
         authenticate(
             vec![crate::fakes::confidential()],
-            &request(r#"{"client_id":"ClientCredId"}"#, None),
+            &request("{}", Some(BASIC_WRONG)),
             true
         )
         .await,
         Err(invalid_client())
     );
+    for authorization in [Some("Basic Q2xpZW50Q3JlZElk"), None] {
+        assert_eq!(
+            authenticate(
+                vec![crate::fakes::confidential()],
+                &request(r#"{"client_id":"ClientCredId"}"#, authorization),
+                true
+            )
+            .await,
+            Err(OAuthError::invalid_request("client_secret").into()),
+            "{authorization:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -188,38 +188,47 @@ async fn a_client_without_the_grant_is_an_invalid_client() {
 }
 
 #[tokio::test]
-async fn a_redirect_uri_must_be_registered() {
-    let registered = r#"{"redirect_uri":"https://example.com"}"#;
+async fn the_redirect_uri_is_not_checked_where_the_grant_has_none() {
     let foreign = r#"{"redirect_uri":"https://evil.example.com"}"#;
-    let invalid = r#"{"redirect_uri":7}"#;
 
     assert!(
-        authenticate(
-            vec![crate::fakes::confidential()],
-            &request(registered, Some(BASIC_OK)),
-            true
-        )
-        .await
-        .is_ok()
-    );
-    assert_eq!(
         authenticate(
             vec![crate::fakes::confidential()],
             &request(foreign, Some(BASIC_OK)),
             true
         )
-        .await,
-        Err(invalid_client())
+        .await
+        .is_ok()
     );
-    assert_eq!(
-        authenticate(
-            vec![crate::fakes::confidential()],
-            &request(invalid, Some(BASIC_OK)),
-            true
-        )
-        .await,
-        Err(OAuthError::invalid_request("redirect_uri").into())
-    );
+}
+
+#[tokio::test]
+async fn a_confidential_client_without_a_secret_is_an_invalid_request_before_anything_else() {
+    let body = r#"{"client_id":"ClientCredId","client_secret":"   "}"#;
+    let mut inactive = crate::fakes::confidential();
+    inactive.active = false;
+
+    for client in [crate::fakes::confidential(), inactive] {
+        assert_eq!(
+            authenticate(vec![client], &request(body, None), true).await,
+            Err(OAuthError::invalid_request("client_secret").into())
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_blank_parameter_falls_back_to_the_header_and_values_are_trimmed() {
+    let body = r#"{"client_id":"  ","client_secret":"  secret "}"#;
+
+    let client = authenticate(
+        vec![crate::fakes::confidential()],
+        &request(body, Some(BASIC_OK)),
+        true,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(client.id.as_str(), "ClientCredId");
 }
 
 #[tokio::test]

@@ -2,15 +2,16 @@
 //! `POST /api/oauth/token`.
 //!
 //! The endpoint answers in the format of League's `OAuthServerException` and `BearerTokenResponse`,
-//! not as a problem document: an RFC 6749 error is `{error, error_description, hint, message}`.
+//! not as a problem document: an RFC 6749 error is `{error, error_description, hint}`.
 //! Only a failure of the server itself is the generic 500 problem.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{FromRef, State};
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, PRAGMA, WWW_AUTHENTICATE};
+use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, PRAGMA, WWW_AUTHENTICATE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
@@ -98,7 +99,7 @@ impl From<TokenResponse> for TokenBody {
     }
 }
 
-/// The body of an RFC 6749 error; `message` repeats `error_description`, as League still does.
+/// The body of an RFC 6749 error.
 #[derive(Debug, Serialize, ToSchema)]
 struct ErrorBody {
     /// The error code.
@@ -108,8 +109,6 @@ struct ErrorBody {
     /// What to check.
     #[serde(skip_serializing_if = "Option::is_none")]
     hint: Option<String>,
-    /// The same text as `error_description`.
-    message: &'static str,
 }
 
 impl From<&OAuthError> for ErrorBody {
@@ -118,7 +117,6 @@ impl From<&OAuthError> for ErrorBody {
             error: error.error(),
             error_description: error.message(),
             hint: error.hint().map(str::to_owned),
-            message: error.message(),
         }
     }
 }
@@ -191,18 +189,43 @@ fn success(response: TokenResponse) -> Response {
     let headers = answer.headers_mut();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(TOKEN_CONTENT_TYPE));
     headers.insert(PRAGMA, HeaderValue::from_static("no-cache"));
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store, private"));
     answer
+}
+
+/// The body as PHP's `json_encode` writes it: `/` and every non-ASCII character escaped.
+fn php_json(body: &ErrorBody) -> String {
+    let text = serde_json::to_string(body).unwrap_or_default();
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '/' => out.push_str("\\/"),
+            ascii if ascii.is_ascii() => out.push(ascii),
+            other => {
+                let mut units = [0_u16; 2];
+                for unit in other.encode_utf16(&mut units) {
+                    let _written = write!(out, "\\u{unit:04x}");
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The error answer; a 401 to a request with an `Authorization` header names the scheme the
 /// client has to use, as League does.
 fn failure(error: &OAuthError, authorization: Option<&HeaderValue>) -> Response {
     let status = StatusCode::from_u16(error.status()).unwrap_or(StatusCode::BAD_REQUEST);
-    let mut answer = (status, Json(ErrorBody::from(error))).into_response();
+    let mut answer = (
+        status,
+        [(CONTENT_TYPE, HeaderValue::from_static("application/json"))],
+        php_json(&ErrorBody::from(error)),
+    )
+        .into_response();
     if status == StatusCode::UNAUTHORIZED
-        && let Some(header) = authorization
+        && let Some(header) = authorization.filter(|header| !header.is_empty())
     {
-        let scheme = if header.as_bytes().starts_with(b"Bearer ") {
+        let scheme = if header.as_bytes().starts_with(b"Bearer") {
             "Bearer"
         } else {
             "Basic"

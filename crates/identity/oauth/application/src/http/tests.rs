@@ -139,7 +139,6 @@ async fn bad_credentials_are_a_401_with_the_challenge_of_the_scheme() {
         json!({
             "error": "invalid_client",
             "error_description": "Client authentication failed",
-            "message": "Client authentication failed",
         })
     );
     assert_eq!(basic.headers[WWW_AUTHENTICATE], "Basic realm=\"OAuth\"");
@@ -175,12 +174,10 @@ async fn the_password_grant_is_an_unsupported_grant_type_with_a_hint() {
             "error": "unsupported_grant_type",
             "error_description": "The authorization grant type is not supported by the authorization server.",
             "hint": "Check that all required parameters have been provided",
-            "message": "The authorization grant type is not supported by the authorization server.",
         })
     );
     let hint = answer.body.find("hint").unwrap();
     assert!(answer.body.find("error_description").unwrap() < hint);
-    assert!(hint < answer.body.find("message").unwrap());
 }
 
 #[tokio::test]
@@ -242,4 +239,36 @@ fn the_document_names_the_operation_of_the_contract() {
             "{status}"
         );
     }
+}
+
+#[tokio::test]
+async fn an_error_body_is_escaped_as_phps_json_encode_does() {
+    let answer = post(
+        working_app(),
+        "application/json",
+        Some(BASIC_OK),
+        r#"{"grant_type":"client_credentials","scope":"é/𝄞"}"#,
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert!(
+        answer
+            .body
+            .contains(r"Check the `\u00e9\/\ud834\udd1e` scope"),
+        "{}",
+        answer.body
+    );
+}
+
+#[tokio::test]
+async fn the_bearer_challenge_needs_no_space_and_an_empty_header_has_none() {
+    let body = r#"{"grant_type":"client_credentials","client_id":"x","client_secret":"y"}"#;
+
+    let bare = post(working_app(), "application/json", Some("Bearer"), body).await;
+    let empty = post(working_app(), "application/json", Some(""), body).await;
+
+    assert_eq!(bare.headers[WWW_AUTHENTICATE], "Bearer realm=\"OAuth\"");
+    assert_eq!(empty.status, StatusCode::UNAUTHORIZED);
+    assert!(empty.headers.get(WWW_AUTHENTICATE).is_none());
 }

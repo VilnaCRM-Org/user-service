@@ -18,7 +18,7 @@ use super::request::TokenRequest;
 /// Returns `invalid_scope` for an unknown scope or one the client may not have, and
 /// `invalid_request` for a `scope` that is no text.
 pub fn resolve(request: &TokenRequest, client: &Client) -> Result<Vec<Scope>, OAuthError> {
-    let requested = match request.text("scope")? {
+    let requested = match request.trimmed("scope")? {
         Some(text) => parse(text)?,
         None => Scope::DEFAULT.to_vec(),
     };

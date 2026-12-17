@@ -75,3 +75,14 @@ fn a_new_refresh_token_is_not_revoked_and_expires_at_its_expiry() {
     assert!(!token.is_expired(expiry - Duration::from_secs(1)));
     assert!(token.is_expired(expiry));
 }
+
+#[test]
+fn an_identifier_from_two_uuids_has_the_form_and_64_characters() {
+    let id = TokenId::from_uuids(
+        &"0190a8c3-1c3e-7b2a-9f10-5d4e6a7b8c9d",
+        &"0190a8c3-1c3e-7b2a-9f10-5d4e6a7b8c9e",
+    );
+
+    assert_eq!(id.as_str().len(), 64);
+    assert_eq!(TokenId::parse(id.as_str()), Ok(id));
+}

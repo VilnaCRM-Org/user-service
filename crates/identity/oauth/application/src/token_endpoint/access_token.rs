@@ -92,7 +92,7 @@ impl AccessTokenIssuance {
             .now()
             .checked_add(self.settings.lifetime)
             .ok_or(TokenError::Unavailable)?;
-        let token = AccessToken::new(self.new_id()?, expiry, client.id.clone(), user, scopes);
+        let token = AccessToken::new(self.new_id(), expiry, client.id.clone(), user, scopes);
         if self.settings.persist {
             self.tokens.save(&token).await?;
         }
@@ -107,9 +107,8 @@ impl AccessTokenIssuance {
     }
 
     /// An identifier of 64 hexadecimal characters, from two generated UUIDs.
-    fn new_id(&self) -> Result<TokenId, TokenError> {
-        let text = format!("{}{}", self.ids.generate(), self.ids.generate()).replace('-', "");
-        TokenId::parse(&text).map_err(|_invalid| TokenError::Unavailable)
+    fn new_id(&self) -> TokenId {
+        TokenId::from_uuids(&self.ids.generate(), &self.ids.generate())
     }
 }
 
