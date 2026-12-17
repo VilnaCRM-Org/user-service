@@ -24,6 +24,10 @@ mod registrations;
 #[cfg(test)]
 mod sessions;
 #[cfg(test)]
+mod social_identities;
+#[cfg(test)]
+mod social_state;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod two_factor;

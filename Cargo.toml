@@ -58,6 +58,7 @@ bcrypt = "0.19.3"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 dotenvy = "0.15.7"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
+hmac = "0.13.0"
 humantime = "2.4.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["use_pem", "aws_lc_rs"] }
@@ -70,6 +71,8 @@ moka = { version = "0.12.16", features = ["future"] }
 # OpenFeature over OFREP to the GO Feature Flag relay.
 open-feature = "0.3.0"
 open-feature-ofrep = "0.1.3"
+# OAuth 2.0 client only (PKCE, token exchange); the HTTP transport is the `reqwest` client of `user-infrastructure`.
+oauth2 = { version = "5.0.0", default-features = false }
 # The S3-compatible object store (Cloudflare R2, MinIO) and the local filesystem driver; no AWS SDK.
 object_store = { version = "0.14.3", default-features = false, features = ["aws", "fs"] }
 # The Valkey client: rustls only, scripts, Sentinel (ADR: Valkey in prod follows Sentinel).
@@ -78,6 +81,8 @@ redis = { version = "1.8.3", default-features = false, features = [
     "script",
     "sentinel",
 ] }
+# The HTTP client of the social providers: rustls only, the transport of the `oauth2` client.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
@@ -92,7 +97,7 @@ sqlx = { version = "0.9.0", default-features = false, features = [
 ] }
 subtle = "2.6.1"
 thiserror = "2.0.21"
-time = { version = "0.3.47", default-features = false, features = ["std", "formatting"] }
+time = { version = "0.3.47", default-features = false, features = ["std", "formatting", "parsing"] }
 tokio = { version = "1.54.1", features = [
     "macros",
     "rt-multi-thread",

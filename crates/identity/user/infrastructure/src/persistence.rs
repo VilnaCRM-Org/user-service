@@ -12,6 +12,8 @@ pub mod pending_two_factor;
 pub mod recovery_codes;
 pub mod refresh_tokens;
 pub mod sessions;
+pub mod social_identities;
+pub mod social_identity_unlinks;
 pub mod two_factor_enrollment;
 pub mod users;
 pub mod users_batch;
@@ -24,5 +26,7 @@ pub use password_reset_tokens::{
 };
 pub use recovery_codes::PgTwoFactorStore;
 pub use sessions::PgSessionStore;
+pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup};
+pub use social_identity_unlinks::PgSocialUnlinks;
 pub use two_factor_enrollment::PgTwoFactorEnrollment;
 pub use users::PgUserRepository;

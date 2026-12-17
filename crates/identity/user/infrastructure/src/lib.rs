@@ -11,4 +11,5 @@ pub mod jwt;
 pub mod lockout;
 pub mod password_reset_limiter;
 pub mod persistence;
+pub mod social;
 pub mod totp;

@@ -47,7 +47,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 }
                 group "Identity/User" {
                     group "Identity/User/Domain" {
-                        userDomain = component "user-domain" "User aggregate, credentials, sessions, two-factor and passkey policies, domain events and the repository ports." "Rust crate" {
+                        userDomain = component "user-domain" "User aggregate, credentials, sessions, two-factor and passkey policies, social identities and flows, domain events and the repository ports." "Rust crate" {
                             tags "Domain"
                         }
                     }
@@ -57,7 +57,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                         }
                     }
                     group "Identity/User/Infrastructure" {
-                        userInfrastructure = component "user-infrastructure" "PostgreSQL repositories and the persistence adapters of the user context." "Rust crate" {
+                        userInfrastructure = component "user-infrastructure" "PostgreSQL repositories, the social provider clients and the other persistence adapters of the user context." "Rust crate" {
                             tags "Infrastructure"
                         }
                     }
@@ -118,7 +118,11 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 oauthInfrastructure -> database "Reads and writes the OAuth tables" "SQL over TCP"
             }
         }
+        socialProviders = softwareSystem "Social providers" "GitHub, Google, Facebook and Twitter: the OAuth 2 authorisation servers and account APIs that users sign in with." {
+            tags "External"
+        }
         apiClient -> system.service "Calls the REST and GraphQL API" "HTTP, JSON"
+        system.service.userInfrastructure -> socialProviders "Exchanges authorisation codes and reads the account of the user" "HTTPS, OAuth 2 with PKCE"
     }
     views {
         systemContext system "SystemContext" "The service, its callers and the systems it depends on." {
