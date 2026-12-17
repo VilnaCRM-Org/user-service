@@ -32,13 +32,13 @@ enum Shutdown {
 
 /// The handlers of SIGTERM and SIGINT. They are installed before the `listening` entry is
 /// written, so a signal sent as soon as that entry is read is never lost.
-struct Signals {
+pub(crate) struct Signals {
     terminate: Signal,
     interrupt: Signal,
 }
 
 impl Signals {
-    fn install() -> std::io::Result<Self> {
+    pub(crate) fn install() -> std::io::Result<Self> {
         Ok(Self {
             terminate: signal(SignalKind::terminate())?,
             interrupt: signal(SignalKind::interrupt())?,
@@ -46,7 +46,7 @@ impl Signals {
     }
 
     /// Waits for the first signal and names it.
-    async fn received(mut self) -> &'static str {
+    pub(crate) async fn received(mut self) -> &'static str {
         tokio::select! {
             _ = self.terminate.recv() => "SIGTERM",
             _ = self.interrupt.recv() => "SIGINT",
@@ -67,7 +67,7 @@ fn log_listening(addr: SocketAddr, env: &str) {
     tracing::info!(%addr, env, version = env!("CARGO_PKG_VERSION"), "listening");
 }
 
-fn log_signal(name: &str) {
+pub(crate) fn log_signal(name: &str) {
     tracing::info!(signal = name, "shutdown signal received");
 }
 

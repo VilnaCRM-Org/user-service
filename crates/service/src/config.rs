@@ -16,7 +16,7 @@ use shared_infrastructure::persistence::{
 use sqlx::postgres::PgConnectOptions;
 use tracing_subscriber::EnvFilter;
 
-use crate::cli::{DatabaseArgs, MigrateArgs, ServeArgs};
+use crate::cli::{DatabaseArgs, MigrateArgs, ServeArgs, WorkerArgs};
 
 pub mod app;
 pub mod auth;
@@ -44,6 +44,7 @@ use limits::{LimitsSettings, RateLimitsSettings};
 use mail::MailSettings;
 use passkey::PasskeySettings;
 use read::{Collector, Parsed};
+use shared_infrastructure::kafka::KafkaSettings as KafkaClientSettings;
 use social::SocialSettings;
 use tokens::TokensSettings;
 use valkey::ValkeySettings;
@@ -297,6 +298,51 @@ impl MigrateSettings {
             (Some(database), Some(wait_timeout), Some(())) => Ok(Self {
                 database,
                 wait_timeout,
+            }),
+            _ => Err(ConfigErrors(collector.problems)),
+        }
+    }
+}
+
+/// The settings of the worker commands (`outbox-relay`, `replay-outbox`, `consume`, `redrive`): the
+/// log filter, the database and Kafka.
+#[derive(Debug, Clone)]
+pub struct WorkerSettings {
+    /// `tracing` filter directives.
+    pub log_level: String,
+    /// PostgreSQL pool settings.
+    pub database: PostgresSettings,
+    /// Kafka and event delivery.
+    pub kafka: KafkaSettings,
+    /// The connection settings of the Kafka clients, derived from `kafka`.
+    pub client: KafkaClientSettings,
+}
+
+impl WorkerSettings {
+    /// Parses and validates the variables of a worker.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem found, each naming its environment variable.
+    pub fn from_args(args: &WorkerArgs) -> Result<Self, ConfigErrors> {
+        let mut collector = Collector::default();
+        let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
+        let database = database(&mut collector, &args.database);
+        let kafka = KafkaSettings::parse(&mut collector, &args.kafka);
+        let client = kafka.as_ref().and_then(|kafka| {
+            kafka
+                .client()
+                .map_err(|(variable, reason)| {
+                    collector.problems.push(ConfigProblem { variable, reason });
+                })
+                .ok()
+        });
+        match (log_level, database, kafka, client) {
+            (Some(log_level), Some(database), Some(kafka), Some(client)) => Ok(Self {
+                log_level,
+                database,
+                kafka,
+                client,
             }),
             _ => Err(ConfigErrors(collector.problems)),
         }

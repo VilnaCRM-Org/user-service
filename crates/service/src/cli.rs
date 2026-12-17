@@ -46,7 +46,7 @@ pub enum Command {
     /// Ask a running service whether it is alive (on the loopback interface or the `APP_HOST` address).
     Healthcheck(HealthcheckArgs),
     /// Publish the unpublished outbox rows to Kafka until stopped.
-    OutboxRelay,
+    OutboxRelay(WorkerArgs),
     /// Send the pending mails over SMTP until stopped.
     MailRelay,
     /// Consume the domain events and run their subscribers until stopped.
@@ -70,7 +70,7 @@ impl Command {
             Self::OpenapiExport(_) => "openapi-export",
             Self::GraphqlExport(_) => "graphql-export",
             Self::Healthcheck(_) => "healthcheck",
-            Self::OutboxRelay => "outbox-relay",
+            Self::OutboxRelay(_) => "outbox-relay",
             Self::MailRelay => "mail-relay",
             Self::Consume => "consume",
             Self::Reap(_) => "reap",
@@ -102,9 +102,26 @@ pub struct RedriveArgs {
     pub dry_run: bool,
 }
 
+/// Settings of the worker commands: the log filter, the database and Kafka.
+#[derive(Debug, Clone, Default, Args)]
+pub struct WorkerArgs {
+    /// `tracing` filter directives of the log output (default `info`).
+    #[arg(long = "log-level", env = "LOG_LEVEL", hide_env_values = true)]
+    pub log_level: Option<String>,
+    /// Settings of the PostgreSQL pool.
+    #[command(flatten)]
+    pub database: DatabaseArgs,
+    /// Kafka and event delivery.
+    #[command(flatten)]
+    pub kafka: KafkaArgs,
+}
+
 /// Arguments of `replay-outbox`.
 #[derive(Debug, Clone, Args)]
 pub struct ReplayArgs {
+    /// The worker settings.
+    #[command(flatten)]
+    pub worker: WorkerArgs,
     /// First instant of the range (RFC 3339).
     #[arg(long)]
     pub from: String,

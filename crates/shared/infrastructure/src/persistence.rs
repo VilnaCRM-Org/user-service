@@ -4,6 +4,7 @@
 //! checks the sources): no session state, no named prepared statement, no advisory lock.
 
 pub mod migrator;
+pub mod outbox;
 pub mod pool;
 pub mod unit_of_work;
 

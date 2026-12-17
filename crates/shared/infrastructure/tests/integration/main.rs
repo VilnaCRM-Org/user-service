@@ -8,6 +8,8 @@ mod clock;
 #[cfg(test)]
 mod id;
 #[cfg(test)]
+mod outbox;
+#[cfg(test)]
 mod persistence;
 #[cfg(test)]
 mod support;

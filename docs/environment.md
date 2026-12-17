@@ -131,6 +131,10 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `ACCOUNT_NOTIFICATIONS_ENABLED` | `false` | Whether account notifications are published |
 | `PROCESSED_MESSAGE_TTL_SECONDS` | `604800` | Seconds a processed message is remembered for idempotence |
 | `PROCESSED_MESSAGE_LEASE_SECONDS` | `300` | Seconds a message being processed is leased to one worker |
+| `OUTBOX_BATCH_SIZE` | `100` | Outbox rows the relay publishes per round |
+| `OUTBOX_POLL_INTERVAL_MS` | `1000` | Milliseconds the relay waits when a round found nothing to publish or the broker failed |
+| `WORKER_HEARTBEAT_FILE` | `/tmp/user-service-worker.heartbeat` | File that a worker loop touches once per round; `service healthcheck --worker` reads its age |
+| `WORKER_HEARTBEAT_MAX_AGE_SECONDS` | `60` | Seconds after which the heartbeat file of a worker counts as stale |
 | `OUTBOX_PUBLISHED_RETENTION_DAYS` | `7` | Days a published outbox row is kept before `reap` removes it |
 | `FEATURE_FLAGS_OFREP_URL` | empty | Base URL of the OFREP flag relay; every flag takes its default when empty |
 | `FEATURE_FLAGS_TIMEOUT` | `200ms` | Timeout of one flag evaluation |
