@@ -3431,6 +3431,13 @@ version = "0.1.0"
 [[package]]
 name = "user-domain"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "rstest",
+ "shared-domain",
+ "thiserror",
+ "uuid",
+]
 
 [[package]]
 name = "user-infrastructure"
