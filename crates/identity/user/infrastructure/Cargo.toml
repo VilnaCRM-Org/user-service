@@ -8,5 +8,23 @@ license.workspace = true
 publish.workspace = true
 repository.workspace = true
 
+[dependencies]
+aes-gcm.workspace = true
+argon2.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bcrypt.workspace = true
+image.workspace = true
+kamadak-exif.workspace = true
+rand.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+user-domain.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+rstest.workspace = true
+
 [lints]
 workspace = true
