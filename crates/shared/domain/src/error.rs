@@ -15,5 +15,40 @@ pub fn error_chain(cause: &(dyn std::error::Error + 'static)) -> String {
         .join(": ")
 }
 
+/// The kind of failure, which decides how a client sees it and whether a retry can help.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorClass {
+    /// The input is malformed or breaks a rule.
+    Validation,
+    /// The caller is not authenticated.
+    Unauthenticated,
+    /// The caller is authenticated but not allowed.
+    Forbidden,
+    /// The resource does not exist.
+    NotFound,
+    /// The request conflicts with the current state.
+    Conflict,
+    /// The caller sent too many requests.
+    RateLimited,
+    /// A dependency failed in a way that a later attempt can fix.
+    Transient,
+    /// The service is wrong; a later attempt does not help.
+    Internal,
+}
+
+impl ErrorClass {
+    /// Whether repeating the same operation later can succeed.
+    #[must_use]
+    pub const fn is_retryable(self) -> bool {
+        matches!(self, Self::Transient | Self::RateLimited)
+    }
+}
+
+/// An error that knows its class.
+pub trait Classified: std::error::Error {
+    /// The class of the failure.
+    fn class(&self) -> ErrorClass;
+}
+
 #[cfg(test)]
 mod tests;

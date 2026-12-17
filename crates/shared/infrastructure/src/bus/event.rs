@@ -89,7 +89,7 @@ impl InMemoryEventBus {
         for subscriber in subscribers {
             if let Err(source) = subscriber.handle(event).await {
                 failures.push(SubscriberFailure {
-                    event_name: event.event_name(),
+                    event_name: event.event_type(),
                     event_id: event.event_id(),
                     source,
                 });

@@ -7,7 +7,7 @@ use shared_domain::{
 };
 use some_module_domain::{ExampleApiResourceId, ExampleApiResourceRepository};
 use test_support::bus::{PublishedEvent, RecordingEventBus};
-use test_support::clock::FixedClock;
+use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::log::LogRecorder;
 use test_support::repository::InMemoryExampleApiResourceRepository;
@@ -36,7 +36,7 @@ fn fixture(repository: InMemoryExampleApiResourceRepository, bus: RecordingEvent
     let handler = CreateExampleApiResourceHandler::new(
         repository_port,
         bus_port,
-        Arc::new(FixedClock::at(time())),
+        Arc::new(FakeClock::at(time())),
         Arc::new(SequenceUuidGenerator::starting_at(100)),
     );
     Fixture {
@@ -131,7 +131,7 @@ async fn the_event_carries_the_generated_id_and_the_clock_time() {
     let handler = CreateExampleApiResourceHandler::new(
         Arc::new(InMemoryExampleApiResourceRepository::new()),
         bus_port,
-        Arc::new(FixedClock::at(time())),
+        Arc::new(FakeClock::at(time())),
         Arc::new(SequenceUuidGenerator::starting_at(100)),
     );
 
@@ -268,7 +268,7 @@ impl EventBus for LayeredFailureBus {
         let failures = events
             .iter()
             .map(|event| SubscriberFailure {
-                event_name: event.event_name(),
+                event_name: event.event_type(),
                 event_id: event.event_id(),
                 source: Box::new(Layered(
                     "dispatch failure",
@@ -287,7 +287,7 @@ async fn a_failed_publication_logs_the_whole_error_chain_of_the_subscriber() {
     let handler = CreateExampleApiResourceHandler::new(
         Arc::new(InMemoryExampleApiResourceRepository::new()),
         bus,
-        Arc::new(FixedClock::at(time())),
+        Arc::new(FakeClock::at(time())),
         Arc::new(SequenceUuidGenerator::starting_at(100)),
     );
 

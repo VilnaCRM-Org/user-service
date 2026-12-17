@@ -29,7 +29,7 @@ impl DomainEvent for Happened {
         expected_time()
     }
 
-    fn event_name(&self) -> &'static str {
+    fn event_type(&self) -> &'static str {
         "test_aggregate.happened"
     }
 }
@@ -120,5 +120,5 @@ fn an_event_exposes_its_identity_time_and_name() {
         Uuid::from_uuid(uuid::Uuid::from_u128(99))
     );
     assert_eq!(event.occurred_at(), expected_time());
-    assert_eq!(event.event_name(), "test_aggregate.happened");
+    assert_eq!(event.event_type(), "test_aggregate.happened");
 }

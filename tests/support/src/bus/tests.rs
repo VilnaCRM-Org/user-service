@@ -65,7 +65,7 @@ impl DomainEvent for Happened {
         SystemTime::UNIX_EPOCH
     }
 
-    fn event_name(&self) -> &'static str {
+    fn event_type(&self) -> &'static str {
         "aggregate.happened"
     }
 }

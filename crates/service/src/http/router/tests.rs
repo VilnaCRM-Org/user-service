@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use health_check_domain::{Dependency, HealthProbe};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
-use test_support::clock::FixedClock;
+use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
 use test_support::repository::InMemoryExampleApiResourceRepository;
@@ -51,7 +51,7 @@ fn adapters() -> Adapters {
         repository: Arc::new(InMemoryExampleApiResourceRepository::new()),
         probes,
         event_bus: event_bus(),
-        clock: Arc::new(FixedClock::at(std::time::SystemTime::UNIX_EPOCH)),
+        clock: Arc::new(FakeClock::at(std::time::SystemTime::UNIX_EPOCH)),
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
     }
 }

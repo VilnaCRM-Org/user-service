@@ -26,7 +26,7 @@ impl DomainEvent for OrderPlaced {
         SystemTime::UNIX_EPOCH
     }
 
-    fn event_name(&self) -> &'static str {
+    fn event_type(&self) -> &'static str {
         "order.placed"
     }
 }
@@ -44,7 +44,7 @@ impl DomainEvent for OrderPaid {
         SystemTime::UNIX_EPOCH
     }
 
-    fn event_name(&self) -> &'static str {
+    fn event_type(&self) -> &'static str {
         "order.paid"
     }
 }

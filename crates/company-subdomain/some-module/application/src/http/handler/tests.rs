@@ -15,7 +15,7 @@ use shared_domain::{
 };
 use some_module_domain::{ExampleApiResourceId, ExampleApiResourceRepository};
 use test_support::bus::{FakeCommandBus, FakeQueryBus, RecordingEventBus};
-use test_support::clock::FixedClock;
+use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::repository::InMemoryExampleApiResourceRepository;
 use tower::ServiceExt as _;
@@ -221,7 +221,7 @@ async fn create_answers_201_when_the_event_bus_failed_after_the_save() {
     let handler = CreateExampleApiResourceHandler::new(
         Arc::<dyn ExampleApiResourceRepository>::clone(&repository_port),
         events_port,
-        Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH)),
+        Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
         Arc::new(SequenceUuidGenerator::starting_at(900)),
     );
     let state = SomeModuleState {

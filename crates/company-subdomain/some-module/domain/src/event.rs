@@ -33,7 +33,7 @@ impl DomainEvent for ExampleApiResourceCreated {
         self.occurred_at
     }
 
-    fn event_name(&self) -> &'static str {
+    fn event_type(&self) -> &'static str {
         Self::NAME
     }
 }

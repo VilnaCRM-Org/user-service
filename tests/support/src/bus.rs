@@ -195,7 +195,7 @@ impl EventBus for RecordingEventBus {
         let recorded: Vec<PublishedEvent> = events
             .iter()
             .map(|event| PublishedEvent {
-                event_name: event.event_name(),
+                event_name: event.event_type(),
                 event_id: event.event_id(),
                 aggregate_id: event.aggregate_id(),
             })

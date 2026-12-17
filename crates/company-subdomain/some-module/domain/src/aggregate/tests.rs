@@ -45,7 +45,7 @@ fn create_records_exactly_one_created_event() {
     assert_eq!(event.event_id(), event_id());
     assert_eq!(event.aggregate_id(), id().value());
     assert_eq!(event.occurred_at(), time());
-    assert_eq!(event.event_name(), "example_api_resource.created");
+    assert_eq!(event.event_type(), "example_api_resource.created");
     assert!(resource.pull_domain_events().is_empty());
 }
 
@@ -60,7 +60,7 @@ fn the_created_event_carries_its_fields() {
     assert_eq!(event.event_id(), event_id());
     assert_eq!(event.aggregate_id(), id().value());
     assert_eq!(event.occurred_at(), time());
-    assert_eq!(event.event_name(), ExampleApiResourceCreated::NAME);
+    assert_eq!(event.event_type(), ExampleApiResourceCreated::NAME);
     assert_eq!(
         ExampleApiResourceCreated::NAME,
         "example_api_resource.created"

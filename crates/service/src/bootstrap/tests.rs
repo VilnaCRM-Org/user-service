@@ -14,7 +14,7 @@ use some_module_application::{CreateExampleApiResourceHandler, GetExampleApiReso
 use some_module_domain::ExampleApiResourceRepository;
 use test_support::bus::RecordingEventBus;
 use test_support::cache::StubCache;
-use test_support::clock::FixedClock;
+use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::log::LogRecorder;
 use test_support::probe::StubProbe;
@@ -62,7 +62,7 @@ fn adapters() -> Adapters {
         repository: Arc::new(InMemoryExampleApiResourceRepository::new()),
         probes: healthy_probes(),
         event_bus: event_bus(),
-        clock: Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH)),
+        clock: Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
     }
 }
@@ -239,7 +239,7 @@ async fn a_replaced_clock_stamps_the_event() {
         .checked_add(Duration::from_secs(1_700_000_000))
         .unwrap();
     let mut adapters = adapters();
-    adapters.clock = Arc::new(FixedClock::at(moment));
+    adapters.clock = Arc::new(FakeClock::at(moment));
 
     let answer = send(&app(adapters), create()).await;
 
@@ -300,7 +300,7 @@ fn create_handler(
     CreateExampleApiResourceHandler::new(
         Arc::clone(repository),
         event_bus(),
-        Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH)),
+        Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
         Arc::new(SequenceUuidGenerator::starting_at(1)),
     )
 }

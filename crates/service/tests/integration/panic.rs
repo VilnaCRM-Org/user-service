@@ -17,7 +17,7 @@ use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
 use service::telemetry;
-use test_support::clock::FixedClock;
+use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::probe::StubProbe;
 use test_support::repository::InMemoryExampleApiResourceRepository;
@@ -61,7 +61,7 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         repository: Arc::new(InMemoryExampleApiResourceRepository::new()),
         probes: vec![Arc::new(StubProbe::panicking(Dependency::Database))],
         event_bus: event_bus(),
-        clock: Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH)),
+        clock: Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH)),
         uuid_generator: Arc::new(SequenceUuidGenerator::starting_at(1)),
     };
     let request = Request::get("/api/health")
