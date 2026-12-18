@@ -6,7 +6,7 @@
 //! (a second client of the same user that did not see the answer); that reuse supersedes the other
 //! tokens of the session. Any other use of a rotated token is theft and revokes the session and
 //! every token of it. Every decision that a race can change is one guarded statement of the
-//! [`SessionStore`], so parallel refreshes of one token cannot both win.
+//! [`SessionStore`](user_domain::session::SessionStore), so parallel refreshes of one token cannot both win.
 //!
 //! The handler hands the tokens back, which a command may not do; for that reason it is a use
 //! case that the REST and the GraphQL adapter call, not a command on the bus.

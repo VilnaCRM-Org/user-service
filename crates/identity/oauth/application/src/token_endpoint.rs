@@ -4,7 +4,7 @@
 //! `OAuthServerException`), client authentication, scope resolution, the access tokens that are
 //! issued, and the dispatch to the grant handlers.
 //!
-//! A grant is a [`GrantHandler`](crate::grant::GrantHandler) registered with the endpoint, so the
+//! A grant is a [`GrantHandler`] registered with the endpoint, so the
 //! refresh-token and authorization-code grants plug in without a change here. The password
 //! grant cannot be registered: [`oauth_domain::grant::Grant`] has no such variant, and a request
 //! for it is answered like any unknown grant (`unsupported_grant_type`).

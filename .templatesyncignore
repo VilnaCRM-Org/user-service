@@ -46,6 +46,8 @@ crates/service/tests/integration/bootstrap.rs
 crates/service/tests/integration/migrate.rs
 crates/service/tests/integration/serve.rs
 crates/service/tests/integration/panic.rs
+crates/service/tests/integration/oauth_token.rs
+crates/service/tests/integration/user_read.rs
 crates/service/src/openapi.rs
 crates/service/src/openapi/
 crates/service/src/graphql/schema.rs

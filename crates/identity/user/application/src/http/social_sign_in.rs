@@ -77,6 +77,7 @@ where
         (status = 302, description = "Redirect to the external social provider."),
         (status = 400, description = "RFC 7807 problem response."),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = "default", description = "Problem response.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub async fn oauth_social_initiate_get(
