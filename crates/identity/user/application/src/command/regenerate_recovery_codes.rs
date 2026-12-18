@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use shared_domain::Clock;
 use user_domain::access_token::Principal;
-use user_domain::session::SessionStore;
+use user_domain::session::{SessionStore, SessionStoreError};
 use user_domain::two_factor::TwoFactorStore;
 use user_domain::user::UserRepository;
 
@@ -69,23 +69,42 @@ impl RegenerateRecoveryCodesHandler {
     /// The session of the access token must exist and be no older than the sudo-mode window; a
     /// revoked session still counts, as it did in PHP.
     async fn assert_recent_sign_in(&self, caller: &Principal) -> Result<(), TwoFactorError> {
-        let now = self.ports.clock.now();
-        let session = match caller.session_id() {
-            Some(id) => self.ports.sessions.find_session(id, now).await?,
-            None => None,
-        };
-        let recent = session.is_some_and(|session| {
-            session
-                .created_at
-                .checked_add(SUDO_MODE_TTL)
-                .is_none_or(|expires| expires >= now)
-        });
-        if recent {
+        if has_recent_session(
+            self.ports.sessions.as_ref(),
+            self.ports.clock.as_ref(),
+            caller,
+        )
+        .await?
+        {
             Ok(())
         } else {
             Err(TwoFactorError::ReauthenticationRequired)
         }
     }
+}
+
+/// Whether the session of `caller` exists and is no older than [`SUDO_MODE_TTL`]: the one rule of
+/// the sudo mode, shared by the regeneration and the step-up checks.
+///
+/// # Errors
+///
+/// [`SessionStoreError`] when the session store fails.
+pub(crate) async fn has_recent_session(
+    sessions: &dyn SessionStore,
+    clock: &dyn Clock,
+    caller: &Principal,
+) -> Result<bool, SessionStoreError> {
+    let now = clock.now();
+    let session = match caller.session_id() {
+        Some(id) => sessions.find_session(id, now).await?,
+        None => None,
+    };
+    Ok(session.is_some_and(|session| {
+        session
+            .created_at
+            .checked_add(SUDO_MODE_TTL)
+            .is_none_or(|expires| expires >= now)
+    }))
 }
 
 #[cfg(test)]

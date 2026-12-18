@@ -37,7 +37,7 @@ pub enum PasskeySignUpFailure {
     Challenges(#[source] PasskeyStoreError),
     /// The sign-up could not be stored.
     #[error("the sign-up could not be stored")]
-    Store(#[source] PasskeySignUpStoreError),
+    Store(#[source] PasskeyStoreError),
     /// The password nobody knows could not be hashed.
     #[error("the password could not be hashed")]
     Hashing(#[source] HashingFailed),
@@ -63,8 +63,8 @@ impl From<PasskeySignUpStoreError> for PasskeySignUpError {
         match error {
             PasskeySignUpStoreError::DuplicateEmail => Self::EmailTaken,
             PasskeySignUpStoreError::DuplicateCredential => Self::CredentialTaken,
-            unavailable @ PasskeySignUpStoreError::Unavailable => {
-                Self::Failed(PasskeySignUpFailure::Store(unavailable))
+            PasskeySignUpStoreError::Unavailable => {
+                Self::Failed(PasskeySignUpFailure::Store(PasskeyStoreError))
             }
         }
     }

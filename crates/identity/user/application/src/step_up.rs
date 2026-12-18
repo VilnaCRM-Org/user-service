@@ -12,13 +12,13 @@ use user_domain::access_token::Principal;
 use user_domain::session::{SessionStore, SessionStoreError};
 use user_domain::user::User;
 
-use crate::command::regenerate_recovery_codes::SUDO_MODE_TTL;
+use crate::command::regenerate_recovery_codes::has_recent_session;
 use crate::command::two_factor::{CodeChecker, TwoFactorError};
 
 /// Why a step-up check refused a change. The messages are the PHP ones.
 #[derive(Debug, thiserror::Error)]
 pub enum StepUpError {
-    /// The session is older than [`SUDO_MODE_TTL`], unknown, or the token has none.
+    /// The session is older than [`SUDO_MODE_TTL`](crate::command::regenerate_recovery_codes::SUDO_MODE_TTL), unknown, or the token has none.
     #[error("Re-authentication required.")]
     ReauthenticationRequired,
     /// The account has two-factor authentication on and the request carries no code.
@@ -85,18 +85,13 @@ impl StepUp {
     /// [`StepUpError::ReauthenticationRequired`] for an old, unknown or missing session and
     /// [`StepUpError::Failed`] when the session store fails.
     pub async fn assert_recent_sign_in(&self, caller: &Principal) -> Result<(), StepUpError> {
-        let now = self.ports.clock.now();
-        let session = match caller.session_id() {
-            Some(id) => self.ports.sessions.find_session(id, now).await?,
-            None => None,
-        };
-        let recent = session.is_some_and(|session| {
-            session
-                .created_at
-                .checked_add(SUDO_MODE_TTL)
-                .is_none_or(|expires| expires >= now)
-        });
-        if recent {
+        if has_recent_session(
+            self.ports.sessions.as_ref(),
+            self.ports.clock.as_ref(),
+            caller,
+        )
+        .await?
+        {
             Ok(())
         } else {
             Err(StepUpError::ReauthenticationRequired)
