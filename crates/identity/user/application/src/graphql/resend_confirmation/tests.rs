@@ -3,7 +3,8 @@ use std::time::SystemTime;
 
 use async_graphql::{EmptySubscription, Request, Schema, Variables};
 use serde_json::json;
-use shared_domain::{CommandBus, QueryBus};
+use shared_application::http::problem::Problem;
+use shared_domain::{Arg, CommandBus, QueryBus};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
 use user_domain::access_token::Principal;
 use user_domain::confirmation::ResendTooSoon;
@@ -72,6 +73,13 @@ fn extension(response: &async_graphql::Response, name: &str) -> serde_json::Valu
         .unwrap()
 }
 
+/// The `id` placeholder of the missing-item message that the error carries.
+fn quoted_id(response: &async_graphql::Response) -> Arg {
+    let source = response.errors[0].source.as_ref().unwrap();
+    let problem = source.downcast_ref::<Problem>().unwrap();
+    problem.translation().unwrap().args[0].1.clone()
+}
+
 #[tokio::test]
 async fn the_owner_gets_the_user_back() {
     let response = run(Ok(()), Ok(view()), &iri()).await;
@@ -93,12 +101,17 @@ async fn an_unknown_user_is_the_missing_item_of_the_iri() {
 
     assert_eq!(extension(&response, "code"), "USER_NOT_FOUND");
     assert_eq!(extension(&response, "status"), 404);
+    assert_eq!(
+        quoted_id(&response),
+        Arg::from(format!("\"{}\"", iri()).as_str())
+    );
 }
 
 #[tokio::test]
 async fn text_that_is_not_an_iri_is_a_missing_item_too() {
     let response = run(Ok(()), Ok(view()), "nonsense").await;
     assert_eq!(extension(&response, "code"), "NOT_FOUND");
+    assert_eq!(quoted_id(&response), Arg::from("\"nonsense\""));
 }
 
 #[tokio::test]

@@ -5,7 +5,9 @@ pub mod user;
 use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object};
+use shared_application::graphql::error::not_found;
 use shared_application::graphql::problem_to_error;
+use shared_application::http::problem::Problem;
 use shared_domain::{BusError, QueryBus};
 use user_domain::access_token::Principal;
 
@@ -21,6 +23,13 @@ pub fn identifier(iri: &str) -> Option<&str> {
     iri.strip_prefix(USER_IRI)
         .and_then(|rest| rest.strip_prefix('/'))
         .filter(|id| !id.is_empty())
+}
+
+/// The problem of a missing user: the message names the IRI the client sent in quotes, as API
+/// Platform worded the missing item and as the message catalogue keeps it.
+#[must_use]
+pub(crate) fn missing_item(iri: &str) -> Problem {
+    not_found(&format!("\"{iri}\""))
 }
 
 /// The query field `user(id: ID!)`: the record of the caller, `null` when nobody has the IRI, an

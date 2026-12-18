@@ -3,13 +3,12 @@
 use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object, SimpleObject};
-use shared_application::graphql::error::not_found;
 use shared_application::graphql::problem_to_error;
 use shared_domain::{BusError, CommandBus, QueryBus};
 use user_domain::access_token::Principal;
 
 use crate::command::resend_confirmation::{ResendConfirmation, ResendConfirmationError};
-use crate::graphql::get_user::{User, identifier};
+use crate::graphql::get_user::{User, identifier, missing_item};
 use crate::http::resend_confirmation::{atom, of_resend};
 use crate::problem::of_read;
 use crate::query::get_user::GetUser;
@@ -57,7 +56,7 @@ pub struct ResendEmailToUserMutation;
 fn error_of(error: BusError<ResendConfirmationError>, iri: &str) -> async_graphql::Error {
     match error {
         BusError::Handler(ResendConfirmationError::UserNotFound) => {
-            problem_to_error(not_found(iri))
+            problem_to_error(missing_item(iri))
         }
         BusError::Handler(ResendConfirmationError::TooSoon(refusal)) => {
             let mut failure = problem_to_error(of_resend(BusError::Handler(
@@ -93,7 +92,7 @@ impl ResendEmailToUserMutation {
         let caller = ctx.data_opt::<Principal>().cloned();
         let iri = input.id.as_str();
         let Some(id) = identifier(iri) else {
-            return Err(problem_to_error(not_found(iri)));
+            return Err(problem_to_error(missing_item(iri)));
         };
         resend_checked(commands, caller.clone(), id, iri).await?;
         let view = queries

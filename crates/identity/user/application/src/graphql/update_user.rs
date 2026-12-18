@@ -3,12 +3,11 @@
 use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object, SimpleObject};
-use shared_application::graphql::error::not_found;
 use shared_application::graphql::problem_to_error;
 use shared_domain::{CommandBus, QueryBus};
 use user_domain::access_token::Principal;
 
-use crate::graphql::get_user::{User, identifier};
+use crate::graphql::get_user::{User, identifier, missing_item};
 use crate::http::update_user::input::{Mode, Sent};
 use crate::http::update_user::{apply, read_target, validated};
 use crate::problem::access_denied;
@@ -85,7 +84,7 @@ impl UpdateUserMutation {
             .ok_or_else(|| problem_to_error(access_denied()))?;
         let iri = input.id.as_str();
         let Some(id) = identifier(iri) else {
-            return Err(problem_to_error(not_found(iri)));
+            return Err(problem_to_error(missing_item(iri)));
         };
         let target = read_target(queries, &caller, id)
             .await

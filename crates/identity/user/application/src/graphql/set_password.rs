@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object, SimpleObject};
 use axum::http::StatusCode;
-use shared_application::graphql::error::not_found;
 use shared_application::graphql::problem_to_error;
 use shared_application::http::Problem;
 use shared_domain::{BusError, CommandBus, QueryBus};
@@ -18,7 +17,7 @@ use user_domain::access_token::Principal;
 use user_domain::user::PasswordAlreadySet;
 
 use crate::command::set_password::{SetPassword, SetPasswordError};
-use crate::graphql::get_user::{User, identifier};
+use crate::graphql::get_user::{User, identifier, missing_item};
 use crate::http::update_user::input::{Mode, Sent, check};
 use crate::http::update_user::read_target;
 use crate::problem::access_denied;
@@ -121,7 +120,7 @@ impl SetPasswordMutation {
             .ok_or_else(|| problem_to_error(access_denied()))?;
         let iri = input.id.as_str();
         let Some(id) = identifier(iri) else {
-            return Err(problem_to_error(not_found(iri)));
+            return Err(problem_to_error(missing_item(iri)));
         };
         let target = read_target(queries, &caller, id)
             .await

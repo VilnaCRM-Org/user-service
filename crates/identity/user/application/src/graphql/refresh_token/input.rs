@@ -3,7 +3,7 @@
 use crate::command::refresh_token::RefreshTokenRequest;
 use crate::http::refresh_token::body::RefreshTokenBody;
 
-/// The arguments of `signInUser`.
+/// The arguments of `refreshTokenUser`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RefreshTokenUserInput {
     /// Echoed in the payload.
