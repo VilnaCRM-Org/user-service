@@ -344,6 +344,105 @@ async fn a_wrong_method_is_the_405_problem_with_the_allowed_methods() {
     assert_eq!(body["status"], 405);
 }
 
+/// A request that carries no token at all.
+fn anonymous(method: Method, path: &str) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .body(Body::empty())
+        .unwrap()
+}
+
+/// The paths of the document with every parameter filled in, plus the routes outside it.
+fn every_path() -> Vec<String> {
+    let (_router, document) = crate::openapi::api_router().split_for_parts();
+    let mut paths: Vec<String> = document
+        .paths
+        .paths
+        .keys()
+        .map(|path| {
+            path.split('/')
+                .map(|segment| {
+                    if segment.starts_with('{') {
+                        "0123456789abcdef0123456789abcdef"
+                    } else {
+                        segment
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .collect();
+    paths.extend(["/api/graphql", "/ping", "/healthz", "/api/docs"].map(str::to_owned));
+    paths
+}
+
+#[tokio::test]
+async fn an_unsupported_method_is_the_405_problem_before_authentication() {
+    let app = router(adapters(), &config("test")).unwrap();
+    let paths = every_path();
+    assert!(paths.len() > 30, "{paths:?}");
+    for path in &paths {
+        let answer = send_to(&app, anonymous(Method::TRACE, path)).await;
+
+        assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        assert!(answer.headers.contains_key(header::ALLOW), "{path}");
+        assert_eq!(
+            answer.headers[header::CONTENT_TYPE],
+            "application/problem+json",
+            "{path}"
+        );
+        let body: Value = serde_json::from_str(&answer.body).unwrap();
+        assert_eq!(body["type"], "/errors/405", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn an_unsupported_method_is_the_405_problem_even_with_a_bad_token() {
+    let app = router(adapters(), &config("test")).unwrap();
+    for path in [
+        "/api/avatars/0123456789abcdef0123456789abcdef.webp",
+        "/api/oauth/token",
+        "/api/users",
+    ] {
+        let request = Request::builder()
+            .method(Method::TRACE)
+            .uri(path)
+            .header(header::AUTHORIZATION, "Bearer not-a-token")
+            .body(Body::empty())
+            .unwrap();
+
+        let answer = send_to(&app, request).await;
+
+        assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_supported_method_still_needs_authentication() {
+    let app = router(adapters(), &config("test")).unwrap();
+    for (method, path) in [
+        (Method::GET, "/api/users"),
+        (
+            Method::DELETE,
+            "/api/users/0123456789abcdef0123456789abcdef",
+        ),
+    ] {
+        let answer = send_to(&app, anonymous(method, path)).await;
+
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_path_without_a_token_keeps_its_authentication_answer() {
+    let app = router(adapters(), &config("test")).unwrap();
+
+    let answer = send_to(&app, anonymous(Method::GET, "/api/unknown")).await;
+
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+}
+
 #[tokio::test]
 async fn a_panicking_probe_is_the_bare_500_problem() {
     let adapters = adapters().with_probe(Arc::new(StubProbe::panicking(Dependency::Database)));

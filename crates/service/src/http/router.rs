@@ -40,7 +40,6 @@ pub fn assemble(state: &AppState, schema: ApiSchema, config: &Config) -> Router 
         .route("/api/docs/openapi.json", get(openapi_json))
         .route("/api/docs/{*file}", get(docs_asset))
         .fallback(not_found)
-        .method_not_allowed_fallback(method_not_allowed)
         .layer(from_fn_with_state(
             state.session_gate.clone(),
             require_active_session,
@@ -49,6 +48,11 @@ pub fn assemble(state: &AppState, schema: ApiSchema, config: &Config) -> Router 
             Arc::clone(&state.verifier),
             authenticate,
         ));
+    // Symfony's router listener matches the route, and answers 405 for a method the path does not
+    // support, before the firewall runs. The 405 is therefore set after the authentication layers:
+    // a route's default 405 is wrapped by them, the handler set here replaces it unwrapped. An
+    // unknown path keeps the authentication in front of its 404.
+    let routes = routes.method_not_allowed_fallback(method_not_allowed);
     pipeline::apply(routes, state, config)
 }
 
