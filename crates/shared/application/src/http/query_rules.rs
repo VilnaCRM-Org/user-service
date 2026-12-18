@@ -9,7 +9,7 @@ use super::problem::Problem;
 
 const USERS_PATH: &str = "/api/users";
 const ALLOWED: [&str; 3] = ["page", "itemsPerPage", "partial"];
-const MAX_ITEMS_PER_PAGE: u32 = 100;
+const MAX_ITEMS_PER_PAGE: i64 = 100;
 
 const TITLE_UNKNOWN: &str = "Invalid query parameter";
 const TITLE_PAGINATION: &str = "Invalid pagination value";
@@ -32,7 +32,7 @@ pub async fn validate_query(request: Request, next: Next) -> Response {
 
 fn violation(pairs: &[(String, String)]) -> Option<Problem> {
     unknown(pairs)
-        .or_else(|| pagination(pairs, "page", u32::MAX))
+        .or_else(|| pagination(pairs, "page", i64::MAX))
         .or_else(|| pagination(pairs, "itemsPerPage", MAX_ITEMS_PER_PAGE))
         .or_else(|| partial(pairs))
 }
@@ -61,7 +61,7 @@ fn unknown(pairs: &[(String, String)]) -> Option<Problem> {
     })
 }
 
-fn pagination(pairs: &[(String, String)], name: &str, largest: u32) -> Option<Problem> {
+fn pagination(pairs: &[(String, String)], name: &str, largest: i64) -> Option<Problem> {
     pairs
         .iter()
         .find(|(key, _value)| name_of(key) == name)
@@ -69,10 +69,12 @@ fn pagination(pairs: &[(String, String)], name: &str, largest: u32) -> Option<Pr
         .map(|_pair| bad_request(TITLE_PAGINATION, DETAIL_PAGINATION.to_owned()))
 }
 
-fn positive(value: &str, largest: u32) -> bool {
-    value
-        .parse::<u32>()
-        .is_ok_and(|number| (1..=largest).contains(&number))
+/// Whether `value` is a positive integer not above `largest`: only digits (PHP `ctype_digit`),
+/// and a number past `PHP_INT_MAX` saturates there as PHP's `(int)` cast of a numeric string does.
+fn positive(value: &str, largest: i64) -> bool {
+    !value.is_empty()
+        && value.bytes().all(|byte| byte.is_ascii_digit())
+        && (1..=largest).contains(&value.parse::<i64>().unwrap_or(i64::MAX))
 }
 
 fn partial(pairs: &[(String, String)]) -> Option<Problem> {

@@ -3,7 +3,7 @@
 /// One page of a collection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageRequest {
-    page: u32,
+    page: u64,
     items_per_page: u32,
 }
 
@@ -20,7 +20,7 @@ pub enum InvalidPageRequest {
 
 impl PageRequest {
     /// Default page number.
-    pub const DEFAULT_PAGE: u32 = 1;
+    pub const DEFAULT_PAGE: u64 = 1;
     /// Default page size.
     pub const DEFAULT_ITEMS_PER_PAGE: u32 = 30;
     /// Largest page size.
@@ -31,7 +31,7 @@ impl PageRequest {
     /// # Errors
     ///
     /// Returns the bound that was violated: the page is checked first.
-    pub fn new(page: u32, items_per_page: u32) -> Result<Self, InvalidPageRequest> {
+    pub fn new(page: u64, items_per_page: u32) -> Result<Self, InvalidPageRequest> {
         if page < 1 {
             return Err(InvalidPageRequest::Page);
         }
@@ -50,10 +50,13 @@ impl PageRequest {
         i64::from(self.items_per_page)
     }
 
-    /// SQL offset: `(page - 1) * items_per_page`, computed in `i64`, where it cannot overflow.
+    /// SQL offset: `(page - 1) * items_per_page`, saturating at `i64::MAX`: a page past the end
+    /// of any table is an empty page, never an overflow.
     #[must_use]
     pub fn offset(self) -> i64 {
-        i64::from(self.page.saturating_sub(1)).saturating_mul(i64::from(self.items_per_page))
+        i64::try_from(self.page.saturating_sub(1))
+            .unwrap_or(i64::MAX)
+            .saturating_mul(i64::from(self.items_per_page))
     }
 }
 

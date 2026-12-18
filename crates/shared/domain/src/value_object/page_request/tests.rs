@@ -6,9 +6,11 @@ use super::{InvalidPageRequest, PageRequest};
 #[case::first_page(1, 1, 0)]
 #[case::defaults(PageRequest::DEFAULT_PAGE, PageRequest::DEFAULT_ITEMS_PER_PAGE, 0)]
 #[case::largest_page_size(7, PageRequest::MAX_ITEMS_PER_PAGE, 600)]
-#[case::largest_page(u32::MAX, 100, 429_496_729_400)]
+#[case::largest_u32_page(u64::from(u32::MAX), 100, 429_496_729_400)]
+#[case::past_i64(u64::MAX, 100, i64::MAX)]
+#[case::page_of_php_int_max(9_223_372_036_854_775_807_u64, 100, i64::MAX)]
 fn accepts_a_page_from_1_and_items_per_page_from_1_to_100(
-    #[case] page: u32,
+    #[case] page: u64,
     #[case] items_per_page: u32,
     #[case] offset: i64,
 ) {
@@ -21,7 +23,7 @@ fn accepts_a_page_from_1_and_items_per_page_from_1_to_100(
 #[rstest]
 #[case::page_zero(0, 30)]
 #[case::page_zero_and_bad_size(0, 0)]
-fn rejects_page_zero_before_the_size(#[case] page: u32, #[case] items_per_page: u32) {
+fn rejects_page_zero_before_the_size(#[case] page: u64, #[case] items_per_page: u32) {
     assert_eq!(
         PageRequest::new(page, items_per_page),
         Err(InvalidPageRequest::Page)
@@ -63,8 +65,9 @@ fn exposes_the_documented_defaults() {
 #[case::second_page(2, 30, 30)]
 #[case::third_page_of_ten(3, 10, 20)]
 #[case::deep_page(1_000, 100, 99_900)]
-#[case::largest_page(u32::MAX, 100, 429_496_729_400)]
-fn computes_the_offset_in_i64(#[case] page: u32, #[case] items_per_page: u32, #[case] offset: i64) {
+#[case::largest_u32_page(u64::from(u32::MAX), 100, 429_496_729_400)]
+#[case::php_int_max_page(9_223_372_036_854_775_807_u64, 100, i64::MAX)]
+fn computes_the_offset_in_i64(#[case] page: u64, #[case] items_per_page: u32, #[case] offset: i64) {
     let request = PageRequest::new(page, items_per_page).unwrap();
 
     assert_eq!(request.offset(), offset);

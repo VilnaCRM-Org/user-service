@@ -444,6 +444,17 @@ async fn an_unknown_path_without_a_token_keeps_its_authentication_answer() {
 }
 
 #[tokio::test]
+async fn a_page_past_the_largest_integer_is_an_empty_page() {
+    for page in ["9223372036854775808", "99999999999999999999999999"] {
+        let uri = format!("/api/users?page={page}&itemsPerPage=30");
+        let answer = send("test", request(Method::GET, &uri, None)).await;
+
+        assert_eq!(answer.status, StatusCode::OK, "{page}: {}", answer.body);
+        assert_eq!(answer.body, "[]", "{page}");
+    }
+}
+
+#[tokio::test]
 async fn a_panicking_probe_is_the_bare_500_problem() {
     let adapters = adapters().with_probe(Arc::new(StubProbe::panicking(Dependency::Database)));
     let app = router(adapters, &config("test")).unwrap();

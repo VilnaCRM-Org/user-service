@@ -45,9 +45,9 @@ pub struct Collection<'a> {
 impl Page {
     /// The page `number` of `size` items; both are at least 1.
     #[must_use]
-    pub fn new(number: u32, size: u32) -> Self {
+    pub fn new(number: u64, size: u32) -> Self {
         Self {
-            number: u64::from(number),
+            number,
             size: u64::from(size),
         }
     }

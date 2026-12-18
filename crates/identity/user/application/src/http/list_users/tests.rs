@@ -110,6 +110,38 @@ async fn a_page_beyond_the_records_is_empty() {
 }
 
 #[tokio::test]
+async fn a_page_number_that_overflows_saturates_and_is_an_empty_page() {
+    for page in [
+        "9223372036854775807",
+        "9223372036854775808",
+        "18446744073709551616",
+        "99999999999999999999999999",
+    ] {
+        let response = answering(Ok(vec![view()]))
+            .oneshot(get(
+                &format!("/users?page={page}&itemsPerPage=30"),
+                true,
+                None,
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK, "{page}");
+        assert_eq!(json_of(response).await, json!([]), "{page}");
+    }
+}
+
+#[tokio::test]
+async fn a_page_number_that_is_not_digits_is_refused_without_the_pipeline() {
+    let response = answering(Ok(vec![view()]))
+        .oneshot(get("/users?page=abc", true, None))
+        .await
+        .unwrap();
+
+    assert!(response.status().is_client_error());
+}
+
+#[tokio::test]
 async fn the_partial_flag_is_accepted_in_any_case() {
     let response = answering(Ok(vec![view()]))
         .oneshot(get("/users?partial=TRUE", true, None))

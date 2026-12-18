@@ -36,8 +36,9 @@ pub const DEFAULT_ITEMS_PER_PAGE: u32 = 30;
 pub struct ListParams {
     /// The collection page number
     #[validate(range(min = 1))]
-    #[param(minimum = 1, default = 1)]
-    pub page: Option<u32>,
+    #[param(minimum = 1, default = 1, value_type = Option<u32>)]
+    #[serde(default, deserialize_with = "saturating_page")]
+    pub page: Option<u64>,
     /// The number of items per page
     #[validate(range(min = 1, max = 100))]
     #[param(minimum = 1, maximum = 100, default = 30)]
@@ -45,6 +46,25 @@ pub struct ListParams {
     /// Enable or disable partial pagination
     #[param(value_type = Option<bool>)]
     pub partial: Option<String>,
+}
+
+/// Reads the page number as PHP's `(int)` cast reads a numeric string: a number past the largest
+/// integer saturates, so a page nobody can reach is an empty page and not a malformed request.
+fn saturating_page<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let text = Option::<String>::deserialize(deserializer)?;
+    text.map(|text| {
+        text.parse::<u64>().or_else(|error| {
+            if text.bytes().all(|byte| byte.is_ascii_digit()) && !text.is_empty() {
+                Ok(u64::MAX)
+            } else {
+                Err(serde::de::Error::custom(error))
+            }
+        })
+    })
+    .transpose()
 }
 
 /// Returns the users the caller may see: the record of the caller, in a page.

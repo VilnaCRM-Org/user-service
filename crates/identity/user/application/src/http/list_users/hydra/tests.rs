@@ -37,7 +37,17 @@ fn a_page_cuts_its_members() {
 
 #[test]
 fn a_huge_page_number_cuts_nothing_and_does_not_overflow() {
-    assert_eq!(Page::new(u32::MAX, 100).cut(&[user("a")]).len(), 0);
+    assert_eq!(
+        Page::new(u64::from(u32::MAX), 100).cut(&[user("a")]).len(),
+        0
+    );
+    assert_eq!(
+        Page::new(9_223_372_036_854_775_807_u64, 100)
+            .cut(&[user("a")])
+            .len(),
+        0
+    );
+    assert_eq!(Page::new(u64::MAX, 100).cut(&[user("a")]).len(), 0);
 }
 
 #[test]
