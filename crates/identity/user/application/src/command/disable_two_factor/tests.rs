@@ -73,6 +73,23 @@ async fn a_wrong_code_is_rejected_and_audited() {
 }
 
 #[tokio::test]
+async fn a_failing_code_store_is_not_audited_as_a_refused_code() {
+    let rig = Parts {
+        store: MemoryStore {
+            failing: true,
+            ..MemoryStore::default()
+        },
+        ..Parts::enabled()
+    }
+    .rig();
+
+    let result = rig.disable.disable(&caller(), CODE).await;
+
+    assert!(matches!(result, Err(TwoFactorError::Failed(_))));
+    assert_eq!(kinds(&rig).len(), 0);
+}
+
+#[tokio::test]
 async fn an_account_without_two_factor_authentication_is_forbidden() {
     let rig = Parts::started().rig();
 

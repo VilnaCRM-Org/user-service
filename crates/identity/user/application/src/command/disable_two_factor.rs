@@ -61,13 +61,15 @@ impl DisableTwoFactorHandler {
         let user_id = user.id();
         let consumed = match self.ports.checker.verify_and_consume(&user, code).await {
             Ok(consumed) => consumed,
-            Err(error) => {
+            // Only a code that was refused counts as a failure; a store that is down does not.
+            Err(TwoFactorError::CodeInvalid) => {
                 self.ports.audit.record(
                     &AuditEvent::new(AuditKind::TwoFactorFailure, AuditSubject::User(user_id))
                         .with_reason("disable"),
                 );
-                return Err(error);
+                return Err(TwoFactorError::CodeInvalid);
             }
+            Err(other) => return Err(other),
         };
         if consumed == Consumed::RecoveryCode {
             self.ports.audit.record(&AuditEvent::new(
