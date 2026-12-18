@@ -21,14 +21,7 @@ impl<'a> Parts<'a> {
         let (userinfo, host_and_port) = authority
             .rsplit_once('@')
             .map_or(("", authority), |(userinfo, host)| (userinfo, host));
-        let host = if host_and_port.starts_with('[') {
-            let close = host_and_port.find(']')?;
-            host_and_port.get(..=close)?
-        } else {
-            host_and_port
-                .split_once(':')
-                .map_or(host_and_port, |(host, _port)| host)
-        };
+        let host = host_of(host_and_port)?;
         Some(Self {
             scheme,
             userinfo,
@@ -53,6 +46,26 @@ impl<'a> Parts<'a> {
             self.rest
         )
     }
+}
+
+/// The host of `host_and_port`, with the brackets of an IPv6 address.
+///
+/// What follows the host must be empty or a `:` and digits, as `parse_url` of PHP requires; any
+/// other text (`[::1]evil.com`, `127.0.0.1:80evil.com`) is no authority, so the URI is not a
+/// loopback URI and has to match exactly.
+fn host_of(host_and_port: &str) -> Option<&str> {
+    let (host, after) = if host_and_port.starts_with('[') {
+        let close = host_and_port.find(']')?;
+        host_and_port.split_at_checked(close.checked_add(1)?)?
+    } else {
+        host_and_port
+            .find(':')
+            .map_or((host_and_port, ""), |colon| host_and_port.split_at(colon))
+    };
+    let port = after.strip_prefix(':').unwrap_or(after);
+    let is_port =
+        after.is_empty() || (after.starts_with(':') && port.bytes().all(|b| b.is_ascii_digit()));
+    is_port.then_some(host)
 }
 
 /// Whether `requested` is one of the `registered` URIs.
