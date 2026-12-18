@@ -14,7 +14,6 @@ use crate::http::update_user::{apply, read_target, validated};
 use crate::problem::access_denied;
 
 /// Updates a User.
-#[derive(Debug)]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -30,6 +29,17 @@ pub struct UpdateUserInput {
 }
 
 crate::graphql::input::input_object!(UpdateUserInput, "updateUserInput", "Updates a User.", { client_mutation_id: Option<String> => "clientMutationId", id: ID => "id", new_password: Option<String> => "newPassword", password: Option<String> => "password", email: Option<String> => "email", initials: Option<String> => "initials", two_factor_code: Option<String> => "twoFactorCode" });
+
+impl std::fmt::Debug for UpdateUserInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpdateUserInput")
+            .field("client_mutation_id", &self.client_mutation_id)
+            .field("id", &self.id)
+            .field("email", &self.email)
+            .field("initials", &self.initials)
+            .finish_non_exhaustive()
+    }
+}
 
 impl UpdateUserInput {
     fn sent(&self) -> Sent {
