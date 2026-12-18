@@ -80,9 +80,11 @@ pub struct Problem {
     pub status: u16,
     /// Explanation specific to this occurrence.
     pub detail: Option<String>,
-    /// Violated constraints of a 422.
+    /// Violated constraints of a 422; absent from every other document.
+    #[schema(required = false)]
     pub violations: Vec<Violation>,
-    /// Failed probes, for `/problems/dependency-unavailable`.
+    /// Failed probes, for `/problems/dependency-unavailable`; absent from every other document.
+    #[schema(required = false)]
     pub failures: Vec<DependencyFailure>,
     /// The translation, the GraphQL code and the translated title; never serialised.
     #[schema(ignore)]

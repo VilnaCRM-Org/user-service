@@ -439,3 +439,31 @@ fn documents_the_problem_401_of_the_authorize_operation_next_to_the_oauth_error(
     );
     assert!(content["application/json"]["schema"].is_object());
 }
+
+#[test]
+fn the_problem_document_requires_only_what_every_problem_carries() {
+    let json = json_document();
+
+    assert_eq!(
+        json["components"]["schemas"]["Problem"]["required"],
+        json!(["type", "title", "status"])
+    );
+}
+
+#[test]
+fn the_token_request_documents_no_null_member() {
+    let json = json_document();
+    let members = &json["paths"]["/api/oauth/token"]["post"]["requestBody"]["content"]["application/json"]
+        ["schema"]["properties"];
+
+    for member in [
+        "client_id",
+        "client_secret",
+        "redirect_uri",
+        "code",
+        "refresh_token",
+        "scope",
+    ] {
+        assert_eq!(members[member]["type"], "string", "{member}");
+    }
+}
