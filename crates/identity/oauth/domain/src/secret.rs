@@ -3,8 +3,11 @@
 //! The PHP service kept the secret of a client in clear text (League's `secret` field, compared
 //! with `hash_equals`). The Rust service stores only the SHA-256 digest: the secrets are random
 //! machine-made values of 224 bits or more, so a fast digest is sufficient and a slow password hash
-//! would only cost the token endpoint time on every call. A clear-text secret is never accepted as
-//! a stored value; the import of the PHP clients hashes each secret on the way in.
+//! would only cost the token endpoint time on every call. [`ClientSecretHash::parse`] checks the
+//! form of a stored digest (64 lower-case hexadecimal characters) and nothing more: it cannot tell a
+//! digest from a clear-text secret that happens to have that form, such as PHP's
+//! `bin2hex(random_bytes(32))`. Hashing a clear-text secret is the job of the caller, and the
+//! import of the PHP clients hashes each secret on the way in.
 
 use std::fmt::Debug;
 
