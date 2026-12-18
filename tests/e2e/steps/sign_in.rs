@@ -203,7 +203,7 @@ async fn user_has_two_factor_with_secret(world: &mut AppWorld, email: String, se
 
 #[given(expr = "user with email {string} and password {string} exists")]
 async fn user_exists(world: &mut AppWorld, email: String, password: String) {
-    let hash = BcryptPasswordHasher::new()
+    let hash = BcryptPasswordHasher::with_cost(12)
         .hash(&password)
         .await
         .expect("a hash");
@@ -243,7 +243,7 @@ async fn user_has_two_factor(world: &mut AppWorld, email: String) {
 
 #[given(expr = "user {string} has changed password to {string}")]
 async fn user_changed_password(world: &mut AppWorld, email: String, password: String) {
-    let hash = BcryptPasswordHasher::new()
+    let hash = BcryptPasswordHasher::with_cost(12)
         .hash(&password)
         .await
         .expect("a hash");

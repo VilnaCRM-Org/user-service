@@ -222,7 +222,7 @@ fn using_pkce(world: &mut AppWorld) {
 
 #[given(expr = "authenticating user with email {string} and password {string}")]
 async fn authenticating_user(world: &mut AppWorld, email: String, password: String) {
-    let hash = BcryptPasswordHasher::new()
+    let hash = BcryptPasswordHasher::with_cost(12)
         .hash(&password)
         .await
         .expect("a hash");

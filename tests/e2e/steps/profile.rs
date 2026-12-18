@@ -44,7 +44,7 @@ async fn insert_user(world: &mut AppWorld, id: &str, password: &str, has_passwor
     let email = world
         .principal_email()
         .unwrap_or_else(|| format!("{id}@example.com"));
-    let hash = BcryptPasswordHasher::new()
+    let hash = BcryptPasswordHasher::with_cost(12)
         .hash(password)
         .await
         .expect("a hash");
@@ -208,7 +208,7 @@ async fn stored_password_is(world: &mut AppWorld, id: String, password: String) 
         .await
         .unwrap_or_else(|_| panic!("user {id} not found"));
     assert!(
-        BcryptPasswordHasher::new()
+        BcryptPasswordHasher::with_cost(12)
             .verify(&hash, &password)
             .await
             .expect("a verdict"),
