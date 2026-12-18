@@ -2,7 +2,7 @@ use axum::http::header::WWW_AUTHENTICATE;
 use axum::response::IntoResponse as _;
 use rstest::rstest;
 use user_domain::credential::HashingFailed;
-use user_domain::passkey::{PasskeyError, PasskeySignUpStoreError, PasskeyStoreError};
+use user_domain::passkey::{PasskeyError, PasskeyStoreError};
 use user_domain::user::UserRepositoryError;
 
 use super::{
@@ -57,9 +57,7 @@ fn only_a_401_carries_the_bearer_challenge(
 #[case(PasskeySignUpError::Passkey(PasskeyError::Internal))]
 #[case(PasskeySignUpError::Failed(PasskeySignUpFailure::Users(UserRepositoryError::Unavailable)))]
 #[case(PasskeySignUpError::Failed(PasskeySignUpFailure::Challenges(PasskeyStoreError)))]
-#[case(PasskeySignUpError::Failed(PasskeySignUpFailure::Store(
-    PasskeySignUpStoreError::Unavailable
-)))]
+#[case(PasskeySignUpError::Failed(PasskeySignUpFailure::Store(PasskeyStoreError)))]
 #[case(PasskeySignUpError::Failed(PasskeySignUpFailure::Hashing(HashingFailed { reason: "no".to_owned() })))]
 #[case(PasskeySignUpError::Failed(PasskeySignUpFailure::Options("no".to_owned())))]
 fn a_failing_dependency_is_the_500_problem_without_detail(#[case] error: PasskeySignUpError) {

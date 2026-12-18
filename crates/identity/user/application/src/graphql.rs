@@ -1,5 +1,7 @@
-//! The GraphQL adapters of the user context: one module per operation, and the query object of the
-//! `Users` area that merges them.
+//! The GraphQL adapters of the user context.
+//!
+//! There is one module per feature: some hold several fields, `input` holds the shared input macro
+//! and `email_change` what its two mutations share. The query object of the `Users` area merges them.
 #![expect(
     clippy::useless_let_if_seq,
     reason = "the `MergedObject` derive of async-graphql expands to a `let mut` followed by an `if`"

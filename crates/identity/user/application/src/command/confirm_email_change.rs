@@ -1,4 +1,4 @@
-//! Confirms an e-mail change (`ConfirmEmailChangeCommandHandler`), for the mutation
+//! Confirms an e-mail change (`ConfirmEmailChangeHandler`), for the mutation
 //! `confirmEmailChangeUser`.
 //!
 //! The call is public: whoever holds the confirmation token that was mailed to the new address may

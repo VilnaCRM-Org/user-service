@@ -11,6 +11,8 @@ _bmad-output/
 bmalph/
 specs/
 docs/
+# The PHP reference is not built into the Rust image.
+legacy/
 # Build output and reports.
 target/
 mutants.out*/
@@ -20,8 +22,8 @@ features/
 tests/CLI/
 tests/Load/
 # Local configuration and container files.
-.env*
-*.md
+**/.env*
+**/*.md
 workspace.dsl
 Dockerfile
 docker-compose*.yml

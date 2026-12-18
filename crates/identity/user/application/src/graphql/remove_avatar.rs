@@ -6,15 +6,14 @@ pub mod payload;
 use std::sync::Arc;
 
 use async_graphql::{Context, Object};
-use shared_application::graphql::error::not_found;
 use shared_application::graphql::problem_to_error;
 use shared_application::http::Problem;
 use shared_domain::{BusError, CommandBus, QueryBus};
 use user_domain::access_token::Principal;
 
 use crate::command::remove_avatar::{RemoveAvatar, RemoveAvatarError};
-use crate::graphql::get_user::identifier;
 use crate::graphql::get_user::user::User;
+use crate::graphql::get_user::{identifier, missing_item};
 use crate::problem::avatar::of_remove;
 use crate::problem::of_read;
 use crate::query::get_user::GetUser;
@@ -42,7 +41,7 @@ impl RemoveAvatarMutation {
     ) -> async_graphql::Result<Option<RemoveAvatarUserPayload>> {
         let iri = input.id.as_str();
         let Some(id) = identifier(iri) else {
-            return Err(problem_to_error(not_found(&format!("\"{iri}\""))));
+            return Err(problem_to_error(missing_item(iri)));
         };
         let caller = ctx.data_opt::<Principal>().cloned();
         let commands = ctx.data::<Arc<dyn CommandBus>>()?;
@@ -72,7 +71,7 @@ impl RemoveAvatarMutation {
 fn problem_of(error: BusError<RemoveAvatarError>, iri: &str) -> Problem {
     match error {
         // API Platform words the item with the quoted IRI, and the message catalogue keeps it.
-        BusError::Handler(RemoveAvatarError::NotFound) => not_found(&format!("\"{iri}\"")),
+        BusError::Handler(RemoveAvatarError::NotFound) => missing_item(iri),
         other @ (BusError::NotRegistered { .. } | BusError::Handler(_)) => of_remove(other),
     }
 }

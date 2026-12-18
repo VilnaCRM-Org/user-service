@@ -70,6 +70,7 @@ async fn a_session_that_is_gone_is_still_a_success() {
     });
 
     assert!(rig.sign_out.sign_out(&caller()).await.is_ok());
+    assert_eq!(rig.audit.events().len(), 0);
 }
 
 #[tokio::test]

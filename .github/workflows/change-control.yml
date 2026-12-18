@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -34,7 +34,14 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: scripts/ci/detect-changes.sh >> "$GITHUB_OUTPUT"
+        # The classifier of the base commit decides, so a pull request cannot skip the gates by editing it;
+        # the checked-out copy is used when there is no base (a push) or the base has none yet.
+        run: |
+          script=scripts/ci/detect-changes.sh
+          if [ -n "$BASE_SHA" ] && git show "${BASE_SHA}:${script}" > "${RUNNER_TEMP}/detect-changes.sh" 2>/dev/null; then
+            script="${RUNNER_TEMP}/detect-changes.sh"
+          fi
+          bash "$script" >> "$GITHUB_OUTPUT"
 
   title:
     name: Pull-request title
@@ -65,6 +72,8 @@ jobs:
           cache-save-if: false
       - env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          # A push to main is the merge of a pull request that this guard already judged with its label, which
+          # a push event does not carry; the waiver only keeps the post-merge run from failing on that approval.
           CONFIG_CHANGE_APPROVED: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'approved-config-change') }}
         run: make validate-configuration base_ref="$BASE"
 

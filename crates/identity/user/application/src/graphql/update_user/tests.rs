@@ -149,3 +149,21 @@ async fn a_wrong_current_password_is_reported() {
 
     assert_eq!(message(&response), "error.invalid-password");
 }
+
+#[test]
+fn the_debug_form_of_the_input_hides_the_passwords_and_the_code() {
+    let input = super::UpdateUserInput {
+        client_mutation_id: Some("m".to_owned()),
+        id: async_graphql::ID::from("/api/users/1"),
+        new_password: Some("secret-new".to_owned()),
+        password: Some("secret-old".to_owned()),
+        email: Some("a@b.c".to_owned()),
+        initials: Some("Ab".to_owned()),
+        two_factor_code: Some("secret-code".to_owned()),
+    };
+
+    let text = format!("{input:?}");
+
+    assert!(text.contains("a@b.c") && text.contains("Ab"));
+    assert!(!text.contains("secret"));
+}

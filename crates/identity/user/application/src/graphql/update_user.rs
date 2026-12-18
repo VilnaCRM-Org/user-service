@@ -3,18 +3,16 @@
 use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object, SimpleObject};
-use shared_application::graphql::error::not_found;
 use shared_application::graphql::problem_to_error;
 use shared_domain::{CommandBus, QueryBus};
 use user_domain::access_token::Principal;
 
-use crate::graphql::get_user::{User, identifier};
+use crate::graphql::get_user::{User, identifier, missing_item};
 use crate::http::update_user::input::{Mode, Sent};
 use crate::http::update_user::{apply, read_target, validated};
 use crate::problem::access_denied;
 
 /// Updates a User.
-#[derive(Debug)]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -30,6 +28,17 @@ pub struct UpdateUserInput {
 }
 
 crate::graphql::input::input_object!(UpdateUserInput, "updateUserInput", "Updates a User.", { client_mutation_id: Option<String> => "clientMutationId", id: ID => "id", new_password: Option<String> => "newPassword", password: Option<String> => "password", email: Option<String> => "email", initials: Option<String> => "initials", two_factor_code: Option<String> => "twoFactorCode" });
+
+impl std::fmt::Debug for UpdateUserInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpdateUserInput")
+            .field("client_mutation_id", &self.client_mutation_id)
+            .field("id", &self.id)
+            .field("email", &self.email)
+            .field("initials", &self.initials)
+            .finish_non_exhaustive()
+    }
+}
 
 impl UpdateUserInput {
     fn sent(&self) -> Sent {
@@ -75,7 +84,7 @@ impl UpdateUserMutation {
             .ok_or_else(|| problem_to_error(access_denied()))?;
         let iri = input.id.as_str();
         let Some(id) = identifier(iri) else {
-            return Err(problem_to_error(not_found(iri)));
+            return Err(problem_to_error(missing_item(iri)));
         };
         let target = read_target(queries, &caller, id)
             .await

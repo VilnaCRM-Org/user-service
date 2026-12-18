@@ -87,15 +87,19 @@ impl SignOutHandler {
             "reason": event.reason,
         });
         let message = user_event_message(&self.ports.events_topic, &event, &data)?;
-        self.ports
+        let revoked = self
+            .ports
             .sessions
             .sign_out(session_id, now, &[message])
             .await?;
-        self.ports.audit.record(&audit_event(
-            user_id,
-            Some(session_id),
-            LOGOUT_REASON.as_str(),
-        ));
+        // A session that is gone revokes nothing, and the store writes no event for it either.
+        if revoked {
+            self.ports.audit.record(&audit_event(
+                user_id,
+                Some(session_id),
+                LOGOUT_REASON.as_str(),
+            ));
+        }
         Ok(())
     }
 }

@@ -30,7 +30,8 @@ jobs:
     name: Release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]') }}
+    # A manual dispatch may select any ref; the App key is only handed to workflow code of the default branch.
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')) }}
     steps:
       - name: Detect credentials
         id: credentials

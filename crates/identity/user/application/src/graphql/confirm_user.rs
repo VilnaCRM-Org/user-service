@@ -10,7 +10,6 @@ use crate::graphql::get_user::User;
 use crate::http::confirm_user::confirm;
 
 /// Confirms a User.
-#[derive(Debug)]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -21,6 +20,14 @@ pub struct ConfirmUserInput {
 }
 
 crate::graphql::input::input_object!(ConfirmUserInput, "confirmUserInput", "Confirms a User.", { client_mutation_id: Option<String> => "clientMutationId", token: String => "token" });
+
+impl std::fmt::Debug for ConfirmUserInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfirmUserInput")
+            .field("client_mutation_id", &self.client_mutation_id)
+            .finish_non_exhaustive()
+    }
+}
 
 /// Confirms a User.
 #[derive(Debug, SimpleObject)]

@@ -113,3 +113,16 @@ async fn a_failing_store_is_an_internal_error() {
     .await;
     assert_eq!(code(&response), "INTERNAL_SERVER_ERROR");
 }
+
+#[test]
+fn the_debug_form_of_the_input_hides_the_token() {
+    let input = super::ConfirmUserInput {
+        client_mutation_id: Some("m".to_owned()),
+        token: "secret-token".to_owned(),
+    };
+
+    let text = format!("{input:?}");
+
+    assert!(text.contains("\"m\""));
+    assert!(!text.contains("secret"));
+}

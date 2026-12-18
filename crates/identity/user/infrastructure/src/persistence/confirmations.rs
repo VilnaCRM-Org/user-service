@@ -19,7 +19,7 @@ use time::OffsetDateTime;
 use user_domain::confirmation::{ConfirmationStore, ConfirmationToken, Consumption, Replacement};
 use user_domain::user::UserRepositoryError;
 
-use super::users::PgUserRepository;
+use super::users;
 use crate::cache::CachedUserRepository;
 
 const BY_HASH: &str = "SELECT token_hash, user_id, email, times_sent, allowed_to_send_after, \
@@ -32,7 +32,6 @@ const BY_USER: &str = "SELECT token_hash, user_id, email, times_sent, allowed_to
 #[derive(Debug, Clone)]
 pub struct PgConfirmationStore {
     pool: PgPool,
-    users: PgUserRepository,
     cache: CachedUserRepository,
     mail: MailOutbox,
     clock: Arc<dyn Clock>,
@@ -49,7 +48,6 @@ impl PgConfirmationStore {
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
-            users: PgUserRepository::new(pool.clone()),
             pool,
             cache,
             mail,
@@ -97,17 +95,16 @@ impl PgConfirmationStore {
             work.rollback().await.map_err(unavailable_sql)?;
             return Ok(false);
         }
-        let saved = self
-            .users
-            .save_on(work.connection(), &consumption.user)
-            .await?;
+        // Only the flag changes: the user was read before this transaction, and writing the whole row
+        // back would undo a password or two-factor change that was made in between.
+        users::confirm_on(work.connection(), consumption.user.id())
+            .await
+            .map_err(unavailable_sql)?;
         outbox::append(work.connection(), &consumption.outbox)
             .await
             .map_err(unavailable_sql)?;
         work.commit().await.map_err(unavailable_sql)?;
-        self.cache
-            .forget(&consumption.user, saved.previous_email.as_deref())
-            .await;
+        self.cache.forget(&consumption.user, None).await;
         Ok(true)
     }
 

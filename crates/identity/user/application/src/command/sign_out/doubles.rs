@@ -44,7 +44,7 @@ pub(crate) struct FakeSignOut {
     pub(crate) calls: Mutex<Vec<Call>>,
     /// The sessions that a sign-out of every session revokes.
     pub(crate) revoked_sessions: u64,
-    /// Whether the session of a sign-out exists.
+    /// Whether the session of a sign-out is missing: `true` makes it absent.
     pub(crate) missing: bool,
     pub(crate) failing: bool,
 }

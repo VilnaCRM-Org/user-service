@@ -180,6 +180,24 @@ pub async fn lock_on(
     .transpose()
 }
 
+/// Marks the user `id` as confirmed on `connection`.
+///
+/// No other column changes, so a password, a two-factor setting or initials that another request
+/// wrote after the user was read stay as they are. A missing user is `RowNotFound`.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn confirm_on(connection: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query_scalar::<_, bool>(
+        "UPDATE users SET confirmed = TRUE WHERE id = $1 RETURNING confirmed",
+    )
+    .bind(id.as_uuid())
+    .fetch_one(connection)
+    .await
+    .map(|_confirmed| ())
+}
+
 /// Adds one to the counter `email_change_seq` of the user `id` and returns the new value. The
 /// statement locks the row, so concurrent requests of one account are numbered in commit order.
 ///

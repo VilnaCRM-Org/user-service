@@ -7,7 +7,7 @@ use shared_domain::QueryBus;
 use test_support::bus::FakeQueryBus;
 use test_support::users::{InMemoryUsers, record};
 
-use super::identifier;
+use super::{identifier, missing_item};
 use crate::graphql::UsersQuery;
 use crate::testing::{run, schema, signed_in};
 
@@ -155,4 +155,16 @@ async fn a_bus_without_the_handler_is_the_internal_error() {
 
     assert_eq!(response.data, Value::Null);
     assert_eq!(response.errors.len(), 1);
+}
+
+#[test]
+fn a_missing_item_names_the_iri_in_quotes() {
+    let problem = missing_item("/api/users/1");
+
+    let translation = problem.translation().unwrap();
+    assert_eq!(translation.key, "error.not.found.graphql");
+    assert_eq!(
+        translation.args,
+        vec![("id", shared_domain::Arg::from("\"/api/users/1\""))]
+    );
 }
