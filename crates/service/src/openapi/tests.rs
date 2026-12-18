@@ -340,7 +340,7 @@ fn an_export_error_names_the_document_and_keeps_its_cause() {
     "/api/auth/social/{provider}",
     "oauth_social_initiate_get",
     "Start social OAuth flow",
-    "302 400 500"
+    "302 400 500 default"
 )]
 #[case(
     "/api/auth/social/{provider}/callback",
