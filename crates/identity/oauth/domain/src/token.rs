@@ -2,6 +2,8 @@
 
 use std::time::{Duration, SystemTime};
 
+use shared_domain::Uuid;
+
 use crate::client::ClientId;
 use crate::scope::Scope;
 
@@ -51,11 +53,15 @@ impl TokenId {
         }
     }
 
-    /// An identifier of 64 hexadecimal characters from two generated UUIDs: it has the form by
-    /// construction, so there is no failure to handle.
+    /// An identifier of 64 hexadecimal characters from two generated UUIDs. A UUID has no
+    /// character that the identifier form refuses, so there is no failure to handle.
     #[must_use]
-    pub fn from_uuids(first: &dyn std::fmt::Display, second: &dyn std::fmt::Display) -> Self {
-        Self(format!("{first}{second}").replace('-', ""))
+    pub fn from_uuids(first: Uuid, second: Uuid) -> Self {
+        Self(format!(
+            "{}{}",
+            first.as_uuid().simple(),
+            second.as_uuid().simple()
+        ))
     }
 
     /// The identifier text.
@@ -120,8 +126,9 @@ impl AccessToken {
 
 /// A refresh token that the server issued.
 ///
-/// It does not name its user: the user is reached through the access token, and the link is
-/// cleared when the access token is removed.
+/// The link to the access token is cleared when that token is removed, so the record also names
+/// its client and its user itself: a revocation reaches the refresh tokens of a user or a client
+/// whether or not their access tokens are still stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefreshToken {
     /// The identifier.
@@ -132,6 +139,10 @@ pub struct RefreshToken {
     pub revoked: bool,
     /// The access token it was issued with; `None` once that token was cleared.
     pub access_token: Option<TokenId>,
+    /// The client the token was issued to; `None` for a record that predates the column.
+    pub client: Option<ClientId>,
+    /// The user the token acts for (the e-mail), if any.
+    pub user_identifier: Option<String>,
 }
 
 impl RefreshToken {
@@ -143,7 +154,17 @@ impl RefreshToken {
             expiry,
             revoked: false,
             access_token,
+            client: None,
+            user_identifier: None,
         }
+    }
+
+    /// The token issued to `client` for `user_identifier`.
+    #[must_use]
+    pub fn with_owner(mut self, client: ClientId, user_identifier: Option<String>) -> Self {
+        self.client = Some(client);
+        self.user_identifier = user_identifier;
+        self
     }
 
     /// Whether the token is no longer valid at `now`.

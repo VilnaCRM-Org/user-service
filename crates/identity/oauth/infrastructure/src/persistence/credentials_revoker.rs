@@ -1,7 +1,9 @@
 //! Revokes the credentials of a user or of a client.
 //!
 //! Each revocation is one transaction of three statements, so a reader never sees the access tokens
-//! revoked and the refresh tokens still valid. A transaction stays on one server connection behind
+//! revoked and the refresh tokens still valid. A refresh token is found by the user or the client
+//! that it names itself, and by its access token for a record that predates those columns, so it is
+//! revoked even after its access token was reaped or never stored. A transaction stays on one server connection behind
 //! a pooler in transaction mode.
 
 use async_trait::async_trait;
@@ -66,7 +68,8 @@ pub async fn revoke_user_credentials(
         .execute(&mut *connection)
         .await?;
     sqlx::query(
-        "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE access_token IN \
+        "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE user_identifier = $1 \
+         OR access_token IN \
          (SELECT identifier FROM oauth2_access_tokens WHERE user_identifier = $1)",
     )
     .bind(user_identifier)
@@ -88,7 +91,8 @@ async fn revoke_of_client(
         .execute(&mut **transaction)
         .await?;
     sqlx::query(
-        "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE access_token IN \
+        "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE client = $1 \
+         OR access_token IN \
          (SELECT identifier FROM oauth2_access_tokens WHERE client = $1)",
     )
     .bind(client.as_str())

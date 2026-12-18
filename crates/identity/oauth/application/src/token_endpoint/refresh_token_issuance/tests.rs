@@ -102,6 +102,7 @@ async fn a_failing_sealer_is_unavailable() {
         .await;
 
     assert_eq!(result, Err(TokenError::Unavailable));
+    assert!(tokens.stored.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -113,4 +114,24 @@ async fn a_lifetime_beyond_the_calendar_is_unavailable() {
         .await;
 
     assert_eq!(result, Err(TokenError::Unavailable));
+}
+
+#[tokio::test]
+async fn the_record_names_its_client_and_user_so_a_revocation_finds_it_without_the_access_token() {
+    let tokens = Arc::new(FakeRefreshTokens::default());
+
+    issuance(&tokens, FakeSealer::default(), LIFETIME)
+        .issue(
+            &confidential(),
+            &access(false),
+            Some("user@example.com"),
+            &[],
+        )
+        .await
+        .unwrap();
+
+    let stored = tokens.stored.lock().unwrap().clone();
+    let token = stored.first().unwrap();
+    assert_eq!(token.client, Some(confidential().id));
+    assert_eq!(token.user_identifier.as_deref(), Some("user@example.com"));
 }

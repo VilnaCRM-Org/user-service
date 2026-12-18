@@ -36,7 +36,9 @@ fn server_of(clients: Vec<Client>) -> Server {
 fn error_of(result: Result<String, TokenError>) -> OAuthError {
     match result.unwrap_err() {
         TokenError::OAuth(error) => error,
-        TokenError::Unavailable => panic!("an RFC 6749 error was expected"),
+        TokenError::Unavailable | TokenError::Signing(_) => {
+            panic!("an RFC 6749 error was expected")
+        }
     }
 }
 

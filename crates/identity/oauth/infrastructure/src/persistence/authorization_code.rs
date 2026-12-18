@@ -45,6 +45,12 @@ impl PgAuthorizationCodeRepository {
         AUTHORIZATION_CODES.save(&self.pool, record).await
     }
 
+    async fn mark_revoked(&self, id: &TokenId) -> Result<bool, sqlx::Error> {
+        AUTHORIZATION_CODES
+            .revoke(&self.pool, id, self.clock.now())
+            .await
+    }
+
     async fn purge(&self) -> Result<u64, sqlx::Error> {
         AUTHORIZATION_CODES
             .clear_expired(&self.pool, self.clock.now())
@@ -71,6 +77,12 @@ impl AuthorizationCodeRepository for PgAuthorizationCodeRepository {
 
     async fn save(&self, code: &AuthorizationCode) -> Result<(), OAuthStoreError> {
         self.store(code).await.map_err(|error| store_failed(&error))
+    }
+
+    async fn revoke(&self, id: &TokenId) -> Result<bool, OAuthStoreError> {
+        self.mark_revoked(id)
+            .await
+            .map_err(|error| store_failed(&error))
     }
 
     async fn clear_expired(&self) -> Result<u64, OAuthStoreError> {

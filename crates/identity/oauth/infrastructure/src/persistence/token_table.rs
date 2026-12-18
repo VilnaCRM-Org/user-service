@@ -18,6 +18,7 @@ pub(super) struct TokenTable {
     find: &'static str,
     save: &'static str,
     clear_expired: &'static str,
+    revoke: &'static str,
 }
 
 /// The statements over the table `$table`.
@@ -40,6 +41,11 @@ macro_rules! token_table {
                  scopes = EXCLUDED.scopes, client = EXCLUDED.client"
             ),
             clear_expired: concat!("DELETE FROM ", $table, " WHERE expiry < $1"),
+            revoke: concat!(
+                "UPDATE ",
+                $table,
+                " SET revoked = TRUE WHERE identifier = $1 AND expiry > $2 AND revoked = FALSE"
+            ),
         }
     };
 }
@@ -138,6 +144,22 @@ impl TokenTable {
             .execute(pool)
             .await?;
         Ok(())
+    }
+
+    /// Revokes the row `id` if it expires after `now` and is not revoked yet, in one statement,
+    /// and returns whether this call did.
+    pub(super) async fn revoke(
+        self,
+        pool: &PgPool,
+        id: &TokenId,
+        now: SystemTime,
+    ) -> Result<bool, sqlx::Error> {
+        let updated = sqlx::query(self.revoke)
+            .bind(id.as_str())
+            .bind(column_time(now))
+            .execute(pool)
+            .await?;
+        Ok(updated.rows_affected() == 1)
     }
 
     /// Deletes the rows that expired before `now` and returns how many.

@@ -131,7 +131,9 @@ pub async fn authorize(State(state): State<OAuthState>, request: Request) -> Res
     match endpoint.authorize(&query, &owner).await {
         Ok(location) => redirect(&location),
         Err(TokenError::OAuth(error)) => failure(&error, parts.headers.get(AUTHORIZATION)),
-        Err(error @ TokenError::Unavailable) => Problem::internal(&error).into_response(),
+        Err(error @ (TokenError::Unavailable | TokenError::Signing(_))) => {
+            Problem::internal(&error).into_response()
+        }
     }
 }
 

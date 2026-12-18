@@ -3,6 +3,8 @@
 
 use oauth_domain::repository::OAuthStoreError;
 
+use super::access_token::SigningFailed;
+
 const INVALID_REQUEST_MESSAGE: &str = "The request is missing a required parameter, includes an \
     invalid parameter value, includes a parameter more than once, or is otherwise malformed.";
 const INVALID_CLIENT_MESSAGE: &str = "Client authentication failed";
@@ -184,6 +186,9 @@ pub enum TokenError {
     /// The store or the signer failed; the client gets the generic 500 problem.
     #[error("the token endpoint could not answer")]
     Unavailable,
+    /// The signer failed; answered like [`Self::Unavailable`], with the cause kept for the log.
+    #[error("the token endpoint could not answer")]
+    Signing(#[source] SigningFailed),
 }
 
 impl From<OAuthStoreError> for TokenError {

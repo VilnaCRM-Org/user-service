@@ -86,6 +86,10 @@ impl AuthorizationCodeRepository for Recorder {
         Ok(())
     }
 
+    async fn revoke(&self, _id: &TokenId) -> Result<bool, OAuthStoreError> {
+        Ok(false)
+    }
+
     async fn clear_expired(&self) -> Result<u64, OAuthStoreError> {
         self.record("codes", 1)
     }

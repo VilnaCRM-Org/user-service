@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+shared-domain.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

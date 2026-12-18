@@ -5,6 +5,8 @@ use rstest::rstest;
 use super::{
     ACCESS_TOKEN_TTL, AccessToken, InvalidTokenId, REFRESH_TOKEN_TTL, RefreshToken, TokenId,
 };
+use shared_domain::Uuid;
+
 use crate::client::ClientId;
 use crate::scope::Scope;
 
@@ -79,8 +81,8 @@ fn a_new_refresh_token_is_not_revoked_and_expires_at_its_expiry() {
 #[test]
 fn an_identifier_from_two_uuids_has_the_form_and_64_characters() {
     let id = TokenId::from_uuids(
-        &"0190a8c3-1c3e-7b2a-9f10-5d4e6a7b8c9d",
-        &"0190a8c3-1c3e-7b2a-9f10-5d4e6a7b8c9e",
+        Uuid::parse("0190a8c3-1c3e-7b2a-9f10-5d4e6a7b8c9d").unwrap(),
+        Uuid::parse("0190a8c3-1c3e-7b2a-9f10-5d4e6a7b8c9e").unwrap(),
     );
 
     assert_eq!(id.as_str().len(), 64);

@@ -10,6 +10,7 @@ use crate::authorize_endpoint::consent::ImplicitConsent;
 use crate::authorize_endpoint::owner::ResourceOwner;
 use crate::fakes::{client_id, confidential, now, public, restricted};
 use crate::fakes_authorization::{Faults, Server, parameter, server, working_server};
+use crate::token_endpoint::access_token::SigningFailed;
 
 const OWNER: &str = "owner@example.com";
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
@@ -89,7 +90,9 @@ fn public_redeem(code: &str, extra: &Value) -> TokenRequest {
 fn error_of(result: Result<TokenResponse, TokenError>) -> OAuthError {
     match result.unwrap_err() {
         TokenError::OAuth(error) => error,
-        TokenError::Unavailable => panic!("an RFC 6749 error was expected"),
+        TokenError::Unavailable | TokenError::Signing(_) => {
+            panic!("an RFC 6749 error was expected")
+        }
     }
 }
 
@@ -180,6 +183,28 @@ async fn a_code_is_redeemed_once() {
         OAuthError::invalid_grant("Authorization code has been revoked")
     );
     assert!(server.codes.stored.lock().unwrap().first().unwrap().revoked);
+}
+
+#[tokio::test]
+async fn a_code_that_another_request_claims_first_issues_nothing() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            lost_claims: true,
+            ..Faults::default()
+        },
+    );
+    let code = crafted(&server, &payload("a"), Some(stored_code("a")));
+
+    let error = error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_grant("Authorization code has been revoked")
+    );
+    assert!(server.refresh_tokens.stored.lock().unwrap().is_empty());
+    assert!(server.fixture.tokens.saved.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -555,7 +580,12 @@ async fn a_failing_port_is_unavailable() {
 
         let result = server.grant.respond(&redeem(&code, &json!({}))).await;
 
-        assert_eq!(result, Err(TokenError::Unavailable), "{faults:?}");
+        let expected = if faults.signer {
+            TokenError::Signing(SigningFailed)
+        } else {
+            TokenError::Unavailable
+        };
+        assert_eq!(result, Err(expected), "{faults:?}");
     }
 }
 

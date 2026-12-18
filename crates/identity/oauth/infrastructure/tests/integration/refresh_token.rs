@@ -9,7 +9,7 @@ use oauth_infrastructure::persistence::refresh_token::PgRefreshTokenRepository;
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 
-use crate::support::{access_token, after, clock, refresh_token, token_id};
+use crate::support::{access_token, after, client_id, clock, refresh_token, token_id};
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_saved_token_is_found_as_it_was_saved(pool: PgPool) {
@@ -20,7 +20,8 @@ async fn a_saved_token_is_found_as_it_was_saved(pool: PgPool) {
         .save(&access_token("a1", "alpha", None))
         .await
         .unwrap();
-    let saved = refresh_token("r1", Some("a1"));
+    let saved = refresh_token("r1", Some("a1"))
+        .with_owner(client_id("alpha"), Some("ann@example.com".to_owned()));
 
     refresh.save(&saved).await.unwrap();
 

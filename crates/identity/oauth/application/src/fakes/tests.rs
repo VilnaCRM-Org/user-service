@@ -27,7 +27,7 @@ async fn the_fake_registry_and_tokens_keep_nothing_but_what_the_tests_give() {
 
     assert_eq!(clients.list(&ClientFilter::default()).await.unwrap(), []);
     assert_eq!(
-        tokens.find(&TokenId::from_uuids(&"a", &"b")).await.unwrap(),
+        tokens.find(&TokenId::parse("ab").unwrap()).await.unwrap(),
         None
     );
     assert_eq!(tokens.clear_expired().await.unwrap(), 0);

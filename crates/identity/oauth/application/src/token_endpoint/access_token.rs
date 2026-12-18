@@ -84,7 +84,9 @@ impl AccessTokenIssuance {
     ///
     /// # Errors
     ///
-    /// Returns [`TokenError::Unavailable`] when the token cannot be stored or signed.
+    /// Returns [`TokenError::Signing`] when the token cannot be signed and
+    /// [`TokenError::Unavailable`] when it cannot be stored. The token is signed first, so one
+    /// that cannot be signed leaves no record behind.
     pub async fn issue(
         &self,
         client: &Client,
@@ -97,13 +99,13 @@ impl AccessTokenIssuance {
             .checked_add(self.settings.lifetime)
             .ok_or(TokenError::Unavailable)?;
         let token = AccessToken::new(self.new_id(), expiry, client.id.clone(), user, scopes);
-        if self.settings.persist {
-            self.tokens.save(&token).await?;
-        }
         let signed = self
             .signer
             .sign(&token, self.settings.lifetime)
-            .map_err(|_failed| TokenError::Unavailable)?;
+            .map_err(TokenError::Signing)?;
+        if self.settings.persist {
+            self.tokens.save(&token).await?;
+        }
         Ok(IssuedAccessToken {
             id: token.id,
             stored: self.settings.persist,
@@ -114,7 +116,7 @@ impl AccessTokenIssuance {
 
     /// An identifier of 64 hexadecimal characters, from two generated UUIDs.
     fn new_id(&self) -> TokenId {
-        TokenId::from_uuids(&self.ids.generate(), &self.ids.generate())
+        TokenId::from_uuids(self.ids.generate(), self.ids.generate())
     }
 }
 

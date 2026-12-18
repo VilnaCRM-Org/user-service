@@ -29,6 +29,7 @@ use oauth_domain::pkce::ChallengeDigest;
 use payload::CodePayload;
 use pkce::ChallengeMethod;
 
+const REVOKED: &str = "Authorization code has been revoked";
 const CANNOT_VALIDATE: &str = "Cannot validate the provided authorization code";
 
 /// The ports of the grant.
@@ -98,7 +99,7 @@ impl AuthorizationCodeGrant {
         if now > payload.expire_time {
             return Err(OAuthError::invalid_grant("Authorization code has expired").into());
         }
-        let revoked = || OAuthError::invalid_grant("Authorization code has been revoked");
+        let revoked = || OAuthError::invalid_grant(REVOKED);
         let code = match TokenId::parse(id) {
             Ok(id) => self.ports.codes.find(&id).await?,
             Err(_malformed) => None,
@@ -189,9 +190,14 @@ impl GrantHandler for AuthorizationCodeGrant {
             .authenticate(request, Grant::AuthorizationCode, false)
             .await?;
         let payload = self.open(request)?;
-        let mut code = self.validate(&payload, &client, request).await?;
+        let code = self.validate(&payload, &client, request).await?;
         let scopes = finalize_scopes(&payload, &client)?;
         check_verifier(&payload, request, self.ports.challenges.as_ref())?;
+        // The code is claimed before anything is issued: of two requests that redeem it at the
+        // same time only one wins, and the other is refused as a revoked code.
+        if !self.ports.codes.revoke(&code.id).await? {
+            return Err(OAuthError::invalid_grant(REVOKED).into());
+        }
         let user = payload.user_id.clone();
         let access = self
             .ports
@@ -203,8 +209,6 @@ impl GrantHandler for AuthorizationCodeGrant {
             .refresh_tokens
             .issue(&client, &access, user.as_deref(), &scopes)
             .await?;
-        code.revoked = true;
-        self.ports.codes.save(&code).await?;
         Ok(TokenResponse {
             access_token: access.token,
             expires_in: access.expires_in,

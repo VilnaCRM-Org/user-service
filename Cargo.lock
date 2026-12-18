@@ -3147,6 +3147,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "rstest",
+ "shared-domain",
  "thiserror 2.0.21",
 ]
 
