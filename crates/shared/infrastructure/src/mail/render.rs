@@ -146,11 +146,11 @@ fn twig_formatter(
 
 /// `(name, source)` of every embedded template.
 const TEMPLATES: [(&str, &str); 6] = [
-    ("confirm.html", include_str!("templates/confirm.html")),
+    ("confirm.html", include_str!("templates/confirm.html.twig")),
     ("confirm.txt", include_str!("templates/confirm.txt")),
     (
         "email_confirmation.html",
-        include_str!("templates/email_confirmation.html"),
+        include_str!("templates/email_confirmation.html.twig"),
     ),
     (
         "email_confirmation.txt",
@@ -158,7 +158,7 @@ const TEMPLATES: [(&str, &str); 6] = [
     ),
     (
         "password_reset.html",
-        include_str!("templates/password_reset.html"),
+        include_str!("templates/password_reset.html.twig"),
     ),
     (
         "password_reset.txt",

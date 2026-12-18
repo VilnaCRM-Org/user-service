@@ -2,7 +2,7 @@ use async_graphql::Request;
 
 use super::*;
 
-const EXPECTED_SDL: &str = include_str!("expected.graphql");
+const EXPECTED_SDL: &str = include_str!("expected.sdl");
 
 #[test]
 fn the_sdl_is_the_documented_schema() {
