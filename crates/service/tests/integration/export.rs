@@ -8,6 +8,7 @@ use crate::support::{Scratch, stderr};
 #[rstest]
 #[case("openapi-export", "openapi: 3.1.0\n")]
 #[case("graphql-export", "type AuthPayload implements Node {\n")]
+#[case("routes-export", "{\n")]
 fn twenty_runs_with_an_empty_environment_are_byte_identical(
     #[case] command: &str,
     #[case] beginning: &str,
@@ -34,6 +35,7 @@ fn twenty_runs_with_an_empty_environment_are_byte_identical(
 #[rstest]
 #[case("openapi-export")]
 #[case("graphql-export")]
+#[case("routes-export")]
 fn the_output_file_equals_standard_output(#[case] command: &str) {
     let scratch = Scratch::new();
     let on_stdout = scratch.run(&[command], &[]);
@@ -52,6 +54,7 @@ fn the_output_file_equals_standard_output(#[case] command: &str) {
 #[rstest]
 #[case("openapi-export")]
 #[case("graphql-export")]
+#[case("routes-export")]
 fn a_path_that_cannot_be_written_exits_1_with_one_error_line(#[case] command: &str) {
     let scratch = Scratch::new();
 
@@ -67,6 +70,7 @@ fn a_path_that_cannot_be_written_exits_1_with_one_error_line(#[case] command: &s
 #[rstest]
 #[case("openapi-export")]
 #[case("graphql-export")]
+#[case("routes-export")]
 fn an_output_error_on_standard_output_exits_1(#[case] command: &str) {
     let scratch = Scratch::new();
     let mut child = scratch.service(&[command], &[]);

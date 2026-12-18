@@ -256,3 +256,21 @@ async fn a_schema_without_the_state_answers_an_error() {
 fn the_mutation_has_a_debug_form() {
     assert_eq!(format!("{TwoFactorMutation:?}"), "TwoFactorMutation");
 }
+
+#[tokio::test]
+async fn setting_up_twice_is_a_409_error_with_its_code() {
+    let (schema, _rig) = schema(Parts::of(user_record(true, Some(SECRET))));
+
+    let response = run(
+        &schema,
+        "setupTwoFactorUser",
+        &json!({"clientMutationId": "m1"}),
+        Some(caller()),
+    )
+    .await;
+
+    assert_eq!(
+        error(&response)["extensions"]["code"],
+        "TWO_FACTOR_ALREADY_ENABLED"
+    );
+}

@@ -63,8 +63,6 @@ macro_rules! token_mutation {
         $data:ident ($data_name:literal)
     ) => {
         #[doc = $description]
-        #[derive(::async_graphql::InputObject)]
-        #[graphql(name = $input_name)]
         #[expect(
             missing_docs,
             clippy::doc_markdown,
@@ -74,6 +72,11 @@ macro_rules! token_mutation {
             pub client_mutation_id: Option<String>,
             pub token: String,
         }
+
+        $crate::graphql::input::input_object!($input, $input_name, $description, {
+            client_mutation_id: Option<String> => "clientMutationId",
+            token: String => "token",
+        });
 
         impl std::fmt::Debug for $input {
             /// Leaves the token out of the log lines.

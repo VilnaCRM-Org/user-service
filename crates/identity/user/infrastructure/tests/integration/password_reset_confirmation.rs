@@ -510,3 +510,29 @@ fn a_transaction_of_another_adapter_is_not_a_postgres_transaction() {
 
     assert!(PgResetTransaction::of(&mut Foreign).is_none());
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
+    let stack = stack(&pool);
+    let owner = user(1, EMAIL);
+    pool.close().await;
+
+    let confirmed = stack
+        .confirmer
+        .confirm(&confirmation(owner, 'a', 10), &[])
+        .await;
+    let found = stack.confirmer.find(&hash('a')).await;
+
+    assert!(matches!(confirmed, Err(ConfirmationError::Unavailable)));
+    assert!(matches!(found, Err(ConfirmationError::Unavailable)));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_token_table_that_fails_is_an_unavailable_store(pool: PgPool) {
+    let stack = stack(&pool);
+    crate::support::drop_table(&pool, "password_reset_tokens").await;
+
+    let found = stack.confirmer.find(&hash('a')).await;
+
+    assert!(matches!(found, Err(ConfirmationError::Unavailable)));
+}

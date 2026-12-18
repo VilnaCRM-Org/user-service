@@ -155,7 +155,8 @@ impl OAuthProviderClient {
     where
         E: std::error::Error + 'static,
     {
-        tracing::warn!(provider = %self.provider, kind = failure_kind(error), "the code exchange failed");
+        let kind = failure_kind(error);
+        tracing::warn!(provider = %self.provider, kind, "the code exchange failed");
         SocialFlowError::ProviderUnavailable
     }
 

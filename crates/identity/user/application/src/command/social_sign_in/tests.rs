@@ -489,3 +489,25 @@ fn the_initials_are_two_characters_of_the_trimmed_name_or_the_address() {
     assert_eq!(initials("", "no-separator"), "no");
     assert_eq!(initials("X", "x@example.com"), "X");
 }
+
+#[tokio::test]
+async fn a_client_without_an_address_is_audited_without_one() {
+    let rig = with_known_user(github("KNOWN@example.com", true)).rig();
+    let mut request = callback("github");
+    request.client.ip_address = "not an address".to_owned();
+
+    let signed_in = rig.handler.callback(&request).await.unwrap();
+
+    assert!(matches!(signed_in, SignedIn::Tokens(_)));
+    assert_eq!(rig.audit.events().len(), 1);
+}
+
+#[tokio::test]
+async fn the_doubles_answer_the_operations_that_the_sign_in_never_uses() {
+    use super::doubles::MemoryIdentities;
+
+    test_support::exercise::social_identities(&MemoryIdentities::default()).await;
+    test_support::exercise::social_unlinks(&MemoryIdentities::default()).await;
+    let rig = github("a@b.c", true).rig();
+    test_support::exercise::social_provider(rig.provider.as_ref()).await;
+}

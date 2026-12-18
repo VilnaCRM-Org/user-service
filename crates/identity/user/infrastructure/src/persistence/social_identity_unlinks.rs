@@ -13,7 +13,7 @@ use user_domain::social::{
     SocialIdentityError, SocialProvider, SocialUnlinkRepository, UnlinkedSocialIdentity,
 };
 
-use super::social_identities::failed;
+use super::social_identities::failed_sql;
 
 /// The records of unlinks over PostgreSQL.
 #[derive(Debug, Clone)]
@@ -50,12 +50,8 @@ pub(super) async fn insert_tombstone(
     .map(|_| ())
 }
 
-fn record_of(row: &PgRow) -> Result<UnlinkedSocialIdentity, sqlx::Error> {
-    let name: String = row.try_get("provider")?;
-    let provider = SocialProvider::parse(&name).ok_or_else(|| sqlx::Error::ColumnDecode {
-        index: "provider".to_owned(),
-        source: format!("unknown provider {name}").into(),
-    })?;
+/// The record in `row`, of the account of `provider` that the query asked for.
+fn record_of(row: &PgRow, provider: SocialProvider) -> Result<UnlinkedSocialIdentity, sqlx::Error> {
     let unlinked_at: OffsetDateTime = row.try_get("unlinked_at")?;
     Ok(UnlinkedSocialIdentity {
         id: row.try_get("id")?,
@@ -69,10 +65,10 @@ fn record_of(row: &PgRow) -> Result<UnlinkedSocialIdentity, sqlx::Error> {
 #[async_trait]
 impl SocialUnlinkRepository for PgSocialUnlinks {
     async fn save(&self, record: &UnlinkedSocialIdentity) -> Result<(), SocialIdentityError> {
-        let mut connection = self.pool.acquire().await.map_err(|error| failed(&error))?;
+        let mut connection = self.pool.acquire().await.map_err(failed_sql)?;
         insert_tombstone(&mut connection, record)
             .await
-            .map_err(|error| failed(&error))
+            .map_err(failed_sql)
     }
 
     async fn find(
@@ -90,8 +86,8 @@ impl SocialUnlinkRepository for PgSocialUnlinks {
         .bind(provider_id)
         .fetch_optional(&self.pool)
         .await
-        .and_then(|row| row.as_ref().map(record_of).transpose())
-        .map_err(|error| failed(&error))
+        .and_then(|row| row.as_ref().map(|row| record_of(row, provider)).transpose())
+        .map_err(failed_sql)
     }
 
     async fn delete(&self, record: &UnlinkedSocialIdentity) -> Result<(), SocialIdentityError> {
@@ -100,6 +96,6 @@ impl SocialUnlinkRepository for PgSocialUnlinks {
             .execute(&self.pool)
             .await
             .map(|_| ())
-            .map_err(|error| failed(&error))
+            .map_err(failed_sql)
     }
 }

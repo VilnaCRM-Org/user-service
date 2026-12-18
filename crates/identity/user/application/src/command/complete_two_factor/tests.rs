@@ -449,3 +449,25 @@ async fn a_failing_store_fails_the_check_of_a_recovery_code() {
         )
     ));
 }
+
+#[tokio::test]
+async fn a_store_that_fails_to_spend_a_recovery_code_fails_the_completion() {
+    let mut parts = Parts::pending(false);
+    parts.store.marking_fails = true;
+    let rig = parts.rig();
+    with_codes(&rig, 0);
+
+    assert!(is_failure(
+        &complete(&rig, "AAAA-0003").await,
+        |failure| matches!(
+            failure,
+            CompleteTwoFactorFailure::Code(TwoFactorError::Failed(_))
+        )
+    ));
+}
+
+#[tokio::test]
+async fn the_doubles_answer_the_operations_that_the_completion_never_uses() {
+    test_support::exercise::session_store(&super::doubles::PendingSessions::default()).await;
+    test_support::exercise::user_repository(&super::doubles::UnavailableUsers).await;
+}

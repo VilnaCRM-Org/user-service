@@ -5,7 +5,7 @@ pub mod payload;
 
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject, Object, Value};
+use async_graphql::{Context, Object, Value};
 use shared_application::graphql::{Iterable, problem_to_error};
 use shared_application::http::{ClientDetails, Problem};
 use user_domain::session::ClientContext;
@@ -22,8 +22,7 @@ pub use payload::{
 };
 
 /// Creates WebAuthn public key creation options for a new passkey-backed account.
-#[derive(Debug, InputObject)]
-#[graphql(name = "passkeySignUpOptionsUserInput")]
+#[derive(Debug)]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -35,9 +34,9 @@ pub struct PasskeySignUpOptionsUserInput {
     pub display_name: Option<String>,
 }
 
+crate::graphql::input::input_object!(PasskeySignUpOptionsUserInput, "passkeySignUpOptionsUserInput", "Creates WebAuthn public key creation options for a new passkey-backed account.", { client_mutation_id: Option<String> => "clientMutationId", email: String => "email", initials: String => "initials", display_name: Option<String> => "displayName" });
+
 /// Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data.
-#[derive(InputObject)]
-#[graphql(name = "passkeySignUpCompleteUserInput")]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -49,6 +48,8 @@ pub struct PasskeySignUpCompleteUserInput {
     pub label: Option<String>,
     pub remember_me: Option<bool>,
 }
+
+crate::graphql::input::input_object!(PasskeySignUpCompleteUserInput, "passkeySignUpCompleteUserInput", "Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data.", { client_mutation_id: Option<String> => "clientMutationId", challenge_id: String => "challengeId", credential: Iterable => "credential", label: Option<String> => "label", remember_me: Option<bool> => "rememberMe" });
 
 impl std::fmt::Debug for PasskeySignUpCompleteUserInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, ID, InputObject, Object, SimpleObject};
+use async_graphql::{Context, ID, Object, SimpleObject};
 use shared_application::graphql::error::not_found;
 use shared_application::graphql::problem_to_error;
 use shared_domain::{BusError, CommandBus, QueryBus};
@@ -15,8 +15,7 @@ use crate::problem::of_read;
 use crate::query::get_user::GetUser;
 
 /// ResendEmailTos a User.
-#[derive(Debug, InputObject)]
-#[graphql(name = "resendEmailToUserInput")]
+#[derive(Debug)]
 #[expect(
     clippy::doc_markdown,
     reason = "the text is the description of the contract"
@@ -29,6 +28,8 @@ pub struct ResendEmailToUserInput {
     pub client_mutation_id: Option<String>,
     pub id: ID,
 }
+
+crate::graphql::input::input_object!(ResendEmailToUserInput, "resendEmailToUserInput", "ResendEmailTos a User.", { client_mutation_id: Option<String> => "clientMutationId", id: ID => "id" });
 
 /// ResendEmailTos a User.
 #[derive(Debug, SimpleObject)]

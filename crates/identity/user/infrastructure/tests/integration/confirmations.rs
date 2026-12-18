@@ -20,7 +20,7 @@ use user_infrastructure::persistence::{
     PgConfirmationStore, PgConfirmationTokens, PgRegistrationStore, PgUserRepository,
 };
 
-use crate::support::{at, id, valkey_settings};
+use crate::support::{at, drop_table, id, valkey_settings};
 
 fn digest(letter: &str) -> String {
     letter.repeat(64)
@@ -409,6 +409,64 @@ async fn a_database_that_fails_is_reported_as_unavailable(pool: PgPool) {
     assert!(
         store
             .consume(&consumption(user, &digest("a"), 60))
+            .await
+            .is_err()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_confirmation_whose_token_table_fails_is_unavailable(pool: PgPool) {
+    let user = register(&pool, 1, "ann@example.com", &digest("a")).await;
+    let store = store(&pool, 60);
+    drop_table(&pool, "confirmation_tokens").await;
+
+    assert!(
+        store
+            .consume(&consumption(user, &digest("a"), 60))
+            .await
+            .is_err()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_confirmation_whose_outbox_fails_is_unavailable(pool: PgPool) {
+    let user = register(&pool, 1, "ann@example.com", &digest("a")).await;
+    let store = store(&pool, 60);
+    drop_table(&pool, "outbox_messages").await;
+
+    assert!(
+        store
+            .consume(&consumption(user, &digest("a"), 60))
+            .await
+            .is_err()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_resend_whose_token_table_fails_is_unavailable(pool: PgPool) {
+    register(&pool, 1, "ann@example.com", &digest("a")).await;
+    let store = store(&pool, 60);
+    let previous = store.find_by_hash(&digest("a")).await.unwrap();
+    drop_table(&pool, "confirmation_tokens").await;
+
+    assert!(
+        store
+            .replace(&replacement(previous, id(1), &digest("b"), 60))
+            .await
+            .is_err()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_resend_whose_mail_table_fails_is_unavailable(pool: PgPool) {
+    register(&pool, 1, "ann@example.com", &digest("a")).await;
+    let store = store(&pool, 60);
+    let previous = store.find_by_hash(&digest("a")).await.unwrap();
+    drop_table(&pool, "mail_deliveries").await;
+
+    assert!(
+        store
+            .replace(&replacement(previous, id(1), &digest("b"), 60))
             .await
             .is_err()
     );

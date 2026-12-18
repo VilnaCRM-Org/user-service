@@ -476,3 +476,27 @@ async fn a_failed_event_leaves_no_request_behind(pool: PgPool) {
         0
     );
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_request_table_that_fails_stores_nothing(pool: PgPool) {
+    stored_user(&pool).await;
+    crate::support::drop_table(&pool, "email_change_requests").await;
+    let mut user = stored_user_ref(&pool).await;
+    user.update("new@example.com", None, None, crate::support::context(1));
+    let issue = issue('a', 'b', "new@example.com");
+
+    let error = store(&pool)
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: None,
+                email_change: EmailChangeWrite::Replace(&issue),
+            },
+            &|_revoked| Ok(vec![message("email.change_requested")]),
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, ProfileError::Unavailable);
+    assert_eq!(stored_user_ref(&pool).await.email(), "ann@example.com");
+}

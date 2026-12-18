@@ -80,16 +80,16 @@ fn secret_cipher(config: &Config) -> Result<Arc<dyn SecretCipher>, BootstrapErro
     }
 }
 
+const UNUSABLE_KEY: &str =
+    "TWO_FACTOR_ENCRYPTION_KEY is not a base64 key of 32 bytes: two-factor setup is unavailable";
+
 /// What a key that cannot be used leads to: the end of a production start, a cipher that fails
 /// anywhere else.
 fn unusable(config: &Config, error: CipherError) -> Result<Arc<dyn SecretCipher>, BootstrapError> {
     if config.app_env == AppEnv::Prod {
         return Err(BootstrapError::TwoFactorKey(error));
     }
-    tracing::warn!(
-        %error,
-        "TWO_FACTOR_ENCRYPTION_KEY is not a base64 key of 32 bytes: two-factor setup is unavailable"
-    );
+    tracing::warn!(%error, "{UNUSABLE_KEY}");
     Ok(Arc::new(UnusableCipher(error)))
 }
 

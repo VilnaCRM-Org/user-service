@@ -682,3 +682,14 @@ async fn deleting_an_account_removes_its_request_and_only_its_request(pool: PgPo
         .unwrap();
     assert_eq!(remaining, [id(2).to_string()]);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_confirmation_whose_session_table_fails_is_unavailable_and_settles_nothing(pool: PgPool) {
+    pending(&pool, 1).await;
+    crate::support::drop_table(&pool, "auth_sessions").await;
+
+    let settled = settle(&pool, &claim(RequestKind::Confirm, 'a', 100)).await;
+
+    assert_eq!(settled, Err(EmailChangeError::Unavailable));
+    assert_eq!(user_of(&pool).await.email(), "ann@example.com");
+}

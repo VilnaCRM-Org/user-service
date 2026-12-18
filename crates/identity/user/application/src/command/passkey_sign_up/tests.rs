@@ -548,3 +548,12 @@ fn the_request_and_the_errors_describe_themselves_without_secrets() {
         "the passkey sign-up failed"
     );
 }
+
+#[tokio::test]
+async fn the_doubles_answer_the_operations_that_the_sign_up_never_uses() {
+    use super::doubles::Counting;
+
+    test_support::exercise::passkey_challenges(&MemoryChallenges::default()).await;
+    test_support::exercise::passkey_verifier(&FakeVerifier::default());
+    test_support::exercise::metrics(&Counting::default());
+}

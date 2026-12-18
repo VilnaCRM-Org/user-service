@@ -94,12 +94,17 @@ pub async fn oauth_social_initiate_get(
 fn redirect(state: &SocialSignInState, location: &str, binding: &str) -> Response {
     let mut response = StatusCode::FOUND.into_response();
     let headers = response.headers_mut();
-    if let Ok(location) = HeaderValue::try_from(location) {
-        headers.insert(LOCATION, location);
-    }
-    if let Some(cookie) = state.flow_cookie.header(binding, state.clock.now()) {
-        headers.append(SET_COOKIE, cookie);
-    }
+    headers.extend(
+        HeaderValue::try_from(location)
+            .ok()
+            .map(|location| (LOCATION, location)),
+    );
+    headers.extend(
+        state
+            .flow_cookie
+            .header(binding, state.clock.now())
+            .map(|cookie| (SET_COOKIE, cookie)),
+    );
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }

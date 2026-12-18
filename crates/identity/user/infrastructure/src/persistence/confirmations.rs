@@ -67,7 +67,7 @@ impl PgConfirmationStore {
             .fetch_optional(&self.pool)
             .await
             .and_then(|row| row.as_ref().map(token_of).transpose())
-            .map_err(|error| unavailable(&error))
+            .map_err(unavailable_sql)
     }
 
     async fn delete(
@@ -89,12 +89,12 @@ impl PgConfirmationStore {
     async fn consume_token(&self, consumption: &Consumption) -> Result<bool, UserRepositoryError> {
         let mut work = UnitOfWork::begin(&self.pool)
             .await
-            .map_err(|error| unavailable(&error))?;
+            .map_err(unavailable_sql)?;
         if !Self::delete(work.connection(), consumption)
             .await
-            .map_err(|error| unavailable(&error))?
+            .map_err(unavailable_sql)?
         {
-            work.rollback().await.map_err(|error| unavailable(&error))?;
+            work.rollback().await.map_err(unavailable_sql)?;
             return Ok(false);
         }
         let saved = self
@@ -103,8 +103,8 @@ impl PgConfirmationStore {
             .await?;
         outbox::append(work.connection(), &consumption.outbox)
             .await
-            .map_err(|error| unavailable(&error))?;
-        work.commit().await.map_err(|error| unavailable(&error))?;
+            .map_err(unavailable_sql)?;
+        work.commit().await.map_err(unavailable_sql)?;
         self.cache
             .forget(&consumption.user, saved.previous_email.as_deref())
             .await;
@@ -159,19 +159,19 @@ impl PgConfirmationStore {
     async fn replace_token(&self, replacement: &Replacement) -> Result<bool, UserRepositoryError> {
         let mut work = UnitOfWork::begin(&self.pool)
             .await
-            .map_err(|error| unavailable(&error))?;
+            .map_err(unavailable_sql)?;
         if !Self::swap(work.connection(), replacement)
             .await
-            .map_err(|error| unavailable(&error))?
+            .map_err(unavailable_sql)?
         {
-            work.rollback().await.map_err(|error| unavailable(&error))?;
+            work.rollback().await.map_err(unavailable_sql)?;
             return Ok(false);
         }
         self.mail
             .append(work.connection(), &replacement.mails, self.clock.now())
             .await
             .map_err(|error| unavailable(&error))?;
-        work.commit().await.map_err(|error| unavailable(&error))?;
+        work.commit().await.map_err(unavailable_sql)?;
         Ok(true)
     }
 }
@@ -182,7 +182,7 @@ fn token_of(row: &PgRow) -> Result<ConfirmationToken, sqlx::Error> {
     let times_sent: i32 = row.try_get("times_sent")?;
     Ok(ConfirmationToken {
         token_hash: row.try_get("token_hash")?,
-        user_id: Uuid::parse(&user_id).map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        user_id: Uuid::parse(&user_id).map_err(super::decode)?,
         email: row.try_get("email")?,
         times_sent: u32::try_from(times_sent).unwrap_or(0),
         allowed_to_send_after: SystemTime::from(
@@ -195,6 +195,14 @@ fn token_of(row: &PgRow) -> Result<ConfirmationToken, sqlx::Error> {
 fn unavailable(error: &dyn std::error::Error) -> UserRepositoryError {
     tracing::warn!(%error, "a confirmation token could not be read or written");
     UserRepositoryError::Unavailable
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the function is the argument of `map_err`, which hands the error over by value"
+)]
+fn unavailable_sql(error: sqlx::Error) -> UserRepositoryError {
+    unavailable(&error)
 }
 
 #[async_trait]

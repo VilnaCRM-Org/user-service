@@ -145,7 +145,7 @@ fn request_of(row: &PgRow) -> Result<EmailChangeRequest, sqlx::Error> {
     Ok(EmailChangeRequest {
         confirmation_token_hash: row.try_get("confirmation_token_hash")?,
         cancellation_token_hash: row.try_get("cancellation_token_hash")?,
-        user_id: Uuid::parse(&user_id).map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        user_id: Uuid::parse(&user_id).map_err(super::decode)?,
         old_email: row.try_get("old_email")?,
         new_email: row.try_get("new_email")?,
         expires_at: expires_at.into(),
@@ -235,27 +235,19 @@ impl PgEmailChangeRequests {
         writes: SettleWrites<'_>,
         address_taken: bool,
     ) -> Result<Settlement, Attempt> {
-        let mut work = UnitOfWork::begin(&self.pool)
-            .await
-            .map_err(|error| unavailable(&error))?;
-        let Some(mut locked) = self
-            .lock(work.connection(), claim)
-            .await
-            .map_err(|error| unavailable(&error))?
-        else {
+        let mut work = UnitOfWork::begin(&self.pool).await?;
+        let Some(mut locked) = self.lock(work.connection(), claim).await? else {
             return Ok(Settlement::NotFound);
         };
-        let settlement = judge(work.connection(), claim, &locked, address_taken)
-            .await
-            .map_err(|error| unavailable(&error))?;
+        let settlement = judge(work.connection(), claim, &locked, address_taken).await?;
         if settlement == Settlement::Superseded {
-            work.commit().await.map_err(|error| unavailable(&error))?;
+            work.commit().await?;
             return Ok(settlement);
         }
         let previous_email = locked.user.email().to_owned();
         self.finish(work.connection(), claim, (&mut locked, settlement), writes)
             .await?;
-        work.commit().await.map_err(|error| unavailable(&error))?;
+        work.commit().await?;
         self.cache.forget(&locked.user, Some(&previous_email)).await;
         Ok(settlement)
     }
@@ -425,7 +417,7 @@ where
         .bind(token_hash)
         .fetch_optional(executor)
         .await?
-        .map(|id| Uuid::parse(&id).map_err(|error| sqlx::Error::Decode(Box::new(error))))
+        .map(|id| Uuid::parse(&id).map_err(super::decode))
         .transpose()
 }
 
@@ -445,6 +437,12 @@ impl Attempt {
             Self::Collision => EmailChangeError::Unavailable,
             Self::Failed(error) => error,
         }
+    }
+}
+
+impl From<sqlx::Error> for Attempt {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Failed(unavailable(&error))
     }
 }
 

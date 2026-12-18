@@ -265,3 +265,19 @@ fn the_types_describe_themselves_without_the_credential() {
     };
     assert!(format!("{options:?}").contains("a@b.co"));
 }
+
+#[test]
+fn the_data_of_a_step_has_a_debug_form_without_its_secrets() {
+    let options =
+        super::payload::PasskeySignUpOptionsUserPayloadData::of("c".to_owned(), Value::Null);
+    let complete = super::payload::PasskeySignUpCompleteUserPayloadData::of(
+        "access".to_owned(),
+        "refresh".to_owned(),
+    );
+
+    let shown = format!("{options:?} {complete:?}");
+
+    assert!(shown.contains("passkeySignUpOptionsUserPayloadData"));
+    assert!(shown.contains("passkeySignUpCompleteUserPayloadData"));
+    assert!(!shown.contains("refresh"));
+}

@@ -5,7 +5,7 @@ pub mod payload;
 
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject, Object, Value};
+use async_graphql::{Context, Object, Value};
 use shared_application::graphql::{Iterable, problem_to_error};
 use shared_application::http::Problem;
 use user_domain::access_token::Principal;
@@ -22,8 +22,7 @@ pub use payload::{
 };
 
 /// Creates WebAuthn public key creation options for the authenticated user.
-#[derive(Debug, InputObject)]
-#[graphql(name = "passkeyRegistrationOptionsUserInput")]
+#[derive(Debug)]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -32,9 +31,9 @@ pub struct PasskeyRegistrationOptionsUserInput {
     pub client_mutation_id: Option<String>,
 }
 
+crate::graphql::input::input_object!(PasskeyRegistrationOptionsUserInput, "passkeyRegistrationOptionsUserInput", "Creates WebAuthn public key creation options for the authenticated user.", { client_mutation_id: Option<String> => "clientMutationId" });
+
 /// Verifies WebAuthn attestation and stores a passkey for the authenticated user.
-#[derive(InputObject)]
-#[graphql(name = "passkeyRegistrationCompleteUserInput")]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -45,6 +44,8 @@ pub struct PasskeyRegistrationCompleteUserInput {
     pub credential: Iterable,
     pub label: Option<String>,
 }
+
+crate::graphql::input::input_object!(PasskeyRegistrationCompleteUserInput, "passkeyRegistrationCompleteUserInput", "Verifies WebAuthn attestation and stores a passkey for the authenticated user.", { client_mutation_id: Option<String> => "clientMutationId", challenge_id: String => "challengeId", credential: Iterable => "credential", label: Option<String> => "label" });
 
 impl std::fmt::Debug for PasskeyRegistrationCompleteUserInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

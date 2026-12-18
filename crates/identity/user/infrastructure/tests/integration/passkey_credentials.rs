@@ -4,7 +4,9 @@ use shared_domain::port::outbox::OutboxMessage;
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use user_domain::deletion::{AccountRemoval, AccountRemover as _, UserDeletionCleanup};
-use user_domain::passkey::{Backup, PasskeyCredential, PasskeyCredentialStore as _, PasskeyRecord};
+use user_domain::passkey::{
+    Backup, PasskeyCredential, PasskeyCredentialStore as _, PasskeyRecord, PasskeyStoreError,
+};
 use user_domain::user::UserRepository as _;
 use user_infrastructure::persistence::{
     PasskeyCredentialsCleanup, PasskeyCredentialsReset, PgAccountRemover, PgPasskeyCredentials,
@@ -261,4 +263,29 @@ async fn the_hooks_refuse_a_transaction_of_another_adapter() {
 
     assert!(reset.is_err());
     assert!(cleanup.is_err());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
+    let store = PgPasskeyCredentials::new(pool.clone());
+    let saved = credential("1", "u1", 0);
+    let expected = saved.record.usage();
+    pool.close().await;
+
+    assert_eq!(store.save(&saved).await, Err(PasskeyStoreError));
+    assert_eq!(
+        store.record_usage(&saved, expected).await,
+        Err(PasskeyStoreError)
+    );
+    assert_eq!(store.delete("cred-1").await, Err(PasskeyStoreError));
+    assert_eq!(store.delete_by_user_id("u1").await, Err(PasskeyStoreError));
+    assert_eq!(
+        store.find_by_credential_id("cred-1").await,
+        Err(PasskeyStoreError)
+    );
+    assert_eq!(store.find_by_user_id("u1").await, Err(PasskeyStoreError));
+    assert_eq!(
+        store.exists_by_credential_id("cred-1").await,
+        Err(PasskeyStoreError)
+    );
 }

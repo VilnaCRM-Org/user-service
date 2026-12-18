@@ -165,8 +165,7 @@ impl PgPasskeyCredentials {
 
 fn credential_of(row: &PgRow) -> Result<PasskeyCredential, sqlx::Error> {
     let sign_count: i64 = row.try_get("sign_count")?;
-    let sign_count =
-        u32::try_from(sign_count).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+    let sign_count = u32::try_from(sign_count).map_err(super::decode)?;
     let created_at: OffsetDateTime = row.try_get("created_at")?;
     let last_used_at: Option<OffsetDateTime> = row.try_get("last_used_at")?;
     Ok(PasskeyCredential {

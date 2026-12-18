@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, ID, InputObject, Object, SimpleObject};
+use async_graphql::{Context, ID, Object, SimpleObject};
 use axum::http::StatusCode;
 use shared_application::graphql::error::not_found;
 use shared_application::graphql::problem_to_error;
@@ -25,8 +25,6 @@ use crate::problem::access_denied;
 use crate::problem::update_user::of_step_up;
 
 /// SetPasswords a User.
-#[derive(InputObject)]
-#[graphql(name = "setPasswordUserInput")]
 #[expect(
     missing_docs,
     clippy::doc_markdown,
@@ -38,6 +36,8 @@ pub struct SetPasswordUserInput {
     pub new_password: String,
     pub two_factor_code: Option<String>,
 }
+
+crate::graphql::input::input_object!(SetPasswordUserInput, "setPasswordUserInput", "SetPasswords a User.", { client_mutation_id: Option<String> => "clientMutationId", id: ID => "id", new_password: String => "newPassword", two_factor_code: Option<String> => "twoFactorCode" });
 
 impl std::fmt::Debug for SetPasswordUserInput {
     /// Leaves the password and the code out of the log lines.

@@ -147,3 +147,11 @@ fn the_passkeys_object_has_a_debug_form_without_its_fields_and_both_sign_in_step
         assert!(sdl.contains(field), "{sdl}");
     }
 }
+
+#[test]
+fn the_profile_mutation_has_a_debug_form() {
+    assert_eq!(
+        format!("{:?}", super::ProfileMutation::default()),
+        "ProfileMutation { .. }"
+    );
+}

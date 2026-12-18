@@ -256,3 +256,16 @@ fn the_types_describe_themselves_without_the_credential() {
         "{text}"
     );
 }
+
+#[test]
+fn the_data_of_a_step_has_a_debug_form() {
+    let options =
+        super::payload::PasskeyRegistrationOptionsUserPayloadData::of("c".to_owned(), Value::Null);
+    let complete =
+        super::payload::PasskeyRegistrationCompleteUserPayloadData::of("cred".to_owned());
+
+    let shown = format!("{options:?} {complete:?}");
+
+    assert!(shown.contains("passkeyRegistrationOptionsUserPayloadData"));
+    assert!(shown.contains("passkeyRegistrationCompleteUserPayloadData"));
+}

@@ -664,3 +664,12 @@ fn the_errors_say_what_php_said() {
         "the sign-in cannot be decided while the lockout store is unavailable"
     );
 }
+
+#[tokio::test]
+async fn the_doubles_answer_the_operations_that_the_sign_in_never_uses() {
+    use super::doubles::{FakeVerifier, MemoryChallenges, MemoryCredentials};
+
+    test_support::exercise::passkey_challenges(&MemoryChallenges::default()).await;
+    test_support::exercise::passkey_credentials(&MemoryCredentials::default()).await;
+    test_support::exercise::passkey_verifier(&FakeVerifier::default());
+}

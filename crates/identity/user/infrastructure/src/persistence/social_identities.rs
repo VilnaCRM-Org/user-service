@@ -62,7 +62,7 @@ impl PgSocialIdentities {
             .bind(second)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|error| failed(&error))?
+            .map_err(failed_sql)?
             .as_ref()
             .map(identity_of)
             .transpose()
@@ -73,20 +73,20 @@ impl PgSocialIdentities {
         identity: &SocialIdentity,
         record: &UnlinkedSocialIdentity,
     ) -> Result<(), SocialIdentityError> {
-        let mut transaction = self.pool.begin().await.map_err(|error| failed(&error))?;
+        let mut transaction = self.pool.begin().await.map_err(failed_sql)?;
         insert_tombstone(&mut transaction, record)
             .await
-            .map_err(|error| failed(&error))?;
+            .map_err(failed_sql)?;
         let removed = sqlx::query("DELETE FROM social_identities WHERE id = $1")
             .bind(&identity.id)
             .execute(&mut *transaction)
             .await
-            .map_err(|error| failed(&error))?
+            .map_err(failed_sql)?
             .rows_affected();
         if removed == 0 {
             return Err(SocialIdentityError::NotFound);
         }
-        transaction.commit().await.map_err(|error| failed(&error))
+        transaction.commit().await.map_err(failed_sql)
     }
 
     async fn save_and_forget(
@@ -94,7 +94,7 @@ impl PgSocialIdentities {
         identity: &SocialIdentity,
         record: &UnlinkedSocialIdentity,
     ) -> Result<(), SocialIdentityError> {
-        let mut transaction = self.pool.begin().await.map_err(|error| failed(&error))?;
+        let mut transaction = self.pool.begin().await.map_err(failed_sql)?;
         insert_identity(&mut transaction, identity)
             .await
             .map_err(|error| link_failed(&error))?;
@@ -102,8 +102,8 @@ impl PgSocialIdentities {
             .bind(&record.id)
             .execute(&mut *transaction)
             .await
-            .map_err(|error| failed(&error))?;
-        transaction.commit().await.map_err(|error| failed(&error))
+            .map_err(failed_sql)?;
+        transaction.commit().await.map_err(failed_sql)
     }
 }
 
@@ -128,7 +128,7 @@ async fn insert_identity(
 }
 
 fn identity_of(row: &PgRow) -> Result<SocialIdentity, SocialIdentityError> {
-    read(row).map_err(|error| failed(&error))
+    read(row).map_err(failed_sql)
 }
 
 fn read(row: &PgRow) -> Result<SocialIdentity, sqlx::Error> {
@@ -155,6 +155,15 @@ pub(super) fn failed(error: &sqlx::Error) -> SocialIdentityError {
     SocialIdentityError::Unavailable
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the function is the argument of `map_err`, which hands the error over by value"
+)]
+/// [`failed`] for `map_err`.
+pub(super) fn failed_sql(error: sqlx::Error) -> SocialIdentityError {
+    failed(&error)
+}
+
 /// The refusal of a violated unique constraint, or the opaque error of any other failure.
 pub(super) fn link_failed(error: &sqlx::Error) -> SocialIdentityError {
     match error
@@ -170,7 +179,7 @@ pub(super) fn link_failed(error: &sqlx::Error) -> SocialIdentityError {
 #[async_trait]
 impl SocialIdentityRepository for PgSocialIdentities {
     async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
-        let mut connection = self.pool.acquire().await.map_err(|error| failed(&error))?;
+        let mut connection = self.pool.acquire().await.map_err(failed_sql)?;
         insert_identity(&mut connection, identity)
             .await
             .map_err(|error| link_failed(&error))
@@ -183,7 +192,7 @@ impl SocialIdentityRepository for PgSocialIdentities {
             .execute(&self.pool)
             .await
             .map(|_| ())
-            .map_err(|error| failed(&error))
+            .map_err(failed_sql)
     }
 
     async fn find_by_account(
@@ -212,7 +221,7 @@ impl SocialIdentityRepository for PgSocialIdentities {
             .bind(user_id)
             .fetch_all(&self.pool)
             .await
-            .map_err(|error| failed(&error))?
+            .map_err(failed_sql)?
             .iter()
             .map(identity_of)
             .collect()
@@ -224,7 +233,7 @@ impl SocialIdentityRepository for PgSocialIdentities {
             .execute(&self.pool)
             .await
             .map(|_| ())
-            .map_err(|error| failed(&error))
+            .map_err(failed_sql)
     }
 
     async fn remove_and_record_unlink(

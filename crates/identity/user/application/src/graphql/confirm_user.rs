@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject, Object, SimpleObject};
+use async_graphql::{Context, Object, SimpleObject};
 use shared_application::graphql::problem_to_error;
 use shared_domain::{CommandBus, QueryBus};
 
@@ -10,8 +10,7 @@ use crate::graphql::get_user::User;
 use crate::http::confirm_user::confirm;
 
 /// Confirms a User.
-#[derive(Debug, InputObject)]
-#[graphql(name = "confirmUserInput")]
+#[derive(Debug)]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -20,6 +19,8 @@ pub struct ConfirmUserInput {
     pub client_mutation_id: Option<String>,
     pub token: String,
 }
+
+crate::graphql::input::input_object!(ConfirmUserInput, "confirmUserInput", "Confirms a User.", { client_mutation_id: Option<String> => "clientMutationId", token: String => "token" });
 
 /// Confirms a User.
 #[derive(Debug, SimpleObject)]

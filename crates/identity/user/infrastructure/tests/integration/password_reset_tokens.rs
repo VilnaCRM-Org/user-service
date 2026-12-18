@@ -5,7 +5,8 @@ use std::time::Duration;
 use shared_domain::Locale;
 use shared_domain::port::kv::KeyValueStore;
 use shared_domain::port::mail::{
-    CurrencyCheck as _, DeliveryKey, MailIntent, MailTemplate, TokenKind, TokenReference,
+    CurrencyCheck as _, CurrencyError, DeliveryKey, MailIntent, MailTemplate, TokenKind,
+    TokenReference,
 };
 use shared_domain::port::outbox::OutboxMessage;
 use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
@@ -278,4 +279,19 @@ async fn deleting_an_account_removes_its_tokens_and_only_its_tokens(pool: PgPool
     assert_eq!(stored(&pool, &hash('a')).await, None);
     assert_eq!(stored(&pool, &hash('b')).await, None);
     assert!(stored(&pool, &hash('c')).await.is_some());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_currency_check_of_a_closed_pool_is_a_store_failure(pool: PgPool) {
+    let check = PgPasswordResetTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+    pool.close().await;
+
+    let result = check
+        .is_current(&TokenReference {
+            kind: TokenKind::PasswordReset,
+            hash: hash('a'),
+        })
+        .await;
+
+    assert_eq!(result, Err(CurrencyError::Store));
 }

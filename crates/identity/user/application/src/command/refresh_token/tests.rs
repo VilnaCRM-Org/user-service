@@ -459,3 +459,13 @@ fn the_secret_double_matches_its_own_digest() {
     assert!(secrets.matches("a", &secrets.digest("a")));
     assert!(!secrets.matches("a", &secrets.digest("b")));
 }
+
+#[test]
+fn the_url_safe_secrets_count_like_the_others() {
+    use user_domain::credential::TokenGenerator as _;
+
+    let secrets = CountingSecrets::default();
+
+    assert_eq!(secrets.generate_url_safe(8), "secret-1");
+    assert_eq!(secrets.generate(8), "secret-2");
+}

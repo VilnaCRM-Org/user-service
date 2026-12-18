@@ -621,3 +621,8 @@ fn the_doubles_of_the_ports_answer_as_their_names_say() {
         "service:client:token"
     );
 }
+
+#[test]
+fn the_counting_metrics_accept_every_kind_of_measurement() {
+    test_support::exercise::metrics(&super::doubles::CountedMetrics::default());
+}

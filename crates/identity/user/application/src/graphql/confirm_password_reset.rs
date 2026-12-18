@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject, Object, SimpleObject};
+use async_graphql::{Context, Object, SimpleObject};
 use shared_application::graphql::problem_to_error;
 use shared_domain::CommandBus;
 
@@ -14,8 +14,6 @@ use crate::http::confirm_password_reset::confirm;
     clippy::doc_markdown,
     reason = "the contract snapshot describes it with this literal sentence"
 )]
-#[derive(InputObject)]
-#[graphql(name = "confirmPasswordResetUserInput")]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -25,6 +23,8 @@ pub struct ConfirmPasswordResetUserInput {
     pub token: String,
     pub new_password: String,
 }
+
+crate::graphql::input::input_object!(ConfirmPasswordResetUserInput, "confirmPasswordResetUserInput", "ConfirmPasswordResets a User.", { client_mutation_id: Option<String> => "clientMutationId", token: String => "token", new_password: String => "newPassword" });
 
 impl std::fmt::Debug for ConfirmPasswordResetUserInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

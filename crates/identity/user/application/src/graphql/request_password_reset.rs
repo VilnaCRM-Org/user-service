@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject, Object, SimpleObject};
+use async_graphql::{Context, Object, SimpleObject};
 use shared_application::graphql::problem_to_error;
 use shared_domain::CommandBus;
 
@@ -15,8 +15,7 @@ use crate::http::request_password_reset::request;
     clippy::doc_markdown,
     reason = "the contract snapshot describes it with this literal sentence"
 )]
-#[derive(Debug, InputObject)]
-#[graphql(name = "requestPasswordResetUserInput")]
+#[derive(Debug)]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -25,6 +24,8 @@ pub struct RequestPasswordResetUserInput {
     pub client_mutation_id: Option<String>,
     pub email: String,
 }
+
+crate::graphql::input::input_object!(RequestPasswordResetUserInput, "requestPasswordResetUserInput", "RequestPasswordResets a User.", { client_mutation_id: Option<String> => "clientMutationId", email: String => "email" });
 
 /// RequestPasswordResets a User.
 #[expect(

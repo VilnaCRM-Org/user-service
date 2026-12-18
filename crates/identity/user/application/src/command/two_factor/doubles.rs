@@ -199,12 +199,18 @@ impl RecoveryCodeGenerator for CountingCodes {
 
 /// The recovery codes and the replay guard in memory.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch per operation that a test makes fail"
+)]
 pub(crate) struct MemoryStore {
     pub(crate) codes: Mutex<Vec<RecoveryCode>>,
     pub(crate) last_step: Mutex<Option<i64>>,
     pub(crate) failing: bool,
     /// Another attempt marks every code first: the conditional write changes nothing.
     pub(crate) lose_race: bool,
+    /// Marking a code as used fails, though the reads work.
+    pub(crate) marking_fails: bool,
 }
 
 impl MemoryStore {
@@ -271,6 +277,9 @@ impl TwoFactorStore for MemoryStore {
         used_at: SystemTime,
     ) -> Result<bool, TwoFactorStoreError> {
         self.check()?;
+        if self.marking_fails {
+            return Err(TwoFactorStoreError);
+        }
         if self.lose_race {
             return Ok(false);
         }

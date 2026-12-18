@@ -101,6 +101,14 @@ fn unavailable(error: &sqlx::Error) -> ConfirmationError {
     ConfirmationError::Unavailable
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the function is the argument of `map_err`, which hands the error over by value"
+)]
+fn unavailable_sql(error: sqlx::Error) -> ConfirmationError {
+    unavailable(&error)
+}
+
 impl PgPasswordResetConfirmer {
     /// The confirmer over `pool`; `mail` writes the intents and `cache` forgets the keys of the
     /// user.
@@ -116,14 +124,11 @@ impl PgPasswordResetConfirmer {
     ) -> Result<u64, ConfirmationError> {
         let work = UnitOfWork::begin(&self.pool)
             .await
-            .map_err(|error| unavailable(&error))?;
+            .map_err(unavailable_sql)?;
         let mut transaction = PgResetTransaction { work };
         let revoked = self.apply(&mut transaction, confirmation, hooks).await?;
-        transaction
-            .work
-            .commit()
-            .await
-            .map_err(|error| unavailable(&error))?;
+        let PgResetTransaction { work } = transaction;
+        work.commit().await.map_err(unavailable_sql)?;
         self.cache.forget(&confirmation.user, None).await;
         Ok(revoked)
     }
@@ -208,10 +213,9 @@ fn refusal(
     found: Option<PasswordResetToken>,
     confirmation: &PasswordResetConfirmation,
 ) -> TokenRefusal {
-    match check(found, confirmation.now) {
-        Ok(_usable) => TokenRefusal::AlreadyUsed,
-        Err(refusal) => refusal,
-    }
+    check(found, confirmation.now)
+        .err()
+        .unwrap_or(TokenRefusal::AlreadyUsed)
 }
 
 #[async_trait]
@@ -220,14 +224,10 @@ impl PasswordResetConfirmer for PgPasswordResetConfirmer {
         &self,
         token_hash: &str,
     ) -> Result<Option<PasswordResetToken>, ConfirmationError> {
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|error| unavailable(&error))?;
+        let mut connection = self.pool.acquire().await.map_err(unavailable_sql)?;
         find(&mut connection, token_hash)
             .await
-            .map_err(|error| unavailable(&error))
+            .map_err(unavailable_sql)
     }
 
     async fn confirm(

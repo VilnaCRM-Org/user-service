@@ -41,15 +41,8 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
         Command::Serve(args) => start_service(args),
         Command::Migrate(args) => migrate::run(&args, stdout, stderr),
         Command::OpenapiExport(args) => export::run(openapi::yaml, &args, stdout, stderr),
-        Command::GraphqlExport(args) => {
-            export::run(|| Ok::<_, Infallible>(schema::sdl()), &args, stdout, stderr)
-        }
-        Command::RoutesExport(args) => export::run(
-            || Ok::<_, Infallible>(routes_export::json()),
-            &args,
-            stdout,
-            stderr,
-        ),
+        Command::GraphqlExport(args) => export::run(graphql_sdl, &args, stdout, stderr),
+        Command::RoutesExport(args) => export::run(routes_json, &args, stdout, stderr),
         Command::Healthcheck(args) => healthcheck::run(&args),
         Command::OutboxRelay(args) => outbox_relay::run(&args),
         Command::MailRelay(args) => mail_relay::run(&args),
@@ -60,6 +53,24 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
         Command::SeedOauthClient(args) => seed_oauth_client::run(&args, stdout, stderr),
         unwired @ Command::Reap(_) => not_wired::run(unwired.name(), stderr),
     }
+}
+
+/// The schema of the GraphQL interface, which cannot fail to render.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the export takes a renderer that can fail"
+)]
+fn graphql_sdl() -> Result<String, Infallible> {
+    Ok(schema::sdl())
+}
+
+/// The route file of the router, which cannot fail to render.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the export takes a renderer that can fail"
+)]
+fn routes_json() -> Result<String, Infallible> {
+    Ok(routes_export::json())
 }
 
 /// Prints what clap reports for an unparsable command line and returns its exit status.

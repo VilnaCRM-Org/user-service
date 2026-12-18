@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, ID, InputObject, Object, SimpleObject};
+use async_graphql::{Context, ID, Object, SimpleObject};
 use shared_application::graphql::error::not_found;
 use shared_application::graphql::problem_to_error;
 use shared_domain::{CommandBus, QueryBus};
@@ -14,8 +14,7 @@ use crate::http::update_user::{apply, read_target, validated};
 use crate::problem::access_denied;
 
 /// Updates a User.
-#[derive(Debug, InputObject)]
-#[graphql(name = "updateUserInput")]
+#[derive(Debug)]
 #[expect(
     missing_docs,
     reason = "the fields stay without doc comments: the contract snapshot has no descriptions for them"
@@ -29,6 +28,8 @@ pub struct UpdateUserInput {
     pub initials: Option<String>,
     pub two_factor_code: Option<String>,
 }
+
+crate::graphql::input::input_object!(UpdateUserInput, "updateUserInput", "Updates a User.", { client_mutation_id: Option<String> => "clientMutationId", id: ID => "id", new_password: Option<String> => "newPassword", password: Option<String> => "password", email: Option<String> => "email", initials: Option<String> => "initials", two_factor_code: Option<String> => "twoFactorCode" });
 
 impl UpdateUserInput {
     fn sent(&self) -> Sent {

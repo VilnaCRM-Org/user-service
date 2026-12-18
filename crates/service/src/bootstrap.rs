@@ -620,29 +620,24 @@ fn buses(
     metrics: &Arc<dyn Metrics>,
     config: &Config,
 ) -> Result<Buses, BootstrapError> {
-    let commands = register_confirmation_commands(
-        register_commands(
-            InMemoryCommandBus::new(),
-            create_user_handler(adapters, metrics, config),
-            create_user_batch_handler(adapters, metrics, config),
-            delete_user_handler(adapters, config),
-            (
-                password_reset::handler(adapters, metrics, config)?,
-                password_reset::confirm_handler(adapters, config)?,
-            ),
-        )?,
-        adapters,
-        config,
-    )?;
+    let resets = (
+        password_reset::handler(adapters, metrics, config),
+        password_reset::confirm_handler(adapters, config),
+    );
+    let registered = register_commands(
+        InMemoryCommandBus::new(),
+        create_user_handler(adapters, metrics, config),
+        create_user_batch_handler(adapters, metrics, config),
+        delete_user_handler(adapters, config),
+        (resets.0?, resets.1?),
+    );
+    let commands = register_confirmation_commands(registered?, adapters, config)?;
     let commands = profile::register_commands(commands, adapters, config)?;
     let commands: Arc<dyn CommandBus> = Arc::new(register_avatar_commands(commands, adapters)?);
     let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));
-    let queries = register_confirmation_queries(
-        register_queries(InMemoryQueryBus::new(), &reader, &repository)?,
-        adapters,
-        config,
-    )?;
+    let registered = register_queries(InMemoryQueryBus::new(), &reader, &repository);
+    let queries = register_confirmation_queries(registered?, adapters, config)?;
     let queries = profile::register_queries(queries, &repository, adapters)?;
     let serve = ServeAvatarHandler::new(
         Arc::clone(&adapters.avatars.store),

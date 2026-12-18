@@ -5,7 +5,8 @@ use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::passkey::{
-    ChallengeContext, PasskeyChallenge, PasskeyChallengeStore as _, PasskeyPurpose, StartedCeremony,
+    ChallengeContext, PasskeyChallenge, PasskeyChallengeStore as _, PasskeyPurpose,
+    PasskeyStoreError, StartedCeremony,
 };
 use user_infrastructure::persistence::PgPasskeyChallenges;
 
@@ -204,4 +205,47 @@ async fn the_purge_removes_the_expired_challenges_only(pool: PgPool) {
     assert_eq!(purged, 2);
     assert!(store.find_by_id("live").await.unwrap().is_some());
     assert_eq!(store.find_by_id("old").await.unwrap(), None);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
+    let store = PgPasskeyChallenges::new(pool.clone());
+    pool.close().await;
+    let saved = challenge("c1", PasskeyPurpose::SignUp);
+
+    assert_eq!(store.save(&saved).await, Err(PasskeyStoreError));
+    assert_eq!(store.find_by_id("c1").await, Err(PasskeyStoreError));
+    assert_eq!(
+        store
+            .claim_active("c1", PasskeyPurpose::SignUp, at(0))
+            .await,
+        Err(PasskeyStoreError)
+    );
+    assert_eq!(
+        store
+            .claim_active_for_user("c1", PasskeyPurpose::Registration, "u1", at(0))
+            .await,
+        Err(PasskeyStoreError)
+    );
+    assert_eq!(store.delete("c1").await, Err(PasskeyStoreError));
+    assert_eq!(store.purge_expired(at(0)).await, Err(PasskeyStoreError));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_row_with_an_unknown_purpose_is_an_unavailable_store(pool: PgPool) {
+    sqlx::query("ALTER TABLE passkey_challenges DROP CONSTRAINT passkey_challenges_purpose_check")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let store = PgPasskeyChallenges::new(pool.clone());
+    store
+        .save(&challenge("c1", PasskeyPurpose::SignUp))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE passkey_challenges SET purpose = 'other'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(store.find_by_id("c1").await, Err(PasskeyStoreError));
 }

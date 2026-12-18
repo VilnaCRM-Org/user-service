@@ -478,3 +478,8 @@ async fn only_a_successful_poll_stamps_the_poll_time() {
         None
     );
 }
+
+#[test]
+fn the_recorded_metrics_accept_every_kind_of_measurement() {
+    test_support::exercise::metrics(&RecordedMetrics::default());
+}

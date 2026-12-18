@@ -31,9 +31,9 @@ pub fn cleared_header(now: SystemTime) -> Option<HeaderValue> {
 #[must_use]
 pub fn cleared_response(now: SystemTime) -> Response {
     let mut response = StatusCode::NO_CONTENT.into_response();
-    if let Some(header) = cleared_header(now) {
-        response.headers_mut().insert(SET_COOKIE, header);
-    }
+    response
+        .headers_mut()
+        .extend(cleared_header(now).map(|header| (SET_COOKIE, header)));
     response
 }
 

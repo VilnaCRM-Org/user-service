@@ -48,3 +48,14 @@ pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup};
 pub use social_identity_unlinks::PgSocialUnlinks;
 pub use two_factor_enrollment::PgTwoFactorEnrollment;
 pub use users::PgUserRepository;
+
+/// The failure of decoding a column, for `map_err`.
+pub(crate) fn decode<E>(error: E) -> sqlx::Error
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    sqlx::Error::Decode(Box::new(error))
+}
+
+#[cfg(test)]
+mod tests;

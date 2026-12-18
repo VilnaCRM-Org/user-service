@@ -83,3 +83,23 @@ fn an_event_from_before_the_epoch_cannot_be_written() {
 
     assert!(messages_of(&user.pull_domain_events(), TOPIC).is_err());
 }
+
+#[tokio::test]
+async fn the_doubles_answer_the_operations_that_the_checks_never_use() {
+    use user_domain::two_factor::TwoFactorStore as _;
+
+    use super::doubles::{FoundSession, GatedUsers, MemoryStore};
+
+    let gated = GatedUsers {
+        inner: InMemoryUsers::new(),
+        save_fails: false,
+    };
+    test_support::exercise::user_repository(&gated).await;
+    let found = FoundSession {
+        session: None,
+        failing: false,
+    };
+    test_support::exercise::session_store(&found).await;
+    let store = MemoryStore::default();
+    assert_eq!(store.delete_recovery_codes(USER_ID).await.unwrap(), 0);
+}

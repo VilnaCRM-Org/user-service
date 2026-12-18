@@ -139,12 +139,8 @@ pub(crate) async fn forget(store: &dyn ObjectStore, key: &AvatarKey) {
 }
 
 fn orphaned(key: &AvatarKey, error: &StorageError) {
-    tracing::warn!(
-        operation = "avatar.cleanup",
-        avatar_key = key.as_str(),
-        error = %error,
-        "Orphaned avatar object could not be deleted"
-    );
+    let (operation, avatar_key) = ("avatar.cleanup", key.as_str());
+    tracing::warn!(operation, avatar_key, %error, "Orphaned avatar object could not be deleted");
 }
 
 #[async_trait::async_trait]

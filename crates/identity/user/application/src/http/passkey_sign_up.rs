@@ -259,13 +259,12 @@ pub async fn passkey_signup_complete_http(
         }),
     )
         .into_response();
-    if let Some(cookie) =
-        state
-            .cookie
-            .header(&tokens.access_token, request.remember_me, state.clock.now())
-    {
-        response.headers_mut().insert(SET_COOKIE, cookie);
-    }
+    let cookie = state
+        .cookie
+        .header(&tokens.access_token, request.remember_me, state.clock.now());
+    response
+        .headers_mut()
+        .extend(cookie.map(|cookie| (SET_COOKIE, cookie)));
     Ok(response)
 }
 

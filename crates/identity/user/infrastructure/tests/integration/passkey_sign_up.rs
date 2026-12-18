@@ -263,3 +263,15 @@ async fn a_pool_that_cannot_connect_is_unavailable(pool: PgPool) {
 
     assert_eq!(error, PasskeySignUpStoreError::Unavailable);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_account_that_the_database_refuses_is_unavailable_and_stores_nothing(pool: PgPool) {
+    let too_long = format!("{}@example.com", "a".repeat(300));
+
+    let error = store(&pool)
+        .complete(&sign_up(1, &too_long, "cred-1"))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, PasskeySignUpStoreError::Unavailable);
+}

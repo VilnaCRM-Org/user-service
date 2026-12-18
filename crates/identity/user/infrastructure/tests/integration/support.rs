@@ -92,3 +92,11 @@ pub(crate) fn context(number: u128) -> user_domain::user::EventContext {
         occurred_at: at(0),
     }
 }
+
+/// Drops `table`, so that the next statement on it fails while the connection works.
+pub(crate) async fn drop_table(pool: &PgPool, table: &str) {
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE {table} CASCADE")))
+        .execute(pool)
+        .await
+        .unwrap();
+}

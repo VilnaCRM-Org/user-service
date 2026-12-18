@@ -120,12 +120,6 @@ impl From<HashingFailed> for SignInError {
     }
 }
 
-impl From<user_domain::access_token::IssueFailed> for SignInError {
-    fn from(error: user_domain::access_token::IssueFailed) -> Self {
-        Self::Failed(SignInFailure::Signing(error))
-    }
-}
-
 impl From<LockoutStoreError> for SignInError {
     fn from(error: LockoutStoreError) -> Self {
         Self::Unavailable {

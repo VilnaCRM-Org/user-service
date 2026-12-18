@@ -14,6 +14,7 @@ pub mod create_user;
 pub mod delete_user;
 pub mod email_change;
 pub mod get_user;
+pub(crate) mod input;
 pub mod list_users;
 pub mod me_user;
 pub mod passkey_registration;

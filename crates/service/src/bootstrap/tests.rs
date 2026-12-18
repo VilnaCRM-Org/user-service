@@ -456,3 +456,14 @@ async fn an_open_production_passkey_gate_with_development_settings_is_refused_at
 
     assert!(matches!(error, BootstrapError::Passkey(_)), "{error:?}");
 }
+
+#[tokio::test]
+async fn the_social_flows_keep_their_states_and_providers_where_a_test_puts_them() {
+    let store = Arc::new(FakeKeyValueStore::new(Arc::new(FakeClock::at(
+        SystemTime::UNIX_EPOCH,
+    ))));
+
+    let adapters = adapters().with_social(store, user_domain::social::SocialProviders::new(vec![]));
+
+    assert!(adapters.social.providers.get("github").is_err());
+}

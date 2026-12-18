@@ -75,7 +75,7 @@ fn token_of(row: &PgRow) -> Result<PasswordResetToken, sqlx::Error> {
     let created_at: OffsetDateTime = row.try_get("created_at")?;
     Ok(PasswordResetToken {
         token_hash: row.try_get::<String, _>("token_hash")?,
-        user_id: Uuid::parse(&user_id).map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        user_id: Uuid::parse(&user_id).map_err(super::decode)?,
         created_at: created_at.into(),
         expires_at: expires_at.into(),
         is_used: row.try_get("is_used")?,

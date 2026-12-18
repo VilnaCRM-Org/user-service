@@ -263,7 +263,7 @@ pub(crate) struct Parts {
 
 /// Answers every lookup with an error.
 #[derive(Debug)]
-struct UnavailableUsers;
+pub(crate) struct UnavailableUsers;
 
 #[async_trait]
 impl UserRepository for UnavailableUsers {

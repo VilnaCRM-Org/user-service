@@ -418,3 +418,98 @@ async fn the_deletion_of_a_user_removes_the_links_and_the_tombstones_of_that_use
     );
     assert_eq!(count(&pool, "social_identity_unlinks").await, 1);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
+    let links = PgSocialIdentities::new(pool.clone());
+    let unlinks = PgSocialUnlinks::new(pool.clone());
+    let link = identity(1, SocialProvider::Github, "gh-1", "user-1");
+    let record = tombstone(1, &link, 1);
+    pool.close().await;
+    let unavailable = Err(SocialIdentityError::Unavailable);
+
+    assert_eq!(links.insert(&link).await, unavailable);
+    assert_eq!(
+        links.touch_last_used("identity-1", at(2)).await,
+        unavailable
+    );
+    assert_eq!(
+        links.find_by_account(SocialProvider::Github, "gh-1").await,
+        Err(SocialIdentityError::Unavailable)
+    );
+    assert_eq!(links.find_by_user("user-1").await.map(|_| ()), unavailable);
+    assert_eq!(links.delete(&link).await, unavailable);
+    assert_eq!(
+        links.remove_and_record_unlink(&link, &record).await,
+        unavailable
+    );
+    assert_eq!(
+        links.save_and_forget_unlink(&link, &record).await,
+        unavailable
+    );
+    assert_eq!(unlinks.save(&record).await, unavailable);
+    assert_eq!(
+        unlinks
+            .find("user-1", SocialProvider::Github, "gh-1")
+            .await
+            .map(|_| ()),
+        unavailable
+    );
+    assert_eq!(unlinks.delete(&record).await, unavailable);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_unlink_whose_tombstone_table_fails_is_unavailable_and_keeps_the_link(pool: PgPool) {
+    let links = PgSocialIdentities::new(pool.clone());
+    let link = identity(1, SocialProvider::Github, "gh-1", "user-1");
+    links.insert(&link).await.unwrap();
+    crate::support::drop_table(&pool, "social_identity_unlinks").await;
+
+    assert_eq!(
+        links
+            .remove_and_record_unlink(&link, &tombstone(1, &link, 1))
+            .await,
+        Err(SocialIdentityError::Unavailable)
+    );
+    assert_eq!(count(&pool, "social_identities").await, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_unlink_whose_link_table_fails_is_unavailable(pool: PgPool) {
+    let links = PgSocialIdentities::new(pool.clone());
+    let link = identity(1, SocialProvider::Github, "gh-1", "user-1");
+    crate::support::drop_table(&pool, "social_identities").await;
+
+    assert_eq!(
+        links
+            .remove_and_record_unlink(&link, &tombstone(1, &link, 1))
+            .await,
+        Err(SocialIdentityError::Unavailable)
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_relink_whose_tombstone_table_fails_is_unavailable(pool: PgPool) {
+    let links = PgSocialIdentities::new(pool.clone());
+    let link = identity(1, SocialProvider::Github, "gh-1", "user-1");
+    crate::support::drop_table(&pool, "social_identity_unlinks").await;
+
+    assert_eq!(
+        links
+            .save_and_forget_unlink(&link, &tombstone(1, &link, 1))
+            .await,
+        Err(SocialIdentityError::Unavailable)
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_tombstone_table_that_fails_is_an_unavailable_store(pool: PgPool) {
+    let unlinks = PgSocialUnlinks::new(pool.clone());
+    let link = identity(1, SocialProvider::Github, "gh-1", "user-1");
+    crate::support::drop_table(&pool, "social_identity_unlinks").await;
+
+    assert_eq!(
+        unlinks.save(&tombstone(1, &link, 1)).await,
+        Err(SocialIdentityError::Unavailable)
+    );
+}

@@ -429,3 +429,25 @@ async fn a_challenge_that_cannot_be_removed_does_not_undo_the_registration() {
     assert_eq!(rig.credentials.all().len(), 1);
     assert_eq!(CHALLENGE_ID, rig.challenges.only().id);
 }
+
+#[tokio::test]
+async fn the_doubles_answer_the_operations_that_the_registration_never_uses() {
+    use super::doubles::{MemoryChallenges, MemoryCredentials};
+
+    test_support::exercise::passkey_challenges(&MemoryChallenges::default()).await;
+    test_support::exercise::passkey_credentials(&MemoryCredentials::default()).await;
+}
+
+#[test]
+fn the_debug_form_of_a_registration_request_names_the_challenge_only() {
+    let request = super::CompletePasskeyRegistration {
+        challenge_id: "c1".to_owned(),
+        credential: serde_json::json!({}),
+        label: "secret label".to_owned(),
+    };
+
+    let text = format!("{request:?}");
+
+    assert!(text.contains("c1"));
+    assert!(!text.contains("secret label"));
+}

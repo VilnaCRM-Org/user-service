@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Uuid, UuidGenerator};
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator};
-use user_domain::session::{ClientContext, SessionStoreError};
+use user_domain::session::ClientContext;
 use user_domain::social::{
     FlowRequest, SocialFlowError, SocialFlows, SocialIdentityError, SocialIdentityRepository,
     SocialProviders, SocialUnlinkRepository, StartedFlow,
@@ -124,12 +124,6 @@ impl From<HashingFailed> for SocialSignInError {
 impl From<SignInFailure> for SocialSignInError {
     fn from(error: SignInFailure) -> Self {
         Self::Session(error)
-    }
-}
-
-impl From<SessionStoreError> for SocialSignInError {
-    fn from(error: SessionStoreError) -> Self {
-        Self::Session(SignInFailure::Sessions(error))
     }
 }
 

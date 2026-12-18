@@ -179,10 +179,8 @@ impl PasskeyVerifier for WebauthnPasskeys {
             .exclude_credentials(Some(excluded))
             .hints(None)
             .extensions(None);
-        let (response, state) = self
-            .core
-            .generate_challenge_register(builder)
-            .map_err(|_error| PasskeyError::Internal)?;
+        let generated = self.core.generate_challenge_register(builder);
+        let (response, state) = generated.map_err(|_error| PasskeyError::Internal)?;
         ceremony(
             response.public_key.challenge.as_ref(),
             &response.public_key,
@@ -205,17 +203,17 @@ impl PasskeyVerifier for WebauthnPasskeys {
                     .ok_or(PasskeyError::Internal)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let builder = self
-            .core
-            .new_challenge_authenticate_builder(credentials, Some(UserVerificationPolicy::Required))
-            .map_err(|_error| PasskeyError::Internal)?
+        let started = self.core.new_challenge_authenticate_builder(
+            credentials,
+            Some(UserVerificationPolicy::Required),
+        );
+        let builder = started.map_err(|_error| PasskeyError::Internal)?;
+        let builder = builder
             .extensions(None)
             .allow_backup_eligible_upgrade(true)
             .hints(None);
-        let (response, state) = self
-            .core
-            .generate_challenge_authenticate(builder)
-            .map_err(|_error| PasskeyError::Internal)?;
+        let generated = self.core.generate_challenge_authenticate(builder);
+        let (response, state) = generated.map_err(|_error| PasskeyError::Internal)?;
         ceremony(
             response.public_key.challenge.as_ref(),
             &response.public_key,
