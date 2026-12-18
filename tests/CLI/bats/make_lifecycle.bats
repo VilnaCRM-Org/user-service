@@ -13,8 +13,8 @@
 # test, `make stop` and `make down`) is tagged `slow` too, so that `--filter-tags '!slow'` skips the whole
 # group and no test that stays untagged depends on another one. The two untagged tests start only containers of
 # private projects of their own and pass on their own: the second-project test starts its own database and
-# LocalStack; the start that never becomes healthy starts its own database and, all from the database image, app,
-# migrate and a stand-in for LocalStack (no LocalStack and no service image), and stops at the failed health check
+# the backing services; the start that never becomes healthy starts its own database and, all from the database image, app,
+# migrate and a stand-in for every other backing service (no service image), and stops at the failed health check
 # of app. The rebuild test is slow by itself.
 
 bats_require_minimum_version 1.8.0
@@ -33,7 +33,17 @@ _remove_project() {
   docker compose --profile '*' -p "$1" down --volumes --remove-orphans >/dev/null 2>&1 || true
 }
 
+# The host ports of the backing services other than the database, each drawn free: the stack of a developer or of
+# another project of this file may hold the defaults of .env. One NAME=value per line.
+fresh_ports() {
+  local name
+  for name in VALKEY_PORT KAFKA_PORT MAILPIT_SMTP_PORT MAILPIT_UI_PORT MINIO_PORT FLAGS_PORT; do
+    printf '%s=%s\n' "${name}" "$(free_port)"
+  done
+}
+
 setup_file() {
+  local line
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
   cd "${REPO_ROOT}" || return 1
   "${DOCKER:-docker}" info >/dev/null 2>&1 || return 0
@@ -45,14 +55,14 @@ setup_file() {
   export BUSY_PROJECT="bats-busy-${suffix}"
   export SICK_PROJECT="bats-sick-${suffix}"
   DB_PORT="$(free_port)"
-  LOCALSTACK_PORT="$(free_port)"
   APP_PORT="$(free_port)"
   STRUCTURIZR_PORT="$(free_port)"
-  export DB_PORT LOCALSTACK_PORT APP_PORT STRUCTURIZR_PORT
+  export DB_PORT APP_PORT STRUCTURIZR_PORT
+  while IFS= read -r line; do
+    export "${line}"
+  done < <(fresh_ports)
   ALT_DB_PORT="$(free_port)"
-  ALT_LOCALSTACK_PORT="$(free_port)"
-  BUSY_LOCALSTACK_PORT="$(free_port)"
-  export ALT_DB_PORT ALT_LOCALSTACK_PORT BUSY_LOCALSTACK_PORT
+  export ALT_DB_PORT
   # An image that an earlier `make start` of this checkout built is reused; otherwise `make start` builds it.
   if [[ -z "${DEV_IMAGE:-}" ]]; then
     if docker image inspect "$(_default_dev_image)" >/dev/null 2>&1; then
@@ -165,10 +175,10 @@ listening_entries() {
 # bats test_tags=slow
 @test "make start-deps on a running environment recreates no container" {
   local before after
-  before="$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container_of database)" "$(container_of localstack)")"
+  before="$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container_of database)" "$(container_of valkey)" "$(container_of minio)")"
   run make --no-print-directory start-deps
   assert_success
-  after="$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container_of database)" "$(container_of localstack)")"
+  after="$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container_of database)" "$(container_of valkey)" "$(container_of minio)")"
   assert_equal "${after}" "${before}"
 }
 
@@ -205,13 +215,13 @@ listening_entries() {
 # --- a second project ------------------------------------------------------------------------------------------
 
 @test "a second project creates containers named after it and is removed with its volumes" {
-  PROJECT_NAME="${ALT_PROJECT}" DB_PORT="${ALT_DB_PORT}" LOCALSTACK_PORT="${ALT_LOCALSTACK_PORT}" \
-    run make --no-print-directory start-deps
+  run env PROJECT_NAME="${ALT_PROJECT}" DB_PORT="${ALT_DB_PORT}" $(fresh_ports) \
+    make --no-print-directory start-deps
   assert_success
   run docker ps --all --filter "label=com.docker.compose.project=${ALT_PROJECT}" --format '{{.Names}}'
   assert_success
   assert_line --regexp '^bats-alt-.*database'
-  assert_line --regexp '^bats-alt-.*localstack'
+  assert_line --regexp '^bats-alt-.*valkey'
   refute_output --regexp "^${PROJECT_NAME}"
   run docker compose -p "${ALT_PROJECT}" down --volumes
   assert_success
@@ -225,29 +235,37 @@ listening_entries() {
   # A third project whose app never passes its health check while every dependency is satisfied: only the wait of
   # the recipe (`--wait`) turns that into a failure; without it `up --detach` succeeds once app has started. The
   # services run the database image, so the test needs no service image and builds nothing (BUILD_IMAGE=0 gives
-  # `--no-build`): migrate exits 0 at once, LocalStack is a stand-in that is healthy at once, and app sleeps with a
+  # `--no-build`): migrate exits 0 at once, every backing service but the database is a stand-in that is healthy at once, and app sleeps with a
   # health check that always fails.
   cat >"${tmp}/unhealthy.yml" <<'OVERRIDE'
+x-stand-in: &stand-in
+  image: postgres:${DB_VERSION:-16}-alpine
+  entrypoint: ['sleep', '600']
+  command: !reset null
+  ports: !reset []
+  stop_grace_period: 1s # sleep ignores the stop signal as process 1
+  healthcheck:
+    test: ['CMD', 'true']
+    interval: 1s
+    timeout: 1s
+    retries: 1
+    start_period: 0s
+    start_interval: 1s
 services:
   migrate:
     image: postgres:${DB_VERSION:-16}-alpine
     entrypoint: ['true']
     command: !reset null
-  localstack:
-    image: postgres:${DB_VERSION:-16}-alpine
-    entrypoint: ['sleep', '600']
-    stop_grace_period: 1s # sleep ignores the stop signal as process 1
-    healthcheck:
-      test: ['CMD', 'true']
-      interval: 1s
-      timeout: 1s
-      retries: 1
-      start_period: 0s
-      start_interval: 1s
+  valkey: *stand-in
+  kafka: *stand-in
+  kafka-init: *stand-in
+  mailpit: *stand-in
+  minio: *stand-in
+  minio-init: *stand-in
+  flags: *stand-in
+  flags-ready: *stand-in
   app:
-    image: postgres:${DB_VERSION:-16}-alpine
-    entrypoint: ['sleep', '600']
-    stop_grace_period: 1s # sleep ignores the stop signal as process 1
+    <<: *stand-in
     healthcheck:
       test: ['CMD', 'false']
       interval: 1s
@@ -257,10 +275,10 @@ services:
       start_interval: 1s
 OVERRIDE
   # Every published port is its own (the stack of the first test holds the others) and is drawn right before use.
-  PROJECT_NAME="${SICK_PROJECT}" DB_PORT="$(free_port)" LOCALSTACK_PORT="$(free_port)" APP_PORT="$(free_port)" \
-    STRUCTURIZR_PORT="$(free_port)" \
+  run env PROJECT_NAME="${SICK_PROJECT}" DB_PORT="$(free_port)" APP_PORT="$(free_port)" \
+    STRUCTURIZR_PORT="$(free_port)" $(fresh_ports) \
     COMPOSE_FILE="docker-compose.yml:docker-compose.override.yml:${tmp}/unhealthy.yml" BUILD_IMAGE=0 \
-    run make --no-print-directory start
+    make --no-print-directory start
   assert_failure
   assert_output --partial "container ${SICK_PROJECT}-app-1 is unhealthy"
   _remove_project "${SICK_PROJECT}"
@@ -271,8 +289,8 @@ OVERRIDE
 # bats test_tags=slow
 @test "make start-deps with DB_PORT set to an occupied port exits non-zero" {
   # The port of the running development database is occupied; the second project cannot publish it.
-  PROJECT_NAME="${BUSY_PROJECT}" DB_PORT="${DB_PORT}" LOCALSTACK_PORT="${BUSY_LOCALSTACK_PORT}" \
-    run make --no-print-directory start-deps
+  run env PROJECT_NAME="${BUSY_PROJECT}" DB_PORT="${DB_PORT}" $(fresh_ports) \
+    make --no-print-directory start-deps
   assert_failure
   _remove_project "${BUSY_PROJECT}"
 }

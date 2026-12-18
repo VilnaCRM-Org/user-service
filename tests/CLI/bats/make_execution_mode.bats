@@ -29,7 +29,17 @@ _remove_project() {
   fi
 }
 
+# The host ports of the backing services other than the database, each drawn free: the stack of a developer or of
+# another test may hold the defaults of .env. One NAME=value per line.
+fresh_ports() {
+  local name
+  for name in VALKEY_PORT KAFKA_PORT MAILPIT_SMTP_PORT MAILPIT_UI_PORT MINIO_PORT FLAGS_PORT; do
+    printf '%s=%s\n' "${name}" "$(free_port)"
+  done
+}
+
 setup_file() {
+  local line
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
   cd "${REPO_ROOT}" || return 1
   "${DOCKER:-docker}" info >/dev/null 2>&1 || return 0
@@ -40,10 +50,12 @@ setup_file() {
   # free_port of the helper (20000 to 32767, below the ephemeral ports) keeps the chosen ports in a file, so the
   # four command substitutions cannot draw the same port twice.
   DB_PORT="$(free_port)"
-  LOCALSTACK_PORT="$(free_port)"
   APP_PORT="$(free_port)"
   STRUCTURIZR_PORT="$(free_port)"
-  export DB_PORT LOCALSTACK_PORT APP_PORT STRUCTURIZR_PORT
+  export DB_PORT APP_PORT STRUCTURIZR_PORT
+  while IFS= read -r line; do
+    export "${line}"
+  done < <(fresh_ports)
   # An image that an earlier `make start` of this checkout built is reused; otherwise `make start` builds it.
   if [[ -z "${DEV_IMAGE:-}" ]]; then
     if docker image inspect "$(_default_dev_image)" >/dev/null 2>&1; then
@@ -133,7 +145,7 @@ probe_makefile() {
   refute_output --partial 'docker compose exec'
   RUN_IN_CONTAINER=1 run make --no-print-directory -n start-deps
   assert_success
-  assert_output --partial 'up --detach --wait --no-recreate database localstack'
+  assert_output --partial 'up --detach --wait --no-recreate database valkey kafka kafka-init mailpit minio minio-init flags'
   refute_output --partial 'compose exec'
 }
 
@@ -203,17 +215,17 @@ probe_makefile() {
 }
 
 @test "inside the container the URLs use the in-network ports whatever .env publishes" {
-  # Host ports in .env that differ from the in-network ports 5432 and 4566. The container reads the bind-mounted
+  # Host ports in .env that differ from the in-network ports 5432 and 6379. The container reads the bind-mounted
   # .env, and compose gives it the in-network ports, which win over the file.
-  sed -e 's/^DB_PORT=.*/DB_PORT=15432/' -e 's/^LOCALSTACK_PORT=.*/LOCALSTACK_PORT=14566/' .env >"${tmp}/env"
-  run grep -c -E '^(DB_PORT=15432|LOCALSTACK_PORT=14566)$' "${tmp}/env"
+  sed -e 's/^DB_PORT=.*/DB_PORT=15432/' -e 's/^VALKEY_PORT=.*/VALKEY_PORT=16379/' .env >"${tmp}/env"
+  run grep -c -E '^(DB_PORT=15432|VALKEY_PORT=16379)$' "${tmp}/env"
   assert_output '2'
   plant_replace .env "${tmp}/env"
-  probe_makefile "scripts/with-env.sh .env .env.test -- printenv DATABASE_URL AWS_ENDPOINT_URL_SQS"
+  probe_makefile "scripts/with-env.sh .env .env.test -- printenv DATABASE_URL VALKEY_URL"
   RUN_IN_CONTAINER=1 run make --no-print-directory -f Makefile -f "${tmp}/probe.mk" probe
   assert_success
   assert_line --index 0 --regexp '^postgres://[^@]+@database:5432/app_test$'
-  assert_line --index 1 'http://localstack:4566'
+  assert_line --index 1 'redis://valkey:6379/0'
 }
 
 @test "TEST_SEED=7 reaches a command behind EXEC" {

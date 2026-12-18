@@ -1,7 +1,6 @@
 #!/usr/bin/env bats
 # Tests of the load-test targets (architecture-delivery.md "CLI Tests (Bats)", file make_load_tests.bats): the
-# single-scenario runner, the profile runners, the start times of the profiles, the AWS dry run against LocalStack
-# and its instance script, and the negative tests of gates G22 and G24. JSON is edited with json_query of the
+# single-scenario runner, the profile runners, the start times of the profiles, and the negative tests of gates G22 and G24. JSON is edited with json_query of the
 # helper, so the host needs no jq.
 #
 # The isolated production-image environment is started and removed by the targets under test; tests that start
@@ -22,9 +21,6 @@ setup() {
 teardown() {
   restore_planted
   rm -f -- "${RESULTS_DIR}/health.html" "${RESULTS_DIR}/smoke-health.html" "${RESULTS_DIR}/planted_failing_check.html"
-  if [[ -f tests/Load/aws-run.env ]]; then
-    make --no-print-directory aws-load-tests-cleanup LOCAL_MODE_ENV=true >/dev/null 2>&1 || true
-  fi
 }
 
 # Value of a Make variable after the Makefile was read, so the tests follow the caller's environment.
@@ -209,77 +205,19 @@ STUB
   assert_output 'average=1m10s smoke=0s spike=3m42s stress=2m26s'
 }
 
-# --- aws-load-tests against LocalStack -------------------------------------------------------------------------
-
-# bats test_tags=slow
-@test "aws-load-tests with LOCAL_MODE_ENV=true prints the instance and bucket lines, and the cleanup succeeds" {
-  require_docker
-  run make --no-print-directory start-deps DEPS=localstack
-  assert_success
-  # The branch and the repository URL are given: a pull-request job checks out a detached HEAD, and a clone made
-  # from a local path has no HTTPS origin, which the script refuses on purpose.
-  run make --no-print-directory aws-load-tests LOCAL_MODE_ENV=true branch=load-dry-run repo_url=https://example.com/acme/service.git
-  assert_success
-  assert_output --partial 'Repository URL: https://example.com/acme/service.git'
-  assert_output --partial 'Repository branch: load-dry-run'
-  assert_output --partial 'Launched instance'
-  assert_output --partial 'You can access the S3 bucket here'
-  assert_file_exists tests/Load/aws-run.env
-  run make --no-print-directory aws-load-tests-cleanup LOCAL_MODE_ENV=true
-  assert_success
-  assert_file_not_exists tests/Load/aws-run.env
-}
-
-@test "aws-load-tests refuses a detached HEAD without a branch and exits 2 before any container or AWS call" {
-  require_command git
-  # A throw-away clone with a detached HEAD: the checkout of the developer is never touched.
-  git clone --quiet --local --no-hardlinks "${REPO_ROOT}" "${BATS_TEST_TMPDIR}/clone"
-  git -C "${BATS_TEST_TMPDIR}/clone" remote set-url origin https://example.org/org/service.git
-  git -C "${BATS_TEST_TMPDIR}/clone" checkout --quiet --detach
-  run env LOCAL_MODE_ENV=true "${BATS_TEST_TMPDIR}/clone/tests/Load/aws-execute-load-tests.sh"
-  assert_failure 2
-  assert_output --partial 'Error: HEAD is detached; give the branch with -b (make aws-load-tests branch=<name>).'
-  assert_file_not_exists "${BATS_TEST_TMPDIR}/clone/tests/Load/aws-run.env"
-}
-
-@test "aws-load-tests refuses a path origin without a repository URL and exits 2 before any container or AWS call" {
-  require_command git
-  # A throw-away clone whose origin is a local path (a mirror, or a clone made with --no-local).
-  git clone --quiet --local --no-hardlinks "${REPO_ROOT}" "${BATS_TEST_TMPDIR}/clone"
-  git -C "${BATS_TEST_TMPDIR}/clone" remote set-url origin "${BATS_TEST_TMPDIR}/mirror.git"
-  run env LOCAL_MODE_ENV=true "${BATS_TEST_TMPDIR}/clone/tests/Load/aws-execute-load-tests.sh" -b load-dry-run
-  assert_failure 2
-  assert_output --partial "Error: the URL of the remote 'origin' cannot be converted to HTTPS; give the repository URL with -u (make aws-load-tests repo_url=<https url>)."
-  assert_file_not_exists "${BATS_TEST_TMPDIR}/clone/tests/Load/aws-run.env"
-}
-
 @test "lint-prettier, lint-yaml and lint-toml pass with generated load-test files present" {
   require_docker
   printf '<html><body>   generated   dashboard</body></html>\n' >"${BATS_TEST_TMPDIR}/dashboard.html"
   printf '{   "apiHost":"localhost",\n"apiPort":"8081" }\n' >"${BATS_TEST_TMPDIR}/config.json"
-  printf 'BUCKET=planted\nROLE=planted\n' >"${BATS_TEST_TMPDIR}/aws-run.env"
   plant_new "${RESULTS_DIR}/health.html" "${BATS_TEST_TMPDIR}/dashboard.html"
   plant_new "${RESULTS_DIR}/smoke-health.html" "${BATS_TEST_TMPDIR}/dashboard.html"
   plant_new tests/Load/config.json "${BATS_TEST_TMPDIR}/config.json"
-  plant_new tests/Load/aws-run.env "${BATS_TEST_TMPDIR}/aws-run.env"
   run make --no-print-directory lint-prettier
   assert_success
   run make --no-print-directory lint-yaml
   assert_success
   run make --no-print-directory lint-toml
   assert_success
-}
-
-@test "every snap wait of the instance script is bounded by timeout" {
-  local unbounded
-  # Lines that call `snap wait` (comments aside) without a `timeout <seconds>` in front of it.
-  unbounded="$(grep -n -E '(^|[^#[:alnum:]_-])snap[[:space:]]+wait([[:space:]]|$)' tests/Load/user-data.sh |
-    grep -v -E '^[0-9]+:[[:space:]]*#' | grep -v -E 'timeout[[:space:]]+[0-9]+[smh]?[[:space:]]+snap[[:space:]]+wait' || true)"
-  assert_equal "${unbounded}" ''
-  # The script does wait for the seed (the line the test is about exists).
-  run grep -c -E '^[[:space:]]*timeout[[:space:]]+[0-9]+[smh]?[[:space:]]+snap[[:space:]]+wait[[:space:]]+system[[:space:]]+seed\.loaded' \
-    tests/Load/user-data.sh
-  assert_output '1'
 }
 
 # --- G22: load budgets -----------------------------------------------------------------------------------------
