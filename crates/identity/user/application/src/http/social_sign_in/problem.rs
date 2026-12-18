@@ -14,6 +14,7 @@ use shared_application::http::Problem;
 use user_domain::social::{SocialFlowError, SocialIdentityError};
 
 use crate::command::social_sign_in::SocialSignInError;
+use crate::http::social_link::problem::of_link;
 
 const CONTENT_TYPE_PROBLEM: &str = "application/problem+json";
 
@@ -83,6 +84,7 @@ pub fn of_social(error: SocialSignInError) -> Response {
             "This provider account is already linked to another user.",
             "provider_account_already_linked",
         ),
+        SocialSignInError::Link(link) => of_link(link),
         SocialSignInError::UserNotFound => Problem::not_found().into_response(),
         failure @ (SocialSignInError::Identity(
             SocialIdentityError::NotFound | SocialIdentityError::Unavailable,

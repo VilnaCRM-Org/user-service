@@ -29,6 +29,8 @@ use user_application::graphql::refresh_token::RefreshTokenUserPayloadData;
 use user_application::graphql::sign_in::SignInUserPayloadData;
 use user_application::graphql::sign_out::SignOutUserPayloadData;
 use user_application::graphql::sign_out_all::SignOutAllUserPayloadData;
+use user_application::graphql::social_identities::SocialIdentity;
+use user_application::graphql::social_unlink::UnlinkSocialIdentityUserPayloadData;
 use user_application::graphql::two_factor::{
     ConfirmTwoFactorUserPayloadData, DisableTwoFactorUserPayloadData,
     RegenerateRecoveryCodesUserPayloadData, SetupTwoFactorUserPayloadData,
@@ -80,6 +82,10 @@ pub enum Node {
     SignOutUserPayloadData(Box<SignOutUserPayloadData>),
     /// The payload of `signOutAllUser`.
     SignOutAllUserPayloadData(Box<SignOutAllUserPayloadData>),
+    /// A [`SocialIdentity`].
+    SocialIdentity(SocialIdentity),
+    /// The payload of `unlinkSocialIdentityUser`.
+    UnlinkSocialIdentityUserPayloadData(UnlinkSocialIdentityUserPayloadData),
 }
 
 /// The query field `node`: nothing is a node of its own, so the answer is `null`.

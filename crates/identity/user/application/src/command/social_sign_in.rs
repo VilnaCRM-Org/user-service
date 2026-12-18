@@ -17,6 +17,7 @@ pub mod resolve;
 use std::sync::Arc;
 
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Uuid, UuidGenerator};
+use user_domain::access_token::Principal;
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator};
 use user_domain::session::ClientContext;
 use user_domain::social::{
@@ -27,6 +28,7 @@ use user_domain::user::{User, UserRepository, UserRepositoryError};
 
 use crate::command::sign_in::session::SessionIssuer;
 use crate::command::sign_in::{SessionPorts, SessionSettings, SignInFailure, SignedIn};
+use crate::command::social_link::{RESULT_CANCELLED, SocialLinkError, SocialLinkHandler};
 
 pub use resolve::Resolved;
 use resolve::Resolver;
@@ -74,6 +76,16 @@ impl std::fmt::Debug for SocialDenial {
     }
 }
 
+/// How a callback ended.
+#[derive(Debug)]
+pub enum SocialOutcome {
+    /// A sign-in: the session, or the pending second factor.
+    SignedIn(SignedIn),
+    /// A link flow of a signed-in user: the result code that the browser carries to the frontend.
+    /// No session was opened.
+    Link(&'static str),
+}
+
 /// Why a social sign-in failed.
 #[derive(Debug, thiserror::Error)]
 pub enum SocialSignInError {
@@ -98,6 +110,9 @@ pub enum SocialSignInError {
     /// The user store failed.
     #[error("the user store failed")]
     Users(#[source] UserRepositoryError),
+    /// The link of a link flow failed in a way that no result code tells.
+    #[error(transparent)]
+    Link(#[from] SocialLinkError),
     /// The password hasher failed.
     #[error("the password hasher failed")]
     Hashing(#[source] HashingFailed),
@@ -156,23 +171,43 @@ pub struct SocialSignInHandler {
     ports: SocialSignInPorts,
     sessions: SessionIssuer,
     audit: Arc<dyn AuditLog>,
+    link: Arc<SocialLinkHandler>,
 }
 
 impl SocialSignInHandler {
     /// The handler over `ports`; sessions are opened over `sessions` with the lifetimes of
-    /// `settings`.
+    /// `settings`, and the flows of signed-in users are completed by `link`.
     #[must_use]
     pub fn new(
         ports: SocialSignInPorts,
         sessions: SessionPorts,
         settings: SessionSettings,
         audit: Arc<dyn AuditLog>,
+        link: Arc<SocialLinkHandler>,
     ) -> Self {
         Self {
             ports,
             sessions: SessionIssuer::new(sessions, settings),
             audit,
+            link,
         }
+    }
+
+    /// Starts the link flow of `provider` for the signed-in `caller`.
+    ///
+    /// # Errors
+    ///
+    /// See [`SocialLinkHandler::start`].
+    pub async fn start_link(
+        &self,
+        caller: &Principal,
+        provider: &str,
+        redirect_uri: &str,
+        two_factor_code: Option<&str>,
+    ) -> Result<StartedFlow, SocialLinkError> {
+        self.link
+            .start(caller, provider, redirect_uri, two_factor_code)
+            .await
     }
 
     /// Starts a flow for `provider`; `redirect_uri` is recorded in the state.
@@ -196,38 +231,56 @@ impl SocialSignInHandler {
             .await
     }
 
-    /// Ends a flow that the user refused on the consent screen: the state is consumed, and a
-    /// sign-in flow answers with the missing-parameters refusal. A refusal signs nobody in, so the
-    /// answer is always the error: the refusals of the state (`invalid_state`,
-    /// `provider_mismatch`) or, for a valid state, [`SocialFlowError::MissingParameters`].
-    pub async fn deny(&self, denial: &SocialDenial) -> SocialSignInError {
-        match self
+    /// Ends a flow that the user refused on the consent screen: the state is consumed first. A
+    /// link flow ends as "cancelled" without touching the session or the provider and answers with
+    /// that result code; a sign-in flow with a valid state answers with the missing-parameters
+    /// refusal, as the state of an unknown or expired flow answers with its own refusals
+    /// (`invalid_state`, `state_expired`, `provider_mismatch`).
+    ///
+    /// # Errors
+    ///
+    /// The refusals of the state and, for a sign-in flow, [`SocialFlowError::MissingParameters`].
+    pub async fn deny(&self, denial: &SocialDenial) -> Result<&'static str, SocialSignInError> {
+        let flow = self
             .ports
             .flows
             .consume(&denial.provider, &denial.state, &denial.flow_binding)
-            .await
-        {
-            Ok(_flow) => SocialFlowError::MissingParameters.into(),
-            Err(refusal) => refusal.into(),
+            .await?;
+        if flow.link.is_some() {
+            Ok(RESULT_CANCELLED)
+        } else {
+            Err(SocialFlowError::MissingParameters.into())
         }
     }
 
-    /// Completes the flow of `callback`.
+    /// Completes the flow of `callback`: a sign-in, or the link of a signed-in user, which issues
+    /// no token.
     ///
     /// # Errors
     ///
     /// The refusals of the state and of the provider, [`SocialSignInError::UnconfirmedAccountLink`],
     /// [`SocialSignInError::DuplicateEmail`], [`SocialSignInError::SocialIdentityUnlinked`], and
     /// the failures of the stores. No session is opened for any of them.
-    pub async fn callback(&self, callback: &SocialCallback) -> Result<SignedIn, SocialSignInError> {
+    pub async fn callback(
+        &self,
+        callback: &SocialCallback,
+    ) -> Result<SocialOutcome, SocialSignInError> {
         let flow = self
             .ports
             .flows
             .consume(&callback.provider, &callback.state, &callback.flow_binding)
             .await?;
-        if flow.link.is_some() {
-            // A link flow is completed by the linking story; it is no sign-in.
-            return Err(SocialFlowError::InvalidState.into());
+        if let Some(link) = &flow.link {
+            let result = self
+                .link
+                .complete(
+                    link,
+                    &callback.provider,
+                    &callback.code,
+                    &flow.code_verifier,
+                )
+                .await?;
+            return Ok(SocialOutcome::Link(result));
         }
         let client = self.ports.providers.get(&callback.provider)?;
         let token = client
@@ -237,7 +290,8 @@ impl SocialSignInHandler {
         let resolved = Resolver::new(&self.ports)
             .resolve(client.provider(), &profile)
             .await?;
-        self.finish(&resolved.user, &callback.client).await
+        let signed_in = self.finish(&resolved.user, &callback.client).await?;
+        Ok(SocialOutcome::SignedIn(signed_in))
     }
 
     async fn finish(

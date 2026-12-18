@@ -13,6 +13,7 @@ use user_application::command::sign_in::{SessionPorts, SessionSettings};
 use user_application::http::passkey_sign_in::PasskeySignInState;
 use user_application::http::passkey_sign_up::PasskeySignUpState;
 use user_application::http::sign_in::cookie::AuthCookie;
+use user_domain::passkey::PasskeyCredentialStore;
 use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::persistence::{
     PgPasskeyChallenges, PgPasskeyCredentials, PgPasskeySignUpStore,
@@ -121,6 +122,22 @@ pub(super) fn sign_up_state(
 }
 
 pub(super) mod registration;
+
+/// The store of the registered passkeys, over the pool of the adapters.
+///
+/// # Errors
+///
+/// [`BootstrapError::Database`] when the database settings are unusable.
+pub(super) fn credentials(
+    adapters: &Adapters,
+    config: &Config,
+) -> Result<Arc<dyn PasskeyCredentialStore>, BootstrapError> {
+    let pool = match &adapters.pool {
+        Some(pool) => pool.clone(),
+        None => connect_lazy(&config.database)?,
+    };
+    Ok(Arc::new(PgPasskeyCredentials::new(pool)))
+}
 /// The state of the passkey sign-in routes.
 ///
 /// The stores work over the pool of the adapters, as those of the sign-up do; the lockout is the

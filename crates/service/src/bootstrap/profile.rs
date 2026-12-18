@@ -23,7 +23,7 @@ use crate::config::Config;
 
 /// The step-up checks of the sensitive changes: the session of the caller and the second-factor
 /// code, with the services of the two-factor handlers.
-fn step_up(adapters: &Adapters) -> StepUp {
+pub(super) fn step_up(adapters: &Adapters) -> StepUp {
     let (checker, _issuer) = code_services(adapters);
     StepUp::new(StepUpPorts {
         sessions: Arc::clone(&adapters.sign_in.sessions),

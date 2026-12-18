@@ -173,6 +173,7 @@ fn documents_exactly_the_implemented_operations() {
             "post /api/signin/2fa",
             "post /api/signout",
             "post /api/signout/all",
+            "post /api/social-identities/{provider}/link",
             "post /api/token",
             "get /api/users",
             "post /api/users",
@@ -367,4 +368,27 @@ fn documents_the_social_sign_in_operations_as_the_snapshot_does(
         .collect();
     documented.sort_unstable();
     assert_eq!(documented, statuses.split(' ').collect::<Vec<_>>());
+}
+
+#[test]
+fn documents_the_start_of_a_social_link_as_the_snapshot_does() {
+    let json = json_document();
+    let operation = &json["paths"]["/api/social-identities/{provider}/link"]["post"];
+
+    assert_eq!(operation["operationId"], "social_link_start_post");
+    assert_eq!(operation["tags"], json!(["OAuth"]));
+    let mut documented: Vec<&str> = operation["responses"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    documented.sort_unstable();
+    assert_eq!(
+        documented,
+        ["200", "400", "401", "403", "409", "429", "500"]
+    );
+    let schema = &operation["responses"]["200"]["content"]["application/json"]["schema"];
+    assert_eq!(schema["properties"]["authorization_url"]["format"], "uri");
+    assert_eq!(schema["required"], json!(["authorization_url"]));
 }

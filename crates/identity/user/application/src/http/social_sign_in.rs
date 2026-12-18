@@ -1,4 +1,7 @@
 //! `GET /api/auth/social/{provider}` and `GET /api/auth/social/{provider}/callback`.
+//!
+//! The callback also ends the flow of a signed-in user that links a provider: it answers 302 to the
+//! frontend with the result code and issues no token.
 
 pub mod cookie;
 pub mod problem;
@@ -18,9 +21,12 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::command::sign_in::SignedIn;
-use crate::command::social_sign_in::{SocialCallback, SocialDenial, SocialSignInHandler};
+use crate::command::social_sign_in::{
+    SocialCallback, SocialDenial, SocialOutcome, SocialSignInHandler,
+};
 use crate::http::sign_in::SignInOutput;
 use crate::http::sign_in::cookie::AuthCookie;
+use crate::http::social_link::redirect::LinkRedirect;
 use cookie::FlowCookie;
 use problem::{of_flow, of_social};
 
@@ -38,6 +44,8 @@ pub struct SocialSignInState {
     pub flow_cookie: FlowCookie,
     /// Tells when the cookies start.
     pub clock: Arc<dyn Clock>,
+    /// The frontend page that a link flow ends on.
+    pub link_redirect: LinkRedirect,
 }
 
 /// The routes of the social sign-in; `S` is the application state that holds the
@@ -163,14 +171,14 @@ pub async fn oauth_social_callback_get(
     }
     let result = if denied {
         let denial = SocialDenial {
-            provider,
+            provider: provider.clone(),
             state: state_value,
             flow_binding,
         };
-        Err(state.handler.deny(&denial).await)
+        state.handler.deny(&denial).await.map(SocialOutcome::Link)
     } else {
         let callback = SocialCallback {
-            provider,
+            provider: provider.clone(),
             code,
             state: state_value,
             flow_binding,
@@ -179,9 +187,23 @@ pub async fn oauth_social_callback_get(
         state.handler.callback(&callback).await
     };
     match result {
-        Ok(signed_in) => succeeded(&state, &signed_in),
+        Ok(SocialOutcome::SignedIn(signed_in)) => succeeded(&state, &signed_in),
+        Ok(SocialOutcome::Link(result)) => linked(&state, &provider, result),
         Err(error) => of_social(error),
     }
+}
+
+/// The 302 answer of a link flow: the frontend page with the result code. No token, no session
+/// cookie.
+fn linked(state: &SocialSignInState, provider: &str, result: &str) -> Response {
+    let mut response = StatusCode::FOUND.into_response();
+    let headers = response.headers_mut();
+    if let Ok(location) = HeaderValue::try_from(state.link_redirect.url(provider, result)) {
+        headers.insert(LOCATION, location);
+    }
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert("pragma", HeaderValue::from_static("no-cache"));
+    response
 }
 
 /// The client as the sign-in reads it; an address that is unknown is `0.0.0.0`.
@@ -225,7 +247,7 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> String {
 }
 
 /// `https://host` of the request, as Symfony's `getSchemeAndHttpHost` reads it.
-fn scheme_and_host(headers: &HeaderMap) -> String {
+pub(super) fn scheme_and_host(headers: &HeaderMap) -> String {
     let scheme = headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())

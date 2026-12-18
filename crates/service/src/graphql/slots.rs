@@ -40,9 +40,9 @@ pub type PasskeysMutation = user_application::graphql::PasskeysMutation;
 /// Mutation object of the passkey registration of signed-in users, part of the `Passkeys` area.
 pub type PasskeyRegistrationMutation = user_application::graphql::PasskeyRegistrationMutation;
 /// Query object of the `Social` area.
-pub type SocialQuery = Placeholder;
+pub type SocialQuery = user_application::graphql::SocialIdentityQuery;
 /// Mutation object of the `Social` area.
-pub type SocialMutation = Placeholder;
+pub type SocialMutation = user_application::graphql::SocialUnlinkMutation;
 /// Query object of the `Avatars` area.
 pub type AvatarsQuery = Placeholder;
 /// Mutation object of the `Avatars` area.

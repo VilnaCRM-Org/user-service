@@ -20,6 +20,9 @@ use crate::command::sign_in::SessionPorts;
 use crate::command::sign_in::doubles::{
     FixedIssuer, FixedTokens, MemorySessions, PlainHasher, RecordedAudit, SETTINGS,
 };
+use crate::command::social_link::doubles::{RecordedEvents, Wiring, handler as link_handler};
+use crate::command::two_factor::doubles::{FoundSession, session_aged};
+use crate::step_up::doubles::recent;
 
 /// The identifier of the account that exists in the tests.
 pub(crate) const USER_ID: &str = "018dd6ba-e901-7a8c-b27d-65d122caca6b";
@@ -343,6 +346,18 @@ impl Parts {
                 .unwrap(),
         ));
         let client: Arc<dyn SocialProviderClient> = Arc::<ScriptedProvider>::clone(&provider);
+        let link = link_handler(Wiring {
+            flows: Arc::<Flows>::clone(&flows),
+            providers: SocialProviders::new(vec![Arc::clone(&client)]),
+            identities: Arc::<MemoryIdentities>::clone(&identities),
+            users: Arc::<InMemoryUsers>::clone(&users),
+            session: FoundSession {
+                session: Some(session_aged(Duration::from_secs(10))),
+                failing: false,
+            },
+            step_up: recent(),
+            sink: Arc::new(RecordedEvents::default()),
+        });
         let handler = SocialSignInHandler::new(
             SocialSignInPorts {
                 flows: Arc::<Flows>::clone(&flows),
@@ -365,6 +380,7 @@ impl Parts {
             },
             SETTINGS,
             Arc::<RecordedAudit>::clone(&audit),
+            Arc::new(link),
         );
         Rig {
             handler,

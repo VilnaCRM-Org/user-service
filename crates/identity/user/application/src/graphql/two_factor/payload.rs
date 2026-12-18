@@ -230,6 +230,8 @@ macro_rules! payload {
     };
 }
 
+pub(crate) use payload;
+
 payload!(
     SetupTwoFactorUserPayloadData,
     "setupTwoFactorUserPayloadData",

@@ -103,6 +103,7 @@ pub mod refresh_token;
 pub mod sign_in;
 mod sign_out;
 pub mod social;
+mod social_identity;
 pub mod two_factor;
 
 pub use avatars::AvatarPorts;
@@ -641,12 +642,14 @@ fn buses(
     );
     let commands = register_confirmation_commands(registered?, adapters, config)?;
     let commands = profile::register_commands(commands, adapters, config)?;
+    let commands = social_identity::register_commands(commands, adapters, config)?;
     let commands: Arc<dyn CommandBus> = Arc::new(register_avatar_commands(commands, adapters)?);
     let repository = Arc::clone(&adapters.users);
     let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));
     let registered = register_queries(InMemoryQueryBus::new(), &reader, &repository);
     let queries = register_confirmation_queries(registered?, adapters, config)?;
     let queries = profile::register_queries(queries, &repository, adapters)?;
+    let queries = social_identity::register_queries(queries, adapters)?;
     let serve = ServeAvatarHandler::new(
         Arc::clone(&adapters.avatars.store),
         adapters.avatars.serves_itself,

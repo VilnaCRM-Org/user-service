@@ -28,6 +28,8 @@ pub mod set_password;
 pub mod sign_in;
 pub mod sign_out;
 pub mod sign_out_all;
+pub mod social_identities;
+pub mod social_unlink;
 pub mod two_factor;
 pub mod update_user;
 
@@ -54,6 +56,8 @@ pub use set_password::SetPasswordMutation;
 pub use sign_in::SignInMutation;
 pub use sign_out::SignOutMutation;
 pub use sign_out_all::SignOutAllMutation;
+pub use social_identities::SocialIdentityQuery;
+pub use social_unlink::SocialUnlinkMutation;
 pub use two_factor::TwoFactorMutation;
 pub use update_user::UpdateUserMutation;
 

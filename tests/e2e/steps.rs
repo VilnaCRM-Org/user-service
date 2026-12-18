@@ -15,6 +15,7 @@ mod profile;
 pub(crate) mod session;
 pub(crate) mod sign_in;
 pub(crate) mod social;
+mod social_identity;
 pub(crate) mod token_refresh;
 mod two_factor;
 mod users;

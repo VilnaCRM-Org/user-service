@@ -7,3 +7,4 @@ pub mod get_user;
 pub mod list_users;
 pub mod me_user;
 pub mod serve_avatar;
+pub mod social_identities;
