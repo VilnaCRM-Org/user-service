@@ -199,6 +199,31 @@ async fn a_confirmation_confirms_the_account_deletes_the_token_and_writes_the_ev
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_confirmation_keeps_what_another_request_wrote_after_the_user_was_read(pool: PgPool) {
+    let user = register(&pool, 1, "ann@example.com", &digest("a")).await;
+    sqlx::query("UPDATE users SET password = 'changed-hash', initials = 'ZZ' WHERE id = $1")
+        .bind(id(1).as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let confirmed = store(&pool, 60)
+        .consume(&consumption(user, &digest("a"), 60))
+        .await
+        .unwrap();
+
+    assert!(confirmed);
+    let saved = PgUserRepository::new(pool.clone())
+        .find_by_id(&id(1).to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(saved.record().confirmed);
+    assert_eq!(saved.record().password_hash, "changed-hash");
+    assert_eq!(saved.record().initials, "ZZ");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_token_works_once(pool: PgPool) {
     let user = register(&pool, 1, "ann@example.com", &digest("a")).await;
     let store = store(&pool, 60);
