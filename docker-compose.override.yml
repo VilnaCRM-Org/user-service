@@ -26,6 +26,13 @@ services:
       SMTP_PORT: '1025'
       AVATAR_S3_ENDPOINT: http://minio:9000
       FEATURE_FLAGS_OFREP_URL: http://flags:1031
+      # The readiness probe reads the four mounted key files. The development stack signs with the test key pair of the
+      # checkout (the bind mount of ./ makes it readable here); it holds no secret, and production mounts its own pair
+      # at the default paths of the settings.
+      JWT_PRIVATE_KEY_FILE: /app/tests/support/fixtures/jwt/private.pem
+      JWT_PUBLIC_KEY_FILE: /app/tests/support/fixtures/jwt/public.pem
+      OAUTH_PRIVATE_KEY_FILE: /app/tests/support/fixtures/jwt/other-private.pem
+      OAUTH_PUBLIC_KEY_FILE: /app/tests/support/fixtures/jwt/public.pem
       # Removed so that the binary reads .env and the test targets read .env.test.
       APP_ENV: !reset null
       LOG_LEVEL: !reset null
