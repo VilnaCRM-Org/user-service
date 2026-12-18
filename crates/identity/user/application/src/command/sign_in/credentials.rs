@@ -14,11 +14,6 @@ use super::{SignInError, SignInRequest, unknown_subject, with_client};
 /// The password the dummy hash belongs to.
 pub const DUMMY_PASSWORD: &str = "user-auth-dummy-password";
 
-/// A bcrypt hash of [`DUMMY_PASSWORD`] at the production cost. An address without an account is
-/// checked against it, so that it costs as much time as a wrong password of an existing account.
-pub const DUMMY_PASSWORD_HASH: &str =
-    "$2y$12$B6nwHhzqcoGi5w/YyD0qCe/IwVFNfyOwY2c6OQWPWL0MOZeDbWOZK";
-
 /// The reason the audit channel gives a failed sign-in.
 const REASON_INVALID_CREDENTIALS: &str = "invalid_credentials";
 
@@ -31,6 +26,10 @@ pub struct CredentialPorts {
     pub passwords: Arc<dyn PasswordHasher>,
     /// The counters of failed sign-ins.
     pub lockout: Arc<dyn LockoutStore>,
+    /// A hash of [`DUMMY_PASSWORD`] made by the configured hasher at startup. An address without
+    /// an account is checked against it, so that it costs as much time as a wrong password of an
+    /// existing account at any cost.
+    pub dummy_hash: String,
 }
 
 /// Decides whether a request holds the credentials of an account.
@@ -98,7 +97,7 @@ impl Credentials {
         let Some(user) = found else {
             self.ports
                 .passwords
-                .verify(DUMMY_PASSWORD_HASH, password)
+                .verify(&self.ports.dummy_hash, password)
                 .await?;
             return Ok(Verdict::Rejected(None));
         };

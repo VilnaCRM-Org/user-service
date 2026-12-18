@@ -40,6 +40,15 @@ impl BcryptPasswordHasher {
         Self { cost }
     }
 
+    /// Hashes `plain_password` on the calling thread, for the one hash that is made at startup.
+    ///
+    /// # Errors
+    ///
+    /// [`HashingFailed`] when the password has a NUL character or the cost is not a bcrypt cost.
+    pub fn hash_now(self, plain_password: &str) -> Result<String, HashingFailed> {
+        bcrypt::hash(plain_password, self.cost).map_err(failed)
+    }
+
     async fn hash_blocking(&self, plain_password: &str) -> Result<String, HashingFailed> {
         if plain_password.contains('\0') {
             return Err(failed("a bcrypt password must not contain a NUL character"));

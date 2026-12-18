@@ -626,3 +626,23 @@ fn the_doubles_of_the_ports_answer_as_their_names_say() {
 fn the_counting_metrics_accept_every_kind_of_measurement() {
     test_support::exercise::metrics(&super::doubles::CountedMetrics::default());
 }
+
+#[tokio::test]
+async fn an_unknown_address_is_checked_against_the_dummy_hash_of_the_ports() {
+    let rig = Parts {
+        dummy_hash: super::doubles::UNVERIFIABLE_HASH.to_owned(),
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request("nobody@example.com", PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Failed(SignInFailure::Hashing(_))
+    ));
+}

@@ -57,7 +57,9 @@ pub(super) fn config(app_env: &str) -> Config {
         ..ServeArgs::default()
     };
     args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
-    Config::from_args(args).unwrap()
+    let mut config = Config::from_args(args).unwrap();
+    config.auth.password_hash_cost = 4;
+    config
 }
 
 fn healthy_probes() -> Vec<Arc<dyn HealthProbe>> {
@@ -466,4 +468,20 @@ async fn the_social_flows_keep_their_states_and_providers_where_a_test_puts_them
     let adapters = adapters().with_social(store, user_domain::social::SocialProviders::new(vec![]));
 
     assert!(adapters.social.providers.get("github").is_err());
+}
+
+#[tokio::test]
+async fn the_dummy_hash_of_the_sign_in_is_made_at_the_cost_of_the_environment() {
+    use user_application::command::sign_in::DUMMY_PASSWORD;
+    let config = config("test");
+    let ports = sign_in_ports(&config);
+    let hasher = super::password_hasher(&config);
+
+    assert!(!hasher.needs_rehash(&ports.dummy_hash));
+    assert!(
+        hasher
+            .verify(&ports.dummy_hash, DUMMY_PASSWORD)
+            .await
+            .unwrap()
+    );
 }

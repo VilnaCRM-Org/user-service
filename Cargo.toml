@@ -138,6 +138,14 @@ toml_edit = "0.25.19"
 [profile.release]
 strip = "symbols"
 
+# bcrypt at the production cost is seconds of work unoptimised: the tests that hash at it and the one
+# hash that every start of the service makes stay fast with the hash functions optimised.
+[profile.dev.package.bcrypt]
+opt-level = 3
+
+[profile.dev.package.blowfish]
+opt-level = 3
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 non_ascii_idents = "forbid"

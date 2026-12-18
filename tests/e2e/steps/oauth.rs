@@ -26,7 +26,7 @@ use user_domain::credential::PasswordHasher as _;
 use user_domain::user::normalize_email;
 use user_infrastructure::crypto::BcryptPasswordHasher;
 
-use crate::world::AppWorld;
+use crate::world::{AppWorld, base_config};
 
 /// What the steps of a scenario have said about the token request so far.
 #[derive(Debug, Default)]
@@ -222,7 +222,7 @@ fn using_pkce(world: &mut AppWorld) {
 
 #[given(expr = "authenticating user with email {string} and password {string}")]
 async fn authenticating_user(world: &mut AppWorld, email: String, password: String) {
-    let hash = BcryptPasswordHasher::with_cost(12)
+    let hash = BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
         .hash(&password)
         .await
         .expect("a hash");

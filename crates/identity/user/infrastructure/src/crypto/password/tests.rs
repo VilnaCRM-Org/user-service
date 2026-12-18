@@ -224,3 +224,18 @@ async fn a_hash_is_replaced_at_the_new_cost_after_the_environment_raises_it() {
     assert!(!new.needs_rehash(&upgraded));
     assert!(new.verify(&upgraded, "Passw0rd!").await.unwrap());
 }
+
+#[tokio::test]
+async fn a_hash_made_now_verifies_at_the_cost_of_the_hasher() {
+    let hasher = BcryptPasswordHasher::with_cost(4);
+
+    let hash = hasher.hash_now("secret").unwrap();
+
+    assert!(!hasher.needs_rehash(&hash));
+    assert!(hasher.verify(&hash, "secret").await.unwrap());
+    assert!(
+        BcryptPasswordHasher::with_cost(40)
+            .hash_now("secret")
+            .is_err()
+    );
+}

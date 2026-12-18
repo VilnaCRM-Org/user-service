@@ -24,7 +24,7 @@ use user_domain::credential::{PasswordHasher as _, RecoveryCodeHasher as _};
 use user_domain::user::normalize_email;
 use user_infrastructure::crypto::{Argon2RecoveryCodeHasher, BcryptPasswordHasher};
 
-use crate::world::AppWorld;
+use crate::world::{AppWorld, base_config};
 
 /// The session that the access token of the scenario user names.
 const SESSION_ID: &str = "e2e-session";
@@ -44,7 +44,7 @@ async fn insert_user(world: &mut AppWorld, id: &str, password: &str, has_passwor
     let email = world
         .principal_email()
         .unwrap_or_else(|| format!("{id}@example.com"));
-    let hash = BcryptPasswordHasher::with_cost(12)
+    let hash = BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
         .hash(password)
         .await
         .expect("a hash");
@@ -208,7 +208,7 @@ async fn stored_password_is(world: &mut AppWorld, id: String, password: String) 
         .await
         .unwrap_or_else(|_| panic!("user {id} not found"));
     assert!(
-        BcryptPasswordHasher::with_cost(12)
+        BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
             .verify(&hash, &password)
             .await
             .expect("a verdict"),

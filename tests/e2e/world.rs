@@ -27,6 +27,7 @@ use service::config::read::Secret;
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueStore;
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
+use sqlx::error::DatabaseError;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, ConnectOptions as _, Connection as _, PgConnection};
 use test_support::clock::FakeClock;
@@ -293,8 +294,35 @@ pub(crate) async fn drop_leftover_databases() {
     }
 }
 
+/// The error code of a refusal for lack of privilege.
+const INSUFFICIENT_PRIVILEGE: &str = "42501";
+
+/// How often a drop is tried again when the server refuses to end a backend of the database.
+const DROP_ATTEMPTS: u32 = 50;
+
+/// Drops the database `name` and every session on it.
+///
+/// `WITH (FORCE)` also ends the autovacuum worker that happens to run on the database. That worker
+/// belongs to the superuser, so a role without the privilege is refused for as long as it runs:
+/// the drop is tried again after a pause, which the short work of the worker needs.
 async fn drop_named(connection: &mut PgConnection, name: &str) {
     let statement = format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
+    for _ in 1..DROP_ATTEMPTS {
+        let dropped = sqlx::query(AssertSqlSafe(statement.clone()))
+            .execute(&mut *connection)
+            .await;
+        let refused = dropped.as_ref().err().and_then(|error| {
+            error
+                .as_database_error()
+                .and_then(DatabaseError::code)
+                .filter(|code| code == INSUFFICIENT_PRIVILEGE)
+        });
+        if refused.is_none() {
+            dropped.expect("drop the database");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     sqlx::query(AssertSqlSafe(statement))
         .execute(connection)
         .await

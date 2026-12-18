@@ -25,7 +25,7 @@ use user_domain::user::{User, UserRepositoryError};
 use credentials::Credentials;
 use session::{IssuedTokens, SessionIssuer};
 
-pub use credentials::CredentialPorts;
+pub use credentials::{CredentialPorts, DUMMY_PASSWORD};
 pub use session::{SessionPorts, SessionSettings};
 
 /// What a client asks for when it signs in.

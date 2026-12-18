@@ -31,6 +31,9 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Hashes to `plain:<password>`; a hash that starts with `legacy:` needs a rehash.
+/// The hash that [`PlainHasher`] cannot verify, so that a test sees which hash was checked.
+pub(crate) const UNVERIFIABLE_HASH: &str = "unverifiable";
+
 #[derive(Debug)]
 pub(crate) struct PlainHasher {
     pub(crate) failing: bool,
@@ -43,6 +46,13 @@ impl PasswordHasher for PlainHasher {
     }
 
     async fn verify(&self, hash: &str, plain_password: &str) -> Result<bool, HashingFailed> {
+        if hash == UNVERIFIABLE_HASH {
+            return self.answer(()).and_then(|()| {
+                Err(HashingFailed {
+                    reason: "unverifiable hash".to_owned(),
+                })
+            });
+        }
         self.answer(
             hash == format!("plain:{plain_password}") || hash == format!("legacy:{plain_password}"),
         )
@@ -418,6 +428,8 @@ pub(crate) struct Parts {
     pub(crate) lockout: CountingLockout,
     pub(crate) hasher: PlainHasher,
     pub(crate) issuer: FixedIssuer,
+    /// The hash that an address without an account is checked against.
+    pub(crate) dummy_hash: String,
 }
 
 impl Default for Parts {
@@ -428,6 +440,7 @@ impl Default for Parts {
             lockout: CountingLockout::new(3),
             hasher: PlainHasher { failing: false },
             issuer: FixedIssuer { failing: false },
+            dummy_hash: "plain:user-auth-dummy-password".to_owned(),
         }
     }
 }
@@ -450,6 +463,7 @@ impl Parts {
                 users: Arc::<InMemoryUsers>::clone(&users),
                 passwords: Arc::new(self.hasher),
                 lockout: Arc::<CountingLockout>::clone(&lockout),
+                dummy_hash: self.dummy_hash,
             },
             SessionPorts {
                 sessions: Arc::<MemorySessions>::clone(&sessions),

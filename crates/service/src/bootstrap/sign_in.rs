@@ -10,14 +10,14 @@ use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
 use user_application::command::sign_in::{
-    CredentialPorts, SessionPorts, SessionSettings, SignInHandler,
+    CredentialPorts, DUMMY_PASSWORD, SessionPorts, SessionSettings, SignInHandler,
 };
 use user_application::http::sign_in::SignInState;
 use user_application::http::sign_in::cookie::AuthCookie;
 use user_domain::credential::{PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::lockout::{LockoutPolicy, LockoutStore};
 use user_domain::session::{SessionSignOut, SessionStore};
-use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
+use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::lockout::KeyValueLockoutStore;
 use user_infrastructure::persistence::sessions::PgSessionStore;
 use user_infrastructure::persistence::sign_out::PgSessionSignOut;
@@ -40,6 +40,16 @@ pub struct SignInPorts {
     pub tokens: Arc<dyn TokenGenerator>,
     /// Hashes the secret of a refresh token for storage.
     pub token_hashes: Arc<dyn TokenHash>,
+    /// A hash of the dummy password at the configured cost, made once at startup.
+    pub dummy_hash: String,
+}
+
+/// A hash of the dummy password at the cost of the environment, which a sign-in of an unknown
+/// address checks so that it takes as long as one of a known address.
+fn dummy_hash(config: &Config) -> String {
+    BcryptPasswordHasher::with_cost(config.auth.password_hash_cost)
+        .hash_now(DUMMY_PASSWORD)
+        .unwrap_or_default()
 }
 
 /// The numbers of the lockout as the configuration sets them.
@@ -61,6 +71,7 @@ impl SignInPorts {
             sign_out: Arc::new(PgSessionSignOut::new(pool)),
             lockout: Arc::new(KeyValueLockoutStore::new(store, lockout_policy(config))),
             passwords: super::password_hasher(config),
+            dummy_hash: dummy_hash(config),
             tokens: Arc::new(RandomTokenGenerator::new()),
             token_hashes: Arc::new(Sha256TokenHash::new()),
         }
@@ -102,6 +113,7 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> SignInState {
             users: Arc::clone(&adapters.users),
             passwords: Arc::clone(&ports.passwords),
             lockout: Arc::clone(&ports.lockout),
+            dummy_hash: ports.dummy_hash.clone(),
         },
         SessionPorts {
             sessions: Arc::clone(&ports.sessions),

@@ -29,7 +29,7 @@ use user_domain::user::normalize_email;
 use user_infrastructure::crypto::{AesGcmSecretCipher, BcryptPasswordHasher};
 use user_infrastructure::lockout::KeyValueLockoutStore;
 
-use crate::world::{AppWorld, TWO_FACTOR_KEY};
+use crate::world::{AppWorld, TWO_FACTOR_KEY, base_config};
 
 /// The name of the cookie of the access token.
 const COOKIE: &str = "__Host-auth_token";
@@ -203,7 +203,7 @@ async fn user_has_two_factor_with_secret(world: &mut AppWorld, email: String, se
 
 #[given(expr = "user with email {string} and password {string} exists")]
 async fn user_exists(world: &mut AppWorld, email: String, password: String) {
-    let hash = BcryptPasswordHasher::with_cost(12)
+    let hash = BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
         .hash(&password)
         .await
         .expect("a hash");
@@ -243,7 +243,7 @@ async fn user_has_two_factor(world: &mut AppWorld, email: String) {
 
 #[given(expr = "user {string} has changed password to {string}")]
 async fn user_changed_password(world: &mut AppWorld, email: String, password: String) {
-    let hash = BcryptPasswordHasher::with_cost(12)
+    let hash = BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
         .hash(&password)
         .await
         .expect("a hash");
