@@ -34,20 +34,40 @@ pub(super) fn encode_redirect_uris(uris: &[RedirectUri]) -> String {
     encode(uris.iter().map(RedirectUri::as_str))
 }
 
+/// The entries of `stored` that `parse` still knows.
+///
+/// An empty list of grants or scopes means "everything is allowed", so a stored list whose every
+/// entry is gone must not decode to an empty one: a client restricted to a retired grant would
+/// become a client that may use all of them. It is an error, and the client cannot be used.
+fn known<T, E>(
+    stored: &[String],
+    parse: impl Fn(&str) -> Result<T, E>,
+) -> Result<Vec<T>, sqlx::Error> {
+    let kept: Vec<T> = stored.iter().filter_map(|name| parse(name).ok()).collect();
+    if kept.is_empty() && !stored.is_empty() {
+        return Err(sqlx::Error::Decode(
+            "every entry of the stored list is unknown".into(),
+        ));
+    }
+    Ok(kept)
+}
+
 /// The grants of a stored list, without the names that are not served any more.
+///
+/// # Errors
+///
+/// A non-empty list in which no name is served any more is an error, as is invalid JSON.
 pub(super) fn decode_grants(text: Option<&str>) -> Result<Vec<Grant>, sqlx::Error> {
-    Ok(decode(text)?
-        .iter()
-        .filter_map(|name| Grant::parse(name).ok())
-        .collect())
+    known(&decode(text)?, Grant::parse)
 }
 
 /// The scopes of a stored list, without the names that are not known any more.
+///
+/// # Errors
+///
+/// A non-empty list in which no name is known any more is an error, as is invalid JSON.
 pub(super) fn decode_scopes(text: Option<&str>) -> Result<Vec<Scope>, sqlx::Error> {
-    Ok(decode(text)?
-        .iter()
-        .filter_map(|name| Scope::parse(name).ok())
-        .collect())
+    known(&decode(text)?, Scope::parse)
 }
 
 /// The redirect URIs of a stored list, without the texts that are not usable any more.
