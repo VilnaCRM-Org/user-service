@@ -36,7 +36,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | --- | --- | --- |
 | `APP_SECRET` | empty | Application secret; a non-development value is required in prod |
 | `API_BASE_URL` | `https://localhost` | Public base URL of this service, which the social sign-in callbacks are built on |
-| `FRONTEND_BASE_URL` | empty | Origin of the frontend, which every link in a mail is built on; an https origin without a path, required in prod (dev and test fall back to http://localhost:3000) |
+| `FRONTEND_BASE_URL` | empty | Origin of the frontend, which every link in a mail is built on; an https origin without a path, required in prod (dev and test fall back to `http://localhost:3000`) |
 | `CORS_ALLOW_ORIGIN` | `(?!)` | Regular expression of the origins that CORS allows; the default matches nothing |
 | `VALKEY_URL` | `redis://valkey:6379/0` | redis:// or rediss:// URL of Valkey (PHP REDIS_URL) |
 | `VALKEY_LOCKOUT_URL` | empty | redis:// or rediss:// URL of the Valkey that holds the sign-in lockout counters; VALKEY_URL when empty (PHP REDIS_LOCKOUT_URL) |
@@ -212,9 +212,9 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `DB_HOST` | host name | `localhost` | no | `.env` interpolation; compose sets `database` inside containers | host part of `DB_URL` |
 | `DB_PORT` | integer | `5432` | no | compose (the host port of `database`); `.env` interpolation; compose sets `5432`, the port inside the compose network, in the `app` and `migrate` containers, so a changed host port does not change their URL | `DB_PORT` |
 | `DB_NAME` | string | `users` | no | compose (the database that the image creates and the init script hands to `DB_USER`); `.env` interpolation | `DB_NAME` |
-| `DB_USER` | string | `users` | no | compose (the application login, which owns `DB_NAME`, may create databases and opens no other one); `.env` interpolation | `DB_USER` |
+| `DB_USER` | string | `users` | no | compose (the application login, which owns `DB_NAME`, may create databases and open `postgres`, and opens no other database); `.env` interpolation | `DB_USER` |
 | `DB_PASSWORD` | string | `local-dev-only` | no | compose; `.env` interpolation | `DB_PASSWORD` |
-| `DB_TEST_USER` | string | `users_test` | no | compose (the login of the tests: it may create databases and open `postgres`, which `DB_USER` may not); `.env.test` interpolation | none |
+| `DB_TEST_USER` | string | `users_test` | no | compose (the login of the tests: it may create databases and open `postgres`, like `DB_USER`, but it owns no application database); `.env.test` interpolation | none |
 | `DB_TEST_PASSWORD` | string | `local-dev-only` | no | compose; `.env.test` interpolation | none |
 | `DB_ADMIN_PASSWORD` | string | `local-dev-only` | no | compose: the password of the `postgres` administrator, which only the `database` service uses | none |
 | `POOLER_PORT` | integer | `6432` | no | compose (the host port of the PgBouncer of the profile `pooler`) | none |
