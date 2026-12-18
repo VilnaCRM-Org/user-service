@@ -1,8 +1,10 @@
 ## Description
 
-What changes and why.
+<!-- What changes and why. -->
 
 ## Related issue
+
+<!-- Closes #<issue> -->
 
 Closes #
 
@@ -16,7 +18,7 @@ Closes #
 
 ## How it was tested
 
-Targets run, and targets not run with the reason.
+<!-- Targets run, and targets not run with the reason. -->
 
 ## Checklist
 

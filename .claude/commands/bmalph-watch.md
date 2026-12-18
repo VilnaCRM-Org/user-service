@@ -1,4 +1,4 @@
-This wrapper requires local BMALPH assets under `_bmad/`, which this repository intentionally keeps out of git. If `_bmad/` is missing in a fresh clone or workspace, run `make bmalph-setup` first, or `bmalph upgrade --force` if BMALPH is already installed for this repo.
+This wrapper requires local BMALPH assets under `_bmad/`, which this repository intentionally keeps out of git. If `_bmad/` is missing in a fresh clone or workspace, run `make bmalph-setup` first, or `bmalph upgrade --force` if BMALPH is already installed for this repo (then rerun `make bmalph-setup` to restore the `specs/` planning path defaults).
 
 # Ralph Live Dashboard
 
@@ -9,7 +9,9 @@ Launch the bmalph live dashboard to monitor Ralph loop progress in real-time.
 ## How to Run
 
 Execute the CLI command:
-    bmalph watch
+    bmalph run
+
+`bmalph run` starts Ralph and shows the live dashboard. The legacy path `bmalph watch` is deprecated and will be removed.
 
 ## What It Does
 
