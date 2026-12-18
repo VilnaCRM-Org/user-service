@@ -137,3 +137,18 @@ async fn before_limits_the_run(pool: PgPool) {
     assert!(matches!(counts[0], ("oauth2_access_tokens", Ok(1))));
     assert_eq!(count(&pool, "oauth2_access_tokens").await, 1);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_batch_of_zero_ends_after_one_run_and_deletes_nothing(pool: PgPool) {
+    access(&pool, "a-old", at(-1)).await;
+
+    let counts = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        PgOAuthReaper::new(pool.clone(), 0).reap(before()),
+    )
+    .await
+    .expect("a batch of zero must not spin");
+
+    assert!(matches!(counts[0], ("oauth2_access_tokens", Ok(0))));
+    assert_eq!(count(&pool, "oauth2_access_tokens").await, 1);
+}
