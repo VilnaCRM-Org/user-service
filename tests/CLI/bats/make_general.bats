@@ -55,17 +55,17 @@ run_hook() {
   assert_equal "${missing}" ""
 }
 
-@test "FR62: the 42 PHP target names are targets of make help" {
-  # The 42 names of prd.md FR62, in its order: the targets of the PHP template that keep their name and capability.
+@test "FR62: the 40 PHP target names are targets of make help" {
+  # The 40 names of prd.md FR62, in its order: the targets of the PHP template that keep their name and capability.
   local names=(
     help start up build stop down sh logs new-logs purge clean install update setup-test-db setup-load-test-db
     validate-configuration check-requirements check-security unit-tests integration-tests all-tests test bats
     tests-with-coverage coverage-html coverage-xml generate-openapi-spec generate-graphql-spec validate-openapi-spec
     openapi-diff schemathesis-validate smoke-load-tests average-load-tests stress-load-tests spike-load-tests load-tests
-    execute-load-tests-script aws-load-tests aws-load-tests-cleanup ci all ci-sequential
+    execute-load-tests-script ci all ci-sequential
   )
   local helped name missing=''
-  assert_equal "${#names[@]}" 42
+  assert_equal "${#names[@]}" 40
   assert_equal "$(printf '%s\n' "${names[@]}" | sort | uniq -d)" ''
   run --separate-stderr make --no-print-directory help
   assert_success
@@ -570,19 +570,19 @@ SHARED_FORMS=(PLAIN DOUBLE SINGLE COMMENTED HASH ESCAPES REFERENCES EMPTY)
 probe:
 > @printf 'outer: BATS_ARGS=[%s] BATS_PATH=[%s] CI_STAGES=[%s] DEPS=[%s] base_ref=[%s]\n' "$(BATS_ARGS)" "$(BATS_PATH)" "$(CI_STAGES)" "$(DEPS)" "$(base_ref)"
 > @printf 'kept: BUILD_IMAGE=[%s] DOCKER=[%s] DOCKER_COMPOSE=[%s] APP_IMAGE=[%s] DEV_IMAGE=[%s] LOAD_TEST_PROJECT=[%s]\n' "$(BUILD_IMAGE)" "$(DOCKER)" "$(DOCKER_COMPOSE)" "$(APP_IMAGE)" "$(DEV_IMAGE)" "$(LOAD_TEST_PROJECT)"
-> @printf 'kept: COMPOSE_PROJECT_NAME=[%s] RUN_IN_CONTAINER=[%s] DB_PORT=[%s] LOCALSTACK_PORT=[%s]\n' "$(COMPOSE_PROJECT_NAME)" "$(RUN_IN_CONTAINER)" "$$DB_PORT" "$$LOCALSTACK_PORT"
+> @printf 'kept: COMPOSE_PROJECT_NAME=[%s] RUN_IN_CONTAINER=[%s] DB_PORT=[%s] VALKEY_PORT=[%s]\n' "$(COMPOSE_PROJECT_NAME)" "$(RUN_IN_CONTAINER)" "$$DB_PORT" "$$VALKEY_PORT"
 > @printf 'flags: [%s] level=[%s]\n' "$(findstring CI_STAGES,$(MAKEFLAGS))" "$(MAKELEVEL)"
 PROBE
   run env MAKEFLAGS=' -- BATS_ARGS=--filter-tags=none CI_STAGES=help BUILD_IMAGE=0' MAKELEVEL=1 \
     BATS_ARGS=--filter-tags=none BATS_PATH=/nonexistent CI_STAGES=help DEPS=x base_ref=nowhere \
     BUILD_IMAGE=0 DOCKER=/nonexistent/docker DOCKER_COMPOSE='nonexistent compose' APP_IMAGE=a:b DEV_IMAGE=c:d \
-    LOAD_TEST_PROJECT=lp COMPOSE_PROJECT_NAME=cpn DB_PORT=1111 LOCALSTACK_PORT=2222 RUN_IN_CONTAINER=1 \
+    LOAD_TEST_PROJECT=lp COMPOSE_PROJECT_NAME=cpn DB_PORT=1111 VALKEY_PORT=2222 RUN_IN_CONTAINER=1 \
     bash -c "source tests/CLI/bats/test_helper.bash && isolate_make_environment && make --no-print-directory -f Makefile -f \"\$1\" probe" \
     _ "${tmp}/probe.mk"
   assert_success
-  assert_line 'outer: BATS_ARGS=[] BATS_PATH=[tests/CLI/bats] CI_STAGES=[ci-preflight ci-static-analysis ci-tests ci-contracts ci-mutation ci-delivery ci-cli] DEPS=[database localstack] base_ref=[origin/main]'
+  assert_line 'outer: BATS_ARGS=[] BATS_PATH=[tests/CLI/bats] CI_STAGES=[ci-preflight ci-static-analysis ci-tests ci-contracts ci-mutation ci-delivery ci-cli] DEPS=[database valkey kafka kafka-init mailpit minio minio-init flags] base_ref=[origin/main]'
   assert_line 'kept: BUILD_IMAGE=[0] DOCKER=[/nonexistent/docker] DOCKER_COMPOSE=[nonexistent compose] APP_IMAGE=[a:b] DEV_IMAGE=[c:d] LOAD_TEST_PROJECT=[lp]'
-  assert_line 'kept: COMPOSE_PROJECT_NAME=[cpn] RUN_IN_CONTAINER=[1] DB_PORT=[1111] LOCALSTACK_PORT=[2222]'
+  assert_line 'kept: COMPOSE_PROJECT_NAME=[cpn] RUN_IN_CONTAINER=[1] DB_PORT=[1111] VALKEY_PORT=[2222]'
   assert_line 'flags: [] level=[0]'
 }
 
