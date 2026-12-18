@@ -3,7 +3,7 @@
 #
 # Usage: check-isolation.sh
 # Reads DB_NAME, DB_USER, DB_PASSWORD (defaults of .env). Connects as DB_USER to DB_NAME, which must succeed, and to
-# `postgres`, `template1` and `other`, each of which must be refused. Only the databases that exist at initialisation are
+# `template1` and `other`, each of which must be refused (`postgres` is open to it, to create databases). Only the databases that exist at initialisation are
 # covered, not `${DB_NAME}_test`, which the test login creates later. Runs `psql` in the `database` container of the
 # compose project, so the host needs no client.
 # Exit status: 0 the isolation holds; 1 a foreign database accepted the login or the own one refused it; 2 the
@@ -30,7 +30,7 @@ connect() {
 
 connect "$database" || { echo "check-isolation.sh: the login '${user}' cannot open its own database '${database}'" >&2; exit 1; }
 status=0
-for foreign in postgres template1 other; do
+for foreign in template1 other; do
   if connect "$foreign"; then
     echo "check-isolation.sh: the login '${user}' opened the foreign database '${foreign}'" >&2
     status=1
