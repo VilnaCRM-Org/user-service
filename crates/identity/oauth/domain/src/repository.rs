@@ -87,6 +87,13 @@ pub trait AuthorizationCodeRepository: Debug + Send + Sync {
     /// Creates the code or replaces the one with the same identifier.
     async fn save(&self, code: &AuthorizationCode) -> Result<(), OAuthStoreError>;
 
+    /// Revokes the code `id` if it exists, has not expired and is not revoked yet, and returns
+    /// whether this call did.
+    ///
+    /// The check and the revocation are one step, so of two requests that redeem the same code
+    /// only one gets `true`.
+    async fn revoke(&self, id: &TokenId) -> Result<bool, OAuthStoreError>;
+
     /// Removes the expired codes and returns how many went.
     async fn clear_expired(&self) -> Result<u64, OAuthStoreError>;
 }

@@ -137,7 +137,7 @@ impl AuthorizeEndpoint {
             .now()
             .checked_add(self.code_lifetime)
             .ok_or(TokenError::Unavailable)?;
-        let id = TokenId::from_uuids(&self.ports.ids.generate(), &self.ports.ids.generate());
+        let id = TokenId::from_uuids(self.ports.ids.generate(), self.ports.ids.generate());
         let scopes = request.scopes.clone();
         self.ports
             .codes

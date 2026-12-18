@@ -46,10 +46,16 @@ impl PayloadSealer for FakeSealer {
 
 /// Authorization codes in a list, which can be made to fail.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch per operation that a test makes fail"
+)]
 pub(crate) struct FakeCodes {
     pub(crate) stored: Mutex<Vec<AuthorizationCode>>,
     pub(crate) failing_finds: bool,
     pub(crate) failing_saves: bool,
+    /// Another request claims the code first: `revoke` answers that this call did not win.
+    pub(crate) lost_claims: bool,
 }
 
 #[async_trait::async_trait]
@@ -71,11 +77,22 @@ impl AuthorizationCodeRepository for FakeCodes {
         if self.failing_saves {
             return Err(OAuthStoreError);
         }
-        let mut stored = self.stored.lock().unwrap();
-        stored.retain(|known| known.id != code.id);
-        stored.push(code.clone());
-        drop(stored);
+        self.stored.lock().unwrap().push(code.clone());
         Ok(())
+    }
+
+    async fn revoke(&self, id: &TokenId) -> Result<bool, OAuthStoreError> {
+        if self.failing_saves {
+            return Err(OAuthStoreError);
+        }
+        if self.lost_claims {
+            return Ok(false);
+        }
+        let mut stored = self.stored.lock().unwrap();
+        let found = stored.iter_mut().find(|code| &code.id == id);
+        let won = found.is_some_and(|code| !std::mem::replace(&mut code.revoked, true));
+        drop(stored);
+        Ok(won)
     }
 
     async fn clear_expired(&self) -> Result<u64, OAuthStoreError> {
@@ -137,6 +154,8 @@ pub(crate) struct Faults {
     pub(crate) sealer: bool,
     pub(crate) access_tokens: bool,
     pub(crate) signer: bool,
+    /// Another request claims every code first.
+    pub(crate) lost_claims: bool,
 }
 
 /// An authorization server over in-memory ports.
@@ -180,6 +199,7 @@ pub(crate) fn server(
     let codes = Arc::new(FakeCodes {
         failing_finds: faults.codes,
         failing_saves: faults.codes || faults.code_saves,
+        lost_claims: faults.lost_claims,
         ..FakeCodes::default()
     });
     let refresh_tokens = Arc::new(FakeRefreshTokens {

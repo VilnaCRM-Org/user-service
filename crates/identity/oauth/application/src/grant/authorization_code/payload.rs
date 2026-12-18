@@ -7,8 +7,13 @@ use serde::{Deserialize, Serialize};
 
 /// What a sealed authorization code holds.
 ///
-/// Every field has a default, so that a payload with a missing key is read as such and refused by
-/// the checks of the grant instead of failing to parse.
+/// Every field has a default, so that a payload with a missing key is read as such instead of
+/// failing to parse. The grant refuses a missing `client_id` (it names no client), a missing
+/// `auth_code_id` (the code is malformed) and a missing `expire_time` (it reads as 0, long
+/// expired). A missing `redirect_uri`, `user_id`, `code_challenge`, `code_challenge_method` or
+/// `scopes` reads as absent, exactly as the `null` that League writes for them: no redirect URI
+/// to match, no user, no PKCE and no scope. Only the server seals a payload, so a missing key
+/// does not come from a client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CodePayload {
     /// The client the code was issued to.

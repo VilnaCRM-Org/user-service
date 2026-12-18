@@ -13,6 +13,7 @@ use crate::fakes::{FakeTokens, Fault, SETTINGS, client_id, confidential, fixture
 use crate::fakes_authorization::{
     FakeRefreshTokens, FakeSealer, REFRESH_TTL, Server, parameter, working_server,
 };
+use crate::token_endpoint::access_token::SigningFailed;
 use crate::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
 
 const OWNER: &str = "owner@example.com";
@@ -257,7 +258,9 @@ fn request(token: &str, auth: Option<&str>, extra: &Value) -> TokenRequest {
 fn error_of(result: Result<TokenResponse, TokenError>) -> OAuthError {
     match result.unwrap_err() {
         TokenError::OAuth(error) => error,
-        TokenError::Unavailable => panic!("an RFC 6749 error was expected"),
+        TokenError::Unavailable | TokenError::Signing(_) => {
+            panic!("an RFC 6749 error was expected")
+        }
     }
 }
 
@@ -840,6 +843,11 @@ async fn a_failing_store_is_unavailable() {
             .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
             .await;
 
-        assert!(matches!(result, Err(TokenError::Unavailable)));
+        let expected = if matches!(broken, Break::Signer) {
+            TokenError::Signing(SigningFailed)
+        } else {
+            TokenError::Unavailable
+        };
+        assert_eq!(result.err(), Some(expected));
     }
 }

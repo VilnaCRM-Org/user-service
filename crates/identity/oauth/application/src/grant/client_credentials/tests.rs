@@ -4,6 +4,7 @@ use oauth_domain::scope::Scope;
 use super::*;
 use crate::fakes::{Fault, Fixture, SETTINGS, confidential, fixture, public, restricted, working};
 use crate::token_endpoint::OAuthError;
+use crate::token_endpoint::access_token::SigningFailed;
 
 const BASIC_OK: &str = "Basic Q2xpZW50Q3JlZElkOnNlY3JldA==";
 
@@ -108,6 +109,6 @@ async fn a_failing_signer_is_unavailable() {
         grant(&fixture)
             .respond(&request("{}", Some(BASIC_OK)))
             .await,
-        Err(TokenError::Unavailable)
+        Err(TokenError::Signing(SigningFailed))
     );
 }

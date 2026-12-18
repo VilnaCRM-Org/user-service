@@ -113,6 +113,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 oauthApplication -> sharedApplication "Uses extractors and problem documents"
                 oauthInfrastructure -> oauthDomain "Implements the repository ports"
                 oauthInfrastructure -> sharedDomain "Uses shared value objects"
+                oauthInfrastructure -> sharedInfrastructure "Runs the batch loop of the reaper"
                 sharedInfrastructure -> database "Opens the connection pool and applies migrations" "SQL over TCP"
                 healthCheckInfrastructure -> database "Runs SELECT 1" "SQL over TCP"
                 userInfrastructure -> database "Reads and writes the user tables" "SQL over TCP"

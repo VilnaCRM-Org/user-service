@@ -55,10 +55,10 @@ async fn seed(store: &Store) {
             .unwrap();
         store
             .refresh
-            .save(&refresh_token(
-                &format!("r-{suffix}"),
-                Some(&format!("t-{suffix}")),
-            ))
+            .save(
+                &refresh_token(&format!("r-{suffix}"), Some(&format!("t-{suffix}")))
+                    .with_owner(client_id(client), Some(user.to_owned())),
+            )
             .await
             .unwrap();
     }
@@ -105,6 +105,85 @@ async fn revoking_a_user_revokes_the_tokens_codes_and_refresh_tokens_of_that_use
 
     assert_eq!(revoked(&store, "a").await, [true, true, true]);
     assert_eq!(revoked(&store, "b").await, [false, false, false]);
+}
+
+/// The refresh tokens as they are once their access tokens were reaped or never stored.
+async fn orphan_refresh_tokens(store: &Store, pool: &PgPool) {
+    sqlx::query("DELETE FROM oauth2_access_tokens")
+        .execute(pool)
+        .await
+        .unwrap();
+    store
+        .refresh
+        .save(
+            &refresh_token("r-none", None)
+                .with_owner(client_id("alpha"), Some("ann@example.com".to_owned())),
+        )
+        .await
+        .unwrap();
+}
+
+async fn refresh_revoked(store: &Store, id: &str) -> bool {
+    store
+        .refresh
+        .find(&token_id(id))
+        .await
+        .unwrap()
+        .unwrap()
+        .revoked
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_user_reaches_refresh_tokens_whose_access_token_is_gone(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+    orphan_refresh_tokens(&store, &pool).await;
+
+    store
+        .revoker
+        .revoke_for_user("ann@example.com")
+        .await
+        .unwrap();
+
+    assert!(refresh_revoked(&store, "r-a").await);
+    assert!(refresh_revoked(&store, "r-none").await);
+    assert!(!refresh_revoked(&store, "r-b").await);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_client_reaches_refresh_tokens_whose_access_token_is_gone(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+    orphan_refresh_tokens(&store, &pool).await;
+
+    store
+        .revoker
+        .revoke_for_client(&client_id("alpha"))
+        .await
+        .unwrap();
+
+    assert!(refresh_revoked(&store, "r-a").await);
+    assert!(refresh_revoked(&store, "r-none").await);
+    assert!(!refresh_revoked(&store, "r-b").await);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_refresh_token_without_an_owner_is_still_revoked_through_its_access_token(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+    store
+        .refresh
+        .save(&refresh_token("r-old", Some("t-a")))
+        .await
+        .unwrap();
+
+    store
+        .revoker
+        .revoke_for_user("ann@example.com")
+        .await
+        .unwrap();
+
+    assert!(refresh_revoked(&store, "r-old").await);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

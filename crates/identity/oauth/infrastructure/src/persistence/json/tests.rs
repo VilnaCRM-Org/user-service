@@ -61,6 +61,12 @@ fn what_the_model_no_longer_knows_is_dropped() {
 }
 
 #[test]
+fn a_list_of_grants_or_scopes_that_is_all_unknown_is_an_error_not_an_empty_list() {
+    assert!(decode_grants(Some(r#"["implicit","password"]"#)).is_err());
+    assert!(decode_scopes(Some(r#"["admin"]"#)).is_err());
+}
+
+#[test]
 fn text_that_is_not_a_list_of_strings_is_an_error() {
     assert!(decode_grants(Some("{")).is_err());
     assert!(decode_scopes(Some(r#"{"a":1}"#)).is_err());

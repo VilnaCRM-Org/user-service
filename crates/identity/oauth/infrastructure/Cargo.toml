@@ -15,6 +15,7 @@ oauth-domain.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 shared-domain.workspace = true
+shared-infrastructure.workspace = true
 sqlx.workspace = true
 subtle.workspace = true
 time.workspace = true
@@ -22,7 +23,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
-shared-infrastructure.workspace = true
 test-support.workspace = true
 
 [lints]

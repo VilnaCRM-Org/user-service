@@ -249,16 +249,38 @@ async fn a_failing_registry_is_unavailable() {
 }
 
 #[tokio::test]
-async fn a_public_client_skips_the_active_and_grant_checks_as_in_league() {
+async fn a_deactivated_public_client_is_refused_although_league_lets_it_through() {
     let body = r#"{"client_id":"PublicId"}"#;
-    let mut inactive = public().with_grants(vec![Grant::RefreshToken]);
+    let mut inactive = public();
     inactive.active = false;
 
-    let client = authenticate(vec![inactive], &request(body, None), false)
+    assert_eq!(
+        authenticate(vec![inactive], &request(body, None), false).await,
+        Err(invalid_client())
+    );
+}
+
+#[tokio::test]
+async fn a_public_client_restricted_to_other_grants_is_refused() {
+    let body = r#"{"client_id":"PublicId"}"#;
+    let restricted = public().with_grants(vec![Grant::RefreshToken]);
+
+    assert_eq!(
+        authenticate(vec![restricted], &request(body, None), false).await,
+        Err(invalid_client())
+    );
+}
+
+#[tokio::test]
+async fn an_active_public_client_with_the_grant_is_authenticated() {
+    let body = r#"{"client_id":"PublicId"}"#;
+    let client = public().with_grants(vec![Grant::ClientCredentials]);
+
+    let found = authenticate(vec![client], &request(body, None), false)
         .await
         .unwrap();
 
-    assert_eq!(client.id.as_str(), "PublicId");
+    assert_eq!(found.id.as_str(), "PublicId");
 }
 
 #[tokio::test]

@@ -53,6 +53,36 @@ async fn an_expired_code_is_not_found_and_is_cleared(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_code_is_claimed_once_even_by_concurrent_requests(pool: PgPool) {
+    let (_clock, port) = clock();
+    let codes = PgAuthorizationCodeRepository::new(pool, port);
+    codes.save(&code("c1", "alpha", None)).await.unwrap();
+    let id = token_id("c1");
+
+    let (first, second) = tokio::join!(codes.revoke(&id), codes.revoke(&id));
+
+    assert_eq!(
+        [first.unwrap(), second.unwrap()]
+            .iter()
+            .filter(|won| **won)
+            .count(),
+        1
+    );
+    assert!(codes.find(&id).await.unwrap().unwrap().revoked);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_unknown_or_expired_code_is_not_claimed(pool: PgPool) {
+    let (clock, port) = clock();
+    let codes = PgAuthorizationCodeRepository::new(pool, port);
+    codes.save(&code("c1", "alpha", None)).await.unwrap();
+    clock.advance(Duration::from_mins(11));
+
+    assert!(!codes.revoke(&token_id("missing")).await.unwrap());
+    assert!(!codes.revoke(&token_id("c1")).await.unwrap());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_code_of_a_removed_client_stays_valid_until_it_expires(pool: PgPool) {
     let (_clock, port) = clock();
     let codes = PgAuthorizationCodeRepository::new(pool, port);
@@ -72,4 +102,5 @@ async fn a_database_without_the_tables_fails_every_operation(pool: PgPool) {
     assert!(codes.find(&token_id("c1")).await.is_err());
     assert!(codes.save(&code("c1", "alpha", None)).await.is_err());
     assert!(codes.clear_expired().await.is_err());
+    assert!(codes.revoke(&token_id("c1")).await.is_err());
 }

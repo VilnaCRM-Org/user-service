@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use oauth_domain::client::ClientId;
 use oauth_domain::repository::{OAuthStoreError, RefreshTokenRepository};
 use oauth_domain::token::{RefreshToken, TokenId};
 use shared_domain::Clock;
@@ -26,6 +27,8 @@ struct Stored {
     expiry: OffsetDateTime,
     revoked: bool,
     access_token: Option<String>,
+    client: Option<String>,
+    user_identifier: Option<String>,
 }
 
 impl Stored {
@@ -35,6 +38,8 @@ impl Stored {
             expiry: row.try_get("expiry")?,
             revoked: row.try_get("revoked")?,
             access_token: row.try_get("access_token")?,
+            client: row.try_get("client")?,
+            user_identifier: row.try_get("user_identifier")?,
         })
     }
 
@@ -49,6 +54,13 @@ impl Stored {
                 .map(TokenId::parse)
                 .transpose()
                 .map_err(stored_invalid)?,
+            client: self
+                .client
+                .as_deref()
+                .map(ClientId::parse)
+                .transpose()
+                .map_err(stored_invalid)?,
+            user_identifier: self.user_identifier,
         })
     }
 }
@@ -62,8 +74,8 @@ impl PgRefreshTokenRepository {
 
     async fn lookup(&self, id: &TokenId) -> Result<Option<RefreshToken>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT identifier, expiry, revoked, access_token FROM oauth2_refresh_tokens \
-             WHERE identifier = $1 AND expiry > $2",
+            "SELECT identifier, expiry, revoked, access_token, client, user_identifier \
+             FROM oauth2_refresh_tokens WHERE identifier = $1 AND expiry > $2",
         )
         .bind(id.as_str())
         .bind(column_time(self.clock.now()))
@@ -75,15 +87,19 @@ impl PgRefreshTokenRepository {
 
     async fn store(&self, token: &RefreshToken) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "INSERT INTO oauth2_refresh_tokens (identifier, expiry, revoked, access_token) \
-             VALUES ($1, $2, $3, $4) \
+            "INSERT INTO oauth2_refresh_tokens \
+             (identifier, expiry, revoked, access_token, client, user_identifier) \
+             VALUES ($1, $2, $3, $4, $5, $6) \
              ON CONFLICT (identifier) DO UPDATE SET expiry = EXCLUDED.expiry, \
-             revoked = EXCLUDED.revoked, access_token = EXCLUDED.access_token",
+             revoked = EXCLUDED.revoked, access_token = EXCLUDED.access_token, \
+             client = EXCLUDED.client, user_identifier = EXCLUDED.user_identifier",
         )
         .bind(token.id.as_str())
         .bind(column_time(token.expiry))
         .bind(token.revoked)
         .bind(token.access_token.as_ref().map(TokenId::as_str))
+        .bind(token.client.as_ref().map(ClientId::as_str))
+        .bind(token.user_identifier.as_deref())
         .execute(&self.pool)
         .await?;
         Ok(())

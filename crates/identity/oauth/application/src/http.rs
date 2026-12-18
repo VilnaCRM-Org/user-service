@@ -187,7 +187,9 @@ pub async fn token(State(state): State<OAuthState>, headers: HeaderMap, body: By
     match endpoint.respond(&request).await {
         Ok(response) => success(response),
         Err(TokenError::OAuth(error)) => failure(&error, authorization),
-        Err(error @ TokenError::Unavailable) => Problem::internal(&error).into_response(),
+        Err(error @ (TokenError::Unavailable | TokenError::Signing(_))) => {
+            Problem::internal(&error).into_response()
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 use std::time::{Duration, UNIX_EPOCH};
 
+use oauth_domain::client::ClientId;
 use oauth_domain::token::TokenId;
 use time::OffsetDateTime;
 
@@ -11,6 +12,8 @@ fn stored() -> Stored {
         expiry: OffsetDateTime::from_unix_timestamp(7).unwrap(),
         revoked: true,
         access_token: Some("access".to_owned()),
+        client: Some("alpha".to_owned()),
+        user_identifier: Some("ann@example.com".to_owned()),
     }
 }
 
@@ -22,6 +25,8 @@ fn a_row_becomes_a_refresh_token() {
     assert_eq!(token.expiry, UNIX_EPOCH + Duration::from_secs(7));
     assert!(token.revoked);
     assert_eq!(token.access_token, Some(TokenId::parse("access").unwrap()));
+    assert_eq!(token.client, Some(ClientId::parse("alpha").unwrap()));
+    assert_eq!(token.user_identifier.as_deref(), Some("ann@example.com"));
 }
 
 #[test]
@@ -44,7 +49,12 @@ fn a_row_the_model_refuses_is_an_error() {
         access_token: Some("a b".to_owned()),
         ..stored()
     };
+    let bad_client = Stored {
+        client: Some(String::new()),
+        ..stored()
+    };
 
     assert!(bad_identifier.check().is_err());
     assert!(bad_access_token.check().is_err());
+    assert!(bad_client.check().is_err());
 }

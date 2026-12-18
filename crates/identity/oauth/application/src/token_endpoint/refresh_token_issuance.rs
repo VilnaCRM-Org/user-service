@@ -57,7 +57,8 @@ impl RefreshTokenIssuance {
 
     /// The refresh token that goes with `access`, issued to `client` for `user` and `scopes`.
     ///
-    /// The record points to the access token only when that one was stored.
+    /// The record points to the access token only when that one was stored. It is saved last, so a
+    /// token that cannot be sealed leaves no record behind.
     ///
     /// # Errors
     ///
@@ -74,11 +75,8 @@ impl RefreshTokenIssuance {
             .now()
             .checked_add(self.lifetime)
             .ok_or(TokenError::Unavailable)?;
-        let id = TokenId::from_uuids(&self.ids.generate(), &self.ids.generate());
+        let id = TokenId::from_uuids(self.ids.generate(), self.ids.generate());
         let linked = access.stored.then(|| access.id.clone());
-        self.tokens
-            .save(&RefreshToken::new(id.clone(), expiry, linked))
-            .await?;
         let payload = RefreshPayload {
             client_id: client.id.as_str(),
             refresh_token_id: id.as_str(),
@@ -94,10 +92,16 @@ impl RefreshTokenIssuance {
         let text = serde_json::to_string(&payload)
             .ok()
             .ok_or(TokenError::Unavailable)?;
-        self.sealer
+        let sealed = self
+            .sealer
             .seal(Purpose::RefreshToken, &text)
             .ok()
-            .ok_or(TokenError::Unavailable)
+            .ok_or(TokenError::Unavailable)?;
+        let owner = user.map(str::to_owned);
+        self.tokens
+            .save(&RefreshToken::new(id, expiry, linked).with_owner(client.id.clone(), owner))
+            .await?;
+        Ok(sealed)
     }
 }
 

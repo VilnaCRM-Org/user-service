@@ -86,7 +86,18 @@ async fn a_failing_signer_is_unavailable() {
 
     assert_eq!(
         fixture.issuance.issue(&confidential(), None, vec![]).await,
-        Err(TokenError::Unavailable)
+        Err(TokenError::Signing(SigningFailed))
+    );
+    assert!(fixture.tokens.saved.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_signing_failure_keeps_its_cause_for_the_log() {
+    let error = TokenError::Signing(SigningFailed);
+
+    assert_eq!(
+        shared_domain::error_chain(&error),
+        "the token endpoint could not answer: the access token could not be signed"
     );
 }
 

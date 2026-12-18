@@ -8,6 +8,7 @@
 //! pooler-safety`). A refresh token whose access token goes keeps its row and gets a null
 //! reference to it: the foreign key is `ON DELETE SET NULL`.
 
+use shared_infrastructure::persistence::sweep::sweep;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
@@ -61,33 +62,15 @@ impl PgOAuthReaper {
         Self { pool, batch }
     }
 
-    /// Deletes in batches what expired before `before` and returns how many rows went.
-    async fn sweep(
-        &self,
-        statement: &'static str,
-        before: OffsetDateTime,
-    ) -> Result<u64, sqlx::Error> {
-        let mut total = 0_u64;
-        loop {
-            let deleted = sqlx::query(statement)
-                .bind(before)
-                .bind(i64::from(self.batch))
-                .execute(&self.pool)
-                .await?
-                .rows_affected();
-            total = total.saturating_add(deleted);
-            if deleted < u64::from(self.batch) {
-                return Ok(total);
-            }
-        }
-    }
-
     /// Clears the tokens and codes that expired before `before`, one outcome per table. A table
     /// that fails does not stop the others.
     pub async fn reap(&self, before: OffsetDateTime) -> Vec<Outcome> {
         let mut outcomes = Vec::new();
         for table in TABLES {
-            outcomes.push((table.name, self.sweep(table.statement, before).await));
+            outcomes.push((
+                table.name,
+                sweep(&self.pool, table.statement, before, self.batch).await,
+            ));
         }
         outcomes
     }

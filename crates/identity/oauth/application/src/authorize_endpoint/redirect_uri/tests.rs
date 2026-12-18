@@ -44,6 +44,24 @@ fn an_ipv6_loopback_uri_may_change_its_port() {
     assert!(!is_registered("http://[::1:4000/cb", &known));
 }
 
+#[rstest]
+#[case::text_after_the_bracket("http://[::1]evil.com/cb")]
+#[case::text_after_the_port("http://127.0.0.1:80evil.com/cb")]
+#[case::text_after_the_bracketed_port("http://[::1]:80evil.com/cb")]
+#[case::a_port_that_is_not_a_number("http://127.0.0.1:port/cb")]
+fn a_malformed_authority_is_no_loopback_uri(#[case] requested: &str) {
+    let known = registered(&["http://127.0.0.1:8080/cb", "http://[::1]:3000/cb"]);
+
+    assert!(!is_registered(requested, &known));
+}
+
+#[test]
+fn an_empty_port_is_still_a_loopback_uri() {
+    let known = registered(&["http://127.0.0.1:8080/cb"]);
+
+    assert!(is_registered("http://127.0.0.1:/cb", &known));
+}
+
 #[test]
 fn the_userinfo_is_part_of_the_comparison() {
     let known = registered(&["http://user@127.0.0.1:3000/cb"]);
