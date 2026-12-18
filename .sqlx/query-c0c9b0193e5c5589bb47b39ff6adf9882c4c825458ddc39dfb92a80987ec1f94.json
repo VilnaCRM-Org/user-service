@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM processed_messages WHERE event_id = $1 AND event_type = $2 AND status = 'processing'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c0c9b0193e5c5589bb47b39ff6adf9882c4c825458ddc39dfb92a80987ec1f94"
+}

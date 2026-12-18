@@ -9,7 +9,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use shared_domain::Clock;
 use shared_domain::port::consumption::{Claim, MessageKey, ProcessedMessages, ProcessedStoreError};
-use sqlx::{PgPool, Row as _};
+use sqlx::PgPool;
 use time::OffsetDateTime;
 
 /// How long a message is leased and remembered.
@@ -78,14 +78,13 @@ impl PgProcessedMessages {
 
     /// Why a claim was refused: the status of the row that is there.
     async fn holder(&self, key: &MessageKey) -> Result<Claim, sqlx::Error> {
-        let row = sqlx::query(
+        let status = sqlx::query_scalar!(
             "SELECT status FROM processed_messages WHERE event_id = $1 AND event_type = $2",
+            key.event_id.as_uuid(),
+            &key.event_type,
         )
-        .bind(key.event_id.as_uuid())
-        .bind(&key.event_type)
         .fetch_optional(&self.pool)
         .await?;
-        let status: Option<String> = row.map(|row| row.try_get("status")).transpose()?;
         Ok(match status.as_deref() {
             Some("done") => Claim::Duplicate,
             _ => Claim::InFlight,
@@ -108,12 +107,12 @@ impl PgProcessedMessages {
     }
 
     async fn give_back(&self, key: &MessageKey) -> Result<(), sqlx::Error> {
-        sqlx::query(
+        sqlx::query!(
             "DELETE FROM processed_messages \
              WHERE event_id = $1 AND event_type = $2 AND status = 'processing'",
+            key.event_id.as_uuid(),
+            &key.event_type,
         )
-        .bind(key.event_id.as_uuid())
-        .bind(&key.event_type)
         .execute(&self.pool)
         .await?;
         Ok(())
