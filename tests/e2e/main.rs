@@ -1,7 +1,8 @@
 //! End-to-end suite: the Gherkin runner for the feature files of the repository.
 //!
-//! Only the files that `enabled-features.txt` lists run. A step that is undefined or skipped fails
-//! the run for an enabled file, and the run prints how many files are not enabled yet.
+//! The files that `enabled-features.txt` lists run, and so does every file that `pending-features.txt` does not list:
+//! only a PHP file whose story has not landed waits there. A step that is undefined or skipped fails the run for a
+//! file that runs, and the run prints how many files wait.
 
 #[cfg(test)]
 mod steps;
@@ -17,6 +18,7 @@ use world::AppWorld;
 
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../features");
 const ENABLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/enabled-features.txt");
+const PENDING: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/pending-features.txt");
 
 /// The file names of `text`: one per line, blank lines and `#` comments left out.
 fn listed(text: &str) -> BTreeSet<String> {
@@ -36,15 +38,26 @@ fn feature_files(directory: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The enabled files; a listed file that does not exist stops the run.
-fn enabled(available: &BTreeSet<String>) -> BTreeSet<String> {
-    let listed = listed(&fs::read_to_string(ENABLED).expect("enabled-features.txt is readable"));
+/// The files of one list; a listed file that does not exist stops the run.
+fn list(path: &str, name: &str, available: &BTreeSet<String>) -> BTreeSet<String> {
+    let listed = listed(&fs::read_to_string(path).unwrap_or_else(|_| panic!("{name} is readable")));
     let missing: Vec<&String> = listed.difference(available).collect();
     assert!(
         missing.is_empty(),
-        "enabled-features.txt lists files that do not exist in features/: {missing:?}"
+        "{name} lists files that do not exist in features/: {missing:?}"
     );
     listed
+}
+
+/// The files that run: the enabled ones and every one that is not pending.
+fn enabled(available: &BTreeSet<String>) -> BTreeSet<String> {
+    let enabled = list(ENABLED, "enabled-features.txt", available);
+    let pending = list(PENDING, "pending-features.txt", available);
+    available
+        .iter()
+        .filter(|name| enabled.contains(*name) || !pending.contains(*name))
+        .cloned()
+        .collect()
 }
 
 #[tokio::main]
@@ -52,7 +65,7 @@ async fn main() {
     let available = feature_files(FEATURES);
     let enabled = enabled(&available);
     println!(
-        "e2e: {} of {} feature files enabled, {} not enabled yet",
+        "e2e: {} of {} feature files run, {} wait for their story",
         enabled.len(),
         available.len(),
         available.len().saturating_sub(enabled.len())
