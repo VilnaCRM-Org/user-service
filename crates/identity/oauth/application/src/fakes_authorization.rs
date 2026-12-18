@@ -77,10 +77,7 @@ impl AuthorizationCodeRepository for FakeCodes {
         if self.failing_saves {
             return Err(OAuthStoreError);
         }
-        let mut stored = self.stored.lock().unwrap();
-        stored.retain(|known| known.id != code.id);
-        stored.push(code.clone());
-        drop(stored);
+        self.stored.lock().unwrap().push(code.clone());
         Ok(())
     }
 
