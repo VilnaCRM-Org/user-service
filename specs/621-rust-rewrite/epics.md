@@ -871,7 +871,7 @@ As notification-service, I want the unchanged account notification records, so t
 
 As an operator, I want expired rows removed on a schedule, so that tables stay small without affecting correctness.
 
-**Owns:** `crates/service/src/command/reap.rs`, `crates/identity/{user,oauth}/infrastructure/src/persistence/reaper.rs`, migration `20271303000000_add_expiry_indexes`.
+**Owns:** `crates/service/src/command/reap.rs`, `crates/identity/{user,oauth}/infrastructure/src/persistence/reaper.rs`. (The reaper uses the expiry indexes that the table migrations already create; a no-op migration was dropped because `migrate-rollback` must change the schema.)
 
 **Acceptance Criteria:**
 - **Given** expired and live rows in every expiry table of FR-7, **When** `service reap` runs, **Then** expired rows are removed in bounded batches and live rows are kept.
