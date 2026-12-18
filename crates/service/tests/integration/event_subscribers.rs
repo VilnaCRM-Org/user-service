@@ -47,7 +47,7 @@ fn id(number: u128) -> Uuid {
 fn registration(number: u128, email: &str) -> Registration {
     let user_id = id(number);
     let event_id = id(number.saturating_add(100));
-    let hash = "ab".repeat(32);
+    let hash = format!("{number:064x}");
     let context = EventContext {
         event_id,
         occurred_at: start(),
