@@ -5,6 +5,7 @@
 //! row behind. An address that an account owns already is not registered again: the existing
 //! account is returned in its place and no event is written for it.
 
+use futures_util::future::try_join_all;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use shared_domain::{Command, CommandHandler, Counter};
@@ -80,7 +81,7 @@ impl CreateUserBatchHandler {
         }
         let known = self.existing(&command.users).await?;
         let mut views = Vec::with_capacity(command.users.len());
-        let mut registrations = Vec::new();
+        let mut new_users = Vec::new();
         for user in command.users {
             if let Some(owner) = known
                 .iter()
@@ -90,8 +91,11 @@ impl CreateUserBatchHandler {
                 continue;
             }
             views.push(user.view());
-            registrations.push(self.single.prepare(user).await?);
+            new_users.push(user);
         }
+        // The passwords are hashed side by side; the hasher bounds how many run at once.
+        let registrations =
+            try_join_all(new_users.into_iter().map(|user| self.single.prepare(user))).await?;
         self.store(&registrations).await?;
         command.outcome.put(views);
         Ok(())

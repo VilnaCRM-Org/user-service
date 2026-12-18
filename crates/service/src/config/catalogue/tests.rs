@@ -109,6 +109,7 @@ const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
         "PASSKEY_ALLOWED_ORIGINS",
         "http://localhost,https://localhost,http://localhost:8080",
     ),
+    ("PASSWORD_HASH_COST", "15"),
     ("PASSKEY_CHALLENGE_TTL_SECONDS", "300"),
     ("PASSKEY_PRODUCTION_MONITORING_READY", "false"),
     ("PASSKEY_PRODUCTION_TRAFFIC_ENABLED", "false"),

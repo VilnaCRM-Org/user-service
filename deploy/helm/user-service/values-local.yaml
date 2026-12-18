@@ -16,6 +16,8 @@ secret:
 
 config:
   LOG_LEVEL: debug
+  # Bcrypt cost of new password hashes; PHP used 15 in prod, 12 in test (a hash of another cost is replaced at sign-in).
+  PASSWORD_HASH_COST: 4
 
 topologySpread:
   whenUnsatisfiable: ScheduleAnyway

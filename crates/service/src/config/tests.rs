@@ -740,6 +740,7 @@ fn the_defaults_of_every_group_are_the_documented_ones() {
     assert_eq!(config.auth.jwt_issuer, "vilnacrm-user-service");
     assert_eq!(config.auth.jwt_token_ttl, Duration::from_secs(3600));
     assert_eq!(config.auth.lockout_max_attempts, 20);
+    assert_eq!(config.auth.password_hash_cost, 15);
     assert!(!config.auth.oauth_enable_implicit_grant);
     assert!(!config.auth.oauth_authorize_implicit_consent);
     assert!(config.auth.oauth_persist_access_token);
@@ -813,6 +814,7 @@ fn every_group_accepts_valid_values() {
         ("JWT_ISSUER", "issuer"),
         ("AUTH_ACCESS_TOKEN_TTL_SECONDS", "120"),
         ("SIGNIN_LOCKOUT_MAX_ATTEMPTS", "5"),
+        ("PASSWORD_HASH_COST", "4"),
         ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "1"),
         ("OAUTH_ENABLE_IMPLICIT_GRANT", "1"),
         ("OAUTH_PERSIST_ACCESS_TOKEN", "false"),
@@ -845,6 +847,7 @@ fn every_group_accepts_valid_values() {
     assert_eq!(config.valkey.lockout_url(), "redis://lockout:6379/2");
     assert_eq!(config.valkey.command_timeout, Duration::from_millis(100));
     assert_eq!(config.auth.lockout_max_attempts, 5);
+    assert_eq!(config.auth.password_hash_cost, 4);
     assert!(config.auth.oauth_enable_implicit_grant);
     assert!(config.auth.oauth_authorize_implicit_consent);
     assert!(!config.auth.oauth_persist_access_token);
@@ -888,6 +891,9 @@ fn every_limiter_has_a_limit_by_default() {
 #[case("PASSWORD_RESET_RATE_LIMIT_INTERVAL", "soon")]
 #[case("VALKEY_URL", "http://cache:6379")]
 #[case("JWT_TOKEN_TTL", "0")]
+#[case("PASSWORD_HASH_COST", "3")]
+#[case("PASSWORD_HASH_COST", "32")]
+#[case("PASSWORD_HASH_COST", "fast")]
 #[case("SMTP_ENCRYPTION", "ssl")]
 #[case("AVATAR_STORAGE_DRIVER", "ftp")]
 #[case("GATEWAY_TRUSTED_CIDRS", "10.0.0.0/33")]

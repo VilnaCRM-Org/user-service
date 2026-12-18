@@ -88,7 +88,7 @@ use crate::http::AppState;
 use crate::http::rate_limit::{RateLimitState, gate};
 use crate::http::router::assemble;
 use crate::oauth_deletion::OAuthCredentialsCleanup;
-use sign_in::{SignInPorts, StoredPendingSessions, lockout_policy};
+use sign_in::{SignInPorts, StoredPendingSessions};
 use social::SocialPorts;
 use two_factor::TwoFactorPorts;
 
@@ -196,6 +196,14 @@ pub enum BootstrapError {
 /// The `Retry-After` hint of an unavailable Valkey.
 const VALKEY_RETRY_AFTER: Duration = Duration::from_secs(1);
 
+/// The hasher of every password of the service, at the bcrypt cost of the environment.
+#[must_use]
+pub fn password_hasher(config: &Config) -> Arc<dyn PasswordHasher> {
+    Arc::new(BcryptPasswordHasher::with_cost(
+        config.auth.password_hash_cost,
+    ))
+}
+
 /// The Valkey client of `url` with the timeouts of the configuration.
 fn valkey_store(config: &Config, url: String) -> Result<ValkeyStore, InvalidValkeyUrl> {
     ValkeyStore::new(ValkeySettings {
@@ -232,7 +240,7 @@ impl Adapters {
             config,
             config.valkey.lockout_url().to_owned(),
         )?);
-        let sign_in = SignInPorts::new(pool.clone(), lockout_store, lockout_policy(config));
+        let sign_in = SignInPorts::new(pool.clone(), lockout_store, config);
         let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), config)?;
         let social = SocialPorts::new(pool.clone(), Arc::<ValkeyStore>::clone(&valkey), config)?;
         let buckets: Arc<dyn TokenBucketStore> = valkey;
@@ -259,7 +267,7 @@ impl Adapters {
             pool: Some(pool),
             registrations,
             confirmations,
-            hasher: Arc::new(BcryptPasswordHasher::new()),
+            hasher: password_hasher(config),
             sign_in,
             account_remover: Arc::new(account_remover),
             two_factor,

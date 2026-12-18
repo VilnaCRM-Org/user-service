@@ -207,6 +207,7 @@ tests:
     set:
       config:
         USER_BATCH_MAX_SIZE: 50
+        PASSWORD_HASH_COST: 15
         PASSKEY_PRODUCTION_TRAFFIC_ENABLED: true
     asserts:
       - equal:
@@ -227,6 +228,9 @@ tests:
       - equal:
           path: data.USER_BATCH_MAX_SIZE
           value: '50'
+      - equal:
+          path: data.PASSWORD_HASH_COST
+          value: '15'
       - equal:
           path: data.PASSKEY_PRODUCTION_TRAFFIC_ENABLED
           value: 'true'

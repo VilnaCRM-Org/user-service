@@ -18,6 +18,8 @@ keys:
 
 config:
   LOG_LEVEL: info
+  # Bcrypt cost of new password hashes; PHP used 15 in prod, 12 in test (a hash of another cost is replaced at sign-in).
+  PASSWORD_HASH_COST: 15
   CORS_ALLOW_ORIGIN: '^https://app\.vilnacrm\.com$'
   PASSKEY_RP_ID: vilnacrm.com
   PASSKEY_ALLOWED_ORIGINS: https://app.vilnacrm.com

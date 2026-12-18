@@ -1,13 +1,17 @@
 //! Password hashing with bcrypt.
 
 use std::str::FromStr as _;
+use std::sync::OnceLock;
+
+use tokio::sync::Semaphore;
 
 use user_domain::credential::{HashingFailed, PasswordHasher};
 
-/// The bcrypt cost of every new hash.
-pub const BCRYPT_COST: u32 = 12;
+/// The bcrypt cost of a hasher that is not given one: the cost of the PHP service in production.
+/// The service reads the cost of its environment from `PASSWORD_HASH_COST`.
+pub const BCRYPT_COST: u32 = 15;
 
-/// Hashes passwords with bcrypt on a blocking thread, at cost 12 unless a test asks for another.
+/// Hashes passwords with bcrypt on a blocking thread, at the configured cost.
 ///
 /// Hashes of the PHP service (`$2y$`) and new hashes (`$2b$`) verify alike; a hash of another cost
 /// or another algorithm verifies when it can and reports that it needs a re-hash. Like PHP, the
@@ -24,13 +28,13 @@ impl Default for BcryptPasswordHasher {
 }
 
 impl BcryptPasswordHasher {
-    /// Creates the hasher with the production cost, [`BCRYPT_COST`].
+    /// Creates the hasher with the default cost, [`BCRYPT_COST`].
     #[must_use]
     pub const fn new() -> Self {
         Self::with_cost(BCRYPT_COST)
     }
 
-    /// Creates a hasher of another cost, which tests use to keep hashing fast.
+    /// Creates a hasher of the cost of the environment.
     #[must_use]
     pub const fn with_cost(cost: u32) -> Self {
         Self { cost }
@@ -77,12 +81,31 @@ impl PasswordHasher for BcryptPasswordHasher {
     }
 }
 
-/// Runs `work` on a blocking thread.
+/// The most bcrypt computations that run at once: one per CPU, so that a burst of sign-ins queues
+/// instead of filling the blocking pool of the runtime (512 threads) with CPU-bound work.
+fn permits() -> &'static Semaphore {
+    static PERMITS: OnceLock<Semaphore> = OnceLock::new();
+    PERMITS.get_or_init(|| {
+        Semaphore::new(std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get))
+    })
+}
+
+/// Runs `work` on a blocking thread, at most one per CPU at a time.
 pub(super) async fn run_blocking<T, F>(work: F) -> Result<T, HashingFailed>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
+    run_bounded(permits(), work).await
+}
+
+/// Runs `work` on a blocking thread once `limit` has a permit; the permit is held until it ends.
+pub(super) async fn run_bounded<T, F>(limit: &Semaphore, work: F) -> Result<T, HashingFailed>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    let _permit = limit.acquire().await.map_err(failed)?;
     tokio::task::spawn_blocking(work).await.map_err(failed)
 }
 

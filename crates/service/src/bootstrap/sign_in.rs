@@ -17,7 +17,7 @@ use user_application::http::sign_in::cookie::AuthCookie;
 use user_domain::credential::{PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::lockout::{LockoutPolicy, LockoutStore};
 use user_domain::session::{SessionSignOut, SessionStore};
-use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
+use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::lockout::KeyValueLockoutStore;
 use user_infrastructure::persistence::sessions::PgSessionStore;
 use user_infrastructure::persistence::sign_out::PgSessionSignOut;
@@ -55,12 +55,12 @@ pub const fn lockout_policy(config: &Config) -> LockoutPolicy {
 impl SignInPorts {
     /// The ports over `pool` and over `store`, which holds the lockout counters.
     #[must_use]
-    pub fn new(pool: PgPool, store: Arc<dyn KeyValueStore>, policy: LockoutPolicy) -> Self {
+    pub fn new(pool: PgPool, store: Arc<dyn KeyValueStore>, config: &Config) -> Self {
         Self {
             sessions: Arc::new(PgSessionStore::new(pool.clone())),
             sign_out: Arc::new(PgSessionSignOut::new(pool)),
-            lockout: Arc::new(KeyValueLockoutStore::new(store, policy)),
-            passwords: Arc::new(BcryptPasswordHasher::new()),
+            lockout: Arc::new(KeyValueLockoutStore::new(store, lockout_policy(config))),
+            passwords: super::password_hasher(config),
             tokens: Arc::new(RandomTokenGenerator::new()),
             token_hashes: Arc::new(Sha256TokenHash::new()),
         }
@@ -75,11 +75,7 @@ impl SignInPorts {
         config: &Config,
         store: Arc<dyn KeyValueStore>,
     ) -> Result<Self, BootstrapError> {
-        Ok(Self::new(
-            connect_lazy(&config.database)?,
-            store,
-            lockout_policy(config),
-        ))
+        Ok(Self::new(connect_lazy(&config.database)?, store, config))
     }
 
     /// The same ports with the sessions read from `sessions`, which a test replaces.
