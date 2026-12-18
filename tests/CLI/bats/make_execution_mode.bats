@@ -54,7 +54,7 @@ setup_file() {
   STRUCTURIZR_PORT="$(free_port)"
   export DB_PORT APP_PORT STRUCTURIZR_PORT
   while IFS= read -r line; do
-    export "${line}"
+    export "${line?}"
   done < <(fresh_ports)
   # An image that an earlier `make start` of this checkout built is reused; otherwise `make start` builds it.
   if [[ -z "${DEV_IMAGE:-}" ]]; then

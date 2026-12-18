@@ -59,7 +59,7 @@ setup_file() {
   STRUCTURIZR_PORT="$(free_port)"
   export DB_PORT APP_PORT STRUCTURIZR_PORT
   while IFS= read -r line; do
-    export "${line}"
+    export "${line?}"
   done < <(fresh_ports)
   ALT_DB_PORT="$(free_port)"
   export ALT_DB_PORT
@@ -215,7 +215,8 @@ listening_entries() {
 # --- a second project ------------------------------------------------------------------------------------------
 
 @test "a second project creates containers named after it and is removed with its volumes" {
-  run env PROJECT_NAME="${ALT_PROJECT}" DB_PORT="${ALT_DB_PORT}" $(fresh_ports) \
+  mapfile -t ports < <(fresh_ports)
+  run env PROJECT_NAME="${ALT_PROJECT}" DB_PORT="${ALT_DB_PORT}" "${ports[@]}" \
     make --no-print-directory start-deps
   assert_success
   run docker ps --all --filter "label=com.docker.compose.project=${ALT_PROJECT}" --format '{{.Names}}'
@@ -275,8 +276,9 @@ services:
       start_interval: 1s
 OVERRIDE
   # Every published port is its own (the stack of the first test holds the others) and is drawn right before use.
+  mapfile -t ports < <(fresh_ports)
   run env PROJECT_NAME="${SICK_PROJECT}" DB_PORT="$(free_port)" APP_PORT="$(free_port)" \
-    STRUCTURIZR_PORT="$(free_port)" $(fresh_ports) \
+    STRUCTURIZR_PORT="$(free_port)" "${ports[@]}" \
     COMPOSE_FILE="docker-compose.yml:docker-compose.override.yml:${tmp}/unhealthy.yml" BUILD_IMAGE=0 \
     make --no-print-directory start
   assert_failure
@@ -289,7 +291,8 @@ OVERRIDE
 # bats test_tags=slow
 @test "make start-deps with DB_PORT set to an occupied port exits non-zero" {
   # The port of the running development database is occupied; the second project cannot publish it.
-  run env PROJECT_NAME="${BUSY_PROJECT}" DB_PORT="${DB_PORT}" $(fresh_ports) \
+  mapfile -t ports < <(fresh_ports)
+  run env PROJECT_NAME="${BUSY_PROJECT}" DB_PORT="${DB_PORT}" "${ports[@]}" \
     make --no-print-directory start-deps
   assert_failure
   _remove_project "${BUSY_PROJECT}"
