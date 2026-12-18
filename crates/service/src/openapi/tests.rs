@@ -75,14 +75,14 @@ fn documents_every_operation(
     "post",
     "confirm_2fa_http",
     "Authentication",
-    ("Confirm two-factor authentication setup", "Validates TOTP code, enables 2FA, generates recovery codes, and revokes other sessions.", "200 401 409 422 500")
+    ("Confirm two-factor authentication setup", "Validates TOTP code, enables 2FA, generates recovery codes, and revokes other sessions.", "200 401 409 415 422 500")
 )]
 #[case(
     "/api/2fa/disable",
     "post",
     "disable_2fa_http",
     "Authentication",
-    ("Disable two-factor authentication", "Verifies TOTP or recovery code, disables 2FA, clears secret, and deletes all recovery codes.", "204 401 403 422 500")
+    ("Disable two-factor authentication", "Verifies TOTP or recovery code, disables 2FA, clears secret, and deletes all recovery codes.", "204 401 403 415 422 500")
 )]
 #[case(
     "/api/2fa/recovery-codes",
@@ -391,4 +391,51 @@ fn documents_the_start_of_a_social_link_as_the_snapshot_does() {
     let schema = &operation["responses"]["200"]["content"]["application/json"]["schema"];
     assert_eq!(schema["properties"]["authorization_url"]["format"], "uri");
     assert_eq!(schema["required"], json!(["authorization_url"]));
+}
+
+/// The operations whose handler reads a JSON body through the shared extractor, which answers 415
+/// for any other media type.
+const JSON_BODY_OPERATIONS: [(&str, &str); 15] = [
+    ("/api/users", "post"),
+    ("/api/users/batch", "post"),
+    ("/api/users/confirm", "patch"),
+    ("/api/reset-password", "post"),
+    ("/api/reset-password/confirm", "post"),
+    ("/api/signin", "post"),
+    ("/api/signin/2fa", "post"),
+    ("/api/token", "post"),
+    ("/api/2fa/confirm", "post"),
+    ("/api/2fa/disable", "post"),
+    ("/api/passkeys/signup/options", "post"),
+    ("/api/passkeys/signup/complete", "post"),
+    ("/api/passkeys/signin/options", "post"),
+    ("/api/passkeys/signin/complete", "post"),
+    ("/api/passkeys/register/complete", "post"),
+];
+
+#[test]
+fn documents_the_415_problem_of_every_json_body_operation() {
+    let json = json_document();
+    for (path, method) in JSON_BODY_OPERATIONS {
+        let response = &json["paths"][path][method]["responses"]["415"];
+
+        assert_eq!(response["description"], "Unsupported media type", "{path}");
+        assert_eq!(
+            response["content"]["application/problem+json"]["schema"]["$ref"],
+            "#/components/schemas/Problem",
+            "{method} {path}"
+        );
+    }
+}
+
+#[test]
+fn documents_the_problem_401_of_the_authorize_operation_next_to_the_oauth_error() {
+    let json = json_document();
+    let content = &json["paths"]["/api/oauth/authorize"]["get"]["responses"]["401"]["content"];
+
+    assert_eq!(
+        content["application/problem+json"]["schema"]["$ref"],
+        "#/components/schemas/Problem"
+    );
+    assert!(content["application/json"]["schema"].is_object());
 }

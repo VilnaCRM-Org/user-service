@@ -104,6 +104,7 @@ impl CompleteTwoFactorRequest {
         (status = 200, description = "2FA completed successfully"),
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Invalid or expired 2FA session/code"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

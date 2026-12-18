@@ -208,6 +208,7 @@ pub async fn passkey_register_options_http(
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Authentication required or invalid passkey challenge"),
         (status = 409, description = "Passkey credential is already registered"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 503, description = "Production passkey traffic disabled until monitoring is ready", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),

@@ -105,9 +105,11 @@ struct AuthorizeError {
         ),
         (
             status = 401,
-            description = "Invalid client credentials",
-            body = inline(AuthorizeError),
-            content_type = "application/json"
+            description = "Invalid client credentials, or authentication required",
+            content(
+                (inline(AuthorizeError) = "application/json"),
+                (Problem = "application/problem+json"),
+            )
         ),
         (
             status = 500,

@@ -74,6 +74,7 @@ pub async fn request(
         (status = 204, description = "Password reset request accepted"),
         (status = 400, description = "Invalid request payload"),
         (status = 404, description = "User not found"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 429, description = "Password reset rate limit exceeded"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),

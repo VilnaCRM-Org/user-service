@@ -68,6 +68,7 @@ impl RefreshTokenOutput {
         (status = 200, description = "Tokens refreshed successfully"),
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Invalid, expired, or revoked refresh token"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

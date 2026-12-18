@@ -192,6 +192,7 @@ impl CompletePasskeySignIn {
     responses(
         (status = 200, description = "Passkey request options generated", body = inline(PasskeySignInOptionsOutput), content_type = "application/json"),
         (status = 400, description = "Invalid request payload"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 503, description = "Production passkey traffic disabled until monitoring is ready", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
@@ -247,6 +248,7 @@ pub async fn passkey_signin_options_http(
         (status = 200, description = "Passkey sign-in completed", body = inline(PasskeySignInOutput), content_type = "application/json"),
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Invalid passkey credential or challenge"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 503, description = "Production passkey traffic disabled until monitoring is ready", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),

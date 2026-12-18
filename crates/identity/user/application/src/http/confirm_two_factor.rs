@@ -54,6 +54,7 @@ impl std::fmt::Debug for RecoveryCodesOutput {
         (status = 200, description = "2FA confirmed, recovery codes returned"),
         (status = 401, description = "Invalid code or authentication required"),
         (status = 409, description = "Two-factor authentication is already enabled"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
