@@ -64,8 +64,19 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["use_pem", "aws_lc_rs"] }
 kamadak-exif = "0.6.2"
 # SMTP over rustls with aws-lc-rs, never native-tls or openssl; the message is composed in `shared-infrastructure` (the `builder` feature needs the 0BSD `quoted_printable`).
-lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "webpki-roots", "hostname"] }
-minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "multi_template"] }
+lettre = { version = "0.11.26", default-features = false, features = [
+    "builder",
+    "smtp-transport",
+    "tokio1",
+    "tokio1-rustls",
+    "aws-lc-rs",
+    "webpki-roots",
+    "hostname",
+] }
+minijinja = { version = "3.1.0", default-features = false, features = [
+    "builtins",
+    "multi_template",
+] }
 krafka = { version = "=0.32.1", default-features = false, features = ["rustls-aws-lc-rs"] }
 moka = { version = "0.12.16", features = ["future"] }
 # OpenFeature over OFREP to the GO Feature Flag relay.
@@ -109,7 +120,12 @@ tokio = { version = "1.54.1", features = [
 ] }
 totp-rs = { version = "6.0.0", default-features = false, features = ["std"] }
 tower = { version = "0.5.3", features = ["util"] }
-regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl", "perf"] }
+regex = { version = "1", default-features = false, features = [
+    "std",
+    "unicode-case",
+    "unicode-perl",
+    "perf",
+] }
 tower-http = { version = "0.7.1", features = ["trace", "request-id", "catch-panic", "set-header"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json", "env-filter"] }
