@@ -5,6 +5,8 @@ mod bootstrap;
 #[cfg(test)]
 mod check_config;
 #[cfg(test)]
+mod event_subscribers;
+#[cfg(test)]
 mod export;
 #[cfg(test)]
 mod healthcheck;

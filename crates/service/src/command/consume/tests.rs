@@ -37,9 +37,14 @@ fn an_invalid_configuration_is_rejected_with_status_2() {
     assert_eq!(status, ExitCode::from(2));
 }
 
-#[test]
-fn no_subscriber_is_registered_yet() {
-    assert!(handlers().is_empty());
+#[tokio::test]
+async fn the_subscribers_are_registered_over_the_real_adapters() {
+    let worker = settings();
+    let pool = connect_lazy(&worker.database).unwrap();
+
+    let registered = handlers(&worker, &pool, Arc::new(PrometheusMetrics::new())).unwrap();
+
+    assert_eq!(registered.len(), 5);
 }
 
 #[tokio::test]
@@ -47,7 +52,21 @@ async fn the_consumer_is_built_without_contacting_anything() {
     let worker = settings();
     let pool = connect_lazy(&worker.database).unwrap();
 
-    let _built = consumer(&worker, pool, Arc::new(PrometheusMetrics::new()));
+    let built = consumer(&worker, pool, Arc::new(PrometheusMetrics::new()));
+
+    assert!(built.is_ok());
+}
+
+#[tokio::test]
+async fn an_avatar_directory_that_cannot_be_created_fails_the_build_of_the_consumer() {
+    let mut worker = settings();
+    worker.avatars.storage_driver = "local".to_owned();
+    worker.avatars.storage_path = "/proc/no-such-directory/avatars".to_owned();
+    let pool = connect_lazy(&worker.database).unwrap();
+
+    let built = consumer(&worker, pool, Arc::new(PrometheusMetrics::new()));
+
+    assert!(built.is_err());
 }
 
 #[tokio::test]
@@ -94,7 +113,7 @@ fn the_body_runs_the_consumer() {
 fn a_consumer_with_a_valid_configuration_starts_and_stops_on_a_signal() {
     let pid = std::process::id().to_string();
     let sender = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(700));
+        std::thread::sleep(Duration::from_millis(700));
         std::process::Command::new("kill")
             .args(["-s", "TERM", &pid])
             .status()

@@ -1,0 +1,130 @@
+//! The subscribers of `user.events.v1` and the registry that `service consume` is built with.
+//!
+//! The consumer calls one handler per event type, and the log of the processed messages makes a
+//! second delivery of an `(event_id, event_type)` a no-op. Several subscribers of one event type
+//! run as one handler ([`FanOut`]); each is counted under its own name when it fails, and a retry
+//! of the message runs them all again, so every subscriber gives the same result the second time.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use shared_application::consumer::{
+    ConsumedMessage, HandlerError, HandlerRegistry, MessageHandler,
+};
+use shared_domain::Metrics;
+use shared_domain::port::storage::ObjectStore;
+use user_application::subscriber::avatar_cleanup::{self, AvatarCleanup};
+use user_application::subscriber::mail_records_cleanup::{self, MailRecordsCleanup};
+use user_application::subscriber::metrics::{self, BusinessMetric, COUNTED, FailureCounted};
+use user_domain::mail_records::MailRecords;
+
+/// What the subscribers act on.
+#[derive(Debug, Clone)]
+pub struct SubscriberPorts {
+    /// Keeps the avatar images.
+    pub store: Arc<dyn ObjectStore>,
+    /// The mail records of the users.
+    pub mail_records: Arc<dyn MailRecords>,
+    /// Where the business metrics and the failures of the subscribers are counted.
+    pub metrics: Arc<dyn Metrics>,
+}
+
+/// Runs every handler of one event type, in the order they were registered.
+///
+/// A failure of one does not stop the others. When several fail, a transient failure wins over a
+/// permanent one, because another attempt can still help the subscriber that failed transiently.
+#[derive(Debug)]
+pub struct FanOut {
+    handlers: Vec<Arc<dyn MessageHandler>>,
+}
+
+impl FanOut {
+    /// The handler that runs `handlers`.
+    #[must_use]
+    pub fn new(handlers: Vec<Arc<dyn MessageHandler>>) -> Self {
+        Self { handlers }
+    }
+}
+
+/// The failure to report when `next` follows `current`.
+fn weightier(current: Option<HandlerError>, next: HandlerError) -> HandlerError {
+    match current {
+        Some(transient @ HandlerError::Transient(_)) => transient,
+        _ => next,
+    }
+}
+
+#[async_trait::async_trait]
+impl MessageHandler for FanOut {
+    async fn handle(&self, message: &ConsumedMessage) -> Result<(), HandlerError> {
+        let mut failure = None;
+        for handler in &self.handlers {
+            if let Err(error) = handler.handle(message).await {
+                failure = Some(weightier(failure, error));
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+}
+
+/// One subscriber and the event type it is registered for.
+struct Registration {
+    event_type: &'static str,
+    handler: Arc<dyn MessageHandler>,
+}
+
+/// The subscribers of this service. The stories that own another one add its line here.
+fn registrations(ports: &SubscriberPorts) -> Vec<Registration> {
+    let counted = |name, handler: Arc<dyn MessageHandler>| -> Arc<dyn MessageHandler> {
+        Arc::new(FailureCounted::new(
+            name,
+            handler,
+            Arc::clone(&ports.metrics),
+        ))
+    };
+    let mut all = vec![
+        Registration {
+            event_type: AvatarCleanup::event_type(),
+            handler: counted(
+                avatar_cleanup::SUBSCRIBER,
+                Arc::new(AvatarCleanup::new(Arc::clone(&ports.store))),
+            ),
+        },
+        Registration {
+            event_type: MailRecordsCleanup::event_type(),
+            handler: counted(
+                mail_records_cleanup::SUBSCRIBER,
+                Arc::new(MailRecordsCleanup::new(Arc::clone(&ports.mail_records))),
+            ),
+        },
+    ];
+    all.extend(COUNTED.iter().map(|(event_type, counter)| Registration {
+        event_type,
+        handler: counted(
+            metrics::SUBSCRIBER,
+            Arc::new(BusinessMetric::new(Arc::clone(&ports.metrics), *counter)),
+        ),
+    }));
+    all
+}
+
+/// The handlers of the consumer, one registration per event type.
+#[must_use]
+pub fn registry(ports: &SubscriberPorts) -> HandlerRegistry {
+    let mut by_type: BTreeMap<&str, Vec<Arc<dyn MessageHandler>>> = BTreeMap::new();
+    for registration in registrations(ports) {
+        by_type
+            .entry(registration.event_type)
+            .or_default()
+            .push(registration.handler);
+    }
+    by_type.into_iter().fold(
+        HandlerRegistry::new(),
+        |registry, (event_type, handlers)| {
+            registry.with(event_type, Arc::new(FanOut::new(handlers)))
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests;

@@ -134,8 +134,8 @@ pub struct ManagementArgs {
     pub app_management_port: Option<String>,
 }
 
-/// Settings of the worker commands: the log filter, the database, Kafka and the management
-/// listener.
+/// Settings of the worker commands: the log filter, the database, Kafka, the avatar storage and
+/// the management listener.
 #[derive(Debug, Clone, Default, Args)]
 pub struct WorkerArgs {
     /// `tracing` filter directives of the log output (default `info`).
@@ -147,6 +147,9 @@ pub struct WorkerArgs {
     /// Kafka and event delivery.
     #[command(flatten)]
     pub kafka: KafkaArgs,
+    /// Where avatars are stored: the subscriber of a deleted account removes the object.
+    #[command(flatten)]
+    pub avatars: AvatarsArgs,
     /// Where the worker serves `/metrics`.
     #[command(flatten)]
     pub management: ManagementArgs,

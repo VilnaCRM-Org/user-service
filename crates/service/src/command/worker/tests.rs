@@ -4,6 +4,7 @@ use shared_domain::{Counter, Label, Metrics as _};
 
 use super::*;
 use crate::cli::{DatabaseArgs, ManagementArgs, WorkerArgs};
+use crate::config::avatars::AvatarsArgs;
 
 pub(crate) fn settings() -> WorkerSettings {
     WorkerSettings::from_args(&WorkerArgs {
@@ -11,6 +12,16 @@ pub(crate) fn settings() -> WorkerSettings {
             url: Some("postgres://app:pw@127.0.0.1:1/app".to_owned()),
             acquire_timeout: Some("100ms".to_owned()),
             ..DatabaseArgs::default()
+        },
+        avatars: AvatarsArgs {
+            storage_driver: Some("local".to_owned()),
+            storage_path: Some(
+                std::env::temp_dir()
+                    .join("user-service-worker-tests-avatars")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            ..AvatarsArgs::default()
         },
         management: ManagementArgs {
             app_host: Some("127.0.0.1".to_owned()),

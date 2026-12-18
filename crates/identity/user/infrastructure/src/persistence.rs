@@ -8,6 +8,7 @@ pub mod account_removal;
 pub mod confirmation_tokens;
 pub mod confirmations;
 pub mod email_change_requests;
+pub mod mail_records;
 pub mod passkey_challenges;
 pub mod passkey_credentials;
 pub mod passkey_sign_up;
@@ -33,6 +34,7 @@ pub use confirmations::PgConfirmationStore;
 pub use email_change_requests::{
     EmailChangeRequestsCleanup, PgEmailChangeRequests, PgEmailChangeTokens,
 };
+pub use mail_records::PgMailRecords;
 pub use passkey_challenges::PgPasskeyChallenges;
 pub use passkey_credentials::{
     PasskeyCredentialsCleanup, PasskeyCredentialsReset, PgPasskeyCredentials,

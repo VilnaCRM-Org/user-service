@@ -93,7 +93,7 @@ use social::SocialPorts;
 use two_factor::TwoFactorPorts;
 
 mod access_tokens;
-mod avatars;
+pub mod avatars;
 pub mod complete_two_factor;
 mod oauth;
 mod passkey;
