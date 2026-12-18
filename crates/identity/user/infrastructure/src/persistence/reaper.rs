@@ -4,7 +4,7 @@
 //! correctness never depends on it. One table is cleared in bounded batches: each batch is one
 //! `DELETE` statement over the rows that a locking `SELECT ... SKIP LOCKED` picked by `ctid`, so it
 //! is its own short transaction, never waits for a row a writer holds and needs no session state
-//! (`make pooler-safety`). A batch that deleted fewer rows than its size ends the table.
+//! (`make pooler-safety`). A batch that deleted fewer rows than its size, or none, ends the table.
 //!
 //! The windows follow the PHP service: the Mongo TTL indexes of `pending_two_factor`,
 //! `passkey_challenges` and `processed_messages` removed a row at its `expires_at` (here the first
@@ -13,6 +13,7 @@
 
 use std::time::Duration;
 
+use shared_infrastructure::persistence::sweep::sweep;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
@@ -103,28 +104,6 @@ pub fn cutoff(before: OffsetDateTime, window: Duration) -> OffsetDateTime {
         .ok()
         .and_then(|span| before.checked_sub(span))
         .unwrap_or(OffsetDateTime::UNIX_EPOCH)
-}
-
-/// Deletes in batches of `batch` rows what `statement` selects and returns how many rows went.
-async fn sweep(
-    pool: &PgPool,
-    statement: &'static str,
-    cutoff: OffsetDateTime,
-    batch: u32,
-) -> Result<u64, sqlx::Error> {
-    let mut total = 0_u64;
-    loop {
-        let deleted = sqlx::query(statement)
-            .bind(cutoff)
-            .bind(i64::from(batch))
-            .execute(pool)
-            .await?
-            .rows_affected();
-        total = total.saturating_add(deleted);
-        if deleted < u64::from(batch) {
-            return Ok(total);
-        }
-    }
 }
 
 /// The reaper over the pool.

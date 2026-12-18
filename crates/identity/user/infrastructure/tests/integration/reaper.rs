@@ -347,3 +347,19 @@ async fn every_expiry_column_has_an_index(pool: PgPool) {
         assert!(indexed, "{table}.{column} has no index");
     }
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_batch_of_zero_ends_after_one_run_and_deletes_nothing(pool: PgPool) {
+    insert(&pool, "auth_sessions", "old", ago(days(1))).await;
+
+    let outcomes = tokio::time::timeout(Duration::from_secs(10), reaper(&pool, 0).reap(before()))
+        .await
+        .expect("a batch of zero must not spin");
+
+    assert!(
+        outcomes
+            .iter()
+            .all(|(_table, outcome)| matches!(outcome, Ok(0)))
+    );
+    assert_eq!(count(&pool, "auth_sessions").await, 1);
+}
