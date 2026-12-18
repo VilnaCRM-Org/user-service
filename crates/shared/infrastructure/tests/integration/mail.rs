@@ -182,6 +182,11 @@ async fn a_delivery_whose_last_attempt_lease_ran_out_is_failed_lease_expired(poo
             Some(FailureReason::LeaseExpired.name().to_owned())
         )
     );
+    let payload: String = sqlx::query_scalar("SELECT payload FROM mail_deliveries")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(payload, "", "a settled delivery keeps no sealed payload");
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -239,6 +244,11 @@ async fn every_outcome_is_recorded_against_the_claim(pool: PgPool) {
     );
     assert_eq!(status_of(&pool, 3).await.0, "sent");
     assert!(store.claim(TERMS).await.unwrap().is_none());
+    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mail_deliveries WHERE payload <> ''")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, 0, "a settled delivery keeps no sealed payload");
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

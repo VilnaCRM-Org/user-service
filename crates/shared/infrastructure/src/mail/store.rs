@@ -138,7 +138,7 @@ impl PgMailDeliveryStore {
         let now = self.now();
         sqlx::query(
             "UPDATE mail_deliveries SET status = 'failed', failure_reason = 'lease_expired', \
-             lease_until = NULL, settled_at = $1, updated_at = $1 \
+             lease_until = NULL, settled_at = $1, updated_at = $1, payload = '' \
              WHERE status = 'pending' AND lease_until <= $1 AND attempts >= $2",
         )
         .bind(now)
@@ -189,7 +189,8 @@ impl PgMailDeliveryStore {
     }
 
     /// Closes the row of `claim` as `status` (with the reason of a failure), while this worker
-    /// still holds it.
+    /// still holds it. The sealed payload goes with the delivery: it holds the raw token and the
+    /// recipient, and nothing reads a settled row but the counts.
     async fn close(
         &self,
         claim: &Claim,
@@ -198,7 +199,7 @@ impl PgMailDeliveryStore {
     ) -> Result<bool, sqlx::Error> {
         let result = sqlx::query(
             "UPDATE mail_deliveries SET status = $4, failure_reason = $5, lease_until = NULL, \
-             settled_at = $3, updated_at = $3 \
+             settled_at = $3, updated_at = $3, payload = '' \
              WHERE id = $1 AND fence = $2 AND status = 'pending'",
         )
         .bind(claim.id.as_uuid())
