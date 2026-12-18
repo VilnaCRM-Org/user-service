@@ -3165,6 +3165,7 @@ dependencies = [
  "subtle",
  "test-support",
  "time",
+ "tokio",
  "tracing",
 ]
 

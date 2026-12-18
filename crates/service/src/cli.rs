@@ -93,7 +93,10 @@ impl Command {
 /// Arguments of `reap`.
 #[derive(Debug, Clone, Args)]
 pub struct ReapArgs {
-    /// Delete only the rows older than this instant (RFC 3339); the retention of each table when absent.
+    /// The worker settings.
+    #[command(flatten)]
+    pub worker: WorkerArgs,
+    /// Delete only the rows that ended before this instant (RFC 3339, not in the future); now when absent.
     #[arg(long)]
     pub before: Option<String>,
 }

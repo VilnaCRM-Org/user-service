@@ -138,7 +138,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `OUTBOX_POLL_INTERVAL_MS` | `1000` | Milliseconds the relay waits when a round found nothing to publish or the broker failed |
 | `WORKER_HEARTBEAT_FILE` | `/tmp/user-service-worker.heartbeat` | File that a worker loop touches once per round; `service healthcheck --worker` reads its age |
 | `WORKER_HEARTBEAT_MAX_AGE_SECONDS` | `60` | Seconds after which the heartbeat file of a worker counts as stale |
-| `OUTBOX_PUBLISHED_RETENTION_DAYS` | `7` | Days a published outbox row is kept before `reap` removes it |
+| `OUTBOX_PUBLISHED_RETENTION_DAYS` | `14` | Days a published outbox row is kept before `reap` removes it |
 | `CONSUMER_MAX_ATTEMPTS` | `3` | Handling attempts of one message, the first included, before it goes to the dead-letter topic |
 | `CONSUMER_POLL_WAIT_MS` | `1000` | Milliseconds one poll of the consumer waits for records, and its rest after a failed poll |
 | `FEATURE_FLAGS_OFREP_URL` | empty | Base URL of the OFREP flag relay; every flag takes its default when empty |

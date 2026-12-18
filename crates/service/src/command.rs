@@ -18,8 +18,8 @@ pub mod export;
 pub mod healthcheck;
 pub mod mail_relay;
 pub mod migrate;
-pub mod not_wired;
 pub mod outbox_relay;
+pub mod reap;
 pub mod redrive;
 pub mod replay_outbox;
 pub mod routes_export;
@@ -51,7 +51,7 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
         Command::ReplayOutbox(args) => replay_outbox::run(&args, stdout, stderr),
         #[cfg(feature = "test-fixtures")]
         Command::SeedOauthClient(args) => seed_oauth_client::run(&args, stdout, stderr),
-        unwired @ Command::Reap(_) => not_wired::run(unwired.name(), stderr),
+        Command::Reap(args) => reap::run(&args, stdout, stderr),
     }
 }
 

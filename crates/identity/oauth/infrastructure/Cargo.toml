@@ -21,6 +21,7 @@ time.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+tokio.workspace = true
 shared-infrastructure.workspace = true
 test-support.workspace = true
 

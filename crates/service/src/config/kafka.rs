@@ -49,7 +49,7 @@ group! {
             "File that a worker loop touches once per round; `service healthcheck --worker` reads its age";
         worker_heartbeat_max_age: Duration = "WORKER_HEARTBEAT_MAX_AGE_SECONDS" "worker-heartbeat-max-age-seconds", Fallback::Value("60"), read::seconds(1..=3600),
             "Seconds after which the heartbeat file of a worker counts as stale";
-        outbox_retention_days: u32 = "OUTBOX_PUBLISHED_RETENTION_DAYS" "outbox-published-retention-days", Fallback::Value("7"), read::int(1..=365),
+        outbox_retention_days: u32 = "OUTBOX_PUBLISHED_RETENTION_DAYS" "outbox-published-retention-days", Fallback::Value("14"), read::int(1..=365),
             "Days a published outbox row is kept before `reap` removes it";
         consumer_max_attempts: u32 = "CONSUMER_MAX_ATTEMPTS" "consumer-max-attempts", Fallback::Value("3"), read::int(1..=20),
             "Handling attempts of one message, the first included, before it goes to the dead-letter topic";

@@ -317,6 +317,7 @@ fn healthcheck_reads_the_heartbeat_of_a_worker() {
 #[case(&["mail-relay"], "mail-relay")]
 #[case(&["consume"], "consume")]
 #[case(&["reap"], "reap")]
+#[case(&["reap", "--before", "2027-01-01T00:00:00Z"], "reap")]
 #[case(&["redrive", "--topic", "t", "--limit", "1"], "redrive")]
 #[case(&["replay-outbox", "--from", "a", "--to", "b"], "replay-outbox")]
 fn every_subcommand_knows_the_name_it_is_typed_with(
