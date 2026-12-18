@@ -244,12 +244,15 @@ x-stand-in: &stand-in
   entrypoint: ['sleep', '600']
   command: !reset null
   ports: !reset []
+  volumes: !reset []
   stop_grace_period: 1s # sleep ignores the stop signal as process 1
+  # Healthy at once and for good: a slow runner that starts nine containers must not turn a stand-in unhealthy (a
+  # timeout of one second and one retry did), or `up --wait` stops at that stand-in and not at app.
   healthcheck:
     test: ['CMD', 'true']
     interval: 1s
-    timeout: 1s
-    retries: 1
+    timeout: 10s
+    retries: 30
     start_period: 0s
     start_interval: 1s
 services:
