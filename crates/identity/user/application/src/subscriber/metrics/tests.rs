@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use shared_application::consumer::{HandlerError, MessageHandler as _};
-use shared_domain::{Counter, Label};
+use shared_domain::{Counter, Gauge, Histogram, Label, Metrics as _};
 
 use super::{BusinessMetric, COUNTED, FailureCounted};
 use crate::subscriber::testing::{SeenMetrics, message};
@@ -87,4 +87,15 @@ async fn a_failure_grows_the_counter_of_its_subscriber_and_is_handed_back() {
         metrics.labels(Counter::EventSubscriberFailures),
         vec![vec![(Label::Subscriber, "avatar_cleanup".to_owned())]]
     );
+}
+
+#[test]
+fn the_double_counts_increments_only() {
+    let metrics = SeenMetrics::default();
+
+    metrics.set(Gauge::OutboxPending, 1.0);
+    metrics.observe(Histogram::HttpRequestDuration, &[], 1.0);
+    metrics.increment(Counter::UsersRegistered, &[]);
+
+    assert_eq!(metrics.count(Counter::UsersRegistered), 1);
 }
