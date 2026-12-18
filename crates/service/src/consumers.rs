@@ -36,13 +36,25 @@ pub struct SubscriberPorts {
 #[derive(Debug)]
 pub struct FanOut {
     handlers: Vec<Arc<dyn MessageHandler>>,
+    counters: Vec<Arc<dyn MessageHandler>>,
 }
 
 impl FanOut {
     /// The handler that runs `handlers`.
     #[must_use]
     pub fn new(handlers: Vec<Arc<dyn MessageHandler>>) -> Self {
-        Self { handlers }
+        Self {
+            handlers,
+            counters: Vec::new(),
+        }
+    }
+
+    /// Adds the handlers that count the event: they run only when every other handler succeeded, so
+    /// a retry of the message, which runs the others again, never counts the event twice.
+    #[must_use]
+    pub fn counted_by(mut self, counters: Vec<Arc<dyn MessageHandler>>) -> Self {
+        self.counters = counters;
+        self
     }
 }
 
@@ -63,7 +75,13 @@ impl MessageHandler for FanOut {
                 failure = Some(weightier(failure, error));
             }
         }
-        failure.map_or(Ok(()), Err)
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        for counter in &self.counters {
+            counter.handle(message).await?;
+        }
+        Ok(())
     }
 }
 
@@ -71,6 +89,7 @@ impl MessageHandler for FanOut {
 struct Registration {
     event_type: &'static str,
     handler: Arc<dyn MessageHandler>,
+    counts: bool,
 }
 
 /// The subscribers of this service. The stories that own another one add its line here.
@@ -89,6 +108,7 @@ fn registrations(ports: &SubscriberPorts) -> Vec<Registration> {
                 avatar_cleanup::SUBSCRIBER,
                 Arc::new(AvatarCleanup::new(Arc::clone(&ports.store))),
             ),
+            counts: false,
         },
         Registration {
             event_type: MailRecordsCleanup::event_type(),
@@ -96,6 +116,7 @@ fn registrations(ports: &SubscriberPorts) -> Vec<Registration> {
                 mail_records_cleanup::SUBSCRIBER,
                 Arc::new(MailRecordsCleanup::new(Arc::clone(&ports.mail_records))),
             ),
+            counts: false,
         },
     ];
     all.extend(COUNTED.iter().map(|(event_type, counter)| Registration {
@@ -104,6 +125,7 @@ fn registrations(ports: &SubscriberPorts) -> Vec<Registration> {
             metrics::SUBSCRIBER,
             Arc::new(BusinessMetric::new(Arc::clone(&ports.metrics), *counter)),
         ),
+        counts: true,
     }));
     all
 }
@@ -111,17 +133,23 @@ fn registrations(ports: &SubscriberPorts) -> Vec<Registration> {
 /// The handlers of the consumer, one registration per event type.
 #[must_use]
 pub fn registry(ports: &SubscriberPorts) -> HandlerRegistry {
-    let mut by_type: BTreeMap<&str, Vec<Arc<dyn MessageHandler>>> = BTreeMap::new();
+    type Handlers = (Vec<Arc<dyn MessageHandler>>, Vec<Arc<dyn MessageHandler>>);
+    let mut by_type: BTreeMap<&str, Handlers> = BTreeMap::new();
     for registration in registrations(ports) {
-        by_type
-            .entry(registration.event_type)
-            .or_default()
-            .push(registration.handler);
+        let (actions, counters) = by_type.entry(registration.event_type).or_default();
+        if registration.counts {
+            counters.push(registration.handler);
+        } else {
+            actions.push(registration.handler);
+        }
     }
     by_type.into_iter().fold(
         HandlerRegistry::new(),
-        |registry, (event_type, handlers)| {
-            registry.with(event_type, Arc::new(FanOut::new(handlers)))
+        |registry, (event_type, (actions, counters))| {
+            registry.with(
+                event_type,
+                Arc::new(FanOut::new(actions).counted_by(counters)),
+            )
         },
     )
 }

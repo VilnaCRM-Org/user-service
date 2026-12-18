@@ -412,3 +412,50 @@ async fn the_fan_out_reports_the_weightiest_failure_in_any_order() {
         assert_eq!(FanOut::new(handlers).handle(&message).await, expected);
     }
 }
+
+#[tokio::test]
+async fn a_redelivered_event_does_not_count_twice() {
+    let data = json!({ "userId": USER });
+    let rig = rig(
+        vec![
+            record(5, "user.registered", &data),
+            record(5, "user.registered", &data),
+        ],
+        Down::Nothing,
+    );
+
+    rig.consumer.run_once().await.unwrap();
+
+    assert_eq!(rig.metrics.count(Counter::UsersRegistered), 1);
+}
+
+/// Counts the messages it is called with.
+#[derive(Debug, Default)]
+struct Tally(AtomicUsize);
+
+#[async_trait::async_trait]
+impl MessageHandler for Tally {
+    async fn handle(&self, _message: &ConsumedMessage) -> Result<(), HandlerError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn the_counters_run_only_when_every_other_handler_succeeded() {
+    let message = ConsumedMessage::decode(&record(1, "user.deleted", &json!({}))).unwrap();
+    let tally = Arc::new(Tally::default());
+    let counted = |action: Result<(), HandlerError>| {
+        let action: Arc<dyn MessageHandler> = Arc::new(Fixed(action));
+        FanOut::new(vec![action]).counted_by(vec![Arc::<Tally>::clone(&tally)])
+    };
+
+    let failed = counted(Err(HandlerError::Transient("down".to_owned())))
+        .handle(&message)
+        .await;
+    assert!(failed.is_err());
+    assert_eq!(tally.0.load(Ordering::SeqCst), 0);
+
+    counted(Ok(())).handle(&message).await.unwrap();
+    assert_eq!(tally.0.load(Ordering::SeqCst), 1);
+}
