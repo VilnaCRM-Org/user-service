@@ -1,8 +1,64 @@
 # Always used with its own project name and an explicit file list (see DD-19).
 services:
+  # Ephemeral signing keys of the load-test stack: the image holds none, and the readiness probe of the app
+  # (key_material) fails without them. They live in a volume that is removed with the project.
+  keygen:
+    image: mirror.gcr.io/alpine/openssl:3.5.10@sha256:5a8034c63380257ea9aa9b7e3f34a0c3a454103cadc1ac5f401a11ead041736c
+    entrypoint: ['sh', '-ec']
+    command:
+      - |
+        for name in jwt oauth; do
+          mkdir -p "/secrets/$$name"
+          openssl genrsa -out "/secrets/$$name/private.pem" 2048
+          openssl rsa -in "/secrets/$$name/private.pem" -pubout -out "/secrets/$$name/public.pem"
+        done
+        chmod -R a+rX /secrets
+    volumes:
+      - load_test_keys:/secrets
+    restart: 'no'
   app:
+    depends_on:
+      keygen:
+        condition: service_completed_successfully
+    volumes:
+      - load_test_keys:/run/secrets:ro
     environment:
       APP_ENV: test
+      # Test-only key: 32 bytes in base64 (the letter a 32 times).
+      TWO_FACTOR_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+      # Schemathesis sends bodies just over the default 64 KiB limit, which answers 413 (an answer the snapshot does not
+      # document); the limit is raised for the run only.
+      HTTP_MAX_BODY_BYTES: '1048576'
+      # The in-app limits are lifted for the run: the Schemathesis phases send far more requests than any
+      # production limit allows. Production defaults are untouched.
+      EMAIL_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      GLOBAL_API_ANONYMOUS_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      GLOBAL_API_AUTHENTICATED_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      OAUTH_SOCIAL_CALLBACK_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      OAUTH_SOCIAL_INITIATE_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      OAUTH_TOKEN_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      PASSWORD_RESET_CONFIRM_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      PASSWORD_RESET_IP_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      RECOVERY_CODES_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      REGISTRATION_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      RESEND_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      RESEND_CONFIRMATION_TARGET_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SIGNIN_EMAIL_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SIGNIN_IP_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SIGNOUT_ALL_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SIGNOUT_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SOCIAL_LINK_START_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SOCIAL_UNLINK_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_CONFIRM_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_DISABLE_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_SETUP_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_VERIFICATION_IP_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_VERIFICATION_USER_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      USER_AVATAR_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      USER_COLLECTION_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      USER_DELETE_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      USER_UPDATE_RATE_LIMIT_MAX_REQUESTS: '1000000'
     ports: !override
       - '127.0.0.1:${LOAD_TEST_APP_PORT:-18081}:8081'
     restart: 'no'
@@ -24,3 +80,6 @@ services:
   flags:
     ports: !reset []
     restart: 'no'
+
+volumes:
+  load_test_keys:
