@@ -198,9 +198,8 @@ pub async fn oauth_social_callback_get(
 fn linked(state: &SocialSignInState, provider: &str, result: &str) -> Response {
     let mut response = StatusCode::FOUND.into_response();
     let headers = response.headers_mut();
-    if let Ok(location) = HeaderValue::try_from(state.link_redirect.url(provider, result)) {
-        headers.insert(LOCATION, location);
-    }
+    let location = HeaderValue::try_from(state.link_redirect.url(provider, result)).ok();
+    headers.extend(location.map(|location| (LOCATION, location)));
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert("pragma", HeaderValue::from_static("no-cache"));
     response

@@ -112,12 +112,10 @@ pub async fn social_link_start_post(
             )
                 .into_response();
             let headers = response.headers_mut();
-            if let Some(cookie) = state
+            let cookie = state
                 .flow_cookie
-                .header(&started.flow_binding_token, state.clock.now())
-            {
-                headers.append(SET_COOKIE, cookie);
-            }
+                .header(&started.flow_binding_token, state.clock.now());
+            headers.extend(cookie.map(|cookie| (SET_COOKIE, cookie)));
             headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
             headers.insert("pragma", HeaderValue::from_static("no-cache"));
             response

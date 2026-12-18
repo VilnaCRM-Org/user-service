@@ -18,6 +18,7 @@ use crate::graphql::passkey_sign_up::{
 use crate::graphql::request_password_reset::RequestPasswordResetUserInput;
 use crate::graphql::resend_confirmation::ResendEmailToUserInput;
 use crate::graphql::set_password::SetPasswordUserInput;
+use crate::graphql::social_unlink::UnlinkSocialIdentityUserInput;
 use crate::graphql::update_user::UpdateUserInput;
 
 /// Writes `sample` out, reads it back and reads what is no object, and registers its type.
@@ -52,6 +53,14 @@ fn every_input_object_writes_reads_and_registers_itself() {
             new_password: text("p"),
         },
         "confirmPasswordResetUserInput",
+    );
+    check(
+        &UnlinkSocialIdentityUserInput {
+            client_mutation_id: None,
+            provider: text("github"),
+            two_factor_code: Some(text("123456")),
+        },
+        "unlinkSocialIdentityUserInput",
     );
     check(
         &ConfirmUserInput {

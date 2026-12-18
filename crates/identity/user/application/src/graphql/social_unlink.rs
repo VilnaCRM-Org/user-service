@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject};
+use async_graphql::Context;
 use shared_application::graphql::problem_to_error;
 use shared_domain::CommandBus;
 use user_domain::access_token::Principal;
@@ -17,8 +17,6 @@ use crate::problem::access_denied;
 use crate::problem::social_identity::of_unlink;
 
 /// UnlinkSocialIdentitys a AuthPayload.
-#[derive(InputObject)]
-#[graphql(name = "unlinkSocialIdentityUserInput")]
 #[expect(
     missing_docs,
     clippy::doc_markdown,
@@ -29,6 +27,8 @@ pub struct UnlinkSocialIdentityUserInput {
     pub provider: String,
     pub two_factor_code: Option<String>,
 }
+
+crate::graphql::input::input_object!(UnlinkSocialIdentityUserInput, "unlinkSocialIdentityUserInput", "UnlinkSocialIdentitys a AuthPayload.", { client_mutation_id: Option<String> => "clientMutationId", provider: String => "provider", two_factor_code: Option<String> => "twoFactorCode" });
 
 impl std::fmt::Debug for UnlinkSocialIdentityUserInput {
     /// Leaves the code out of the log lines.
