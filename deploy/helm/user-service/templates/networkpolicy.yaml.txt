@@ -103,6 +103,23 @@ spec:
     {{- include "user-service.np.dnsRule" (dict "dns" $dns) | nindent 4 }}
     {{- include "user-service.np.publicRule" (dict "target" $egress.smtp "ranges" $egress.privateRanges) | nindent 4 }}
 ---
+# worker-events also reaches public HTTPS: the subscriber of a deleted account removes the avatar from the object store.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "user-service.fullname" . }}-worker-events-object-store
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+      app.kubernetes.io/component: worker-events
+  policyTypes:
+    - Egress
+  egress:
+    {{- include "user-service.np.publicRule" (dict "target" $egress.https "ranges" $egress.privateRanges) | nindent 4 }}
+---
 # The migrate Job: no ingress; the -rw service of the database (the primary, never the pooler) and DNS only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

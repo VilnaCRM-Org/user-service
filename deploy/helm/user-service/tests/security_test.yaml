@@ -17,11 +17,11 @@ release:
   name: rel
   namespace: users
 tests:
-  - it: renders a default deny and one policy for each role
+  - it: renders a default deny and one policy for each role, and the HTTPS of the consumer
     template: networkpolicy.yaml.txt
     asserts:
       - hasDocuments:
-          count: 5
+          count: 6
       - equal:
           path: metadata.name
           value: rel-user-service-default-deny
@@ -165,6 +165,25 @@ tests:
       - equal:
           path: spec.ingress[0].ports[0].port
           value: 9090
+
+  - it: the consumer also reaches public HTTPS for the object store, outside the private ranges
+    template: networkpolicy.yaml.txt
+    documentSelector:
+      path: metadata.name
+      value: rel-user-service-worker-events-object-store
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels["app.kubernetes.io/component"]
+          value: worker-events
+      - lengthEqual:
+          path: spec.egress
+          count: 1
+      - equal:
+          path: spec.egress[0].ports[0].port
+          value: 443
+      - contains:
+          path: spec.egress[0].to[0].ipBlock.except
+          content: 10.0.0.0/8
 
   - it: the migrate Job reaches only the -rw primary and DNS, never the pooler, and takes nothing in
     template: networkpolicy.yaml.txt

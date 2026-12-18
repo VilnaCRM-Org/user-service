@@ -40,6 +40,16 @@ tests:
           path: spec.template.spec.containers
           count: 1
 
+  - it: gives the consumer every setting and credential of the release, the avatar storage included
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].configMapRef.name
+          value: rel-user-service
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
+          value: user-service
+
   - it: keeps a fixed number of replicas
     template: worker-outbox.yaml.txt
     asserts:
