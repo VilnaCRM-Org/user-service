@@ -101,8 +101,9 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
 ///
 /// # Errors
 ///
-/// 403 for a caller without the role `ROLE_SERVICE`, 400 for a body that is not the expected JSON,
-/// 422 for a batch or an entry that breaks a rule, 409 for an address that was taken meanwhile.
+/// 415 for a body of another media type, 403 for a caller without the role `ROLE_SERVICE`, 400 for a
+/// body that is not the expected JSON, 422 for a batch or an entry that breaks a rule, 409 for an
+/// address that was taken meanwhile.
 #[utoipa::path(
     post,
     path = "/users/batch",
@@ -117,6 +118,8 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Conflict", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]

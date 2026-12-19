@@ -36,6 +36,7 @@ use document::{Format, UserOutput};
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
+        (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
         (status = "default", description = "Problem response.", body = Problem, content_type = "application/problem+json"),
     ),

@@ -65,8 +65,8 @@ pub async fn confirm(
 ///
 /// # Errors
 ///
-/// 400 for a body that is not the expected JSON and for an expired or used token, 404 for an
-/// unknown token, 422 for a token or password that breaks a rule.
+/// 415 for a body of another media type, 400 for a body that is not the expected JSON and for an
+/// expired or used token, 404 for an unknown token, 422 for a token or password that breaks a rule.
 #[utoipa::path(
     post,
     path = "/reset-password/confirm",

@@ -33,12 +33,12 @@ pub struct SignInBody {
         custom(function = "not_blank"),
         custom(function = "not_too_long")
     )]
-    #[schema(format = Email, min_length = 1, max_length = 255)]
+    #[schema(required = true, format = Email, min_length = 1, max_length = 255)]
     pub email: String,
     /// The password of the account.
     #[serde(default)]
     #[validate(custom(function = "not_blank"), custom(function = "not_too_long"))]
-    #[schema(min_length = 1, max_length = 255)]
+    #[schema(required = true, min_length = 1, max_length = 255)]
     pub password: String,
     /// Whether to stay signed in for longer.
     #[serde(default)]

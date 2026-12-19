@@ -47,8 +47,8 @@ impl RefreshTokenOutput {
 ///
 /// # Errors
 ///
-/// 400 for a body that is not JSON, 422 for a blank token, 401 for a token that is invalid,
-/// expired, revoked or replayed.
+/// 415 for a body of another media type, 400 for a body that is not JSON, 422 for a blank token, 401
+/// for a token that is invalid, expired, revoked or replayed.
 #[utoipa::path(
     post,
     path = "/token",

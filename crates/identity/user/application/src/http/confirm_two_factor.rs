@@ -33,8 +33,8 @@ impl std::fmt::Debug for RecoveryCodesOutput {
 ///
 /// # Errors
 ///
-/// 401 for a wrong code or a setup that was never started, 409 when two-factor authentication is
-/// on already, 422 for a body that breaks its rules.
+/// 415 for a body of another media type, 401 for a wrong code or a setup that was never started, 409
+/// when two-factor authentication is on already, 422 for a body that breaks its rules.
 #[utoipa::path(
     post,
     path = "/2fa/confirm",
