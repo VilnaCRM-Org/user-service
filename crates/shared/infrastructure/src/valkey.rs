@@ -5,6 +5,13 @@
 //! timeout; a failure of any kind is [`KeyValueError::Unavailable`] with the configured retry hint.
 //! The increment with a window is one Lua script, so it is one round trip and atomic; set-if-absent
 //! is `SET .. NX PX`, which never refreshes the time to live of a live key.
+//!
+//! A connection that sat idle may have died silently (a restart of the server resets it without any
+//! command in flight). Before it is reused after [`IDLE_PROBE`], it is checked with `PING`, which is
+//! safe to repeat, and replaced when the check fails; so a command that is not safe to repeat (the
+//! counters, the get-and-delete, the set-if-absent) is never sent twice. The plain read and the plain
+//! write are idempotent, so on a connection-level failure (the error does not show whether the
+//! command reached the server) they are retried once on a fresh connection.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -13,6 +20,7 @@ use redis::aio::MultiplexedConnection;
 use redis::{FromRedisValue, Script};
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
 use tokio::sync::Mutex;
+use tokio::time::Instant;
 
 mod endpoint;
 
@@ -23,6 +31,37 @@ static INCREMENT: LazyLock<Script> =
     LazyLock::new(|| Script::new(include_str!("valkey/script.lua")));
 static FAILURE: LazyLock<Script> =
     LazyLock::new(|| Script::new(include_str!("valkey/failure.lua")));
+
+/// How long a connection may sit unused before it is checked with `PING` on its next use.
+const IDLE_PROBE: Duration = Duration::from_secs(1);
+
+/// Whether a command may be sent again after a connection-level failure that does not show if the
+/// first send reached the server.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Repeat {
+    /// Sending it twice has the effect of sending it once: a read, a plain write.
+    Idempotent,
+    /// Sending it twice could count or consume twice.
+    Never,
+}
+
+/// What to send: one command or one script invocation.
+enum Call<'a> {
+    Command(&'a redis::Cmd),
+    Script(&'a redis::ScriptInvocation<'a>),
+}
+
+impl Call<'_> {
+    async fn send<T: FromRedisValue>(
+        &self,
+        mut connection: MultiplexedConnection,
+    ) -> redis::RedisResult<T> {
+        match self {
+            Self::Command(command) => command.query_async(&mut connection).await,
+            Self::Script(invocation) => invocation.invoke_async(&mut connection).await,
+        }
+    }
+}
 
 /// How to reach Valkey.
 #[derive(Clone)]
@@ -58,6 +97,8 @@ impl std::fmt::Debug for ValkeySettings {
 struct Slot {
     generation: u64,
     connection: Option<MultiplexedConnection>,
+    /// When the cached connection was last handed out.
+    last_used: Option<Instant>,
 }
 
 /// The key-value store in Valkey.
@@ -99,8 +140,14 @@ impl ValkeyStore {
 
     async fn connected(&self) -> Result<(u64, MultiplexedConnection), KeyValueError> {
         let mut slot = self.slot.lock().await;
-        if let Some(connection) = &slot.connection {
-            return Ok((slot.generation, connection.clone()));
+        if let Some(connection) = slot.connection.clone() {
+            if slot.last_used.is_none_or(|at| at.elapsed() <= IDLE_PROBE)
+                || self.alive(connection.clone()).await
+            {
+                slot.last_used = Some(Instant::now());
+                return Ok((slot.generation, connection));
+            }
+            slot.connection = None;
         }
         let opened = tokio::time::timeout(
             self.settings.connect_timeout,
@@ -116,7 +163,18 @@ impl ValkeyStore {
         };
         slot.generation = slot.generation.wrapping_add(1);
         slot.connection = Some(connection.clone());
+        slot.last_used = Some(Instant::now());
         Ok((slot.generation, connection))
+    }
+
+    /// Whether an idle connection still answers `PING`.
+    async fn alive(&self, mut connection: MultiplexedConnection) -> bool {
+        let command = redis::cmd("PING");
+        let ping = command.query_async::<String>(&mut connection);
+        matches!(
+            tokio::time::timeout(self.settings.command_timeout, ping).await,
+            Ok(Ok(_))
+        )
     }
 
     /// Forgets the connection of `generation`, if it is still the cached one.
@@ -128,20 +186,30 @@ impl ValkeyStore {
             .filter(|_| slot.generation != generation);
     }
 
-    /// Runs `operation` on the connection, within the command timeout. A failure or a timeout drops
-    /// the connection and is reported as unavailable.
-    async fn run<T, F>(&self, operation: F) -> Result<T, KeyValueError>
-    where
-        F: AsyncFnOnce(MultiplexedConnection) -> redis::RedisResult<T>,
-    {
-        let (generation, connection) = self.connected().await?;
-        let answered =
-            tokio::time::timeout(self.settings.command_timeout, operation(connection)).await;
-        if let Ok(Ok(value)) = answered {
-            return Ok(value);
+    /// Runs `call` on the connection, within the command timeout. A failure or a timeout drops the
+    /// connection and is reported as unavailable. A connection-level failure of a command that may be
+    /// `Repeat::Idempotent` is retried once on a fresh connection.
+    async fn run<T: FromRedisValue>(
+        &self,
+        repeat: Repeat,
+        call: Call<'_>,
+    ) -> Result<T, KeyValueError> {
+        let mut may_retry = repeat == Repeat::Idempotent;
+        loop {
+            let (generation, connection) = self.connected().await?;
+            let answered =
+                tokio::time::timeout(self.settings.command_timeout, call.send(connection)).await;
+            let retry = match answered {
+                Ok(Ok(value)) => return Ok(value),
+                Ok(Err(error)) => error.is_io_error() || error.is_connection_dropped(),
+                Err(_) => false,
+            };
+            self.forget(generation).await;
+            if !(retry && may_retry) {
+                return Err(self.unavailable());
+            }
+            may_retry = false;
         }
-        self.forget(generation).await;
-        Err(self.unavailable())
     }
 
     /// Runs `script` over the key `key` with `arguments`, in one round trip.
@@ -151,32 +219,25 @@ impl ValkeyStore {
         key: &str,
         arguments: &[String],
     ) -> Result<T, KeyValueError> {
-        self.run(async |mut connection| {
-            let mut invocation = script.key(key);
-            for argument in arguments {
-                invocation.arg(argument.as_str());
-            }
-            invocation.invoke_async(&mut connection).await
-        })
-        .await
+        let mut invocation = script.key(key);
+        for argument in arguments {
+            invocation.arg(argument.as_str());
+        }
+        self.run(Repeat::Never, Call::Script(&invocation)).await
     }
 
-    async fn query<T: FromRedisValue>(&self, command: redis::Cmd) -> Result<T, KeyValueError> {
-        self.run(async |mut connection| command.query_async(&mut connection).await)
-            .await
+    async fn query<T: FromRedisValue>(
+        &self,
+        repeat: Repeat,
+        command: redis::Cmd,
+    ) -> Result<T, KeyValueError> {
+        self.run(repeat, Call::Command(&command)).await
     }
 
     async fn increment(&self, key: &str, window: Duration) -> Result<Window, KeyValueError> {
-        let millis = millis(window);
-        let reply: (i64, i64) = self
-            .run(async |mut connection| {
-                INCREMENT
-                    .key(key)
-                    .arg(millis)
-                    .invoke_async(&mut connection)
-                    .await
-            })
-            .await?;
+        let mut invocation = INCREMENT.key(key);
+        invocation.arg(millis(window));
+        let reply: (i64, i64) = self.run(Repeat::Never, Call::Script(&invocation)).await?;
         Ok(window_of(reply))
     }
 
@@ -186,18 +247,13 @@ impl ValkeyStore {
         lock: &str,
         limits: FailureLimits,
     ) -> Result<bool, KeyValueError> {
-        let locked: i64 = self
-            .run(async |mut connection| {
-                FAILURE
-                    .key(counter)
-                    .key(lock)
-                    .arg(millis(limits.window))
-                    .arg(i64::try_from(limits.max_attempts).unwrap_or(i64::MAX))
-                    .arg(millis(limits.lock_ttl))
-                    .invoke_async(&mut connection)
-                    .await
-            })
-            .await?;
+        let mut invocation = FAILURE.key(counter);
+        invocation
+            .key(lock)
+            .arg(millis(limits.window))
+            .arg(i64::try_from(limits.max_attempts).unwrap_or(i64::MAX))
+            .arg(millis(limits.lock_ttl));
+        let locked: i64 = self.run(Repeat::Never, Call::Script(&invocation)).await?;
         Ok(locked == 1)
     }
 
@@ -214,32 +270,32 @@ impl ValkeyStore {
             .arg("PX")
             .arg(millis(ttl))
             .arg("NX");
-        let stored: Option<String> = self.query(command).await?;
+        let stored: Option<String> = self.query(Repeat::Never, command).await?;
         Ok(stored.is_some())
     }
 
     async fn read(&self, key: &str) -> Result<Option<String>, KeyValueError> {
         let mut command = redis::cmd("GET");
         command.arg(key);
-        self.query(command).await
+        self.query(Repeat::Idempotent, command).await
     }
 
     async fn write(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {
         let mut command = redis::cmd("SET");
         command.arg(key).arg(value).arg("PX").arg(millis(ttl));
-        self.query::<()>(command).await
+        self.query::<()>(Repeat::Idempotent, command).await
     }
 
     async fn take(&self, key: &str) -> Result<Option<String>, KeyValueError> {
         let mut command = redis::cmd("GETDEL");
         command.arg(key);
-        self.query(command).await
+        self.query(Repeat::Never, command).await
     }
 
     async fn remove(&self, key: &str) -> Result<bool, KeyValueError> {
         let mut command = redis::cmd("DEL");
         command.arg(key);
-        let removed: u64 = self.query(command).await?;
+        let removed: u64 = self.query(Repeat::Never, command).await?;
         Ok(removed > 0)
     }
 }
