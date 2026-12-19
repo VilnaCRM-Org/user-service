@@ -30,7 +30,12 @@ jobs:
     name: Release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # A manual dispatch may select any ref; the App key is only handed to workflow code of the default branch.
+    # The Environment is the boundary: it allows only the main branch (docs/repository-settings.md) and holds the App
+    # secrets, so a branch that edits this workflow cannot read them. The condition below is defence in depth.
+    environment: release
+    permissions:
+      contents: read
+      actions: write # start release-image.yml for the tag that this release creates
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')) }}
     steps:
       - name: Detect credentials
@@ -96,4 +101,16 @@ jobs:
             scripts/release.sh --version "$VERSION"
           else
             scripts/release.sh
+          fi
+
+      - name: Publish the image of the release
+        if: steps.credentials.outputs.available == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(git tag --points-at HEAD --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          if [ -z "$tag" ]; then
+            echo '::notice::No release was made, so there is no image to publish'
+          else
+            gh workflow run release-image.yml --ref main --field tag="$tag"
           fi
