@@ -135,6 +135,7 @@ pub const fn error_type(status: u16) -> &'static str {
         403 => "/errors/403",
         404 => "/errors/404",
         405 => "/errors/405",
+        406 => "/errors/406",
         409 => "/errors/409",
         410 => "/errors/410",
         413 => "/errors/413",
