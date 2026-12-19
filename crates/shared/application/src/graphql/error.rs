@@ -94,7 +94,7 @@ fn message_of(problem: &Problem) -> String {
     }
 }
 
-/// The `violations` extension: a list of `{propertyPath, message, code}`.
+/// The `violations` extension: a list of `{path, message, code}`, the keys of the PHP service.
 #[must_use]
 pub fn violations_value(violations: &[Violation]) -> Value {
     Value::List(violations.iter().map(violation_value).collect())
@@ -106,10 +106,7 @@ fn violation_value(violation: &Violation) -> Value {
         .as_ref()
         .map_or(Value::Null, |code| Value::String(code.clone()));
     let members = [
-        (
-            "propertyPath",
-            Value::String(violation.property_path.clone()),
-        ),
+        ("path", Value::String(violation.property_path.clone())),
         ("message", Value::String(violation.message.clone())),
         ("code", code),
     ];

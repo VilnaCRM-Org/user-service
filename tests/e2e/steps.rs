@@ -5,6 +5,7 @@ mod auth_gate;
 pub(crate) mod avatar;
 mod common;
 mod email_change;
+mod errors;
 mod graphql;
 pub(crate) mod graphql_auth;
 mod headers;

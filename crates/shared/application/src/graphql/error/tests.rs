@@ -39,8 +39,8 @@ fn a_validation_problem_is_validation_failed_with_its_violations_and_status() {
         extension(&error, "violations"),
         Some(
             Value::try_from(json!([
-                {"propertyPath": "id", "message": "id is invalid", "code": "uuid"},
-                {"propertyPath": "page", "message": "page is invalid", "code": "range"},
+                {"path": "id", "message": "id is invalid", "code": "uuid"},
+                {"path": "page", "message": "page is invalid", "code": "range"},
             ]))
             .unwrap()
         )

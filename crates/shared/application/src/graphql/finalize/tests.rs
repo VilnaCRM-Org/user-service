@@ -117,7 +117,7 @@ async fn violation_messages_are_translated_too() {
     assert_eq!(
         error["extensions"]["violations"],
         json!([{
-            "propertyPath": "email",
+            "path": "email",
             "message": "uk/Validators/not.blank",
             "code": "NOT_BLANK",
         }])
