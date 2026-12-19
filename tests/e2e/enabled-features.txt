@@ -34,3 +34,4 @@ error_format.feature
 graphql_error_codes.feature
 user_operations.feature
 user_graphql_operations.feature
+profile_changes_without_password.feature

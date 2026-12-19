@@ -109,6 +109,11 @@ async fn id_of(world: &mut AppWorld, email: &str) -> String {
 /// Stores the session of the scenario user, opened `age` ago.
 async fn open_session(world: &mut AppWorld, email: &str, age: Duration) {
     let id = id_of(world, email).await;
+    // The session that the access token of the signed-in user names.
+    let session = world.principal().map_or_else(
+        || SESSION_ID.to_owned(),
+        crate::world::Principal::session_id,
+    );
     let opened = world
         .fakes()
         .clock
@@ -123,7 +128,7 @@ async fn open_session(world: &mut AppWorld, email: &str, age: Duration) {
          VALUES ($1, $2, '127.0.0.1', 'behat', $3, $4) \
          ON CONFLICT (id) DO UPDATE SET created_at = EXCLUDED.created_at",
     )
-    .bind(SESSION_ID)
+    .bind(session)
     .bind(id)
     .bind(OffsetDateTime::from(opened))
     .bind(OffsetDateTime::from(ends))

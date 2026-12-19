@@ -3,7 +3,6 @@
 # run. A story moves its files from here to enabled-features.txt. The last story removes both lists (story 16.5).
 cookie_security.feature
 password_reset_auth_integration.feature
-profile_changes_without_password.feature
 session_lifecycle.feature
 social_identity_linking.feature
 token_refresh.feature
