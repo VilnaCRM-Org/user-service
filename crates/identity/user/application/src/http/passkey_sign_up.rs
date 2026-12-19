@@ -86,13 +86,21 @@ impl std::fmt::Debug for PasskeySignUpCompleteBody {
     }
 }
 
-/// The schema of a credential that is an object with at least one member, as the rule of `Count`
-/// asks, with `description`.
+/// The schema of a credential that is an object, with `description`. The rule of `Count` that asks
+/// for a member is the check of the handler; the contract states no bound, as the PHP one.
 pub(crate) fn non_empty_object(description: &str) -> utoipa::openapi::Object {
     utoipa::openapi::ObjectBuilder::new()
         .schema_type(utoipa::openapi::Type::Object)
         .description(Some(description))
-        .min_properties(Some(1))
+        .build()
+}
+
+/// The `2fa_enabled` of the answer of a sign-up: always `false`, as no second factor is due.
+pub(crate) fn flag_off() -> utoipa::openapi::Object {
+    utoipa::openapi::ObjectBuilder::new()
+        .schema_type(utoipa::openapi::Type::Boolean)
+        .description(Some("Always `false`: no second factor is due."))
+        .enum_values(Some([false]))
         .build()
 }
 
@@ -131,6 +139,7 @@ pub struct PasskeySignUpOptionsOutput {
 pub struct PasskeySignUpTokensOutput {
     /// Always `false`: the new account has no second factor.
     #[serde(rename = "2fa_enabled")]
+    #[schema(schema_with = flag_off)]
     pub two_factor_enabled: bool,
     /// The access token.
     pub access_token: String,

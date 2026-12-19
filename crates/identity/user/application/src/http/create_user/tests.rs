@@ -179,13 +179,13 @@ async fn an_address_taken_meanwhile_answers_409() {
 }
 
 #[tokio::test]
-async fn a_store_that_fails_answers_500_without_detail() {
+async fn a_store_that_fails_answers_500_with_the_reason_phrase() {
     let buses = Buses::refusing(CreateUserError::Store(UserRepositoryError::Unavailable));
 
     let (status, _content_type, body) = post(&buses, None, &valid()).await;
 
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(body.get("detail").is_none());
+    assert_eq!(body["detail"], "Internal Server Error");
 }
 
 #[tokio::test]

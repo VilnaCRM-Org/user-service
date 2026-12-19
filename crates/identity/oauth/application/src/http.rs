@@ -96,6 +96,7 @@ struct TokenBody {
     access_token: String,
     /// The refresh token, for the grants that issue one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     refresh_token: Option<String>,
 }
 
@@ -119,7 +120,20 @@ struct ErrorBody {
     error_description: &'static str,
     /// What to check.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     hint: Option<String>,
+}
+
+/// The body of the RFC 6749 error of a request that the endpoint cannot serve, as the contract
+/// documents it: it always carries the hint.
+#[derive(Debug, Serialize, ToSchema)]
+struct RequestErrorBody {
+    /// The error code.
+    error: &'static str,
+    /// What is wrong.
+    error_description: &'static str,
+    /// What to check.
+    hint: String,
 }
 
 impl From<&OAuthError> for ErrorBody {
@@ -156,7 +170,7 @@ impl From<&OAuthError> for ErrorBody {
         (
             status = 400,
             description = "Unsupported grant type",
-            body = inline(ErrorBody),
+            body = inline(RequestErrorBody),
             content_type = "application/json"
         ),
         (

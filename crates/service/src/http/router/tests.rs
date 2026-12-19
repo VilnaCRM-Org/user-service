@@ -468,7 +468,7 @@ async fn a_panicking_probe_is_the_bare_500_problem() {
     );
     assert_eq!(
         answer.body,
-        r#"{"type":"/errors/500","title":"An error occurred","status":500}"#
+        r#"{"type":"/errors/500","title":"An error occurred","status":500,"detail":"Internal Server Error"}"#
     );
     assert_common_headers(&answer, DEFAULT_CONTENT_SECURITY_POLICY, "panic");
 }

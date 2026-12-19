@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
+use shared_application::http::ValidationProblem;
 use shared_application::http::problem::Violation;
 use shared_application::http::{ApiJson, Problem};
 use shared_domain::{BusError, CommandBus, QueryBus};
@@ -23,7 +24,7 @@ use crate::query::get_user::UserView;
 pub struct ConfirmUserDto {
     /// The token of the confirmation mail.
     #[serde(default)]
-    #[schema(required = true, min_length = 1)]
+    #[schema(required = true)]
     pub token: String,
 }
 
@@ -117,7 +118,7 @@ pub async fn confirm(
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Token not found or expired", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "Validation error", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]

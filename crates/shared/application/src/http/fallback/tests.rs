@@ -102,7 +102,7 @@ async fn assert_internal_problem(response: axum::response::Response) {
     );
     assert_eq!(
         body_of(response).await,
-        json!({"type": "/errors/500", "title": "An error occurred", "status": 500})
+        json!({"type": "/errors/500", "title": "An error occurred", "status": 500, "detail": "Internal Server Error"})
     );
 }
 

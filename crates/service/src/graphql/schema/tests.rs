@@ -140,3 +140,42 @@ async fn no_message_suggests_a_field() {
     assert!(message.starts_with("Unknown field"), "{message}");
     assert!(!message.contains("Did you mean"), "{message}");
 }
+
+/// The names that the SDL declares: a type, an interface, an input, an enum, a scalar or a union
+/// as `Name`, and every line of its body (a field, an input field, an argument or an enum value)
+/// as `Name.member`.
+fn declared(sdl: &str) -> std::collections::BTreeSet<String> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut current: Option<&str> = None;
+    for line in sdl.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if let [
+            "type" | "interface" | "input" | "enum" | "scalar" | "union",
+            name,
+            ..,
+        ] = words[..]
+        {
+            let name = name.split(['{', '(', '=']).next().unwrap_or(name);
+            names.insert(name.to_owned());
+            current = line.trim_end().ends_with('{').then_some(name);
+        } else if line.starts_with('}') {
+            current = None;
+        } else if let (Some(owner), true) = (current, line.starts_with("  ")) {
+            let member = line.trim_start();
+            if !member.starts_with('"') {
+                let member = member.split([':', '(', ' ']).next().unwrap_or(member);
+                names.insert(format!("{owner}.{member}"));
+            }
+        }
+    }
+    names
+}
+
+#[test]
+fn the_sdl_keeps_every_type_and_member_of_the_php_snapshot() {
+    let generated = declared(&sdl());
+
+    for name in include_str!("php_members.txt").lines() {
+        assert!(generated.contains(name), "the SDL lacks `{name}`");
+    }
+}

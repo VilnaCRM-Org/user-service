@@ -13,7 +13,7 @@ use shared_domain::QueryBus;
 use crate::http::caller::Caller;
 use crate::problem::of_read;
 use crate::query::get_user::GetUser;
-use document::{Format, UserOutput};
+use document::{Format, OwnUserOutput};
 
 /// Returns the record of the caller.
 ///
@@ -32,7 +32,7 @@ use document::{Format, UserOutput};
         ("id" = String, Path, description = "User identifier", format = Uuid, example = "018dd6ba-e901-7a8c-b27d-65d122caca6b")
     ),
     responses(
-        (status = 200, description = "User returned", body = UserOutput, content_type = "application/json"),
+        (status = 200, description = "User returned", body = OwnUserOutput, content_type = "application/json"),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),

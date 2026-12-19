@@ -20,6 +20,15 @@ use crate::query::serve_avatar::ServeAvatar;
 /// What a stored avatar is served with: the content never changes behind a key.
 const IMMUTABLE: &str = "public, max-age=86400, immutable";
 
+/// The bytes of a WebP image.
+#[derive(Debug, utoipa::ToSchema)]
+#[schema(value_type = String, format = Binary)]
+#[expect(
+    dead_code,
+    reason = "the type only documents the schema of the response"
+)]
+pub struct WebpImage(Vec<u8>);
+
 /// Serves a stored, already re-encoded avatar.
 ///
 /// # Errors
@@ -37,7 +46,7 @@ const IMMUTABLE: &str = "public, max-age=86400, immutable";
         ("key" = String, Path, description = "Server-generated avatar object key.")
     ),
     responses(
-        (status = 200, description = "The avatar image.", body = Vec<u8>, content_type = "image/webp"),
+        (status = 200, description = "The avatar image.", body = inline(WebpImage), content_type = "image/webp"),
         (status = 404, description = "No avatar is stored under this key.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The avatar storage is temporarily unavailable.", body = Problem, content_type = "application/problem+json"),
     ),

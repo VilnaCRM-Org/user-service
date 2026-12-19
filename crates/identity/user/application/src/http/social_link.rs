@@ -17,6 +17,8 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
 use shared_application::http::{ApiPath, Problem};
+
+use crate::http::social_problem::SocialLinkProblem;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -78,11 +80,11 @@ fn two_factor_code(body: &[u8]) -> Option<String> {
     ),
     responses(
         (status = 200, description = "Authorization URL of the provider.", body = inline(AuthorizationUrl)),
-        (status = 400, description = "RFC 7807 problem response."),
-        (status = 401, description = "Unauthorized"),
-        (status = 403, description = "RFC 7807 problem response."),
-        (status = 409, description = "RFC 7807 problem response."),
-        (status = 429, description = "RFC 7807 problem response."),
+        (status = 400, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
+        (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
+        (status = 409, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
+        (status = 429, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
         (status = 503, description = "Provider unavailable", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

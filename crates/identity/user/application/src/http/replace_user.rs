@@ -9,14 +9,14 @@ use axum::extract::FromRef;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use serde::Deserialize;
-use shared_application::http::{ApiPath, Problem};
+use shared_application::http::{ApiPath, Problem, ValidationProblem};
 use shared_domain::{CommandBus, QueryBus};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::http::caller::Caller;
-use crate::http::get_user::document::{Format, UserOutput};
+use crate::http::get_user::document::{Format, OwnUserOutput};
 use crate::http::update_user::input::{Mode, Sent};
 use crate::http::update_user::{UpdateBuses, apply, parse_body, read_target, validated};
 use crate::problem::update_user::UpdateRejection;
@@ -88,11 +88,11 @@ impl UserPutDto {
     ),
     request_body(content = UserPutDto, content_type = "application/json"),
     responses(
-        (status = 200, description = "User updated", body = UserOutput, content_type = "application/json"),
+        (status = 200, description = "User updated", body = OwnUserOutput, content_type = "application/json"),
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "Validation error", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),

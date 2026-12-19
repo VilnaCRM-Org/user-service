@@ -16,5 +16,5 @@ pub use client::{ClientAddress, ClientDetails};
 pub use extract::{ApiJson, ApiPath, ValidatedJson, ValidatedQuery};
 pub use problem::{
     DependencyFailure, PROBLEM_CONTENT_TYPE, Problem, TITLE_ERROR, TYPE_BLANK,
-    TYPE_DEPENDENCY_UNAVAILABLE, Translation, Violation, violation_lines,
+    TYPE_DEPENDENCY_UNAVAILABLE, Translation, ValidationProblem, Violation, violation_lines,
 };
