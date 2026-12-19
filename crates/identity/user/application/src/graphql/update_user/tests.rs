@@ -118,6 +118,22 @@ async fn a_missing_user_is_not_found() {
     .await;
 
     assert_eq!(response.errors.len(), 1);
+    assert_eq!(message(&response), "error.not.found.graphql");
+}
+
+#[tokio::test]
+async fn a_read_that_is_forbidden_keeps_its_problem() {
+    let mut buses = Buses::new();
+    buses.read = Err(UserReadError::Forbidden);
+
+    let response = run(
+        &Arc::new(buses),
+        json!({"id": iri()}),
+        Some(signed_in(OWNER)),
+    )
+    .await;
+
+    assert_ne!(message(&response), "error.not.found.graphql");
 }
 
 #[tokio::test]

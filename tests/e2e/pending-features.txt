@@ -16,8 +16,6 @@ social_identity_linking.feature
 token_refresh.feature
 two_factor_auth.feature
 user_avatar.feature
-user_graphql_localization.feature
 user_graphql_operations.feature
-user_localization.feature
 user_operations.feature
 user_two_factor_enabled.feature

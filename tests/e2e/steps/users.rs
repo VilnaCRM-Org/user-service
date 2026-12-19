@@ -113,7 +113,7 @@ async fn user_with_email_exists(world: &mut AppWorld, email: String) {
 }
 
 /// The string literal of GraphQL for `text`.
-fn literal(text: &str) -> String {
+pub(crate) fn literal(text: &str) -> String {
     Value::String(text.to_owned()).to_string()
 }
 
