@@ -23,6 +23,7 @@ use crate::problem::update_user::UpdateRejection;
 
 /// The body of a replacement.
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 #[schema(as = User::UserPutDto)]
 pub struct UserPutDto {
     /// The e-mail address of the account.
@@ -89,9 +90,9 @@ impl UserPutDto {
 /// # Errors
 ///
 /// 406 for a format other than JSON and JSON-LD, 404 when nobody has the identifier, 403 for the
-/// record of another user, 400 for a body that is not the expected JSON or a wrong current
-/// password, 422 for input that breaks a rule, 401 or 403 when the step-up of an address change
-/// fails.
+/// record of another user, 415 for a body of another media type, 400 for a body that is not the
+/// expected JSON or a wrong current password, 422 for input that breaks a rule, 401 or 403 when the
+/// step-up of an address change fails.
 #[utoipa::path(
     put,
     path = "/users/{id}",
@@ -112,6 +113,7 @@ impl UserPutDto {
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -124,7 +126,7 @@ pub async fn replace_user_http(
 ) -> Result<Response, UpdateRejection> {
     let format = Format::negotiate(&headers)?;
     let target = read_target(&queries, &principal, &id).await?;
-    let dto: UserPutDto = parse_body(&body)?;
+    let dto: UserPutDto = parse_body(&headers, &body).await?;
     let resolved = validated(&queries, &target, Mode::Replace, dto.sent(), None).await?;
     let updated = apply(&queries, &commands, principal, &target, resolved).await?;
     Ok(format.item(&updated))

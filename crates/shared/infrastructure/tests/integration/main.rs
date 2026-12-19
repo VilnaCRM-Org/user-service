@@ -29,3 +29,5 @@ mod storage;
 mod support;
 #[cfg(test)]
 mod valkey;
+#[cfg(test)]
+mod valkey_restart;

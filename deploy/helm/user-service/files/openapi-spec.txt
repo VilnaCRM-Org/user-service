@@ -1723,6 +1723,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '422':
           description: Validation error
           content:
@@ -1837,6 +1843,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '406':
           description: Not acceptable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: Unsupported media type
           content:
             application/problem+json:
               schema:
@@ -2501,6 +2513,7 @@ components:
           example: '123456'
           maxLength: 32
           pattern: ^[^\u0000]*$
+      additionalProperties: false
     User.UserPutDto:
       type: object
       description: The body of a replacement.
@@ -2544,6 +2557,7 @@ components:
           example: '123456'
           maxLength: 32
           pattern: ^[^\u0000]*$
+      additionalProperties: false
     User.UserRegisterBatchDto:
       type: object
       description: The body of a batch registration.
