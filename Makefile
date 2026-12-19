@@ -339,7 +339,7 @@ endif
 # ---------------------------------------------------------------------------------------------------------------
 # Load tests
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: smoke-load-tests average-load-tests stress-load-tests spike-load-tests load-tests execute-load-tests-script lint-load-tests
+.PHONY: smoke-load-tests average-load-tests stress-load-tests spike-load-tests load-tests execute-load-tests-script soak-load-tests restart-load-test lint-load-tests
 
 smoke-load-tests: ## Run every load scenario with the smoke profile
 	$(REQUIRE_DOCKER)
@@ -365,6 +365,14 @@ execute-load-tests-script: ## Run one load scenario, all four profiles unless sw
 	@test -n "$(scenario)" || { echo 'Usage: make execute-load-tests-script scenario=<name> [runSmoke=false] [runAverage=false] [runStress=false] [runSpike=false] (each profile runs unless its variable is false)' >&2; exit 2; }
 	$(REQUIRE_DOCKER)
 	scripts/with-load-test-stack.sh -- tests/Load/execute-load-test.sh "$(scenario)" $(runSmoke) $(runAverage) $(runStress) $(runSpike)
+
+soak-load-tests: ## Run the long-running flows in rounds and fail when the memory of the app or a relay keeps growing
+	$(REQUIRE_DOCKER)
+	scripts/with-load-test-stack.sh -- tests/Load/run-soak.sh $(scenarios)
+
+restart-load-test: ## Restart the app of the isolated environment under load and fail when an accepted request is lost
+	$(REQUIRE_DOCKER)
+	scripts/with-load-test-stack.sh -- tests/Load/run-restart-under-load.sh
 
 lint-load-tests: ## Lint and format-check the load-test JavaScript
 	$(REQUIRE_DOCKER)

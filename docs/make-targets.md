@@ -93,12 +93,14 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `pre-commit` | TOOL | none | no | Fast gates run by the pre-commit hook |
 | `pre-push` | TOOL | none | no | Gates run by the pre-push hook |
 | `purge` | HOST | none | no | Remove generated reports and load-test results |
+| `restart-load-test` | HOST | the isolated environment (the target starts and removes it) | no | Restart the app of the isolated environment under load and fail when an accepted request is lost |
 | `schemathesis-validate` | HOST | the isolated environment (the target starts and removes it) | yes (G21) | Test the production image against the OpenAPI snapshot with Schemathesis |
 | `secrets-scan` | HOST | none | yes (G9) | Scan the history and the working files for secrets |
 | `setup-load-test-db` | HOST | the isolated environment already running (the target neither starts nor removes it) | via the wrapper | Drop, create and migrate the database of the isolated load-test environment |
 | `setup-test-db` | TOOL | database | yes | Drop, create and migrate the test database |
 | `sh` | HOST | app | no | Open a shell in the development container |
 | `smoke-load-tests` | HOST | the isolated environment (the target starts and removes it) | yes (G22) | Run every load scenario with the smoke profile |
+| `soak-load-tests` | HOST | the isolated environment (the target starts and removes it) | no | Run the long-running flows in rounds and fail when the memory of the app or a relay keeps growing |
 | `spike-load-tests` | HOST | the isolated environment (the target starts and removes it) | no | Run every load scenario with the spike profile |
 | `sqlx-prepare` | TOOL | database, test database | no | Regenerate the offline query metadata in .sqlx from the freshly migrated test database |
 | `start` | HOST | none | no | Build missing or stale images, start the development environment and wait until it is healthy |
