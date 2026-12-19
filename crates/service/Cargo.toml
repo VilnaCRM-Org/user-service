@@ -24,6 +24,7 @@ health-check-domain.workspace = true
 health-check-infrastructure.workspace = true
 humantime.workspace = true
 jsonwebtoken.workspace = true
+mimalloc.workspace = true
 oauth-application.workspace = true
 oauth-domain.workspace = true
 oauth-infrastructure.workspace = true
