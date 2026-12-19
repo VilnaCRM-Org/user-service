@@ -4,13 +4,22 @@ use cucumber::given;
 
 use crate::world::{AppWorld, Principal};
 
+/// The minutes after which the PHP scenarios consider a pending two-factor session gone.
+const PENDING_SESSION_MINUTES: u64 = 5;
+
 #[given(expr = "{int} minutes have passed")]
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "cucumber fixes the step signature"
-)]
-fn minutes_have_passed(world: &mut AppWorld, minutes: u64) {
+async fn minutes_have_passed(world: &mut AppWorld, minutes: u64) {
     world.fakes().clock.advance_minutes(minutes);
+    // As in PHP, the pending session is deleted rather than expired: a session that is exactly as
+    // old as its lifetime is still valid, and the scenario means that it is not.
+    let pending = world.sign_in.texts.get("pending_session_id").cloned();
+    if let Some(id) = pending.filter(|_| minutes >= PENDING_SESSION_MINUTES) {
+        sqlx::query("DELETE FROM pending_two_factor WHERE id = $1")
+            .bind(id)
+            .execute(&mut world.connect().await)
+            .await
+            .expect("the pending session is deleted");
+    }
 }
 
 #[given(expr = "I am authenticated as user {string}")]

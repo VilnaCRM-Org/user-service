@@ -4,7 +4,6 @@
 account_notifications.feature
 auth_gate.feature
 cookie_security.feature
-cors.feature
 data_protection.feature
 error_format.feature
 graphql_authentication.feature
@@ -14,7 +13,6 @@ jwt_validation.feature
 password_reset_auth_integration.feature
 profile_changes_without_password.feature
 rate_limiting.feature
-security_headers.feature
 session_lifecycle.feature
 social_identity_linking.feature
 token_refresh.feature

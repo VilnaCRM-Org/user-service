@@ -28,3 +28,11 @@ the worker without a request.
 ## Story 10.3: a failed passkey sign-in counts no failure toward the lockout
 
 The epic text asks for the lockout to count failed passkey sign-ins. PHP does not: its passkey sign-in only reads `isLocked` and records no failure. The Rust rewrite follows PHP, so the passkey sign-in reads the lockout of the password sign-in and never counts toward it. The coordinator decided this on 2026-12-17.
+
+## Story 14.1: security headers and CORS
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| The status of the preflight of an origin that is not allowed | Only the absence of the CORS headers is asserted. | 200, as for an allowed origin, without the CORS headers. | `features/cors.feature` asserts the 200 of an allowed origin and, for an unlisted one, that no `Access-Control-Allow-Origin` of that origin is sent; no PHP test asserts its status. |
+
+A preflight that asks for a header the API does not allow (`Content-Type`, `Authorization`, `X-Request-Id`, `X-Correlation-Id` are allowed) is a 400 with the body `Unauthorized header <name>`, as PHP gives it. The test environment of the scenarios allows the origin pattern of the PHP `.env.test`; the default configuration allows none.

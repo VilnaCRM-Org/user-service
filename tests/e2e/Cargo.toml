@@ -26,6 +26,7 @@ jsonwebtoken.workspace = true
 serde_cbor_2.workspace = true
 serde_json.workspace = true
 service.workspace = true
+shared-application.workspace = true
 sha2.workspace = true
 shared-domain.workspace = true
 shared-infrastructure.workspace = true

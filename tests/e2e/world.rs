@@ -2,6 +2,7 @@
 //! and the last response. A new application instance is built for every request; the database,
 //! the clock and the fakes live as long as the scenario.
 
+use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::str::FromStr as _;
 use std::sync::Arc;
@@ -24,8 +25,11 @@ use service::bootstrap::{Adapters, AvatarPorts, router_with_consent};
 use service::cli::{Cli, Command};
 use service::config::Config;
 use service::config::read::Secret;
+use sha2::{Digest as _, Sha256};
+use shared_application::rate_limit::InMemoryBuckets;
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueStore;
+use shared_domain::port::rate_limit::TokenBucketStore;
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
 use sqlx::error::DatabaseError;
 use sqlx::postgres::PgConnectOptions;
@@ -235,10 +239,15 @@ pub(crate) struct AppWorld {
     consent_denied: bool,
     pub(crate) avatar: AvatarScenario,
     pub(crate) session: SessionScenario,
+    /// The buckets of the in-app rate limiters; a scenario that names a limiter turns them on.
+    rate_limits: Option<Arc<InMemoryBuckets>>,
 }
 
 /// A key of 32 bytes in base64 for the secrets of the second factor.
 pub(crate) const TWO_FACTOR_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
+/// The origins that may call the API in the scenarios: the local development servers.
+const CORS_ALLOW_ORIGIN: &str = r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$";
 
 /// The configuration as the binary reads it from the environment.
 pub(crate) fn base_config() -> Config {
@@ -259,6 +268,8 @@ pub(crate) fn base_config() -> Config {
     config.auth.oauth_public_key_file = key_file(&jwt_public_key_file());
     // The development default is an empty key, with which no secret can be encrypted.
     config.auth.two_factor_encryption_key = Secret::new(TWO_FACTOR_KEY);
+    // The test environment of the PHP service (`.env.test`) lets the local front ends call the API.
+    config.app.cors_allow_origin = CORS_ALLOW_ORIGIN.to_owned();
     config
 }
 
@@ -343,6 +354,15 @@ impl AppWorld {
     /// Signs the scenario in as `principal`: later requests present it.
     pub(crate) fn authenticate(&mut self, principal: Principal) {
         self.principal = Some(principal);
+    }
+
+    /// The buckets of the rate limiters of the scenario, which the first call turns on: every
+    /// later request is counted against them, and the steps fill them beforehand.
+    pub(crate) fn rate_limit_buckets(&mut self) -> Arc<InMemoryBuckets> {
+        Arc::clone(
+            self.rate_limits
+                .get_or_insert_with(|| Arc::new(InMemoryBuckets::new())),
+        )
     }
 
     /// The user the scenario is signed in as.
@@ -477,6 +497,11 @@ impl AppWorld {
             .fetch_optional(&mut connection)
             .await
             .expect("look the account up");
+            // An account that no step created is still a user to the services that read the id of
+            // the token (the sign-out): the id is derived from the address, as one account's would be.
+            if principal.id.is_none() {
+                principal.id = Some(derived_id(email));
+            }
         }
         Some(principal)
     }
@@ -535,7 +560,10 @@ impl AppWorld {
             .with_lockout_store(&config, kv);
         // The scenarios run without the in-app rate limiters (their own features test them), and
         // read the users straight from the database, as no Valkey runs here.
-        adapters.rate_limits = None;
+        adapters.rate_limits = self
+            .rate_limits
+            .clone()
+            .map(|buckets| -> Arc<dyn TokenBucketStore> { buckets });
         adapters.users = Arc::new(PgUserRepository::new(
             connect_lazy(&config.database).expect("a lazy pool"),
         ));
@@ -616,6 +644,24 @@ impl AppWorld {
             self.remembered = Some(id.to_owned());
         }
     }
+}
+
+/// A version 4 identifier made of the digest of `text`, so that the same text names the same user.
+fn derived_id(text: &str) -> String {
+    let digest = Sha256::digest(text.as_bytes());
+    let mut id = String::new();
+    for (index, byte) in digest.iter().take(16).enumerate() {
+        let byte = match index {
+            6 => byte & 0x0f | 0x40,
+            8 => byte & 0x3f | 0x80,
+            _ => *byte,
+        };
+        if matches!(index, 4 | 6 | 8 | 10) {
+            id.push('-');
+        }
+        write!(id, "{byte:02x}").expect("a string takes the text");
+    }
+    id
 }
 
 /// Opens, once, a session that the forged tokens of the steps name, so that the access token of

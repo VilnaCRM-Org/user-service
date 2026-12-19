@@ -1428,6 +1428,7 @@ dependencies = [
  "serde_json",
  "service",
  "sha2 0.11.1",
+ "shared-application",
  "shared-domain",
  "shared-infrastructure",
  "sqlx",

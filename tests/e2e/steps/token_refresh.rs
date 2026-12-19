@@ -212,7 +212,7 @@ fn authenticated_with_access_token(world: &mut AppWorld) {
 // What to submit.
 
 #[given("submitting the refresh token to exchange")]
-fn submitting_current(world: &mut AppWorld) {
+pub(crate) fn submitting_current(world: &mut AppWorld) {
     let token = required(world.token_refresh.refresh_token.as_deref(), "refreshToken");
     submit(world, &token);
 }
