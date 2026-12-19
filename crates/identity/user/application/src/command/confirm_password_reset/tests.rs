@@ -388,11 +388,19 @@ async fn a_lockout_store_that_fails_after_the_commit_does_not_fail_the_reset() {
     let mut setup = Setup::new();
     setup.lockout_fails = true;
     let fixture = setup.build();
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
 
     fixture.handler.handle(command("good")).await.unwrap();
 
     assert_eq!(fixture.confirmer.applied().len(), 1);
     assert_eq!(fixture.audit.events().len(), 1);
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "the failed sign-ins of a reset account could not be cleared"
+    );
 }
 
 #[tokio::test]

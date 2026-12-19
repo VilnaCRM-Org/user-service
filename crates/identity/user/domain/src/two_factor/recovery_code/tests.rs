@@ -68,6 +68,12 @@ fn too_few_usable_bytes_give_no_code() {
     assert_eq!(code_from_bytes(&[255; 20]), None);
 }
 
+#[test]
+fn the_first_rejected_byte_is_rejected_and_the_last_accepted_one_is_not() {
+    assert_eq!(code_from_bytes(&[252; 8]), None);
+    assert_eq!(code_from_bytes(&[251; 8]).as_deref(), Some("9999-9999"));
+}
+
 proptest! {
     #[test]
     fn a_built_code_always_has_the_valid_format(bytes in proptest::collection::vec(any::<u8>(), 0..64)) {

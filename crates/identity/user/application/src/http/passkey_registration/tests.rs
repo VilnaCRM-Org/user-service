@@ -273,3 +273,18 @@ fn the_credential_body_hides_the_credential_in_debug_and_defaults_to_nothing() {
     let empty: PasskeyRegistrationCompleteBody = serde_json::from_value(json!({})).unwrap();
     assert_eq!(empty.credential, json!([]));
 }
+
+#[test]
+fn the_options_body_is_a_closed_empty_object_in_the_contract() {
+    use utoipa::{PartialSchema as _, ToSchema as _};
+
+    assert_eq!(
+        super::PasskeyRegistrationOptionsBody::name(),
+        "EmptyResponse.PasskeyRegistrationOptionsDto"
+    );
+    let schema = serde_json::to_value(super::PasskeyRegistrationOptionsBody::schema()).unwrap();
+    assert_eq!(
+        schema,
+        json!({"type": "object", "additionalProperties": false})
+    );
+}

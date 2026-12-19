@@ -345,3 +345,17 @@ fn a_field_knows_absent_null_and_a_value_and_prints_no_text() {
         "Absent Null Value(..)"
     );
 }
+
+#[test]
+fn the_longest_old_password_new_password_and_code_pass() {
+    let sent = Sent {
+        old_password: Some("x".repeat(255)),
+        new_password: Some(format!("A1{}", "a".repeat(62))),
+        two_factor_code: Some("1".repeat(32)),
+        ..full()
+    };
+
+    for mode in [Mode::Replace, Mode::Patch, Mode::Mutation] {
+        assert!(check(mode, &sent, false).is_ok(), "{mode:?}");
+    }
+}

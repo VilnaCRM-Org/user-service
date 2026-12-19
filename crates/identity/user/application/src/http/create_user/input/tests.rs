@@ -192,3 +192,32 @@ fn a_password_of_more_than_255_characters_breaks_both_length_rules() {
     assert_eq!(violations.len(), 2);
     assert!(violations.iter().all(|(_, _, code)| code == CODE_TOO_LONG));
 }
+
+#[test]
+fn an_address_of_exactly_255_characters_is_not_too_long() {
+    let email = format!("{}@b.co", "a".repeat(250));
+    assert_eq!(email.chars().count(), 255);
+
+    let violations = check(&raw(&email, "name", "passWORD1"), false)
+        .err()
+        .unwrap_or_default();
+
+    assert!(
+        violations
+            .iter()
+            .all(|violation| violation.code.as_deref() != Some(CODE_TOO_LONG)),
+        "{violations:?}"
+    );
+}
+
+#[test]
+fn a_password_of_exactly_255_characters_breaks_only_the_password_policy() {
+    let password = format!("A1{}", "a".repeat(253));
+
+    let violations = found("a@b.co", "name", &password, false);
+
+    assert_eq!(
+        violations,
+        one("password", "password.invalid.length", CODE_TOO_LONG)
+    );
+}

@@ -238,3 +238,23 @@ fn the_debug_output_names_the_settings() {
 fn the_fixture_leaves_a_payload_that_is_no_object_as_it_is() {
     assert_eq!(set(json!(1), "sub", Some(json!(2))), json!(1));
 }
+
+#[rstest]
+#[case::wrong_alg(json!({"alg": "HS256"}))]
+#[case::missing_alg(json!({"typ": "JWT"}))]
+#[case::too_deep(json!({"alg": "RS256", "x": {"y": {"z": {"w": [1]}}}}))]
+#[case::too_deep_and_wrong_alg(json!({"alg": "none", "x": {"y": {"z": {"w": [1]}}}}))]
+fn the_header_check_refuses_on_its_own(#[case] header: Value) {
+    let token = forged(&header, &claims());
+
+    assert_eq!(check_header(&token), Err(AccessTokenRejection::Invalid));
+}
+
+#[rstest]
+#[case::flat(json!({"alg": "RS256"}))]
+#[case::four_levels(json!({"alg": "RS256", "x": {"y": {"z": [1]}}}))]
+fn the_header_check_accepts_a_shallow_rs256_header(#[case] header: Value) {
+    let token = forged(&header, &claims());
+
+    assert_eq!(check_header(&token), Ok(()));
+}

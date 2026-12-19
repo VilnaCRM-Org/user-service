@@ -106,3 +106,11 @@ fn a_credential_without_members_is_too_small(#[case] credential: serde_json::Val
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].0, "credential");
 }
+
+#[test]
+fn a_display_name_and_a_challenge_of_exactly_255_characters_are_not_too_long() {
+    let longest = "x".repeat(255);
+
+    assert!(check_options("ann@example.com", "AB", &longest).is_ok());
+    assert!(check_complete(&longest, &json!({"id": "x"}), "").is_ok());
+}

@@ -194,14 +194,7 @@ impl PasskeyVerifier for WebauthnPasskeys {
     ) -> Result<StartedCeremony, PasskeyError> {
         let credentials = existing
             .iter()
-            .map(|record| {
-                credential_of(record)
-                    .map(|credential| Credential {
-                        transports: None,
-                        ..credential
-                    })
-                    .ok_or(PasskeyError::Internal)
-            })
+            .map(|record| credential_of(record).ok_or(PasskeyError::Internal))
             .collect::<Result<Vec<_>, _>>()?;
         let started = self.core.new_challenge_authenticate_builder(
             credentials,
