@@ -7,7 +7,7 @@
 //! is `SET .. NX PX`, which never refreshes the time to live of a live key.
 //!
 //! A connection that sat idle may have died silently (a restart of the server resets it without any
-//! command in flight). Before it is reused after [`IDLE_PROBE`], it is checked with `PING`, which is
+//! command in flight). Before it is reused after `IDLE_PROBE`, it is checked with `PING`, which is
 //! safe to repeat, and replaced when the check fails; so a command that is not safe to repeat (the
 //! counters, the get-and-delete, the set-if-absent) is never sent twice. The plain read and the plain
 //! write are idempotent, so on a connection-level failure (the error does not show whether the
