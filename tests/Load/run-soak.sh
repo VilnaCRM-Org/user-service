@@ -46,7 +46,7 @@ if [[ -n "${SOAK_PIDS:-}" ]]; then
   read -r -a targets <<<"${SOAK_PIDS}"
 else
   [[ -n "${project}" ]] || { echo "run-soak.sh: set LOAD_TEST_PROJECT or SOAK_PIDS." >&2; exit 2; }
-  for service in ${SOAK_TARGETS:-app outbox-relay mail-relay}; do
+  for service in ${SOAK_TARGETS:-app outbox-relay mail-relay consumer}; do
     targets+=("${service}=")
   done
 fi

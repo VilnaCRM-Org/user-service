@@ -169,6 +169,23 @@ services:
     security_opt: ['no-new-privileges:true']
     tmpfs: [/tmp]
     restart: 'no'
+  # The consumer applies the events of the events topic; with the notifications on, a profile update becomes a
+  # notification that the outbox relay publishes (the `notificationPublish` soak flow).
+  consumer:
+    image: ${APP_IMAGE:-service:prod}
+    command: ['consume']
+    healthcheck: *worker-healthcheck
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      <<: *worker-environment
+      ACCOUNT_NOTIFICATIONS_ENABLED: 'true'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'
   database:
     ports: !reset []
     restart: 'no'

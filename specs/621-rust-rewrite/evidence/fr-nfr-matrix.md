@@ -4,7 +4,7 @@ One row per requirement of `prd.md`. Every cited test function, feature file and
 
 Status: READY when the evidence exists, GAP when something is missing; the missing part is named.
 
-Totals: **75 requirements, 69 READY, 6 GAP** (53 FR rows: 50 READY, 3 GAP; 22 NFR rows: 19 READY, 3 GAP).
+Totals: **75 requirements, 70 READY, 5 GAP** (53 FR rows: 50 READY, 3 GAP; 22 NFR rows: 20 READY, 2 GAP).
 
 ## Functional requirements
 
@@ -81,7 +81,7 @@ Totals: **75 requirements, 69 READY, 6 GAP** (53 FR rows: 50 READY, 3 GAP; 22 NF
 | NFR-11 | Contract gates, snapshot drift fails, Schemathesis in CI, read-only PR workflows | `make openapi-diff`<br>`make graphql-diff`<br>`make validate-contract-snapshots`<br>job `contract-snapshots` of `.github/workflows/contracts.yml`<br>job `schemathesis` of `.github/workflows/contracts.yml`<br>`make secret-isolation` | READY |
 | NFR-12 | k6 smoke, average, stress and spike scenarios with budgets; smoke is a CI gate | `make smoke-load-tests`<br>`make average-load-tests`<br>`make stress-load-tests`<br>`make spike-load-tests`<br>job `smoke-load-tests` of `.github/workflows/load-tests.yml`<br>`tests/Load/config.json.dist` | READY |
 | NFR-13 | Release workflow: multi-arch, digest-referenced, cosign-signed image with SBOM and provenance, title gate | job `release` of `.github/workflows/release-image.yml`<br>job `release` of `.github/workflows/release.yml`<br>job `title` of `.github/workflows/change-control.yml`<br>`make check-commit-message` | READY |
-| NFR-14 | Soak scenario per long-running flow with bounded memory | `make soak-load-tests`<br>`tests/Load/soak/avatar.js`<br>`tests/Load/soak/emailChange.js`<br>`tests/Load/soak/graphqlErrors.js`<br>`tests/Load/soak/mailFlow.js`<br>`tests/Load/soak/socialLink.js` | GAP. The soak scenarios exist for avatar, e-mail change, GraphQL errors, mail relay and social link. The PRD also lists notification publish and outbox relay as flows: no file for them (tests/Load/soak/mailFlow.js covers the mail relay only). No CI job runs the soak target. |
+| NFR-14 | Soak scenario per long-running flow with bounded memory | `make soak-load-tests`<br>`tests/Load/soak/avatar.js`<br>`tests/Load/soak/emailChange.js`<br>`tests/Load/soak/graphqlErrors.js`<br>`tests/Load/soak/mailFlow.js`<br>`tests/Load/soak/notificationPublish.js`<br>`tests/Load/soak/outboxRelay.js`<br>`tests/Load/soak/socialLink.js` | READY. A soak scenario exists for every flow of the PRD list: avatar, notification publish (profile update, consumer, notifications topic), social link and unlink, e-mail change, GraphQL errors, outbox relay (batch registrations) and mail relay; the driver samples app, outbox-relay, mail-relay and consumer. No CI job runs the soak target (a local, manual gate). |
 | NFR-15 | Secrets sealed per environment, none in git or image, rotation register in the docs | `make secrets-scan`<br>`docs/secrets.md`<br>`deploy/helm/user-service/tests/security-sealed_test.yaml` | READY |
 | NFR-16 | Data isolation: the application login cannot open another database | `make check-database-isolation`<br>`scripts/compose/check-isolation.sh` | READY |
 | NFR-17 | Every crate in one layer of architecture.toml, model valid, docs check | `make architecture`<br>`make validate-architecture-model`<br>`make docs-check`<br>job `architecture-model` of `.github/workflows/repository.yml`<br>job `docs-check` of `.github/workflows/repository.yml`<br>`architecture.toml` | READY |
