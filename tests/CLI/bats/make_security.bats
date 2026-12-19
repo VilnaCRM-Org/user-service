@@ -80,9 +80,27 @@ image_content_findings() {
   '
 }
 
-# `docker compose config` of the production reference with the given variables set and no .env file read.
+# The variables that docker-compose.prod.yml requires from the environment (`${NAME:?NAME is required}`): the platform
+# services of production, which the reference file does not take from the local stack.
+PRODUCTION_REQUIRED_VARIABLES=(DATABASE_URL VALKEY_URL KAFKA_BOOTSTRAP_SERVERS SMTP_HOST AVATAR_S3_ENDPOINT
+  AVATAR_S3_ACCESS_KEY_ID AVATAR_S3_SECRET_ACCESS_KEY FEATURE_FLAGS_OFREP_URL)
+
+# One NAME=value argument per required variable of the production reference, with values that only name hosts that do
+# not exist; `docker compose config` takes them from the environment of the command.
+production_reference_values() {
+  printf '%s\n' DATABASE_URL=postgres://app:unused@db.example.invalid:5432/app \
+    VALKEY_URL=rediss://valkey.example.invalid:6379/0 KAFKA_BOOTSTRAP_SERVERS=kafka.example.invalid:9093 \
+    SMTP_HOST=smtp.example.invalid AVATAR_S3_ENDPOINT=https://objects.example.invalid \
+    AVATAR_S3_ACCESS_KEY_ID=unused-access-key AVATAR_S3_SECRET_ACCESS_KEY=unused-secret-key \
+    FEATURE_FLAGS_OFREP_URL=https://flags.example.invalid
+}
+
+# `docker compose config` of the production reference with the given variables set and no .env file read: the
+# required variables of the caller's shell are removed first, so only the NAME=value arguments count.
 render_production_reference() {
-  env -u DATABASE_URL -u AWS_REGION "$@" docker compose --env-file /dev/null \
+  local unset_args=() name
+  for name in "${PRODUCTION_REQUIRED_VARIABLES[@]}"; do unset_args+=(-u "${name}"); done
+  env "${unset_args[@]}" "$@" docker compose --env-file /dev/null \
     -f docker-compose.yml -f docker-compose.prod.yml config --format json
 }
 
@@ -332,12 +350,24 @@ LISTING
 
 @test "the production image becomes healthy through its own healthcheck with a read-only root and no capabilities" {
   require_docker
-  local image status
+  require_command openssl
+  local image status key
   image="$(production_image)"
-  # The liveness probe does not need the database or LocalStack: the connections are opened lazily.
+  key="$(openssl rand -base64 32)"
+  # The liveness probe does not need the platform services: the connections are opened lazily. The service refuses to
+  # start in prod without the production settings (docs/environment.md): the secrets must not be development values,
+  # FRONTEND_BASE_URL must be an https origin, and the four key files must be mounted; the test key pair of the
+  # checkout is mounted read-only at /keys and holds no secret.
   container="$(docker run --detach --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-    -e APP_ENV=prod -e DATABASE_URL=postgres://app:unused@127.0.0.1:1/app -e AWS_REGION=us-east-1 \
-    -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e AWS_ENDPOINT_URL_SQS=http://127.0.0.1:1 \
+    --volume "${REPO_ROOT}/tests/support/fixtures/jwt:/keys:ro" \
+    -e APP_ENV=prod -e DATABASE_URL=postgres://app:unused-pass-word@127.0.0.1:1/app \
+    -e VALKEY_URL=redis://127.0.0.1:1/0 -e KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:1 -e SMTP_HOST=127.0.0.1 \
+    -e AVATAR_S3_ENDPOINT=http://127.0.0.1:1 -e AVATAR_S3_ACCESS_KEY_ID=unused-access-key \
+    -e AVATAR_S3_SECRET_ACCESS_KEY="${key}" -e FEATURE_FLAGS_OFREP_URL=http://127.0.0.1:1 \
+    -e JWT_PRIVATE_KEY_FILE=/keys/private.pem -e JWT_PUBLIC_KEY_FILE=/keys/public.pem \
+    -e OAUTH_PRIVATE_KEY_FILE=/keys/other-private.pem -e OAUTH_PUBLIC_KEY_FILE=/keys/public.pem \
+    -e FRONTEND_BASE_URL=https://app.example.invalid -e APP_SECRET="${key}" -e OAUTH_ENCRYPTION_KEY="${key}" \
+    -e TWO_FACTOR_ENCRYPTION_KEY="${key}" -e MAIL_PAYLOAD_ENCRYPTION_KEY="${key}" \
     "${image}")"
   run docker inspect --format '{{json .HostConfig}}' "${container}"
   assert_success
@@ -360,7 +390,9 @@ LISTING
 
 @test "the production reference renders with limits, read-only root, dropped capabilities, no-new-privileges and restart policies" {
   require_docker
-  run render_production_reference DATABASE_URL=postgres://app:unused@db.example.invalid:5432/app AWS_REGION=eu-west-1
+  local values
+  mapfile -t values < <(production_reference_values)
+  run render_production_reference "${values[@]}"
   assert_success
   local rendered="${output}"
   run json_query 'data.services.app.deploy.resources.limits.cpus === 1
@@ -375,8 +407,22 @@ LISTING
     && JSON.stringify(data.services[name].cap_drop) === JSON.stringify(["ALL"])
     && JSON.stringify(data.services[name].security_opt) === JSON.stringify(["no-new-privileges:true"]))' <<<"${rendered}"
   assert_success
-  run json_query 'data.services.app.environment.APP_ENV === "prod"
-    && !("AWS_ENDPOINT_URL_SQS" in data.services.app.environment)' <<<"${rendered}"
+  # The settings come from the environment and not from the local stack: no endpoint of the compose network, no
+  # path-style addressing of the object store, and none of the local services (profile `local`) in the rendering.
+  run json_query '(() => {
+    const environment = data.services.app.environment;
+    return environment.APP_ENV === "prod"
+    && environment.DATABASE_URL === "postgres://app:unused@db.example.invalid:5432/app"
+    && environment.VALKEY_URL === "rediss://valkey.example.invalid:6379/0"
+    && environment.KAFKA_BOOTSTRAP_SERVERS === "kafka.example.invalid:9093"
+    && environment.SMTP_HOST === "smtp.example.invalid"
+    && environment.AVATAR_S3_ENDPOINT === "https://objects.example.invalid"
+    && environment.AVATAR_S3_USE_PATH_STYLE === "false"
+    && environment.FEATURE_FLAGS_OFREP_URL === "https://flags.example.invalid"
+    && !JSON.stringify(environment).includes("minio") && !JSON.stringify(environment).includes("mailpit")
+    && ["database", "pooler", "valkey", "kafka", "mailpit", "minio", "flags"].every((name) => !(name in data.services))
+    && data.services.migrate.environment.DATABASE_URL === environment.DATABASE_URL;
+  })()' <<<"${rendered}"
   assert_success
   # The restart policies (FR91): the service restarts unless it was stopped and gets 15 s to drain; the one-shot
   # migration never restarts.
@@ -385,19 +431,23 @@ LISTING
   assert_success
 }
 
-@test "the database readiness probe uses the configured user and database, at most 10 s apart, with 10 retries" {
+@test "the database readiness probe uses the administrator role and the configured database, at most 10 s apart, with 10 retries" {
   require_docker
   run env DB_USER=bats_probe_user DB_NAME=bats_probe_db docker compose --env-file /dev/null -f docker-compose.yml \
     config --format json
   assert_success
   local rendered="${output}"
   # pg_isready reports success for any role name, so only the rendered command shows that the probe asks for the
-  # role and the database of the container, which take the two configured values.
-  run json_query 'data.services.database.environment.POSTGRES_USER === "bats_probe_user"
-    && data.services.database.environment.POSTGRES_DB === "bats_probe_db"' <<<"${rendered}"
+  # role and the database of the container: the bootstrap role of the cluster (the application login DB_USER is made
+  # by the init script, after the server accepts connections) and the database that DB_NAME configures. The
+  # init script receives the configured login and database.
+  run json_query 'data.services.database.environment.POSTGRES_USER === "postgres"
+    && data.services.database.environment.POSTGRES_DB === "bats_probe_db"
+    && data.services.database.environment.DB_USER === "bats_probe_user"
+    && data.services.database.environment.DB_NAME === "bats_probe_db"' <<<"${rendered}"
   assert_success
   run json_query 'data.services.database.healthcheck.test[0] === "CMD-SHELL"
-    && /^pg_isready -U "[$]+POSTGRES_USER" -d "[$]+POSTGRES_DB"$/.test(data.services.database.healthcheck.test[1])' \
+    && /^pg_isready -U postgres -d "[$]+POSTGRES_DB"$/.test(data.services.database.healthcheck.test[1])' \
     <<<"${rendered}"
   assert_success
   # Compose prints durations as Go durations (5s, 1m0s); the interval must be at most 10 s.
@@ -412,11 +462,20 @@ LISTING
 @test "the production reference rendered with --env-file /dev/null fails and names each required variable" {
   require_docker
   # Compose stops at the first missing variable and its order is not fixed, so each case leaves exactly one
-  # required variable unset.
-  run render_production_reference AWS_REGION=eu-west-1
-  assert_failure
-  assert_output --partial 'DATABASE_URL is required'
-  run render_production_reference DATABASE_URL=postgres://app:unused@db.example.invalid:5432/app
-  assert_failure
-  assert_output --partial 'AWS_REGION is required'
+  # required variable unset and every other one set.
+  local values name case_values value
+  mapfile -t values < <(production_reference_values)
+  [[ "${#values[@]}" -eq "${#PRODUCTION_REQUIRED_VARIABLES[@]}" ]]
+  for name in "${PRODUCTION_REQUIRED_VARIABLES[@]}"; do
+    case_values=()
+    for value in "${values[@]}"; do
+      [[ "${value%%=*}" == "${name}" ]] || case_values+=("${value}")
+    done
+    run render_production_reference "${case_values[@]}"
+    assert_failure
+    assert_output --partial "${name} is required"
+  done
+  # With every variable set the reference renders.
+  run render_production_reference "${values[@]}"
+  assert_success
 }
