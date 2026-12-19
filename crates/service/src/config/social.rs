@@ -40,6 +40,8 @@ group! {
             "Retries of a failed provider call";
         provider_timeout: Duration = "OAUTH_PROVIDER_HTTP_TIMEOUT_MS" "oauth-provider-http-timeout-ms", Fallback::Value("5000"), read::millis(1..=120_000),
             "Milliseconds a provider call may take";
+        provider_base_url: Option<String> = "OAUTH_PROVIDER_BASE_URL" "oauth-provider-base-url", Fallback::Value(""), read::optional_http_url,
+            "Base URL of a stand-in for the four providers (`/<provider>/token`, `/userinfo`, `/emails`); empty talks to the real providers; refused in prod";
         link_redirect_path: String = "OAUTH_SOCIAL_LINK_REDIRECT_PATH" "oauth-social-link-redirect-path", Fallback::Value("/settings/social-networks"), read::path,
             "Frontend path that a social account linking returns to";
     }

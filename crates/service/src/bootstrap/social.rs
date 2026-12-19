@@ -127,6 +127,7 @@ fn settings(config: &SocialConfig) -> SocialSettings {
             max_retries: config.provider_max_retries,
             ..HttpBudget::default()
         },
+        provider_base_url: config.provider_base_url.clone(),
     }
 }
 

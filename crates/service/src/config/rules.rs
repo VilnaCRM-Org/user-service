@@ -36,6 +36,7 @@ pub(super) fn check(collector: &mut Collector, config: &mut Config) {
     if config.app_env == AppEnv::Prod {
         production_secrets(collector, config);
         database_password(collector, config);
+        provider_base_url(collector, config);
     }
     timeouts(collector, config);
 }
@@ -157,6 +158,16 @@ fn database_password(collector: &mut Collector, config: &Config) {
         collector.reject(
             "DATABASE_URL",
             "must not use a development password in prod",
+        );
+    }
+}
+
+/// A stand-in for the social providers is for the load-test and Schemathesis stacks only.
+fn provider_base_url(collector: &mut Collector, config: &Config) {
+    if config.social.provider_base_url.is_some() {
+        collector.reject(
+            "OAUTH_PROVIDER_BASE_URL",
+            "must be empty in prod: the providers are the real ones",
         );
     }
 }

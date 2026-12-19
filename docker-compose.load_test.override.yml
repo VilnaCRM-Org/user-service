@@ -37,8 +37,27 @@ services:
     security_opt: ['no-new-privileges:true']
     tmpfs: [/tmp]
     restart: 'no'
+  # A stand-in for the four social providers (tests/schemathesis/provider_stub.py): the Schemathesis run sends the
+  # callback of a real flow, whose code exchange and account reads the app sends here (OAUTH_PROVIDER_BASE_URL).
+  provider-stub:
+    image: python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca # PYTHON_IMAGE of make/tool-versions.mk
+    command: ['python', '-u', '/stub/provider_stub.py']
+    volumes:
+      - ./tests/schemathesis/provider_stub.py:/stub/provider_stub.py:ro
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/github/token')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    restart: 'no'
   app:
     depends_on:
+      provider-stub:
+        condition: service_healthy
       keygen:
         condition: service_completed_successfully
       seed-oauth-client:
@@ -53,6 +72,8 @@ services:
       # Schemathesis sends bodies just over the default 64 KiB limit, which answers 413 (an answer the snapshot does not
       # document); the limit is raised for the run only.
       HTTP_MAX_BODY_BYTES: '1048576'
+      # The social providers are the stand-in below: the callback of a real flow exchanges its code there.
+      OAUTH_PROVIDER_BASE_URL: http://provider-stub:8080
       # The in-app limits are lifted for the run: the Schemathesis phases send far more requests than any
       # production limit allows. Production defaults are untouched.
       EMAIL_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS: '1000000'

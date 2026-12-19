@@ -77,6 +77,7 @@ const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
     ("OAUTH_PASSPHRASE", ""),
     ("OAUTH_PERSIST_ACCESS_TOKEN", "1"),
     ("OAUTH_PRIVATE_KEY_FILE", "/run/secrets/oauth/private.pem"),
+    ("OAUTH_PROVIDER_BASE_URL", ""),
     ("OAUTH_PROVIDER_HTTP_CONNECT_TIMEOUT_MS", "1500"),
     ("OAUTH_PROVIDER_HTTP_MAX_RETRIES", "1"),
     ("OAUTH_PROVIDER_HTTP_TIMEOUT_MS", "5000"),

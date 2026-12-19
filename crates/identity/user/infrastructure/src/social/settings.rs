@@ -23,6 +23,9 @@ pub struct SocialSettings {
     pub facebook_graph_api_version: String,
     /// The timeouts and the retries of the provider calls.
     pub budget: HttpBudget,
+    /// A stand-in for the four providers (`ProviderUrls::sandbox`); `None` talks to the providers
+    /// on the internet. Production configuration refuses it.
+    pub provider_base_url: Option<String>,
 }
 
 impl SocialSettings {
@@ -40,7 +43,11 @@ impl SocialSettings {
         let mut clients: Vec<Arc<dyn SocialProviderClient>> = Vec::new();
         for provider in SocialProvider::ALL {
             let credentials = self.credentials(provider);
-            let urls = ProviderUrls::production(provider, &self.checked_version(provider)?);
+            let version = self.checked_version(provider)?;
+            let urls = self.provider_base_url.as_deref().map_or_else(
+                || ProviderUrls::production(provider, &version),
+                |base| ProviderUrls::sandbox(provider, base),
+            );
             clients.push(Arc::new(OAuthProviderClient::new(
                 provider,
                 credentials.clone(),
