@@ -42,6 +42,11 @@ const SETUP_SECRET: &str = super::auth_gate::SECRET;
 
 const TIMING_FLOOR_MS: f64 = 250.0;
 
+/// The answers of a timing check: the fastest of this many is compared, which keeps one slow
+/// answer (a cold pool, a busy machine) from deciding the check. Each sign-in is one failed
+/// attempt, and the lockout opens at 20 per address, so a scenario with two checks stays far below.
+const TIMING_SAMPLES: usize = 5;
+
 /// What the sign-in steps remember between the steps of a scenario.
 #[derive(Debug, Default)]
 pub(crate) struct SignInScenario {
@@ -465,24 +470,24 @@ fn store_pending(world: &mut AppWorld) {
 
 #[given(expr = "I store the response time as {string}")]
 #[then(expr = "I store the response time as {string}")]
-fn store_time(world: &mut AppWorld, key: String) {
-    let elapsed = world.reply().elapsed_ms;
+async fn store_time(world: &mut AppWorld, key: String) {
+    let elapsed = world.fastest_of(TIMING_SAMPLES).await;
     world.sign_in.times.insert(key, elapsed);
 }
 
 #[then(expr = "the response time should be within acceptable range of {string}")]
-fn time_is_close(world: &mut AppWorld, key: String) {
+async fn time_is_close(world: &mut AppWorld, key: String) {
     let reference = *world
         .sign_in
         .times
         .get(&key)
         .expect("a stored response time");
-    let difference = (world.reply().elapsed_ms - reference).abs();
+    let elapsed = world.fastest_of(TIMING_SAMPLES).await;
+    let difference = (elapsed - reference).abs();
     let allowed = TIMING_FLOOR_MS.max(reference * 0.7);
     assert!(
         difference <= allowed,
-        "the response took {} ms against {reference} ms",
-        world.reply().elapsed_ms
+        "the response took {elapsed} ms against {reference} ms"
     );
 }
 

@@ -244,6 +244,18 @@ pub(crate) struct AppWorld {
     pub(crate) graphql: GraphqlScenario,
     /// The buckets of the in-app rate limiters; a scenario that names a limiter turns them on.
     rate_limits: Option<Arc<InMemoryBuckets>>,
+    /// The last request that was delivered, as owned data, so that a step can send it again.
+    last_request: Option<SentRequest>,
+}
+
+/// A delivered request as owned data.
+#[derive(Debug, Clone)]
+struct SentRequest {
+    method: String,
+    path: String,
+    content_type: Option<String>,
+    body: Vec<u8>,
+    signed_in: bool,
 }
 
 /// A key of 32 bytes in base64 for the secrets of the second factor.
@@ -570,6 +582,13 @@ impl AppWorld {
             body,
             signed_in,
         } = outgoing;
+        self.last_request = Some(SentRequest {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            content_type: content_type.map(str::to_owned),
+            body: body.clone(),
+            signed_in,
+        });
         let url = self.database_url().await;
         if self.authorization.is_some() || self.principal.is_some() {
             open_session(&url, SESSION_ID).await;
@@ -661,6 +680,26 @@ impl AppWorld {
         };
         self.record(&reply);
         self.reply = Some(reply);
+    }
+
+    /// The fastest of `samples` answers to the last request: the answer being held counts as the
+    /// first, and the request is sent again `samples - 1` times. The answer held afterwards is the
+    /// first one. A single answer is noisy (a new application instance and a cold pool each time,
+    /// other scenarios running), so a timing check compares the fastest of several.
+    pub(crate) async fn fastest_of(&mut self, samples: usize) -> f64 {
+        let first = self.reply.take().expect("a request was sent");
+        let mut fastest = first.elapsed_ms;
+        let request = self.last_request.clone().expect("a request was sent");
+        for _ in 1..samples {
+            let mut outgoing =
+                Outgoing::signed_in(&request.method, &request.path, request.body.clone());
+            outgoing.content_type = request.content_type.as_deref();
+            outgoing.signed_in = request.signed_in;
+            self.deliver(outgoing).await;
+            fastest = fastest.min(self.reply().elapsed_ms);
+        }
+        self.reply = Some(first);
+        fastest
     }
 
     /// Remembers the id of a created resource: the body of a 201.
