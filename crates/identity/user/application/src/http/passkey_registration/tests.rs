@@ -288,3 +288,16 @@ fn the_options_body_is_a_closed_empty_object_in_the_contract() {
         json!({"type": "object", "additionalProperties": false})
     );
 }
+
+#[test]
+fn the_credential_schema_is_the_object_the_contract_documents() {
+    let schema = serde_json::to_value(super::credential_schema()).unwrap();
+    assert_eq!(
+        schema,
+        json!({
+            "type": "object",
+            "description": "The credential the authenticator made, as the browser produced it.",
+            "minProperties": 1,
+        })
+    );
+}
