@@ -14,7 +14,7 @@ Read these files, in this order, before you change anything:
 - REST and GraphQL interfaces served with axum.
 - PostgreSQL (CloudNativePG behind PgBouncer) access through sqlx, with a transactional outbox to Kafka.
 - Valkey, SMTP, Cloudflare R2 through `object_store` and GO Feature Flag as adapters behind ports.
-- Delivery on k3s with Helm, Argo Rollouts and cosign-signed GHCR images; no PHP, no AWS, no MongoDB.
+- Delivery on k3s with Helm, Argo Rollouts and cosign-signed GHCR images.
 - Contract snapshots under `.github/`.
 - Load tests under `tests/Load/`.
 - The architecture model in `workspace.dsl`.

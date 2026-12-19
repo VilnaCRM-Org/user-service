@@ -10,7 +10,7 @@
 [![Latest release](https://img.shields.io/github/v/release/VilnaCRM-Org/user-service)](https://github.com/VilnaCRM-Org/user-service/releases/latest)
 [![License](https://img.shields.io/github/license/VilnaCRM-Org/user-service)](LICENSE)
 
-User Service is the VilnaCRM account service: registration and confirmation, sign-in with sessions and refresh tokens, two-factor authentication, passkeys, social sign-in, avatars, password reset, e-mail change and the OAuth 2 server. It is a pure Rust service (no PHP, no AWS, no MongoDB) that runs on the k3s stack.
+User Service is the VilnaCRM account service: registration and confirmation, sign-in with sessions and refresh tokens, two-factor authentication, passkeys, social sign-in, avatars, password reset, e-mail change and the OAuth 2 server. It is a pure Rust service that runs on the k3s stack.
 
 ## Baseline
 

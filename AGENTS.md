@@ -1,6 +1,6 @@
 # Agent Guide
 
-This file tells AI coding assistants how to work in this repository: the VilnaCRM user service, a pure Rust service (no PHP, no AWS, no MongoDB) with one crate per bounded-context layer. It owns accounts, sessions, two-factor authentication, passkeys, social sign-in, avatars, password reset, e-mail change and the OAuth 2 server. It is guidance only; it adds no behaviour and the gates enforce what it says.
+This file tells AI coding assistants how to work in this repository: the VilnaCRM user service, a pure Rust service with one crate per bounded-context layer. It owns accounts, sessions, two-factor authentication, passkeys, social sign-in, avatars, password reset, e-mail change and the OAuth 2 server. It is guidance only; it adds no behaviour and the gates enforce what it says.
 
 ## Service Snapshot
 
