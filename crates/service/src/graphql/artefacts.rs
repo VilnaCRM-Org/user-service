@@ -13,6 +13,7 @@ use async_graphql::{ID, Interface, Object, SimpleObject};
 pub use shared_application::graphql::Iterable;
 use shared_application::graphql::{CursorConnection, PageArgs, Resource, cursor, problem_to_error};
 use user_application::graphql::cancel_email_change::CancelEmailChangeUserPayloadData;
+use user_application::graphql::complete_two_factor::CompleteTwoFactorUserPayloadData;
 use user_application::graphql::confirm_email_change::ConfirmEmailChangeUserPayloadData;
 use user_application::graphql::delete_user::DeleteUserPayloadData;
 use user_application::graphql::get_user::User;
@@ -50,6 +51,8 @@ pub enum Node {
     User(User),
     /// The payload of `signInUser`.
     SignInUserPayloadData(Box<SignInUserPayloadData>),
+    /// The payload of `completeTwoFactorUser`.
+    CompleteTwoFactorUserPayloadData(Box<CompleteTwoFactorUserPayloadData>),
     /// The payload of `passkeySignUpOptionsUser`.
     PasskeySignUpOptionsUserPayloadData(Box<PasskeySignUpOptionsUserPayloadData>),
     /// The payload of `passkeySignUpCompleteUser`.

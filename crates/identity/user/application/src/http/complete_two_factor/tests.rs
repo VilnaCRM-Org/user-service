@@ -170,7 +170,7 @@ async fn a_failing_store_answers_500_without_the_cause() {
     let (response, body) = send(&app, &code(CODE)).await;
 
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(body.get("detail").is_none() || body["detail"].is_null());
+    assert_eq!(body["detail"], "Internal Server Error");
 }
 
 #[tokio::test]

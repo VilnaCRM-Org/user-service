@@ -290,7 +290,12 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
             "EmptyResponse.SignInDto",
             "EmptyResponse.SignOutAllDto",
             "EmptyResponse.SignOutDto",
+            "OwnUserOutput",
             "Problem",
+            "SocialConflictProblem",
+            "SocialLinkProblem",
+            "SocialProblem",
+            "SocialRejectionProblem",
             "User.ConfirmUserDto.jsonMergePatch",
             "User.RetryDto",
             "User.UserPatchDto.jsonMergePatch",
@@ -298,6 +303,7 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
             "User.UserRegisterBatchDto",
             "User.UserRegisterDto",
             "UserOutput",
+            "ValidationProblem",
             "Violation"
         ]
     );
@@ -441,12 +447,215 @@ fn documents_the_problem_401_of_the_authorize_operation_next_to_the_oauth_error(
 }
 
 #[test]
-fn the_problem_document_requires_only_what_every_problem_carries() {
+fn the_problem_document_requires_what_the_php_contract_requires_of_every_problem() {
     let json = json_document();
 
     assert_eq!(
         json["components"]["schemas"]["Problem"]["required"],
-        json!(["type", "title", "status"])
+        json!(["type", "title", "status", "detail"])
+    );
+    assert_eq!(
+        json["components"]["schemas"]["Problem"]["properties"]["detail"]["type"],
+        "string"
+    );
+}
+
+#[test]
+fn the_validation_problem_requires_its_violations() {
+    let json = json_document();
+
+    assert_eq!(
+        json["components"]["schemas"]["ValidationProblem"]["required"],
+        json!(["type", "title", "status", "detail", "violations"])
+    );
+}
+
+/// Every operation of the PHP contract (`origin/main`, before the rewrite): the path, the method
+/// and the `operationId`.
+const PHP_OPERATIONS: [(&str, &str, &str); 35] = [
+    ("/api/2fa/confirm", "post", "confirm_2fa_http"),
+    ("/api/2fa/disable", "post", "disable_2fa_http"),
+    (
+        "/api/2fa/recovery-codes",
+        "post",
+        "regenerate_recovery_codes_http",
+    ),
+    ("/api/2fa/setup", "post", "setup_2fa_http"),
+    (
+        "/api/passkeys/register/complete",
+        "post",
+        "passkey_register_complete_http",
+    ),
+    (
+        "/api/passkeys/register/options",
+        "post",
+        "passkey_register_options_http",
+    ),
+    (
+        "/api/passkeys/signin/complete",
+        "post",
+        "passkey_signin_complete_http",
+    ),
+    (
+        "/api/passkeys/signin/options",
+        "post",
+        "passkey_signin_options_http",
+    ),
+    (
+        "/api/passkeys/signup/complete",
+        "post",
+        "passkey_signup_complete_http",
+    ),
+    (
+        "/api/passkeys/signup/options",
+        "post",
+        "passkey_signup_options_http",
+    ),
+    ("/api/signin", "post", "signin_http"),
+    ("/api/signin/2fa", "post", "signin_2fa_http"),
+    ("/api/signout", "post", "signout_http"),
+    ("/api/signout/all", "post", "signout_all_http"),
+    ("/api/token", "post", "refresh_token_http"),
+    ("/api/health", "get", "api_health_get"),
+    (
+        "/api/auth/social/{provider}",
+        "get",
+        "oauth_social_initiate_get",
+    ),
+    (
+        "/api/auth/social/{provider}/callback",
+        "get",
+        "oauth_social_callback_get",
+    ),
+    ("/api/oauth/authorize", "get", "oauth_authorize_get"),
+    ("/api/oauth/token", "post", "oauth_token_post"),
+    (
+        "/api/social-identities/{provider}/link",
+        "post",
+        "social_link_start_post",
+    ),
+    ("/api/avatars/{key}", "get", "avatar_serve_get"),
+    ("/api/users", "get", "api_users_get_collection"),
+    ("/api/users", "post", "create_http"),
+    ("/api/users/batch", "post", "create_batch_http"),
+    ("/api/users/confirm", "patch", "confirm_http"),
+    ("/api/users/{id}", "get", "api_users_id_get"),
+    ("/api/users/{id}", "put", "api_users_id_put"),
+    ("/api/users/{id}", "delete", "api_users_id_delete"),
+    ("/api/users/{id}", "patch", "api_users_id_patch"),
+    ("/api/users/{id}/avatar", "post", "upload_avatar_http"),
+    ("/api/users/{id}/avatar", "delete", "remove_avatar_http"),
+    (
+        "/api/users/{id}/resend-confirmation-email",
+        "post",
+        "api_users_idresend-confirmation-email_post",
+    ),
+    ("/api/reset-password", "post", "request_password_reset"),
+    (
+        "/api/reset-password/confirm",
+        "post",
+        "confirm_password_reset",
+    ),
+];
+
+#[test]
+fn documents_the_35_operations_of_the_php_contract_with_their_operation_ids() {
+    let json = json_document();
+
+    for (path, method, operation_id) in PHP_OPERATIONS {
+        assert_eq!(
+            json["paths"][path][method]["operationId"], operation_id,
+            "{method} {path}"
+        );
+    }
+    let documented: usize = json["paths"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|item| item.as_object().unwrap().len())
+        .sum();
+    assert_eq!(documented, PHP_OPERATIONS.len());
+}
+
+/// The components of the PHP contract that name a request or a response of an operation; the
+/// document of the rewrite keeps every one of them.
+const PHP_COMPONENTS: [&str; 23] = [
+    "EmptyResponse.CompleteTwoFactorDto",
+    "EmptyResponse.ConfirmPasswordResetDto",
+    "EmptyResponse.ConfirmTwoFactorDto",
+    "EmptyResponse.DisableTwoFactorDto",
+    "EmptyResponse.PasskeyRegistrationCompleteDto",
+    "EmptyResponse.PasskeyRegistrationOptionsDto",
+    "EmptyResponse.PasskeySignInCompleteDto",
+    "EmptyResponse.PasskeySignInOptionsDto",
+    "EmptyResponse.PasskeySignUpCompleteDto",
+    "EmptyResponse.PasskeySignUpOptionsDto",
+    "EmptyResponse.RefreshTokenDto",
+    "EmptyResponse.RegenerateRecoveryCodesDto",
+    "EmptyResponse.RequestPasswordResetDto",
+    "EmptyResponse.SetupTwoFactorDto",
+    "EmptyResponse.SignInDto",
+    "EmptyResponse.SignOutAllDto",
+    "EmptyResponse.SignOutDto",
+    "User.ConfirmUserDto.jsonMergePatch",
+    "User.RetryDto",
+    "User.UserPatchDto.jsonMergePatch",
+    "User.UserPutDto",
+    "User.UserRegisterBatchDto",
+    "User.UserRegisterDto",
+];
+
+#[test]
+fn documents_the_components_of_the_php_contract_under_their_names() {
+    let json = json_document();
+    let schemas = &json["components"]["schemas"];
+
+    for name in PHP_COMPONENTS {
+        assert!(schemas[name].is_object(), "{name}");
+    }
+    // `User-output` of the PHP contract is `UserOutput`; the operation that referenced it still
+    // answers with the user.
+    assert_eq!(
+        json["paths"]["/api/users/{id}/avatar"]["post"]["responses"]["200"]["content"]["application/json"]
+            ["schema"]["$ref"],
+        "#/components/schemas/UserOutput"
+    );
+}
+
+#[test]
+fn documents_the_response_content_types_of_the_php_contract() {
+    let json = json_document();
+    let content = |path: &str, method: &str, status: &str| {
+        json["paths"][path][method]["responses"][status]["content"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        content("/api/auth/social/{provider}/callback", "get", "200"),
+        ["application/json"]
+    );
+    for status in ["400", "409", "422", "503"] {
+        assert_eq!(
+            content("/api/auth/social/{provider}/callback", "get", status),
+            ["application/problem+json"],
+            "{status}"
+        );
+    }
+    for status in ["400", "401", "403", "409", "429"] {
+        assert_eq!(
+            content("/api/social-identities/{provider}/link", "post", status),
+            ["application/problem+json"],
+            "{status}"
+        );
+    }
+    assert_eq!(content("/api/avatars/{key}", "get", "200"), ["image/webp"]);
+    assert_eq!(
+        json["paths"]["/api/avatars/{key}"]["get"]["responses"]["200"]["content"]["image/webp"]["schema"],
+        json!({"type": "string", "format": "binary", "description": "The bytes of a WebP image."})
     );
 }
 
@@ -512,26 +721,29 @@ fn a_member_the_rules_refuse_to_miss_is_required(
 #[rstest]
 #[case("EmptyResponse.PasskeySignUpCompleteDto")]
 #[case("EmptyResponse.PasskeySignInCompleteDto")]
-fn the_credential_of_a_passkey_has_a_member_at_least(#[case] schema: &str) {
+fn the_credential_of_a_passkey_is_an_object_without_a_bound_of_the_php_contract(
+    #[case] schema: &str,
+) {
     let json = json_document();
     let credential = &json["components"]["schemas"][schema]["properties"]["credential"];
 
     assert_eq!(credential["type"], "object");
-    assert_eq!(credential["minProperties"], 1);
+    assert!(credential.get("minProperties").is_none());
     assert!(credential["description"].is_string());
 }
 
 #[test]
-fn the_social_callback_documents_the_parameters_its_rules_need() {
+fn the_social_callback_documents_the_parameters_without_the_bounds_the_php_contract_lacks() {
     let json = json_document();
     let parameters = json["paths"]["/api/auth/social/{provider}/callback"]["get"]["parameters"]
         .as_array()
         .unwrap();
     let find = |name: &str| parameters.iter().find(|p| p["name"] == name).unwrap();
 
-    assert_eq!(find("state")["schema"]["minLength"], 1);
-    assert_eq!(find("code")["schema"]["minLength"], 1);
-    assert_eq!(find("error")["schema"]["pattern"], "^access_denied$");
+    for name in ["state", "code", "error", "oauth_flow_binding"] {
+        assert_eq!(find(name)["schema"], json!({"type": "string"}), "{name}");
+    }
+    assert_eq!(find("state")["required"], true);
     assert_eq!(find("oauth_flow_binding")["in"], "cookie");
     assert_eq!(find("oauth_flow_binding")["required"], true);
 }

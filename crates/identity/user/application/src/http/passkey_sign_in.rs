@@ -16,6 +16,7 @@ use shared_application::http::{ApiJson, ClientDetails, Problem};
 use shared_domain::Clock;
 use user_domain::session::ClientContext;
 use utoipa::ToSchema;
+use utoipa::openapi::{RefOr as OpenRefOr, Schema as OpenSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -124,6 +125,53 @@ pub struct PasskeySignInPendingOutput {
 pub enum PasskeySignInOutput {
     Tokens(#[schema(inline)] PasskeySignInTokensOutput),
     Pending(#[schema(inline)] PasskeySignInPendingOutput),
+}
+
+/// The answer of a sign-in that may wait for a second factor, as the contract documents it.
+///
+/// The two members of the `oneOf` have no texts: a member that differs from the documented one in
+/// any word counts as a new member for a client that compares contracts.
+#[derive(Debug)]
+pub struct SignInAnswer;
+
+impl utoipa::PartialSchema for SignInAnswer {
+    fn schema() -> OpenRefOr<OpenSchema> {
+        OpenRefOr::T(OpenSchema::OneOf(sign_in_answer_schema()))
+    }
+}
+
+impl ToSchema for SignInAnswer {}
+
+/// The schema of [`SignInAnswer`].
+fn sign_in_answer_schema() -> utoipa::openapi::OneOf {
+    use utoipa::openapi::{ObjectBuilder, OneOfBuilder, Type};
+
+    let flag = |value: bool| {
+        ObjectBuilder::new()
+            .schema_type(Type::Boolean)
+            .enum_values(Some([value]))
+    };
+    let text = || ObjectBuilder::new().schema_type(Type::String);
+    OneOfBuilder::new()
+        .item(
+            ObjectBuilder::new()
+                .schema_type(Type::Object)
+                .property("2fa_enabled", flag(false))
+                .property("access_token", text())
+                .property("refresh_token", text())
+                .required("2fa_enabled")
+                .required("access_token")
+                .required("refresh_token"),
+        )
+        .item(
+            ObjectBuilder::new()
+                .schema_type(Type::Object)
+                .property("2fa_enabled", flag(true))
+                .property("pending_session_id", text())
+                .required("2fa_enabled")
+                .required("pending_session_id"),
+        )
+        .build()
 }
 
 impl PasskeySignInOutput {
@@ -250,7 +298,7 @@ pub async fn passkey_signin_options_http(
         description = "The new EmptyResponse resource",
     ),
     responses(
-        (status = 200, description = "Passkey sign-in completed", body = inline(PasskeySignInOutput), content_type = "application/json"),
+        (status = 200, description = "Passkey sign-in completed", body = inline(SignInAnswer), content_type = "application/json"),
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Invalid passkey credential or challenge"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),

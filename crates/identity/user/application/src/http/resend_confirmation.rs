@@ -140,7 +140,7 @@ pub async fn resend(
     params(
         ("id" = String, Path, description = "User identifier", format = Uuid, example = "018dd6ba-e901-7a8c-b27d-65d122caca6b")
     ),
-    request_body(content = RetryDto, content_type = "application/json", description = "This operation does not expect a body."),
+    request_body(content = Option<RetryDto>, content_type = "application/json", description = "This operation does not expect a body."),
     responses(
         (status = 200, description = "Email was send again", content_type = "application/json"),
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),

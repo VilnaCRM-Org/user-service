@@ -34,12 +34,41 @@ pub struct UserOutput {
     /// Whether the account has a password set (false for social sign-in only accounts).
     pub has_password: bool,
     /// The address that awaits confirmation.
+    #[schema(required = true)]
     pub pending_email: Option<String>,
     /// Whether two-factor authentication is on; shown to the owner only.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub two_factor_enabled: Option<bool>,
     /// The public URL of the avatar.
+    #[schema(required = true)]
     pub avatar_url: Option<String>,
+}
+
+/// The user as its owner reads it: the fields of [`UserOutput`], and `twoFactorEnabled` is always
+/// there. It documents the operations that only the owner can call.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnUserOutput {
+    /// The identifier.
+    id: String,
+    /// The e-mail address.
+    email: String,
+    /// The initials.
+    initials: String,
+    /// Whether the address is confirmed.
+    confirmed: bool,
+    /// Whether the account has a password set (false for social sign-in only accounts).
+    has_password: bool,
+    /// The address that awaits confirmation.
+    #[schema(required = true)]
+    pending_email: Option<String>,
+    /// Whether two-factor authentication is on.
+    #[schema(required = true, nullable = false)]
+    two_factor_enabled: Option<bool>,
+    /// The public URL of the avatar.
+    #[schema(required = true)]
+    avatar_url: Option<String>,
 }
 
 impl From<&UserView> for UserOutput {

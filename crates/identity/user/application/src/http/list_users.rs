@@ -36,12 +36,12 @@ pub const DEFAULT_ITEMS_PER_PAGE: u32 = 30;
 pub struct ListParams {
     /// The collection page number
     #[validate(range(min = 1))]
-    #[param(minimum = 1, default = 1, value_type = Option<u32>)]
+    #[param(minimum = 1, default = 1, value_type = Option<usize>)]
     #[serde(default, deserialize_with = "saturating_page")]
     pub page: Option<u64>,
     /// The number of items per page
     #[validate(range(min = 1, max = 100))]
-    #[param(minimum = 1, maximum = 100, default = 30)]
+    #[param(minimum = 1, maximum = 100, default = 30, value_type = Option<usize>)]
     pub items_per_page: Option<u32>,
     /// Enable or disable partial pagination
     #[param(value_type = Option<bool>)]

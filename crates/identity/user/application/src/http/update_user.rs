@@ -18,7 +18,7 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use shared_application::http::{ApiPath, Problem};
+use shared_application::http::{ApiPath, Problem, ValidationProblem};
 use shared_domain::{CommandBus, QueryBus};
 use std::convert::Infallible;
 use user_domain::access_token::Principal;
@@ -28,7 +28,7 @@ use utoipa_axum::routes;
 
 use crate::command::update_user::UpdateUser;
 use crate::http::caller::Caller;
-use crate::http::get_user::document::{Format, UserOutput};
+use crate::http::get_user::document::{Format, OwnUserOutput};
 use crate::problem::of_read;
 use crate::problem::update_user::{UpdateRejection, of_update};
 use crate::query::email_taken_by_other::EmailTakenByOther;
@@ -224,11 +224,11 @@ pub async fn apply(
     ),
     request_body(content = UserPatchDto, content_type = "application/merge-patch+json"),
     responses(
-        (status = 200, description = "User updated", body = UserOutput, content_type = "application/json"),
+        (status = 200, description = "User updated", body = OwnUserOutput, content_type = "application/json"),
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "Validation error", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),

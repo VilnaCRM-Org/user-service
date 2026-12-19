@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use serde::Deserialize;
 use serde_json::Value;
-use shared_application::http::{ApiJson, Problem};
+use shared_application::http::{ApiJson, Problem, ValidationProblem};
 use shared_domain::{CommandBus, QueryBus, UuidGenerator};
 use user_domain::access_token::ROLE_SERVICE;
 use utoipa::ToSchema;
@@ -45,7 +45,7 @@ pub struct BatchState {
 pub struct UserRegisterBatchDto {
     /// The users to register.
     #[serde(default)]
-    #[schema(value_type = Vec<std::collections::BTreeMap<String, String>>)]
+    #[schema(value_type = Vec<Object>)]
     pub users: Vec<Value>,
 }
 
@@ -117,7 +117,7 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "Validation error", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Conflict", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),

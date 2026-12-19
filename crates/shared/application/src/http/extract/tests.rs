@@ -213,13 +213,13 @@ async fn a_path_parameter_of_the_wrong_type_is_a_400_problem() {
 }
 
 #[tokio::test]
-async fn a_route_without_the_parameter_is_an_internal_problem_without_detail() {
+async fn a_route_without_the_parameter_is_an_internal_problem_with_the_reason_phrase() {
     let (recorder, _guard) = LogRecorder::install();
 
     let reply = send(get_request("/without-parameter")).await;
 
     assert_problem(&reply, StatusCode::INTERNAL_SERVER_ERROR, "/errors/500");
-    assert!(reply.json().get("detail").is_none());
+    assert_eq!(reply.json()["detail"], "Internal Server Error");
     assert_eq!(recorder.lines().len(), 1);
 }
 

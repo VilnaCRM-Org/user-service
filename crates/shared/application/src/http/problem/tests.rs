@@ -59,6 +59,7 @@ async fn a_new_problem_is_the_api_platform_document_of_its_status(#[case] status
             "type": format!("/errors/{}", status.as_u16()),
             "title": TITLE_ERROR,
             "status": status.as_u16(),
+            "detail": status.canonical_reason().unwrap(),
         })
     );
 }
@@ -72,7 +73,7 @@ async fn a_blank_problem_has_the_canonical_title(#[case] status: StatusCode, #[c
 
     assert_eq!(
         body,
-        json!({"type": TYPE_BLANK, "title": title, "status": status.as_u16()})
+        json!({"type": TYPE_BLANK, "title": title, "status": status.as_u16(), "detail": title})
     );
 }
 
@@ -90,7 +91,7 @@ fn a_code_is_kept_for_graphql_and_never_serialized() {
     assert_eq!(problem.code(), Some("CONFLICT"));
     assert_eq!(
         serde_json::to_value(&problem).unwrap(),
-        json!({"type": "/errors/409", "title": TITLE_ERROR, "status": 409})
+        json!({"type": "/errors/409", "title": TITLE_ERROR, "status": 409, "detail": "Conflict"})
     );
 }
 
@@ -267,7 +268,7 @@ async fn an_internal_problem_hides_the_cause_and_logs_the_chain_once() {
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(
         bytes,
-        r#"{"type":"/errors/500","title":"An error occurred","status":500}"#
+        r#"{"type":"/errors/500","title":"An error occurred","status":500,"detail":"Internal Server Error"}"#
     );
     let lines = recorder.lines();
     assert_eq!(lines.len(), 1);

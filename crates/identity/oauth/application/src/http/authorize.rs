@@ -42,7 +42,7 @@ pub trait ResourceOwners: Debug + Send + Sync {
 )]
 struct AuthorizeParams {
     /// Response type
-    #[param(min_length = 1, pattern = "^code$", example = "code")]
+    #[param(min_length = 1, example = "code")]
     response_type: String,
     /// Client ID
     #[param(min_length = 1, example = "dc0bc6323f16fecd4224a3860ca894c5")]
@@ -73,6 +73,12 @@ struct AuthorizeError {
     hint: String,
 }
 
+/// The address of the `Location` header of a redirect.
+#[derive(Debug, utoipa::ToSchema)]
+#[schema(value_type = String, format = "uri")]
+#[expect(dead_code, reason = "the type only documents the schema of the header")]
+pub struct LocationUri(String);
+
 /// Redirects the signed-in user back to the client with an authorization code.
 ///
 /// The request is the one of RFC 6749 section 4.1.1 with the PKCE parameters of RFC 7636
@@ -94,7 +100,7 @@ struct AuthorizeError {
         (
             status = 302,
             description = "Redirect to the provided redirect URI with authorization code.",
-            headers(("Location" = String, description = "The URI to redirect to for user authorization")),
+            headers(("Location" = inline(LocationUri), description = "The URI to redirect to for user authorization")),
             content_type = "application/json"
         ),
         (

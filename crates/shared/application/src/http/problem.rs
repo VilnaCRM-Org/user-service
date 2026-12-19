@@ -78,7 +78,9 @@ pub struct Problem {
     /// HTTP status code.
     #[schema(minimum = 100, maximum = 599)]
     pub status: u16,
-    /// Explanation specific to this occurrence.
+    /// Explanation specific to this occurrence; a document without one is served with the reason
+    /// phrase of its status, so that every document carries it, as the PHP contract documents.
+    #[schema(required = true, value_type = String)]
     pub detail: Option<String>,
     /// Violated constraints of a 422; absent from every other document.
     #[schema(required = false)]
@@ -97,9 +99,7 @@ impl Serialize for Problem {
         document.serialize_field("type", self.r#type)?;
         document.serialize_field("title", self.displayed_title())?;
         document.serialize_field("status", &self.status)?;
-        if let Some(detail) = &self.detail {
-            document.serialize_field("detail", detail)?;
-        }
+        document.serialize_field("detail", &self.displayed_detail())?;
         if !self.violations.is_empty() {
             document.serialize_field("violations", &self.violations)?;
         }
@@ -108,6 +108,22 @@ impl Serialize for Problem {
         }
         document.end()
     }
+}
+
+/// The problem document of a 422, as the contract documents it: the violations are always there.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ValidationProblem {
+    /// `/errors/422`.
+    pub r#type: String,
+    /// `An error occurred`.
+    pub title: String,
+    /// `422`.
+    #[schema(minimum = 100, maximum = 599)]
+    pub status: u16,
+    /// One `path: message` line per violation.
+    pub detail: String,
+    /// The violated constraints, sorted by property path.
+    pub violations: Vec<Violation>,
 }
 
 /// The `type` of `/errors/{status}` for the statuses the service answers with.
@@ -176,6 +192,17 @@ impl Problem {
             .as_ref()
             .and_then(|extra| extra.title.as_deref())
             .unwrap_or(self.title)
+    }
+
+    /// The detail as it is rendered: the one that was set, else the reason phrase of the status.
+    #[must_use]
+    pub fn displayed_detail(&self) -> &str {
+        self.detail.as_deref().unwrap_or_else(|| {
+            StatusCode::from_u16(self.status)
+                .ok()
+                .and_then(|status| status.canonical_reason())
+                .unwrap_or("Unknown")
+        })
     }
 
     /// The problem with its title replaced by the rendered text.

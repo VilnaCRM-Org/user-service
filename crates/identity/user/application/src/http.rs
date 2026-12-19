@@ -27,6 +27,7 @@ pub mod sign_in;
 pub mod sign_out;
 pub mod sign_out_all;
 pub mod social_link;
+pub mod social_problem;
 pub mod social_sign_in;
 pub mod two_factor;
 pub mod update_user;
