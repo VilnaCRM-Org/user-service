@@ -23,6 +23,7 @@ use crate::problem::update_user::UpdateRejection;
 
 /// The body of a replacement.
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 #[schema(as = User::UserPutDto)]
 pub struct UserPutDto {
     /// The e-mail address of the account.

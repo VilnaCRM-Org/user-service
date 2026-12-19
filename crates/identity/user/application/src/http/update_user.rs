@@ -65,6 +65,7 @@ where
 
 /// The body of a `PATCH`: every member is optional.
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 #[schema(as = User::UserPatchDto::jsonMergePatch)]
 pub struct UserPatchDto {
     /// The e-mail address of the account.

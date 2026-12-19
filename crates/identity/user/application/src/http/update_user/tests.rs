@@ -335,3 +335,21 @@ async fn the_record_is_read_before_the_media_type_is_checked() {
 
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
+
+#[rstest::rstest]
+#[case("confirmed", json!(true))]
+#[case("roles", json!(["ROLE_ADMIN"]))]
+#[case("id", json!("0194c0b2-0000-7000-8000-000000000000"))]
+#[tokio::test]
+async fn an_unknown_member_is_a_400_and_changes_nothing(#[case] name: &str, #[case] value: Value) {
+    let buses = Arc::new(Buses::new());
+    let mut body = json!({"initials": "New Name"});
+    body[name] = value;
+
+    let (status, problem, _headers) = patch(&buses, true, None, &body.to_string()).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(problem["status"], 400);
+    assert_eq!(problem["detail"], "The request could not be understood.");
+    assert_eq!(buses.dispatched().len(), 0);
+}

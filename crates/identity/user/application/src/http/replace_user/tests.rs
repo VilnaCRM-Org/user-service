@@ -126,3 +126,21 @@ async fn a_body_that_is_not_json_by_media_type_is_a_415(#[case] content_type: Op
     assert_eq!(problem["status"], 415);
     assert_eq!(buses.dispatched().len(), 0);
 }
+
+#[rstest::rstest]
+#[case("confirmed", json!(true))]
+#[case("roles", json!(["ROLE_ADMIN"]))]
+#[case("id", json!("0194c0b2-0000-7000-8000-000000000000"))]
+#[tokio::test]
+async fn an_unknown_member_is_a_400_and_changes_nothing(#[case] name: &str, #[case] value: Value) {
+    let buses = Arc::new(Buses::new());
+    let mut body: Value = serde_json::from_str(&full()).unwrap();
+    body[name] = value;
+
+    let (status, problem) = put(&buses, &body.to_string()).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(problem["status"], 400);
+    assert_eq!(problem["detail"], "The request could not be understood.");
+    assert_eq!(buses.dispatched().len(), 0);
+}
