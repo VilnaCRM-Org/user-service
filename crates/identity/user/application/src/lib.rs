@@ -22,3 +22,6 @@ mod testing;
 
 #[cfg(test)]
 mod registration_testing;
+
+#[cfg(test)]
+mod debug_tests;

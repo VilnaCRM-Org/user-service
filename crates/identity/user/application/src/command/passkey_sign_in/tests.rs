@@ -566,10 +566,18 @@ async fn a_challenge_that_cannot_be_removed_does_not_fail_the_sign_in() {
     }
     .rig()
     .with_challenge(context(false));
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
 
     let outcome = rig.handler.complete(&complete()).await;
 
     assert!(matches!(outcome, Ok(PasskeySignedIn::Tokens { .. })));
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "Passkey sign-in challenge cleanup failed."
+    );
 }
 
 #[tokio::test]

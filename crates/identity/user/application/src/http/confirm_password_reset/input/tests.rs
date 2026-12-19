@@ -102,3 +102,15 @@ fn both_fields_are_checked_and_the_token_comes_first() {
         ]
     );
 }
+
+#[test]
+fn a_password_of_exactly_255_characters_breaks_only_the_password_policy() {
+    assert_eq!(
+        found("reset-token", &format!("A1{}", "a".repeat(MAX_TEXT - 2))),
+        [entry(
+            "newPassword",
+            "password.invalid.length",
+            CODE_TOO_LONG
+        )]
+    );
+}

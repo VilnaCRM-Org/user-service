@@ -418,6 +418,7 @@ async fn a_challenge_that_cannot_be_removed_does_not_undo_the_registration() {
     }
     .rig()
     .with_challenge(USER_ID);
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
 
     let id = rig
         .handler
@@ -428,6 +429,14 @@ async fn a_challenge_that_cannot_be_removed_does_not_undo_the_registration() {
     assert_eq!(id, CREDENTIAL_ID);
     assert_eq!(rig.credentials.all().len(), 1);
     assert_eq!(CHALLENGE_ID, rig.challenges.only().id);
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "the passkey registration challenge could not be removed"
+    );
+    assert_eq!(lines[0].field("challenge_id"), Some(CHALLENGE_ID));
 }
 
 #[tokio::test]

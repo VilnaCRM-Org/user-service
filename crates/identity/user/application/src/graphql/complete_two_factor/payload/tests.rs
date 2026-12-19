@@ -86,3 +86,88 @@ fn the_debug_output_hides_the_tokens() {
     assert!(!shown.contains("access\""));
     assert!(!shown.contains("refresh\""));
 }
+
+/// A payload with a value in every field, served by a root object, so that each resolver can be
+/// read back from a query.
+struct Root(CompleteTwoFactorUserPayloadData);
+
+#[async_graphql::Object]
+impl Root {
+    async fn payload(&self) -> CompleteTwoFactorUserPayloadData {
+        self.0.clone()
+    }
+}
+
+#[tokio::test]
+async fn every_field_resolves_to_the_value_it_holds() {
+    let data = CompleteTwoFactorUserPayloadData {
+        id: async_graphql::ID::from("/iri"),
+        raw_id: "raw".to_owned(),
+        success: false,
+        two_factor_enabled: Some(false),
+        access_token: Some("access".to_owned()),
+        refresh_token: Some("refresh".to_owned()),
+        pending_session_id: Some("pending".to_owned()),
+        challenge_id: Some("challenge".to_owned()),
+        public_key: Some(Iterable(
+            Value::from_json(serde_json::json!({"k": 1})).unwrap(),
+        )),
+        credential_id: Some("credential".to_owned()),
+        otpauth_uri: Some("otpauth".to_owned()),
+        secret: Some("secret".to_owned()),
+        recovery_codes: Iterable(Value::from_json(serde_json::json!(["AAAA-BBBB"])).unwrap()),
+        recovery_codes_remaining: Some(3),
+        warning: Some("warning".to_owned()),
+    };
+    let schema = async_graphql::Schema::build(
+        Root(data),
+        async_graphql::EmptyMutation,
+        async_graphql::EmptySubscription,
+    )
+    .finish();
+
+    let response = schema
+        .execute(
+            "{ payload { id _id success twoFactorEnabled accessToken refreshToken pendingSessionId \
+             challengeId publicKey credentialId otpauthUri secret recoveryCodes \
+             recoveryCodesRemaining warning } }",
+        )
+        .await;
+
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(
+        response.data.into_json().unwrap(),
+        serde_json::json!({"payload": {
+            "id": "/iri",
+            "_id": "raw",
+            "success": false,
+            "twoFactorEnabled": false,
+            "accessToken": "access",
+            "refreshToken": "refresh",
+            "pendingSessionId": "pending",
+            "challengeId": "challenge",
+            "publicKey": {"k": 1},
+            "credentialId": "credential",
+            "otpauthUri": "otpauth",
+            "secret": "secret",
+            "recoveryCodes": ["AAAA-BBBB"],
+            "recoveryCodesRemaining": 3,
+            "warning": "warning"
+        }})
+    );
+}
+
+#[test]
+fn the_debug_output_shows_the_id_and_hides_the_tokens() {
+    let mut data = CompleteTwoFactorUserPayloadData::of(&completed(None, None));
+    data.id = async_graphql::ID::from("/iri");
+
+    let text = format!("{data:?}");
+
+    assert!(
+        text.starts_with("CompleteTwoFactorUserPayloadData { id: ID(\"/iri\"),"),
+        "{text}"
+    );
+    assert!(text.ends_with('}'), "{text}");
+    assert!(!text.contains("access"), "{text}");
+}

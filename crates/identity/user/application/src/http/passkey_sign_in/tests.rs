@@ -329,3 +329,17 @@ fn the_debug_form_of_a_body_shows_no_credential() {
         "{text}"
     );
 }
+
+#[test]
+fn the_assertion_schema_is_a_described_object_with_a_member() {
+    let schema = serde_json::to_value(super::assertion_schema()).unwrap();
+
+    assert_eq!(
+        schema,
+        json!({
+            "type": "object",
+            "description": "The assertion the authenticator made, as the browser produced it.",
+            "minProperties": 1
+        })
+    );
+}

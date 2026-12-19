@@ -283,3 +283,21 @@ fn the_credential_body_hides_the_credential_in_debug_and_defaults_to_nothing() {
     let empty: PasskeySignUpCompleteBody = serde_json::from_value(json!({})).unwrap();
     assert_eq!(empty.credential, json!([]));
 }
+
+#[test]
+fn the_credential_schema_is_a_described_object_with_a_member() {
+    let expected = json!({
+        "type": "object",
+        "description": "The credential the authenticator made, as the browser produced it.",
+        "minProperties": 1
+    });
+
+    assert_eq!(
+        serde_json::to_value(super::credential_schema()).unwrap(),
+        expected
+    );
+    assert_eq!(
+        serde_json::to_value(super::non_empty_object("x")).unwrap(),
+        json!({"type": "object", "description": "x", "minProperties": 1})
+    );
+}

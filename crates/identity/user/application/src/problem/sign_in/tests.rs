@@ -30,6 +30,7 @@ fn a_locked_account_is_a_423_that_says_how_long_to_wait() {
 
     assert_eq!(rejection.problem().status, 423);
     assert_eq!(rejection.problem().detail.as_deref(), Some(ACCOUNT_LOCKED));
+    assert_eq!(rejection.retry_after(), Some(Duration::from_mins(15)));
     let response = rejection.into_response();
     assert_eq!(response.headers()[RETRY_AFTER], "900");
     assert!(response.headers().get(WWW_AUTHENTICATE).is_none());
