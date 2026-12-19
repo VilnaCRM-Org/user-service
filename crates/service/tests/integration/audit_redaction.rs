@@ -572,10 +572,10 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
         }
     }
     let logged = captured_text();
-    for secret in &case.secrets {
+    for (index, secret) in case.secrets.iter().enumerate() {
         assert!(
             !logged.contains(secret.as_str()),
-            "a secret was logged: {secret}"
+            "secret number {index} of the case was logged"
         );
     }
     for address in [&alice, &bob, &carol, &ghost] {
