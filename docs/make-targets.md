@@ -228,6 +228,7 @@ A gate target has its negative test in the Bats suite and no second passing run 
 The suite tests the targets that are not gates and the surface behaviour; the passing run of a gate is not repeated (see above). These targets have no Bats test, each with its reason. A test of `make_execution_mode.bats` fails when a target of `make help` is neither invoked by a Bats test nor named in the gate table above or in this section.
 
 - `average-load-tests`, `stress-load-tests`, `spike-load-tests` and `load-tests`: minutes of load. The shared runner path is tested through `smoke-load-tests` and `execute-load-tests-script`.
+- `soak-load-tests` and `restart-load-test`: tens of minutes of load against the isolated environment. They share the runner path (`scripts/with-load-test-stack.sh`) that `smoke-load-tests` and `execute-load-tests-script` test.
 - `mutation-tests`: up to an hour. It is the mutation command without the diff, and the same command line is tested through `mutation-tests-diff`.
 - `coverage-xml` and `coverage-html`: a second and a third instrumented run of the suites. Their report commands are part of the tested `tests-with-coverage` sequence or differ from it in the output format only.
 - `bootstrap`: run by the scheduled workflow.
