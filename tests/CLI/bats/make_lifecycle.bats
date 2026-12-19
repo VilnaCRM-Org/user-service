@@ -241,7 +241,9 @@ listening_entries() {
   cat >"${tmp}/unhealthy.yml" <<'OVERRIDE'
 x-stand-in: &stand-in
   image: postgres:${DB_VERSION:-16}-alpine
-  entrypoint: ['sleep', '600']
+  # `sh -c` ignores the arguments after its script: should a Compose version keep the command of the service (minio's
+  # `server /data`), the stand-in still sleeps instead of exiting at once on `sleep server /data`.
+  entrypoint: ['sh', '-c', 'exec sleep 600', 'stand-in']
   command: !reset null
   ports: !reset []
   volumes: !reset []
