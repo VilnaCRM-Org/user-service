@@ -28,3 +28,9 @@ the worker without a request.
 ## Story 10.3: a failed passkey sign-in counts no failure toward the lockout
 
 The epic text asks for the lockout to count failed passkey sign-ins. PHP does not: its passkey sign-in only reads `isLocked` and records no failure. The Rust rewrite follows PHP, so the passkey sign-in reads the lockout of the password sign-in and never counts toward it. The coordinator decided this on 2026-12-17.
+
+## Story 14.7: GraphQL depth and complexity refusals
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| The message of a query over the depth or complexity limit | `Max query depth should be 20 but got 25.` and `Max query complexity should be 500 but got 520.` | `Max query depth should be 20.` and `Max query complexity should be 500.` | The GraphQL engine reports only that a limit was crossed, not by how much. The message names the limit, which is what `graphql_authentication.feature` asserts ("about depth", "about complexity"). |

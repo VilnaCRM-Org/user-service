@@ -333,13 +333,3 @@ fn identity_provider_is(world: &mut AppWorld, provider: String) {
         world.reply().body
     );
 }
-
-#[then("the GraphQL auth response should indicate success")]
-fn auth_response_succeeds(world: &mut AppWorld) {
-    let json = world.reply().json();
-    assert!(json.get("errors").is_none(), "body: {}", world.reply().body);
-    assert!(
-        json.pointer("/data/unlinkSocialIdentityUser")
-            .is_some_and(|node| !node.is_null())
-    );
-}

@@ -40,7 +40,12 @@ fn literal(text: &str) -> String {
 }
 
 /// Stores the account `id` of the signed-in principal.
-async fn insert_user(world: &mut AppWorld, id: &str, password: &str, has_password: bool) {
+pub(crate) async fn insert_user(
+    world: &mut AppWorld,
+    id: &str,
+    password: &str,
+    has_password: bool,
+) {
     let email = world
         .principal_email()
         .unwrap_or_else(|| format!("{id}@example.com"));

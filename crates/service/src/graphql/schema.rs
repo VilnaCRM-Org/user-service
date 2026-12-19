@@ -13,9 +13,9 @@ use async_graphql::{EmptySubscription, MergedObject, SDLExportOptions, Schema, S
 use shared_application::graphql::{Finalize, ForbidIntrospection};
 
 /// Deepest query accepted.
-pub const MAX_DEPTH: usize = 20;
+pub const MAX_DEPTH: usize = shared_application::graphql::MAX_DEPTH;
 /// Most complex query accepted.
-pub const MAX_COMPLEXITY: usize = 500;
+pub const MAX_COMPLEXITY: usize = shared_application::graphql::MAX_COMPLEXITY;
 
 /// Query root.
 #[derive(Debug, MergedObject, Default)]

@@ -7,7 +7,6 @@ cookie_security.feature
 cors.feature
 data_protection.feature
 error_format.feature
-graphql_authentication.feature
 graphql_error_codes.feature
 input_validation.feature
 jwt_validation.feature

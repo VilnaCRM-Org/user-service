@@ -44,6 +44,7 @@ use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
 use crate::steps::avatar::AvatarScenario;
+use crate::steps::graphql_auth::GraphqlScenario;
 use crate::steps::oauth::OAuthScenario;
 use crate::steps::passkey::registration::RegistrationScenario;
 use crate::steps::passkey_sign_in::PasskeySignInScenario;
@@ -235,6 +236,7 @@ pub(crate) struct AppWorld {
     consent_denied: bool,
     pub(crate) avatar: AvatarScenario,
     pub(crate) session: SessionScenario,
+    pub(crate) graphql: GraphqlScenario,
 }
 
 /// A key of 32 bytes in base64 for the secrets of the second factor.
@@ -526,6 +528,9 @@ impl AppWorld {
         }
         let mut config = base_config();
         config.database.url = url;
+        if let Some(app_env) = self.graphql.app_env {
+            config.app_env = app_env;
+        }
         let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&self.fakes.clock);
         let kv: Arc<dyn KeyValueStore> = Arc::<FakeKeyValueStore>::clone(&self.fakes.kv);
         let mut adapters = Adapters::connect(&config)

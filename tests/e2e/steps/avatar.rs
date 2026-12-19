@@ -48,7 +48,7 @@ fn stored(world: &AppWorld) -> usize {
 }
 
 /// The identifier of the user with `email`; the user is registered when nobody has the address.
-async fn user_id(world: &mut AppWorld, email: &str) -> String {
+pub(crate) async fn user_id(world: &mut AppWorld, email: &str) -> String {
     let normalized = normalize_email(email);
     let mut connection = world.connect().await;
     let found: Option<String> =
@@ -83,7 +83,7 @@ async fn user_id(world: &mut AppWorld, email: &str) -> String {
 
 /// The identifier of the signed-in user; the account behind the e-mail address of the scenario
 /// user is created on first use, and later requests present its identifier as the subject.
-async fn current_user_id(world: &mut AppWorld) -> String {
+pub(crate) async fn current_user_id(world: &mut AppWorld) -> String {
     let principal = world.principal().cloned().expect("a user is signed in");
     if let Some(id) = principal.id {
         return id;

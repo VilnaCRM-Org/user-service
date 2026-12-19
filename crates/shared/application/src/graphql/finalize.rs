@@ -14,7 +14,15 @@ use super::error::violations_value;
 use crate::http::Problem;
 use crate::http::render::localize;
 
+/// Deepest query accepted.
+pub const MAX_DEPTH: usize = 20;
+/// Most complex query accepted.
+pub const MAX_COMPLEXITY: usize = 500;
+
 const SUGGESTION: &str = "Did you mean";
+/// The messages of the limits of the engine, and what the PHP service answers for them.
+const TOO_DEEP: &str = "Query is nested too deep.";
+const TOO_COMPLEX: &str = "Query is too complex.";
 const KEY_INTERNAL: &str = "error.internal";
 
 /// Extension factory that translates the messages of the errors that come from a problem.
@@ -63,6 +71,7 @@ impl Extension for Instance {
                 translate(error, locale, translator.as_ref());
             }
             strip_suggestion(&mut error.message);
+            name_limit(&mut error.message);
         }
         response
     }
@@ -89,6 +98,15 @@ fn translate(error: &mut ServerError, locale: Locale, translator: &dyn Translato
     {
         extensions.set("violations", violations_value(&problem.violations));
     }
+}
+
+/// Words the refusal of a query over a limit as the PHP service does: it names the limit.
+fn name_limit(message: &mut String) {
+    *message = match message.as_str() {
+        TOO_DEEP => format!("Max query depth should be {MAX_DEPTH}."),
+        TOO_COMPLEX => format!("Max query complexity should be {MAX_COMPLEXITY}."),
+        _ => return,
+    };
 }
 
 fn strip_suggestion(message: &mut String) {

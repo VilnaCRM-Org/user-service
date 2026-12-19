@@ -99,7 +99,7 @@ async fn a_query_deeper_than_the_limit_is_refused() {
     let deep = first_error(&schema, &nested(18)).await;
 
     assert!(shallow.errors.is_empty(), "{:?}", shallow.errors);
-    assert_eq!(deep, "Query is nested too deep.");
+    assert_eq!(deep, "Max query depth should be 20.");
 }
 
 #[tokio::test]
@@ -111,7 +111,7 @@ async fn a_query_more_complex_than_the_limit_is_refused() {
 
     let message = first_error(&schema, &format!("{{ {} }}", fields.join(" "))).await;
 
-    assert_eq!(message, "Query is too complex.");
+    assert_eq!(message, "Max query complexity should be 500.");
 }
 
 #[tokio::test]
