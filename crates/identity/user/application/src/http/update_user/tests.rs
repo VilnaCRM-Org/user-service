@@ -168,14 +168,10 @@ async fn the_first_null_in_the_order_of_the_checks_is_named() {
 async fn a_blank_field_is_a_400() {
     let buses = Arc::new(Buses::new());
 
-    // The validator reads NUL as text and the resolver trims it away, as PHP does.
-    let (status, body, _headers) = patch(
-        &buses,
-        true,
-        None,
-        &json!({"initials": "\u{0}"}).to_string(),
-    )
-    .await;
+    // An empty value of a PATCH is read as blank after the validation (U+0000 is refused earlier,
+    // as a 422, like in every other body).
+    let (status, body, _headers) =
+        patch(&buses, true, None, &json!({"initials": ""}).to_string()).await;
 
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body.to_string().contains("initials must not be blank."));
@@ -351,5 +347,47 @@ async fn an_unknown_member_is_a_400_and_changes_nothing(#[case] name: &str, #[ca
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(problem["status"], 400);
     assert_eq!(problem["detail"], "The request could not be understood.");
+    assert_eq!(buses.dispatched().len(), 0);
+}
+
+#[tokio::test]
+async fn a_string_with_the_nul_character_is_a_422_that_names_the_member() {
+    let buses = Arc::new(Buses::new());
+
+    let (status, body, _headers) = patch(
+        &buses,
+        true,
+        None,
+        r#"{"initials": "A\u0000B", "newPassword": "Passw0rd\u0000x"}"#,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let paths: Vec<&str> = body["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|violation| violation["propertyPath"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["initials", "newPassword"]);
+    assert_eq!(body["violations"][0]["code"], "TEXT_CONTAINS_NUL");
+    assert_eq!(buses.dispatched().len(), 0);
+}
+
+#[rstest::rstest]
+#[case::empty_array("[]")]
+#[case::array_of_objects(r#"[{"initials": "ZZ"}]"#)]
+#[case::number("1")]
+#[case::string(r#""initials""#)]
+#[case::boolean("true")]
+#[case::null("null")]
+#[tokio::test]
+async fn a_body_that_is_no_object_is_a_400_and_changes_nothing(#[case] body: &str) {
+    let buses = Arc::new(Buses::new());
+
+    let (status, problem, _headers) = patch(&buses, true, None, body).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(problem["status"], 400);
     assert_eq!(buses.dispatched().len(), 0);
 }

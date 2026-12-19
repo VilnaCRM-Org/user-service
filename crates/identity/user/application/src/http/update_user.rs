@@ -18,7 +18,7 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use shared_application::http::{ApiPath, Problem, ValidationProblem};
+use shared_application::http::{ApiPath, Problem, ValidationProblem, nul};
 use shared_domain::{CommandBus, QueryBus};
 use std::convert::Infallible;
 use user_domain::access_token::Principal;
@@ -119,14 +119,30 @@ impl UserPatchDto {
 /// JSON is the same as for every other operation, the 415 problem of a media type that is not JSON
 /// included.
 ///
+/// The body must be a JSON object: serde would read an array as a struct whose members are all
+/// absent, so `[]` would be an empty `PATCH`. A string of the body that holds U+0000 is a 422 that
+/// names the member, as for the other operations (see [`shared_application::http::nul`]).
+///
 /// # Errors
 ///
 /// The 415 problem of a request without a JSON media type, the 400 problem of a body that is not
-/// JSON or does not fit `T`.
+/// a JSON object or does not fit `T`, the 422 problem of a string with U+0000.
 pub async fn parse_body<T: DeserializeOwned>(
     headers: &HeaderMap,
     body: &Bytes,
 ) -> Result<T, Problem> {
+    read_json::<serde_json::Map<String, serde_json::Value>>(headers, body).await?;
+    let value = read_json::<T>(headers, body).await?;
+    let violations = nul::json_violations(body);
+    if violations.is_empty() {
+        Ok(value)
+    } else {
+        Err(Problem::validation_failed(violations))
+    }
+}
+
+/// `body` as a `T`, by the rules of the JSON extractor of axum.
+async fn read_json<T: DeserializeOwned>(headers: &HeaderMap, body: &Bytes) -> Result<T, Problem> {
     let mut request = Request::new(Body::from(body.clone()));
     *request.headers_mut() = headers.clone();
     let Json(value) = Json::<T>::from_request(request, &()).await?;
