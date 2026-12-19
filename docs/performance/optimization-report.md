@@ -20,14 +20,14 @@ Issue #621. Scope: the service binary, its allocator and release profile, measur
 ## What changed
 
 | Commit | Change | Effect |
-|---|---|---|
+| --- | --- | --- |
 | `perf(#621): link the release binary with fat LTO and one codegen unit` | `lto = "fat"`, `codegen-units = 1` | binary 49.4 MB to 37.3 MB, idle RSS 32 to 26 MiB; latency unchanged within noise |
 | `perf(#621): use mimalloc as the global allocator` | `mimalloc` in the `service` binary | see table |
 
 Before and after (baseline: release profile with `strip` only and the system allocator; after: both commits). Values are before → after.
 
 | scenario | p50 ms | p95 ms | p99 ms | RPS | CPU s | peak RSS MiB |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | health | 1.2 → 1.0 | 1.8 → 1.9 | 2.6 → 2.3 | 20.2 → 20.2 | 0 → 0 | 32 → 52 |
 | apiEntrypoint | 0.7 → 0.5 | 0.9 → 0.7 | 1.0 → 1.0 | 41.6 → 41.6 | 0 → 0 | 33 → 52 |
 | apiDocs | 0.6 → 0.5 | 0.9 → 0.7 | 1.1 → 0.9 | 41.6 → 41.6 | 0 → 0 | 34 → 50 |
