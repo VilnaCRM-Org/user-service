@@ -32,7 +32,7 @@ impl OfrepFlags {
     /// as no relay: a bad flag setting never stops the service.
     pub async fn new(settings: &FlagsSettings) -> Self {
         let provider = match settings.ofrep_url.as_deref() {
-            Some(url) => provider(url, settings.timeout).await,
+            Some(url) => provider(url).await,
             None => None,
         };
         Self {
@@ -57,10 +57,9 @@ impl OfrepFlags {
     }
 }
 
-async fn provider(url: &str, timeout: Duration) -> Option<OfrepProvider> {
+async fn provider(url: &str) -> Option<OfrepProvider> {
     let options = OfrepOptions {
         base_url: url.trim_end_matches('/').to_owned(),
-        connect_timeout: timeout,
         ..OfrepOptions::default()
     };
     match OfrepProvider::new(options).await {
