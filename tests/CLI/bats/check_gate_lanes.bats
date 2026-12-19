@@ -18,12 +18,14 @@ setup() {
 }
 
 @test "check-gate-lanes: the repository passes" {
+  require_command python3
   run python3 "${script}" --root "${tree}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"every lane is declared"* ]]
 }
 
 @test "check-gate-lanes: removing a lane from the list fails" {
+  require_command python3
   sed -i '/^gate schemathesis$/d' "${tree}/tests/deployed-smoke/lanes.txt"
   run python3 "${script}" --root "${tree}"
   [ "${status}" -eq 1 ]
@@ -31,6 +33,7 @@ setup() {
 }
 
 @test "check-gate-lanes: removing the canary smoke from the list fails" {
+  require_command python3
   sed -i '/^analysis canary-smoke$/d' "${tree}/tests/deployed-smoke/lanes.txt"
   run python3 "${script}" --root "${tree}"
   [ "${status}" -eq 1 ]
@@ -38,6 +41,7 @@ setup() {
 }
 
 @test "check-gate-lanes: removing a lane from the values fails" {
+  require_command python3
   python3 - "${tree}/deploy/helm/user-service/values.yaml" <<'PY'
 import re, sys
 path = sys.argv[1]
@@ -51,6 +55,7 @@ PY
 }
 
 @test "check-gate-lanes: an undeclared Job fails" {
+  require_command python3
   python3 - "${tree}/deploy/helm/user-service/values.yaml" <<'PY'
 import sys
 path = sys.argv[1]
@@ -64,6 +69,7 @@ PY
 }
 
 @test "check-gate-lanes: a lane switched off in TEST fails" {
+  require_command python3
   python3 - "${tree}/deploy/helm/user-service/values-test.yaml" <<'PY'
 import sys
 path = sys.argv[1]
@@ -77,6 +83,7 @@ PY
 }
 
 @test "check-gate-lanes: a stale copy of the smoke scripts fails and --sync repairs it" {
+  require_command python3
   echo '// drift' >> "${tree}/tests/deployed-smoke/read-only.js"
   run python3 "${script}" --root "${tree}"
   [ "${status}" -eq 1 ]
@@ -86,6 +93,7 @@ PY
 }
 
 @test "check-gate-lanes: a directory that is no chart is a usage error" {
+  require_command python3
   run python3 "${script}" --root "${BATS_TEST_TMPDIR}"
   [ "${status}" -eq 2 ]
 }
