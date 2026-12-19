@@ -121,6 +121,7 @@ fn an_unreachable_database_fails_the_command() {
     assert!(String::from_utf8(stderr).unwrap().starts_with("error: "));
 }
 
+#[cfg(feature = "test-fixtures")]
 #[test]
 fn the_command_line_names_the_command_and_binds_the_variables() {
     use clap::Parser as _;

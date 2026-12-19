@@ -1,11 +1,16 @@
 # The seed step of `make schemathesis-validate`, used by scripts/service/schemathesis-seed.sh next to the files of the
-# isolated load-test project (docker-compose.yml and docker-compose.load_test.override.yml).
+# isolated load-test project (docker-compose.yml and docker-compose.load_test.override.yml). Both services are built from
+# the Dockerfile target `fixtures` the first time they run.
+x-fixtures-build: &fixtures-build
+  context: .
+  target: fixtures
+
 services:
   # The accounts that the Schemathesis hooks sign in as and act on. The command exists only in the fixtures image (the
   # binary built with the `test-fixtures` feature, Dockerfile target `fixtures`) and refuses to run unless APP_ENV is
   # `schemathesis` or `test`; the service under test stays the production image, which contains no such command.
   seed-schemathesis:
-    image: ${FIXTURES_IMAGE:-service-fixtures:test}
+    build: *fixtures-build
     command: ['seed-schemathesis']
     depends_on:
       database:
@@ -21,7 +26,7 @@ services:
   # The OAuth client of the examples of the snapshot (`seed-oauth-client` of the same image): the authorization endpoint
   # redirects only for a client with the authorization-code grant, which the client of the load scenario does not have.
   seed-authorize-client:
-    image: ${FIXTURES_IMAGE:-service-fixtures:test}
+    build: *fixtures-build
     command: ['seed-oauth-client']
     depends_on:
       database:

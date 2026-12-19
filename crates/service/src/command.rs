@@ -25,7 +25,7 @@ pub mod replay_outbox;
 pub mod routes_export;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod seed_oauth_client;
-#[cfg(feature = "test-fixtures")]
+#[cfg(any(test, feature = "test-fixtures"))]
 pub mod seed_schemathesis;
 pub mod serve;
 pub mod worker;
