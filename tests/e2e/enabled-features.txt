@@ -19,3 +19,4 @@ signin_story_2_1.feature
 signin.feature
 password_reset.feature
 text_input_nul.feature
+account_notifications.feature

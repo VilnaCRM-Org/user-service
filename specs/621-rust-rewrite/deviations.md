@@ -35,3 +35,10 @@ The epic text asks for the lockout to count failed passkey sign-ins. PHP does no
 | --- | --- | --- | --- |
 | A string of a JSON body, a path parameter or a GraphQL string literal that holds U+0000 (`initials`, `displayName`, `label`, a token, a name inside a credential) | MongoDB stores the text as it comes, and no validator looks for the character, so the request succeeds. An e-mail address with it is refused by the `Email` constraint, as in Rust. | 422 problem with the violation `TEXT_CONTAINS_NUL` ("This value must not contain the null character.") that names the field. | PostgreSQL stores neither a `text` value nor a `jsonb` string with U+0000, so the write failed inside the database and the client got a bare 500. The API answers a validation error instead; no PHP test covers the input. |
 | A `client_id` with U+0000 at the token endpoint | `invalid_client`. | `invalid_client` (unchanged: `ClientId` accepts letters, digits, `-`, `_` and `.` only). | The OAuth endpoints answer in the League format, not as a problem document. |
+
+## Story 13.2: account notifications
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| Social link and unlink | `SocialIdentityLinkedNotificationSubscriber` and its unlink twin send an e-mail to the owner; no `user.account.*` record exists. | One record `user.account.social_identity_linked` or `user.account.social_identity_unlinked` with `params.provider`, besides the e-mail. | The acceptance criteria of the story list the two changes among those that write a record. No PHP test asserts the absence; the codes are new, so notification-service ignores them until it knows them. |
+| Where the record is built | `AccountNotificationEventSubscriber` queued a Messenger message in the request, after the flush. | The consumer of `user.events.v1` appends the record to the outbox, from where the relay publishes it. | The outbox replaces the Redis queue (no lost record between the save and the enqueue); the record, its id and its key are unchanged. |

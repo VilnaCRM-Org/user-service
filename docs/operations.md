@@ -207,6 +207,22 @@ Set the orchestrator's termination timeout to at least 15 seconds, so that SIGKI
 
 The loops of `outbox-relay` and `consume` touch the file `WORKER_HEARTBEAT_FILE` once per round. Use `["/app/service", "healthcheck", "--worker"]` as the liveness probe of a worker container: it exits with 1 when the file is missing or older than `WORKER_HEARTBEAT_MAX_AGE_SECONDS`. Keep the age limit above the longest handler, because only a poll and the wait before a retry (every 5 seconds) beat the file, not a handler that is running. A worker exits with status 1 when the log table or the broker fails while it retries or parks a message; the supervisor restarts it and the uncommitted records come again.
 
+### Account notifications
+
+The subscriber `account_notifications` of `service consume` turns the account events of `user.events.v1` into the records that notification-service reads from `KAFKA_NOTIFICATION_TOPIC` (`notifications`). It appends each record to the outbox table in the same step, so `outbox-relay` publishes it with the key of the user id; a redelivered event appends nothing, because the envelope id is the UUID v5 of the event id and the notification type. The envelope is the one of the PHP service: `{"id","type","occurredAt","userId","data"}`, at most 64 KiB, with `data` holding a `code` and, for some types, `params`, and never an address, a name or a secret.
+
+| Event | `type` | Written when |
+| --- | --- | --- |
+| `password.changed` | `user.account.password_changed` | always |
+| `user.password_reset_confirmed` | `user.account.password_reset` | always |
+| `email.changed` | `user.account.email_changed` | the new address was confirmed; a request for a change writes nothing |
+| `user.updated` | `user.account.name_changed` | `fullNameChanged` is true; an update without a change writes nothing |
+| `user.two_factor_enabled`, `user.two_factor_disabled` | `user.account.two_factor_enabled`, `user.account.two_factor_disabled` | always |
+| `user.all_sessions_revoked` | `user.account.all_sessions_revoked`, `params` `reason` and `revokedCount` | at least one session was revoked and the reason is not `password_change` |
+| `oauth.social_identity_linked`, `oauth.social_identity_unlinked` | `user.account.social_identity_linked`, `user.account.social_identity_unlinked`, `params` `provider` | always |
+
+`ACCOUNT_NOTIFICATIONS_ENABLED=false` (the default) is a kill switch: the subscriber still consumes the events and writes nothing. Keep it off until notification-service filters by `userId`. A queue failure is a transient error of the message (retried, then parked in the dead-letter topic); a request never waits for it. The social link and unlink codes are an addition of the rewrite: PHP told the owner of these two changes by e-mail only.
+
 ## Canary release and post-deploy gate
 
 The Helm chart (`deploy/helm/user-service/`) runs the web workload as an Argo Rollout (`rollout.enabled`, on by default; `values-local.yaml` turns it off and renders the plain Deployment, because a local cluster has no Argo Rollouts). The pod, the Service, the HPA and the PDB are the same for both kinds: the HPA scales the Rollout, and the PDB and the Services select the pods by the same labels. A canary Service (`<release>-user-service-web-canary`) selects the pods of the new ReplicaSet only. The canary never drops capacity (`maxUnavailable: 0`), and the schema is expand-only, so a rollback needs no migration.
