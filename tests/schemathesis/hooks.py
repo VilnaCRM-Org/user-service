@@ -146,6 +146,8 @@ def authenticate(case, path):
     """
     token = None
     if path in SERVICE_PATHS:
+        if not SERVICE_TOKEN:
+            raise RuntimeError("SCHEMATHESIS_SERVICE_TOKEN is not set: the service operations cannot be tested")
         token = SERVICE_TOKEN
     elif path in USER_PATHS:
         subject = TARGET_EMAIL if (case.method == "DELETE" and path == "/api/users/{id}") else ACTOR_EMAIL
@@ -163,18 +165,21 @@ def authenticate(case, path):
 
 
 def user_token(email, base):
-    """The access token of a seeded account: its sign-in sets it in a cookie; kept until a call ends the session."""
+    """The access token of a seeded account: its sign-in sets it in a cookie; kept until a call ends the session.
+
+    Raises when the account cannot sign in, so that the run fails loudly."""
     if email in TOKENS:
         return TOKENS[email]
     try:
         response = requests.post(
             f"{base}/api/signin", json={"email": email, "password": PASSWORD}, timeout=30
         )
-    except requests.RequestException:
-        return None
+    except requests.RequestException as error:
+        raise RuntimeError(f"sign-in of the seeded account {email} failed: {error}") from error
     match = re.search(rf"{re.escape(AUTH_COOKIE)}=([^;]+)", response.headers.get("set-cookie", ""))
     if response.status_code != 200 or not match:
-        return None
+        # Without a token the authenticated operations would pass as untested 401s: fail the run instead.
+        raise RuntimeError(f"sign-in of the seeded account {email} answered {response.status_code} without a token")
     TOKENS[email] = match.group(1)
     return match.group(1)
 
