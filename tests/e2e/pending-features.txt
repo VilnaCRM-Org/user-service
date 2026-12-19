@@ -7,7 +7,6 @@ profile_changes_without_password.feature
 session_lifecycle.feature
 social_identity_linking.feature
 token_refresh.feature
-two_factor_auth.feature
 user_avatar.feature
 user_graphql_operations.feature
 user_operations.feature

@@ -33,3 +33,4 @@ user_graphql_localization.feature
 error_format.feature
 graphql_error_codes.feature
 user_two_factor_enabled.feature
+two_factor_auth.feature

@@ -25,6 +25,7 @@ use user_domain::credential::{PasswordHasher as _, RecoveryCodeHasher as _};
 use user_domain::user::normalize_email;
 use user_infrastructure::crypto::Argon2RecoveryCodeHasher;
 
+use crate::steps::sign_in::{DEFAULT_TOTP_SECRET, store_two_factor_secret};
 use crate::world::{AppWorld, base_config};
 
 /// The session that the access token of the scenario user names.
@@ -123,7 +124,7 @@ async fn open_session(world: &mut AppWorld, email: &str, age: Duration) {
          VALUES ($1, $2, '127.0.0.1', 'behat', $3, $4) \
          ON CONFLICT (id) DO UPDATE SET created_at = EXCLUDED.created_at",
     )
-    .bind(SESSION_ID)
+    .bind(format!("{SESSION_ID}-{id}"))
     .bind(id)
     .bind(OffsetDateTime::from(opened))
     .bind(OffsetDateTime::from(ends))
@@ -145,11 +146,7 @@ async fn stale_sign_in(world: &mut AppWorld, email: String) {
 #[given(expr = "user {string} has 2FA enabled with recovery codes")]
 async fn two_factor_with_recovery_codes(world: &mut AppWorld, email: String) {
     let id = id_of(world, &email).await;
-    sqlx::query("UPDATE users SET two_factor_enabled = true WHERE id::text = $1")
-        .bind(&id)
-        .execute(&mut world.connect().await)
-        .await
-        .expect("the flag is stored");
+    store_two_factor_secret(world, &email, DEFAULT_TOTP_SECRET).await;
     let hash = Argon2RecoveryCodeHasher::new()
         .hash(RECOVERY_CODE)
         .await

@@ -224,7 +224,7 @@ async fn resend_email_mutation(world: &mut AppWorld, id: String) {
 // The second factor, as far as the gate scenarios need it.
 
 /// Where the secret of the 2FA setup of the scenario is remembered.
-const SECRET: &str = "two_factor_secret";
+pub(crate) const SECRET: &str = "two_factor_secret";
 
 #[given("I have completed 2FA setup")]
 async fn completed_two_factor_setup(world: &mut AppWorld) {

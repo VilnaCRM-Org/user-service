@@ -42,7 +42,7 @@ const TIMING_FLOOR_MS: f64 = 250.0;
 /// What the sign-in steps remember between the steps of a scenario.
 #[derive(Debug, Default)]
 pub(crate) struct SignInScenario {
-    email: Option<String>,
+    pub(crate) email: Option<String>,
     pub(crate) texts: HashMap<String, String>,
     times: HashMap<String, f64>,
 }
