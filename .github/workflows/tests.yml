@@ -219,7 +219,12 @@ jobs:
           - { group: quality, image: none }
           # The group tests is one file whose tests each build the workspace; three slices keep each job under its
           # timeout. The slices select tests by name (bats --filter) because the file is protected and carries one tag.
-          - { group: tests, image: none, part: 1/3, filter: '^(setup-test-db|the test targets|G11|G12|a failing randomised)' }
+          - {
+              group: tests,
+              image: none,
+              part: 1/3,
+              filter: '^(setup-test-db|the test targets|G11|G12|a failing randomised)',
+            }
           - { group: tests, image: none, part: 2/3, filter: '^(G13|G14)' }
           - { group: tests, image: none, part: 3/3, filter: '^(G15|G30)' }
           - { group: contracts, image: prod }
