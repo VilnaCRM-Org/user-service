@@ -19,7 +19,7 @@ services:
   # The OAuth client of the `oauth` load scenario (`clientID` and `clientSecret` of tests/Load/config.json.dist; the
   # secret is stored as its SHA-256). The production image has no command that creates a client.
   seed-oauth-client:
-    image: postgres:${DB_VERSION:-19}-alpine
+    image: postgres:19-alpine@sha256:c11abae8b93955fd349fc6aa13cb13b950b8dd7a9317ed11d48f87446a2e641b # the psql client only; the server keeps DB_VERSION
     depends_on:
       migrate:
         condition: service_completed_successfully
