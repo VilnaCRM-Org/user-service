@@ -153,6 +153,10 @@ toml_edit = "0.25.19"
 
 [profile.release]
 strip = "symbols"
+# Whole-program optimisation: the hot paths (JSON, hashing, SQL decoding) cross crate boundaries, and the image
+# is built once, so the slower link is paid by the build and not by a request.
+lto = "fat"
+codegen-units = 1
 
 # bcrypt at the production cost is seconds of work unoptimised: the tests that hash at it and the one
 # hash that every start of the service makes stay fast with the hash functions optimised.
