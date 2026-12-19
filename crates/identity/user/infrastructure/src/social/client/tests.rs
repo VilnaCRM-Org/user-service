@@ -8,7 +8,14 @@ use user_domain::social::{
     SocialFlowError, SocialProfile, SocialProvider, SocialProviderClient as _,
 };
 
-use super::{InvalidProviderSettings, OAuthProviderClient, ProviderCredentials, app_secret_proof};
+use oauth2::RequestTokenError;
+use oauth2::basic::BasicErrorResponse;
+use test_support::log::LogRecorder;
+
+use super::{
+    InvalidProviderSettings, OAuthProviderClient, ProviderCredentials, app_secret_proof,
+    failure_kind,
+};
 use crate::social::http::{HttpBudget, ProviderHttp};
 use crate::social::urls::ProviderUrls;
 
@@ -427,6 +434,57 @@ fn the_debug_output_hides_the_client_secret() {
     let text = format!("{client:?} {:?}", credentials(SocialProvider::Twitter));
     assert!(!text.contains("twitter-secret"));
     assert!(text.contains("twitter-id"));
+}
+
+#[test]
+fn the_debug_output_of_a_client_names_its_provider_credentials_and_urls() {
+    let client = client_with(
+        SocialProvider::Twitter,
+        ProviderUrls::production(SocialProvider::Twitter, "v19.0"),
+        0,
+    );
+
+    let text = format!("{client:?}");
+
+    assert!(text.starts_with("OAuthProviderClient { provider: Twitter, credentials: "));
+    assert!(text.contains("twitter-id"));
+    assert!(text.contains("urls: "));
+    assert!(text.ends_with(", .. }"));
+    assert!(!text.contains("twitter-secret"));
+}
+
+#[test]
+fn a_failed_exchange_is_named_by_its_kind() {
+    let refused: RequestTokenError<std::io::Error, BasicErrorResponse> =
+        RequestTokenError::ServerResponse(
+            serde_json::from_str(r#"{"error":"invalid_grant"}"#).unwrap(),
+        );
+    let transport: RequestTokenError<std::io::Error, BasicErrorResponse> =
+        RequestTokenError::Request(std::io::Error::other("down"));
+    let other: RequestTokenError<std::io::Error, BasicErrorResponse> =
+        RequestTokenError::Other("odd".to_owned());
+
+    assert_eq!(failure_kind(&refused), "server response");
+    assert_eq!(failure_kind(&transport), "request");
+    assert_eq!(failure_kind(&other), "other");
+}
+
+#[tokio::test]
+async fn a_failed_exchange_logs_its_kind_and_never_its_message() {
+    let (recorder, _guard) = LogRecorder::install();
+    let (server, client) = at(SocialProvider::Github);
+    server.script_token(vec![Reply::json(200, "<html>secret host.internal")]);
+
+    assert!(client.exchange_code("c", "v").await.is_err());
+
+    let lines = recorder.lines();
+    let line = lines
+        .iter()
+        .find(|line| line.message == "the code exchange failed")
+        .unwrap();
+    assert_eq!(line.field("kind"), Some("parse"));
+    assert_eq!(line.field("provider"), Some("github"));
+    assert!(!format!("{lines:?}").contains("host.internal"));
 }
 
 #[test]

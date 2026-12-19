@@ -109,18 +109,22 @@ pub fn summarize(outcomes: &[Outcome]) -> Summary {
     Summary { lines, failed }
 }
 
+/// The windows of the deployment: a published outbox row is kept for the configured days.
+fn retention(settings: &WorkerSettings) -> Retention {
+    Retention {
+        outbox_published: Duration::from_hours(
+            24 * u64::from(settings.kafka.outbox_retention_days),
+        ),
+    }
+}
+
 /// Clears every table that has a time to live of the rows that ended before `before`.
 async fn execute(
     settings: &WorkerSettings,
     before: OffsetDateTime,
 ) -> Result<Vec<Outcome>, BoxError> {
     let pool = connect_lazy(&settings.database)?;
-    let retention = Retention {
-        outbox_published: Duration::from_hours(
-            24 * u64::from(settings.kafka.outbox_retention_days),
-        ),
-    };
-    let user = PgReaper::new(pool.clone(), retention, BATCH)
+    let user = PgReaper::new(pool.clone(), retention(settings), BATCH)
         .reap(before)
         .await;
     let oauth = PgOAuthReaper::new(pool, BATCH).reap(before).await;

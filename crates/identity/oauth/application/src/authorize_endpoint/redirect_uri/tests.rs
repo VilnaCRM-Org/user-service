@@ -75,3 +75,10 @@ fn a_client_without_uris_matches_nothing() {
     assert!(!is_registered("https://example.com", &[]));
     assert!(!is_registered("http://127.0.0.1:1/cb", &[]));
 }
+
+#[rstest]
+#[case::a_secure_loopback("https://127.0.0.1:9999/cb", "https://127.0.0.1:8080/cb")]
+#[case::an_insecure_remote_host("http://example.com:81/cb", "http://example.com:80/cb")]
+fn only_an_insecure_loopback_uri_may_change_its_port(#[case] requested: &str, #[case] known: &str) {
+    assert!(!is_registered(requested, &registered(&[known])));
+}

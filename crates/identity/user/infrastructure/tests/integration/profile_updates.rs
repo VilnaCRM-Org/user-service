@@ -16,6 +16,7 @@ use user_domain::session::SessionStore as _;
 use user_domain::user::{User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::email_change_requests::replace_on;
+use user_infrastructure::persistence::users::address_taken_on;
 use user_infrastructure::persistence::{PgProfileStore, PgSessionStore, PgUserRepository};
 
 use crate::sessions::{session, token};
@@ -499,4 +500,22 @@ async fn a_request_table_that_fails_stores_nothing(pool: PgPool) {
 
     assert_eq!(error, ProfileError::Unavailable);
     assert_eq!(stored_user_ref(&pool).await.email(), "ann@example.com");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_address_is_taken_by_another_user_but_not_by_its_own_owner(pool: PgPool) {
+    let user = stored_user(&pool).await;
+    let mut connection = pool.acquire().await.unwrap();
+
+    let taken = address_taken_on(&mut connection, user.normalized_email(), id(2))
+        .await
+        .unwrap();
+    let own = address_taken_on(&mut connection, user.normalized_email(), id(1))
+        .await
+        .unwrap();
+    let unknown = address_taken_on(&mut connection, "nobody@example.com", id(2))
+        .await
+        .unwrap();
+
+    assert_eq!((taken, own, unknown), (true, false, false));
 }

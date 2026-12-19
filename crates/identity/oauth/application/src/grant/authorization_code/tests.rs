@@ -609,3 +609,15 @@ async fn a_clock_before_the_epoch_reads_as_the_epoch() {
 fn server_ports(server: &Server) -> AuthorizationCodePorts {
     server.grant.ports.clone()
 }
+
+#[tokio::test]
+async fn a_code_is_still_valid_in_the_second_it_expires() {
+    let server = server_of(vec![confidential()]);
+    let mut at_expiry = payload("a");
+    at_expiry["expire_time"] = json!(now().duration_since(UNIX_EPOCH).unwrap().as_secs());
+    let code = crafted(&server, &at_expiry, Some(stored_code("a")));
+
+    let result = server.grant.respond(&redeem(&code, &json!({}))).await;
+
+    assert!(result.is_ok());
+}

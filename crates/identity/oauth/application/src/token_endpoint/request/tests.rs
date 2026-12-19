@@ -149,3 +149,11 @@ fn a_basic_header_without_a_user_is_no_credentials() {
 
     assert_eq!(request.basic_credentials(), None);
 }
+
+#[test]
+fn a_float_of_one_quadrillion_keeps_its_float_text_but_a_smaller_whole_float_loses_its_fraction() {
+    let request = TokenRequest::parse(JSON, br#"{"grant_type":"x","big":1e15,"small":1e14}"#, None);
+
+    assert_eq!(request.parameter("big"), Some(&text("1000000000000000.0")));
+    assert_eq!(request.parameter("small"), Some(&text("100000000000000")));
+}

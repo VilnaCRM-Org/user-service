@@ -225,3 +225,6 @@ pub fn reject(errors: &ConfigErrors) -> ExitCode {
     drop(report(errors));
     ExitCode::from(crate::command::REJECTED)
 }
+
+#[cfg(test)]
+mod tests;

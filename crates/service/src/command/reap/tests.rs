@@ -195,3 +195,41 @@ fn a_run_against_an_unreachable_database_fails_every_table_with_status_1() {
             .starts_with("error: reap failed for ")
     );
 }
+
+#[test]
+fn a_published_outbox_row_is_kept_for_the_configured_days() {
+    let mut settings = WorkerSettings::from_args(&args(None).worker).unwrap();
+
+    assert_eq!(
+        retention(&settings).outbox_published,
+        Duration::from_hours(24 * 14)
+    );
+
+    settings.kafka.outbox_retention_days = 3;
+
+    assert_eq!(
+        retention(&settings).outbox_published,
+        Duration::from_hours(72)
+    );
+}
+
+#[test]
+fn every_table_is_logged_with_its_outcome() {
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
+
+    let _summary = summarize(&[
+        ("auth_sessions", Ok(3)),
+        ("outbox_messages", Err("closed".to_owned())),
+    ]);
+
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].level, tracing::Level::INFO);
+    assert_eq!(lines[0].message, "reaped");
+    assert_eq!(lines[0].field("table"), Some("auth_sessions"));
+    assert_eq!(lines[0].field("deleted"), Some("3"));
+    assert_eq!(lines[1].level, tracing::Level::ERROR);
+    assert_eq!(lines[1].message, "reap failed");
+    assert_eq!(lines[1].field("table"), Some("outbox_messages"));
+    assert_eq!(lines[1].field("error"), Some("closed"));
+}

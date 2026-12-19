@@ -78,6 +78,7 @@ fn bearer(token: &str) -> String {
 #[case("GET", "/api/users", Access::Role(ROLE_USER))]
 #[case("PATCH", "/api/users/confirm", Access::Public)]
 #[case("GET", "/api/users/confirm", Access::Role(ROLE_USER))]
+#[case("PATCH", "/api/users/some-id", Access::Role(ROLE_USER))]
 #[case("POST", "/api/users/batch", Access::Role(ROLE_SERVICE))]
 #[case("GET", "/api/users/batch", Access::Role(ROLE_USER))]
 #[case("POST", "/api/reset-password", Access::Public)]
@@ -126,6 +127,8 @@ fn the_access_control_list_decides_what_a_path_requires(
 #[case("GET", "/ping", true)]
 #[case("POST", "/api/passkeys/signin/options", true)]
 #[case("GET", "/api/users/me", false)]
+#[case("PATCH", "/api/users/confirm", true)]
+#[case("PATCH", "/api/users/some-id", false)]
 fn only_the_public_entry_points_skip_authentication(
     #[case] method: &str,
     #[case] path: &str,

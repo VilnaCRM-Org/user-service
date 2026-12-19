@@ -346,3 +346,15 @@ fn a_host_name_label_has_at_most_63_characters_and_a_name_253() {
         "a".repeat(62)
     )));
 }
+
+#[test]
+fn an_ipv6_address_that_is_not_loopback_is_a_browser_origin() {
+    let configuration = development(&["https://[2001:db8::1]:8443"]).unwrap();
+
+    let origins: Vec<String> = configuration
+        .allowed_origins()
+        .iter()
+        .map(|url| url.origin().ascii_serialization())
+        .collect();
+    assert_eq!(origins, ["https://[2001:db8::1]:8443"]);
+}
