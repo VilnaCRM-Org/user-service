@@ -28,3 +28,9 @@ the worker without a request.
 ## Story 10.3: a failed passkey sign-in counts no failure toward the lockout
 
 The epic text asks for the lockout to count failed passkey sign-ins. PHP does not: its passkey sign-in only reads `isLocked` and records no failure. The Rust rewrite follows PHP, so the passkey sign-in reads the lockout of the password sign-in and never counts toward it. The coordinator decided this on 2026-12-17.
+
+## Recovery codes: new hashes use two Argon2id passes
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| Parameters of a newly generated recovery-code hash | Argon2id, 19,456 KiB, four passes, one lane. | Argon2id, 19,456 KiB, two passes, one lane. | Two passes at 19 MiB is the minimum of the OWASP Password Storage Cheat Sheet; four passes only doubled the 410 ms that a batch of eight codes took. Hashes of the PHP service carry their own parameters and still verify. The eight hashes of a batch, and the stored hashes of a check, also run side by side on the blocking pool, at most one per CPU. |

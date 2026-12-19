@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use futures_util::StreamExt as _;
+use futures_util::stream::FuturesUnordered;
 use shared_domain::Clock;
 use user_domain::credential::{RecoveryCodeHasher, SecretCipher};
 use user_domain::two_factor::recovery_code::is_valid_format;
@@ -163,13 +165,18 @@ impl CodeChecker {
             .store
             .find_recovery_codes(&user.id().to_string())
             .await?;
-        for candidate in stored.iter().filter(|candidate| !candidate.is_used()) {
-            if self
-                .ports
-                .hasher
-                .matches(code, &candidate.code_hash)
-                .await?
-            {
+        // The unused hashes are checked side by side (the hasher bounds how many run at once) and
+        // the check ends at the first match; the checks that are still waiting are dropped.
+        let mut checks: FuturesUnordered<_> = stored
+            .iter()
+            .filter(|candidate| !candidate.is_used())
+            .map(async |candidate| {
+                let matched = self.ports.hasher.matches(code, &candidate.code_hash).await;
+                (candidate, matched)
+            })
+            .collect();
+        while let Some((candidate, matched)) = checks.next().await {
+            if matched? {
                 return Ok(Accepted::RecoveryCode(candidate.id.clone()));
             }
         }
