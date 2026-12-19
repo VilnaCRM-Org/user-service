@@ -2,9 +2,9 @@
 //! authenticator turns two-factor authentication on, issues the recovery codes and signs the other
 //! sessions out.
 //!
-//! The code is checked without spending its time step, so that the first sign-in can use a code of
-//! the same 30 s window. The account, the codes, the revocation and the events are stored in one
-//! transaction.
+//! The time step of the code is recorded on the account, so that the same code cannot sign in
+//! again within its 30 s window. The account with its step, the codes, the revocation and the events
+//! are stored in one transaction.
 
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -83,12 +83,16 @@ impl ConfirmTwoFactorHandler {
             return Err(TwoFactorError::SetupNotInitiated);
         }
         let subject = AuditSubject::User(user.id());
-        if let Err(error) = self.ports.checker.verify_for_setup(&user, code) {
-            self.ports.audit.record(
-                &AuditEvent::new(AuditKind::TwoFactorFailure, subject).with_reason("setup"),
-            );
-            return Err(error);
-        }
+        let timestep = match self.ports.checker.verify_for_setup(&user, code) {
+            Ok(timestep) => timestep,
+            Err(error) => {
+                self.ports.audit.record(
+                    &AuditEvent::new(AuditKind::TwoFactorFailure, subject).with_reason("setup"),
+                );
+                return Err(error);
+            }
+        };
+        user.record_accepted_totp_timestep(timestep);
         let now = self.ports.clock.now();
         user.enable_two_factor(EventContext {
             event_id: self.ports.ids.generate(),

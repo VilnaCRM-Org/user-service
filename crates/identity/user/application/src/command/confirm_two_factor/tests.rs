@@ -1,12 +1,12 @@
 use std::time::{Duration, SystemTime};
 
 use shared_domain::AuditKind;
-use user_domain::user::UserRepository as _;
+use user_domain::user::{UserRecord, UserRepository as _};
 
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
-    CODE, ENCRYPTED, FakeEnrollment, Parts, PrefixHasher, Rig, SESSION_ID, TOPIC, USER_ID, caller,
-    now, user_record,
+    CODE, ENCRYPTED, FakeEnrollment, Parts, PrefixHasher, Rig, SESSION_ID, STEP, TOPIC, USER_ID,
+    caller, now, user_record,
 };
 
 fn kinds(rig: &Rig) -> Vec<(AuditKind, Option<&'static str>)> {
@@ -75,11 +75,26 @@ async fn the_first_code_turns_two_factor_authentication_on_with_eight_recovery_c
 }
 
 #[tokio::test]
-async fn the_confirmation_leaves_the_time_step_to_the_first_sign_in() {
+async fn the_confirmation_stores_the_time_step_with_the_enabling_so_the_code_cannot_sign_in() {
     let rig = Parts::started().rig();
     rig.confirm.confirm(&caller(), CODE).await.unwrap();
 
-    assert_eq!(*rig.store.last_step.lock().unwrap(), None);
+    let enabled = rig.enrollment.enabled.lock().unwrap().clone();
+    assert_eq!(enabled[0].user.last_accepted_totp_timestep, Some(STEP));
+}
+
+#[tokio::test]
+async fn a_code_whose_time_step_was_accepted_already_is_rejected() {
+    let rig = Parts::of(UserRecord {
+        last_accepted_totp_timestep: Some(STEP),
+        ..user_record(false, Some(ENCRYPTED))
+    })
+    .rig();
+
+    let result = rig.confirm.confirm(&caller(), CODE).await;
+
+    assert!(matches!(result, Err(TwoFactorError::CodeInvalid)));
+    assert!(rig.enrollment.enabled.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
