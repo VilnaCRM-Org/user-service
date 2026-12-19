@@ -47,6 +47,5 @@ export SHELLCHECK_IMAGE   := koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a4
 export MARKDOWNLINT_IMAGE := davidanson/markdownlint-cli2:v0.24.0@sha256:70ead7c0352d22d04bbe612cd96b54ec591538d8f4626cafe391bb2ecf3639ca
 export NODE_IMAGE         := node:22.23.4-alpine3.24@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202
 export PYTHON_IMAGE       := python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
-export AWS_CLI_IMAGE      := amazon/aws-cli:2.39.7@sha256:bba262340b0bc7cbf3a8a48612531263b56f4b280c4f036a07816af1b271bda0
 # Input of the negative test of the image scan (G10): an old image with known CRITICAL findings.
 export VULNERABLE_FIXTURE_IMAGE := alpine:3.10.9@sha256:451eee8bedcb2f029756dc3e9d73bab0e7943c1ac55cff3a4861c52a0fdd3e98

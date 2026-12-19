@@ -4,7 +4,6 @@ ignore: |
   .github/openapi-spec/
   tests/Load/pnpm-lock.yaml
   tests/CLI/bats/fixtures/
-  legacy/
   target/
   mutants.out*/
   .tools/

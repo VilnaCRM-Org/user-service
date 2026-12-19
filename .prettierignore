@@ -7,6 +7,5 @@ _bmad/
 _bmad-output/
 .ralph/
 tests/CLI/bats/fixtures/
-legacy/
 tests/Load/
 *.md

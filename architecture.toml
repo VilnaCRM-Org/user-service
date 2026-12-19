@@ -47,10 +47,7 @@ external = [
 ]
 dev_external = ["http-body-util", "proptest", "rstest", "serde_json", "tokio", "tower"]
 # Ports only: no storage, broker, mail or object-store client may be reachable from this layer.
-# The aws entries stay until story 1.5 removes the template AWS wiring; story 16.6 deletes them.
 forbidden_transitive = [
-    "aws-config",
-    "aws-sdk-sqs",
     "krafka",
     "lettre",
     "moka",
@@ -65,14 +62,10 @@ crates = ["*-infrastructure"]
 directory = "infrastructure"
 depends_on = ["domain", "infrastructure"]
 dev_depends_on = ["test-support"]
-# The aws entries stay until story 1.5 removes the template AWS wiring (health-check and shared infrastructure
-# still use it); story 16.6 deletes them. No new code uses them.
 external = [
     "aes-gcm",
     "argon2",
     "async-trait",
-    "aws-config",
-    "aws-sdk-sqs",
     "base64",
     "bcrypt",
     "futures-util",
@@ -108,7 +101,7 @@ external = [
     "uuid",
     "webauthn-rs-core",
 ]
-dev_external = ["aws-smithy-mocks", "crypto-glue", "proptest", "rstest", "serde_json", "tokio"]
+dev_external = ["crypto-glue", "proptest", "rstest", "serde_json", "tokio"]
 forbidden_transitive = ["async-graphql", "axum", "utoipa"]
 
 [[layer]]
