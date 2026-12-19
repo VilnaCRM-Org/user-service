@@ -45,7 +45,12 @@ impl OutboxStore for ScriptedStore {
         _limit: u32,
         _publisher: &dyn MessagePublisher,
     ) -> Result<RelayReport, OutboxStoreError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
+        let asked = self.calls.fetch_add(1, Ordering::SeqCst);
+        // A relay that never pauses would spin here forever; stop it so the test fails.
+        assert!(
+            asked < 100,
+            "the relay asked the store again without a pause"
+        );
         self.reports
             .lock()
             .unwrap()
