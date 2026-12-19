@@ -4,7 +4,7 @@ This document describes how the service is built, why the code is arranged the w
 
 ## What the service is
 
-One Rust service binary, `service`, that gives a new VilnaCRM service the platform baseline of the PHP template. It serves REST under `/api` with a code-first OpenAPI 3.1.0 document, a GraphQL endpoint at `/api/graphql`, a readiness probe at `GET /api/health`, a liveness probe at `GET /ping` and problem documents (RFC 9457) for every error. A small example bounded context shows how a use case, an aggregate, a domain event, a repository and a PostgreSQL adapter fit together.
+One Rust service binary, `service`, that is the VilnaCRM user service: accounts, sessions, two-factor authentication, passkeys, social sign-in, avatars, password reset, e-mail change and the OAuth 2 server. It replaces the PHP service and runs on the k3s stack without PHP, AWS or MongoDB: PostgreSQL (CloudNativePG) behind PgBouncer, Valkey, Kafka with a transactional outbox, SMTP, Cloudflare R2 through `object_store`, GO Feature Flag, Helm, Argo Rollouts and cosign-signed GHCR images. It serves REST under `/api` with a code-first OpenAPI 3.1.0 document, a GraphQL endpoint at `/api/graphql`, a readiness probe at `GET /api/health`, a liveness probe at `GET /ping` and problem documents (RFC 9457) for every error.  The binary also runs the background roles of the same image: `outbox-relay`, `mail-relay`, `consume`, `reap` and `migrate`.
 
 ## Layers
 
@@ -20,17 +20,16 @@ Application and Infrastructure never depend on each other. A handler therefore c
 
 ## Crates and bounded contexts
 
-The workspace has thirteen crates: nine layer crates (three bounded contexts times three layers), the composition root `service` (a library plus the binary), the test-double crate `test-support`, the Gherkin suite `e2e-tests` and the tooling crate `xtask`.
+The workspace has sixteen crates: twelve layer crates (four bounded contexts times three layers), the composition root `service` (a library plus the binary), the test-double crate `test-support`, the Gherkin suite `e2e-tests` and the tooling crate `xtask`. Every crate except the last three is a component of `workspace.dsl`.
 
 | Bounded context | Purpose | Crates |
 | --- | --- | --- |
 | `shared` | The shared kernel: aggregate root, domain event, bus ports and their in-process adapters, technical ports and adapters, the problem type and the problem-aware extractors | `shared-domain`, `shared-application`, `shared-infrastructure` |
-| `health-check` | The readiness check: the probe port, the orchestration of the four probes, and the PostgreSQL, Valkey, Kafka and key material probes | `health-check-domain`, `health-check-application`, `health-check-infrastructure` |
-| `some-module` | The example context: create, read by id and list `ExampleApiResource`, REST and GraphQL | `some-module-domain`, `some-module-application`, `some-module-infrastructure` |
-| `user` | Users, credentials, sessions, two-factor authentication, passkeys, social sign-in, avatars, password reset and e-mail change (scaffold; the features arrive story by story) | `user-domain`, `user-application`, `user-infrastructure` |
-| `oauth` | The OAuth 2 server: clients, access tokens, authorisation codes and refresh tokens (scaffold; the features arrive story by story) | `oauth-domain`, `oauth-application`, `oauth-infrastructure` |
+| `health-check` | The readiness check: the probe port, the orchestration of the probes, and the PostgreSQL, Valkey, Kafka and key material probes | `health-check-domain`, `health-check-application`, `health-check-infrastructure` |
+| `user` | Users, credentials, sessions, two-factor authentication, passkeys, social sign-in, avatars, password reset and e-mail change | `user-domain`, `user-application`, `user-infrastructure` |
+| `oauth` | The OAuth 2 server: clients, access tokens, authorisation codes and refresh tokens | `oauth-domain`, `oauth-application`, `oauth-infrastructure` |
 
-A crate belongs to the context named by the text its layer pattern matches in `architecture.toml` (`some-module-domain` belongs to `some-module`). A context may use itself and the shared kernel and nothing else, so adding a context changes no rule file. `cargo xtask new-context <group> <context>` creates the three crates and registers them in the workspace. The layer crates live at `crates/<group>/<context>/<layer>`; the shared kernel lives at `crates/shared/<layer>`; `service` is at `crates/service`, `test-support` at `tests/support/`, `e2e-tests` at `tests/e2e/` and `xtask` at `xtask/`.
+A crate belongs to the context named by the text its layer pattern matches in `architecture.toml` (`user-domain` belongs to `user`). A context may use itself and the shared kernel and nothing else, so adding a context changes no rule file. `cargo xtask new-context <group> <context>` creates the three crates and registers them in the workspace. The layer crates live at `crates/<group>/<context>/<layer>`; the shared kernel lives at `crates/shared/<layer>`; `service` is at `crates/service`, `test-support` at `tests/support/`, `e2e-tests` at `tests/e2e/` and `xtask` at `xtask/`.
 
 ## Request flow
 
@@ -58,7 +57,7 @@ One table fixes the status codes (400, 404, 405, 413, 415, 422, 500 and 503) and
 
 ## Operational assumptions
 
-The design relies on the following assumptions about how the service is run. They are properties of the template, not options.
+The design relies on the following assumptions about how the service is run. They are properties of the service, not options.
 
 - **No session or per-client state.** The service keeps no session and no per-client state between requests. Any instance can answer any request, and a resource created through one instance can be read through another. A test reads a resource through an application instance other than the one that created it.
 - **PostgreSQL is the only source of truth.** Valkey holds only data that PostgreSQL can rebuild (read cache, rate limits, lockout counters) behind the key-value port. A read that finds the store down falls back to PostgreSQL, so an instance restart or a cold cache changes no answer.
@@ -66,6 +65,21 @@ The design relies on the following assumptions about how the service is run. The
 - **A proxy or load balancer sits in front of the service.** The service speaks plain HTTP. A proxy or load balancer terminates TLS, adds `Strict-Transport-Security` and cross-origin headers where needed, and limits header-read time and the number of connections, because the server has no header-read timeout and no connection limit of its own. Per-request time and body size are limited by the service itself.
 - **Shutdown is bounded.** On SIGTERM or SIGINT the service stops accepting connections and drains in-flight requests for at most `SHUTDOWN_GRACE_PERIOD`. It exits with status 0 when all finished and with status 1 when the period ended with a request still open, so a cut request is visible to the platform.
 - **Start-up does not wait for dependencies.** The database pool is lazy, so `serve` starts and answers `/ping` while the database is down, and `/api/health` reports the failing dependency. Migrations are a separate step, never run by `serve`.
+
+## Deployment on k3s
+
+The service is one image with several roles, started through subcommands of the same binary (`serve`, `outbox-relay`, `mail-relay`, `consume`, `reap`, `migrate`). The Helm chart in `deploy/helm/user-service/` runs the web role as an Argo Rollouts canary, the relays and the consumer as Deployments, `migrate` as a pre-sync job and `reap` as a cron job. The image is built by `make build-prod-image`, published to GHCR and signed with cosign.
+
+| Dependency | Kind | Used for |
+| --- | --- | --- |
+| PostgreSQL (CloudNativePG) through PgBouncer | required | the only source of truth; the pool keeps the statement cache off because PgBouncer runs in transaction mode |
+| Valkey | optional at runtime | cache, sign-in lockout counters and rate-limit fallbacks; the API gateway owns rate limiting |
+| Kafka | required by the relay and the consumer | `user.events.v1`, its retry and dead-letter topics and the notifications topic, fed from the outbox |
+| SMTP | required by `mail-relay` | confirmation, password-reset and e-mail-change messages |
+| Cloudflare R2 through `object_store` | required for avatars | avatar images; a local filesystem driver serves development |
+| GO Feature Flag through OpenFeature | optional | feature flags with local defaults when the relay is down |
+
+[`workspace.dsl`](../workspace.dsl) models every one of these as a container or an external system, and `make validate-architecture-model` keeps its components equal to the crates.
 
 ## Quality gates and the decision records
 

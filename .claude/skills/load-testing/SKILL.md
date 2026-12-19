@@ -9,7 +9,7 @@ description: Use when adding, changing or running a K6 scenario or a latency bud
 
 - A K6 scenario under `tests/Load/scripts/` is added or changed.
 - A latency budget in `tests/Load/config.json.dist` is questioned or measured.
-- A load profile has to be run locally or on AWS.
+- A load profile has to be run locally or in CI.
 
 ## Commands
 

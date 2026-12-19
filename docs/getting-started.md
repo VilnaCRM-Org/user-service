@@ -114,5 +114,5 @@ Two things carry the name.
 ## Next steps
 
 - Run every quality gate with `make ci`. The ordered list of gates is in the verification section of [`AGENTS.md`](../AGENTS.md#verification).
-- Create your own service from the template: [`new-service.md`](new-service.md).
+- Add a bounded context or a Make target: [`new-service.md`](new-service.md).
 - Look up a variable or a target: [`environment.md`](environment.md), [`make-targets.md`](make-targets.md).

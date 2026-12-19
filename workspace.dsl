@@ -5,11 +5,18 @@ workspace "Service architecture" "C4 model of the service: system context, conta
             "structurizr.groupSeparator" "/"
         }
         apiClient = person "API client" "A person or program that calls the REST and GraphQL API."
-        system = softwareSystem "Service" "A VilnaCRM service built from the Rust service template." {
-            database = container "Database" "Stores the data of every bounded context." "PostgreSQL 16" {
+        system = softwareSystem "Service" "The VilnaCRM user service: accounts, sessions, two-factor authentication, passkeys, social sign-in, avatars and the OAuth 2 server, written in Rust and run on k3s." {
+            database = container "PostgreSQL" "Stores the data of every bounded context, the outbox and the processed-message ledger." "PostgreSQL 16 (CloudNativePG)" {
                 tags "Database"
             }
-            service = container "Service binary" "Serves REST under /api, GraphQL at /api/graphql, /api/health and /ping; also runs migrations and exports the API contracts." "Rust, axum, tokio" {
+            pooler = container "PgBouncer" "Pools connections to PostgreSQL in transaction mode; the service never relies on session state." "PgBouncer"
+            valkey = container "Valkey" "Cache, sign-in lockout counters and in-process rate-limit fallbacks; rebuildable from PostgreSQL." "Valkey 8" {
+                tags "Database"
+            }
+            kafka = container "Kafka" "Carries user.events.v1, its retry and dead-letter topics and the notifications topic." "Apache Kafka" {
+                tags "Queue"
+            }
+            service = container "Service binary" "Serves REST under /api, GraphQL at /api/graphql, /api/health and /ping; also runs migrations, the outbox and mail relays, the event consumer and the reaper, and exports the API contracts." "Rust, axum, tokio" {
                 compositionRoot = component "service" "Composition root: CLI, configuration, wiring, router, middleware, OpenAPI document, GraphQL schema." "Rust crate"
                 group "Shared" {
                     group "Shared/Domain" {
@@ -114,15 +121,33 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 oauthInfrastructure -> oauthDomain "Implements the repository ports"
                 oauthInfrastructure -> sharedDomain "Uses shared value objects"
                 oauthInfrastructure -> sharedInfrastructure "Runs the batch loop of the reaper"
-                sharedInfrastructure -> database "Opens the connection pool and applies migrations" "SQL over TCP"
-                healthCheckInfrastructure -> database "Runs SELECT 1" "SQL over TCP"
-                userInfrastructure -> database "Reads and writes the user tables" "SQL over TCP"
-                oauthInfrastructure -> database "Reads and writes the OAuth tables" "SQL over TCP"
+                sharedInfrastructure -> pooler "Opens the connection pool" "SQL over TCP"
+                sharedInfrastructure -> database "Applies migrations on a direct connection" "SQL over TCP"
+                healthCheckInfrastructure -> pooler "Runs SELECT 1" "SQL over TCP"
+                userInfrastructure -> pooler "Reads and writes the user tables" "SQL over TCP"
+                oauthInfrastructure -> pooler "Reads and writes the OAuth tables" "SQL over TCP"
+                pooler -> database "Forwards the pooled connections" "SQL over TCP"
+                sharedInfrastructure -> valkey "Reads and writes cache entries and lockout counters" "RESP over TCP"
+                healthCheckInfrastructure -> valkey "Pings the cache" "RESP over TCP"
+                sharedInfrastructure -> kafka "Publishes outbox messages and consumes user.events.v1" "Kafka protocol"
+                healthCheckInfrastructure -> kafka "Fetches the broker metadata" "Kafka protocol"
             }
+        }
+        smtp = softwareSystem "SMTP relay" "Delivers the confirmation, password-reset and e-mail-change messages." {
+            tags "External"
+        }
+        objectStorage = softwareSystem "Cloudflare R2" "Object storage of the avatar images, reached through the S3 API." {
+            tags "External"
+        }
+        featureFlags = softwareSystem "GO Feature Flag" "Relay that evaluates feature flags and answers the OpenFeature Remote Evaluation Protocol." {
+            tags "External"
         }
         socialProviders = softwareSystem "Social providers" "GitHub, Google, Facebook and Twitter: the OAuth 2 authorisation servers and account APIs that users sign in with." {
             tags "External"
         }
+        system.service.sharedInfrastructure -> smtp "Sends the mail of the mail relay" "SMTP"
+        system.service.sharedInfrastructure -> objectStorage "Stores and reads avatars through object_store" "HTTPS, S3 API"
+        system.service.sharedInfrastructure -> featureFlags "Evaluates flags through OpenFeature" "HTTPS, OFREP"
         apiClient -> system.service "Calls the REST and GraphQL API" "HTTP, JSON"
         system.service.userInfrastructure -> socialProviders "Exchanges authorisation codes and reads the account of the user" "HTTPS, OAuth 2 with PKCE"
     }
@@ -131,7 +156,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
             include *
             autolayout lr
         }
-        container system "Containers" "The service binary and its database." {
+        container system "Containers" "The service binary, PgBouncer, PostgreSQL, Valkey and Kafka." {
             include *
             autolayout lr
         }
@@ -145,6 +170,9 @@ workspace "Service architecture" "C4 model of the service: system context, conta
             }
             element "Database" {
                 shape Cylinder
+            }
+            element "Queue" {
+                shape Pipe
             }
             element "External" {
                 background #999999
