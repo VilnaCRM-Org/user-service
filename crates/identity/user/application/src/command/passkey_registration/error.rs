@@ -1,0 +1,60 @@
+//! Why a passkey registration failed.
+
+use user_domain::passkey::{PasskeyError, PasskeyStoreError};
+use user_domain::user::UserRepositoryError;
+
+/// A registration could not be started or completed.
+#[derive(Debug, thiserror::Error)]
+pub enum PasskeyRegistrationError {
+    /// The caller does not hold `ROLE_USER`: `is_granted('ROLE_USER')` of the PHP operation.
+    #[error("access denied")]
+    Forbidden,
+    /// The token names no account (`resolveAuthenticated`).
+    #[error("Authentication required.")]
+    Unauthenticated,
+    /// The challenge is unknown, claimed, expired, issued to another user or not of a
+    /// registration.
+    #[error("Invalid or expired passkey challenge.")]
+    InvalidChallenge,
+    /// A credential with the same credential id is stored already.
+    #[error("Passkey credential is already registered.")]
+    CredentialTaken,
+    /// The credential is not valid, or the ceremony could not be built.
+    #[error(transparent)]
+    Passkey(#[from] PasskeyError),
+    /// A store failed or the options are not JSON.
+    #[error("the passkey registration failed")]
+    Failed(#[source] PasskeyRegistrationFailure),
+}
+
+/// What failed behind a [`PasskeyRegistrationError::Failed`].
+#[derive(Debug, thiserror::Error)]
+pub enum PasskeyRegistrationFailure {
+    /// The user store failed.
+    #[error("the user store failed")]
+    Users(#[source] UserRepositoryError),
+    /// The challenge or the credential store failed.
+    #[error("the passkey store failed")]
+    Store(#[source] PasskeyStoreError),
+    /// The options of the verifier are not JSON.
+    #[error("the creation options are not JSON: {0}")]
+    Options(String),
+}
+
+impl From<PasskeyRegistrationFailure> for PasskeyRegistrationError {
+    fn from(failure: PasskeyRegistrationFailure) -> Self {
+        Self::Failed(failure)
+    }
+}
+
+impl From<PasskeyStoreError> for PasskeyRegistrationError {
+    fn from(error: PasskeyStoreError) -> Self {
+        Self::Failed(PasskeyRegistrationFailure::Store(error))
+    }
+}
+
+impl From<UserRepositoryError> for PasskeyRegistrationError {
+    fn from(error: UserRepositoryError) -> Self {
+        Self::Failed(PasskeyRegistrationFailure::Users(error))
+    }
+}

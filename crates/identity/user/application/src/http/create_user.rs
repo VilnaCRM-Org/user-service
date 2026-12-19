@@ -1,0 +1,142 @@
+//! `POST /api/users`.
+
+pub mod input;
+
+use std::sync::Arc;
+
+use axum::extract::{FromRef, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use serde::Deserialize;
+use shared_application::http::{ApiJson, Problem, ValidationProblem};
+use shared_domain::{CommandBus, QueryBus, UuidGenerator};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::command::create_user::CreateUser;
+use crate::http::get_user::document::{Format, UserOutput};
+use crate::problem::{of_create, of_read};
+use crate::query::email_taken::EmailTaken;
+use crate::query::get_user::UserView;
+use input::{RawRegistration, check};
+
+/// The body of a registration.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = User::UserRegisterDto)]
+pub struct UserRegisterDto {
+    /// The e-mail address of the account.
+    #[serde(default)]
+    #[schema(
+        required = true,
+        format = "email",
+        max_length = 255,
+        example = "create-user@example.com"
+    )]
+    pub email: String,
+    /// The initials of the owner.
+    #[serde(default)]
+    #[schema(
+        required = true,
+        max_length = 255,
+        pattern = r"^(?!\d)[^\u0000]*\S[^\u0000]*$",
+        example = "Create User"
+    )]
+    pub initials: String,
+    /// The password of the account.
+    #[serde(default)]
+    #[schema(
+        required = true,
+        min_length = 8,
+        max_length = 64,
+        pattern = r"^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$",
+        example = "CreatePass1!"
+    )]
+    pub password: String,
+}
+
+/// Registers a user over the buses and returns the account as the client reads it.
+///
+/// # Errors
+///
+/// The 422 problem with every violation of the input, among them an address that is taken; the 409
+/// problem of an address that another registration took in between; the 500 problem when the
+/// registration cannot be stored.
+pub async fn register(
+    queries: &Arc<dyn QueryBus>,
+    commands: &Arc<dyn CommandBus>,
+    ids: &Arc<dyn UuidGenerator>,
+    raw: &RawRegistration,
+) -> Result<UserView, Problem> {
+    let taken = queries
+        .ask(EmailTaken {
+            email: raw.email.clone(),
+        })
+        .await
+        .map_err(of_read)?;
+    let valid = check(raw, taken).map_err(Problem::validation_failed)?;
+    let command = CreateUser::new(ids.generate(), &valid.email, valid.initials, valid.password);
+    let view = command.view();
+    commands.dispatch(command).await.map_err(of_create)?;
+    Ok(view)
+}
+
+/// Registers a user.
+///
+/// # Errors
+///
+/// 415 for a body of another media type, 406 for a format other than JSON and JSON-LD, 400 for a
+/// body that is not the expected JSON, 422 for input that breaks a rule, 409 for an address that was
+/// taken meanwhile.
+#[utoipa::path(
+    post,
+    path = "/users",
+    operation_id = "create_http",
+    tag = "User",
+    summary = "Creates a User resource.",
+    description = "Creates a User resource.",
+    request_body(content = UserRegisterDto, content_type = "application/json"),
+    responses(
+        (status = 201, description = "User created", body = UserOutput, content_type = "application/json"),
+        (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
+        (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Conflict", body = Problem, content_type = "application/problem+json"),
+        (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub async fn create_user(
+    State(queries): State<Arc<dyn QueryBus>>,
+    State(commands): State<Arc<dyn CommandBus>>,
+    State(ids): State<Arc<dyn UuidGenerator>>,
+    headers: HeaderMap,
+    ApiJson(body): ApiJson<UserRegisterDto>,
+) -> Result<Response, Problem> {
+    let format = Format::negotiate(&headers)?;
+    let raw = RawRegistration {
+        email: body.email,
+        initials: body.initials,
+        password: body.password,
+    };
+    let view = register(&queries, &commands, &ids, &raw).await?;
+    let mut response = format.item(&view);
+    *response.status_mut() = StatusCode::CREATED;
+    Ok(response)
+}
+
+/// The route of the registration; `S` is the application state that holds the buses and the
+/// identifier generator.
+pub fn router<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Arc<dyn QueryBus>: FromRef<S>,
+    Arc<dyn CommandBus>: FromRef<S>,
+    Arc<dyn UuidGenerator>: FromRef<S>,
+{
+    OpenApiRouter::new().routes(routes!(create_user))
+}
+
+#[cfg(test)]
+mod tests;

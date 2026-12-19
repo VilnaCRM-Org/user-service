@@ -1,0 +1,7 @@
+# Flags of the local relay. Every flag the service reads is off unless this file turns it on.
+local-smoke:
+  variations:
+    enabled: true
+    disabled: false
+  defaultRule:
+    variation: disabled

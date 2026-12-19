@@ -1,6 +1,7 @@
 import { sleep } from 'k6';
-import { SharedArray } from 'k6/data';
 import http from 'k6/http';
+
+import MailCatcherUtils from './mailCatcherUtils.js';
 
 export default class InsertUsersUtils {
   constructor(utils, scenarioName) {
@@ -49,14 +50,6 @@ export default class InsertUsersUtils {
     ];
   }
 
-  loadInsertedUsers() {
-    const usersFileName = this.utils.getConfig().usersFileName;
-
-    return new SharedArray(`${this.scenarioName}-inserted-users`, () =>
-      JSON.parse(open(`/loadTests/${usersFileName}`))
-    );
-  }
-
   *usersGenerator(numberOfUsers) {
     for (let i = 0; i < numberOfUsers; i++) {
       const user = this.utils.generateUser();
@@ -89,7 +82,7 @@ export default class InsertUsersUtils {
     return {
       request: {
         method: 'POST',
-        url: `${this.utils.getBaseHttpUrl()}/batch`,
+        url: `${this.utils.getBaseUsersUrl()}/batch`,
         body: payload,
         params: {
           ...this.utils.getJsonHeaderWithAuth(serviceToken),
@@ -190,7 +183,7 @@ export default class InsertUsersUtils {
         return user;
       });
     } catch (parseError) {
-      throw new Error(`Failed to parse batch response: ${response.body}`);
+      throw new Error(`Failed to parse batch response: ${response.body}`, { cause: parseError });
     }
   }
 
@@ -227,8 +220,45 @@ export default class InsertUsersUtils {
     return Math.round(startRps * duration + (acceleration * duration * duration) / 2);
   }
 
-  prepareUsers() {
-    return this.insertUsers(this.countTotalRequest());
+  /**
+   * Creates the users that the scenario needs, in the setup stage, and returns them.
+   *
+   * @param {{withTokens?: boolean, freshEmails?: boolean}} options `withTokens` signs every user in and keeps
+   *   the tokens; `freshEmails` empties the mailbox first and waits until every confirmation mail arrived.
+   */
+  prepareUsers({ withTokens = false, freshEmails = false } = {}) {
+    const mails = new MailCatcherUtils(this.utils);
+    if (freshEmails) {
+      mails.clearMessages();
+    }
+    const users = this.insertUsers(this.countTotalRequest());
+    if (withTokens) {
+      this.signInUsers(users);
+    }
+    if (freshEmails) {
+      mails.waitForEmails(users.length, 60);
+    }
+
+    return users;
+  }
+
+  signInUsers(users) {
+    for (let index = 0; index < users.length; index += this.seedRequestConcurrency) {
+      const chunk = users.slice(index, index + this.seedRequestConcurrency);
+      const responses = http.batch(
+        chunk.map(user => ({
+          method: 'POST',
+          url: `${this.utils.getBaseUrl()}/signin`,
+          body: JSON.stringify({ email: user.email, password: user.password, rememberMe: false }),
+          params: { ...this.utils.getJsonHeader(), timeout: this.seedRequestTimeout },
+        }))
+      );
+      responses.forEach((response, offset) => {
+        const body = response.status === 200 ? JSON.parse(response.body) : {};
+        chunk[offset].accessToken = body.access_token;
+        chunk[offset].refreshToken = body.refresh_token;
+      });
+    }
   }
 
   countTotalRequest() {

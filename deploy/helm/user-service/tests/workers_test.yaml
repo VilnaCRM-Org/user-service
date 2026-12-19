@@ -1,0 +1,214 @@
+suite: workers
+templates:
+  - worker-outbox.yaml.txt
+  - worker-events.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-prod.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: runs the outbox relay and the mail relay in worker-outbox
+    template: worker-outbox.yaml.txt
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: rel-user-service-worker-outbox
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [outbox-relay]
+      - equal:
+          path: spec.template.spec.containers[1].args
+          value: [mail-relay]
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/vilnacrm-org/user-service@sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+  - it: runs the consumer in worker-events
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rel-user-service-worker-events
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [consume]
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: gives the consumer every setting and credential of the release, the avatar storage included
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].configMapRef.name
+          value: rel-user-service
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
+          value: user-service
+
+  - it: keeps a fixed number of replicas
+    template: worker-outbox.yaml.txt
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  - it: keeps a fixed number of replicas of the consumer in production
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: checks the heartbeat file of each loop for liveness
+    template: worker-outbox.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.exec.command
+          value: [/app/service, healthcheck, --worker]
+      - equal:
+          path: spec.template.spec.containers[1].livenessProbe.exec.command
+          value: [/app/service, healthcheck, --worker]
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec.command
+          value: [/app/service, healthcheck, --worker]
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WORKER_HEARTBEAT_FILE
+            value: /tmp/outbox-relay.heartbeat
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: WORKER_HEARTBEAT_FILE
+            value: /tmp/mail-relay.heartbeat
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WORKER_HEARTBEAT_MAX_AGE_SECONDS
+            value: '60'
+
+  - it: checks the heartbeat of the consumer for liveness
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.exec.command
+          value: [/app/service, healthcheck, --worker]
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WORKER_HEARTBEAT_FILE
+            value: /tmp/consume.heartbeat
+
+  - it: gives a grace period longer than the drain
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 20
+
+  - it: refuses a grace period that does not exceed the drain (the first failing template of the chart reports it)
+    template: worker-outbox.yaml.txt
+    set:
+      workers.terminationGracePeriodSeconds: 15
+    asserts:
+      - failedTemplate:
+          errorPattern: must exceed lifecycle.shutdownGracePeriodSeconds
+
+  - it: accepts a longer explicit grace period
+    template: worker-outbox.yaml.txt
+    set:
+      workers.terminationGracePeriodSeconds: 45
+    asserts:
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 45
+
+  - it: never takes a worker away before its replacement is ready
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+
+  - it: runs as uid 10001 with a read-only root, no capability and an in-memory /tmp
+    template: worker-outbox.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[1].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          value: [ALL]
+      - equal:
+          path: spec.template.spec.volumes[0].emptyDir.medium
+          value: Memory
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: tmp
+            mountPath: /tmp
+
+  - it: injects the settings from the shared ConfigMap and the credentials from the Secret
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].configMapRef.name
+          value: rel-user-service
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
+          value: user-service
+
+  - it: selects its own pods only
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: worker-events
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: worker-events
+
+  - it: rolls the pods when the ConfigMap changes
+    template: worker-outbox.yaml.txt
+    asserts:
+      - exists:
+          path: spec.template.metadata.annotations["checksum/config"]
+
+  - it: has no HTTP port and no HPA target
+    template: worker-outbox.yaml.txt
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].ports
+
+  - it: renders nothing when a worker is disabled
+    template: worker-events.yaml.txt
+    set:
+      workers.events.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: refuses an image without a digest (the first failing template of the chart reports it)
+    template: worker-outbox.yaml.txt
+    set:
+      image.digest: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: image.digest is required

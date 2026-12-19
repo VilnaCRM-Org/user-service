@@ -1,0 +1,90 @@
+{{- if .Values.migrate.enabled }}
+{{- $component := "migrate" }}
+{{- $ctx := dict "root" . "component" $component }}
+{{- $db := .Values.migrate.database }}
+{{- $host := required "migrate.database.host is required: the read-write service of the database cluster (<cluster>-rw), never the pooler" $db.host }}
+{{- if or (contains "pooler" (lower $host)) (contains "pgbouncer" (lower $host)) }}
+{{- fail (printf "migrate.database.host (%s) names the pooler: the migrator holds an advisory lock that a pooler in transaction mode cannot keep; use the -rw service of the cluster" $host) }}
+{{- end }}
+{{- if not (hasSuffix "-rw" (index (splitList "." $host) 0)) }}
+{{- fail (printf "migrate.database.host (%s) must be the -rw service of the database cluster (<cluster>-rw)" $host) }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "user-service.roleName" $ctx }}
+  labels:
+    {{- include "user-service.roleLabels" $ctx | nindent 4 }}
+  annotations:
+    # Argo CD runs the Job before the sync (PreSync); a plain Helm release runs it before an install or an upgrade.
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  # A failed migration is retried a few times (the database may still be starting), then the sync fails.
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.migrate.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "user-service.roleLabels" $ctx | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: Never
+      # No service account of the release and no ConfigMap of it: a hook runs before the release objects exist (the
+      # first install), so the Job needs only the default account and the credentials Secret of the database cluster.
+      {{- include "user-service.podCommon" (dict "root" .) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: migrate
+          image: {{ include "user-service.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - migrate
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            - name: MIGRATE_DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "migrate.database.credentialsSecret is required: the Secret of the database cluster with the owner's username and password" $db.credentialsSecret }}
+                  key: {{ $db.usernameKey }}
+            - name: MIGRATE_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $db.credentialsSecret }}
+                  key: {{ $db.passwordKey }}
+            # The direct URL to the read-write service of the cluster (never the pooler).
+            - name: DATABASE_MIGRATION_URL
+              value: {{ printf "postgres://$(MIGRATE_DB_USER):$(MIGRATE_DB_PASSWORD)@%s:%d/%s?sslmode=%s" $host (int $db.port) $db.name $db.sslMode | quote }}
+            - name: DATABASE_WAIT_TIMEOUT
+              value: {{ .Values.migrate.waitTimeout | quote }}
+            - name: DATABASE_STATEMENT_TIMEOUT
+              value: {{ .Values.migrate.statementTimeout | quote }}
+            - name: LOG_LEVEL
+              value: {{ default "info" (get (.Values.config | default dict) "LOG_LEVEL") | quote }}
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        {{- include "user-service.tmpVolume" . | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

@@ -1,0 +1,147 @@
+use std::sync::Arc;
+
+use async_graphql::{EmptySubscription, Request, Schema, Variables};
+use serde_json::json;
+use shared_domain::{CommandBus, QueryBus, UuidGenerator};
+use test_support::id::SequenceUuidGenerator;
+
+use crate::command::create_user::CreateUserError;
+use crate::graphql::{UsersMutation, UsersQuery};
+use crate::registration_testing::Buses;
+use user_domain::user::UserRepositoryError;
+
+type RegistrationSchema = Schema<UsersQuery, UsersMutation, EmptySubscription>;
+
+fn schema(buses: &Arc<Buses>) -> RegistrationSchema {
+    let queries: Arc<dyn QueryBus> = Arc::<Buses>::clone(buses);
+    let commands: Arc<dyn CommandBus> = Arc::<Buses>::clone(buses);
+    let ids: Arc<dyn UuidGenerator> = Arc::new(SequenceUuidGenerator::starting_at(1));
+    Schema::build(
+        UsersQuery::default(),
+        UsersMutation::default(),
+        EmptySubscription,
+    )
+    .data(queries)
+    .data(commands)
+    .data(ids)
+    .finish()
+}
+
+const MUTATION: &str = "mutation($input: createUserInput!) { \
+    createUser(input: $input) { clientMutationId user { id email initials confirmed hasPassword } } }";
+
+fn run(buses: &Arc<Buses>, input: &serde_json::Value) -> async_graphql::Response {
+    let request = Request::new(MUTATION).variables(Variables::from_json(json!({ "input": input })));
+    futures_block(schema(buses).execute(request))
+}
+
+fn futures_block<F: Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+fn input(email: &str, initials: &str, password: &str) -> serde_json::Value {
+    json!({"clientMutationId": "m1", "email": email, "initials": initials, "password": password})
+}
+
+fn error_code(response: &async_graphql::Response) -> String {
+    let error = response.errors.first().unwrap();
+    let code = error.extensions.as_ref().unwrap().get("code").unwrap();
+    code.clone()
+        .into_json()
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_valid_input_returns_the_new_user_and_echoes_the_client_mutation_id() {
+    let buses = Buses::new(false);
+
+    let response = run(&buses, &input("Gql@Mail.com", "name surname", "passWORD1"));
+
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    let data = response.data.into_json().unwrap();
+    let payload = &data["createUser"];
+    assert_eq!(payload["clientMutationId"], "m1");
+    assert_eq!(payload["user"]["email"], "gql@mail.com");
+    assert_eq!(payload["user"]["initials"], "name surname");
+    assert_eq!(payload["user"]["confirmed"], false);
+    assert_eq!(payload["user"]["hasPassword"], true);
+    let id = payload["user"]["id"].as_str().unwrap();
+    assert!(id.starts_with("/api/users/"));
+    assert_eq!(buses.dispatched.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn the_client_mutation_id_is_optional() {
+    let buses = Buses::new(false);
+
+    let response = run(
+        &buses,
+        &json!({"email": "gql@mail.com", "initials": "ab", "password": "passWORD1"}),
+    );
+
+    let data = response.data.into_json().unwrap();
+    assert_eq!(
+        data["createUser"]["clientMutationId"],
+        serde_json::Value::Null
+    );
+}
+
+#[test]
+fn a_taken_address_is_a_validation_error_with_the_violation_listed() {
+    let buses = Buses::new(true);
+
+    let response = run(&buses, &input("gql@mail.com", "name", "passWORD1"));
+
+    let error = response.errors.first().unwrap();
+    assert_eq!(error.message, "email: email.not.unique");
+    assert_eq!(error_code(&response), "VALIDATION_FAILED");
+    assert!(buses.dispatched.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_broken_rule_names_its_field_in_the_message() {
+    let buses = Buses::new(false);
+
+    let response = run(&buses, &input("gql@mail.com", " ", "passWORD1"));
+
+    assert_eq!(
+        response.errors.first().unwrap().message,
+        "initials: initials.spaces"
+    );
+}
+
+#[test]
+fn an_address_taken_meanwhile_is_a_conflict() {
+    let buses = Buses::refusing(CreateUserError::DuplicateEmail {
+        email: "gql@mail.com".to_owned(),
+    });
+
+    let response = run(&buses, &input("gql@mail.com", "name", "passWORD1"));
+
+    assert_eq!(error_code(&response), "EMAIL_ALREADY_REGISTERED");
+}
+
+#[test]
+fn a_store_that_fails_is_an_internal_error() {
+    let buses = Buses::refusing(CreateUserError::Store(UserRepositoryError::Unavailable));
+
+    let response = run(&buses, &input("gql@mail.com", "name", "passWORD1"));
+
+    assert_eq!(error_code(&response), "INTERNAL_SERVER_ERROR");
+}
+
+#[test]
+fn the_schema_names_the_input_and_the_payload_as_the_php_contract_does() {
+    let sdl = schema(&Buses::new(false)).sdl();
+
+    assert!(sdl.contains("input createUserInput {"));
+    assert!(sdl.contains("type createUserPayload {"));
+    assert!(sdl.contains("createUser(input: createUserInput!): createUserPayload"));
+}

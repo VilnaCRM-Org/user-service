@@ -1,0 +1,30 @@
+{{- $reserved := splitList " " (include "user-service.reservedEnv" .) -}}
+{{- $secret := splitList " " (include "user-service.secretEnv" .) -}}
+{{- range $name, $value := .Values.config -}}
+{{- if has $name $reserved -}}
+{{- fail (printf "config.%s is set by the chart from its own values (see values.yaml); remove it from config" $name) -}}
+{{- end -}}
+{{- if has $name $secret -}}
+{{- fail (printf "config.%s holds a credential: put it in the Secret named by secret.existingSecret, never in the ConfigMap" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- $env := dict -}}
+{{- $_ := set $env "APP_ENV" .Values.appEnv -}}
+{{- $_ := set $env "APP_PORT" (toString .Values.containerPort) -}}
+{{- $_ := set $env "APP_MANAGEMENT_PORT" (toString .Values.managementPort) -}}
+{{- $_ := set $env "FRONTEND_BASE_URL" (required "frontendBaseUrl is required: the origin of the frontend, which every link in a mail is built on" .Values.frontendBaseUrl) -}}
+{{- with .Values.apiBaseUrl }}{{ $_ := set $env "API_BASE_URL" . }}{{ end -}}
+{{- $_ := set $env "SHUTDOWN_GRACE_PERIOD" (printf "%ds" (int .Values.lifecycle.shutdownGracePeriodSeconds)) -}}
+{{- range $name, $value := .Values.config -}}
+{{- $_ := set $env $name (toString $value) -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "user-service.fullname" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+data:
+  {{- range $name, $value := $env }}
+  {{ $name }}: {{ $value | quote }}
+  {{- end }}

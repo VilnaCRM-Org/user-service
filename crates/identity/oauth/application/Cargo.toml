@@ -1,0 +1,31 @@
+[package]
+name = "oauth-application"
+description = "Bounded context oauth, application layer: commands, queries, event subscribers and the API-facing adapters"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+oauth-domain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shared-application.workspace = true
+shared-domain.workspace = true
+thiserror.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+rstest.workspace = true
+test-support.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tower.workspace = true
+
+[lints]
+workspace = true

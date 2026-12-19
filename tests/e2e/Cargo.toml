@@ -1,0 +1,49 @@
+[package]
+name = "e2e-tests"
+description = "End-to-end Gherkin suite that runs the features against the assembled service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+autotests = false
+
+[dev-dependencies]
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+clap.workspace = true
+crypto-glue.workspace = true
+cucumber.workspace = true
+health-check-domain.workspace = true
+oauth-application.workspace = true
+oauth-domain.workspace = true
+oauth-infrastructure.workspace = true
+http-body-util.workspace = true
+image.workspace = true
+jsonwebtoken.workspace = true
+serde_cbor_2.workspace = true
+serde_json.workspace = true
+shared-application.workspace = true
+service.workspace = true
+sha2.workspace = true
+shared-domain.workspace = true
+shared-infrastructure.workspace = true
+sqlx.workspace = true
+test-support.workspace = true
+tokio.workspace = true
+totp-rs.workspace = true
+time.workspace = true
+tower.workspace = true
+user-application.workspace = true
+user-domain.workspace = true
+user-infrastructure.workspace = true
+
+[[test]]
+name = "e2e"
+path = "main.rs"
+harness = false
+
+[lints]
+workspace = true

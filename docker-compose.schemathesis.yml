@@ -1,47 +1,41 @@
+# The seed step of `make schemathesis-validate`, used by scripts/service/schemathesis-seed.sh next to the files of the
+# isolated load-test project (docker-compose.yml and docker-compose.load_test.override.yml). Both services are built from
+# the Dockerfile target `fixtures` the first time they run.
+x-fixtures-build: &fixtures-build
+  context: .
+  target: fixtures
+
 services:
-  php:
-    build:
-      target: frankenphp_prod
-    command:
-      - frankenphp
-      - run
-      - --config
-      - /etc/caddy/Caddyfile
-    ports:
-      - target: 8081
-        published: ${SCHEMATHESIS_API_PORT:-8081}
-        protocol: tcp
-    volumes:
-      - ./:/srv/app
-      - /srv/app/vendor
-      - ./infrastructure/docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./infrastructure/docker/php/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint:ro
-      - ./infrastructure/docker/php/worker.Caddyfile:/etc/caddy/worker.Caddyfile:ro
+  # The accounts that the Schemathesis hooks sign in as and act on. The command exists only in the fixtures image (the
+  # binary built with the `test-fixtures` feature, Dockerfile target `fixtures`) and refuses to run unless APP_ENV is
+  # `schemathesis` or `test`; the service under test stays the production image, which contains no such command.
+  seed-schemathesis:
+    build: *fixtures-build
+    command: ['seed-schemathesis']
+    depends_on:
+      database:
+        condition: service_healthy
     environment:
       APP_ENV: schemathesis
-      CADDY_PHP_APP_ENV: schemathesis
-      FRANKENPHP_CONFIG: import worker.Caddyfile
-      FRANKENPHP_LOOP_MAX: ${FRANKENPHP_LOOP_MAX:-500}
-      SERVER_NAME: :80
-    healthcheck:
-      test: ['CMD-SHELL', 'curl -fsS http://localhost:8081/api/docs >/dev/null || exit 1']
-      interval: 20s
-      timeout: 5s
-      retries: 8
-      start_period: 120s
-
-  mailer:
-    image: schickling/mailcatcher:master@sha256:55ed289525a565f7587b138a423705267eb34eda1ec8d35acd6dc7966a933e84
-    ports:
-      - '${MAILCATCHER_SMTP_PORT}:1025'
-      - '${MAILCATCHER_HTTP_PORT}:1080'
-
-  localstack:
-    image: localstack/localstack:3.4.0@sha256:54fcf172f6ff70909e1e26652c3bb4587282890aff0d02c20aa7695469476ac0
-    ports:
-      - '${LOCALSTACK_PORT:-4566}:4566'
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'
+  # The OAuth client of the examples of the snapshot (`seed-oauth-client` of the same image): the authorization endpoint
+  # redirects only for a client with the authorization-code grant, which the client of the load scenario does not have.
+  seed-authorize-client:
+    build: *fixtures-build
+    command: ['seed-oauth-client']
+    depends_on:
+      database:
+        condition: service_healthy
     environment:
-      - SERVICES=sqs
-      - DEBUG=1
-    volumes:
-      - ./infrastructure/docker/php/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh
+      APP_ENV: schemathesis
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'

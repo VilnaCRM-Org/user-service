@@ -1,0 +1,18 @@
+apiVersion: v2
+name: user-service
+description: 'Accounts, sessions and OAuth for VilnaCRM: the web workload of the Rust user service.'
+type: application
+# The release workflow packages the chart with `helm package --version <x.y.z> --app-version <x.y.z>`, so a
+# published chart has the version of the release and of its image. The placeholder never ships.
+version: 0.0.0
+appVersion: 0.0.0
+# The preStop sleep action of the web Deployment needs Kubernetes 1.30 (the image has no shell for an exec hook).
+kubeVersion: '>=1.30.0-0'
+keywords:
+  - user
+  - accounts
+  - oauth
+  - rust
+home: https://github.com/VilnaCRM-Org/user-service
+sources:
+  - https://github.com/VilnaCRM-Org/user-service

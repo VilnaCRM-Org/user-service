@@ -1,0 +1,19 @@
+# GO Feature Flag file (prod). Read by the relay and by `make flags-lint`.
+#
+# user-service.k8s-exposure decides which callers reach the Kubernetes deployment. It is off by default.
+# The exposure ladder is: QA cohort, then 1, 5, 25, 50 and 100 % of callers. Only the steps up to 5 % may be
+# rolled out without a signed availability record (deploy/flags/availability-record.yaml); a step above 5 % is
+# added to this file in the same pull request that signs the record.
+user-service.k8s-exposure:
+  variations:
+    enabled: true
+    disabled: false
+  # The QA cohort is the first step of the ladder.
+  targeting:
+    - name: qa-cohort
+      query: cohort eq "qa"
+      variation: enabled
+  defaultRule:
+    variation: disabled
+  metadata:
+    exposureLadder: [qa, 1, 5, 25, 50, 100]

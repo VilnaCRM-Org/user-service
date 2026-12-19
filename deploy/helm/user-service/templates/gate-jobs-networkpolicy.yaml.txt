@@ -1,0 +1,38 @@
+{{- if and .Values.networkPolicy.enabled (or .Values.gate.enabled .Values.analysis.enabled) }}
+{{- $np := .Values.networkPolicy }}
+{{- $dns := list (include "user-service.np.peer" (dict "name" "egress.dns" "target" $np.egress.dns) | fromYaml) }}
+# The gate and analysis pods (story 15.7): no ingress; out to the web pods (stable and canary Services select them) on the
+# API port, to DNS and to the extra rules of gate.additionalEgress (for example the mail catcher). The web policy admits
+# these pods on the API port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "user-service.fullname" . }}-gate
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "user-service.np.releaseLabels" . | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - gate
+          - analysis
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "user-service.selectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ int .Values.containerPort }}
+    {{- include "user-service.np.dnsRule" (dict "dns" $dns) | nindent 4 }}
+    {{- with .Values.gate.additionalEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

@@ -1,0 +1,121 @@
+use std::sync::Arc;
+
+use async_graphql::{EmptySubscription, Request, Response, Schema, Variables};
+use serde_json::{Value, json};
+use user_domain::access_token::Principal;
+
+use super::SignOutMutation;
+use crate::command::sign_in::doubles::USER_ID;
+use crate::command::sign_out::doubles::{Call, FakeSignOut, Rig, SESSION_ID, caller};
+use crate::graphql::UsersQuery;
+
+const MUTATION: &str = "mutation($input: signOutUserInput!) {
+    signOutUser(input: $input) {
+        clientMutationId
+        user { id _id success twoFactorEnabled accessToken refreshToken pendingSessionId challengeId publicKey credentialId otpauthUri secret recoveryCodes recoveryCodesRemaining warning }
+    }
+}";
+
+fn schema(rig: &Rig) -> Schema<UsersQuery, SignOutMutation, EmptySubscription> {
+    Schema::build(UsersQuery::default(), SignOutMutation, EmptySubscription)
+        .data(Arc::new(rig.sign_out.clone()))
+        .finish()
+}
+
+fn request(input: &Value, caller: Option<Principal>) -> Request {
+    let request = Request::new(MUTATION).variables(Variables::from_json(json!({ "input": input })));
+    match caller {
+        Some(caller) => request.data(caller),
+        None => request,
+    }
+}
+
+async fn sign_out(rig: &Rig, input: Value, caller: Option<Principal>) -> Response {
+    schema(rig).execute(request(&input, caller)).await
+}
+
+#[tokio::test]
+async fn a_signed_in_caller_gets_the_success_payload_and_its_session_is_revoked() {
+    let rig = Rig::default();
+
+    let response = sign_out(&rig, json!({"clientMutationId": "m1"}), Some(caller())).await;
+
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(
+        serde_json::to_value(&response.data).unwrap(),
+        json!({"signOutUser": {
+            "clientMutationId": "m1",
+            "user": {
+                "id": "/api/auth_payloads/auth-success",
+                "_id": "auth-success",
+                "success": true,
+                "twoFactorEnabled": null,
+                "accessToken": null,
+                "refreshToken": null,
+                "pendingSessionId": null,
+                "challengeId": null,
+                "publicKey": null,
+                "credentialId": null,
+                "otpauthUri": null,
+                "secret": null,
+                "recoveryCodes": [],
+                "recoveryCodesRemaining": null,
+                "warning": null,
+            },
+        }})
+    );
+    assert!(matches!(
+        rig.calls().as_slice(),
+        [Call::One { session_id, .. }] if session_id == SESSION_ID
+    ));
+}
+
+#[tokio::test]
+async fn a_request_without_a_principal_is_a_401_error() {
+    let rig = Rig::default();
+
+    let response = sign_out(&rig, json!({}), None).await;
+
+    let error = serde_json::to_value(&response.errors[0]).unwrap();
+    assert_eq!(error["message"], "Authentication required.");
+    assert_eq!(error["extensions"]["status"], 401);
+    assert_eq!(rig.calls().len(), 0);
+}
+
+#[tokio::test]
+async fn a_token_without_a_session_is_a_401_error() {
+    let rig = Rig::default();
+    let without = Principal::new(USER_ID.to_owned(), None, vec!["ROLE_USER".to_owned()]);
+
+    let response = sign_out(&rig, json!({}), Some(without)).await;
+
+    let error = serde_json::to_value(&response.errors[0]).unwrap();
+    assert_eq!(error["extensions"]["status"], 401);
+}
+
+#[tokio::test]
+async fn a_failing_store_is_a_500_error() {
+    let rig = Rig::over(FakeSignOut {
+        failing: true,
+        ..FakeSignOut::default()
+    });
+
+    let response = sign_out(&rig, json!({}), Some(caller())).await;
+
+    let error = serde_json::to_value(&response.errors[0]).unwrap();
+    assert_eq!(error["extensions"]["status"], 500);
+}
+
+#[tokio::test]
+async fn a_schema_without_the_handler_answers_an_error() {
+    let schema = Schema::build(UsersQuery::default(), SignOutMutation, EmptySubscription).finish();
+
+    let response = schema.execute(request(&json!({}), Some(caller()))).await;
+
+    assert_eq!(response.errors.len(), 1);
+}
+
+#[test]
+fn the_mutation_has_a_debug_form() {
+    assert_eq!(format!("{SignOutMutation:?}"), "SignOutMutation");
+}

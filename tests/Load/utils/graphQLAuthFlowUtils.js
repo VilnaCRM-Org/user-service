@@ -110,7 +110,7 @@ export default class GraphQLAuthFlowUtils {
 
     try {
       return JSON.parse(response.body);
-    } catch (error) {
+    } catch {
       return null;
     }
   }

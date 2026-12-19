@@ -1,0 +1,1327 @@
+use rstest::rstest;
+
+use super::*;
+use crate::config::app::AppArgs;
+use crate::config::auth::AuthArgs;
+use crate::config::catalogue::{GROUPS, Raw as _};
+use crate::config::kafka::KafkaArgs;
+use crate::config::limits::{LIMITER_NAMES, RATE_LIMITS};
+use crate::config::mail::MailArgs;
+use crate::config::rules::{DEVELOPMENT_FRONTEND_BASE_URL, DEVELOPMENT_SECRETS};
+use crate::config::valkey::ValkeyArgs;
+
+/// The smallest configuration that production accepts: the database, the frontend origin and the
+/// four keys.
+fn valid() -> ServeArgs {
+    ServeArgs {
+        database: DatabaseArgs {
+            url: Some("postgres://app:a-production-password@localhost:5432/app".to_owned()),
+            ..DatabaseArgs::default()
+        },
+        app: AppArgs {
+            secret: some("a-production-application-secret"),
+            frontend_base_url: some("https://app.example.com"),
+            ..AppArgs::default()
+        },
+        auth: AuthArgs {
+            oauth_encryption_key: some("a-production-oauth-encryption-key"),
+            two_factor_encryption_key: some("a-production-two-factor-key"),
+            ..AuthArgs::default()
+        },
+        mail: MailArgs {
+            payload_encryption_key: some("a-production-mail-payload-key"),
+            ..MailArgs::default()
+        },
+        ..ServeArgs::default()
+    }
+}
+
+fn some(value: &str) -> Option<String> {
+    Option::from(value.to_owned())
+}
+
+fn problems(args: ServeArgs) -> Vec<(&'static str, String)> {
+    Config::from_args(args)
+        .unwrap_err()
+        .problems()
+        .iter()
+        .map(|problem| (problem.variable, problem.reason.clone()))
+        .collect()
+}
+
+fn variables(args: ServeArgs) -> Vec<&'static str> {
+    problems(args)
+        .into_iter()
+        .map(|(variable, _reason)| variable)
+        .collect()
+}
+
+#[test]
+fn the_defaults_are_the_documented_ones() {
+    let config = Config::from_args(valid()).unwrap();
+
+    assert_eq!(config.app_env, AppEnv::Prod);
+    assert_eq!(config.host, IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    assert_eq!(config.port, 8081);
+    assert_eq!(config.management_port, 9090);
+    assert_eq!(config.log_level, "info");
+    assert_eq!(
+        config.database.url,
+        "postgres://app:a-production-password@localhost:5432/app"
+    );
+    assert_eq!(config.database.max_connections, 10);
+    assert_eq!(config.database.acquire_timeout, Duration::from_secs(2));
+    assert_eq!(config.database.statement_timeout, Duration::from_secs(5));
+    assert_eq!(config.health_probe_timeout, Duration::from_secs(3));
+    assert_eq!(config.request_timeout, Duration::from_secs(10));
+    assert_eq!(config.max_body_bytes, 65_536);
+    assert_eq!(config.shutdown_grace_period, Duration::from_secs(10));
+}
+
+#[test]
+fn every_variable_accepts_a_valid_value() {
+    let args = ServeArgs {
+        app_env: some("dev"),
+        app_host: some("127.0.0.1"),
+        app_port: some("9000"),
+        app_management_port: some("9100"),
+        log_level: some("service=debug,warn"),
+        database: DatabaseArgs {
+            url: some("postgresql://u:p@db:5433/name"),
+            max_connections: some("25"),
+            acquire_timeout: some("1s"),
+            statement_timeout: some("750ms"),
+        },
+        health_probe_timeout: some("4s"),
+        http_request_timeout: some("1m"),
+        http_max_body_bytes: some("2048"),
+        shutdown_grace_period: some("15s"),
+        ..ServeArgs::default()
+    };
+
+    let config = Config::from_args(args).unwrap();
+
+    assert_eq!(config.app_env, AppEnv::Dev);
+    assert_eq!(config.host, IpAddr::from([127, 0, 0, 1]));
+    assert_eq!(config.port, 9000);
+    assert_eq!(config.management_port, 9100);
+    assert_eq!(config.log_level, "service=debug,warn");
+    assert_eq!(config.database.url, "postgresql://u:p@db:5433/name");
+    assert_eq!(config.database.max_connections, 25);
+    assert_eq!(config.database.acquire_timeout, Duration::from_secs(1));
+    assert_eq!(
+        config.database.statement_timeout,
+        Duration::from_millis(750)
+    );
+    assert_eq!(config.health_probe_timeout, Duration::from_secs(4));
+    assert_eq!(config.request_timeout, Duration::from_secs(60));
+    assert_eq!(config.max_body_bytes, 2048);
+    assert_eq!(config.shutdown_grace_period, Duration::from_secs(15));
+}
+
+#[rstest]
+#[case("dev", AppEnv::Dev)]
+#[case("test", AppEnv::Test)]
+#[case("prod", AppEnv::Prod)]
+fn app_env_accepts_its_three_values(#[case] raw: &str, #[case] expected: AppEnv) {
+    let args = ServeArgs {
+        app_env: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(Config::from_args(args).unwrap().app_env, expected);
+}
+
+#[rstest]
+#[case("staging")]
+#[case("")]
+#[case("Dev")]
+fn app_env_rejects_anything_else(#[case] raw: &str) {
+    let args = ServeArgs {
+        app_env: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [("APP_ENV", "must be one of dev, test, prod".to_owned())]
+    );
+}
+
+#[rstest]
+#[case("::1")]
+#[case("10.1.2.3")]
+fn app_host_accepts_ip_addresses(#[case] raw: &str) {
+    let args = ServeArgs {
+        app_host: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(
+        Config::from_args(args).unwrap().host,
+        raw.parse::<IpAddr>().unwrap()
+    );
+}
+
+#[rstest]
+#[case("localhost")]
+#[case("")]
+#[case("256.1.1.1")]
+fn app_host_rejects_what_is_not_an_ip_address(#[case] raw: &str) {
+    let args = ServeArgs {
+        app_host: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [("APP_HOST", "must be an IP address".to_owned())]
+    );
+}
+
+#[rstest]
+#[case("0", 0)]
+#[case("65535", 65535)]
+fn app_port_accepts_the_whole_range(#[case] raw: &str, #[case] expected: u16) {
+    let args = ServeArgs {
+        app_port: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(Config::from_args(args).unwrap().port, expected);
+}
+
+#[rstest]
+#[case("65536")]
+#[case("99999")]
+#[case("-1")]
+#[case("eighty")]
+#[case("")]
+fn app_port_rejects_the_rest(#[case] raw: &str) {
+    let args = ServeArgs {
+        app_port: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [("APP_PORT", "must be an integer from 0 to 65535".to_owned())]
+    );
+}
+
+#[rstest]
+#[case("debug")]
+#[case("warn,service=trace")]
+fn log_level_accepts_filter_directives(#[case] raw: &str) {
+    let args = ServeArgs {
+        log_level: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(Config::from_args(args).unwrap().log_level, raw);
+}
+
+#[rstest]
+#[case("service=loud")]
+#[case("info,=debug")]
+fn log_level_rejects_invalid_directives(#[case] raw: &str) {
+    let args = ServeArgs {
+        log_level: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(variables(args), ["LOG_LEVEL"]);
+}
+
+#[test]
+fn the_database_url_is_required() {
+    let args = ServeArgs {
+        database: DatabaseArgs::default(),
+        ..valid()
+    };
+
+    assert_eq!(problems(args), [("DATABASE_URL", "is required".to_owned())]);
+}
+
+#[test]
+fn a_blank_required_variable_is_reported_as_empty() {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            url: some("  "),
+            ..DatabaseArgs::default()
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [("DATABASE_URL", "must not be empty".to_owned())]
+    );
+}
+
+#[rstest]
+#[case("mysql://user:hunter2@h/db")]
+#[case("not a url")]
+#[case("http://localhost/db")]
+#[case("")]
+fn the_database_url_must_be_a_postgres_url_and_is_never_echoed(#[case] raw: &str) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            url: some(raw),
+            ..DatabaseArgs::default()
+        },
+        ..valid()
+    };
+
+    let found = problems(args);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_URL");
+    assert!(!found[0].1.contains("hunter2"));
+}
+
+#[rstest]
+#[case("1", 1)]
+#[case("100", 100)]
+fn database_max_connections_accepts_its_bounds(#[case] raw: &str, #[case] expected: u32) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            max_connections: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        Config::from_args(args).unwrap().database.max_connections,
+        expected
+    );
+}
+
+#[rstest]
+#[case("0")]
+#[case("101")]
+#[case("-1")]
+#[case("many")]
+fn database_max_connections_rejects_values_outside_the_range(#[case] raw: &str) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            max_connections: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [(
+            "DATABASE_MAX_CONNECTIONS",
+            "must be an integer from 1 to 100".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn an_unparsable_duration_names_its_variable() {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            acquire_timeout: some("soon"),
+            statement_timeout: some("5"),
+            ..valid().database
+        },
+        health_probe_timeout: some("fast"),
+        http_request_timeout: some("1 fortnight"),
+        shutdown_grace_period: some("later"),
+        ..valid()
+    };
+
+    let found = problems(args);
+
+    assert_eq!(
+        found
+            .iter()
+            .map(|(variable, _)| *variable)
+            .collect::<Vec<_>>(),
+        [
+            "DATABASE_ACQUIRE_TIMEOUT",
+            "DATABASE_STATEMENT_TIMEOUT",
+            "HEALTH_PROBE_TIMEOUT",
+            "HTTP_REQUEST_TIMEOUT",
+            "SHUTDOWN_GRACE_PERIOD",
+        ]
+    );
+    assert!(
+        found
+            .iter()
+            .all(|(_, reason)| reason == "must be a duration such as 500ms, 2s or 1m")
+    );
+}
+
+#[test]
+fn the_migrate_wait_timeout_defaults_to_thirty_seconds() {
+    let args = MigrateArgs {
+        database: valid().database,
+        migration_url: None,
+        wait_timeout: None,
+        action: None,
+    };
+
+    let settings = MigrateSettings::from_args(&args).unwrap();
+
+    assert_eq!(settings.wait_timeout, Duration::from_secs(30));
+    assert_eq!(
+        settings.database.url,
+        "postgres://app:a-production-password@localhost:5432/app"
+    );
+}
+
+#[rstest]
+#[case("1024", 1024)]
+#[case("10485760", 10_485_760)]
+fn http_max_body_bytes_accepts_its_bounds(#[case] raw: &str, #[case] expected: usize) {
+    let args = ServeArgs {
+        http_max_body_bytes: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(Config::from_args(args).unwrap().max_body_bytes, expected);
+}
+
+#[rstest]
+#[case("1023")]
+#[case("10485761")]
+#[case("big")]
+fn http_max_body_bytes_rejects_values_outside_the_range(#[case] raw: &str) {
+    let args = ServeArgs {
+        http_max_body_bytes: some(raw),
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [(
+            "HTTP_MAX_BODY_BYTES",
+            "must be an integer from 1024 to 10485760".to_owned()
+        )]
+    );
+}
+
+fn timeouts(acquire: &str, command: &str, probe: &str, request: &str) -> ServeArgs {
+    ServeArgs {
+        database: DatabaseArgs {
+            acquire_timeout: some(acquire),
+            ..valid().database
+        },
+        valkey: ValkeyArgs {
+            command_timeout: some(command),
+            ..ValkeyArgs::default()
+        },
+        health_probe_timeout: some(probe),
+        http_request_timeout: some(request),
+        ..valid()
+    }
+}
+
+#[test]
+fn the_probe_timeout_may_equal_the_acquire_and_command_timeouts() {
+    assert!(Config::from_args(timeouts("3s", "3s", "3s", "4s")).is_ok());
+}
+
+#[test]
+fn the_probe_timeout_below_the_acquire_timeout_is_reported() {
+    assert_eq!(
+        problems(timeouts("4s", "2s", "3s", "10s")),
+        [(
+            "HEALTH_PROBE_TIMEOUT",
+            "must not be shorter than DATABASE_ACQUIRE_TIMEOUT".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn the_probe_timeout_below_the_valkey_command_timeout_is_reported() {
+    assert_eq!(
+        problems(timeouts("2s", "4s", "3s", "10s")),
+        [(
+            "HEALTH_PROBE_TIMEOUT",
+            "must not be shorter than VALKEY_COMMAND_TIMEOUT".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn the_request_timeout_must_exceed_the_probe_timeout() {
+    assert_eq!(
+        problems(timeouts("2s", "2s", "3s", "3s")),
+        [(
+            "HTTP_REQUEST_TIMEOUT",
+            "must be longer than HEALTH_PROBE_TIMEOUT".to_owned()
+        )]
+    );
+    assert!(Config::from_args(timeouts("2s", "2s", "3s", "3001ms")).is_ok());
+}
+
+#[rstest]
+#[case::zero("0s")]
+#[case::bare_zero("0")]
+#[case::below_a_millisecond("500us")]
+#[case::above_the_range("30d")]
+#[case::just_above_the_range("24d 1s")]
+fn a_statement_timeout_outside_one_millisecond_to_24_days_is_rejected(#[case] value: &str) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            statement_timeout: some(value),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [(
+            "DATABASE_STATEMENT_TIMEOUT",
+            "must be a duration from 1ms to 24d".to_owned()
+        )]
+    );
+}
+
+#[rstest]
+#[case::lower_bound("1ms", Duration::from_millis(1))]
+#[case::upper_bound("24d", Duration::from_hours(24 * 24))]
+#[case::default_like("5s", Duration::from_secs(5))]
+fn a_statement_timeout_inside_the_range_is_accepted(
+    #[case] value: &str,
+    #[case] expected: Duration,
+) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            statement_timeout: some(value),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    let config = Config::from_args(args).unwrap();
+
+    assert_eq!(config.database.statement_timeout, expected);
+}
+
+#[test]
+fn a_timeout_above_its_prd_ceiling_is_accepted() {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            acquire_timeout: some("1m"),
+            statement_timeout: some("10m"),
+            ..valid().database
+        },
+        health_probe_timeout: some("2m"),
+        http_request_timeout: some("5m"),
+        shutdown_grace_period: some("10m"),
+        http_max_body_bytes: some("10485760"),
+        ..valid()
+    };
+
+    let config = Config::from_args(args).unwrap();
+
+    assert_eq!(config.database.acquire_timeout, Duration::from_secs(60));
+    assert_eq!(config.health_probe_timeout, Duration::from_secs(120));
+    assert_eq!(config.shutdown_grace_period, Duration::from_secs(600));
+}
+
+#[test]
+fn a_rule_between_two_variables_is_skipped_when_one_of_them_is_invalid() {
+    let args = ServeArgs {
+        health_probe_timeout: some("soon"),
+        http_request_timeout: some("1s"),
+        ..valid()
+    };
+
+    assert_eq!(variables(args), ["HEALTH_PROBE_TIMEOUT"]);
+}
+
+#[test]
+fn every_problem_is_reported_in_one_run_in_the_order_of_the_table() {
+    let args = ServeArgs {
+        app_env: some("staging"),
+        app_port: some("99999"),
+        database: DatabaseArgs {
+            url: some("mysql://user:hunter2@h/db"),
+            ..DatabaseArgs::default()
+        },
+        valkey: ValkeyArgs {
+            url: some("http://valkey"),
+            ..ValkeyArgs::default()
+        },
+        kafka: KafkaArgs {
+            security_protocol: some("carrier-pigeon"),
+            ..KafkaArgs::default()
+        },
+        ..ServeArgs::default()
+    };
+
+    let errors = Config::from_args(args).unwrap_err();
+
+    assert_eq!(
+        errors
+            .problems()
+            .iter()
+            .map(|problem| problem.variable)
+            .collect::<Vec<_>>(),
+        [
+            "APP_ENV",
+            "APP_PORT",
+            "DATABASE_URL",
+            "VALKEY_URL",
+            "KAFKA_SECURITY_PROTOCOL"
+        ]
+    );
+    assert_eq!(
+        errors.to_string(),
+        "the configuration is invalid (5 problem(s))"
+    );
+    assert!(
+        errors
+            .problems()
+            .iter()
+            .all(|problem| !problem.reason.contains("hunter2"))
+    );
+}
+
+type Mutator = fn(&mut ServeArgs);
+
+/// One row per variable of `ServeArgs`: the variable, a way to make it the only problem, and the
+/// variable that the problem names.
+const FIELDS: [(&str, Mutator, &str); 13] = [
+    ("APP_ENV", |a| a.app_env = some("x"), "APP_ENV"),
+    ("APP_HOST", |a| a.app_host = some("x"), "APP_HOST"),
+    ("APP_PORT", |a| a.app_port = some("x"), "APP_PORT"),
+    (
+        "APP_MANAGEMENT_PORT",
+        |a| a.app_management_port = some("x"),
+        "APP_MANAGEMENT_PORT",
+    ),
+    ("LOG_LEVEL", |a| a.log_level = some("x=y"), "LOG_LEVEL"),
+    ("DATABASE_URL", |a| a.database.url = None, "DATABASE_URL"),
+    (
+        "DATABASE_MAX_CONNECTIONS",
+        |a| a.database.max_connections = some("x"),
+        "DATABASE_MAX_CONNECTIONS",
+    ),
+    (
+        "DATABASE_ACQUIRE_TIMEOUT",
+        |a| a.database.acquire_timeout = some("x"),
+        "DATABASE_ACQUIRE_TIMEOUT",
+    ),
+    (
+        "DATABASE_STATEMENT_TIMEOUT",
+        |a| a.database.statement_timeout = some("x"),
+        "DATABASE_STATEMENT_TIMEOUT",
+    ),
+    (
+        "HEALTH_PROBE_TIMEOUT",
+        |a| a.health_probe_timeout = some("x"),
+        "HEALTH_PROBE_TIMEOUT",
+    ),
+    (
+        "HTTP_REQUEST_TIMEOUT",
+        |a| a.http_request_timeout = some("x"),
+        "HTTP_REQUEST_TIMEOUT",
+    ),
+    (
+        "HTTP_MAX_BODY_BYTES",
+        |a| a.http_max_body_bytes = some("x"),
+        "HTTP_MAX_BODY_BYTES",
+    ),
+    (
+        "SHUTDOWN_GRACE_PERIOD",
+        |a| a.shutdown_grace_period = some("x"),
+        "SHUTDOWN_GRACE_PERIOD",
+    ),
+];
+
+#[test]
+fn every_field_of_serve_args_is_consumed_by_from_args() {
+    use clap::{Args as _, Command};
+
+    let declared: Vec<String> = ServeArgs::augment_args(Command::new("serve"))
+        .get_arguments()
+        .filter_map(|argument| argument.get_env())
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| catalogue::find(name).is_none())
+        .collect();
+    let mut tested: Vec<&str> = FIELDS.iter().map(|(variable, _, _)| *variable).collect();
+    tested.sort_unstable();
+    let mut declared: Vec<&str> = declared.iter().map(String::as_str).collect();
+    declared.sort_unstable();
+    assert_eq!(declared, tested);
+
+    for (variable, mutate, reported) in FIELDS {
+        let mut args = valid();
+        mutate(&mut args);
+        assert_eq!(variables(args), [reported], "{variable} is not consumed");
+    }
+}
+
+/// The long flag of a variable, found through the arguments of `serve`.
+fn flag_of(variable: &str) -> String {
+    use clap::{Args as _, Command};
+
+    ServeArgs::augment_args(Command::new("serve"))
+        .get_arguments()
+        .find(|argument| {
+            argument
+                .get_env()
+                .is_some_and(|name| name.to_string_lossy() == variable)
+        })
+        .and_then(|argument| argument.get_long().map(str::to_owned))
+        .unwrap_or_else(|| panic!("{variable} has no flag"))
+}
+
+/// The arguments of `serve` with the given variables set through their flags, on top of the
+/// smallest production configuration.
+fn with(extra: &[(&str, &str)]) -> ServeArgs {
+    use clap::Parser as _;
+
+    let mut values: std::collections::BTreeMap<&str, &str> = [
+        ("APP_ENV", "prod"),
+        ("LOG_LEVEL", "info"),
+        (
+            "DATABASE_URL",
+            "postgres://app:a-production-password@localhost:5432/app",
+        ),
+        ("APP_SECRET", "a-production-application-secret"),
+        ("FRONTEND_BASE_URL", "https://app.example.com"),
+        ("OAUTH_ENCRYPTION_KEY", "a-production-oauth-encryption-key"),
+        ("TWO_FACTOR_ENCRYPTION_KEY", "a-production-two-factor-key"),
+        // The development `.env` configures the local object store; the smallest production
+        // configuration has none, whatever the environment of the test run holds.
+        ("AVATAR_S3_BUCKET", ""),
+        ("AVATAR_S3_ACCESS_KEY_ID", ""),
+        ("AVATAR_S3_SECRET_ACCESS_KEY", ""),
+        (
+            "MAIL_PAYLOAD_ENCRYPTION_KEY",
+            "a-production-mail-payload-key",
+        ),
+    ]
+    .into_iter()
+    .collect();
+    values.extend(extra.iter().copied());
+    let mut arguments = vec!["service".to_owned(), "serve".to_owned()];
+    for (variable, value) in values {
+        arguments.push(format!("--{}", flag_of(variable)));
+        arguments.push(value.to_owned());
+    }
+    let crate::cli::Command::Serve(args) =
+        crate::cli::Cli::try_parse_from(arguments).unwrap().command
+    else {
+        panic!("`serve` expected");
+    };
+    args
+}
+
+fn config_with(extra: &[(&str, &str)]) -> Config {
+    Config::from_args(with(extra)).unwrap()
+}
+
+fn problems_with(extra: &[(&str, &str)]) -> Vec<(&'static str, String)> {
+    problems(with(extra))
+}
+
+#[test]
+fn the_defaults_of_every_group_are_the_documented_ones() {
+    let config = Config::from_args(valid()).unwrap();
+
+    assert_eq!(config.app.api_base_url, "https://localhost");
+    assert_eq!(config.app.cors_allow_origin, "(?!)");
+    assert_eq!(config.valkey.url, "redis://valkey:6379/0");
+    assert_eq!(config.valkey.lockout_url(), "redis://valkey:6379/0");
+    assert_eq!(config.valkey.command_timeout, Duration::from_millis(250));
+    assert_eq!(config.valkey.user_cache_ttl, Duration::from_secs(600));
+    assert_eq!(config.auth.jwt_issuer, "vilnacrm-user-service");
+    assert_eq!(config.auth.jwt_token_ttl, Duration::from_secs(3600));
+    assert_eq!(config.auth.lockout_max_attempts, 20);
+    assert_eq!(config.auth.password_hash_memory_kib, 19_456);
+    assert_eq!(config.auth.password_hash_iterations, 2);
+    assert_eq!(config.auth.password_hash_parallelism, 1);
+    assert!(!config.auth.oauth_enable_implicit_grant);
+    assert!(!config.auth.oauth_authorize_implicit_consent);
+    assert!(config.auth.oauth_persist_access_token);
+    assert_eq!(config.tokens.access_token_ttl, Duration::from_secs(3600));
+    assert_eq!(config.tokens.auth_code_ttl, Duration::from_secs(600));
+    assert_eq!(
+        config.tokens.refresh_token_ttl,
+        Duration::from_hours(30 * 24)
+    );
+    assert_eq!(config.tokens.confirmation_token_length, 32);
+    assert_eq!(
+        config.tokens.password_reset_token_lifetime,
+        Duration::from_secs(3600)
+    );
+    assert_eq!(config.passkey.rp_id, "localhost");
+    assert_eq!(config.passkey.allowed_origins.len(), 3);
+    assert!(!config.passkey.production_traffic_enabled);
+    assert_eq!(config.avatars.storage_driver, "s3");
+    assert_eq!(config.avatars.s3_endpoint, None);
+    assert_eq!(config.avatars.max_bytes, 2_097_152);
+    assert_eq!(config.mail.smtp_port, 1025);
+    assert_eq!(config.mail.smtp_encryption, "none");
+    assert_eq!(config.kafka.bootstrap_servers, "kafka:9092");
+    assert_eq!(config.kafka.delivery_timeout, Duration::from_secs(5));
+    assert!(!config.kafka.account_notifications_enabled);
+    assert_eq!(config.flags.ofrep_url, None);
+    assert_eq!(config.flags.timeout, Duration::from_millis(200));
+    assert_eq!(config.gateway.client_ip_header, "x-forwarded-for");
+    assert_eq!(config.gateway.trusted_cidrs.len(), 1);
+    assert_eq!(config.limits.user_batch_max_size, 100);
+    assert_eq!(config.limits.user_insert_batch_size, 5000);
+}
+
+#[test]
+fn the_social_redirect_uris_default_to_the_callbacks_of_the_public_base_url() {
+    let config = config_with(&[
+        ("API_BASE_URL", "https://api.example.com/"),
+        (
+            "OAUTH_GITHUB_REDIRECT_URI",
+            "https://elsewhere.example.com/cb",
+        ),
+    ]);
+
+    assert_eq!(
+        config.social.github_redirect_uri,
+        "https://elsewhere.example.com/cb"
+    );
+    assert_eq!(
+        config.social.google_redirect_uri,
+        "https://api.example.com/api/auth/social/google/callback"
+    );
+    assert_eq!(
+        config.social.facebook_redirect_uri,
+        "https://api.example.com/api/auth/social/facebook/callback"
+    );
+    assert_eq!(
+        config.social.twitter_redirect_uri,
+        "https://api.example.com/api/auth/social/twitter/callback"
+    );
+}
+
+#[test]
+fn every_group_accepts_valid_values() {
+    let config = config_with(&[
+        ("API_BASE_URL", "https://api.example.com"),
+        ("CORS_ALLOW_ORIGIN", "^https://app.example.com$"),
+        ("VALKEY_URL", "rediss://cache:6380/1"),
+        ("VALKEY_LOCKOUT_URL", "redis://lockout:6379/2"),
+        ("VALKEY_COMMAND_TIMEOUT", "100ms"),
+        ("USER_CACHE_TTL_SECONDS", "60"),
+        ("JWT_ISSUER", "issuer"),
+        ("AUTH_ACCESS_TOKEN_TTL_SECONDS", "120"),
+        ("SIGNIN_LOCKOUT_MAX_ATTEMPTS", "5"),
+        ("PASSWORD_HASH_MEMORY_KIB", "8"),
+        ("PASSWORD_HASH_ITERATIONS", "1"),
+        ("PASSWORD_HASH_PARALLELISM", "2"),
+        ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "1"),
+        ("OAUTH_ENABLE_IMPLICIT_GRANT", "1"),
+        ("OAUTH_PERSIST_ACCESS_TOKEN", "false"),
+        ("ACCESS_TOKEN_TTL", "PT2H"),
+        ("REFRESH_TOKEN_TTL", "P2W"),
+        ("PASSWORD_RESET_TOKEN_EXPIRATION_HOURS", "2"),
+        (
+            "PASSKEY_ALLOWED_ORIGINS",
+            "https://a.example.com, https://b.example.com",
+        ),
+        ("PASSKEY_PRODUCTION_TRAFFIC_ENABLED", "true"),
+        ("AVATAR_STORAGE_DRIVER", "local"),
+        ("AVATAR_S3_ENDPOINT", "http://minio:9000"),
+        ("AVATAR_MAX_BYTES", "1024"),
+        ("SMTP_PORT", "587"),
+        ("SMTP_ENCRYPTION", "starttls"),
+        ("SMTP_TIMEOUT", "2s"),
+        ("KAFKA_DELIVERY_TIMEOUT_MS", "1500"),
+        ("ACCOUNT_NOTIFICATIONS_ENABLED", "true"),
+        ("FEATURE_FLAGS_OFREP_URL", "http://flags:8016"),
+        ("FEATURE_FLAGS_TIMEOUT", "50ms"),
+        ("GATEWAY_CLIENT_IP_HEADER", "x-real-ip"),
+        ("GATEWAY_TRUSTED_CIDRS", "10.0.0.0/8, ::1/128"),
+        ("USER_BATCH_MAX_SIZE", "10"),
+        ("PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS", "7"),
+        ("PASSWORD_RESET_RATE_LIMIT_INTERVAL", "2 minutes"),
+    ]);
+
+    assert_eq!(config.valkey.url, "rediss://cache:6380/1");
+    assert_eq!(config.valkey.lockout_url(), "redis://lockout:6379/2");
+    assert_eq!(config.valkey.command_timeout, Duration::from_millis(100));
+    assert_eq!(config.auth.lockout_max_attempts, 5);
+    assert_eq!(config.auth.password_hash_memory_kib, 8);
+    assert_eq!(config.auth.password_hash_iterations, 1);
+    assert_eq!(config.auth.password_hash_parallelism, 2);
+    assert!(config.auth.oauth_enable_implicit_grant);
+    assert!(config.auth.oauth_authorize_implicit_consent);
+    assert!(!config.auth.oauth_persist_access_token);
+    assert_eq!(config.tokens.access_token_ttl, Duration::from_secs(7200));
+    assert_eq!(
+        config.tokens.password_reset_token_lifetime,
+        Duration::from_secs(7200)
+    );
+    assert_eq!(config.passkey.allowed_origins.len(), 2);
+    assert!(config.passkey.production_traffic_enabled);
+    assert_eq!(config.avatars.storage_driver, "local");
+    assert_eq!(
+        config.avatars.s3_endpoint.as_deref(),
+        Some("http://minio:9000")
+    );
+    assert_eq!(config.mail.smtp_port, 587);
+    assert_eq!(config.kafka.delivery_timeout, Duration::from_millis(1500));
+    assert!(config.kafka.account_notifications_enabled);
+    assert_eq!(config.flags.ofrep_url.as_deref(), Some("http://flags:8016"));
+    assert_eq!(config.gateway.client_ip_header, "x-real-ip");
+    assert_eq!(config.gateway.trusted_cidrs.len(), 2);
+    assert_eq!(config.limits.user_batch_max_size, 10);
+    let limit = config.rate_limits.get("password_reset").unwrap();
+    assert_eq!(limit.max_requests, 7);
+    assert_eq!(limit.interval, Duration::from_secs(120));
+    assert_eq!(config.rate_limits.get("no_such_limiter"), None);
+}
+
+#[test]
+fn every_limiter_has_a_limit_by_default() {
+    let config = Config::from_args(valid()).unwrap();
+
+    for name in LIMITER_NAMES {
+        assert!(config.rate_limits.get(name).is_some(), "{name}");
+    }
+    assert_eq!(config.rate_limits.0.len(), LIMITER_NAMES.len());
+}
+
+#[rstest]
+#[case("PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS", "0")]
+#[case("PASSWORD_RESET_RATE_LIMIT_INTERVAL", "soon")]
+#[case("VALKEY_URL", "http://cache:6379")]
+#[case("JWT_TOKEN_TTL", "0")]
+#[case("PASSWORD_HASH_MEMORY_KIB", "7")]
+#[case("PASSWORD_HASH_MEMORY_KIB", "fast")]
+#[case("PASSWORD_HASH_ITERATIONS", "0")]
+#[case("PASSWORD_HASH_PARALLELISM", "17")]
+#[case("SMTP_ENCRYPTION", "ssl")]
+#[case("AVATAR_STORAGE_DRIVER", "ftp")]
+#[case("GATEWAY_TRUSTED_CIDRS", "10.0.0.0/33")]
+#[case("GATEWAY_CLIENT_IP_HEADER", "not a header")]
+#[case("ACCESS_TOKEN_TTL", "1 hour")]
+#[case("CONFIRMATION_TOKEN_LENGTH", "8")]
+#[case("PASSKEY_ALLOWED_ORIGINS", "https://a.example.com/path")]
+#[case("KAFKA_DELIVERY_TIMEOUT_MS", "0")]
+#[case("FEATURE_FLAGS_OFREP_URL", "ftp://flags")]
+#[case("API_BASE_URL", "localhost")]
+fn an_invalid_value_names_its_variable_and_is_never_echoed(
+    #[case] variable: &str,
+    #[case] value: &str,
+) {
+    let found = problems_with(&[(variable, value)]);
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, variable);
+    assert!(!found[0].1.contains(value) || value.len() < 4, "{found:?}");
+}
+
+#[test]
+fn production_refuses_an_empty_or_development_secret() {
+    for variable in [
+        "APP_SECRET",
+        "OAUTH_ENCRYPTION_KEY",
+        "TWO_FACTOR_ENCRYPTION_KEY",
+        "MAIL_PAYLOAD_ENCRYPTION_KEY",
+    ] {
+        for value in [
+            "",
+            "   ",
+            "local-dev-only",
+            "2e222659c5b006df8d0e68cc33913706",
+        ] {
+            let found = problems_with(&[(variable, value)]);
+
+            assert_eq!(
+                found.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+                [variable],
+                "{variable}={value:?}"
+            );
+        }
+    }
+}
+
+#[rstest]
+#[case("SMTP_USERNAME", "mailer", "SMTP_PASSWORD")]
+#[case("KAFKA_SASL_MECHANISM", "PLAIN", "KAFKA_SASL_PASSWORD")]
+#[case("AVATAR_S3_ACCESS_KEY_ID", "key", "AVATAR_S3_SECRET_ACCESS_KEY")]
+#[case("OAUTH_GITHUB_CLIENT_ID", "id", "OAUTH_GITHUB_CLIENT_SECRET")]
+#[case("OAUTH_GOOGLE_CLIENT_ID", "id", "OAUTH_GOOGLE_CLIENT_SECRET")]
+#[case("OAUTH_FACEBOOK_CLIENT_ID", "id", "OAUTH_FACEBOOK_CLIENT_SECRET")]
+#[case("OAUTH_TWITTER_CLIENT_ID", "id", "OAUTH_TWITTER_CLIENT_SECRET")]
+fn an_integration_that_is_switched_on_needs_its_secret_in_production(
+    #[case] switch: &str,
+    #[case] value: &str,
+    #[case] secret: &str,
+) {
+    let found = problems_with(&[(switch, value)]);
+
+    assert_eq!(
+        found.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        [secret]
+    );
+    let accepted = config_with(&[(switch, value), (secret, "a-production-secret-value")]);
+    assert_eq!(accepted.app_env, AppEnv::Prod);
+}
+
+#[test]
+fn development_and_test_do_not_require_secrets() {
+    for app_env in ["dev", "test"] {
+        let config = Config::from_args(ServeArgs {
+            app_env: some(app_env),
+            database: DatabaseArgs {
+                url: some("postgres://app:secret@localhost:5432/app"),
+                ..DatabaseArgs::default()
+            },
+            ..ServeArgs::default()
+        })
+        .unwrap();
+
+        assert_eq!(config.app.frontend_base_url, DEVELOPMENT_FRONTEND_BASE_URL);
+    }
+}
+
+#[rstest]
+#[case("")]
+#[case("http://app.example.com")]
+#[case("https://app.example.com/app")]
+#[case("app.example.com")]
+fn production_refuses_a_frontend_that_is_not_an_https_origin(#[case] value: &str) {
+    let found = problems_with(&[("FRONTEND_BASE_URL", value)]);
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "FRONTEND_BASE_URL");
+}
+
+#[test]
+fn development_allows_an_http_frontend_but_not_a_path() {
+    let accepted = |value: &str| {
+        let mut args = with(&[("FRONTEND_BASE_URL", value)]);
+        args.app_env = some("dev");
+        Config::from_args(args)
+    };
+
+    assert_eq!(
+        accepted("http://localhost:3000")
+            .unwrap()
+            .app
+            .frontend_base_url,
+        "http://localhost:3000"
+    );
+    let rejected = accepted("http://localhost:3000/app").unwrap_err();
+    assert_eq!(rejected.problems()[0].variable, "FRONTEND_BASE_URL");
+    assert!(rejected.problems()[0].reason.contains("http or https"));
+}
+
+#[test]
+fn production_refuses_a_development_database_password() {
+    for password in DEVELOPMENT_SECRETS {
+        let url = format!("postgres://app:{password}@localhost:5432/app");
+        let found = problems_with(&[("DATABASE_URL", &url)]);
+
+        assert_eq!(found.len(), 1, "{password}");
+        assert_eq!(found[0].0, "DATABASE_URL");
+        assert!(!found[0].1.contains(password));
+    }
+}
+
+#[test]
+fn production_refuses_a_stand_in_for_the_social_providers() {
+    let found = problems_with(&[("OAUTH_PROVIDER_BASE_URL", "http://provider-stub:8080")]);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "OAUTH_PROVIDER_BASE_URL");
+    assert!(found[0].1.contains("empty in prod"));
+}
+
+#[test]
+fn a_stand_in_for_the_social_providers_is_accepted_outside_production() {
+    let url = "http://provider-stub:8080";
+    assert_eq!(
+        config_with(&[("APP_ENV", "test"), ("OAUTH_PROVIDER_BASE_URL", url)])
+            .social
+            .provider_base_url
+            .as_deref(),
+        Some(url)
+    );
+    assert_eq!(config_with(&[]).social.provider_base_url, None);
+}
+
+#[test]
+fn the_secrets_never_appear_in_a_debug_rendering() {
+    let config = config_with(&[]);
+
+    let rendered = format!("{config:?}");
+
+    assert!(!rendered.contains("a-production-application-secret"));
+    assert!(!rendered.contains("a-production-oauth-encryption-key"));
+}
+
+#[test]
+fn every_variable_of_the_catalogue_is_bound_to_a_flag_and_a_field() {
+    let args = with(&[
+        ("VALKEY_URL", "redis://cache:6379/0"),
+        ("USER_BATCH_MAX_SIZE", "7"),
+    ]);
+
+    for variable in GROUPS.iter().flat_map(|group| group.iter()) {
+        assert_eq!(
+            flag_of(variable.name),
+            variable.name.to_lowercase().replace('_', "-"),
+            "{}",
+            variable.name
+        );
+    }
+    assert_eq!(args.valkey.raw("VALKEY_URL"), Some("redis://cache:6379/0"));
+    assert_eq!(args.limits.raw("USER_BATCH_MAX_SIZE"), Some("7"));
+    assert_eq!(
+        args.app.raw("APP_SECRET"),
+        Some("a-production-application-secret")
+    );
+    for variable in RATE_LIMITS {
+        assert_eq!(
+            args.rate_limits.raw(variable.name),
+            None,
+            "{}",
+            variable.name
+        );
+    }
+    for raw in [
+        args.app.raw("NOT_A_VARIABLE"),
+        args.valkey.raw("NOT_A_VARIABLE"),
+        args.auth.raw("NOT_A_VARIABLE"),
+        args.tokens.raw("NOT_A_VARIABLE"),
+        args.social.raw("NOT_A_VARIABLE"),
+        args.passkey.raw("NOT_A_VARIABLE"),
+        args.avatars.raw("NOT_A_VARIABLE"),
+        args.mail.raw("NOT_A_VARIABLE"),
+        args.kafka.raw("NOT_A_VARIABLE"),
+        args.flags.raw("NOT_A_VARIABLE"),
+        args.limits.raw("NOT_A_VARIABLE"),
+        args.gateway.raw("NOT_A_VARIABLE"),
+        args.rate_limits.raw("NOT_A_VARIABLE"),
+    ] {
+        assert_eq!(raw, None);
+    }
+}
+
+#[test]
+fn every_variable_of_the_catalogue_is_documented() {
+    let documentation = include_str!("../../../../docs/environment.md");
+
+    for variable in GROUPS.iter().flat_map(|group| group.iter()) {
+        assert!(
+            documentation.contains(&format!("`{}`", variable.name)),
+            "{} is not in docs/environment.md",
+            variable.name
+        );
+    }
+}
+
+#[test]
+fn the_catalogue_names_are_in_the_environment_files_only_with_development_secrets() {
+    for file in [
+        include_str!("../../../../.env"),
+        include_str!("../../../../.env.test"),
+    ] {
+        for line in file.lines() {
+            let Some((name, value)) = line.split_once('=') else {
+                continue;
+            };
+            let secret = [
+                "APP_SECRET",
+                "OAUTH_ENCRYPTION_KEY",
+                "TWO_FACTOR_ENCRYPTION_KEY",
+                "MAIL_PAYLOAD_ENCRYPTION_KEY",
+            ]
+            .contains(&name);
+            if secret {
+                assert!(
+                    DEVELOPMENT_SECRETS.contains(&value),
+                    "{name} must be a development value"
+                );
+            }
+        }
+    }
+}
+
+fn migrate_args(url: Option<&str>, migration_url: Option<&str>) -> MigrateArgs {
+    MigrateArgs {
+        database: DatabaseArgs {
+            url: url.map(str::to_owned),
+            ..DatabaseArgs::default()
+        },
+        migration_url: migration_url.map(str::to_owned),
+        wait_timeout: None,
+        action: None,
+    }
+}
+
+fn migrate_problems(args: &MigrateArgs) -> Vec<(&'static str, String)> {
+    MigrateSettings::from_args(args)
+        .unwrap_err()
+        .problems()
+        .iter()
+        .map(|problem| (problem.variable, problem.reason.clone()))
+        .collect()
+}
+
+#[test]
+fn migrate_uses_the_migration_url_and_does_not_need_the_database_url() {
+    let args = migrate_args(None, Some("postgres://owner:pw@database:5432/app"));
+
+    let settings = MigrateSettings::from_args(&args).unwrap();
+
+    assert_eq!(
+        settings.database.url,
+        "postgres://owner:pw@database:5432/app"
+    );
+}
+
+#[test]
+fn the_migration_url_wins_over_the_database_url() {
+    let args = migrate_args(
+        Some("postgres://app:pw@pooler:6432/app"),
+        Some("postgres://owner:pw@database:5432/app"),
+    );
+
+    let settings = MigrateSettings::from_args(&args).unwrap();
+
+    assert_eq!(
+        settings.database.url,
+        "postgres://owner:pw@database:5432/app"
+    );
+}
+
+#[test]
+fn migrate_refuses_a_migration_url_whose_host_is_the_pooler() {
+    let args = migrate_args(None, Some("postgres://owner:pw@pooler:6432/app"));
+
+    let found = migrate_problems(&args);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_MIGRATION_URL");
+    assert!(found[0].1.contains("pooler"));
+}
+
+#[test]
+fn migrate_refuses_a_database_url_whose_host_is_the_pooler() {
+    let args = migrate_args(Some("postgres://app:pw@pgbouncer:6432/app"), None);
+
+    let found = migrate_problems(&args);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_URL");
+}
+
+#[test]
+fn migrate_names_the_migration_url_when_it_is_malformed_or_missing() {
+    let malformed = migrate_problems(&migrate_args(None, Some("mysql://x")));
+    let missing = migrate_problems(&migrate_args(None, None));
+
+    assert_eq!(malformed[0].0, "DATABASE_MIGRATION_URL");
+    assert_eq!(missing, [("DATABASE_URL", "is required".to_owned())]);
+}
+
+#[test]
+fn migrate_keeps_the_name_of_a_problem_that_is_not_the_url() {
+    let mut args = migrate_args(None, Some("postgres://owner:pw@database:5432/app"));
+    args.database.acquire_timeout = Some("soon".to_owned());
+
+    let found = migrate_problems(&args);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_ACQUIRE_TIMEOUT");
+}
+
+#[test]
+fn a_worker_whose_sasl_protocol_has_no_mechanism_names_the_variable() {
+    let args = WorkerArgs {
+        database: DatabaseArgs {
+            url: Some("postgres://app:pw@database:5432/app".to_owned()),
+            ..DatabaseArgs::default()
+        },
+        kafka: KafkaArgs {
+            security_protocol: Some("sasl_ssl".to_owned()),
+            ..KafkaArgs::default()
+        },
+        ..WorkerArgs::default()
+    };
+
+    let errors = WorkerSettings::from_args(&args).err().unwrap();
+
+    assert_eq!(errors.problems().len(), 1);
+    assert_eq!(errors.problems()[0].variable, "KAFKA_SASL_MECHANISM");
+}
+
+fn worker_with(management: ManagementArgs) -> WorkerArgs {
+    WorkerArgs {
+        database: DatabaseArgs {
+            url: Some("postgres://app:pw@database:5432/app".to_owned()),
+            ..DatabaseArgs::default()
+        },
+        management,
+        ..WorkerArgs::default()
+    }
+}
+
+#[test]
+fn a_worker_serves_its_metrics_on_all_addresses_at_9090_by_default() {
+    let settings = WorkerSettings::from_args(&worker_with(ManagementArgs::default())).unwrap();
+
+    assert_eq!(settings.management.host.to_string(), "0.0.0.0");
+    assert_eq!(settings.management.port, 9090);
+}
+
+#[test]
+fn a_worker_takes_the_management_address_of_the_service_variables() {
+    let management = ManagementArgs {
+        app_host: Some("127.0.0.1".to_owned()),
+        app_management_port: Some("9191".to_owned()),
+    };
+
+    let settings = WorkerSettings::from_args(&worker_with(management)).unwrap();
+
+    assert_eq!(settings.management.host.to_string(), "127.0.0.1");
+    assert_eq!(settings.management.port, 9191);
+}
+
+#[test]
+fn a_worker_names_an_invalid_management_variable() {
+    let management = ManagementArgs {
+        app_host: Some("not-an-ip".to_owned()),
+        app_management_port: Some("99999".to_owned()),
+    };
+
+    let errors = WorkerSettings::from_args(&worker_with(management))
+        .err()
+        .unwrap();
+
+    let named: Vec<&str> = errors.problems().iter().map(|p| p.variable).collect();
+    assert_eq!(named, ["APP_HOST", "APP_MANAGEMENT_PORT"]);
+}
+
+#[test]
+fn a_command_that_reads_only_the_database_gets_its_settings_or_the_problems() {
+    let settings = database_settings(&DatabaseArgs {
+        url: Some("postgres://app:pw@localhost:5432/app".to_owned()),
+        max_connections: Some("7".to_owned()),
+        acquire_timeout: Some("3s".to_owned()),
+        statement_timeout: Some("9s".to_owned()),
+    })
+    .unwrap();
+
+    assert_eq!(settings.url, "postgres://app:pw@localhost:5432/app");
+    assert_eq!(settings.max_connections, 7);
+    assert_eq!(settings.acquire_timeout, Duration::from_secs(3));
+    assert_eq!(settings.statement_timeout, Duration::from_secs(9));
+    let errors = database_settings(&DatabaseArgs::default()).unwrap_err();
+    assert_eq!(errors.0.len(), 1);
+    assert_eq!(errors.0[0].variable, "DATABASE_URL");
+}

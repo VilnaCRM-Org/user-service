@@ -1,8 +1,7 @@
 #!/bin/sh
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-PRIVATE_KEY="${SCRIPT_DIR}/../../config/jwt/private.pem"
+PRIVATE_KEY="${JWT_PRIVATE_KEY_FILE:-/secrets/jwt/private.pem}"
 
 if [ ! -f "$PRIVATE_KEY" ]; then
   echo "Error: JWT private key not found at ${PRIVATE_KEY}" >&2
@@ -27,6 +26,6 @@ PAYLOAD_B64=$(printf '%s' "$PAYLOAD" | base64url_encode)
 
 UNSIGNED="${HEADER_B64}.${PAYLOAD_B64}"
 
-SIGNATURE=$(printf '%s' "$UNSIGNED" | openssl dgst -sha256 -sign "$PRIVATE_KEY" -passin pass: -binary | base64url_encode)
+SIGNATURE=$(printf '%s' "$UNSIGNED" | openssl dgst -sha256 -sign "$PRIVATE_KEY" -binary | base64url_encode)
 
 printf '%s.%s' "$UNSIGNED" "$SIGNATURE"

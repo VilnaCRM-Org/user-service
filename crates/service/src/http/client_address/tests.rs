@@ -1,0 +1,156 @@
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{ConnectInfo, Extension};
+use axum::http::{HeaderName, Request};
+use axum::middleware::from_fn_with_state;
+use axum::routing::get;
+use http_body_util::BodyExt as _;
+use rstest::rstest;
+use shared_domain::{Counter, Label, Metrics};
+use std::sync::atomic::{AtomicU32, Ordering};
+use tower::ServiceExt as _;
+
+use super::{ClientAddress, ClientAddressPolicy, contains, resolve_client_address};
+use crate::config::read::Cidr;
+
+#[derive(Debug, Default)]
+struct Counting(AtomicU32);
+
+impl Metrics for Counting {
+    fn increment(&self, counter: Counter, _labels: &[(Label, &str)]) {
+        if counter == Counter::ClientAddressFallbacks {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn set(&self, _gauge: shared_domain::Gauge, _value: f64) {}
+
+    fn observe(
+        &self,
+        _histogram: shared_domain::Histogram,
+        _labels: &[(Label, &str)],
+        _value: f64,
+    ) {
+    }
+}
+
+fn cidr(address: &str, prefix: u8) -> Cidr {
+    Cidr {
+        address: address.parse().unwrap(),
+        prefix,
+    }
+}
+
+#[rstest]
+#[case("10.1.2.3", "10.0.0.0", 8, true)]
+#[case("11.1.2.3", "10.0.0.0", 8, false)]
+#[case("10.0.0.1", "10.0.0.1", 32, true)]
+#[case("10.0.0.2", "10.0.0.1", 32, false)]
+#[case("203.0.113.9", "0.0.0.0", 0, true)]
+#[case("fd00::1", "fd00::", 8, true)]
+#[case("fe00::1", "fd00::", 8, false)]
+#[case("::1", "::", 0, true)]
+#[case("::1", "127.0.0.1", 8, false)]
+#[case("127.0.0.1", "::1", 128, false)]
+fn a_network_contains_its_addresses(
+    #[case] address: &str,
+    #[case] network: &str,
+    #[case] prefix: u8,
+    #[case] expected: bool,
+) {
+    assert_eq!(
+        contains(&cidr(network, prefix), address.parse().unwrap()),
+        expected
+    );
+}
+
+fn policy(metrics: Arc<dyn Metrics>) -> ClientAddressPolicy {
+    ClientAddressPolicy::new(
+        HeaderName::from_static("x-forwarded-for"),
+        vec![cidr("10.0.0.0", 8)],
+        metrics,
+    )
+}
+
+async fn address(Extension(address): Extension<ClientAddress>) -> String {
+    address.0.to_string()
+}
+
+async fn resolved(peer: Option<&str>, forwarded: Option<&str>) -> (String, u32) {
+    let counting = Arc::new(Counting::default());
+    let counted = Arc::clone(&counting);
+    let metrics: Arc<dyn Metrics> = counted;
+    let state = Arc::new(policy(metrics));
+    let mut request = Request::get("/").body(Body::empty()).unwrap();
+    if let Some(forwarded) = forwarded {
+        request
+            .headers_mut()
+            .insert("x-forwarded-for", forwarded.parse().unwrap());
+    }
+    if let Some(peer) = peer {
+        let peer: IpAddr = peer.parse().unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(peer, 4000)));
+    }
+    let response = Router::new()
+        .route("/", get(address))
+        .layer(from_fn_with_state(state, resolve_client_address))
+        .oneshot(request)
+        .await
+        .unwrap();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let count = counting.0.load(Ordering::SeqCst);
+    (String::from_utf8_lossy(&bytes).into_owned(), count)
+}
+
+#[tokio::test]
+async fn a_trusted_gateway_names_the_client() {
+    assert_eq!(
+        resolved(Some("10.0.0.5"), Some("203.0.113.7, 10.0.0.5")).await,
+        ("203.0.113.7".to_owned(), 0)
+    );
+}
+
+#[tokio::test]
+async fn the_first_valid_address_of_the_header_is_used() {
+    assert_eq!(
+        resolved(Some("10.0.0.5"), Some("garbage, 203.0.113.8")).await,
+        ("203.0.113.8".to_owned(), 0)
+    );
+}
+
+#[tokio::test]
+async fn a_trusted_gateway_with_an_unusable_header_leaves_the_peer() {
+    assert_eq!(
+        resolved(Some("10.0.0.5"), Some("garbage")).await,
+        ("10.0.0.5".to_owned(), 0)
+    );
+}
+
+#[tokio::test]
+async fn an_untrusted_peer_is_the_client_and_the_forwarded_header_is_counted() {
+    assert_eq!(
+        resolved(Some("198.51.100.1"), Some("203.0.113.7")).await,
+        ("198.51.100.1".to_owned(), 1)
+    );
+}
+
+#[tokio::test]
+async fn without_a_forwarded_header_the_peer_is_the_client_and_nothing_is_counted() {
+    assert_eq!(
+        resolved(Some("198.51.100.1"), None).await,
+        ("198.51.100.1".to_owned(), 0)
+    );
+}
+
+#[tokio::test]
+async fn a_request_without_a_peer_gets_no_address() {
+    let (body, count) = resolved(None, Some("203.0.113.7")).await;
+
+    assert_eq!(count, 0);
+    assert!(body.contains("Missing request extension"), "{body}");
+}

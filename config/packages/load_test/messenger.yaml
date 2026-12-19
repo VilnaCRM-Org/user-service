@@ -1,9 +1,0 @@
-framework:
-  messenger:
-    transports:
-      send-email:
-        dsn: 'sync://'
-      domain-events: 'in-memory://'
-      failed-domain-events: 'in-memory://'
-      notification-events: 'in-memory://'
-      failed-notification-events: 'in-memory://'

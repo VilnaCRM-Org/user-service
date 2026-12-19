@@ -1,0 +1,10 @@
+# cargo-audit does not read deny.toml. These two ignores are the ones deny.toml carries, with the same reasons and
+# removal conditions, so that both advisory gates agree. Both crates are unmaintained, not vulnerable.
+[advisories]
+ignore = [
+    # humantime is unmaintained, not vulnerable; dev-only, through cucumber. Remove when cucumber drops it.
+    "RUSTSEC-2026-0542",
+    # chrono is unmaintained (no vulnerability, no safe upgrade); reached only through object_store, the R2 client,
+    # and oauth2. Remove when object_store drops it.
+    "RUSTSEC-2026-0543",
+]

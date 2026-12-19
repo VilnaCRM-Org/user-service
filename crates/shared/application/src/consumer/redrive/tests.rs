@@ -1,0 +1,244 @@
+use std::sync::atomic::Ordering;
+
+use super::*;
+use crate::consumer::fakes::{EVENT_ID, RecordingPublisher, ScriptedSource, envelope, record};
+
+fn dead_letter(offset: i64) -> IncomingRecord {
+    let mut parked = record(
+        envelope(EVENT_ID, "user.registered"),
+        &[
+            ("x-event-id", EVENT_ID),
+            ("x-event-type", "user.registered"),
+            ("x-attempts", "3"),
+            ("x-error-class", "transient"),
+            ("x-error-message", "down"),
+            ("x-original-topic", "user.events.v1"),
+        ],
+    );
+    parked.topic = "user.events.v1.dlq".to_owned();
+    parked.offset = offset;
+    parked
+}
+
+#[tokio::test]
+async fn a_dry_run_lists_the_messages_and_changes_nothing() {
+    let source = ScriptedSource::with(vec![Ok(vec![dead_letter(4), dead_letter(5)])]);
+    let publisher = RecordingPublisher::default();
+
+    let report = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 10,
+            dry_run: true,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(report.republished, 0);
+    assert_eq!(
+        report.entries,
+        vec![
+            RedriveEntry {
+                topic: "user.events.v1.dlq".to_owned(),
+                position: (0, 4),
+                event_id: Some(EVENT_ID.to_owned()),
+                event_type: Some("user.registered".to_owned()),
+                error_class: Some("transient".to_owned()),
+                attempts: Some("3".to_owned()),
+            },
+            RedriveEntry {
+                position: (0, 5),
+                ..report.entries[0].clone()
+            },
+        ]
+    );
+    assert!(publisher.published.lock().unwrap().is_empty());
+    assert!(source.commits.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_redrive_republishes_with_the_same_identity_and_commits_what_it_took() {
+    let source = ScriptedSource::with(vec![Ok(vec![dead_letter(4), dead_letter(5)])]);
+    let publisher = RecordingPublisher::default();
+
+    let report = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 10,
+            dry_run: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(report.republished, 2);
+    let sent = publisher.published.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].topic, "user.events.v1");
+    assert_eq!(
+        sent[0].headers,
+        vec![
+            ("x-event-id".to_owned(), EVENT_ID.as_bytes().to_vec()),
+            ("x-event-type".to_owned(), b"user.registered".to_vec()),
+        ]
+    );
+    drop(sent);
+    let commits = source.commits.lock().unwrap();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].len(), 2);
+}
+
+#[tokio::test]
+async fn the_limit_caps_what_is_taken_and_committed() {
+    let source = ScriptedSource::with(vec![Ok(vec![
+        dead_letter(1),
+        dead_letter(2),
+        dead_letter(3),
+    ])]);
+    let publisher = RecordingPublisher::default();
+
+    let report = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 2,
+            dry_run: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(report.entries.len(), 2);
+    assert_eq!(report.republished, 2);
+    assert_eq!(source.commits.lock().unwrap()[0].len(), 2);
+    // The limit is reached by the first poll: no further poll is made.
+    assert_eq!(source.poll_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn polling_goes_on_until_the_limit_and_stops_after_three_empty_polls() {
+    let source = ScriptedSource::with(vec![
+        Ok(Vec::new()),
+        Ok(vec![dead_letter(1)]),
+        Ok(vec![dead_letter(2)]),
+    ]);
+    let publisher = RecordingPublisher::default();
+
+    let report = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 5,
+            dry_run: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(report.republished, 2);
+    assert_eq!(source.poll_calls.load(Ordering::SeqCst), 6);
+}
+
+#[tokio::test]
+async fn an_empty_topic_gives_an_empty_report_and_no_commit() {
+    let source = ScriptedSource::default();
+    let publisher = RecordingPublisher::default();
+
+    let report = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 5,
+            dry_run: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(report, RedriveReport::default());
+    assert!(source.commits.lock().unwrap().is_empty());
+    assert_eq!(source.poll_calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn a_failed_publication_stops_and_commits_what_went_back() {
+    let source = ScriptedSource::with(vec![Ok(vec![dead_letter(1)])]);
+    let publisher = RecordingPublisher::default();
+    *publisher.fail.lock().unwrap() = true;
+
+    let error = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 5,
+            dry_run: false,
+        },
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(
+        error,
+        RedriveError {
+            republished: 0,
+            cause: MessagingError::Unavailable
+        }
+    );
+    assert!(source.commits.lock().unwrap().is_empty());
+    assert_eq!(
+        error.to_string(),
+        "the redrive stopped after 0 message(s): the message broker is unavailable"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_poll_after_a_republication_still_commits_it() {
+    let source = ScriptedSource::with(vec![
+        Ok(vec![dead_letter(1)]),
+        Err(MessagingError::Unavailable),
+    ]);
+    let publisher = RecordingPublisher::default();
+
+    let error = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 5,
+            dry_run: false,
+        },
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(error.republished, 1);
+    assert_eq!(source.commits.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_failed_commit_is_reported() {
+    let source = ScriptedSource::with(vec![Ok(vec![dead_letter(1)])]);
+    *source.fail_commit.lock().unwrap() = true;
+    let publisher = RecordingPublisher::default();
+
+    let error = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 5,
+            dry_run: false,
+        },
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(
+        error,
+        RedriveError {
+            republished: 1,
+            cause: MessagingError::Unavailable
+        }
+    );
+}

@@ -1,0 +1,84 @@
+# The TEST environment of the k3s cluster: production settings with its own origins and a pinned image.
+# image.digest comes from the release (Argo CD sets it); the placeholder below only renders.
+appEnv: test
+frontendBaseUrl: https://app.vilnacrmtest.com
+apiBaseUrl: https://api.vilnacrmtest.com
+
+replicaCount: 2
+
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+secret:
+  existingSecret: user-service
+
+keys:
+  jwt:
+    existingSecret: user-service-jwt-keys
+  oauth:
+    existingSecret: user-service-oauth-keys
+
+config:
+  LOG_LEVEL: info
+  CORS_ALLOW_ORIGIN: '^https://app\.vilnacrmtest\.com$'
+  PASSKEY_RP_ID: vilnacrmtest.com
+  PASSKEY_ALLOWED_ORIGINS: https://app.vilnacrmtest.com
+
+autoscaling:
+  enabled: false
+
+# Story 15.3: the schema migration reaches the database over the read-write service of the CloudNativePG cluster.
+migrate:
+  database:
+    host: user-service-db-rw
+    credentialsSecret: user-service-db-app
+# The sealed secrets of this environment. The values below are placeholders of the right shape: replace each with the
+# output of kubeseal for this cluster and namespace (docs/secrets.md, "Sealing a value"). The credentials must be
+# sealed for this environment only: a blob of another namespace does not unseal here.
+sealedSecrets:
+  enabled: true
+  secret:
+    encryptedData:
+      DATABASE_URL: AgPlaceholderReplaceWithKubesealOutput
+      DATABASE_MIGRATION_URL: AgPlaceholderReplaceWithKubesealOutput
+      APP_SECRET: AgPlaceholderReplaceWithKubesealOutput
+      OAUTH_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+      TWO_FACTOR_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+      MAIL_PAYLOAD_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+      VALKEY_URL: AgPlaceholderReplaceWithKubesealOutput
+  keys:
+    jwt:
+      encryptedData:
+        private.pem: AgPlaceholderReplaceWithKubesealOutput
+        public.pem: AgPlaceholderReplaceWithKubesealOutput
+    oauth:
+      encryptedData:
+        private.pem: AgPlaceholderReplaceWithKubesealOutput
+        public.pem: AgPlaceholderReplaceWithKubesealOutput
+
+# Story 15.7: the canary of the test environment is short, and every TEST deploy runs the post-deploy gate.
+rollout:
+  canary:
+    steps:
+      - setWeight: 50
+      - analysis: canary-smoke
+      - setWeight: 100
+
+analysis:
+  prometheus:
+    address: http://prometheus-operated.monitoring.svc:9090
+
+gate:
+  enabled: true
+  lanes:
+    smoke:
+      # The mail catcher of the test environment (an assumption: the platform repository names it).
+      mailCatcherUrl: http://mailpit.mail.svc:8025
+  additionalEgress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mail
+      ports:
+        - protocol: TCP
+          port: 8025

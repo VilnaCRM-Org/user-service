@@ -1,0 +1,113 @@
+//! The gauges that are read on a timer: the database pool and the backlogs of the outbox and of
+//! the mail deliveries.
+//!
+//! One sample is one `PoolProbe::usage` (memory only) and, where the process serves the backlogs,
+//! a few cheap queries. A sample that cannot read the database keeps the last values of the backlog
+//! gauges and logs a warning, so a scrape never blocks on the database.
+
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use shared_domain::port::sampling::{BacklogProbe, BacklogUnavailable, PoolProbe};
+use shared_domain::{Gauge, Metrics};
+
+/// How often the gauges are sampled.
+pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(15);
+
+/// Reads the probes and sets the gauges.
+#[derive(Debug)]
+pub struct Sampler {
+    metrics: Arc<dyn Metrics>,
+    pool: Option<Arc<dyn PoolProbe>>,
+    backlog: Option<Arc<dyn BacklogProbe>>,
+    interval: Duration,
+}
+
+fn log_unreadable(error: BacklogUnavailable) {
+    tracing::warn!(error = %error, "the backlog gauges keep their last values");
+}
+
+/// A count as a gauge value; a count above `u32::MAX` reads as `u32::MAX`.
+fn gauge_of(count: u64) -> f64 {
+    f64::from(u32::try_from(count).unwrap_or(u32::MAX))
+}
+
+impl Sampler {
+    /// A sampler that writes to `metrics` every `interval` and samples nothing yet.
+    #[must_use]
+    pub fn new(metrics: Arc<dyn Metrics>, interval: Duration) -> Self {
+        Self {
+            metrics,
+            pool: None,
+            backlog: None,
+            interval,
+        }
+    }
+
+    /// The same sampler, also reading the pool gauges from `probe`.
+    #[must_use]
+    pub fn with_pool(mut self, probe: Arc<dyn PoolProbe>) -> Self {
+        self.pool = Some(probe);
+        self
+    }
+
+    /// The same sampler, also reading the backlog gauges from `probe`.
+    #[must_use]
+    pub fn with_backlog(mut self, probe: Arc<dyn BacklogProbe>) -> Self {
+        self.backlog = Some(probe);
+        self
+    }
+
+    /// Sets every gauge of the probes that the sampler holds.
+    pub async fn sample(&self) {
+        if let Some(pool) = &self.pool {
+            let usage = pool.usage();
+            self.metrics
+                .set(Gauge::DbPoolMaxConnections, f64::from(usage.max));
+            self.metrics
+                .set(Gauge::DbPoolOpenConnections, f64::from(usage.open));
+            self.metrics
+                .set(Gauge::DbPoolIdleConnections, f64::from(usage.idle));
+            self.metrics
+                .set(Gauge::DbPoolInUseConnections, f64::from(usage.in_use()));
+        }
+        if let Some(probe) = &self.backlog {
+            match probe.backlog().await {
+                Ok(backlog) => {
+                    let count = gauge_of;
+                    self.metrics
+                        .set(Gauge::OutboxPending, count(backlog.outbox_pending));
+                    self.metrics.set(
+                        Gauge::OutboxOldestAgeSeconds,
+                        backlog.outbox_oldest_age.as_secs_f64(),
+                    );
+                    self.metrics
+                        .set(Gauge::MailDeliveryBacklog, count(backlog.mail_pending));
+                    self.metrics.set(
+                        Gauge::MailDeliveriesFailedUnacknowledged,
+                        count(backlog.mail_failed),
+                    );
+                }
+                Err(error) => log_unreadable(error),
+            }
+        }
+    }
+
+    /// Samples at once and then every interval until `stop` completes.
+    pub async fn run<S: Future<Output = ()>>(&self, stop: S) {
+        let mut stop = std::pin::pin!(stop);
+        let mut ticks = tokio::time::interval(self.interval);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                biased;
+                () = &mut stop => return,
+                _ = ticks.tick() => self.sample().await,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,648 @@
+use std::net::IpAddr;
+use std::time::{Duration, SystemTime};
+
+use shared_domain::{AuditKind, AuditSubject, Counter, NormalizedEmail, Uuid};
+use test_support::users::record;
+use user_domain::session::{RevocationReason, SessionStore as _};
+use user_domain::user::{UserRepository as _, normalize_email};
+
+use super::doubles::{
+    CountingLockout, EMAIL, Failing, FixedIssuer, FixedTokens, MemorySessions, PASSWORD, Parts,
+    PlainHasher, USER_ID, request, user,
+};
+use super::{SignInError, SignInFailure, SignedIn, unknown_subject};
+use crate::command::sign_in::session::IssuedTokens;
+
+fn user_id() -> Uuid {
+    Uuid::parse(USER_ID).unwrap()
+}
+
+fn tokens(signed_in: SignedIn) -> IssuedTokens {
+    match signed_in {
+        SignedIn::Tokens(tokens) => tokens,
+        other @ SignedIn::TwoFactorPending { .. } => panic!("expected tokens, got {other:?}"),
+    }
+}
+
+fn after(time: SystemTime, seconds: u64) -> SystemTime {
+    time.checked_add(Duration::from_secs(seconds)).unwrap()
+}
+
+#[tokio::test]
+async fn the_right_credentials_open_a_session_and_answer_with_tokens() {
+    let rig = Parts::default().rig();
+
+    let issued = tokens(
+        rig.handler
+            .sign_in(&request(EMAIL, PASSWORD, false))
+            .await
+            .unwrap(),
+    );
+
+    let sessions = rig.sessions.sessions.lock().unwrap().clone();
+    let [session] = sessions.as_slice() else {
+        panic!("expected one session, got {sessions:?}");
+    };
+    assert_eq!(issued.access_token, format!("jwt:{USER_ID}:{}", session.id));
+    assert_eq!(issued.refresh_token, "token-32");
+    assert_eq!(session.user_id, USER_ID);
+    assert_eq!(session.ip_address, "203.0.113.7");
+    assert_eq!(session.user_agent, "tests");
+    assert!(!session.remember_me);
+    assert_eq!(session.created_at, rig.now());
+    assert_eq!(session.expires_at, after(rig.now(), 900));
+    let stored = rig.sessions.tokens.lock().unwrap().clone();
+    let [token] = stored.as_slice() else {
+        panic!("expected one token, got {stored:?}");
+    };
+    assert_eq!(token.token_hash, "digest:token-32");
+    assert_eq!(token.session_id, session.id);
+    assert_eq!(token.user_id, USER_ID);
+    assert_eq!(token.expires_at, after(rig.now(), 2_592_000));
+}
+
+#[tokio::test]
+async fn remember_me_opens_a_session_of_thirty_days() {
+    let rig = Parts::default().rig();
+
+    rig.handler
+        .sign_in(&request(EMAIL, PASSWORD, true))
+        .await
+        .unwrap();
+
+    let sessions = rig.sessions.sessions.lock().unwrap().clone();
+    assert!(sessions[0].remember_me);
+    assert_eq!(sessions[0].expires_at, after(rig.now(), 2_592_000));
+}
+
+#[tokio::test]
+async fn the_address_is_trimmed_and_compared_without_case() {
+    let rig = Parts::default().rig();
+
+    let signed_in = rig
+        .handler
+        .sign_in(&request("  USER@Example.COM ", PASSWORD, false))
+        .await
+        .unwrap();
+
+    assert!(matches!(signed_in, SignedIn::Tokens(_)));
+}
+
+#[tokio::test]
+async fn a_success_is_audited_with_the_user_the_session_and_the_address() {
+    let rig = Parts::default().rig();
+
+    rig.handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap();
+
+    let events = rig.audit.events();
+    let [event] = events.as_slice() else {
+        panic!("expected one event, got {events:?}");
+    };
+    assert_eq!(event.kind, AuditKind::SigninSuccess);
+    assert_eq!(event.subject, AuditSubject::User(user_id()));
+    assert_eq!(
+        event.session_id.map(|id| id.to_string()),
+        rig.sessions
+            .sessions
+            .lock()
+            .unwrap()
+            .first()
+            .map(|session| session.id.clone())
+    );
+    assert_eq!(
+        event.client_ip,
+        Some("203.0.113.7".parse::<IpAddr>().unwrap())
+    );
+}
+
+#[tokio::test]
+async fn a_success_forgets_the_failures() {
+    let rig = Parts::default().rig();
+    rig.handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+    assert_eq!(rig.lockout.count(), 1);
+
+    rig.handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap();
+
+    assert_eq!(rig.lockout.count(), 0);
+}
+
+#[tokio::test]
+async fn a_wrong_password_counts_as_a_failure_and_opens_nothing() {
+    let rig = Parts::default().rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignInError::InvalidCredentials));
+    assert_eq!(rig.lockout.count(), 1);
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    assert!(rig.sessions.tokens.lock().unwrap().is_empty());
+    let events = rig.audit.events();
+    let [event] = events.as_slice() else {
+        panic!("expected one event, got {events:?}");
+    };
+    assert_eq!(event.kind, AuditKind::SigninFailure);
+    assert_eq!(event.subject, AuditSubject::User(user_id()));
+    assert_eq!(event.reason, Some("invalid_credentials"));
+}
+
+#[tokio::test]
+async fn an_unknown_address_is_a_failure_that_names_the_address() {
+    let rig = Parts::default().rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request("nobody@example.com", PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignInError::InvalidCredentials));
+    assert_eq!(rig.lockout.count(), 1);
+    let events = rig.audit.events();
+    assert_eq!(
+        events[0].subject,
+        AuditSubject::UnknownAccount(NormalizedEmail::parse("nobody@example.com").unwrap())
+    );
+}
+
+#[tokio::test]
+async fn the_failure_that_reaches_the_limit_answers_locked() {
+    let rig = Parts::default().rig();
+    rig.handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+    rig.handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Locked { retry_after } if retry_after == Duration::from_mins(15)
+    ));
+    let kinds: Vec<AuditKind> = rig.audit.events().iter().map(|event| event.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            AuditKind::SigninFailure,
+            AuditKind::SigninFailure,
+            AuditKind::SigninFailure,
+            AuditKind::Lockout
+        ]
+    );
+    assert_eq!(rig.metrics.count(Counter::AccountLockouts), 1);
+}
+
+#[tokio::test]
+async fn a_locked_account_refuses_even_the_right_password_and_counts_nothing() {
+    let rig = Parts {
+        lockout: CountingLockout::new(0),
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignInError::Locked { .. }));
+    assert_eq!(rig.lockout.count(), 0);
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    let events = rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, AuditKind::Lockout);
+    assert_eq!(rig.metrics.count(Counter::AccountLockouts), 0);
+}
+
+#[tokio::test]
+async fn an_account_with_two_factor_gets_a_pending_step_and_no_tokens() {
+    let rig = Parts {
+        users: test_support::users::InMemoryUsers::new()
+            .with(user(true, &format!("plain:{PASSWORD}"))),
+        ..Parts::default()
+    }
+    .rig();
+
+    let signed_in = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, true))
+        .await
+        .unwrap();
+
+    let SignedIn::TwoFactorPending { pending_session_id } = signed_in else {
+        panic!("expected a pending step, got {signed_in:?}");
+    };
+    let pending = rig.sessions.pending.lock().unwrap().clone();
+    let [step] = pending.as_slice() else {
+        panic!("expected one step, got {pending:?}");
+    };
+    assert_eq!(step.id, pending_session_id);
+    assert_eq!(step.user_id, USER_ID);
+    assert!(step.remember_me);
+    assert_eq!(step.created_at, rig.now());
+    assert_eq!(step.expires_at, after(rig.now(), 300));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    assert!(rig.sessions.tokens.lock().unwrap().is_empty());
+    assert_eq!(rig.audit.events(), []);
+    assert_eq!(rig.lockout.count(), 0);
+}
+
+#[tokio::test]
+async fn a_pending_step_without_remember_me_does_not_remember() {
+    let rig = Parts {
+        users: test_support::users::InMemoryUsers::new()
+            .with(user(true, &format!("plain:{PASSWORD}"))),
+        ..Parts::default()
+    }
+    .rig();
+
+    rig.handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap();
+
+    assert!(!rig.sessions.pending.lock().unwrap()[0].remember_me);
+}
+
+#[tokio::test]
+async fn a_hash_in_an_old_form_is_replaced_after_a_successful_sign_in() {
+    let rig = Parts {
+        users: test_support::users::InMemoryUsers::new()
+            .with(user(false, &format!("legacy:{PASSWORD}"))),
+        ..Parts::default()
+    }
+    .rig();
+
+    rig.handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap();
+
+    let stored = rig.users.find_by_id(USER_ID).await.unwrap().unwrap();
+    assert_eq!(stored.password_hash(), format!("plain:{PASSWORD}"));
+}
+
+#[tokio::test]
+async fn a_current_hash_is_left_alone() {
+    let rig = Parts::default().rig();
+
+    rig.handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap();
+
+    let stored = rig.users.find_by_id(USER_ID).await.unwrap().unwrap();
+    assert_eq!(stored.password_hash(), format!("plain:{PASSWORD}"));
+}
+
+#[tokio::test]
+async fn an_address_that_differs_from_the_stored_one_in_case_is_found() {
+    let mut mixed = user(false, &format!("plain:{PASSWORD}"));
+    mixed.email = "User@Example.com".to_owned();
+    let rig = Parts {
+        users: test_support::users::InMemoryUsers::new().with(mixed),
+        ..Parts::default()
+    }
+    .rig();
+
+    let signed_in = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap();
+
+    assert!(matches!(signed_in, SignedIn::Tokens(_)));
+}
+
+#[tokio::test]
+async fn two_accounts_that_differ_in_case_only_are_no_account() {
+    let mut first = user(false, &format!("plain:{PASSWORD}"));
+    first.email = "User@example.com".to_owned();
+    let mut second = record("018dd6ba-e901-7a8c-b27d-65d122caca6c", "USER@example.com");
+    second.password_hash = format!("plain:{PASSWORD}");
+    let rig = Parts {
+        users: test_support::users::InMemoryUsers::new()
+            .with(first)
+            .with(second),
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignInError::InvalidCredentials));
+}
+
+#[tokio::test]
+async fn an_unavailable_lockout_store_refuses_the_sign_in() {
+    let rig = Parts {
+        lockout: CountingLockout {
+            failing: true,
+            ..CountingLockout::new(3)
+        },
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Unavailable { retry_after } if retry_after == Duration::from_secs(5)
+    ));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_failing_user_store_is_a_failure() {
+    let rig = Parts {
+        users: test_support::users::InMemoryUsers::failing(),
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Failed(SignInFailure::Users(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_failing_hasher_is_a_failure() {
+    let rig = Parts {
+        hasher: PlainHasher { failing: true },
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Failed(SignInFailure::Hashing(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_failing_refresh_token_store_opens_no_session() {
+    let rig = Parts {
+        sessions: MemorySessions {
+            failing: Some(Failing::Tokens),
+            ..MemorySessions::default()
+        },
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Failed(SignInFailure::Sessions(_))
+    ));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_failing_session_store_is_a_failure() {
+    let rig = Parts {
+        sessions: MemorySessions {
+            failing: Some(Failing::Sessions),
+            ..MemorySessions::default()
+        },
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Failed(SignInFailure::Sessions(_))
+    ));
+    assert_eq!(rig.audit.events(), []);
+}
+
+#[tokio::test]
+async fn a_failing_pending_store_is_a_failure() {
+    let rig = Parts {
+        users: test_support::users::InMemoryUsers::new()
+            .with(user(true, &format!("plain:{PASSWORD}"))),
+        sessions: MemorySessions {
+            failing: Some(Failing::Pending),
+            ..MemorySessions::default()
+        },
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Failed(SignInFailure::Sessions(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_signer_that_fails_is_a_failure() {
+    let rig = Parts {
+        issuer: FixedIssuer { failing: true },
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Failed(SignInFailure::Signing(_))
+    ));
+    assert_eq!(rig.audit.events(), []);
+}
+
+#[tokio::test]
+async fn an_address_that_is_not_an_ip_is_left_out_of_the_event() {
+    let rig = Parts::default().rig();
+    let mut input = request(EMAIL, "wrong", false);
+    input.client.ip_address = "not-an-ip".to_owned();
+
+    rig.handler.sign_in(&input).await.unwrap_err();
+
+    assert_eq!(rig.audit.events()[0].client_ip, None);
+}
+
+#[test]
+fn text_that_is_not_an_address_is_nobody() {
+    assert_eq!(unknown_subject("not an address"), AuditSubject::Anonymous);
+    assert_eq!(
+        unknown_subject("A@b.co"),
+        AuditSubject::UnknownAccount(NormalizedEmail::parse("a@b.co").unwrap())
+    );
+    assert_eq!(normalize_email(" A@B.co "), "a@b.co");
+}
+
+#[test]
+fn the_debug_output_hides_the_secrets() {
+    let shown = format!("{:?}", request(EMAIL, PASSWORD, false));
+    let tokens = format!(
+        "{:?}",
+        IssuedTokens {
+            access_token: "access-secret".to_owned(),
+            refresh_token: "refresh-secret".to_owned(),
+        }
+    );
+
+    assert!(!shown.contains(PASSWORD));
+    assert!(!shown.contains(EMAIL));
+    assert!(!tokens.contains("secret"));
+}
+
+#[tokio::test]
+async fn the_store_double_answers_empty_to_what_a_sign_in_does_not_use() {
+    let store = MemorySessions::default();
+    let now = SystemTime::UNIX_EPOCH;
+
+    assert!(store.find_session("s", now).await.unwrap().is_none());
+    assert!(
+        !store
+            .revoke_session("s", now, RevocationReason::UserInitiated)
+            .await
+            .unwrap()
+    );
+    store
+        .revoke_session_and_tokens("s", now, RevocationReason::UserInitiated)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .revoke_by_user("u", None, now, RevocationReason::UserInitiated)
+            .await
+            .unwrap()
+            .sessions,
+        0
+    );
+    assert!(store.find_refresh_token("h", now).await.unwrap().is_none());
+    assert_eq!(store.refresh_tokens_of_session("s").await.unwrap().len(), 0);
+    assert!(!store.mark_rotated_if_active("h", now).await.unwrap());
+    assert!(
+        !store
+            .mark_grace_used_if_eligible("h", now, now)
+            .await
+            .unwrap()
+    );
+    assert_eq!(store.supersede_active("s", "t", now).await.unwrap(), 0);
+    assert!(
+        store
+            .find_pending_two_factor("p", now)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(!store.consume_pending_two_factor("p", now).await.unwrap());
+    assert!(
+        store
+            .record_pending_failure("p", now)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(!store.delete_pending_two_factor("p").await.unwrap());
+}
+
+#[test]
+fn the_doubles_of_the_ports_answer_as_their_names_say() {
+    use std::time::Duration;
+    use user_domain::access_token::AccessTokenIssuer as _;
+    use user_domain::credential::{TokenGenerator as _, TokenHash as _};
+
+    assert_eq!(FixedTokens.generate(4), "token-4");
+    assert!(FixedTokens.matches("a", "digest:a"));
+    assert!(!FixedTokens.matches("a", "digest:b"));
+    assert_eq!(
+        FixedIssuer { failing: false }
+            .issue_service("client", "token", &["email"], Duration::from_secs(60))
+            .unwrap(),
+        "service:client:token"
+    );
+}
+
+#[test]
+fn the_counting_metrics_accept_every_kind_of_measurement() {
+    test_support::exercise::metrics(&super::doubles::CountedMetrics::default());
+}
+
+#[tokio::test]
+async fn an_unknown_address_is_checked_against_the_dummy_hash_of_the_ports() {
+    let rig = Parts {
+        dummy_hash: super::doubles::UNVERIFIABLE_HASH.to_owned(),
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request("nobody@example.com", PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SignInError::Failed(SignInFailure::Hashing(_))
+    ));
+}

@@ -1,0 +1,25 @@
+# Runbooks
+
+One runbook for each alert of the `PrometheusRule` of the chart (`deploy/helm/user-service/templates/prometheusrule.yaml.txt`). The file is named after the alert and the `runbook_url` annotation of the alert points at it. Each runbook gives the meaning, the impact, the diagnosis commands (`kubectl`, `psql`, `valkey-cli`) and the mitigation. `make observability-lint` fails on an alert without a runbook and on a runbook without an alert.
+
+| Alert                                                                                       | Severity | What it covers                                                                          |
+| ------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------- |
+| [UserServiceSigninErrorBudgetBurnFast](UserServiceSigninErrorBudgetBurnFast.md)             | critical | 99.5 % availability SLO of sign-in, 14.4 times burn over 1 hour and 5 minutes           |
+| [UserServiceSigninErrorBudgetBurnSlow](UserServiceSigninErrorBudgetBurnSlow.md)             | warning  | the same, 6 times burn over 6 hours and 30 minutes                                      |
+| [UserServiceRegistrationErrorBudgetBurnFast](UserServiceRegistrationErrorBudgetBurnFast.md) | critical | 99.5 % availability SLO of registration, fast burn                                      |
+| [UserServiceRegistrationErrorBudgetBurnSlow](UserServiceRegistrationErrorBudgetBurnSlow.md) | warning  | the same, slow burn                                                                     |
+| [UserServiceTargetDown](UserServiceTargetDown.md)                                           | critical | a web pod does not answer its metrics scrape                                            |
+| [UserServiceWebNotReady](UserServiceWebNotReady.md)                                         | critical | most web pods fail readiness: database pool, pooler, Valkey (rate limiter) or a rollout |
+| [UserServiceWorkerUnavailable](UserServiceWorkerUnavailable.md)                             | critical | a worker Deployment has no available pod                                                |
+| [UserServicePodRestarting](UserServicePodRestarting.md)                                     | warning  | a container restarts more than twice in 30 minutes                                      |
+| [UserServiceClientAddressFallback](UserServiceClientAddressFallback.md)                     | warning  | the gateway CIDRs do not match, rate limits act on the gateway address                  |
+| [UserServiceOutboxBacklog](UserServiceOutboxBacklog.md)                                     | warning  | too many unpublished outbox messages                                                    |
+| [UserServiceOutboxOldestMessageAge](UserServiceOutboxOldestMessageAge.md)                   | critical | the oldest unpublished outbox message is too old                                        |
+| [UserServiceOutboxPublishFailures](UserServiceOutboxPublishFailures.md)                     | warning  | the broker does not take outbox messages                                                |
+| [UserServiceMailBacklog](UserServiceMailBacklog.md)                                         | warning  | mails wait to be sent                                                                   |
+| [UserServiceMailDeliveriesFailed](UserServiceMailDeliveriesFailed.md)                       | warning  | failed mail deliveries (dead letters) wait for an operator                              |
+| [UserServiceEventSubscriberFailures](UserServiceEventSubscriberFailures.md)                 | warning  | a subscriber of the event consumer keeps failing                                        |
+
+## What the service does not export
+
+The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, so these signals have no alert of their own yet: request latency (the p95 budgets are proven by the k6 scenarios, not alerted), sign-in lockouts, database pool saturation, consumer lag and the state of the rate-limiter store. Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), consumer failures as `UserServiceEventSubscriberFailures`, and the lag is read from Kafka. When the catalogue gains one of these metrics, add the panel, the alert, its test and its runbook together.

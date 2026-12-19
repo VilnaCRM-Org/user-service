@@ -1,0 +1,642 @@
+//! Typed configuration of the service, parsed and validated from the command-line arguments.
+//!
+//! [`Config::from_args`] collects every problem instead of stopping at the first one. A problem
+//! names the environment variable and a reason that never contains a value, so a secret that is
+//! malformed is not echoed.
+
+use std::fmt::Display;
+use std::net::{IpAddr, Ipv4Addr};
+use std::ops::RangeInclusive;
+use std::str::FromStr;
+use std::time::Duration;
+
+use shared_infrastructure::persistence::{
+    MAX_STATEMENT_TIMEOUT, MIN_STATEMENT_TIMEOUT, PostgresSettings, ensure_direct_url,
+};
+use sqlx::postgres::PgConnectOptions;
+use tracing_subscriber::EnvFilter;
+
+use crate::cli::{DatabaseArgs, MailRelayArgs, ManagementArgs, MigrateArgs, ServeArgs, WorkerArgs};
+
+pub mod app;
+pub mod auth;
+pub mod avatars;
+pub mod catalogue;
+pub mod flags;
+pub mod gateway;
+pub mod kafka;
+pub mod limits;
+pub mod mail;
+pub mod passkey;
+pub mod read;
+pub mod rules;
+pub mod social;
+pub mod tokens;
+pub mod valkey;
+
+use app::AppSettings;
+use auth::AuthSettings;
+use avatars::AvatarsSettings;
+use flags::FlagsSettings;
+use gateway::GatewaySettings;
+use kafka::KafkaSettings;
+use limits::{LimitsSettings, RateLimitsSettings};
+use mail::MailSettings;
+use passkey::PasskeySettings;
+use read::{Collector, Parsed};
+use shared_infrastructure::kafka::KafkaSettings as KafkaClientSettings;
+use social::SocialSettings;
+use tokens::TokensSettings;
+use valkey::ValkeySettings;
+
+/// Deployment environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppEnv {
+    /// Local development: the GraphQL explorer is served.
+    Dev,
+    /// Automated tests.
+    Test,
+    /// Production.
+    Prod,
+}
+
+/// One invalid or missing variable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigProblem {
+    /// Name of the environment variable.
+    pub variable: &'static str,
+    /// What is wrong with it; never contains the value.
+    pub reason: String,
+}
+
+/// Every problem of a configuration.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the configuration is invalid ({} problem(s))", .0.len())]
+pub struct ConfigErrors(Vec<ConfigProblem>);
+
+impl ConfigErrors {
+    /// The problems in the order of the variables of the configuration table; the rules that
+    /// relate two variables come last.
+    #[must_use]
+    pub fn problems(&self) -> &[ConfigProblem] {
+        &self.0
+    }
+}
+
+/// The validated configuration of `serve` and `check-config`.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Deployment environment.
+    pub app_env: AppEnv,
+    /// Address to listen on.
+    pub host: IpAddr,
+    /// Port to listen on; 0 selects any free port.
+    pub port: u16,
+    /// Port of the management listener (`/metrics`); 0 selects any free port.
+    pub management_port: u16,
+    /// `tracing` filter directives.
+    pub log_level: String,
+    /// PostgreSQL pool settings.
+    pub database: PostgresSettings,
+    /// Timeout of one health probe.
+    pub health_probe_timeout: Duration,
+    /// Budget of one HTTP request.
+    pub request_timeout: Duration,
+    /// Largest accepted request body in bytes.
+    pub max_body_bytes: usize,
+    /// Time the in-flight requests get to finish after a termination signal.
+    pub shutdown_grace_period: Duration,
+    /// Application identity, public URLs and CORS.
+    pub app: AppSettings,
+    /// Valkey connection and read cache.
+    pub valkey: ValkeySettings,
+    /// Token issuer, sessions, lockout and keys.
+    pub auth: AuthSettings,
+    /// Token lifetimes and lengths.
+    pub tokens: TokensSettings,
+    /// Social sign-in providers.
+    pub social: SocialSettings,
+    /// Passkey relying party.
+    pub passkey: PasskeySettings,
+    /// Avatar storage and limits.
+    pub avatars: AvatarsSettings,
+    /// Mail sender and SMTP relay.
+    pub mail: MailSettings,
+    /// Kafka and event delivery.
+    pub kafka: KafkaSettings,
+    /// Feature flags.
+    pub flags: FlagsSettings,
+    /// Batch limits.
+    pub limits: LimitsSettings,
+    /// The in-app rate limiters.
+    pub rate_limits: RateLimitsSettings,
+    /// Gateway trust.
+    pub gateway: GatewaySettings,
+}
+
+/// The settings of the groups of the catalogue.
+struct Groups {
+    app: AppSettings,
+    valkey: ValkeySettings,
+    auth: AuthSettings,
+    tokens: TokensSettings,
+    social: SocialSettings,
+    passkey: PasskeySettings,
+    avatars: AvatarsSettings,
+    mail: MailSettings,
+    kafka: KafkaSettings,
+    flags: FlagsSettings,
+    limits: LimitsSettings,
+    rate_limits: RateLimitsSettings,
+    gateway: GatewaySettings,
+}
+
+impl Groups {
+    fn parse(collector: &mut Collector, args: &ServeArgs) -> Option<Self> {
+        let app = AppSettings::parse(collector, &args.app);
+        let valkey = ValkeySettings::parse(collector, &args.valkey);
+        let auth = AuthSettings::parse(collector, &args.auth);
+        let tokens = TokensSettings::parse(collector, &args.tokens);
+        let social = SocialSettings::parse(collector, &args.social);
+        let passkey = PasskeySettings::parse(collector, &args.passkey);
+        let avatars = AvatarsSettings::parse(collector, &args.avatars);
+        let mail = MailSettings::parse(collector, &args.mail);
+        let kafka = KafkaSettings::parse(collector, &args.kafka);
+        let flags = FlagsSettings::parse(collector, &args.flags);
+        let limits = LimitsSettings::parse(collector, &args.limits);
+        let rate_limits = RateLimitsSettings::parse(collector, &args.rate_limits);
+        let gateway = GatewaySettings::parse(collector, &args.gateway);
+        let app = app?;
+        let social = social?.with_redirect_defaults(&app.api_base_url);
+        Some(Self {
+            app,
+            valkey: valkey?,
+            auth: auth?,
+            tokens: tokens?,
+            social,
+            passkey: passkey?,
+            avatars: avatars?,
+            mail: mail?,
+            kafka: kafka?,
+            flags: flags?,
+            limits: limits?,
+            rate_limits: rate_limits?,
+            gateway: gateway?,
+        })
+    }
+}
+
+impl Config {
+    /// Parses and validates every setting, including the rules between settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem found, each naming its environment variable.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the arguments are handed over to the configuration (AD-07)"
+    )]
+    pub fn from_args(args: ServeArgs) -> Result<Self, ConfigErrors> {
+        let mut collector = Collector::default();
+        let server = server(&mut collector, &args);
+        let database = database(&mut collector, &args.database);
+        let http = http_limits(&mut collector, &args);
+        let groups = Groups::parse(&mut collector, &args);
+        let (Some(server), Some(database), Some(http), Some(groups)) =
+            (server, database, http, groups)
+        else {
+            return Err(ConfigErrors(collector.problems));
+        };
+        let mut config = Self::assemble(server, database, &http, groups);
+        rules::check(&mut collector, &mut config);
+        if collector.problems.is_empty() {
+            Ok(config)
+        } else {
+            Err(ConfigErrors(collector.problems))
+        }
+    }
+
+    fn assemble(
+        server: Server,
+        database: PostgresSettings,
+        http: &HttpLimits,
+        groups: Groups,
+    ) -> Self {
+        Self {
+            app_env: server.app_env,
+            host: server.host,
+            port: server.port,
+            management_port: server.management_port,
+            log_level: server.log_level,
+            database,
+            health_probe_timeout: http.health_probe_timeout,
+            request_timeout: http.request_timeout,
+            max_body_bytes: http.max_body_bytes,
+            shutdown_grace_period: http.shutdown_grace_period,
+            app: groups.app,
+            valkey: groups.valkey,
+            auth: groups.auth,
+            tokens: groups.tokens,
+            social: groups.social,
+            passkey: groups.passkey,
+            avatars: groups.avatars,
+            mail: groups.mail,
+            kafka: groups.kafka,
+            flags: groups.flags,
+            limits: groups.limits,
+            rate_limits: groups.rate_limits,
+            gateway: groups.gateway,
+        }
+    }
+}
+
+/// The settings of `migrate` and `migrate revert`: the database and how long to wait for it.
+#[derive(Debug, Clone)]
+pub struct MigrateSettings {
+    /// The PostgreSQL pool.
+    pub database: PostgresSettings,
+    /// How long to wait for the database, one attempt per second.
+    pub wait_timeout: Duration,
+}
+
+impl MigrateSettings {
+    /// Parses and validates the database variables and `DATABASE_WAIT_TIMEOUT`.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem found, each naming its environment variable.
+    pub fn from_args(args: &MigrateArgs) -> Result<Self, ConfigErrors> {
+        let mut collector = Collector::default();
+        let url_variable = if args.migration_url.is_some() {
+            "DATABASE_MIGRATION_URL"
+        } else {
+            "DATABASE_URL"
+        };
+        let effective = DatabaseArgs {
+            url: args
+                .migration_url
+                .clone()
+                .or_else(|| args.database.url.clone()),
+            ..args.database.clone()
+        };
+        let database = database(&mut collector, &effective);
+        for problem in &mut collector.problems {
+            if problem.variable == "DATABASE_URL" {
+                problem.variable = url_variable;
+            }
+        }
+        let wait = collector.collect(
+            "DATABASE_WAIT_TIMEOUT",
+            duration(args.wait_timeout.as_deref(), Duration::from_secs(30)),
+        );
+        // The migrator holds an advisory lock that a pooler in transaction mode cannot keep, so a
+        // host that names the pooler is refused whichever variable supplied it.
+        let direct = database.as_ref().and_then(|settings| {
+            collector.collect(
+                url_variable,
+                ensure_direct_url(&settings.url).map_err(|error| error.to_string()),
+            )
+        });
+        match (database, wait, direct) {
+            (Some(database), Some(wait_timeout), Some(())) => Ok(Self {
+                database,
+                wait_timeout,
+            }),
+            _ => Err(ConfigErrors(collector.problems)),
+        }
+    }
+}
+
+/// The settings of the worker commands (`outbox-relay`, `replay-outbox`, `consume`, `redrive`): the
+/// log filter, the database and Kafka.
+#[derive(Debug, Clone)]
+pub struct WorkerSettings {
+    /// `tracing` filter directives.
+    pub log_level: String,
+    /// PostgreSQL pool settings.
+    pub database: PostgresSettings,
+    /// Kafka and event delivery.
+    pub kafka: KafkaSettings,
+    /// The connection settings of the Kafka clients, derived from `kafka`.
+    pub client: KafkaClientSettings,
+    /// Where avatars are stored.
+    pub avatars: AvatarsSettings,
+    /// Where the worker serves `/metrics`.
+    pub management: Management,
+}
+
+impl WorkerSettings {
+    /// Parses and validates the variables of a worker.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem found, each naming its environment variable.
+    pub fn from_args(args: &WorkerArgs) -> Result<Self, ConfigErrors> {
+        let mut collector = Collector::default();
+        let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
+        let database = database(&mut collector, &args.database);
+        let kafka = KafkaSettings::parse(&mut collector, &args.kafka);
+        let client = kafka.as_ref().and_then(|kafka| {
+            kafka
+                .client()
+                .map_err(|(variable, reason)| {
+                    collector.problems.push(ConfigProblem { variable, reason });
+                })
+                .ok()
+        });
+        let avatars = AvatarsSettings::parse(&mut collector, &args.avatars);
+        let management = management(&mut collector, &args.management);
+        match (log_level, database, kafka, client, avatars, management) {
+            (
+                Some(log_level),
+                Some(database),
+                Some(kafka),
+                Some(client),
+                Some(avatars),
+                Some(management),
+            ) => Ok(Self {
+                log_level,
+                database,
+                kafka,
+                client,
+                avatars,
+                management,
+            }),
+            _ => Err(ConfigErrors(collector.problems)),
+        }
+    }
+}
+
+/// The settings of `mail-relay`: the log filter, the database, the mail group and the heartbeat file.
+#[derive(Debug, Clone)]
+pub struct MailWorkerSettings {
+    /// `tracing` filter directives.
+    pub log_level: String,
+    /// PostgreSQL pool settings.
+    pub database: PostgresSettings,
+    /// The sender, the SMTP relay and the key of the payloads.
+    pub mail: MailSettings,
+    /// The file the worker touches once per round.
+    pub heartbeat_file: String,
+    /// Where the worker serves `/metrics`.
+    pub management: Management,
+}
+
+impl MailWorkerSettings {
+    /// Parses and validates the variables of `mail-relay`. The payload key must be set: a relay
+    /// that opened payloads with an empty key would read what no one sealed.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem found, each naming its environment variable.
+    pub fn from_args(args: &MailRelayArgs) -> Result<Self, ConfigErrors> {
+        let mut collector = Collector::default();
+        let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
+        let database = database(&mut collector, &args.database);
+        let mail = MailSettings::parse(&mut collector, &args.mail);
+        let key = mail.as_ref().and_then(|mail| {
+            collector.collect(
+                "MAIL_PAYLOAD_ENCRYPTION_KEY",
+                read::non_empty(mail.payload_encryption_key.expose()),
+            )
+        });
+        let heartbeat_file = collector.collect(
+            "WORKER_HEARTBEAT_FILE",
+            read::non_empty(
+                args.heartbeat_file
+                    .as_deref()
+                    .unwrap_or("/tmp/user-service-worker.heartbeat"),
+            ),
+        );
+        let management = management(&mut collector, &args.management);
+        match (log_level, database, mail, key, heartbeat_file, management) {
+            (
+                Some(log_level),
+                Some(database),
+                Some(mail),
+                Some(_key),
+                Some(heartbeat_file),
+                Some(management),
+            ) => Ok(Self {
+                log_level,
+                database,
+                mail,
+                heartbeat_file,
+                management,
+            }),
+            _ => Err(ConfigErrors(collector.problems)),
+        }
+    }
+}
+
+/// Where a worker serves `/metrics`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Management {
+    /// The address to listen on.
+    pub host: IpAddr,
+    /// The port to listen on; 0 selects any free port.
+    pub port: u16,
+}
+
+fn management(collector: &mut Collector, args: &ManagementArgs) -> Option<Management> {
+    let host = collector.collect("APP_HOST", host(args.app_host.as_deref()));
+    let port = collector.collect(
+        "APP_MANAGEMENT_PORT",
+        management_port(args.app_management_port.as_deref()),
+    );
+    Some(Management {
+        host: host?,
+        port: port?,
+    })
+}
+
+struct Server {
+    app_env: AppEnv,
+    host: IpAddr,
+    port: u16,
+    management_port: u16,
+    log_level: String,
+}
+
+struct HttpLimits {
+    health_probe_timeout: Duration,
+    request_timeout: Duration,
+    max_body_bytes: usize,
+    shutdown_grace_period: Duration,
+}
+
+fn server(collector: &mut Collector, args: &ServeArgs) -> Option<Server> {
+    let app_env = collector.collect("APP_ENV", app_env(args.app_env.as_deref()));
+    let host = collector.collect("APP_HOST", host(args.app_host.as_deref()));
+    let port = collector.collect("APP_PORT", port(args.app_port.as_deref()));
+    let management_port = collector.collect(
+        "APP_MANAGEMENT_PORT",
+        management_port(args.app_management_port.as_deref()),
+    );
+    let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
+    Some(Server {
+        app_env: app_env?,
+        host: host?,
+        port: port?,
+        management_port: management_port?,
+        log_level: log_level?,
+    })
+}
+
+fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSettings> {
+    let url = collector.collect("DATABASE_URL", database_url(args.url.as_deref()));
+    let max_connections = collector.collect(
+        "DATABASE_MAX_CONNECTIONS",
+        bounded(args.max_connections.as_deref(), 10, 1..=100),
+    );
+    let acquire = collector.collect(
+        "DATABASE_ACQUIRE_TIMEOUT",
+        duration(args.acquire_timeout.as_deref(), Duration::from_secs(2)),
+    );
+    let statement = collector.collect(
+        "DATABASE_STATEMENT_TIMEOUT",
+        statement_timeout(args.statement_timeout.as_deref()),
+    );
+    Some(PostgresSettings {
+        url: url?,
+        max_connections: max_connections?,
+        acquire_timeout: acquire?,
+        statement_timeout: statement?,
+    })
+}
+
+/// The PostgreSQL settings of a command that reads no other variable.
+#[cfg(any(test, feature = "test-fixtures"))]
+pub(crate) fn database_settings(args: &DatabaseArgs) -> Result<PostgresSettings, ConfigErrors> {
+    let mut collector = Collector::default();
+    database(&mut collector, args).ok_or(ConfigErrors(collector.problems))
+}
+
+fn http_limits(collector: &mut Collector, args: &ServeArgs) -> Option<HttpLimits> {
+    let probe = collector.collect(
+        "HEALTH_PROBE_TIMEOUT",
+        duration(args.health_probe_timeout.as_deref(), Duration::from_secs(3)),
+    );
+    let request = collector.collect(
+        "HTTP_REQUEST_TIMEOUT",
+        duration(
+            args.http_request_timeout.as_deref(),
+            Duration::from_secs(10),
+        ),
+    );
+    let body = collector.collect(
+        "HTTP_MAX_BODY_BYTES",
+        bounded(
+            args.http_max_body_bytes.as_deref(),
+            65_536,
+            1_024..=10_485_760,
+        ),
+    );
+    let grace = collector.collect(
+        "SHUTDOWN_GRACE_PERIOD",
+        duration(
+            args.shutdown_grace_period.as_deref(),
+            Duration::from_secs(10),
+        ),
+    );
+    Some(HttpLimits {
+        health_probe_timeout: probe?,
+        request_timeout: request?,
+        max_body_bytes: body?,
+        shutdown_grace_period: grace?,
+    })
+}
+
+fn app_env(raw: Option<&str>) -> Parsed<AppEnv> {
+    match raw {
+        None | Some("prod") => Ok(AppEnv::Prod),
+        Some("dev") => Ok(AppEnv::Dev),
+        Some("test") => Ok(AppEnv::Test),
+        Some(_) => Err("must be one of dev, test, prod".to_owned()),
+    }
+}
+
+fn host(raw: Option<&str>) -> Parsed<IpAddr> {
+    parsed(
+        raw,
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        "must be an IP address",
+    )
+}
+
+fn port(raw: Option<&str>) -> Parsed<u16> {
+    parsed(raw, 8081, "must be an integer from 0 to 65535")
+}
+
+fn management_port(raw: Option<&str>) -> Parsed<u16> {
+    parsed(raw, 9090, "must be an integer from 0 to 65535")
+}
+
+fn log_level(raw: Option<&str>) -> Parsed<String> {
+    let directives = raw.unwrap_or("info");
+    EnvFilter::try_new(directives)
+        .map(|_filter| directives.to_owned())
+        .map_err(|_error| "must be valid tracing filter directives, for example info".to_owned())
+}
+
+fn database_url(raw: Option<&str>) -> Parsed<String> {
+    let url = required(raw)?;
+    let scheme_ok = url.starts_with("postgres://") || url.starts_with("postgresql://");
+    if scheme_ok && PgConnectOptions::from_str(&url).is_ok() {
+        Ok(url)
+    } else {
+        Err("must be a postgres:// or postgresql:// URL".to_owned())
+    }
+}
+
+fn required(raw: Option<&str>) -> Parsed<String> {
+    match raw {
+        None => Err("is required".to_owned()),
+        Some(value) if value.trim().is_empty() => Err("must not be empty".to_owned()),
+        Some(value) => Ok(value.to_owned()),
+    }
+}
+
+fn duration(raw: Option<&str>, default: Duration) -> Parsed<Duration> {
+    raw.map_or(Ok(default), |value| {
+        humantime::parse_duration(value)
+            .map_err(|_error| "must be a duration such as 500ms, 2s or 1m".to_owned())
+    })
+}
+
+/// `DATABASE_STATEMENT_TIMEOUT`: PostgreSQL reads 0 as "no timeout" and refuses more than about
+/// 24.8 days, so the value must lie between 1 millisecond and 24 days.
+fn statement_timeout(raw: Option<&str>) -> Parsed<Duration> {
+    let value = duration(raw, Duration::from_secs(5))?;
+    if (MIN_STATEMENT_TIMEOUT..=MAX_STATEMENT_TIMEOUT).contains(&value) {
+        Ok(value)
+    } else {
+        Err("must be a duration from 1ms to 24d".to_owned())
+    }
+}
+
+fn parsed<T: FromStr>(raw: Option<&str>, default: T, reason: &str) -> Parsed<T> {
+    raw.map_or(Ok(default), |value| {
+        value.parse().map_err(|_error| reason.to_owned())
+    })
+}
+
+fn bounded<T>(raw: Option<&str>, default: T, bounds: RangeInclusive<T>) -> Parsed<T>
+where
+    T: FromStr + PartialOrd + Display,
+{
+    let reason = format!(
+        "must be an integer from {} to {}",
+        bounds.start(),
+        bounds.end()
+    );
+    let value = parsed(raw, default, &reason)?;
+    if bounds.contains(&value) {
+        Ok(value)
+    } else {
+        Err(reason)
+    }
+}
+
+#[cfg(test)]
+mod tests;

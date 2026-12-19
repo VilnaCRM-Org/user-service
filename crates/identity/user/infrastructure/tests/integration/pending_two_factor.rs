@@ -1,0 +1,148 @@
+use shared_infrastructure::persistence::MIGRATOR;
+use sqlx::PgPool;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use user_domain::session::{PendingTwoFactor, SessionStore as _};
+use user_infrastructure::persistence::PgSessionStore;
+
+use crate::support::{WRITERS, at, busy_pool};
+
+fn pending(id: &str) -> PendingTwoFactor {
+    PendingTwoFactor::begin(id.to_owned(), "u1".to_owned(), at(1_000)).with_remember_me()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_pending_step_reads_back_with_every_field(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    let mut stored = pending("p1");
+    stored.record_failed_attempt();
+    stored.record_failed_attempt();
+    store.save_pending_two_factor(&stored).await.unwrap();
+
+    let found = store
+        .find_pending_two_factor("p1", at(1_001))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(found, stored);
+    assert_eq!(found.expires_at, at(1_300));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn saving_a_step_again_replaces_it(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    store.save_pending_two_factor(&pending("p1")).await.unwrap();
+    let mut changed = pending("p1");
+    changed.record_failed_attempt();
+
+    store.save_pending_two_factor(&changed).await.unwrap();
+
+    let found = store
+        .find_pending_two_factor("p1", at(1_001))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.failed_attempts, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_expired_step_that_the_reaper_has_not_removed_is_rejected_by_the_predicate(
+    pool: PgPool,
+) {
+    let store = PgSessionStore::new(pool);
+    store.save_pending_two_factor(&pending("p1")).await.unwrap();
+
+    assert!(
+        store
+            .find_pending_two_factor("p1", at(1_300))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        store
+            .find_pending_two_factor("p1", at(1_301))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !store
+            .consume_pending_two_factor("p1", at(1_301))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        store.record_pending_failure("p1", at(1_301)).await.unwrap(),
+        None
+    );
+    assert!(
+        store
+            .find_pending_two_factor("missing", at(1_001))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn of_eight_parallel_consumes_of_one_step_exactly_one_wins(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let store = PgSessionStore::new(busy_pool(options, connect).await);
+    store.save_pending_two_factor(&pending("p1")).await.unwrap();
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..WRITERS {
+        let store = store.clone();
+        tasks.spawn(async move { store.consume_pending_two_factor("p1", at(1_100)).await });
+    }
+    let results = tasks.join_all().await;
+
+    let won = results
+        .into_iter()
+        .filter(|result| *result.as_ref().unwrap())
+        .count();
+    assert_eq!(won, 1);
+    assert!(
+        store
+            .find_pending_two_factor("p1", at(1_100))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn failed_attempts_are_counted_atomically_on_a_live_step(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let store = PgSessionStore::new(busy_pool(options, connect).await);
+    store.save_pending_two_factor(&pending("p1")).await.unwrap();
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..WRITERS {
+        let store = store.clone();
+        tasks.spawn(async move { store.record_pending_failure("p1", at(1_100)).await });
+    }
+    let mut counts: Vec<u32> = tasks
+        .join_all()
+        .await
+        .into_iter()
+        .map(|result| result.unwrap().unwrap())
+        .collect();
+    counts.sort_unstable();
+
+    assert_eq!(counts, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_step_is_deleted_once(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    store.save_pending_two_factor(&pending("p1")).await.unwrap();
+
+    assert!(store.delete_pending_two_factor("p1").await.unwrap());
+    assert!(!store.delete_pending_two_factor("p1").await.unwrap());
+}

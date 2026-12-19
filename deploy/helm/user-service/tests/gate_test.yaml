@@ -1,0 +1,211 @@
+suite: post-deploy gate
+templates:
+  - gate-jobs.yaml.txt
+  - gate-jobs-scripts.yaml.txt
+  - gate-jobs-networkpolicy.yaml.txt
+  - networkpolicy.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-test.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: runs one PostSync Job for each lane of the gate
+    template: gate-jobs.yaml.txt
+    asserts:
+      - hasDocuments:
+          count: 3
+      - equal:
+          path: metadata.name
+          value: rel-user-service-gate-k6-smoke
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: rel-user-service-gate-schemathesis
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: rel-user-service-gate-smoke
+        documentIndex: 2
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PostSync
+        documentIndex: 0
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+        documentIndex: 1
+
+  - it: gives every Job a deadline and a single attempt
+    template: gate-jobs.yaml.txt
+    asserts:
+      - equal:
+          path: spec.backoffLimit
+          value: 0
+        documentIndex: 0
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 300
+        documentIndex: 0
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 900
+        documentIndex: 1
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 300
+        documentIndex: 2
+
+  - it: runs the account lifecycle with the mail catcher and the stable Service
+    template: gate-jobs.yaml.txt
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - run
+            - /scripts/account-lifecycle.js
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BASE_URL
+            value: http://rel-user-service-web.users.svc:8080
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MAIL_CATCHER_URL
+            value: http://mailpit.mail.svc:8025
+
+  - it: runs Schemathesis over the snapshot on read-only operations only
+    template: gate-jobs.yaml.txt
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args[0]
+          value: run
+      - equal:
+          path: spec.template.spec.containers[0].args[1]
+          value: /scripts/openapi-spec.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --include-method=GET
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: ^schemathesis/schemathesis:.*@sha256:[0-9a-f]{64}$
+
+  - it: meets the restricted Pod Security profile and carries the labels that the network policies select
+    template: gate-jobs.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+        documentIndex: 1
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+        documentIndex: 2
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: gate
+        documentIndex: 0
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/instance"]
+          value: rel
+        documentIndex: 1
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+        documentIndex: 2
+
+  - it: holds the scripts and the snapshot in a ConfigMap that the Jobs mount
+    template: gate-jobs-scripts.yaml.txt
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rel-user-service-deployed-smoke
+      - exists:
+          path: data["read-only.js"]
+      - exists:
+          path: data["account-lifecycle.js"]
+      - exists:
+          path: data["load-smoke.js"]
+      - exists:
+          path: data["common.js"]
+      - matchRegex:
+          path: data["openapi-spec.yaml"]
+          pattern: '^openapi:'
+
+  - it: opens the gate pods to the web pods and DNS only, and the web pods to the gate pods
+    asserts:
+      - equal:
+          path: spec.egress[0].ports[0].port
+          value: 8080
+        template: gate-jobs-networkpolicy.yaml.txt
+      - equal:
+          path: spec.podSelector.matchExpressions[0].values
+          value:
+            - gate
+            - analysis
+        template: gate-jobs-networkpolicy.yaml.txt
+      - notExists:
+          path: spec.ingress
+        template: gate-jobs-networkpolicy.yaml.txt
+      - equal:
+          path: spec.egress[2].ports[0].port
+          value: 8025
+        template: gate-jobs-networkpolicy.yaml.txt
+      - equal:
+          path: spec.ingress[0].from[1].podSelector.matchExpressions[0].values
+          value:
+            - gate
+            - analysis
+        template: networkpolicy.yaml.txt
+        documentSelector:
+          path: metadata.name
+          value: rel-user-service-web
+
+  - it: renders no Job while the gate is off
+    template: gate-jobs.yaml.txt
+    set:
+      gate.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no Job for a lane that is switched off
+    template: gate-jobs.yaml.txt
+    set:
+      gate.lanes.schemathesis.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: refuses a lane that the chart does not define (an undeclared Job)
+    template: gate-jobs.yaml.txt
+    set:
+      gate.lanes.extra.enabled: true
+      gate.lanes.extra.deadlineSeconds: 60
+    asserts:
+      - failedTemplate:
+          errorPattern: gate.lanes.extra is not a lane of the chart
+
+  - it: refuses a lane without a deadline
+    template: gate-jobs.yaml.txt
+    set:
+      gate.lanes.k6-smoke.deadlineSeconds: null
+    asserts:
+      - failedTemplate:
+          errorPattern: deadlineSeconds is required
+
+  - it: refuses the smoke lane without a mail catcher
+    template: gate-jobs.yaml.txt
+    set:
+      gate.lanes.smoke.mailCatcherUrl: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: mailCatcherUrl is required

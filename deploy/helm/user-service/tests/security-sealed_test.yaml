@@ -1,0 +1,43 @@
+suite: sealed secrets that lack a credential
+templates:
+  - secrets.yaml.txt
+# This suite starts from the local values, which carry no encrypted data, because helm-unittest merges a `set` into the
+# values and cannot remove a key of the production values.
+values:
+  - ../values-local.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: refuses a SealedSecret without a required credential
+    set:
+      sealedSecrets.enabled: true
+      sealedSecrets.secret.encryptedData.APP_SECRET: AgPlaceholderReplaceWithKubesealOutput
+    asserts:
+      - failedTemplate:
+          errorPattern: lacks DATABASE_URL
+
+  - it: refuses an empty encryptedData
+    set:
+      sealedSecrets.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: sealedSecrets.secret.encryptedData is empty
+
+  - it: refuses a key pair without its public half
+    set:
+      sealedSecrets.enabled: true
+      keys.jwt.existingSecret: rel-jwt-keys
+      sealedSecrets.secret.encryptedData:
+        DATABASE_URL: AgPlaceholderReplaceWithKubesealOutput
+        DATABASE_MIGRATION_URL: AgPlaceholderReplaceWithKubesealOutput
+        APP_SECRET: AgPlaceholderReplaceWithKubesealOutput
+        OAUTH_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+        TWO_FACTOR_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+        MAIL_PAYLOAD_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+        VALKEY_URL: AgPlaceholderReplaceWithKubesealOutput
+      sealedSecrets.keys.jwt.encryptedData:
+        private.pem: AgPlaceholderReplaceWithKubesealOutput
+    asserts:
+      - failedTemplate:
+          errorPattern: lacks public.pem

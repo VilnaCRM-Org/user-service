@@ -1,30 +1,26 @@
 import ScenariosBuilder from './scenariosBuilder.js';
-import ThresholdsBuilder from './thesholdsBuilder.js';
+import ThresholdsBuilder from './thresholdsBuilder.js';
 
 export default class ScenarioUtils {
   constructor(utils, scenarioName) {
     this.utils = utils;
     this.config = utils.getConfig();
+    this.scenarioName = scenarioName;
     this.smokeConfig = this.config.endpoints[scenarioName].smoke;
     this.averageConfig = this.config.endpoints[scenarioName].average;
     this.stressConfig = this.config.endpoints[scenarioName].stress;
     this.spikeConfig = this.config.endpoints[scenarioName].spike;
-    this.setupTimeout = this.config.endpoints[scenarioName].setupTimeoutInMinutes + 'm';
-    this.teardownTimeout = this.config.endpoints[scenarioName].teardownTimeoutInMinutes + 'm';
     this.delay = this.config.delayBetweenScenarios;
-    this.averageTestStartTime = 0;
-    this.stressTestStartTime = 0;
-    this.spikeTestStartTime = 0;
+    // Start time of the next selected profile: each profile starts after the selected ones before it and the pause.
+    this.nextStartTime = 0;
   }
 
   getOptions() {
     return {
-      setupTimeout: this.setupTimeout,
-      teardownTimeout: this.teardownTimeout,
-      insecureSkipTLSVerify: true,
+      setupTimeout: `${this.config.endpoints[this.scenarioName].setupTimeoutInMinutes ?? 1}m`,
+      teardownTimeout: `${this.config.endpoints[this.scenarioName].teardownTimeoutInMinutes ?? 1}m`,
       scenarios: this.getScenarios(),
       thresholds: this.getThresholds(),
-      batchPerHost: this.config.batchSize,
     };
   }
 
@@ -47,38 +43,34 @@ export default class ScenarioUtils {
   }
 
   addSmokeScenario(scenariosBuilder) {
-    scenariosBuilder.addSmokeScenario(this.smokeConfig);
-    this.averageTestStartTime = this.smokeConfig.duration + this.delay;
+    scenariosBuilder.addSmokeScenario(this.smokeConfig, this.nextStartTime);
+    this.advanceStartTime(this.smokeConfig.duration);
   }
 
   addAverageScenario(scenariosBuilder) {
-    scenariosBuilder.addAverageScenario(this.averageConfig, this.averageTestStartTime);
-    this.stressTestStartTime =
-      this.averageTestStartTime +
-      this.averageConfig.duration.rise +
-      this.averageConfig.duration.plateau +
-      this.averageConfig.duration.fall +
-      this.delay;
+    const { rise, plateau, fall } = this.averageConfig.duration;
+    scenariosBuilder.addAverageScenario(this.averageConfig, this.nextStartTime);
+    this.advanceStartTime(rise + plateau + fall);
   }
 
   addStressScenario(scenariosBuilder) {
-    scenariosBuilder.addStressScenario(this.stressConfig, this.stressTestStartTime);
-    this.spikeTestStartTime =
-      this.stressTestStartTime +
-      this.stressConfig.duration.rise +
-      this.stressConfig.duration.plateau +
-      this.stressConfig.duration.fall +
-      this.delay;
+    const { rise, plateau, fall } = this.stressConfig.duration;
+    scenariosBuilder.addStressScenario(this.stressConfig, this.nextStartTime);
+    this.advanceStartTime(rise + plateau + fall);
   }
 
   addSpikeScenario(scenariosBuilder) {
-    scenariosBuilder.addSpikeScenario(this.spikeConfig, this.spikeTestStartTime);
+    const { rise, fall } = this.spikeConfig.duration;
+    scenariosBuilder.addSpikeScenario(this.spikeConfig, this.nextStartTime);
+    this.advanceStartTime(rise + fall);
+  }
+
+  advanceStartTime(profileDuration) {
+    this.nextStartTime += profileDuration + this.delay;
   }
 
   getThresholds() {
     const thresholdsBuilder = new ThresholdsBuilder();
-    const disableDurationThresholds =
-      this.utils.getCLIVariable('disable_duration_thresholds') === 'true';
     const thresholdConfigs = {
       run_smoke: { name: 'smoke', config: this.smokeConfig },
       run_average: { name: 'average', config: this.averageConfig },
@@ -89,10 +81,27 @@ export default class ScenarioUtils {
     Object.keys(thresholdConfigs).forEach(key => {
       if (this.utils.getCLIVariable(key) !== 'false') {
         const { name, config } = thresholdConfigs[key];
-        thresholdsBuilder.addThreshold(name, config, disableDurationThresholds);
+        thresholdsBuilder.addThreshold(name, config);
       }
     });
 
-    return thresholdsBuilder.build();
+    return this.addP95Budgets(thresholdsBuilder.build(), thresholdConfigs);
+  }
+
+  /**
+   * Adds the p95 budget of each selected profile next to its p99 budget (the error budget is the `checks` rate
+   * of the same builder). A profile may state `p95`; otherwise the budget is 70 % of its p99 budget, so that a
+   * tail that only just fits the p99 budget does not hide a slow median.
+   */
+  addP95Budgets(thresholds, thresholdConfigs) {
+    Object.keys(thresholdConfigs).forEach(key => {
+      if (this.utils.getCLIVariable(key) !== 'false') {
+        const { name, config } = thresholdConfigs[key];
+        const p95 = config.p95 ?? Math.round(config.threshold * 0.7);
+        thresholds[`http_req_duration{test_type:${name}}`].push(`p(95)<${p95}`);
+      }
+    });
+
+    return thresholds;
   }
 }

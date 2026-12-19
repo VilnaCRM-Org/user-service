@@ -1,170 +1,260 @@
+"Query root."
 type Query {
-  node(id: ID!): Node
   authPayload(id: ID!): AuthPayload
   authPayloads(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
     "Returns the first n elements from the list."
-    first: Int
-
+    first: Int,
     "Returns the last n elements from the list."
     last: Int
-
-    "Returns the elements in the list that come before the specified cursor."
-    before: String
-
-    "Returns the elements in the list that come after the specified cursor."
-    after: String
   ): AuthPayloadCursorConnection
   emptyResponse(id: ID!): EmptyResponse
   emptyResponses(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
     "Returns the first n elements from the list."
-    first: Int
-
+    first: Int,
     "Returns the last n elements from the list."
     last: Int
-
-    "Returns the elements in the list that come before the specified cursor."
-    before: String
-
-    "Returns the elements in the list that come after the specified cursor."
-    after: String
   ): EmptyResponseCursorConnection
   healthCheck(id: ID!): HealthCheck
   healthChecks(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
     "Returns the first n elements from the list."
-    first: Int
-
+    first: Int,
     "Returns the last n elements from the list."
     last: Int
-
-    "Returns the elements in the list that come before the specified cursor."
-    before: String
-
-    "Returns the elements in the list that come after the specified cursor."
-    after: String
   ): HealthCheckCursorConnection
-
-  """
-  Read model of a linked social provider, as shown to its owner.
-  
-  It deliberately carries neither the provider account id nor any token.
-  """
-  socialIdentity(id: ID!): SocialIdentity
-
+  meUser: User
+  "Fetches an object given its ID."
+  node(
+    "ID of the object."
+    id: ID!
+  ): Node
   """
   Read model of a linked social provider, as shown to its owner.
   
   It deliberately carries neither the provider account id nor any token.
   """
   socialIdentities(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
     "Returns the first n elements from the list."
-    first: Int
-
+    first: Int,
     "Returns the last n elements from the list."
     last: Int
-
-    "Returns the elements in the list that come before the specified cursor."
-    before: String
-
-    "Returns the elements in the list that come after the specified cursor."
-    after: String
   ): SocialIdentityCursorConnection
-
+  """
+  Read model of a linked social provider, as shown to its owner.
+  
+  It deliberately carries neither the provider account id nor any token.
+  """
+  socialIdentity(id: ID!): SocialIdentity
   user(id: ID!): User
   users(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
     "Returns the first n elements from the list."
-    first: Int
-
+    first: Int,
     "Returns the last n elements from the list."
     last: Int
-
-    "Returns the elements in the list that come before the specified cursor."
-    before: String
-
-    "Returns the elements in the list that come after the specified cursor."
-    after: String
   ): UserCursorConnection
-  meUser: User
 }
+
+"Mutation root."
+type Mutation {
+  "CancelEmailChanges a User."
+  cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload
+  "CompleteTwoFactors a AuthPayload."
+  completeTwoFactorUser(input: completeTwoFactorUserInput!): completeTwoFactorUserPayload
+  "ConfirmEmailChanges a User."
+  confirmEmailChangeUser(input: confirmEmailChangeUserInput!): confirmEmailChangeUserPayload
+  "ConfirmPasswordResets a User."
+  confirmPasswordResetUser(input: confirmPasswordResetUserInput!): confirmPasswordResetUserPayload
+  "ConfirmTwoFactors a AuthPayload."
+  confirmTwoFactorUser(input: confirmTwoFactorUserInput!): confirmTwoFactorUserPayload
+  "Confirms a User."
+  confirmUser(input: confirmUserInput!): confirmUserPayload
+  "Creates a EmptyResponse."
+  createEmptyResponse(input: createEmptyResponseInput!): createEmptyResponsePayload
+  "Creates a HealthCheck."
+  createHealthCheck(input: createHealthCheckInput!): createHealthCheckPayload
+  "Creates a User."
+  createUser(input: createUserInput!): createUserPayload
+  "Deletes a EmptyResponse."
+  deleteEmptyResponse(input: deleteEmptyResponseInput!): deleteEmptyResponsePayload
+  "Deletes a HealthCheck."
+  deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
+  "Deletes a User."
+  deleteUser(input: deleteUserInput!): deleteUserPayload
+  "DisableTwoFactors a AuthPayload."
+  disableTwoFactorUser(input: disableTwoFactorUserInput!): disableTwoFactorUserPayload
+  "Verifies WebAuthn attestation and stores a passkey for the authenticated user."
+  passkeyRegistrationCompleteUser(input: passkeyRegistrationCompleteUserInput!): passkeyRegistrationCompleteUserPayload
+  "Creates WebAuthn public key creation options for the authenticated user."
+  passkeyRegistrationOptionsUser(input: passkeyRegistrationOptionsUserInput!): passkeyRegistrationOptionsUserPayload
+  "Verifies WebAuthn assertion and returns authentication data."
+  passkeySignInCompleteUser(input: passkeySignInCompleteUserInput!): passkeySignInCompleteUserPayload
+  "Creates WebAuthn public key request options for passkey sign-in."
+  passkeySignInOptionsUser(input: passkeySignInOptionsUserInput!): passkeySignInOptionsUserPayload
+  "Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
+  passkeySignUpCompleteUser(input: passkeySignUpCompleteUserInput!): passkeySignUpCompleteUserPayload
+  "Creates WebAuthn public key creation options for a new passkey-backed account."
+  passkeySignUpOptionsUser(input: passkeySignUpOptionsUserInput!): passkeySignUpOptionsUserPayload
+  "RefreshTokens a AuthPayload."
+  refreshTokenUser(input: refreshTokenUserInput!): refreshTokenUserPayload
+  "RegenerateRecoveryCodess a AuthPayload."
+  regenerateRecoveryCodesUser(input: regenerateRecoveryCodesUserInput!): regenerateRecoveryCodesUserPayload
+  "RemoveAvatars a User."
+  removeAvatarUser(input: removeAvatarUserInput!): removeAvatarUserPayload
+  "RequestPasswordResets a User."
+  requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
+  "ResendEmailTos a User."
+  resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
+  "SetPasswords a User."
+  setPasswordUser(input: setPasswordUserInput!): setPasswordUserPayload
+  "SetupTwoFactors a AuthPayload."
+  setupTwoFactorUser(input: setupTwoFactorUserInput!): setupTwoFactorUserPayload
+  "SignIns a AuthPayload."
+  signInUser(input: signInUserInput!): signInUserPayload
+  "SignOutAlls a AuthPayload."
+  signOutAllUser(input: signOutAllUserInput!): signOutAllUserPayload
+  "SignOuts a AuthPayload."
+  signOutUser(input: signOutUserInput!): signOutUserPayload
+  "UnlinkSocialIdentitys a AuthPayload."
+  unlinkSocialIdentityUser(input: unlinkSocialIdentityUserInput!): unlinkSocialIdentityUserPayload
+  "Updates a EmptyResponse."
+  updateEmptyResponse(input: updateEmptyResponseInput!): updateEmptyResponsePayload
+  "Updates a HealthCheck."
+  updateHealthCheck(input: updateHealthCheckInput!): updateHealthCheckPayload
+  "Updates a User."
+  updateUser(input: updateUserInput!): updateUserPayload
+}
+
+type AuthPayload implements Node {
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Cursor connection of a resource."
+type AuthPayloadCursorConnection {
+  "The edges of the page."
+  edges: [AuthPayloadEdge]
+  "The page."
+  pageInfo: AuthPayloadPageInfo!
+  "The number of items of the whole collection."
+  totalCount: Int!
+}
+
+"Edge of a resource."
+type AuthPayloadEdge {
+  "The offset cursor of the item."
+  cursor: String!
+  "The item."
+  node: AuthPayload
+}
+
+"Information about the current page."
+type AuthPayloadPageInfo {
+  "Cursor of the last item."
+  endCursor: String
+  "Whether an item follows the page."
+  hasNextPage: Boolean!
+  "Whether an item precedes the page."
+  hasPreviousPage: Boolean!
+  "Cursor of the first item."
+  startCursor: String
+}
+
+type EmptyResponse implements Node {
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Cursor connection of a resource."
+type EmptyResponseCursorConnection {
+  "The edges of the page."
+  edges: [EmptyResponseEdge]
+  "The page."
+  pageInfo: EmptyResponsePageInfo!
+  "The number of items of the whole collection."
+  totalCount: Int!
+}
+
+"Edge of a resource."
+type EmptyResponseEdge {
+  "The offset cursor of the item."
+  cursor: String!
+  "The item."
+  node: EmptyResponse
+}
+
+"Information about the current page."
+type EmptyResponsePageInfo {
+  "Cursor of the last item."
+  endCursor: String
+  "Whether an item follows the page."
+  hasNextPage: Boolean!
+  "Whether an item precedes the page."
+  hasPreviousPage: Boolean!
+  "Cursor of the first item."
+  startCursor: String
+}
+
+type HealthCheck implements Node {
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Cursor connection of a resource."
+type HealthCheckCursorConnection {
+  "The edges of the page."
+  edges: [HealthCheckEdge]
+  "The page."
+  pageInfo: HealthCheckPageInfo!
+  "The number of items of the whole collection."
+  totalCount: Int!
+}
+
+"Edge of a resource."
+type HealthCheckEdge {
+  "The offset cursor of the item."
+  cursor: String!
+  "The item."
+  node: HealthCheck
+}
+
+"Information about the current page."
+type HealthCheckPageInfo {
+  "Cursor of the last item."
+  endCursor: String
+  "Whether an item follows the page."
+  hasNextPage: Boolean!
+  "Whether an item precedes the page."
+  hasPreviousPage: Boolean!
+  "Cursor of the first item."
+  startCursor: String
+}
+
+"The `Iterable` scalar type represents an array or a Traversable with any kind of data."
+scalar Iterable
 
 "A node, according to the Relay specification."
 interface Node {
   "The id of this node."
   id: ID!
-}
-
-type AuthPayload implements Node {
-  id: ID!
-}
-
-"Cursor connection for AuthPayload."
-type AuthPayloadCursorConnection {
-  edges: [AuthPayloadEdge]
-  pageInfo: AuthPayloadPageInfo!
-  totalCount: Int!
-}
-
-"Edge of AuthPayload."
-type AuthPayloadEdge {
-  node: AuthPayload
-  cursor: String!
-}
-
-"Information about the current page."
-type AuthPayloadPageInfo {
-  endCursor: String
-  startCursor: String
-  hasNextPage: Boolean!
-  hasPreviousPage: Boolean!
-}
-
-type EmptyResponse implements Node {
-  id: ID!
-}
-
-"Cursor connection for EmptyResponse."
-type EmptyResponseCursorConnection {
-  edges: [EmptyResponseEdge]
-  pageInfo: EmptyResponsePageInfo!
-  totalCount: Int!
-}
-
-"Edge of EmptyResponse."
-type EmptyResponseEdge {
-  node: EmptyResponse
-  cursor: String!
-}
-
-"Information about the current page."
-type EmptyResponsePageInfo {
-  endCursor: String
-  startCursor: String
-  hasNextPage: Boolean!
-  hasPreviousPage: Boolean!
-}
-
-type HealthCheck implements Node {
-  id: ID!
-}
-
-"Cursor connection for HealthCheck."
-type HealthCheckCursorConnection {
-  edges: [HealthCheckEdge]
-  pageInfo: HealthCheckPageInfo!
-  totalCount: Int!
-}
-
-"Edge of HealthCheck."
-type HealthCheckEdge {
-  node: HealthCheck
-  cursor: String!
-}
-
-"Information about the current page."
-type HealthCheckPageInfo {
-  endCursor: String
-  startCursor: String
-  hasNextPage: Boolean!
-  hasPreviousPage: Boolean!
 }
 
 """
@@ -173,205 +263,101 @@ Read model of a linked social provider, as shown to its owner.
 It deliberately carries neither the provider account id nor any token.
 """
 type SocialIdentity implements Node {
-  id: ID!
-  provider: String!
-  createdAt: String!
-  lastUsedAt: String!
   _id: String!
+  createdAt: String!
+  id: ID!
+  lastUsedAt: String!
+  provider: String!
 }
 
-"Cursor connection for SocialIdentity."
+"Cursor connection of a resource."
 type SocialIdentityCursorConnection {
+  "The edges of the page."
   edges: [SocialIdentityEdge]
+  "The page."
   pageInfo: SocialIdentityPageInfo!
+  "The number of items of the whole collection."
   totalCount: Int!
 }
 
-"Edge of SocialIdentity."
+"Edge of a resource."
 type SocialIdentityEdge {
-  node: SocialIdentity
+  "The offset cursor of the item."
   cursor: String!
+  "The item."
+  node: SocialIdentity
 }
 
 "Information about the current page."
 type SocialIdentityPageInfo {
+  "Cursor of the last item."
   endCursor: String
-  startCursor: String
+  "Whether an item follows the page."
   hasNextPage: Boolean!
+  "Whether an item precedes the page."
   hasPreviousPage: Boolean!
+  "Cursor of the first item."
+  startCursor: String
 }
 
 type User implements Node {
-  id: ID!
+  avatarUrl: String
   confirmed: Boolean!
-  twoFactorEnabled: Boolean
-
+  email: String!
   "Whether the account has a password set (false for social sign-in only accounts)."
   hasPassword: Boolean
-
-  pendingEmail: String
-  avatarUrl: String
-  email: String!
+  id: ID!
   initials: String!
+  pendingEmail: String
+  twoFactorEnabled: Boolean
 }
 
-"Cursor connection for User."
+"Cursor connection of a resource."
 type UserCursorConnection {
+  "The edges of the page."
   edges: [UserEdge]
+  "The page."
   pageInfo: UserPageInfo!
+  "The number of items of the whole collection."
   totalCount: Int!
 }
 
-"Edge of User."
+"Edge of a resource."
 type UserEdge {
-  node: User
+  "The offset cursor of the item."
   cursor: String!
+  "The item."
+  node: User
 }
 
 "Information about the current page."
 type UserPageInfo {
+  "Cursor of the last item."
   endCursor: String
-  startCursor: String
+  "Whether an item follows the page."
   hasNextPage: Boolean!
+  "Whether an item precedes the page."
   hasPreviousPage: Boolean!
+  "Cursor of the first item."
+  startCursor: String
 }
 
-type Mutation {
-  "SignIns a AuthPayload."
-  signInUser(input: signInUserInput!): signInUserPayload
-
-  "CompleteTwoFactors a AuthPayload."
-  completeTwoFactorUser(input: completeTwoFactorUserInput!): completeTwoFactorUserPayload
-
-  "RefreshTokens a AuthPayload."
-  refreshTokenUser(input: refreshTokenUserInput!): refreshTokenUserPayload
-
-  "SetupTwoFactors a AuthPayload."
-  setupTwoFactorUser(input: setupTwoFactorUserInput!): setupTwoFactorUserPayload
-
-  "ConfirmTwoFactors a AuthPayload."
-  confirmTwoFactorUser(input: confirmTwoFactorUserInput!): confirmTwoFactorUserPayload
-
-  "DisableTwoFactors a AuthPayload."
-  disableTwoFactorUser(input: disableTwoFactorUserInput!): disableTwoFactorUserPayload
-
-  "RegenerateRecoveryCodess a AuthPayload."
-  regenerateRecoveryCodesUser(input: regenerateRecoveryCodesUserInput!): regenerateRecoveryCodesUserPayload
-
-  "SignOuts a AuthPayload."
-  signOutUser(input: signOutUserInput!): signOutUserPayload
-
-  "SignOutAlls a AuthPayload."
-  signOutAllUser(input: signOutAllUserInput!): signOutAllUserPayload
-
-  "Creates WebAuthn public key creation options for a new passkey-backed account."
-  passkeySignUpOptionsUser(input: passkeySignUpOptionsUserInput!): passkeySignUpOptionsUserPayload
-
-  "Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
-  passkeySignUpCompleteUser(input: passkeySignUpCompleteUserInput!): passkeySignUpCompleteUserPayload
-
-  "Creates WebAuthn public key request options for passkey sign-in."
-  passkeySignInOptionsUser(input: passkeySignInOptionsUserInput!): passkeySignInOptionsUserPayload
-
-  "Verifies WebAuthn assertion and returns authentication data."
-  passkeySignInCompleteUser(input: passkeySignInCompleteUserInput!): passkeySignInCompleteUserPayload
-
-  "Creates WebAuthn public key creation options for the authenticated user."
-  passkeyRegistrationOptionsUser(input: passkeyRegistrationOptionsUserInput!): passkeyRegistrationOptionsUserPayload
-
-  "Verifies WebAuthn attestation and stores a passkey for the authenticated user."
-  passkeyRegistrationCompleteUser(input: passkeyRegistrationCompleteUserInput!): passkeyRegistrationCompleteUserPayload
-
-  "UnlinkSocialIdentitys a AuthPayload."
-  unlinkSocialIdentityUser(input: unlinkSocialIdentityUserInput!): unlinkSocialIdentityUserPayload
-
-  "Updates a EmptyResponse."
-  updateEmptyResponse(input: updateEmptyResponseInput!): updateEmptyResponsePayload
-
-  "Deletes a EmptyResponse."
-  deleteEmptyResponse(input: deleteEmptyResponseInput!): deleteEmptyResponsePayload
-
-  "Creates a EmptyResponse."
-  createEmptyResponse(input: createEmptyResponseInput!): createEmptyResponsePayload
-
-  "Updates a HealthCheck."
-  updateHealthCheck(input: updateHealthCheckInput!): updateHealthCheckPayload
-
-  "Deletes a HealthCheck."
-  deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
-
-  "Creates a HealthCheck."
-  createHealthCheck(input: createHealthCheckInput!): createHealthCheckPayload
-
-  "Deletes a User."
-  deleteUser(input: deleteUserInput!): deleteUserPayload
-
-  "Confirms a User."
-  confirmUser(input: confirmUserInput!): confirmUserPayload
-
-  "Creates a User."
-  createUser(input: createUserInput!): createUserPayload
-
-  "Updates a User."
-  updateUser(input: updateUserInput!): updateUserPayload
-
-  "SetPasswords a User."
-  setPasswordUser(input: setPasswordUserInput!): setPasswordUserPayload
-
-  "ConfirmEmailChanges a User."
-  confirmEmailChangeUser(input: confirmEmailChangeUserInput!): confirmEmailChangeUserPayload
-
-  "CancelEmailChanges a User."
-  cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload
-
-  "ResendEmailTos a User."
-  resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
-
-  "RemoveAvatars a User."
-  removeAvatarUser(input: removeAvatarUserInput!): removeAvatarUserPayload
-
-  "RequestPasswordResets a User."
-  requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
-
-  "ConfirmPasswordResets a User."
-  confirmPasswordResetUser(input: confirmPasswordResetUserInput!): confirmPasswordResetUserPayload
-}
-
-"SignIns a AuthPayload."
-input signInUserInput {
+"CancelEmailChanges a User."
+input cancelEmailChangeUserInput {
   clientMutationId: String
-  email: String!
-  password: String!
-  rememberMe: Boolean
+  token: String!
 }
 
-"SignIns a AuthPayload."
-type signInUserPayload {
-  user: signInUserPayloadData
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayload {
   clientMutationId: String
+  user: cancelEmailChangeUserPayloadData
 }
 
-"SignIns a AuthPayload."
-type signInUserPayloadData implements Node {
+"CancelEmailChanges a User."
+type cancelEmailChangeUserPayloadData implements Node {
   id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
 }
-
-"The `Iterable` scalar type represents an array or a Traversable with any kind of data."
-scalar Iterable
 
 "CompleteTwoFactors a AuthPayload."
 input completeTwoFactorUserInput {
@@ -382,88 +368,57 @@ input completeTwoFactorUserInput {
 
 "CompleteTwoFactors a AuthPayload."
 type completeTwoFactorUserPayload {
-  user: completeTwoFactorUserPayloadData
   clientMutationId: String
+  user: completeTwoFactorUserPayloadData
 }
 
 "CompleteTwoFactors a AuthPayload."
 type completeTwoFactorUserPayloadData implements Node {
-  id: ID!
   _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
   accessToken: String
-  refreshToken: String
-  pendingSessionId: String
   challengeId: String
-  publicKey: Iterable
   credentialId: String
+  id: ID!
   otpauthUri: String
-  secret: String
+  pendingSessionId: String
+  publicKey: Iterable
   recoveryCodes: Iterable!
   recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
   warning: String
 }
 
-"RefreshTokens a AuthPayload."
-input refreshTokenUserInput {
+"ConfirmEmailChanges a User."
+input confirmEmailChangeUserInput {
   clientMutationId: String
-  refreshToken: String!
+  token: String!
 }
 
-"RefreshTokens a AuthPayload."
-type refreshTokenUserPayload {
-  user: refreshTokenUserPayloadData
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayload {
   clientMutationId: String
+  user: confirmEmailChangeUserPayloadData
 }
 
-"RefreshTokens a AuthPayload."
-type refreshTokenUserPayloadData implements Node {
+"ConfirmEmailChanges a User."
+type confirmEmailChangeUserPayloadData implements Node {
   id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
 }
 
-"SetupTwoFactors a AuthPayload."
-input setupTwoFactorUserInput {
+"ConfirmPasswordResets a User."
+input confirmPasswordResetUserInput {
   clientMutationId: String
+  newPassword: String!
+  token: String!
 }
 
-"SetupTwoFactors a AuthPayload."
-type setupTwoFactorUserPayload {
-  user: setupTwoFactorUserPayloadData
+"ConfirmPasswordResets a User."
+type confirmPasswordResetUserPayload {
   clientMutationId: String
-}
-
-"SetupTwoFactors a AuthPayload."
-type setupTwoFactorUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
+  user: User
 }
 
 "ConfirmTwoFactors a AuthPayload."
@@ -474,461 +429,27 @@ input confirmTwoFactorUserInput {
 
 "ConfirmTwoFactors a AuthPayload."
 type confirmTwoFactorUserPayload {
-  user: confirmTwoFactorUserPayloadData
   clientMutationId: String
+  user: confirmTwoFactorUserPayloadData
 }
 
 "ConfirmTwoFactors a AuthPayload."
 type confirmTwoFactorUserPayloadData implements Node {
-  id: ID!
   _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
   accessToken: String
-  refreshToken: String
-  pendingSessionId: String
   challengeId: String
-  publicKey: Iterable
   credentialId: String
+  id: ID!
   otpauthUri: String
-  secret: String
+  pendingSessionId: String
+  publicKey: Iterable
   recoveryCodes: Iterable!
   recoveryCodesRemaining: Int
-  warning: String
-}
-
-"DisableTwoFactors a AuthPayload."
-input disableTwoFactorUserInput {
-  clientMutationId: String
-  twoFactorCode: String!
-}
-
-"DisableTwoFactors a AuthPayload."
-type disableTwoFactorUserPayload {
-  user: disableTwoFactorUserPayloadData
-  clientMutationId: String
-}
-
-"DisableTwoFactors a AuthPayload."
-type disableTwoFactorUserPayloadData implements Node {
-  id: ID!
-  _id: String!
+  refreshToken: String
+  secret: String
   success: Boolean!
   twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
   warning: String
-}
-
-"RegenerateRecoveryCodess a AuthPayload."
-input regenerateRecoveryCodesUserInput {
-  clientMutationId: String
-}
-
-"RegenerateRecoveryCodess a AuthPayload."
-type regenerateRecoveryCodesUserPayload {
-  user: regenerateRecoveryCodesUserPayloadData
-  clientMutationId: String
-}
-
-"RegenerateRecoveryCodess a AuthPayload."
-type regenerateRecoveryCodesUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"SignOuts a AuthPayload."
-input signOutUserInput {
-  clientMutationId: String
-}
-
-"SignOuts a AuthPayload."
-type signOutUserPayload {
-  user: signOutUserPayloadData
-  clientMutationId: String
-}
-
-"SignOuts a AuthPayload."
-type signOutUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"SignOutAlls a AuthPayload."
-input signOutAllUserInput {
-  clientMutationId: String
-}
-
-"SignOutAlls a AuthPayload."
-type signOutAllUserPayload {
-  user: signOutAllUserPayloadData
-  clientMutationId: String
-}
-
-"SignOutAlls a AuthPayload."
-type signOutAllUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"Creates WebAuthn public key creation options for a new passkey-backed account."
-input passkeySignUpOptionsUserInput {
-  clientMutationId: String
-  email: String!
-  initials: String!
-  displayName: String
-}
-
-"Creates WebAuthn public key creation options for a new passkey-backed account."
-type passkeySignUpOptionsUserPayload {
-  user: passkeySignUpOptionsUserPayloadData
-  clientMutationId: String
-}
-
-"Creates WebAuthn public key creation options for a new passkey-backed account."
-type passkeySignUpOptionsUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
-input passkeySignUpCompleteUserInput {
-  clientMutationId: String
-  challengeId: String!
-  credential: Iterable!
-  label: String
-  rememberMe: Boolean
-}
-
-"Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
-type passkeySignUpCompleteUserPayload {
-  user: passkeySignUpCompleteUserPayloadData
-  clientMutationId: String
-}
-
-"Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
-type passkeySignUpCompleteUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"Creates WebAuthn public key request options for passkey sign-in."
-input passkeySignInOptionsUserInput {
-  clientMutationId: String
-  email: String!
-  rememberMe: Boolean
-}
-
-"Creates WebAuthn public key request options for passkey sign-in."
-type passkeySignInOptionsUserPayload {
-  user: passkeySignInOptionsUserPayloadData
-  clientMutationId: String
-}
-
-"Creates WebAuthn public key request options for passkey sign-in."
-type passkeySignInOptionsUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"Verifies WebAuthn assertion and returns authentication data."
-input passkeySignInCompleteUserInput {
-  clientMutationId: String
-  challengeId: String!
-  credential: Iterable!
-}
-
-"Verifies WebAuthn assertion and returns authentication data."
-type passkeySignInCompleteUserPayload {
-  user: passkeySignInCompleteUserPayloadData
-  clientMutationId: String
-}
-
-"Verifies WebAuthn assertion and returns authentication data."
-type passkeySignInCompleteUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"Creates WebAuthn public key creation options for the authenticated user."
-input passkeyRegistrationOptionsUserInput {
-  clientMutationId: String
-}
-
-"Creates WebAuthn public key creation options for the authenticated user."
-type passkeyRegistrationOptionsUserPayload {
-  user: passkeyRegistrationOptionsUserPayloadData
-  clientMutationId: String
-}
-
-"Creates WebAuthn public key creation options for the authenticated user."
-type passkeyRegistrationOptionsUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"Verifies WebAuthn attestation and stores a passkey for the authenticated user."
-input passkeyRegistrationCompleteUserInput {
-  clientMutationId: String
-  challengeId: String!
-  credential: Iterable!
-  label: String
-}
-
-"Verifies WebAuthn attestation and stores a passkey for the authenticated user."
-type passkeyRegistrationCompleteUserPayload {
-  user: passkeyRegistrationCompleteUserPayloadData
-  clientMutationId: String
-}
-
-"Verifies WebAuthn attestation and stores a passkey for the authenticated user."
-type passkeyRegistrationCompleteUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"UnlinkSocialIdentitys a AuthPayload."
-input unlinkSocialIdentityUserInput {
-  clientMutationId: String
-  provider: String!
-  twoFactorCode: String
-}
-
-"UnlinkSocialIdentitys a AuthPayload."
-type unlinkSocialIdentityUserPayload {
-  user: unlinkSocialIdentityUserPayloadData
-  clientMutationId: String
-}
-
-"UnlinkSocialIdentitys a AuthPayload."
-type unlinkSocialIdentityUserPayloadData implements Node {
-  id: ID!
-  _id: String!
-  success: Boolean!
-  twoFactorEnabled: Boolean
-  accessToken: String
-  refreshToken: String
-  pendingSessionId: String
-  challengeId: String
-  publicKey: Iterable
-  credentialId: String
-  otpauthUri: String
-  secret: String
-  recoveryCodes: Iterable!
-  recoveryCodesRemaining: Int
-  warning: String
-}
-
-"Updates a EmptyResponse."
-input updateEmptyResponseInput {
-  id: ID!
-  clientMutationId: String
-}
-
-"Updates a EmptyResponse."
-type updateEmptyResponsePayload {
-  emptyResponse: EmptyResponse
-  clientMutationId: String
-}
-
-"Deletes a EmptyResponse."
-input deleteEmptyResponseInput {
-  id: ID!
-  clientMutationId: String
-}
-
-"Deletes a EmptyResponse."
-type deleteEmptyResponsePayload {
-  emptyResponse: EmptyResponse
-  clientMutationId: String
-}
-
-"Creates a EmptyResponse."
-input createEmptyResponseInput {
-  clientMutationId: String
-}
-
-"Creates a EmptyResponse."
-type createEmptyResponsePayload {
-  emptyResponse: EmptyResponse
-  clientMutationId: String
-}
-
-"Updates a HealthCheck."
-input updateHealthCheckInput {
-  id: ID!
-  clientMutationId: String
-}
-
-"Updates a HealthCheck."
-type updateHealthCheckPayload {
-  healthCheck: HealthCheck
-  clientMutationId: String
-}
-
-"Deletes a HealthCheck."
-input deleteHealthCheckInput {
-  id: ID!
-  clientMutationId: String
-}
-
-"Deletes a HealthCheck."
-type deleteHealthCheckPayload {
-  healthCheck: HealthCheck
-  clientMutationId: String
-}
-
-"Creates a HealthCheck."
-input createHealthCheckInput {
-  clientMutationId: String
-}
-
-"Creates a HealthCheck."
-type createHealthCheckPayload {
-  healthCheck: HealthCheck
-  clientMutationId: String
-}
-
-"Deletes a User."
-input deleteUserInput {
-  id: ID!
-  clientMutationId: String
-}
-
-"Deletes a User."
-type deleteUserPayload {
-  user: deleteUserPayloadData
-  clientMutationId: String
-}
-
-"Deletes a User."
-type deleteUserPayloadData implements Node {
-  id: ID!
 }
 
 "Confirms a User."
@@ -939,8 +460,36 @@ input confirmUserInput {
 
 "Confirms a User."
 type confirmUserPayload {
-  user: User
   clientMutationId: String
+  user: User
+}
+
+"Input of `createEmptyResponse`."
+input createEmptyResponseInput {
+  "Echoed in the payload."
+  clientMutationId: String
+}
+
+"Payload of `createEmptyResponse`."
+type createEmptyResponsePayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  emptyResponse: EmptyResponse
+}
+
+"Input of `createHealthCheck`."
+input createHealthCheckInput {
+  "Echoed in the payload."
+  clientMutationId: String
+}
+
+"Payload of `createHealthCheck`."
+type createHealthCheckPayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  healthCheck: HealthCheck
 }
 
 "Creates a User."
@@ -953,25 +502,379 @@ input createUserInput {
 
 "Creates a User."
 type createUserPayload {
-  user: User
   clientMutationId: String
+  user: User
 }
 
-"Updates a User."
-input updateUserInput {
+"Input of `deleteEmptyResponse`."
+input deleteEmptyResponseInput {
+  "Echoed in the payload."
+  clientMutationId: String
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Payload of `deleteEmptyResponse`."
+type deleteEmptyResponsePayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  emptyResponse: EmptyResponse
+}
+
+"Input of `deleteHealthCheck`."
+input deleteHealthCheckInput {
+  "Echoed in the payload."
+  clientMutationId: String
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Payload of `deleteHealthCheck`."
+type deleteHealthCheckPayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  healthCheck: HealthCheck
+}
+
+"Deletes a User."
+input deleteUserInput {
   clientMutationId: String
   id: ID!
-  newPassword: String
-  password: String
-  email: String
-  initials: String
-  twoFactorCode: String
 }
 
-"Updates a User."
-type updateUserPayload {
-  user: User
+"Deletes a User."
+type deleteUserPayload {
   clientMutationId: String
+  user: deleteUserPayloadData
+}
+
+"Deletes a User."
+type deleteUserPayloadData implements Node {
+  id: ID!
+}
+
+"DisableTwoFactors a AuthPayload."
+input disableTwoFactorUserInput {
+  clientMutationId: String
+  twoFactorCode: String!
+}
+
+"DisableTwoFactors a AuthPayload."
+type disableTwoFactorUserPayload {
+  clientMutationId: String
+  user: disableTwoFactorUserPayloadData
+}
+
+"DisableTwoFactors a AuthPayload."
+type disableTwoFactorUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"Verifies WebAuthn attestation and stores a passkey for the authenticated user."
+input passkeyRegistrationCompleteUserInput {
+  challengeId: String!
+  clientMutationId: String
+  credential: Iterable!
+  label: String
+}
+
+"Verifies WebAuthn attestation and stores a passkey for the authenticated user."
+type passkeyRegistrationCompleteUserPayload {
+  clientMutationId: String
+  user: passkeyRegistrationCompleteUserPayloadData
+}
+
+"Verifies WebAuthn attestation and stores a passkey for the authenticated user."
+type passkeyRegistrationCompleteUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"Creates WebAuthn public key creation options for the authenticated user."
+input passkeyRegistrationOptionsUserInput {
+  clientMutationId: String
+}
+
+"Creates WebAuthn public key creation options for the authenticated user."
+type passkeyRegistrationOptionsUserPayload {
+  clientMutationId: String
+  user: passkeyRegistrationOptionsUserPayloadData
+}
+
+"Creates WebAuthn public key creation options for the authenticated user."
+type passkeyRegistrationOptionsUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"Verifies WebAuthn assertion and returns authentication data."
+input passkeySignInCompleteUserInput {
+  challengeId: String!
+  clientMutationId: String
+  credential: Iterable!
+}
+
+"Verifies WebAuthn assertion and returns authentication data."
+type passkeySignInCompleteUserPayload {
+  clientMutationId: String
+  user: passkeySignInCompleteUserPayloadData
+}
+
+"Verifies WebAuthn assertion and returns authentication data."
+type passkeySignInCompleteUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"Creates WebAuthn public key request options for passkey sign-in."
+input passkeySignInOptionsUserInput {
+  clientMutationId: String
+  email: String!
+  rememberMe: Boolean
+}
+
+"Creates WebAuthn public key request options for passkey sign-in."
+type passkeySignInOptionsUserPayload {
+  clientMutationId: String
+  user: passkeySignInOptionsUserPayloadData
+}
+
+"Creates WebAuthn public key request options for passkey sign-in."
+type passkeySignInOptionsUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
+input passkeySignUpCompleteUserInput {
+  challengeId: String!
+  clientMutationId: String
+  credential: Iterable!
+  label: String
+  rememberMe: Boolean
+}
+
+"Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
+type passkeySignUpCompleteUserPayload {
+  clientMutationId: String
+  user: passkeySignUpCompleteUserPayloadData
+}
+
+"Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
+type passkeySignUpCompleteUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"Creates WebAuthn public key creation options for a new passkey-backed account."
+input passkeySignUpOptionsUserInput {
+  clientMutationId: String
+  displayName: String
+  email: String!
+  initials: String!
+}
+
+"Creates WebAuthn public key creation options for a new passkey-backed account."
+type passkeySignUpOptionsUserPayload {
+  clientMutationId: String
+  user: passkeySignUpOptionsUserPayloadData
+}
+
+"Creates WebAuthn public key creation options for a new passkey-backed account."
+type passkeySignUpOptionsUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"RefreshTokens a AuthPayload."
+input refreshTokenUserInput {
+  clientMutationId: String
+  refreshToken: String!
+}
+
+"RefreshTokens a AuthPayload."
+type refreshTokenUserPayload {
+  clientMutationId: String
+  user: refreshTokenUserPayloadData
+}
+
+"RefreshTokens a AuthPayload."
+type refreshTokenUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"RegenerateRecoveryCodess a AuthPayload."
+input regenerateRecoveryCodesUserInput {
+  clientMutationId: String
+}
+
+"RegenerateRecoveryCodess a AuthPayload."
+type regenerateRecoveryCodesUserPayload {
+  clientMutationId: String
+  user: regenerateRecoveryCodesUserPayloadData
+}
+
+"RegenerateRecoveryCodess a AuthPayload."
+type regenerateRecoveryCodesUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"RemoveAvatars a User."
+input removeAvatarUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+"RemoveAvatars a User."
+type removeAvatarUserPayload {
+  clientMutationId: String
+  user: User
+}
+
+"RequestPasswordResets a User."
+input requestPasswordResetUserInput {
+  clientMutationId: String
+  email: String!
+}
+
+"RequestPasswordResets a User."
+type requestPasswordResetUserPayload {
+  clientMutationId: String
+  user: User
+}
+
+"ResendEmailTos a User."
+input resendEmailToUserInput {
+  clientMutationId: String
+  id: ID!
+}
+
+"ResendEmailTos a User."
+type resendEmailToUserPayload {
+  clientMutationId: String
+  user: User
 }
 
 "SetPasswords a User."
@@ -984,89 +887,219 @@ input setPasswordUserInput {
 
 "SetPasswords a User."
 type setPasswordUserPayload {
+  clientMutationId: String
   user: User
+}
+
+"SetupTwoFactors a AuthPayload."
+input setupTwoFactorUserInput {
   clientMutationId: String
 }
 
-"ConfirmEmailChanges a User."
-input confirmEmailChangeUserInput {
+"SetupTwoFactors a AuthPayload."
+type setupTwoFactorUserPayload {
   clientMutationId: String
-  token: String!
+  user: setupTwoFactorUserPayloadData
 }
 
-"ConfirmEmailChanges a User."
-type confirmEmailChangeUserPayload {
-  user: confirmEmailChangeUserPayloadData
-  clientMutationId: String
-}
-
-"ConfirmEmailChanges a User."
-type confirmEmailChangeUserPayloadData implements Node {
+"SetupTwoFactors a AuthPayload."
+type setupTwoFactorUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
   id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
 }
 
-"CancelEmailChanges a User."
-input cancelEmailChangeUserInput {
-  clientMutationId: String
-  token: String!
-}
-
-"CancelEmailChanges a User."
-type cancelEmailChangeUserPayload {
-  user: cancelEmailChangeUserPayloadData
-  clientMutationId: String
-}
-
-"CancelEmailChanges a User."
-type cancelEmailChangeUserPayloadData implements Node {
-  id: ID!
-}
-
-"ResendEmailTos a User."
-input resendEmailToUserInput {
-  clientMutationId: String
-  id: ID!
-}
-
-"ResendEmailTos a User."
-type resendEmailToUserPayload {
-  user: User
-  clientMutationId: String
-}
-
-"RemoveAvatars a User."
-input removeAvatarUserInput {
-  clientMutationId: String
-  id: ID!
-}
-
-"RemoveAvatars a User."
-type removeAvatarUserPayload {
-  user: User
-  clientMutationId: String
-}
-
-"RequestPasswordResets a User."
-input requestPasswordResetUserInput {
+"SignIns a AuthPayload."
+input signInUserInput {
   clientMutationId: String
   email: String!
+  password: String!
+  rememberMe: Boolean
 }
 
-"RequestPasswordResets a User."
-type requestPasswordResetUserPayload {
+"SignIns a AuthPayload."
+type signInUserPayload {
+  clientMutationId: String
+  user: signInUserPayloadData
+}
+
+"SignIns a AuthPayload."
+type signInUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"SignOutAlls a AuthPayload."
+input signOutAllUserInput {
+  clientMutationId: String
+}
+
+"SignOutAlls a AuthPayload."
+type signOutAllUserPayload {
+  clientMutationId: String
+  user: signOutAllUserPayloadData
+}
+
+"SignOutAlls a AuthPayload."
+type signOutAllUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"SignOuts a AuthPayload."
+input signOutUserInput {
+  clientMutationId: String
+}
+
+"SignOuts a AuthPayload."
+type signOutUserPayload {
+  clientMutationId: String
+  user: signOutUserPayloadData
+}
+
+"SignOuts a AuthPayload."
+type signOutUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"UnlinkSocialIdentitys a AuthPayload."
+input unlinkSocialIdentityUserInput {
+  clientMutationId: String
+  provider: String!
+  twoFactorCode: String
+}
+
+"UnlinkSocialIdentitys a AuthPayload."
+type unlinkSocialIdentityUserPayload {
+  clientMutationId: String
+  user: unlinkSocialIdentityUserPayloadData
+}
+
+"UnlinkSocialIdentitys a AuthPayload."
+type unlinkSocialIdentityUserPayloadData implements Node {
+  _id: String!
+  accessToken: String
+  challengeId: String
+  credentialId: String
+  id: ID!
+  otpauthUri: String
+  pendingSessionId: String
+  publicKey: Iterable
+  recoveryCodes: Iterable!
+  recoveryCodesRemaining: Int
+  refreshToken: String
+  secret: String
+  success: Boolean!
+  twoFactorEnabled: Boolean
+  warning: String
+}
+
+"Input of `updateEmptyResponse`."
+input updateEmptyResponseInput {
+  "Echoed in the payload."
+  clientMutationId: String
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Payload of `updateEmptyResponse`."
+type updateEmptyResponsePayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  emptyResponse: EmptyResponse
+}
+
+"Input of `updateHealthCheck`."
+input updateHealthCheckInput {
+  "Echoed in the payload."
+  clientMutationId: String
+  "The IRI of the resource."
+  id: ID!
+}
+
+"Payload of `updateHealthCheck`."
+type updateHealthCheckPayload {
+  "The `clientMutationId` of the input."
+  clientMutationId: String
+  "The resource, always `null`."
+  healthCheck: HealthCheck
+}
+
+"Updates a User."
+input updateUserInput {
+  clientMutationId: String
+  email: String
+  id: ID!
+  initials: String
+  newPassword: String
+  password: String
+  twoFactorCode: String
+}
+
+"Updates a User."
+type updateUserPayload {
+  clientMutationId: String
   user: User
-  clientMutationId: String
 }
 
-"ConfirmPasswordResets a User."
-input confirmPasswordResetUserInput {
-  clientMutationId: String
-  token: String!
-  newPassword: String!
-}
-
-"ConfirmPasswordResets a User."
-type confirmPasswordResetUserPayload {
-  user: User
-  clientMutationId: String
+"Directs the executor to include this field or fragment only when the `if` argument is true."
+directive @include(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+"Directs the executor to skip this field or fragment when the `if` argument is true."
+directive @skip(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+schema {
+  query: Query
+  mutation: Mutation
 }

@@ -1,43 +1,85 @@
-name: Load testing
+name: Load tests
 
 on:
   pull_request:
-    branches: ['main']
-  schedule:
-    - cron: '17 2 * * *'
-  workflow_dispatch:
+    branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
 jobs:
-  load-tests:
-    name: K6
-    runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 180 }}
-
-    env:
-      COMPOSE_PROJECT_NAME: user-service-load-tests
-      COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml:docker-compose.load-tests.yml
-      LOAD_TEST_COMPOSE_PROJECT: user-service-load-tests
-
+  changes:
+    name: Changes (Load tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The classifier of the base commit decides, so a pull request cannot skip the gates by editing it;
+        # the checked-out copy is used when there is no base (a push) or the base has none yet.
+        run: |
+          script=scripts/ci/detect-changes.sh
+          if [ -n "$BASE_SHA" ] && git show "${BASE_SHA}:${script}" > "${RUNNER_TEMP}/detect-changes.sh" 2>/dev/null; then
+            script="${RUNNER_TEMP}/detect-changes.sh"
+          fi
+          bash "$script" >> "$GITHUB_OUTPUT"
 
-      - name: Setup Docker
-        uses: docker/setup-docker-action@e43656e248c0bd0647d3f5c195d116aacf6fcaf4 # v4.7.0
+  smoke-load-tests:
+    name: Smoke load tests
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      APP_IMAGE: service-under-test:prod
+      BUILD_IMAGE: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: prod
+          load: true
+          tags: ${{ env.APP_IMAGE }}
+          cache-from: type=gha,scope=prod-image
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=prod-image,mode=max' || '' }}
+      - run: make smoke-load-tests
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-test-results
+          path: tests/Load/results/
+          retention-days: 14
 
-      - name: Run smoke load tests
-        if: ${{ github.event_name == 'pull_request' }}
-        run: make smoke-load-tests
-
-      - name: Run full load tests
-        if: ${{ github.event_name != 'pull_request' }}
-        run: make load-tests
+  lint-load-tests:
+    name: Load-script lint
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make lint-load-tests

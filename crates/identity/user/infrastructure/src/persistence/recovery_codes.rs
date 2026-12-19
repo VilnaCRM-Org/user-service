@@ -1,0 +1,199 @@
+//! The `recovery_codes` table and the TOTP replay guard on `users`.
+//!
+//! Spending a code is one conditional `UPDATE` of `used_at`, and advancing the time step is one
+//! conditional `UPDATE` of `last_accepted_totp_timestep`: of several parallel attempts with the
+//! same code, the affected-row count is 1 for exactly one of them. Replacing a batch is one
+//! transaction, which `PgBouncer` in transaction mode keeps on one server connection.
+
+use std::time::SystemTime;
+
+use shared_domain::Uuid;
+use sqlx::postgres::PgRow;
+use sqlx::{PgConnection, PgPool, Row as _};
+use time::OffsetDateTime;
+use user_domain::two_factor::{RecoveryCode, TwoFactorStore, TwoFactorStoreError};
+
+/// The recovery codes and the replay guard over PostgreSQL.
+#[derive(Debug, Clone)]
+pub struct PgTwoFactorStore {
+    pool: PgPool,
+}
+
+impl PgTwoFactorStore {
+    /// The store over `pool`.
+    #[must_use]
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn replace(&self, user_id: &str, codes: &[RecoveryCode]) -> Result<(), sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        replace_on(&mut transaction, user_id, codes).await?;
+        transaction.commit().await
+    }
+
+    async fn find(&self, user_id: &str) -> Result<Vec<RecoveryCode>, sqlx::Error> {
+        sqlx::query(
+            "SELECT id, user_id, code_hash, used_at FROM recovery_codes \
+             WHERE user_id = $1 ORDER BY id",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?
+        .iter()
+        .map(code_of)
+        .collect()
+    }
+
+    async fn count_unused(&self, user_id: &str) -> Result<u64, sqlx::Error> {
+        let count: i64 = sqlx::query(
+            "SELECT count(*) AS unused FROM recovery_codes \
+             WHERE user_id = $1 AND used_at IS NULL",
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?
+        .try_get("unused")?;
+        Ok(u64::try_from(count).unwrap_or_default())
+    }
+
+    async fn mark_used(&self, id: &str, used_at: SystemTime) -> Result<bool, sqlx::Error> {
+        sqlx::query("UPDATE recovery_codes SET used_at = $2 WHERE id = $1 AND used_at IS NULL")
+            .bind(id)
+            .bind(OffsetDateTime::from(used_at))
+            .execute(&self.pool)
+            .await
+            .map(|done| done.rows_affected() > 0)
+    }
+
+    async fn delete(&self, user_id: &str) -> Result<u64, sqlx::Error> {
+        let mut connection = self.pool.acquire().await?;
+        delete_on(&mut connection, user_id).await
+    }
+
+    async fn advance(&self, user_id: &str, timestep: i64) -> Result<bool, sqlx::Error> {
+        let Ok(user_id) = Uuid::parse(user_id) else {
+            return Ok(false);
+        };
+        sqlx::query(
+            "UPDATE users SET last_accepted_totp_timestep = $2 \
+             WHERE id = $1 AND (last_accepted_totp_timestep IS NULL \
+             OR last_accepted_totp_timestep < $2)",
+        )
+        .bind(user_id.as_uuid())
+        .bind(timestep)
+        .execute(&self.pool)
+        .await
+        .map(|done| done.rows_affected() > 0)
+    }
+}
+
+/// Replaces the codes of `user_id` by `codes` on `connection`, so that the replacement can share
+/// the transaction of the change that asks for it.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn replace_on(
+    connection: &mut PgConnection,
+    user_id: &str,
+    codes: &[RecoveryCode],
+) -> Result<(), sqlx::Error> {
+    delete_on(connection, user_id).await?;
+    for code in codes {
+        sqlx::query(
+            "INSERT INTO recovery_codes (id, user_id, code_hash, used_at) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&code.id)
+        .bind(user_id)
+        .bind(&code.code_hash)
+        .bind(code.used_at.map(OffsetDateTime::from))
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Deletes the codes of `user_id` on `connection` and answers how many there were.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn delete_on(connection: &mut PgConnection, user_id: &str) -> Result<u64, sqlx::Error> {
+    sqlx::query("DELETE FROM recovery_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(connection)
+        .await
+        .map(|done| done.rows_affected())
+}
+
+fn code_of(row: &PgRow) -> Result<RecoveryCode, sqlx::Error> {
+    let used_at: Option<OffsetDateTime> = row.try_get("used_at")?;
+    Ok(RecoveryCode {
+        id: row.try_get("id")?,
+        user_id: row.try_get("user_id")?,
+        code_hash: row.try_get("code_hash")?,
+        used_at: used_at.map(SystemTime::from),
+    })
+}
+
+/// Logs the cause and gives the port's opaque error.
+fn unavailable(error: &sqlx::Error) -> TwoFactorStoreError {
+    tracing::error!(%error, "the two-factor store failed");
+    TwoFactorStoreError
+}
+
+#[async_trait::async_trait]
+impl TwoFactorStore for PgTwoFactorStore {
+    async fn replace_recovery_codes(
+        &self,
+        user_id: &str,
+        codes: &[RecoveryCode],
+    ) -> Result<(), TwoFactorStoreError> {
+        self.replace(user_id, codes)
+            .await
+            .map_err(|error| unavailable(&error))
+    }
+
+    async fn find_recovery_codes(
+        &self,
+        user_id: &str,
+    ) -> Result<Vec<RecoveryCode>, TwoFactorStoreError> {
+        self.find(user_id)
+            .await
+            .map_err(|error| unavailable(&error))
+    }
+
+    async fn count_unused_recovery_codes(&self, user_id: &str) -> Result<u64, TwoFactorStoreError> {
+        self.count_unused(user_id)
+            .await
+            .map_err(|error| unavailable(&error))
+    }
+
+    async fn mark_recovery_code_used(
+        &self,
+        id: &str,
+        used_at: SystemTime,
+    ) -> Result<bool, TwoFactorStoreError> {
+        self.mark_used(id, used_at)
+            .await
+            .map_err(|error| unavailable(&error))
+    }
+
+    async fn delete_recovery_codes(&self, user_id: &str) -> Result<u64, TwoFactorStoreError> {
+        self.delete(user_id)
+            .await
+            .map_err(|error| unavailable(&error))
+    }
+
+    async fn advance_totp_timestep(
+        &self,
+        user_id: &str,
+        timestep: i64,
+    ) -> Result<bool, TwoFactorStoreError> {
+        self.advance(user_id, timestep)
+            .await
+            .map_err(|error| unavailable(&error))
+    }
+}

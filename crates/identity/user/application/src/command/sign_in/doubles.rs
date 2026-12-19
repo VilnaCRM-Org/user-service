@@ -1,0 +1,497 @@
+//! Doubles of the ports of the sign-in, and a handler assembled from them.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
+
+use async_trait::async_trait;
+use shared_domain::{AuditEvent, AuditLog, Clock as _, Counter, Gauge, Histogram, Label, Metrics};
+use test_support::clock::FakeClock;
+use test_support::id::SequenceUuidGenerator;
+use test_support::users::{InMemoryUsers, record};
+use user_domain::access_token::{AccessTokenIssuer, IssueFailed};
+use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
+use user_domain::lockout::{LockoutPolicy, LockoutStore, LockoutStoreError};
+use user_domain::session::{
+    PendingTwoFactor, RefreshToken, RevocationReason, RevokedCount, Session, SessionStore,
+    SessionStoreError,
+};
+use user_domain::user::UserRecord;
+
+use super::{CredentialPorts, SessionPorts, SessionSettings, SignInHandler, SignInRequest};
+
+/// The password of every user of the tests.
+pub(crate) const PASSWORD: &str = "Passw0rd!";
+/// The identifier of the user of the tests.
+pub(crate) const USER_ID: &str = "018dd6ba-e901-7a8c-b27d-65d122caca6b";
+/// The address of the user of the tests.
+pub(crate) const EMAIL: &str = "user@example.com";
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Hashes to `plain:<password>`; a hash that starts with `legacy:` needs a rehash.
+/// The hash that [`PlainHasher`] cannot verify, so that a test sees which hash was checked.
+pub(crate) const UNVERIFIABLE_HASH: &str = "unverifiable";
+
+#[derive(Debug)]
+pub(crate) struct PlainHasher {
+    pub(crate) failing: bool,
+}
+
+#[async_trait]
+impl PasswordHasher for PlainHasher {
+    async fn hash(&self, plain_password: &str) -> Result<String, HashingFailed> {
+        self.answer(format!("plain:{plain_password}"))
+    }
+
+    async fn verify(&self, hash: &str, plain_password: &str) -> Result<bool, HashingFailed> {
+        if hash == UNVERIFIABLE_HASH {
+            return self.answer(()).and_then(|()| {
+                Err(HashingFailed {
+                    reason: "unverifiable hash".to_owned(),
+                })
+            });
+        }
+        self.answer(
+            hash == format!("plain:{plain_password}") || hash == format!("legacy:{plain_password}"),
+        )
+    }
+
+    fn needs_rehash(&self, hash: &str) -> bool {
+        hash.starts_with("legacy:")
+    }
+}
+
+impl PlainHasher {
+    fn answer<T>(&self, value: T) -> Result<T, HashingFailed> {
+        if self.failing {
+            Err(HashingFailed {
+                reason: "double".to_owned(),
+            })
+        } else {
+            Ok(value)
+        }
+    }
+}
+
+/// A lockout that locks after `limit` failures and can fail.
+#[derive(Debug)]
+pub(crate) struct CountingLockout {
+    pub(crate) limit: u32,
+    pub(crate) failures: Mutex<u32>,
+    pub(crate) failing: bool,
+}
+
+impl CountingLockout {
+    pub(crate) fn new(limit: u32) -> Self {
+        Self {
+            limit,
+            failures: Mutex::new(0),
+            failing: false,
+        }
+    }
+
+    fn check(&self) -> Result<(), LockoutStoreError> {
+        if self.failing {
+            Err(LockoutStoreError {
+                retry_after: Duration::from_secs(5),
+            })
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(crate) fn count(&self) -> u32 {
+        *locked(&self.failures)
+    }
+}
+
+#[async_trait]
+impl LockoutStore for CountingLockout {
+    fn policy(&self) -> LockoutPolicy {
+        LockoutPolicy::default()
+    }
+
+    async fn is_locked(&self, _email: &str) -> Result<bool, LockoutStoreError> {
+        self.check()?;
+        Ok(*locked(&self.failures) >= self.limit)
+    }
+
+    async fn record_failure(&self, _email: &str) -> Result<bool, LockoutStoreError> {
+        self.check()?;
+        let mut failures = locked(&self.failures);
+        *failures = failures.saturating_add(1);
+        Ok(*failures >= self.limit)
+    }
+
+    async fn clear(&self, _email: &str) -> Result<(), LockoutStoreError> {
+        self.check()?;
+        *locked(&self.failures) = 0;
+        Ok(())
+    }
+}
+
+/// Hands out `token-<length>` and digests to `digest:<token>`.
+#[derive(Debug)]
+pub(crate) struct FixedTokens;
+
+impl TokenGenerator for FixedTokens {
+    fn generate(&self, byte_length: usize) -> String {
+        format!("token-{byte_length}")
+    }
+
+    fn generate_url_safe(&self, byte_length: usize) -> String {
+        self.generate(byte_length)
+    }
+}
+
+impl TokenHash for FixedTokens {
+    fn digest(&self, token: &str) -> String {
+        format!("digest:{token}")
+    }
+
+    fn matches(&self, candidate: &str, stored_hash: &str) -> bool {
+        self.digest(candidate) == stored_hash
+    }
+}
+
+/// Signs `jwt:<subject>:<session>`, or fails.
+#[derive(Debug)]
+pub(crate) struct FixedIssuer {
+    pub(crate) failing: bool,
+}
+
+impl AccessTokenIssuer for FixedIssuer {
+    fn issue(&self, subject: &str, session_id: &str) -> Result<String, IssueFailed> {
+        if self.failing {
+            Err(IssueFailed)
+        } else {
+            Ok(format!("jwt:{subject}:{session_id}"))
+        }
+    }
+
+    fn issue_service(
+        &self,
+        client_id: &str,
+        token_id: &str,
+        _scopes: &[&str],
+        _lifetime: Duration,
+    ) -> Result<String, IssueFailed> {
+        Ok(format!("service:{client_id}:{token_id}"))
+    }
+}
+
+/// Remembers the events.
+#[derive(Debug, Default)]
+pub(crate) struct RecordedAudit(Mutex<Vec<AuditEvent>>);
+
+impl RecordedAudit {
+    pub(crate) fn events(&self) -> Vec<AuditEvent> {
+        locked(&self.0).clone()
+    }
+}
+
+impl AuditLog for RecordedAudit {
+    fn record(&self, event: &AuditEvent) {
+        locked(&self.0).push(event.clone());
+    }
+}
+
+/// Keeps what a sign-in writes and answers empty to the rest.
+#[derive(Debug, Default)]
+pub(crate) struct MemorySessions {
+    pub(crate) sessions: Mutex<Vec<Session>>,
+    pub(crate) tokens: Mutex<Vec<RefreshToken>>,
+    pub(crate) pending: Mutex<Vec<PendingTwoFactor>>,
+    pub(crate) failing: Option<Failing>,
+}
+
+/// What a [`MemorySessions`] refuses to store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Failing {
+    Sessions,
+    Tokens,
+    Pending,
+}
+
+impl MemorySessions {
+    fn refuse(&self, operation: Failing) -> Result<(), SessionStoreError> {
+        if self.failing == Some(operation) {
+            Err(SessionStoreError)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[async_trait]
+impl SessionStore for MemorySessions {
+    async fn insert_session(&self, session: &Session) -> Result<(), SessionStoreError> {
+        self.refuse(Failing::Sessions)?;
+        locked(&self.sessions).push(session.clone());
+        Ok(())
+    }
+
+    async fn find_session(
+        &self,
+        _id: &str,
+        _now: SystemTime,
+    ) -> Result<Option<Session>, SessionStoreError> {
+        Ok(None)
+    }
+
+    async fn revoke_session(
+        &self,
+        _id: &str,
+        _at: SystemTime,
+        _reason: RevocationReason,
+    ) -> Result<bool, SessionStoreError> {
+        Ok(false)
+    }
+
+    async fn revoke_session_and_tokens(
+        &self,
+        _id: &str,
+        _at: SystemTime,
+        _reason: RevocationReason,
+    ) -> Result<(), SessionStoreError> {
+        Ok(())
+    }
+
+    async fn revoke_by_user(
+        &self,
+        _user_id: &str,
+        _except_session_id: Option<&str>,
+        _at: SystemTime,
+        _reason: RevocationReason,
+    ) -> Result<RevokedCount, SessionStoreError> {
+        Ok(RevokedCount::default())
+    }
+
+    async fn insert_refresh_token(&self, token: &RefreshToken) -> Result<(), SessionStoreError> {
+        self.refuse(Failing::Tokens)?;
+        locked(&self.tokens).push(token.clone());
+        Ok(())
+    }
+
+    async fn find_refresh_token(
+        &self,
+        _token_hash: &str,
+        _now: SystemTime,
+    ) -> Result<Option<RefreshToken>, SessionStoreError> {
+        Ok(None)
+    }
+
+    async fn refresh_tokens_of_session(
+        &self,
+        _session_id: &str,
+    ) -> Result<Vec<RefreshToken>, SessionStoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn mark_rotated_if_active(
+        &self,
+        _token_hash: &str,
+        _at: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        Ok(false)
+    }
+
+    async fn mark_grace_used_if_eligible(
+        &self,
+        _token_hash: &str,
+        _window_started_at: SystemTime,
+        _now: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        Ok(false)
+    }
+
+    async fn supersede_active(
+        &self,
+        _session_id: &str,
+        _except_token_id: &str,
+        _at: SystemTime,
+    ) -> Result<u64, SessionStoreError> {
+        Ok(0)
+    }
+
+    async fn save_pending_two_factor(
+        &self,
+        pending: &PendingTwoFactor,
+    ) -> Result<(), SessionStoreError> {
+        self.refuse(Failing::Pending)?;
+        locked(&self.pending).push(pending.clone());
+        Ok(())
+    }
+
+    async fn find_pending_two_factor(
+        &self,
+        _id: &str,
+        _now: SystemTime,
+    ) -> Result<Option<PendingTwoFactor>, SessionStoreError> {
+        Ok(None)
+    }
+
+    async fn consume_pending_two_factor(
+        &self,
+        _id: &str,
+        _now: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        Ok(false)
+    }
+
+    async fn record_pending_failure(
+        &self,
+        _id: &str,
+        _now: SystemTime,
+    ) -> Result<Option<u32>, SessionStoreError> {
+        Ok(None)
+    }
+
+    async fn delete_pending_two_factor(&self, _id: &str) -> Result<bool, SessionStoreError> {
+        Ok(false)
+    }
+}
+
+/// The settings of the tests: the production values.
+pub(crate) const SETTINGS: SessionSettings = SessionSettings {
+    standard_session_ttl: Duration::from_mins(15),
+    remember_me_session_ttl: Duration::from_hours(720),
+    refresh_token_lifetime: Duration::from_hours(720),
+    pending_two_factor_ttl: Duration::from_secs(300),
+};
+
+/// A user with [`PASSWORD`], confirmed, with two-factor authentication when `two_factor`.
+pub(crate) fn user(two_factor: bool, hash: &str) -> UserRecord {
+    UserRecord {
+        password_hash: hash.to_owned(),
+        two_factor_enabled: two_factor,
+        ..record(USER_ID, EMAIL)
+    }
+}
+
+/// A sign-in request of the user of the tests with `password`.
+pub(crate) fn request(email: &str, password: &str, remember_me: bool) -> SignInRequest {
+    SignInRequest {
+        email: email.to_owned(),
+        password: password.to_owned(),
+        remember_me,
+        client: user_domain::session::ClientContext {
+            ip_address: "203.0.113.7".to_owned(),
+            user_agent: "tests".to_owned(),
+        },
+    }
+}
+
+/// Counts what is incremented, by counter.
+#[derive(Debug, Default)]
+pub(crate) struct CountedMetrics {
+    counters: Mutex<Vec<Counter>>,
+}
+
+impl CountedMetrics {
+    /// How many times `counter` was incremented.
+    pub(crate) fn count(&self, counter: Counter) -> usize {
+        locked(&self.counters)
+            .iter()
+            .filter(|seen| **seen == counter)
+            .count()
+    }
+}
+
+impl Metrics for CountedMetrics {
+    fn increment(&self, counter: Counter, _labels: &[(Label, &str)]) {
+        locked(&self.counters).push(counter);
+    }
+
+    fn set(&self, _gauge: Gauge, _value: f64) {}
+
+    fn observe(&self, _histogram: Histogram, _labels: &[(Label, &str)], _value: f64) {}
+}
+
+/// Everything a test looks at after a sign-in.
+pub(crate) struct Rig {
+    pub(crate) handler: SignInHandler,
+    pub(crate) sessions: Arc<MemorySessions>,
+    pub(crate) lockout: Arc<CountingLockout>,
+    pub(crate) audit: Arc<RecordedAudit>,
+    pub(crate) users: Arc<InMemoryUsers>,
+    pub(crate) clock: Arc<FakeClock>,
+    pub(crate) metrics: Arc<CountedMetrics>,
+}
+
+/// The parts of a rig that a test replaces.
+pub(crate) struct Parts {
+    pub(crate) users: InMemoryUsers,
+    pub(crate) sessions: MemorySessions,
+    pub(crate) lockout: CountingLockout,
+    pub(crate) hasher: PlainHasher,
+    pub(crate) issuer: FixedIssuer,
+    /// The hash that an address without an account is checked against.
+    pub(crate) dummy_hash: String,
+}
+
+impl Default for Parts {
+    fn default() -> Self {
+        Self {
+            users: InMemoryUsers::new().with(user(false, &format!("plain:{PASSWORD}"))),
+            sessions: MemorySessions::default(),
+            lockout: CountingLockout::new(3),
+            hasher: PlainHasher { failing: false },
+            issuer: FixedIssuer { failing: false },
+            dummy_hash: "plain:user-auth-dummy-password".to_owned(),
+        }
+    }
+}
+
+impl Parts {
+    /// The rig over these parts.
+    pub(crate) fn rig(self) -> Rig {
+        let sessions = Arc::new(self.sessions);
+        let lockout = Arc::new(self.lockout);
+        let audit = Arc::new(RecordedAudit::default());
+        let users = Arc::new(self.users);
+        let clock = Arc::new(FakeClock::at(
+            SystemTime::UNIX_EPOCH
+                .checked_add(Duration::from_secs(1_000))
+                .unwrap(),
+        ));
+        let metrics = Arc::new(CountedMetrics::default());
+        let handler = SignInHandler::new(
+            CredentialPorts {
+                users: Arc::<InMemoryUsers>::clone(&users),
+                passwords: Arc::new(self.hasher),
+                lockout: Arc::<CountingLockout>::clone(&lockout),
+                dummy_hash: self.dummy_hash,
+            },
+            SessionPorts {
+                sessions: Arc::<MemorySessions>::clone(&sessions),
+                access_tokens: Arc::new(self.issuer),
+                tokens: Arc::new(FixedTokens),
+                hashes: Arc::new(FixedTokens),
+                clock: Arc::<FakeClock>::clone(&clock),
+                ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+            },
+            SETTINGS,
+            Arc::<RecordedAudit>::clone(&audit),
+        )
+        .with_metrics(Arc::<CountedMetrics>::clone(&metrics));
+        Rig {
+            handler,
+            sessions,
+            lockout,
+            audit,
+            users,
+            clock,
+            metrics,
+        }
+    }
+}
+
+impl Rig {
+    /// The time of the clock.
+    pub(crate) fn now(&self) -> SystemTime {
+        self.clock.now()
+    }
+}

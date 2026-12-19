@@ -1,0 +1,473 @@
+use std::net::{IpAddr, Ipv4Addr};
+use std::time::Duration;
+
+use shared_domain::{AuditKind, AuditSubject, Uuid};
+
+use super::doubles::{Failing, PENDING_ID, Parts, Rig, request, step};
+use super::{CompleteTwoFactorError, CompleteTwoFactorFailure, Completed, warning_for};
+use crate::command::sign_in::SignInFailure;
+use crate::command::two_factor::TwoFactorError;
+use crate::command::two_factor::doubles::{CODE, ENCRYPTED, STEP, USER_ID, now, user_record};
+
+fn user_id() -> Uuid {
+    Uuid::parse(USER_ID).unwrap()
+}
+
+async fn complete(rig: &Rig, code: &str) -> Result<Completed, CompleteTwoFactorError> {
+    rig.handler.complete(&request(PENDING_ID, code)).await
+}
+
+fn kinds(rig: &Rig) -> Vec<(AuditKind, Option<&'static str>)> {
+    rig.audit
+        .events()
+        .iter()
+        .map(|event| (event.kind, event.reason))
+        .collect()
+}
+
+/// Stores eight recovery codes `AAAA-0000` …, of which the first `used` are used.
+fn with_codes(rig: &Rig, used: usize) {
+    for index in 0..8 {
+        rig.store.put(
+            &format!("code-{index}"),
+            &format!("AAAA-{index:04}"),
+            index < used,
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_valid_totp_code_ends_the_step_and_opens_the_session() {
+    let rig = Parts::pending(false).rig();
+
+    let completed = complete(&rig, CODE).await.unwrap();
+
+    let sessions = rig.sessions.sessions.lock().unwrap().clone();
+    let [session] = sessions.as_slice() else {
+        panic!("expected one session, got {sessions:?}");
+    };
+    assert_eq!(
+        completed.tokens.access_token,
+        format!("jwt:{USER_ID}:{}", session.id)
+    );
+    assert_eq!(completed.tokens.refresh_token, "token-32");
+    assert!(!completed.remember_me);
+    assert_eq!(completed.recovery_codes_remaining, None);
+    assert_eq!(completed.warning, None);
+    assert_eq!(session.user_id, USER_ID);
+    assert_eq!(session.ip_address, "203.0.113.7");
+    assert_eq!(session.user_agent, "tests");
+    assert_eq!(session.expires_at, rig.later(900));
+    assert!(rig.sessions.step(PENDING_ID).is_none());
+    assert_eq!(*rig.store.last_step.lock().unwrap(), Some(STEP));
+    assert_eq!(rig.sessions.tokens.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn remember_me_of_the_first_factor_lasts_thirty_days() {
+    let rig = Parts::pending(true).rig();
+
+    let completed = complete(&rig, CODE).await.unwrap();
+
+    assert!(completed.remember_me);
+    let session = rig.sessions.sessions.lock().unwrap()[0].clone();
+    assert!(session.remember_me);
+    assert_eq!(session.expires_at, rig.later(2_592_000));
+}
+
+#[tokio::test]
+async fn a_totp_completion_writes_the_two_factor_and_the_sign_in_success() {
+    let rig = Parts::pending(false).rig();
+
+    complete(&rig, CODE).await.unwrap();
+
+    assert_eq!(
+        kinds(&rig),
+        vec![
+            (AuditKind::TwoFactorSuccess, Some("totp")),
+            (AuditKind::SigninSuccess, None),
+        ]
+    );
+    let events = rig.audit.events();
+    let session_id = Uuid::parse(&rig.sessions.sessions.lock().unwrap()[0].id).unwrap();
+    for event in &events {
+        assert_eq!(event.subject, AuditSubject::User(user_id()));
+        assert_eq!(event.session_id, Some(session_id));
+        assert_eq!(
+            event.client_ip,
+            Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)))
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_client_without_an_address_is_written_without_one() {
+    let rig = Parts::pending(false).rig();
+    let mut request = request(PENDING_ID, CODE);
+    request.client.ip_address = "unknown".to_owned();
+
+    rig.handler.complete(&request).await.unwrap();
+
+    assert!(
+        rig.audit
+            .events()
+            .iter()
+            .all(|event| event.client_ip.is_none())
+    );
+}
+
+#[tokio::test]
+async fn a_totp_code_cannot_be_used_twice() {
+    let rig = Parts::pending(false).rig();
+    complete(&rig, CODE).await.unwrap();
+    rig.sessions.pending.lock().unwrap().push(step(false));
+
+    let second = complete(&rig, CODE).await;
+
+    assert!(matches!(second, Err(CompleteTwoFactorError::CodeInvalid)));
+    assert_eq!(rig.sessions.step(PENDING_ID).unwrap().failed_attempts, 1);
+}
+
+#[tokio::test]
+async fn a_recovery_code_is_spent_and_few_codes_left_warn() {
+    for (used, expected_remaining, expected_warning) in [
+        (
+            5,
+            Some(2),
+            Some("Only 2 recovery code(s) remaining. Regenerate soon."),
+        ),
+        (
+            6,
+            Some(1),
+            Some("Only 1 recovery code(s) remaining. Regenerate soon."),
+        ),
+        (
+            7,
+            Some(0),
+            Some("All recovery codes have been used. Regenerate immediately."),
+        ),
+    ] {
+        let rig = Parts::pending(false).rig();
+        with_codes(&rig, used);
+
+        let completed = complete(&rig, &format!("AAAA-{used:04}")).await.unwrap();
+
+        assert_eq!(completed.recovery_codes_remaining, expected_remaining);
+        assert_eq!(completed.warning.as_deref(), expected_warning);
+        assert_eq!(
+            kinds(&rig),
+            vec![
+                (AuditKind::RecoveryCodeUsed, None),
+                (AuditKind::TwoFactorSuccess, Some("recovery_code")),
+                (AuditKind::SigninSuccess, None),
+            ]
+        );
+        assert!(rig.sessions.step(PENDING_ID).is_none());
+    }
+}
+
+#[tokio::test]
+async fn many_codes_left_give_no_warning_and_no_count() {
+    let rig = Parts::pending(false).rig();
+    with_codes(&rig, 0);
+
+    let completed = complete(&rig, "AAAA-0000").await.unwrap();
+
+    assert_eq!(completed.recovery_codes_remaining, None);
+    assert_eq!(completed.warning, None);
+    assert_eq!(
+        rig.store
+            .stored()
+            .iter()
+            .filter(|code| code.is_used())
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_used_recovery_code_is_a_wrong_code() {
+    let rig = Parts::pending(false).rig();
+    with_codes(&rig, 1);
+
+    let result = complete(&rig, "AAAA-0000").await;
+
+    assert!(matches!(result, Err(CompleteTwoFactorError::CodeInvalid)));
+}
+
+#[test]
+fn the_warning_starts_at_two_codes() {
+    assert_eq!(warning_for(3), None);
+    assert!(warning_for(2).is_some());
+    assert!(warning_for(0).is_some());
+}
+
+#[tokio::test]
+async fn a_wrong_code_keeps_the_step_for_a_retry_and_is_audited() {
+    let rig = Parts::pending(false).rig();
+
+    let result = complete(&rig, "000000").await;
+
+    assert!(matches!(result, Err(CompleteTwoFactorError::CodeInvalid)));
+    assert_eq!(rig.sessions.step(PENDING_ID).unwrap().failed_attempts, 1);
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    assert_eq!(
+        kinds(&rig),
+        vec![(AuditKind::TwoFactorFailure, Some("invalid_code"))]
+    );
+    assert_eq!(rig.audit.events()[0].subject, AuditSubject::User(user_id()));
+    assert!(complete(&rig, CODE).await.is_ok());
+}
+
+#[tokio::test]
+async fn five_wrong_codes_end_the_step() {
+    let rig = Parts::pending(false).rig();
+
+    for _attempt in 0..5 {
+        let result = complete(&rig, "000000").await;
+        assert!(matches!(result, Err(CompleteTwoFactorError::CodeInvalid)));
+    }
+    let after = complete(&rig, CODE).await;
+
+    assert!(rig.sessions.step(PENDING_ID).is_none());
+    assert!(matches!(after, Err(CompleteTwoFactorError::SessionExpired)));
+}
+
+#[tokio::test]
+async fn a_step_that_used_up_its_attempts_is_expired_even_if_still_stored() {
+    let mut used_up = step(false);
+    used_up.failed_attempts = 5;
+    let rig = Parts::with_user(user_record(true, Some(ENCRYPTED)), Some(used_up)).rig();
+
+    let result = complete(&rig, CODE).await;
+
+    assert!(matches!(
+        result,
+        Err(CompleteTwoFactorError::SessionExpired)
+    ));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_unknown_or_ended_step_is_expired() {
+    let mut ended = step(false);
+    ended.expires_at = now().checked_sub(Duration::from_secs(1)).unwrap();
+    for stored in [None, Some(ended)] {
+        let rig = Parts::with_user(user_record(true, Some(ENCRYPTED)), stored).rig();
+
+        let result = complete(&rig, CODE).await;
+
+        assert!(matches!(
+            result,
+            Err(CompleteTwoFactorError::SessionExpired)
+        ));
+        assert_eq!(rig.audit.events().len(), 0);
+    }
+}
+
+#[tokio::test]
+async fn a_step_of_a_missing_account_or_of_one_without_two_factor_is_expired() {
+    let mut other = step(false);
+    other.user_id = "018dd6ba-e901-7a8c-b27d-65d122caca00".to_owned();
+    for (user, stored) in [
+        (user_record(true, Some(ENCRYPTED)), other),
+        (user_record(false, None), step(false)),
+    ] {
+        let rig = Parts::with_user(user, Some(stored)).rig();
+
+        let result = complete(&rig, CODE).await;
+
+        assert!(matches!(
+            result,
+            Err(CompleteTwoFactorError::SessionExpired)
+        ));
+        assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_step_that_another_request_took_first_is_expired() {
+    let mut parts = Parts::pending(false);
+    parts.sessions.taken_first = true;
+    let rig = parts.rig();
+
+    let result = complete(&rig, CODE).await;
+
+    assert!(matches!(
+        result,
+        Err(CompleteTwoFactorError::SessionExpired)
+    ));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}
+
+fn is_failure(
+    result: &Result<Completed, CompleteTwoFactorError>,
+    expected: fn(&CompleteTwoFactorFailure) -> bool,
+) -> bool {
+    matches!(result, Err(CompleteTwoFactorError::Failed(failure)) if expected(failure))
+}
+
+#[tokio::test]
+async fn a_failing_dependency_fails_the_completion() {
+    for operation in [Failing::Find, Failing::Consume] {
+        let mut parts = Parts::pending(false);
+        parts.sessions.failing = Some(operation);
+        let rig = parts.rig();
+
+        let result = complete(&rig, CODE).await;
+
+        assert!(
+            is_failure(&result, |failure| matches!(
+                failure,
+                CompleteTwoFactorFailure::Sessions(_)
+            )),
+            "{operation:?}"
+        );
+    }
+    let mut parts = Parts::pending(false);
+    parts.users_fail = true;
+    assert!(is_failure(
+        &complete(&parts.rig(), CODE).await,
+        |failure| matches!(failure, CompleteTwoFactorFailure::Users(_))
+    ));
+    let mut parts = Parts::pending(false);
+    parts.store.failing = true;
+    assert!(is_failure(
+        &complete(&parts.rig(), CODE).await,
+        |failure| matches!(
+            failure,
+            CompleteTwoFactorFailure::Code(TwoFactorError::Failed(_))
+        )
+    ));
+}
+
+#[tokio::test]
+async fn a_failing_store_cannot_count_or_end_the_attempts() {
+    let mut parts = Parts::pending(false);
+    parts.sessions.failing = Some(Failing::CountFailure);
+    assert!(is_failure(
+        &complete(&parts.rig(), "000000").await,
+        |failure| matches!(failure, CompleteTwoFactorFailure::Sessions(_))
+    ));
+    let mut parts = Parts::pending(false);
+    parts.sessions.failing = Some(Failing::Delete);
+    let rig = parts.rig();
+    for _attempt in 0..4 {
+        complete(&rig, "000000").await.unwrap_err();
+    }
+
+    let fifth = complete(&rig, "000000").await;
+
+    assert!(is_failure(&fifth, |failure| matches!(
+        failure,
+        CompleteTwoFactorFailure::Sessions(_)
+    )));
+}
+
+#[tokio::test]
+async fn a_session_that_cannot_be_opened_fails_the_completion() {
+    for operation in [Failing::InsertSession, Failing::InsertToken] {
+        let mut parts = Parts::pending(false);
+        parts.sessions.failing = Some(operation);
+
+        let result = complete(&parts.rig(), CODE).await;
+
+        assert!(
+            is_failure(&result, |failure| matches!(
+                failure,
+                CompleteTwoFactorFailure::Issue(SignInFailure::Sessions(_))
+            )),
+            "{operation:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_count_the_codes_fails_the_completion() {
+    let mut parts = Parts::pending(false);
+    parts.count_fails = true;
+    let rig = parts.rig();
+    with_codes(&rig, 0);
+
+    let result = complete(&rig, "AAAA-0000").await;
+
+    assert!(is_failure(&result, |failure| matches!(
+        failure,
+        CompleteTwoFactorFailure::Store(_)
+    )));
+}
+
+#[test]
+fn the_request_does_not_show_the_code() {
+    let shown = format!("{:?}", request("pending-secret", "654321"));
+
+    assert!(
+        !shown.contains("pending-secret") && !shown.contains("654321"),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn a_request_that_lost_the_step_does_not_spend_the_recovery_code() {
+    let mut parts = Parts::pending(false);
+    parts.sessions.taken_first = true;
+    let rig = parts.rig();
+    with_codes(&rig, 0);
+
+    let result = complete(&rig, "AAAA-0003").await;
+
+    assert!(matches!(
+        result,
+        Err(CompleteTwoFactorError::SessionExpired)
+    ));
+    assert!(rig.store.stored().iter().all(|code| !code.is_used()));
+}
+
+#[tokio::test]
+async fn a_recovery_code_that_a_parallel_request_spent_first_is_a_wrong_code() {
+    let mut parts = Parts::pending(false);
+    parts.store.lose_race = true;
+    let rig = parts.rig();
+    with_codes(&rig, 0);
+
+    let result = complete(&rig, "AAAA-0003").await;
+
+    assert!(matches!(result, Err(CompleteTwoFactorError::CodeInvalid)));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_failing_store_fails_the_check_of_a_recovery_code() {
+    let mut parts = Parts::pending(false);
+    parts.store.failing = true;
+
+    assert!(is_failure(
+        &complete(&parts.rig(), "AAAA-0003").await,
+        |failure| matches!(
+            failure,
+            CompleteTwoFactorFailure::Code(TwoFactorError::Failed(_))
+        )
+    ));
+}
+
+#[tokio::test]
+async fn a_store_that_fails_to_spend_a_recovery_code_fails_the_completion() {
+    let mut parts = Parts::pending(false);
+    parts.store.marking_fails = true;
+    let rig = parts.rig();
+    with_codes(&rig, 0);
+
+    assert!(is_failure(
+        &complete(&rig, "AAAA-0003").await,
+        |failure| matches!(
+            failure,
+            CompleteTwoFactorFailure::Code(TwoFactorError::Failed(_))
+        )
+    ));
+}
+
+#[tokio::test]
+async fn the_doubles_answer_the_operations_that_the_completion_never_uses() {
+    test_support::exercise::session_store(&super::doubles::PendingSessions::default()).await;
+    test_support::exercise::user_repository(&super::doubles::UnavailableUsers).await;
+}

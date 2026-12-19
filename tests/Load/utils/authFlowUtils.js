@@ -104,7 +104,7 @@ export default class AuthFlowUtils {
 
     try {
       return JSON.parse(response.body);
-    } catch (error) {
+    } catch {
       return null;
     }
   }

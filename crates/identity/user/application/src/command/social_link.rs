@@ -1,0 +1,327 @@
+//! Linking a provider account to the signed-in user (`StartSocialLinkCommandHandler`,
+//! `OAuthLinkCallbackHandler`, `SocialIdentityLinker::linkToUser`).
+//!
+//! The link starts with an authenticated call: a redirect of the browser cannot carry a bearer
+//! header, so the call returns the authorization URL, and the state records the user and the
+//! session. The guards run in the order of the PHP service: a recent sign-in, the cheap refusals,
+//! then the second factor, so that a start that cannot succeed never spends a code. The callback
+//! of the flow issues no token: it links the provider account to the user of the state, keyed by
+//! the provider account id alone (an account without a verified e-mail links like any other), and
+//! answers with a result code that the browser carries to the frontend.
+
+pub mod events;
+
+use std::sync::Arc;
+
+use shared_domain::{Clock, UuidGenerator};
+use user_domain::access_token::Principal;
+use user_domain::session::{SessionStore, SessionStoreError};
+use user_domain::social::{
+    EventsFailed, FlowRequest, LinkContext, SocialFlowError, SocialFlows, SocialIdentity,
+    SocialIdentityError, SocialIdentityRepository, SocialProvider, SocialProviders,
+    SocialUnlinkRepository, StartedFlow,
+};
+use user_domain::user::{UserRepository, UserRepositoryError};
+
+use crate::step_up::{StepUp, StepUpError};
+use events::{Change, SocialEvents};
+
+/// The result code of a completed link.
+pub const RESULT_LINKED: &str = "linked";
+/// The result code of a link that the user refused on the consent screen.
+pub const RESULT_CANCELLED: &str = "cancelled";
+/// The result code of a link whose session ended before the callback.
+const RESULT_SESSION_ENDED: &str = "link_session_ended";
+/// The result code of a provider that failed.
+const RESULT_PROVIDER_UNAVAILABLE: &str = "provider_unavailable";
+
+/// Why a link was refused or failed.
+#[derive(Debug, thiserror::Error)]
+pub enum SocialLinkError {
+    /// The access token names no session.
+    #[error("the access token has no session")]
+    SessionMissing,
+    /// The user of the token does not exist.
+    #[error("user not found")]
+    UserNotFound,
+    /// The session that started the link has ended, or its user is gone.
+    #[error("the session that started the link has ended")]
+    SessionEnded,
+    /// The step-up check refused the start.
+    #[error(transparent)]
+    StepUp(#[from] StepUpError),
+    /// The flow or the provider refused or failed.
+    #[error(transparent)]
+    Flow(#[from] SocialFlowError),
+    /// The link is refused or the store failed.
+    #[error(transparent)]
+    Identity(#[from] SocialIdentityError),
+    /// The user store failed.
+    #[error("the user store failed")]
+    Users(#[source] UserRepositoryError),
+    /// The session store failed.
+    #[error("the session store failed")]
+    Sessions(#[source] SessionStoreError),
+    /// The event could not be stored.
+    #[error(transparent)]
+    Events(#[from] EventsFailed),
+}
+
+impl SocialLinkError {
+    /// The result code that the frontend gets for a refusal that the flow ends with, `None` for a
+    /// failure that is answered as an error.
+    #[must_use]
+    pub const fn result_code(&self) -> Option<&'static str> {
+        match self {
+            Self::SessionEnded => Some(RESULT_SESSION_ENDED),
+            Self::Identity(SocialIdentityError::ProviderAlreadyLinked) => {
+                Some("provider_already_linked")
+            }
+            Self::Identity(SocialIdentityError::ProviderAccountAlreadyLinked) => {
+                Some("provider_account_already_linked")
+            }
+            Self::Flow(SocialFlowError::ProviderUnavailable) => Some(RESULT_PROVIDER_UNAVAILABLE),
+            Self::SessionMissing
+            | Self::UserNotFound
+            | Self::StepUp(_)
+            | Self::Flow(_)
+            | Self::Identity(_)
+            | Self::Users(_)
+            | Self::Sessions(_)
+            | Self::Events(_) => None,
+        }
+    }
+}
+
+/// What the link reads and writes.
+#[derive(Debug, Clone)]
+pub struct SocialLinkPorts {
+    /// Starts a flow.
+    pub flows: Arc<dyn SocialFlows>,
+    /// The providers that are switched on.
+    pub providers: SocialProviders,
+    /// The linked provider accounts.
+    pub identities: Arc<dyn SocialIdentityRepository>,
+    /// The records of unlinks.
+    pub unlinks: Arc<dyn SocialUnlinkRepository>,
+    /// The users.
+    pub users: Arc<dyn UserRepository>,
+    /// The sessions: the one that started a link must be alive at its callback.
+    pub sessions: Arc<dyn SessionStore>,
+    /// The step-up checks of the start.
+    pub step_up: StepUp,
+    /// Stores the event of a link.
+    pub events: SocialEvents,
+    /// The time.
+    pub clock: Arc<dyn Clock>,
+    /// The identifiers of new links.
+    pub ids: Arc<dyn UuidGenerator>,
+}
+
+/// Starts and completes the link of a provider account.
+#[derive(Debug, Clone)]
+pub struct SocialLinkHandler {
+    ports: SocialLinkPorts,
+}
+
+impl SocialLinkHandler {
+    /// The handler over `ports`.
+    #[must_use]
+    pub const fn new(ports: SocialLinkPorts) -> Self {
+        Self { ports }
+    }
+
+    /// Starts the link of `provider` for the caller; `redirect_uri` is recorded in the state.
+    ///
+    /// # Errors
+    ///
+    /// [`SocialLinkError::SessionMissing`], [`SocialLinkError::UserNotFound`], the step-up
+    /// refusals, [`SocialFlowError::UnsupportedProvider`] for another provider,
+    /// [`SocialIdentityError::ProviderAlreadyLinked`] for a provider that is linked, and the
+    /// failures of the stores. Nothing is stored for any of them, and a refusal before the second
+    /// factor spends no code.
+    pub async fn start(
+        &self,
+        caller: &Principal,
+        provider: &str,
+        redirect_uri: &str,
+        two_factor_code: Option<&str>,
+    ) -> Result<StartedFlow, SocialLinkError> {
+        let session_id = caller.session_id().ok_or(SocialLinkError::SessionMissing)?;
+        let user = self
+            .ports
+            .users
+            .find_by_id(caller.subject())
+            .await
+            .map_err(SocialLinkError::Users)?
+            .ok_or(SocialLinkError::UserNotFound)?;
+        self.ports.step_up.assert_recent_sign_in(caller).await?;
+        let linked = self.ports.providers.get(provider)?.provider();
+        if self
+            .ports
+            .identities
+            .find_by_user_and_provider(caller.subject(), linked)
+            .await?
+            .is_some()
+        {
+            return Err(SocialIdentityError::ProviderAlreadyLinked.into());
+        }
+        self.ports
+            .step_up
+            .assert_second_factor(&user, two_factor_code)
+            .await?;
+        Ok(self
+            .ports
+            .flows
+            .start(&FlowRequest {
+                provider: provider.to_owned(),
+                redirect_uri: redirect_uri.to_owned(),
+                link: Some(LinkContext {
+                    user_id: caller.subject().to_owned(),
+                    session_id: session_id.to_owned(),
+                }),
+            })
+            .await?)
+    }
+
+    /// Completes the link of the consumed state: the result code the browser carries to the
+    /// frontend, [`RESULT_LINKED`] or the code of the refusal. No session is opened.
+    ///
+    /// # Errors
+    ///
+    /// The failures that the flow does not end with a result code: a store that fails and a
+    /// refusal of the provider other than its unavailability.
+    pub async fn complete(
+        &self,
+        link: &LinkContext,
+        provider: &str,
+        code: &str,
+        code_verifier: &str,
+    ) -> Result<&'static str, SocialLinkError> {
+        match self.link(link, provider, code, code_verifier).await {
+            Ok(()) => Ok(RESULT_LINKED),
+            Err(refusal) => refusal.result_code().ok_or(refusal),
+        }
+    }
+
+    /// A sign-in session that ended, a user that is gone or a session of another user ends the
+    /// link before the provider is called.
+    async fn link(
+        &self,
+        link: &LinkContext,
+        provider: &str,
+        code: &str,
+        code_verifier: &str,
+    ) -> Result<(), SocialLinkError> {
+        self.assert_session_alive(link).await?;
+        let client = self.ports.providers.get(provider)?;
+        let token = client.exchange_code(code, code_verifier).await?;
+        let provider_id = client.fetch_provider_id(&token).await?;
+        self.link_to_user(&link.user_id, client.provider(), &provider_id)
+            .await?;
+        Ok(self
+            .ports
+            .events
+            .publish(
+                Change::Linked,
+                &link.user_id,
+                client.provider(),
+                &link.session_id,
+            )
+            .await?)
+    }
+
+    /// A sign-out or a sign-out of all sessions between the start and the callback cancels the
+    /// link: the browser that holds the flow cookie is no longer signed in.
+    async fn assert_session_alive(&self, link: &LinkContext) -> Result<(), SocialLinkError> {
+        let now = self.ports.clock.now();
+        let session = self
+            .ports
+            .sessions
+            .find_session(&link.session_id, now)
+            .await
+            .map_err(SocialLinkError::Sessions)?;
+        match session {
+            Some(session) if session.is_active(now) && session.user_id == link.user_id => Ok(()),
+            _ended => Err(SocialLinkError::SessionEnded),
+        }
+    }
+
+    /// Stores the link, and forgets the record of an earlier unlink of the same provider account
+    /// in the same write, so a link that loses a duplicate race keeps the record.
+    async fn link_to_user(
+        &self,
+        user_id: &str,
+        provider: SocialProvider,
+        provider_id: &str,
+    ) -> Result<(), SocialLinkError> {
+        if self
+            .ports
+            .users
+            .find_by_id(user_id)
+            .await
+            .map_err(SocialLinkError::Users)?
+            .is_none()
+        {
+            return Err(SocialLinkError::SessionEnded);
+        }
+        self.assert_linkable(user_id, provider, provider_id).await?;
+        let tombstone = self
+            .ports
+            .unlinks
+            .find(user_id, provider, provider_id)
+            .await?;
+        let identity = SocialIdentity::new(
+            self.ports.ids.generate().to_string(),
+            provider,
+            provider_id.to_owned(),
+            user_id.to_owned(),
+            self.ports.clock.now(),
+        );
+        match tombstone {
+            None => self.ports.identities.insert(&identity).await,
+            Some(record) => {
+                self.ports
+                    .identities
+                    .save_and_forget_unlink(&identity, &record)
+                    .await
+            }
+        }
+        .map_err(SocialLinkError::from)
+    }
+
+    async fn assert_linkable(
+        &self,
+        user_id: &str,
+        provider: SocialProvider,
+        provider_id: &str,
+    ) -> Result<(), SocialIdentityError> {
+        if let Some(existing) = self
+            .ports
+            .identities
+            .find_by_account(provider, provider_id)
+            .await?
+        {
+            return Err(if existing.user_id == user_id {
+                SocialIdentityError::ProviderAlreadyLinked
+            } else {
+                SocialIdentityError::ProviderAccountAlreadyLinked
+            });
+        }
+        if self
+            .ports
+            .identities
+            .find_by_user_and_provider(user_id, provider)
+            .await?
+            .is_some()
+        {
+            return Err(SocialIdentityError::ProviderAlreadyLinked);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod doubles;
+#[cfg(test)]
+mod tests;
