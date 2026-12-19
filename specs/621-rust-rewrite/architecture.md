@@ -18,7 +18,7 @@ DB rule: parallel agents run only the DB-free targets `make.format` (make format
 - Protected files (protected-config.toml) change only in stories 1.3 and 16.6, under the approved-config-change label.
 - Migration versions are 2027 + two-digit epic + two-digit story + 000000 (story 3.3 is 20270303000000; a second one adds 100).
 - PHP behaviour is read from legacy/php/ until story 16.6 deletes it; port behaviour and texts, not PHP structure.
-- A story appends its owned feature files to tests/e2e/enabled-features.txt; feature text changes only with a row in the PRD change register.
+- The e2e harness runs every file under features/; feature text changes only with a row in the PRD change register.
 - openapi-diff and graphql-diff against main are reported, not blocking, until story 16.1; a story that changes a route regenerates both snapshots, never edits them by hand.
 - No #[allow], #[mutants::skip], coverage exclusion or lowered bar is added; fix the code.
 - No aws-*, SQS, SES API, EMF, MongoDB or LocalStack reference in new code, config or docs. The `aws-config` and `aws-sdk-sqs` entries of the protected `architecture.toml` (`forbidden_transitive` of the application and domain layers, and the infrastructure allow-list) are removed in story 16.6, together with the other protected leftovers.
@@ -133,7 +133,7 @@ Order, as in PHP: body-size limit (413), configuration fail-closed guards, Graph
 
 - Unit: sibling `tests.rs` per module with the fakes of `tests/support` (one per port, `new()` and `failing()`), rstest and proptest with fixed seeds.
 - Integration: `tests/integration/*.rs` per infrastructure crate against compose PostgreSQL (also through PgBouncer), Valkey, Kafka, Mailpit, MinIO and the GO Feature Flag relay; one test per atomic guard with 8 parallel writers.
-- End-to-end: the cucumber harness runs the PHP feature files in process against a scenario database, with the fake clock and in-memory fakes for the Valkey-backed ports, bus, mailer, object store, providers and flags; `tests/e2e/enabled-features.txt` lists the files enabled so far.
+- End-to-end: the cucumber harness runs the PHP feature files in process against a scenario database, with the fake clock and in-memory fakes for the Valkey-backed ports, bus, mailer, object store, providers and flags.
 - Contract: snapshot regeneration, oasdiff and GraphQL diff against `main`, Spectral, Schemathesis against the production image.
 - Load: k6 ports of the PHP scripts; smoke in CI.
 - Each story records a test map from the PHPUnit classes of its area to the Rust tests (FR-51).
