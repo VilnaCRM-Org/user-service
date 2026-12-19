@@ -468,3 +468,16 @@ fn detects_a_replayed_totp_step(
         replay
     );
 }
+
+#[test]
+fn the_debug_output_names_the_id_and_hides_the_rest() {
+    let mut state = record();
+    state.two_factor_secret = Some("secret-value".to_owned());
+    let expected_id = format!("{:?}", state.id);
+
+    let of_record = format!("{state:?}");
+    let of_user = format!("{:?}", User::restore(state));
+
+    assert_eq!(of_record, format!("UserRecord {{ id: {expected_id}, .. }}"));
+    assert_eq!(of_user, format!("User {{ id: {expected_id}, .. }}"));
+}

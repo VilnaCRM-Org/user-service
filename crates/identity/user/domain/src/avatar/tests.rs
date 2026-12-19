@@ -101,6 +101,8 @@ fn checks_the_byte_limit(#[case] length: usize, #[case] accepted: bool) {
 #[case::width_below_minimum(31, 100, Err(AvatarError::TooSmall))]
 #[case::height_below_minimum(100, 31, Err(AvatarError::TooSmall))]
 #[case::maximum(4000, 4000, Ok(()))]
+#[case::width_at_maximum(4096, 100, Ok(()))]
+#[case::height_at_maximum(100, 4096, Ok(()))]
 #[case::width_above_maximum(4097, 100, Err(AvatarError::TooLargeDimension { max_dimension: 4096 }))]
 #[case::height_above_maximum(100, 4097, Err(AvatarError::TooLargeDimension { max_dimension: 4096 }))]
 #[case::too_many_pixels(4096, 3907, Err(AvatarError::TooManyPixels { max_pixels: 16_000_000 }))]
@@ -112,6 +114,11 @@ fn checks_the_dimensions_in_the_php_order(
     #[case] expected: Result<(), AvatarError>,
 ) {
     assert_eq!(LIMITS.check_dimensions(width, height), expected);
+}
+
+#[test]
+fn the_serving_budget_is_two_mebibytes() {
+    assert_eq!(super::SERVING_BUDGET_BYTES, 2_097_152);
 }
 
 #[test]

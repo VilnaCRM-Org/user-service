@@ -68,3 +68,13 @@ fn the_debug_form_of_a_setup_hides_the_secret() {
     };
     assert!(!format!("{setup:?}").contains("SECRETVALUE"));
 }
+
+#[test]
+fn a_setup_hides_the_secret_in_its_debug_output() {
+    let setup = TotpSetup {
+        secret: "JBSWY3DPEHPK3PXP".to_owned(),
+        otpauth_uri: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP".to_owned(),
+    };
+
+    assert_eq!(format!("{setup:?}"), "TotpSetup { .. }");
+}
