@@ -19,7 +19,7 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::passkey_sign_up::{collection, no_credential};
+use super::passkey_sign_up::{collection, no_credential, non_empty_object};
 use crate::command::passkey_sign_in::{
     CompletePasskeySignIn, PasskeySignInHandler, PasskeySignedIn, StartPasskeySignIn,
 };
@@ -64,7 +64,7 @@ pub struct PasskeySignInCompleteBody {
     pub challenge_id: String,
     /// The assertion the authenticator made, as the browser produced it.
     #[serde(default = "no_credential", deserialize_with = "collection")]
-    #[schema(required = true, value_type = Object)]
+    #[schema(required = true, schema_with = assertion_schema)]
     pub credential: Value,
 }
 
@@ -74,6 +74,11 @@ impl std::fmt::Debug for PasskeySignInCompleteBody {
             .field("challenge_id", &self.challenge_id)
             .finish_non_exhaustive()
     }
+}
+
+/// The schema of the assertion of the sign-in.
+fn assertion_schema() -> utoipa::openapi::Object {
+    non_empty_object("The assertion the authenticator made, as the browser produced it.")
 }
 
 /// What the first step answers.
@@ -172,8 +177,8 @@ impl CompletePasskeySignIn {
 ///
 /// # Errors
 ///
-/// 400 for a body that is not the expected JSON, 422 for input that breaks a rule, 503 while
-/// passkeys are closed to production traffic.
+/// 415 for a body of another media type, 400 for a body that is not the expected JSON, 422 for input
+/// that breaks a rule, 503 while passkeys are closed to production traffic.
 #[utoipa::path(
     post,
     path = "/passkeys/signin/options",
@@ -225,10 +230,10 @@ pub async fn passkey_signin_options_http(
 ///
 /// # Errors
 ///
-/// 400 for a body that is not the expected JSON or a credential that is not an assertion, 401
-/// for a challenge that is not usable or a credential that does not verify, 422 for input that
-/// breaks a rule, 423 for a locked account, 503 while passkeys are closed to production traffic or
-/// the lockout store is down.
+/// 415 for a body of another media type, 400 for a body that is not the expected JSON or a
+/// credential that is not an assertion, 401 for a challenge that is not usable or a credential that
+/// does not verify, 422 for input that breaks a rule, 423 for a locked account, 503 while passkeys
+/// are closed to production traffic or the lockout store is down.
 #[utoipa::path(
     post,
     path = "/passkeys/signin/complete",
@@ -251,6 +256,7 @@ pub async fn passkey_signin_options_http(
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 503, description = "Production passkey traffic disabled until monitoring is ready", body = Problem, content_type = "application/problem+json"),
+        (status = 423, description = "Account is temporarily locked", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
     security(),

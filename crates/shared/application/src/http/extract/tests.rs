@@ -37,6 +37,10 @@ async fn validated_json(ValidatedJson(payload): ValidatedJson<Payload>) -> Strin
     payload.display_name
 }
 
+async fn api_text(ApiPath(name): ApiPath<String>) -> String {
+    name
+}
+
 async fn api_path(ApiPath(id): ApiPath<u32>) -> String {
     id.to_string()
 }
@@ -50,6 +54,7 @@ fn router() -> Router {
         .route("/api-json", post(api_json))
         .route("/validated-json", post(validated_json))
         .route("/path/{id}", get(api_path))
+        .route("/text/{name}", get(api_text))
         .route("/without-parameter", get(api_path))
         .route("/query", get(validated_query))
         .layer(DefaultBodyLimit::max(64))
@@ -246,5 +251,94 @@ async fn a_query_out_of_range_is_a_422_validation_problem() {
     assert_eq!(
         reply.json()["violations"],
         json!([{"propertyPath": "page", "message": "The page is below 1.", "code": "range"}])
+    );
+}
+
+#[rstest]
+#[case("/api-json")]
+#[case("/validated-json")]
+#[tokio::test]
+async fn a_string_with_a_nul_is_a_422_problem_that_names_the_field(#[case] uri: &str) {
+    let reply = send(post_json(
+        uri,
+        r#"{"displayName":"a\u0000b","itemCount":1}"#,
+    ))
+    .await;
+
+    assert_problem(&reply, StatusCode::UNPROCESSABLE_ENTITY, "/errors/422");
+    assert_eq!(
+        reply.json()["violations"],
+        json!([{"propertyPath": "displayName", "message": "text.nul", "code": "TEXT_CONTAINS_NUL"}])
+    );
+}
+
+#[rstest]
+#[case("/api-json")]
+#[case("/validated-json")]
+#[tokio::test]
+async fn an_escaped_backslash_before_u0000_is_no_nul(#[case] uri: &str) {
+    let reply = send(post_json(
+        uri,
+        r#"{"displayName":"a\\u0000b","itemCount":1}"#,
+    ))
+    .await;
+
+    assert_eq!(reply.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_nul_in_a_body_without_the_json_media_type_is_still_a_415_problem() {
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api-json")
+        .body(Body::from(r#"{"displayName":"a\u0000b","itemCount":1}"#))
+        .unwrap();
+
+    let reply = send(request).await;
+
+    assert_problem(&reply, StatusCode::UNSUPPORTED_MEDIA_TYPE, "/errors/415");
+}
+
+#[tokio::test]
+async fn a_nul_in_a_body_that_does_not_fit_the_type_is_a_400_problem() {
+    let reply = send(post_json("/api-json", r#"{"displayName":"a\u0000b"}"#)).await;
+
+    assert_problem(&reply, StatusCode::BAD_REQUEST, "/errors/400");
+}
+
+#[tokio::test]
+async fn a_nul_in_the_query_is_a_422_problem_that_names_the_parameter() {
+    let reply = send(get_request("/query?page=1&other=a%00b")).await;
+
+    assert_problem(&reply, StatusCode::UNPROCESSABLE_ENTITY, "/errors/422");
+    assert_eq!(
+        reply.json()["violations"],
+        json!([{"propertyPath": "other", "message": "text.nul", "code": "TEXT_CONTAINS_NUL"}])
+    );
+}
+
+#[tokio::test]
+async fn a_query_that_cannot_be_parsed_stays_a_400_problem_when_it_holds_a_nul() {
+    let reply = send(get_request("/query?page=%00")).await;
+
+    assert_problem(&reply, StatusCode::BAD_REQUEST, "/errors/400");
+}
+
+#[tokio::test]
+async fn a_text_path_parameter_is_passed_on() {
+    let reply = send(get_request("/text/abc%20d")).await;
+
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.body, "abc d");
+}
+
+#[tokio::test]
+async fn a_nul_in_a_path_parameter_is_a_422_problem_that_names_the_parameter() {
+    let reply = send(get_request("/text/a%00b")).await;
+
+    assert_problem(&reply, StatusCode::UNPROCESSABLE_ENTITY, "/errors/422");
+    assert_eq!(
+        reply.json()["violations"],
+        json!([{"propertyPath": "name", "message": "text.nul", "code": "TEXT_CONTAINS_NUL"}])
     );
 }

@@ -230,6 +230,8 @@ pub async fn apply(
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
+        (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]

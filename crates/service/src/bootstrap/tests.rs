@@ -24,7 +24,7 @@ use user_application::query::get_user::UserReader;
 use user_domain::user::AvatarKey;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
-use user_infrastructure::crypto::BcryptPasswordHasher;
+use user_infrastructure::crypto::Argon2PasswordHasher;
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{
@@ -58,7 +58,8 @@ pub(super) fn config(app_env: &str) -> Config {
     };
     args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
     let mut config = Config::from_args(args).unwrap();
-    config.auth.password_hash_cost = 4;
+    config.auth.password_hash_memory_kib = 8;
+    config.auth.password_hash_iterations = 1;
     config
 }
 
@@ -101,7 +102,7 @@ fn adapters() -> Adapters {
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
         confirmations: Arc::new(InMemoryConfirmations::new()),
-        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),
         sign_in: sign_in_ports(&config("test")),
         avatars: AvatarPorts::unconnected(&config("test"), Arc::new(FakeObjectStore::new())),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),

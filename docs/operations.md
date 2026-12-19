@@ -6,6 +6,7 @@ Runbooks for operating the service and for maintaining the repository that hosts
 
 - [Migrations and rollback](#migrations-and-rollback)
 - [Health-probe runbook](#health-probe-runbook)
+- [Dependency loss and timeouts](#dependency-loss-and-timeouts)
 - [Logs and request ids](#logs-and-request-ids)
 - [Shutdown sequence](#shutdown-sequence)
 - [Canary release and post-deploy gate](#canary-release-and-post-deploy-gate)
@@ -144,6 +145,42 @@ When more than one probe fails, `detail` lists all messages in registration orde
 
 `serve` does not wait for dependencies. With the database, Valkey, Kafka and the key files unavailable, `/ping` and `/healthz` answer at once and `/api/health` answers with the problem document within about 4 seconds, naming each. This is the intended behaviour, not a failure of the service.
 
+## Dependency loss and timeouts
+
+Every call to a dependency has a timeout, and a lost dependency has a defined behaviour. The defaults below are asserted by `crates/service/tests/integration/timeouts.rs` (the `every_timeout_has_its_documented_default` test), and each behaviour by the integration test named in the last column; none of these tests stops a shared container, they use a closed port, a listener that never answers or a fault-injecting fake.
+
+### Timeout inventory
+
+| Dependency | Variable | Default | When it expires | Test |
+| --- | --- | --- | --- | --- |
+| A whole HTTP request | `HTTP_REQUEST_TIMEOUT` | 10 seconds | The request is cut off with 503 and the problem `The request exceeded its time budget.` | `timeouts.rs` |
+| Health probe | `HEALTH_PROBE_TIMEOUT` | 3 seconds | The probe counts as failed with `timed out after 3s`. | `timeouts.rs` |
+| PostgreSQL pool | `DATABASE_ACQUIRE_TIMEOUT` | 2 seconds | The caller gets an error; the request answers with the problem of the database. | `timeouts.rs` |
+| PostgreSQL statement | `DATABASE_STATEMENT_TIMEOUT` | 5 seconds | The server cancels the statement. | `timeouts.rs` |
+| Valkey connection | `VALKEY_CONNECT_TIMEOUT` | 500 milliseconds | The store is unavailable; see the behaviour below. | `timeouts.rs`, `valkey_loss.rs` |
+| Valkey command | `VALKEY_COMMAND_TIMEOUT` | 250 milliseconds | The store is unavailable; see the behaviour below. | `timeouts.rs`, `valkey_loss.rs` |
+| Kafka delivery | `KAFKA_DELIVERY_TIMEOUT_MS` | 5000 milliseconds | The record is not acknowledged; its outbox row stays pending. | `timeouts.rs`, `broker_outage.rs` |
+| SMTP exchange | `SMTP_TIMEOUT` | 5 seconds | One delivery attempt, the connection and the greeting included; the delivery fails transiently and the mail relay tries again. | `timeouts.rs` |
+| Object store (avatars) | the request timeout, `HTTP_REQUEST_TIMEOUT` | 10 seconds | The call fails after at most two repeats inside that budget. | `timeouts.rs` |
+| Social provider, connection | `OAUTH_PROVIDER_HTTP_CONNECT_TIMEOUT_MS` | 1500 milliseconds | The call fails; it is repeated `OAUTH_PROVIDER_HTTP_MAX_RETRIES` times (default 1). | `timeouts.rs` |
+| Social provider, whole call | `OAUTH_PROVIDER_HTTP_TIMEOUT_MS` | 5000 milliseconds | The call fails; the sign-in answers with the provider problem. | `timeouts.rs` |
+| Feature-flag relay | `FEATURE_FLAGS_TIMEOUT` | 200 milliseconds | The flag takes its default. | `timeouts.rs` |
+| Shutdown | `SHUTDOWN_GRACE_PERIOD` | 10 seconds | Requests still running are cut off and the process exits with status 1. | `timeouts.rs` |
+
+The configuration rejects a start in which the request timeout is not above the probe timeout, or the probe timeout below the database or Valkey timeouts, so that an outer limit never hides the real cause of an inner one.
+
+### Valkey lost
+
+Valkey holds the sign-in lockout counters. A password sign-in or a passkey sign-in that cannot read or write them answers 503 with a `Retry-After` header of one second and opens no session, whatever the credentials: an account is never signed in without its failures being counted, and a wrong password is never counted as nothing. Registration, reads and every other route do not depend on Valkey. When the store is back the counters start from what it holds: after a flush, 19 failures do not lock an account and the 20th does (`SIGNIN_LOCKOUT_MAX_ATTEMPTS`, default 20).
+
+### Kafka lost
+
+Registrations never wait for Kafka: the event is written to the outbox in the same transaction as the account. While the broker is down `outbox-relay` publishes nothing, counts `user_service_outbox_publish_failures_total` and asks again once per `OUTBOX_POLL_INTERVAL_MS`; the rows stay pending in order. After recovery every pending row is published once. The backlog gauges show the wait.
+
+### SMTP or the object store lost
+
+A mail that the relay cannot hand over stays in `mail_deliveries` and is retried; the request that queued it is already answered. An avatar upload or read fails with the problem of the storage after the budget above and changes nothing else.
+
 ## Logs and request ids
 
 `serve` writes one JSON object per line on stdout and nothing else on stdout or stderr. The other commands write plain text. Keys:
@@ -206,6 +243,22 @@ Set the orchestrator's termination timeout to at least 15 seconds, so that SIGKI
 `service redrive --topic user.events.v1 --limit 50 --dry-run` lists the dead letters of `user.events.v1.dlq`; without `--dry-run` it publishes them again to the original topic with the same `x-event-id` and `x-event-type` and a fresh attempt count, and commits what it published for the group `<KAFKA_CONSUMER_GROUP>.redrive`, so a second run continues behind them. A dry run commits nothing.
 
 The loops of `outbox-relay` and `consume` touch the file `WORKER_HEARTBEAT_FILE` once per round. Use `["/app/service", "healthcheck", "--worker"]` as the liveness probe of a worker container: it exits with 1 when the file is missing or older than `WORKER_HEARTBEAT_MAX_AGE_SECONDS`. Keep the age limit above the longest handler, because only a poll and the wait before a retry (every 5 seconds) beat the file, not a handler that is running. A worker exits with status 1 when the log table or the broker fails while it retries or parks a message; the supervisor restarts it and the uncommitted records come again.
+
+### Account notifications
+
+The subscriber `account_notifications` of `service consume` turns the account events of `user.events.v1` into the records that notification-service reads from `KAFKA_NOTIFICATION_TOPIC` (`notifications`). It appends each record to the outbox table in the same step, so `outbox-relay` publishes it with the key of the user id; a redelivered event appends nothing, because the envelope id is the UUID v5 of the event id and the notification type. The envelope is the one of the PHP service: `{"id","type","occurredAt","userId","data"}`, at most 64 KiB, with `data` holding a `code` and, for some types, `params`, and never an address, a name or a secret.
+
+| Event | `type` | Written when |
+| --- | --- | --- |
+| `password.changed` | `user.account.password_changed` | always |
+| `user.password_reset_confirmed` | `user.account.password_reset` | always |
+| `email.changed` | `user.account.email_changed` | the new address was confirmed; a request for a change writes nothing |
+| `user.updated` | `user.account.name_changed` | `fullNameChanged` is true; an update without a change writes nothing |
+| `user.two_factor_enabled`, `user.two_factor_disabled` | `user.account.two_factor_enabled`, `user.account.two_factor_disabled` | always |
+| `user.all_sessions_revoked` | `user.account.all_sessions_revoked`, `params` `reason` and `revokedCount` | at least one session was revoked and the reason is not `password_change` |
+| `oauth.social_identity_linked`, `oauth.social_identity_unlinked` | `user.account.social_identity_linked`, `user.account.social_identity_unlinked`, `params` `provider` | always |
+
+`ACCOUNT_NOTIFICATIONS_ENABLED=false` (the default) is a kill switch: the subscriber still consumes the events and writes nothing. Keep it off until notification-service filters by `userId`. A queue failure is a transient error of the message (retried, then parked in the dead-letter topic); a request never waits for it. The social link and unlink codes are an addition of the rewrite: PHP told the owner of these two changes by e-mail only.
 
 ## Canary release and post-deploy gate
 

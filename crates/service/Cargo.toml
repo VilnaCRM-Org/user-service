@@ -52,6 +52,7 @@ http-body-util.workspace = true
 rstest.workspace = true
 test-support.workspace = true
 tokio = { workspace = true, features = ["io-util", "test-util"] }
+totp-rs.workspace = true
 uuid.workspace = true
 
 [lints]

@@ -83,8 +83,8 @@ impl CompleteTwoFactorRequest {
 ///
 /// # Errors
 ///
-/// 400 for a body that is not JSON, 422 for a body that breaks its rules, 401 for a pending
-/// session that is invalid or expired and for a wrong code.
+/// 415 for a body of another media type, 400 for a body that is not JSON, 422 for a body that breaks
+/// its rules, 401 for a pending session that is invalid or expired and for a wrong code.
 #[utoipa::path(
     post,
     path = "/signin/2fa",

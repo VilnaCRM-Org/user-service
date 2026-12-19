@@ -179,3 +179,52 @@ fn graphql_error_message_should_be(world: &mut AppWorld, message: String) {
         world.reply().body
     );
 }
+
+/// The body of an update: the members that are not empty, as the PHP body serializer drops the
+/// empty ones.
+fn update_body(members: &[(&str, &str)]) -> String {
+    let body: serde_json::Map<String, Value> = members
+        .iter()
+        .filter(|(_name, value)| !value.is_empty())
+        .map(|(name, value)| ((*name).to_owned(), Value::String((*value).to_owned())))
+        .collect();
+    Value::Object(body).to_string()
+}
+
+#[given(
+    expr = "updating user with email {string}, initials {string}, oldPassword {string}, newPassword {string}"
+)]
+fn updating_user(
+    world: &mut AppWorld,
+    email: String,
+    initials: String,
+    old_password: String,
+    new_password: String,
+) {
+    world.draft.body = Some(update_body(&[
+        ("email", &email),
+        ("initials", &initials),
+        ("oldPassword", &old_password),
+        ("newPassword", &new_password),
+    ]));
+}
+
+#[given(expr = "updating user with oldPassword {string}")]
+fn updating_user_with_no_optional_fields(world: &mut AppWorld, old_password: String) {
+    world.draft.body = Some(update_body(&[("oldPassword", &old_password)]));
+}
+
+#[given(expr = "updating user with id {string} and password {string} to new email {string}")]
+fn graphql_updating_user_email(
+    world: &mut AppWorld,
+    id: String,
+    old_password: String,
+    email: String,
+) {
+    world.draft.mutation = Some(format!(
+        "updateUser(input: {{id: {}, email: {}, password: {}}})",
+        literal(&format!("/api/users/{id}")),
+        literal(&email),
+        literal(&old_password)
+    ));
+}

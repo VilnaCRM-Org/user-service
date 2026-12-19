@@ -23,6 +23,7 @@ use crate::query::get_user::UserView;
 pub struct ConfirmUserDto {
     /// The token of the confirmation mail.
     #[serde(default)]
+    #[schema(required = true, min_length = 1)]
     pub token: String,
 }
 
@@ -101,8 +102,8 @@ pub async fn confirm(
 ///
 /// # Errors
 ///
-/// 400 for a body that is not the expected JSON, 422 for a blank token, 404 for a token that
-/// confirms nobody.
+/// 415 for a body of another media type, 400 for a body that is not the expected JSON, 422 for a
+/// blank token, 404 for a token that confirms nobody.
 #[utoipa::path(
     patch,
     path = "/users/confirm",

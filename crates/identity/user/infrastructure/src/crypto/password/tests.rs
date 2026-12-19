@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use tokio::sync::Semaphore;
 
-use super::{BCRYPT_COST, BcryptPasswordHasher, failed, permits, run_blocking, run_bounded};
+use super::{
+    Argon2PasswordHasher, ITERATIONS, MEMORY_KIB, PARALLELISM, failed, permits, run_blocking,
+    run_bounded,
+};
 
 /// A hash that PHP's `password_hash` produced, from the PHP manual (cost 7).
 const PHP_COST_7: &str = "$2y$07$BCryptRequires22Chrcte/VlQH0piJtjXl.0t1XkA8pw9dMXTpOq";
@@ -22,117 +25,119 @@ const PHP_LONG_MULTIBYTE: &str = "$2y$04$1lgi6E4uuHjkD8oofF6emerne2BZGYO5nT/ohGG
 /// A hash that PHP's `password_hash` produced, from the PHP manual (cost 10).
 const PHP_COST_10: &str = "$2y$10$.vGA1O9wmRjrwAVXD98HNOgsNpDczlqm3Jq7KnEd1rVAGv3Fykk1a";
 
+/// A hasher with parameters small enough for a test.
+fn fast() -> Argon2PasswordHasher {
+    Argon2PasswordHasher::with_params(8, 1, 1)
+}
+
 #[tokio::test]
-async fn hashes_with_the_configured_cost_and_verifies_php_and_new_hashes() {
-    let hasher = BcryptPasswordHasher::with_cost(12);
+async fn hashes_with_argon2id_and_verifies_the_hash() {
+    let hasher = fast();
 
     let hash = hasher.hash("Passw0rd!").await.unwrap();
 
-    assert!(hash.starts_with("$2b$12$"));
-    assert_eq!(hash.len(), 60);
+    assert!(hash.starts_with("$argon2id$v=19$m=8,t=1,p=1$"));
     assert!(hasher.verify(&hash, "Passw0rd!").await.unwrap());
     assert!(!hasher.verify(&hash, "passw0rd!").await.unwrap());
-    let php_form = hash.replacen("$2b$", "$2y$", 1);
-    assert!(hasher.verify(&php_form, "Passw0rd!").await.unwrap());
     assert!(!hasher.needs_rehash(&hash));
-    assert!(!hasher.needs_rehash(&php_form));
 }
 
-#[tokio::test]
-async fn verifies_a_php_hash_of_cost_twelve_and_does_not_ask_for_a_rehash() {
-    let hasher = BcryptPasswordHasher::with_cost(12);
+#[test]
+fn the_default_parameters_are_the_owasp_setting() {
+    assert_eq!((MEMORY_KIB, ITERATIONS, PARALLELISM), (19_456, 2, 1));
+    let hash = Argon2PasswordHasher::default().hash_now("secret").unwrap();
 
-    assert!(hasher.verify(PHP_COST_12, "Passw0rd!").await.unwrap());
-    assert!(!hasher.needs_rehash(PHP_COST_12));
-}
-
-#[tokio::test]
-async fn reads_a_password_up_to_72_bytes_like_php() {
-    let hasher = BcryptPasswordHasher::new();
-    let password = "é".repeat(50);
-
-    assert!(hasher.verify(PHP_LONG_MULTIBYTE, &password).await.unwrap());
+    assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
 }
 
 #[tokio::test]
 async fn two_hashes_of_one_password_differ() {
-    let hasher = BcryptPasswordHasher::with_cost(4);
-
-    let first = hasher.hash("Passw0rd!").await.unwrap();
-    let second = hasher.hash("Passw0rd!").await.unwrap();
+    let first = fast().hash("Passw0rd!").await.unwrap();
+    let second = fast().hash("Passw0rd!").await.unwrap();
 
     assert_ne!(first, second);
+}
+
+#[tokio::test]
+async fn a_password_with_a_nul_character_is_hashed_and_verified() {
+    let hasher = fast();
+    let hash = hasher.hash("pass\0word").await.unwrap();
+
+    assert!(hasher.verify(&hash, "pass\0word").await.unwrap());
+    assert!(!hasher.verify(&hash, "pass").await.unwrap());
 }
 
 #[rstest]
 #[case::cost_seven(PHP_COST_7, "rasmuslerdorf")]
 #[case::cost_ten(PHP_COST_10, "rasmuslerdorf")]
+#[case::cost_twelve(PHP_COST_12, "Passw0rd!")]
 #[tokio::test]
-async fn verifies_a_hash_of_the_php_service(#[case] hash: &str, #[case] password: &str) {
-    let hasher = BcryptPasswordHasher::with_cost(12);
+async fn verifies_a_bcrypt_hash_of_the_php_service_and_asks_for_a_rehash(
+    #[case] hash: &str,
+    #[case] password: &str,
+) {
+    let hasher = fast();
 
     assert!(hasher.verify(hash, password).await.unwrap());
     assert!(!hasher.verify(hash, "rasmuslerdorg").await.unwrap());
+    assert!(hasher.needs_rehash(hash));
+}
+
+#[tokio::test]
+async fn reads_a_password_up_to_72_bytes_like_php() {
+    let password = "é".repeat(50);
+
+    assert!(fast().verify(PHP_LONG_MULTIBYTE, &password).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_bcrypt_hash_never_verifies_a_password_with_a_nul_character() {
+    assert!(!fast().verify(PHP_COST_7, "rasmus\0lerdorf").await.unwrap());
+}
+
+#[tokio::test]
+async fn verifies_an_argon2id_hash_of_other_parameters_and_asks_for_a_rehash() {
+    let other = Argon2PasswordHasher::with_params(16, 2, 1);
+    let hash = other.hash("Passw0rd!").await.unwrap();
+
+    assert!(fast().verify(&hash, "Passw0rd!").await.unwrap());
+    assert!(fast().needs_rehash(&hash));
+    assert!(!other.needs_rehash(&hash));
 }
 
 #[rstest]
-#[case::another_cost(PHP_COST_7)]
-#[case::another_cost_ten(PHP_COST_10)]
 #[case::not_a_hash("plain text")]
 #[case::empty("")]
-#[case::argon2("$argon2id$v=19$m=19456,t=4,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaA")]
-#[case::bad_cost("$2y$ab$BCryptRequires22Chrcte/VlQH0piJtjXl.0t1XkA8pw9dMXTpOq")]
-fn asks_for_a_rehash_unless_the_hash_is_bcrypt_at_the_configured_cost(#[case] hash: &str) {
-    assert!(BcryptPasswordHasher::with_cost(12).needs_rehash(hash));
-}
-
-#[test]
-fn a_hash_of_cost_twelve_is_upgraded_when_the_environment_asks_for_fifteen() {
-    let hasher = BcryptPasswordHasher::with_cost(15);
-
-    assert!(hasher.needs_rehash(PHP_COST_12));
-    assert!(!BcryptPasswordHasher::with_cost(12).needs_rehash(PHP_COST_12));
-}
-
-#[test]
-fn a_hash_of_a_higher_cost_is_downgraded_to_the_configured_one() {
-    let hasher = BcryptPasswordHasher::with_cost(4);
-
-    assert!(hasher.needs_rehash(PHP_COST_12));
-    assert!(!hasher.needs_rehash("$2y$04$1lgi6E4uuHjkD8oofF6emerne2BZGYO5nT/ohGG4E1UqC9Yk23Flm"));
-}
-
-#[rstest]
-#[case::empty("")]
-#[case::not_a_hash("plain text")]
-#[case::truncated("$2y$12$abc")]
+#[case::truncated_bcrypt("$2y$12$abc")]
 #[case::non_ascii("$2y$12$ÄÖÜ")]
+#[case::sha256("5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8")]
 #[tokio::test]
-async fn a_text_that_is_not_a_hash_never_verifies(#[case] hash: &str) {
-    let result = BcryptPasswordHasher::with_cost(12)
-        .verify(hash, "anything")
-        .await;
-
-    assert_eq!(result, Ok(false));
+async fn a_text_that_is_not_a_hash_never_verifies_and_needs_a_rehash(#[case] hash: &str) {
+    assert_eq!(fast().verify(hash, "anything").await, Ok(false));
+    assert!(fast().needs_rehash(hash));
 }
 
 #[tokio::test]
-async fn refuses_a_password_with_a_nul_character_like_php_and_never_verifies_one() {
-    let hasher = BcryptPasswordHasher::with_cost(4);
-    let hash = hasher.hash("pass").await.unwrap();
+async fn an_argon2_hash_without_a_digest_never_verifies() {
+    let truncated = "$argon2id$v=19$m=8,t=1,p=1$c29tZXNhbHQ";
 
-    let error = hasher.hash("pass\0word").await.unwrap_err();
+    assert_eq!(fast().verify(truncated, "anything").await, Ok(false));
+}
 
-    assert_eq!(
-        error.reason,
-        "a bcrypt password must not contain a NUL character"
-    );
-    assert!(!hasher.verify(&hash, "pass\0word").await.unwrap());
+#[rstest]
+#[case::argon2i("$argon2i$v=19$m=8,t=1,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaA")]
+#[case::argon2d("$argon2d$v=19$m=8,t=1,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaA")]
+#[case::no_parameters("$argon2id$v=19$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaA")]
+#[case::other_memory("$argon2id$v=19$m=16,t=1,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaA")]
+#[case::other_passes("$argon2id$v=19$m=8,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaA")]
+#[case::other_lanes("$argon2id$v=19$m=8,t=1,p=2$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaA")]
+fn an_argon2_hash_of_another_kind_or_parameters_needs_a_rehash(#[case] hash: &str) {
+    assert!(fast().needs_rehash(hash));
 }
 
 #[tokio::test]
-async fn reports_a_cost_that_bcrypt_refuses() {
-    let error = BcryptPasswordHasher::with_cost(3)
+async fn reports_parameters_that_argon2_refuses() {
+    let error = Argon2PasswordHasher::with_params(1, 1, 1)
         .hash("Passw0rd!")
         .await
         .unwrap_err();
@@ -155,20 +160,11 @@ fn a_failure_keeps_the_text_of_its_cause() {
 }
 
 #[test]
-fn the_default_hasher_has_the_cost_of_php_production() {
-    assert_eq!(BCRYPT_COST, 15);
-    assert!(BcryptPasswordHasher::default().needs_rehash(PHP_COST_12));
-    assert!(
-        !BcryptPasswordHasher::new()
-            .needs_rehash("$2y$15$BCryptRequires22Chrcte/VlQH0piJtjXl.0t1XkA8pw9dMXTpOq")
-    );
-}
-
-#[test]
 fn the_permits_are_one_per_cpu() {
     let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
 
-    assert_eq!(permits().available_permits(), cpus);
+    // Hashes that run in parallel tests hold permits, so only the capacity can be compared.
+    assert!((1..=cpus).contains(&permits().available_permits()));
 }
 
 #[tokio::test]
@@ -210,32 +206,33 @@ async fn a_closed_limit_reports_a_failure_instead_of_waiting() {
     assert_ne!(error.reason, "");
 }
 
+/// Time of one hash per algorithm and setting, on this machine:
+/// `cargo test -p user-infrastructure --release --lib -- --ignored --nocapture --test-threads=1 password_timing`.
 #[tokio::test]
-async fn a_hash_is_replaced_at_the_new_cost_after_the_environment_raises_it() {
-    let old = BcryptPasswordHasher::with_cost(4);
-    let new = BcryptPasswordHasher::with_cost(5);
-    let hash = old.hash("Passw0rd!").await.unwrap();
-
-    assert!(new.verify(&hash, "Passw0rd!").await.unwrap());
-    assert!(new.needs_rehash(&hash));
-    let upgraded = new.hash("Passw0rd!").await.unwrap();
-
-    assert!(upgraded.starts_with("$2b$05$"));
-    assert!(!new.needs_rehash(&upgraded));
-    assert!(new.verify(&upgraded, "Passw0rd!").await.unwrap());
-}
-
-#[tokio::test]
-async fn a_hash_made_now_verifies_at_the_cost_of_the_hasher() {
-    let hasher = BcryptPasswordHasher::with_cost(4);
-
-    let hash = hasher.hash_now("secret").unwrap();
-
-    assert!(!hasher.needs_rehash(&hash));
-    assert!(hasher.verify(&hash, "secret").await.unwrap());
-    assert!(
-        BcryptPasswordHasher::with_cost(40)
-            .hash_now("secret")
-            .is_err()
+#[ignore = "a timing measurement, not a check"]
+async fn password_timing() {
+    use tokio::time::Instant;
+    for cost in [15_u32, 12, 10] {
+        let started = Instant::now();
+        bcrypt::hash("Passw0rd!", cost).unwrap();
+        eprintln!("bcrypt cost {cost}: {:?}", started.elapsed());
+    }
+    let hasher = Argon2PasswordHasher::default();
+    let hash = hasher.hash_now("Passw0rd!").unwrap();
+    let started = Instant::now();
+    for _ in 0..10 {
+        hasher.hash_now("Passw0rd!").unwrap();
+    }
+    eprintln!(
+        "argon2id m=19456 t=2 p=1, hash: {:?}",
+        started.elapsed() / 10
+    );
+    let started = Instant::now();
+    for _ in 0..10 {
+        assert!(hasher.verify(&hash, "Passw0rd!").await.unwrap());
+    }
+    eprintln!(
+        "argon2id m=19456 t=2 p=1, verify: {:?}",
+        started.elapsed() / 10
     );
 }

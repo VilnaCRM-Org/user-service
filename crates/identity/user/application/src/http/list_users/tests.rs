@@ -6,6 +6,7 @@ use axum::http::header::{ACCEPT, CONTENT_TYPE};
 use axum::http::{Method, Request, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt as _;
+use rstest::rstest;
 use serde_json::{Value, json};
 use shared_domain::QueryBus;
 use test_support::bus::FakeQueryBus;
@@ -109,26 +110,38 @@ async fn a_page_beyond_the_records_is_empty() {
     assert_eq!(json_of(response).await, json!([]));
 }
 
+#[rstest]
+#[case::int_max("9223372036854775807")]
+#[case::past_int_max("9223372036854775808")]
+#[case::between_int_max_and_uint_max("18446744073709551615")]
+#[case::past_uint_max("18446744073709551616")]
+#[case::far_past("99999999999999999999999999")]
 #[tokio::test]
-async fn a_page_number_that_overflows_saturates_and_is_an_empty_page() {
-    for page in [
-        "9223372036854775807",
-        "9223372036854775808",
-        "18446744073709551616",
-        "99999999999999999999999999",
-    ] {
-        let response = answering(Ok(vec![view()]))
-            .oneshot(get(
-                &format!("/users?page={page}&itemsPerPage=30"),
-                true,
-                None,
-            ))
-            .await
-            .unwrap();
+async fn a_page_number_that_overflows_saturates_at_the_largest_integer(#[case] page: &str) {
+    let json = answering(Ok(vec![view()]))
+        .oneshot(get(
+            &format!("/users?page={page}&itemsPerPage=30"),
+            true,
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(json.status(), StatusCode::OK);
+    assert_eq!(json_of(json).await, json!([]));
 
-        assert_eq!(response.status(), StatusCode::OK, "{page}");
-        assert_eq!(json_of(response).await, json!([]), "{page}");
-    }
+    let linked = answering(Ok(vec![view()]))
+        .oneshot(get(
+            &format!("/users?page={page}&itemsPerPage=30"),
+            true,
+            Some("application/ld+json"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(linked.status(), StatusCode::OK);
+    assert_eq!(
+        json_of(linked).await["view"]["@id"],
+        "/users?page=9223372036854775807&itemsPerPage=30"
+    );
 }
 
 #[tokio::test]
@@ -138,7 +151,7 @@ async fn a_page_number_that_is_not_digits_is_refused_without_the_pipeline() {
         .await
         .unwrap();
 
-    assert!(response.status().is_client_error());
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

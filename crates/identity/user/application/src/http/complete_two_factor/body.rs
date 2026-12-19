@@ -14,7 +14,7 @@ pub struct CompleteTwoFactorBody {
     /// The identifier that the sign-in answered with.
     #[serde(default)]
     #[validate(custom(function = "not_blank"))]
-    #[schema(min_length = 1)]
+    #[schema(required = true, min_length = 1)]
     pub pending_session_id: String,
     /// Six digits from the authenticator, or a recovery code.
     #[serde(default)]
@@ -23,6 +23,7 @@ pub struct CompleteTwoFactorBody {
         custom(function = "totp_or_recovery_code")
     )]
     #[schema(
+        required = true,
         min_length = 1,
         pattern = r"^(.*(^\d{6}$|^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$).*)$"
     )]

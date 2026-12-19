@@ -66,7 +66,7 @@ pub struct PasskeySignUpCompleteBody {
     pub challenge_id: String,
     /// The credential the authenticator made, as the browser produced it.
     #[serde(default = "no_credential", deserialize_with = "collection")]
-    #[schema(required = true, value_type = Object)]
+    #[schema(required = true, schema_with = credential_schema)]
     pub credential: Value,
     /// The name of the credential.
     #[serde(default)]
@@ -84,6 +84,21 @@ impl std::fmt::Debug for PasskeySignUpCompleteBody {
             .field("challenge_id", &self.challenge_id)
             .finish_non_exhaustive()
     }
+}
+
+/// The schema of a credential that is an object with at least one member, as the rule of `Count`
+/// asks, with `description`.
+pub(crate) fn non_empty_object(description: &str) -> utoipa::openapi::Object {
+    utoipa::openapi::ObjectBuilder::new()
+        .schema_type(utoipa::openapi::Type::Object)
+        .description(Some(description))
+        .min_properties(Some(1))
+        .build()
+}
+
+/// The schema of the credential of the sign-up.
+pub(crate) fn credential_schema() -> utoipa::openapi::Object {
+    non_empty_object("The credential the authenticator made, as the browser produced it.")
 }
 
 pub(crate) const fn no_credential() -> Value {
@@ -156,8 +171,9 @@ impl CompletePasskeySignUp {
 ///
 /// # Errors
 ///
-/// 400 for a body that is not the expected JSON, 422 for input that breaks a rule, 409 for an
-/// address that an account owns, 503 while passkeys are closed to production traffic.
+/// 415 for a body of another media type, 400 for a body that is not the expected JSON, 422 for input
+/// that breaks a rule, 409 for an address that an account owns, 503 while passkeys are closed to
+/// production traffic.
 #[utoipa::path(
     post,
     path = "/passkeys/signup/options",
@@ -207,10 +223,10 @@ pub async fn passkey_signup_options_http(
 ///
 /// # Errors
 ///
-/// 400 for a body that is not the expected JSON or a credential that is not one, 401 for a
-/// challenge that is not usable or a credential that does not verify, 409 for an address or a
-/// credential that is stored already, 422 for input that breaks a rule, 503 while passkeys are
-/// closed to production traffic.
+/// 415 for a body of another media type, 400 for a body that is not the expected JSON or a
+/// credential that is not one, 401 for a challenge that is not usable or a credential that does not
+/// verify, 409 for an address or a credential that is stored already, 422 for input that breaks a
+/// rule, 503 while passkeys are closed to production traffic.
 #[utoipa::path(
     post,
     path = "/passkeys/signup/complete",

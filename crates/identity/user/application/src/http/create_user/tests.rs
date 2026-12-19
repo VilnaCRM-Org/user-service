@@ -214,5 +214,5 @@ fn the_route_is_documented_as_the_php_contract_names_it() {
         .map(String::as_str)
         .collect();
     statuses.sort_unstable();
-    assert_eq!(statuses, ["201", "400", "415", "422", "500"]);
+    assert_eq!(statuses, ["201", "400", "406", "409", "415", "422", "500"]);
 }

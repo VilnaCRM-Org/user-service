@@ -16,5 +16,6 @@
   "batch.email.duplicate": "Duplicate email in a batch",
   "batch.email.missing": "Each batch entry must contain a valid email address",
   "field.missing": "This field is missing.",
-  "field.unexpected": "This field was not expected."
+  "field.unexpected": "This field was not expected.",
+  "text.nul": "This value must not contain the null character."
 }

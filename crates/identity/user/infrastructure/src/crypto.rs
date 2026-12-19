@@ -1,6 +1,8 @@
-//! The adapters of the credential ports: bcrypt for passwords, Argon2id for recovery codes,
-//! AES-256-GCM for secrets, SHA-256 for single-use tokens and the operating system's random
-//! source for new tokens.
+//! The adapters of the credential ports.
+//!
+//! Argon2id hashes passwords (the bcrypt hashes of the PHP service still verify) and recovery codes,
+//! AES-256-GCM encrypts secrets, SHA-256 hashes single-use tokens and the operating system's random
+//! source makes new tokens.
 
 mod cipher;
 mod password;
@@ -8,6 +10,6 @@ mod recovery_code;
 mod token;
 
 pub use cipher::AesGcmSecretCipher;
-pub use password::{BCRYPT_COST, BcryptPasswordHasher};
+pub use password::{Argon2PasswordHasher, ITERATIONS, MEMORY_KIB, PARALLELISM};
 pub use recovery_code::Argon2RecoveryCodeHasher;
 pub use token::{RandomTokenGenerator, Sha256TokenHash};

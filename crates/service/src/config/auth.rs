@@ -30,8 +30,12 @@ group! {
             "Seconds a locked account stays locked";
         lockout_attempt_window: Duration = "SIGNIN_LOCKOUT_ATTEMPT_WINDOW_SECONDS" "signin-lockout-attempt-window-seconds", Fallback::Value("3600"), read::seconds(1..=31_536_000),
             "Seconds a failed sign-in counts towards the lockout";
-        password_hash_cost: u32 = "PASSWORD_HASH_COST" "password-hash-cost", Fallback::Value("15"), read::int(4..=31),
-            "Bcrypt cost of every new password hash (PHP cost of the environment: 15 in prod, 12 in test, 4 in load tests); a hash of another cost is replaced at the next sign-in";
+        password_hash_memory_kib: u32 = "PASSWORD_HASH_MEMORY_KIB" "password-hash-memory-kib", Fallback::Value("19456"), read::int(8..=1_048_576),
+            "Argon2id memory cost, in KiB, of every new password hash (OWASP: 19456); a hash of other parameters, such as a bcrypt hash of the PHP service, is replaced at the next sign-in";
+        password_hash_iterations: u32 = "PASSWORD_HASH_ITERATIONS" "password-hash-iterations", Fallback::Value("2"), read::int(1..=16),
+            "Argon2id passes of every new password hash (OWASP: 2 with 19456 KiB)";
+        password_hash_parallelism: u32 = "PASSWORD_HASH_PARALLELISM" "password-hash-parallelism", Fallback::Value("1"), read::int(1..=16),
+            "Argon2id lanes of every new password hash (OWASP: 1)";
         jwt_private_key_file: String = "JWT_PRIVATE_KEY_FILE" "jwt-private-key-file", Fallback::Value("/run/secrets/jwt/private.pem"), read::non_empty,
             "Path of the mounted PEM private key that signs the access tokens";
         jwt_public_key_file: String = "JWT_PUBLIC_KEY_FILE" "jwt-public-key-file", Fallback::Value("/run/secrets/jwt/public.pem"), read::non_empty,

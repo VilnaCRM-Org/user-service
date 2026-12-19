@@ -8,6 +8,7 @@ mod graphql;
 mod headers;
 mod health_check;
 mod http;
+mod notifications;
 pub(crate) mod oauth;
 pub(crate) mod passkey;
 pub(crate) mod passkey_sign_in;

@@ -56,5 +56,8 @@ fn the_item_documents_its_identifier_and_the_statuses() {
         .map(String::as_str)
         .collect();
     statuses.sort_unstable();
-    assert_eq!(statuses, ["200", "401", "403", "404", "500", "default"]);
+    assert_eq!(
+        statuses,
+        ["200", "401", "403", "404", "406", "500", "default"]
+    );
 }

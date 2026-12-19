@@ -22,7 +22,8 @@ use shared_infrastructure::persistence::processed_messages::{
 use shared_infrastructure::storage::ObjectStorage;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
-use user_infrastructure::persistence::PgMailRecords;
+use user_application::subscriber::account_notifications::AccountNotificationSettings;
+use user_infrastructure::persistence::{PgMailRecords, PgNotificationQueue};
 
 use crate::bootstrap::avatars::storage_settings;
 use crate::cli::WorkerArgs;
@@ -48,6 +49,11 @@ fn handlers(
         store: Arc::new(store),
         mail_records: Arc::new(PgMailRecords::new(pool.clone())),
         metrics,
+        notifications: Arc::new(PgNotificationQueue::new(pool.clone())),
+        account_notifications: AccountNotificationSettings {
+            enabled: settings.kafka.account_notifications_enabled,
+            topic: settings.kafka.notification_topic.clone(),
+        },
     }))
 }
 

@@ -20,3 +20,5 @@ signin.feature
 password_reset.feature
 security_headers.feature
 cors.feature
+text_input_nul.feature
+account_notifications.feature

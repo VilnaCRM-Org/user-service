@@ -20,14 +20,14 @@ fn json_document() -> Value {
     "get",
     "api_users_get_collection",
     "User",
-    ("Retrieves the collection of User resources.", "Retrieves the collection of User resources.", "200 400 401 500 default")
+    ("Retrieves the collection of User resources.", "Retrieves the collection of User resources.", "200 400 401 403 406 500 default")
 )]
 #[case(
     "/api/users/{id}",
     "get",
     "api_users_id_get",
     "User",
-    ("Retrieves a User resource.", "Retrieves a User resource.", "200 401 403 404 500 default")
+    ("Retrieves a User resource.", "Retrieves a User resource.", "200 401 403 404 406 500 default")
 )]
 fn documents_every_operation(
     #[case] path: &str,
@@ -135,7 +135,7 @@ fn documents_the_deletion_of_a_user_as_the_snapshot_does() {
         .map(String::as_str)
         .collect();
     documented.sort_unstable();
-    assert_eq!(documented, ["204", "401", "404", "500"]);
+    assert_eq!(documented, ["204", "401", "403", "404", "500"]);
 }
 
 #[test]
@@ -340,7 +340,7 @@ fn an_export_error_names_the_document_and_keeps_its_cause() {
     "/api/auth/social/{provider}",
     "oauth_social_initiate_get",
     "Start social OAuth flow",
-    "302 400 500 default"
+    "302 400 500 503 default"
 )]
 #[case(
     "/api/auth/social/{provider}/callback",
@@ -386,7 +386,7 @@ fn documents_the_start_of_a_social_link_as_the_snapshot_does() {
     documented.sort_unstable();
     assert_eq!(
         documented,
-        ["200", "400", "401", "403", "409", "429", "500"]
+        ["200", "400", "401", "403", "409", "429", "500", "503"]
     );
     let schema = &operation["responses"]["200"]["content"]["application/json"]["schema"];
     assert_eq!(schema["properties"]["authorization_url"]["format"], "uri");
@@ -451,7 +451,7 @@ fn the_problem_document_requires_only_what_every_problem_carries() {
 }
 
 #[test]
-fn the_token_request_documents_no_null_member() {
+fn the_token_request_documents_a_null_member_as_the_absent_one_it_is() {
     let json = json_document();
     let members = &json["paths"]["/api/oauth/token"]["post"]["requestBody"]["content"]["application/json"]
         ["schema"]["properties"];
@@ -464,6 +464,96 @@ fn the_token_request_documents_no_null_member() {
         "refresh_token",
         "scope",
     ] {
-        assert_eq!(members[member]["type"], "string", "{member}");
+        assert_eq!(
+            members[member]["type"],
+            json!(["string", "null"]),
+            "{member}"
+        );
+    }
+}
+
+#[rstest]
+#[case("/api/signin", "post", &["email", "password"])]
+#[case("/api/signin/2fa", "post", &["pendingSessionId", "twoFactorCode"])]
+#[case("/api/token", "post", &["refreshToken"])]
+#[case("/api/reset-password", "post", &["email"])]
+#[case("/api/users/confirm", "patch", &["token"])]
+#[case("/api/users", "post", &["email", "initials", "password"])]
+#[case("/api/passkeys/signup/options", "post", &["email", "initials"])]
+#[case("/api/passkeys/signup/complete", "post", &["challengeId", "credential"])]
+#[case("/api/passkeys/signin/complete", "post", &["challengeId", "credential"])]
+fn a_member_the_rules_refuse_to_miss_is_required(
+    #[case] path: &str,
+    #[case] method: &str,
+    #[case] required: &[&str],
+) {
+    let json = json_document();
+    let content = &json["paths"][path][method]["requestBody"]["content"];
+    let reference = content
+        .as_object()
+        .unwrap()
+        .values()
+        .find_map(|media| media["schema"]["$ref"].as_str())
+        .unwrap();
+    let name = reference.rsplit('/').next().unwrap();
+
+    let mut documented: Vec<&str> = json["components"]["schemas"][name]["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|member| member.as_str().unwrap())
+        .collect();
+    documented.sort_unstable();
+    let mut expected = required.to_vec();
+    expected.sort_unstable();
+    assert_eq!(documented, expected, "{method} {path}");
+}
+
+#[rstest]
+#[case("EmptyResponse.PasskeySignUpCompleteDto")]
+#[case("EmptyResponse.PasskeySignInCompleteDto")]
+fn the_credential_of_a_passkey_has_a_member_at_least(#[case] schema: &str) {
+    let json = json_document();
+    let credential = &json["components"]["schemas"][schema]["properties"]["credential"];
+
+    assert_eq!(credential["type"], "object");
+    assert_eq!(credential["minProperties"], 1);
+    assert!(credential["description"].is_string());
+}
+
+#[test]
+fn the_social_callback_documents_the_parameters_its_rules_need() {
+    let json = json_document();
+    let parameters = json["paths"]["/api/auth/social/{provider}/callback"]["get"]["parameters"]
+        .as_array()
+        .unwrap();
+    let find = |name: &str| parameters.iter().find(|p| p["name"] == name).unwrap();
+
+    assert_eq!(find("state")["schema"]["minLength"], 1);
+    assert_eq!(find("code")["schema"]["minLength"], 1);
+    assert_eq!(find("error")["schema"]["pattern"], "^access_denied$");
+    assert_eq!(find("oauth_flow_binding")["in"], "cookie");
+    assert_eq!(find("oauth_flow_binding")["required"], true);
+}
+
+#[rstest]
+#[case("/api/users/batch", "post", "403 409")]
+#[case("/api/users", "post", "406 409")]
+#[case("/api/signin", "post", "423 503")]
+#[case("/api/passkeys/signin/complete", "post", "423")]
+#[case("/api/users/{id}", "delete", "403")]
+#[case("/api/users/{id}", "put", "403 406")]
+#[case("/api/users/{id}", "patch", "403 406")]
+#[case("/api/users/{id}/resend-confirmation-email", "post", "403")]
+fn documents_the_statuses_the_doc_comments_of_the_handlers_name(
+    #[case] path: &str,
+    #[case] method: &str,
+    #[case] statuses: &str,
+) {
+    let json = json_document();
+    let responses = &json["paths"][path][method]["responses"];
+
+    for status in statuses.split(' ') {
+        assert!(responses[status].is_object(), "{method} {path} {status}");
     }
 }
