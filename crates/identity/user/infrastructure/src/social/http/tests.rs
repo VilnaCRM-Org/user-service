@@ -73,7 +73,13 @@ async fn a_call_without_a_token_sends_no_authorization() {
 #[tokio::test]
 async fn a_server_error_is_repeated_up_to_the_retry_budget_and_then_reported() {
     let server = ProviderServer::start();
-    server.script_userinfo(vec![Reply::json(503, "{}")]);
+    // A fourth reply that succeeds is never reached: the budget of two repeats ends the loop.
+    server.script_userinfo(vec![
+        Reply::json(503, "{}"),
+        Reply::json(503, "{}"),
+        Reply::json(503, "{}"),
+        Reply::json(200, r#"{"ok":true}"#),
+    ]);
 
     let error = client(2)
         .get_json(&format!("{}/userinfo", server.base_url()), None)
@@ -104,7 +110,11 @@ async fn a_server_error_that_clears_is_not_seen() {
 #[tokio::test]
 async fn a_client_error_is_not_repeated() {
     let server = ProviderServer::start();
-    server.script_userinfo(vec![Reply::json(401, r#"{"error":"bad_token"}"#)]);
+    // A server error behind it would end the loop with another status if the 401 were repeated.
+    server.script_userinfo(vec![
+        Reply::json(401, r#"{"error":"bad_token"}"#),
+        Reply::json(503, "{}"),
+    ]);
 
     let error = client(3)
         .get_json(&format!("{}/userinfo", server.base_url()), None)
