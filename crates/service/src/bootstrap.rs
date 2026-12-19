@@ -72,7 +72,7 @@ use user_domain::deletion::AccountRemover;
 use user_domain::social::SocialProviders;
 use user_domain::user::UserRepository;
 use user_infrastructure::cache::CachedUserRepository;
-use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
+use user_infrastructure::crypto::{Argon2PasswordHasher, RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::persistence::confirmation_tokens::PgRegistrationStore;
 use user_infrastructure::persistence::confirmations::PgConfirmationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
@@ -197,12 +197,20 @@ pub enum BootstrapError {
 /// The `Retry-After` hint of an unavailable Valkey.
 const VALKEY_RETRY_AFTER: Duration = Duration::from_secs(1);
 
-/// The hasher of every password of the service, at the bcrypt cost of the environment.
+/// The hasher of every password of the service, with the Argon2id parameters of the environment.
 #[must_use]
 pub fn password_hasher(config: &Config) -> Arc<dyn PasswordHasher> {
-    Arc::new(BcryptPasswordHasher::with_cost(
-        config.auth.password_hash_cost,
-    ))
+    Arc::new(argon2_hasher(config))
+}
+
+/// The Argon2id hasher with the parameters of the environment.
+#[must_use]
+pub const fn argon2_hasher(config: &Config) -> Argon2PasswordHasher {
+    Argon2PasswordHasher::with_params(
+        config.auth.password_hash_memory_kib,
+        config.auth.password_hash_iterations,
+        config.auth.password_hash_parallelism,
+    )
 }
 
 /// The Valkey client of `url` with the timeouts of the configuration.

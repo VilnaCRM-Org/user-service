@@ -18,11 +18,12 @@ use std::time::Duration;
 
 use cucumber::{given, then, when};
 use serde_json::{Value, json};
+use service::bootstrap::argon2_hasher;
 use shared_domain::Clock as _;
 use time::OffsetDateTime;
 use user_domain::credential::{PasswordHasher as _, RecoveryCodeHasher as _};
 use user_domain::user::normalize_email;
-use user_infrastructure::crypto::{Argon2RecoveryCodeHasher, BcryptPasswordHasher};
+use user_infrastructure::crypto::Argon2RecoveryCodeHasher;
 
 use crate::world::{AppWorld, base_config};
 
@@ -44,7 +45,7 @@ async fn insert_user(world: &mut AppWorld, id: &str, password: &str, has_passwor
     let email = world
         .principal_email()
         .unwrap_or_else(|| format!("{id}@example.com"));
-    let hash = BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
+    let hash = argon2_hasher(&base_config())
         .hash(password)
         .await
         .expect("a hash");
@@ -208,7 +209,7 @@ async fn stored_password_is(world: &mut AppWorld, id: String, password: String) 
         .await
         .unwrap_or_else(|_| panic!("user {id} not found"));
     assert!(
-        BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
+        argon2_hasher(&base_config())
             .verify(&hash, &password)
             .await
             .expect("a verdict"),

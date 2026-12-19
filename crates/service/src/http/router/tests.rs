@@ -24,7 +24,7 @@ use user_domain::confirmation::ConfirmationToken;
 use user_domain::credential::TokenHash as _;
 use user_domain::session::{ClientContext, RevocationReason, Session};
 use user_infrastructure::cache::CachedUserRepository;
-use user_infrastructure::crypto::{BcryptPasswordHasher, Sha256TokenHash};
+use user_infrastructure::crypto::{Argon2PasswordHasher, Sha256TokenHash};
 
 use crate::bootstrap::AvatarPorts;
 use crate::bootstrap::sign_in::SignInPorts;
@@ -138,7 +138,7 @@ fn adapters() -> Adapters {
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
         confirmations: Arc::new(InMemoryConfirmations::new()),
-        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),
         sign_in: sign_in_ports(&config("test")),
         avatars: AvatarPorts::unconnected(&config("test"), Arc::new(FakeObjectStore::new())),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
