@@ -27,17 +27,33 @@ pub struct SignOutBody {}
 ///
 /// # Errors
 ///
-/// 400 for a text that is not JSON, and for JSON that is not an object (`null`, an array, a
+/// 400 for a body that is not valid UTF-8 JSON, and for JSON that is not an object (`null`, an array, a
 /// string, a number or a boolean).
 pub fn assert_object_body(body: &[u8]) -> Result<(), Problem> {
-    let text = String::from_utf8_lossy(body);
-    let trimmed = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\u{0B}'));
+    let mut trimmed = body;
+    while let [first, rest @ ..] = trimmed {
+        if !is_trimmed(*first) {
+            break;
+        }
+        trimmed = rest;
+    }
+    while let [rest @ .., last] = trimmed {
+        if !is_trimmed(*last) {
+            break;
+        }
+        trimmed = rest;
+    }
     if trimmed.is_empty() {
         return Ok(());
     }
-    match serde_json::from_str::<Value>(trimmed) {
+    match serde_json::from_slice::<Value>(trimmed) {
         Ok(Value::Object(_)) => Ok(()),
         Ok(_) => Err(Problem::new(StatusCode::BAD_REQUEST).with_detail(BODY_NOT_AN_OBJECT)),
         Err(_) => Err(Problem::new(StatusCode::BAD_REQUEST).with_detail(BODY_NOT_JSON)),
     }
+}
+
+/// Whether `byte` is one of the bytes PHP's `trim` removes.
+const fn is_trimmed(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | b'\0' | 0x0B)
 }

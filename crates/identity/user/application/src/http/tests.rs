@@ -95,7 +95,7 @@ fn only_an_inline_body_of_a_named_post_operation_is_made_optional() {
         "/read".to_owned(),
         PathItem::new(
             utoipa::openapi::HttpMethod::Get,
-            OperationBuilder::new().build(),
+            OperationBuilder::new().request_body(required()).build(),
         ),
     );
 
@@ -104,7 +104,12 @@ fn only_an_inline_body_of_a_named_post_operation_is_made_optional() {
         .clone();
     let document = serde_json::to_value(document).unwrap();
 
+    assert!(document["paths"]["/named"]["post"]["requestBody"].is_object());
     assert!(document["paths"]["/named"]["post"]["requestBody"]["required"].is_null());
+    assert_eq!(
+        document["paths"]["/read"]["get"]["requestBody"]["required"],
+        true
+    );
     assert_eq!(
         document["paths"]["/other"]["post"]["requestBody"]["required"],
         true

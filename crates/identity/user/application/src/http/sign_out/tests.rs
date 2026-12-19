@@ -64,12 +64,12 @@ async fn post_body(
     app: &App,
     path: &str,
     caller: Option<Principal>,
-    content: &str,
+    content: impl AsRef<[u8]>,
 ) -> (Response, String) {
     let mut request = Request::builder()
         .method(Method::POST)
         .uri(path)
-        .body(Body::from(content.to_owned()))
+        .body(Body::from(content.as_ref().to_vec()))
         .unwrap();
     if let Some(caller) = caller {
         request.extensions_mut().insert(caller);
@@ -257,6 +257,22 @@ async fn a_body_that_is_not_an_object_answers_400_and_signs_nothing_out(#[case] 
     assert_eq!(app.rig.calls().len(), 0);
 }
 
+#[rstest]
+#[case("/signout")]
+#[case("/signout/all")]
+#[tokio::test]
+async fn a_body_that_is_not_valid_utf8_answers_400_and_signs_nothing_out(#[case] path: &str) {
+    let app = app(FakeSignOut::default());
+
+    let (response, text) = post_body(&app, path, Some(caller()), b"{\"a\":\"\xff\"}").await;
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
+    assert!(response.headers().get(SET_COOKIE).is_none(), "{path}");
+    let problem: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(problem["detail"], "Invalid JSON body.", "{path}");
+    assert_eq!(app.rig.calls().len(), 0);
+}
+
 #[test]
 fn the_body_is_documented_as_the_schema_alone_and_optional() {
     let (_router, document) = sign_out_router::<State>().split_for_parts();
@@ -265,13 +281,16 @@ fn the_body_is_documented_as_the_schema_alone_and_optional() {
     for path in ["/signout", "/signout/all"] {
         let body = &document["paths"][path]["post"]["requestBody"];
         assert!(body.get("required").is_none(), "{path}");
-        assert!(
-            body["content"]["application/json"]["schema"]["oneOf"].is_null(),
-            "{path}"
-        );
-        assert!(
-            body["content"]["application/json"]["schema"]["$ref"].is_string(),
-            "{path}"
-        );
+        let reference = if path == "/signout" {
+            "#/components/schemas/EmptyResponse.SignOutDto"
+        } else {
+            "#/components/schemas/EmptyResponse.SignOutAllDto"
+        };
+        let content = body["content"].as_object().unwrap();
+        assert!(!content.is_empty(), "{path}");
+        for (media_type, media) in content {
+            assert!(media["schema"]["oneOf"].is_null(), "{path} {media_type}");
+            assert_eq!(media["schema"]["$ref"], reference, "{path} {media_type}");
+        }
     }
 }
