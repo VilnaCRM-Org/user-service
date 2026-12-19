@@ -28,3 +28,10 @@ the worker without a request.
 ## Story 10.3: a failed passkey sign-in counts no failure toward the lockout
 
 The epic text asks for the lockout to count failed passkey sign-ins. PHP does not: its passkey sign-in only reads `isLocked` and records no failure. The Rust rewrite follows PHP, so the passkey sign-in reads the lockout of the password sign-in and never counts toward it. The coordinator decided this on 2026-12-17.
+
+## Story 13.2: account notifications
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| Social link and unlink | `SocialIdentityLinkedNotificationSubscriber` and its unlink twin send an e-mail to the owner; no `user.account.*` record exists. | One record `user.account.social_identity_linked` or `user.account.social_identity_unlinked` with `params.provider`, besides the e-mail. | The acceptance criteria of the story list the two changes among those that write a record. No PHP test asserts the absence; the codes are new, so notification-service ignores them until it knows them. |
+| Where the record is built | `AccountNotificationEventSubscriber` queued a Messenger message in the request, after the flush. | The consumer of `user.events.v1` appends the record to the outbox, from where the relay publishes it. | The outbox replaces the Redis queue (no lost record between the save and the enqueue); the record, its id and its key are unchanged. |

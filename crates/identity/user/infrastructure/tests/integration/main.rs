@@ -18,6 +18,8 @@ mod lockout;
 #[cfg(test)]
 mod mail_records;
 #[cfg(test)]
+mod notification_queue;
+#[cfg(test)]
 mod passkey_challenges;
 #[cfg(test)]
 mod passkey_credentials;

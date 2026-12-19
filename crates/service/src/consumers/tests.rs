@@ -9,17 +9,40 @@ use shared_domain::port::consumption::{
     Claim, IncomingRecord, MessageKey, MessageSource, ProcessedMessages, ProcessedStoreError,
 };
 use shared_domain::port::messaging::{Heartbeat, MessagePublisher, MessagingError, OutgoingRecord};
+use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::port::storage::{ObjectStore, StorageError, StoredObject};
 use shared_domain::{Counter, Gauge, Histogram, Label, Metrics, Uuid};
 use test_support::clock::FakeClock;
 use test_support::object_store::FakeObjectStore;
+use user_application::subscriber::account_notifications::AccountNotificationSettings;
 use user_domain::mail_records::{MailRecords, MailRecordsError};
+use user_domain::notification::{NotificationQueue, NotificationQueueError};
 
 use super::*;
 
 const USER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 const AVATAR: &str = "0123456789abcdef0123456789abcdef.webp";
 const TOPIC: &str = "user.events.v1";
+
+#[derive(Debug, Default)]
+struct Queue {
+    queued: Mutex<Vec<OutboxMessage>>,
+}
+
+#[async_trait::async_trait]
+impl NotificationQueue for Queue {
+    async fn queue(&self, message: OutboxMessage) -> Result<(), NotificationQueueError> {
+        self.queued.lock().unwrap().push(message);
+        Ok(())
+    }
+}
+
+fn settings(enabled: bool) -> AccountNotificationSettings {
+    AccountNotificationSettings {
+        enabled,
+        topic: "notifications".to_owned(),
+    }
+}
 
 #[derive(Debug, Default)]
 struct Seen(Mutex<Vec<Increment>>);
@@ -214,6 +237,8 @@ fn rig(records: Vec<IncomingRecord>, down: Down) -> Rig {
         store: Arc::<CountingStore>::clone(&store),
         mail_records: Arc::<Records>::clone(&mail),
         metrics: Arc::<Seen>::clone(&metrics),
+        notifications: Arc::new(Queue::default()),
+        account_notifications: settings(true),
     });
     let consumer = MessageConsumer::new(
         ConsumerPorts {
@@ -256,12 +281,21 @@ fn every_subscriber_of_the_service_is_registered_under_its_event_type() {
         store: Arc::new(FakeObjectStore::new()),
         mail_records: Arc::new(Records::default()),
         metrics: Arc::new(Seen::default()),
+        notifications: Arc::new(Queue::default()),
+        account_notifications: settings(true),
     };
 
     let handlers = registry(&ports);
 
-    assert_eq!(handlers.len(), 5);
+    assert_eq!(handlers.len(), 12);
     for event_type in [
+        "user.updated",
+        "user.password_reset_confirmed",
+        "user.two_factor_enabled",
+        "user.two_factor_disabled",
+        "user.all_sessions_revoked",
+        "oauth.social_identity_linked",
+        "oauth.social_identity_unlinked",
         "user.deleted",
         "user.registered",
         "email.changed",
@@ -270,7 +304,7 @@ fn every_subscriber_of_the_service_is_registered_under_its_event_type() {
     ] {
         assert!(handlers.get(event_type).is_some(), "{event_type}");
     }
-    assert!(handlers.get("user.updated").is_none());
+    assert!(handlers.get("user.session.revoked").is_none());
 }
 
 #[tokio::test]
