@@ -15,6 +15,7 @@ export APP_IMAGE ?= $(PROJECT_NAME)-app:prod
 export DEV_IMAGE ?= $(PROJECT_NAME)-app:dev
 export LOAD_TEST_PROJECT ?= $(PROJECT_NAME)-load
 export LOAD_TEST_APP_PORT ?= 18081
+export LOAD_TEST_MAILPIT_PORT ?= 18025
 export BUILD_IMAGE ?= 1
 export DOCKER ?= docker
 export DOCKER_COMPOSE ?= docker compose

@@ -5,6 +5,7 @@ export default class ScenarioUtils {
   constructor(utils, scenarioName) {
     this.utils = utils;
     this.config = utils.getConfig();
+    this.scenarioName = scenarioName;
     this.smokeConfig = this.config.endpoints[scenarioName].smoke;
     this.averageConfig = this.config.endpoints[scenarioName].average;
     this.stressConfig = this.config.endpoints[scenarioName].stress;
@@ -16,8 +17,8 @@ export default class ScenarioUtils {
 
   getOptions() {
     return {
-      setupTimeout: '60s',
-      teardownTimeout: '60s',
+      setupTimeout: `${this.config.endpoints[this.scenarioName].setupTimeoutInMinutes ?? 1}m`,
+      teardownTimeout: `${this.config.endpoints[this.scenarioName].teardownTimeoutInMinutes ?? 1}m`,
       scenarios: this.getScenarios(),
       thresholds: this.getThresholds(),
     };
@@ -84,6 +85,23 @@ export default class ScenarioUtils {
       }
     });
 
-    return thresholdsBuilder.build();
+    return this.addP95Budgets(thresholdsBuilder.build(), thresholdConfigs);
+  }
+
+  /**
+   * Adds the p95 budget of each selected profile next to its p99 budget (the error budget is the `checks` rate
+   * of the same builder). A profile may state `p95`; otherwise the budget is 70 % of its p99 budget, so that a
+   * tail that only just fits the p99 budget does not hide a slow median.
+   */
+  addP95Budgets(thresholds, thresholdConfigs) {
+    Object.keys(thresholdConfigs).forEach(key => {
+      if (this.utils.getCLIVariable(key) !== 'false') {
+        const { name, config } = thresholdConfigs[key];
+        const p95 = config.p95 ?? Math.round(config.threshold * 0.7);
+        thresholds[`http_req_duration{test_type:${name}}`].push(`p(95)<${p95}`);
+      }
+    });
+
+    return thresholds;
   }
 }
