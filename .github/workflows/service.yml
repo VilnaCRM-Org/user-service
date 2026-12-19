@@ -56,7 +56,7 @@ jobs:
         with:
           cache-shared-key: service-debug
           cache-save-if: false
-      # Pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags lint, gate lanes, chart tests,
+      # Pooler safety, migration lint, the stack greps, no-legacy, secret isolation, flags lint, gate lanes, chart tests,
       # promtool and route drift. PyYAML reads the workflows for the secret-isolation check.
       - run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install --yes --no-install-recommends python3-yaml
       - run: make service-checks

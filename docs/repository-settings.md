@@ -108,7 +108,7 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
 | `changes` | Changes (Service) | none | yes |
-| `service-checks` | Service checks | `make service-checks`: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags lint, gate lanes, chart tests, promtool, route drift | yes |
+| `service-checks` | Service checks | `make service-checks`: pooler safety, migration lint, the stack greps, no-legacy, secret isolation, flags lint, gate lanes, chart tests, promtool, route drift | yes |
 
 ### `supply-chain.yml` (Supply chain)
 
