@@ -45,11 +45,11 @@ def fill_client(case):
     """A token request that names no client gets the seeded one (the spec lets it come from the Basic header)."""
     body = case.body
     headers = case.headers or {}
-    if not isinstance(body, dict) or "client_id" in body or "client_secret" in body:
+    if not isinstance(body, dict):
         return
     if any(name.lower() == "authorization" for name in headers):
         return
-    case.body = {**body, "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET}
+    case.body = {"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, **body}
 
 
 def unique_emails(value):
@@ -86,5 +86,10 @@ def start_flow(case):
     state = parse_qs(urlparse(location).query).get("state")
     if not state:
         return
-    case.query = {**(case.query or {}), "state": state[0]}
+    query = {**(case.query or {}), "state": state[0]}
+    # The snapshot lets `code` and `error` be sent alone or together, and answers 400 to the refusal of the consent
+    # screen and to a request with neither: the callback that reaches the provider carries the code only.
+    query.pop("error", None)
+    query.setdefault("code", "provider-code-123")
+    case.query = query
     case.cookies = {**(case.cookies or {}), COOKIE: cookie}
