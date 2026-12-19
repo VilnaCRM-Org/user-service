@@ -42,6 +42,20 @@ impl PgTwoFactorEnrollment {
     ) -> Result<(), EnrollmentError> {
         let user_id = enabling.user.id().to_string();
         let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
+        // The row is locked before anything is written: a second confirmation of the same account
+        // waits here, sees the state of the first once it has committed and is refused, so one
+        // account never hands out two sets of recovery codes.
+        let current: Option<bool> =
+            sqlx::query_scalar("SELECT two_factor_enabled FROM users WHERE id = $1 FOR UPDATE")
+                .bind(enabling.user.id().as_uuid())
+                .fetch_optional(work.connection())
+                .await
+                .map_err(unavailable)?;
+        match current {
+            Some(false) => {}
+            Some(true) => return Err(EnrollmentError::AlreadyEnabled),
+            None => return Err(EnrollmentError::Unavailable),
+        }
         let saved = self
             .users
             .save_on(work.connection(), enabling.user)

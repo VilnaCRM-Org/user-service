@@ -106,6 +106,24 @@ async fn an_account_with_two_factor_authentication_is_a_conflict() {
 }
 
 #[tokio::test]
+async fn a_confirmation_that_lost_the_race_is_a_conflict_and_hands_out_no_codes() {
+    let rig = Parts {
+        enrollment: FakeEnrollment {
+            already_enabled: true,
+            ..FakeEnrollment::default()
+        },
+        ..Parts::started()
+    }
+    .rig();
+
+    let result = rig.confirm.confirm(&caller(), CODE).await;
+
+    assert!(matches!(result, Err(TwoFactorError::AlreadyEnabled)));
+    assert!(rig.enrollment.enabled.lock().unwrap().is_empty());
+    assert_eq!(rig.audit.events().len(), 0);
+}
+
+#[tokio::test]
 async fn an_account_without_a_secret_has_not_started_the_setup() {
     let rig = Parts::of(user_record(false, None)).rig();
 

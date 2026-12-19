@@ -231,3 +231,65 @@ async fn an_address_that_another_account_owns_stores_nothing(pool: PgPool) {
         0
     );
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn two_confirmations_at_once_store_one_set_of_codes_and_refuse_the_other(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    user.enable_two_factor(context());
+    let batch = codes();
+    let store = enrollment(&pool);
+    let enabling = Enabling {
+        user: &user,
+        codes: &batch,
+        keep_session_id: None,
+        at: at(5),
+    };
+    let events = |_revoked| Ok(vec![message("user.all_sessions_revoked")]);
+
+    let outcomes: [Result<(), EnrollmentError>; 3] = tokio::join!(
+        store.enable(&enabling, &events),
+        store.enable(&enabling, &events),
+        store.enable(&enabling, &events)
+    )
+    .into();
+
+    assert_eq!(outcomes.iter().filter(|outcome| outcome.is_ok()).count(), 1);
+    assert!(
+        outcomes
+            .iter()
+            .filter_map(|outcome| outcome.as_ref().err())
+            .all(|error| *error == EnrollmentError::AlreadyEnabled)
+    );
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM recovery_codes").await, 8);
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM outbox_messages").await,
+        1
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_account_that_is_gone_stores_nothing(pool: PgPool) {
+    let mut record = record(9, "gone@example.com");
+    record.two_factor_enabled = false;
+    record.two_factor_secret = Some("sealed".to_owned());
+    let mut user = User::restore(record);
+    user.enable_two_factor(context());
+    let batch = codes();
+
+    let error = enrollment(&pool)
+        .enable(
+            &Enabling {
+                user: &user,
+                codes: &batch,
+                keep_session_id: None,
+                at: at(5),
+            },
+            &|_revoked| Ok(Vec::new()),
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, EnrollmentError::Unavailable);
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM users").await, 0);
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM recovery_codes").await, 0);
+}

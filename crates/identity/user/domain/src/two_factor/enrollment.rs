@@ -28,6 +28,10 @@ pub enum EnrollmentError {
     /// The store failed, so nothing was stored.
     #[error("the two-factor enrollment store is unavailable")]
     Unavailable,
+    /// Two-factor authentication was already on when the change reached the store: another
+    /// confirmation of the same account won, so nothing was stored.
+    #[error("two-factor authentication is already enabled")]
+    AlreadyEnabled,
 }
 
 impl Classified for EnrollmentError {
@@ -35,6 +39,7 @@ impl Classified for EnrollmentError {
         match self {
             Self::Events(_) => ErrorClass::Internal,
             Self::Unavailable => ErrorClass::Transient,
+            Self::AlreadyEnabled => ErrorClass::Conflict,
         }
     }
 }

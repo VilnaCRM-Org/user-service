@@ -336,6 +336,8 @@ pub(crate) struct FakeEnrollment {
     /// The number of sessions that the revocation reports.
     pub(crate) revoked: u64,
     pub(crate) failing: bool,
+    /// The store reports that another confirmation of the account was stored first.
+    pub(crate) already_enabled: bool,
 }
 
 #[async_trait]
@@ -347,6 +349,9 @@ impl TwoFactorEnrollment for FakeEnrollment {
     ) -> Result<(), EnrollmentError> {
         if self.failing {
             return Err(EnrollmentError::Unavailable);
+        }
+        if self.already_enabled {
+            return Err(EnrollmentError::AlreadyEnabled);
         }
         let messages = events(RevokedCount {
             sessions: self.revoked,

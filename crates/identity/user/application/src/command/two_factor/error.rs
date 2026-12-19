@@ -106,7 +106,12 @@ impl From<CipherError> for TwoFactorError {
 
 impl From<EnrollmentError> for TwoFactorError {
     fn from(error: EnrollmentError) -> Self {
-        Self::Failed(TwoFactorFailure::Enrollment(error))
+        match error {
+            EnrollmentError::AlreadyEnabled => Self::AlreadyEnabled,
+            other @ (EnrollmentError::Events(_) | EnrollmentError::Unavailable) => {
+                Self::Failed(TwoFactorFailure::Enrollment(other))
+            }
+        }
     }
 }
 
