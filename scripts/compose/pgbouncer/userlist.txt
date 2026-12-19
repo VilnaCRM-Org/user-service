@@ -1,2 +1,2 @@
-"users" "local-dev-only"
-"users_test" "local-dev-only"
+"app" "local-dev-only"
+"app_tester" "local-dev-only"

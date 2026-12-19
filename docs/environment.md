@@ -211,10 +211,10 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `DB_VERSION` | string | `19` | no | compose (the PostgreSQL major version of the image tag) | `DB_VERSION` |
 | `DB_HOST` | host name | `localhost` | no | `.env` interpolation; compose sets `database` inside containers | host part of `DB_URL` |
 | `DB_PORT` | integer | `5432` | no | compose (the host port of `database`); `.env` interpolation; compose sets `5432`, the port inside the compose network, in the `app` and `migrate` containers, so a changed host port does not change their URL | `DB_PORT` |
-| `DB_NAME` | string | `users` | no | compose (the database that the image creates and the init script hands to `DB_USER`); `.env` interpolation | `DB_NAME` |
-| `DB_USER` | string | `users` | no | compose (the application login, which owns `DB_NAME`, may create databases and open `postgres`, and opens no other database); `.env` interpolation | `DB_USER` |
+| `DB_NAME` | string | `app` | no | compose (the database that the image creates and the init script hands to `DB_USER`); `.env` interpolation | `DB_NAME` |
+| `DB_USER` | string | `app` | no | compose (the application login, which owns `DB_NAME`, may create databases and open `postgres`, and opens no other database); `.env` interpolation | `DB_USER` |
 | `DB_PASSWORD` | string | `local-dev-only` | no | compose; `.env` interpolation | `DB_PASSWORD` |
-| `DB_TEST_USER` | string | `users_test` | no | compose (the login of the tests: it may create databases and open `postgres`, like `DB_USER`, but it owns no application database); `.env.test` interpolation | none |
+| `DB_TEST_USER` | string | `app_tester` | no | compose (the login of the tests: it may create databases and open `postgres`, like `DB_USER`, but it owns no application database); `.env.test` interpolation | none |
 | `DB_TEST_PASSWORD` | string | `local-dev-only` | no | compose; `.env.test` interpolation | none |
 | `DB_ADMIN_PASSWORD` | string | `local-dev-only` | no | compose: the password of the `postgres` administrator, which only the `database` service uses | none |
 | `POOLER_PORT` | integer | `6432` | no | compose (the host port of the PgBouncer of the profile `pooler`) | none |
@@ -295,7 +295,7 @@ Four names that the `Makefile` computes are not rows of the table, because the d
 | PHP name | Rust name | Note |
 | --- | --- | --- |
 | `DB_URL` | `DATABASE_URL` | the URL is built from the `DB_*` parts in `.env` |
-| `APP_ENV`, `DB_VERSION`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `STRUCTURIZR_PORT` | same names | kept (`DB_NAME` and `DB_USER` default to `users`) |
+| `APP_ENV`, `DB_VERSION`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `STRUCTURIZR_PORT` | same names | kept (`DB_NAME` and `DB_USER` default to `app`) |
 
 PHP variables that are not carried over: `AWS_SQS_REGION`, `AWS_SQS_KEY`, `AWS_SQS_SECRET`, `AWS_SQS_ENDPOINT_BASE`, `AWS_SQS_VERSION`, `EMAIL_QUEUE_NAME`, `MESSENGER_TRANSPORT_DSN`, `CADDY_MERCURE_JWT_SECRET`, `SERVER_NAME`, `APP_RUNTIME_HTTP_ENV`, `XDEBUG_MODE`, `KERNEL_CLASS`, `PANTHER_*`, `SYMFONY_DEPRECATIONS_HELPER`, `LOAD_TEST_CONFIG`, `HTTP_PORT`, `HTTPS_PORT` and `HTTP3_PORT`. The framework, the mail queue, Mercure, the Caddy server and the PHP debugger have no counterpart in the Rust service.
 
