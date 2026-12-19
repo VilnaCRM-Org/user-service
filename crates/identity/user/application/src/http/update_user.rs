@@ -106,6 +106,7 @@ impl UserPatchDto {
         [
             ("email", &self.email),
             ("initials", &self.initials),
+            ("oldPassword", &self.old_password),
             ("newPassword", &self.new_password),
         ]
         .into_iter()
