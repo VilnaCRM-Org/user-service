@@ -82,7 +82,7 @@ CI_STATIC_ANALYSIS_TARGETS := format-check validate-manifest check-crate-isolati
 CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests
 CI_CONTRACTS_TARGETS := validate-contract-snapshots validate-openapi-spec openapi-diff graphql-diff
 CI_MUTATION_TARGETS := mutation-tests-diff
-CI_DELIVERY_TARGETS := build-prod-image image-scan schemathesis-validate smoke-load-tests
+CI_DELIVERY_TARGETS := build-prod-image image-scan schemathesis-validate smoke-load-tests service-checks
 CI_CLI_TARGETS := bats
 CI_GATES = $(CI_PREFLIGHT_TARGETS) $(CI_STATIC_ANALYSIS_TARGETS) $(CI_TESTS_TARGETS) $(CI_CONTRACTS_TARGETS) $(CI_MUTATION_TARGETS) $(CI_DELIVERY_TARGETS) $(CI_CLI_TARGETS)
 

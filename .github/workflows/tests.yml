@@ -49,16 +49,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - id: codecov
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-        run: |
-          if [ -n "$CODECOV_TOKEN" ]; then
-            echo 'available=true' >> "$GITHUB_OUTPUT"
-          else
-            echo '::notice::Coverage upload skipped: CODECOV_TOKEN is not available'
-            echo 'available=false' >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -90,13 +80,6 @@ jobs:
         with:
           name: nextest-junit
           path: target/nextest/ci/junit.xml
-      - if: ${{ steps.codecov.outputs.available == 'true' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: target/coverage/lcov.info
-          disable_search: true
-          fail_ci_if_error: false
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
@@ -223,7 +206,7 @@ jobs:
           done
 
   bats-group:
-    name: 'Bats: ${{ matrix.group }}'
+    name: "Bats: ${{ matrix.group }}${{ matrix.part && format(' {0}', matrix.part) || '' }}"
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
@@ -234,12 +217,17 @@ jobs:
         include:
           - { group: surface, image: dev }
           - { group: quality, image: none }
-          - { group: tests, image: none }
+          # The group tests is one file whose tests each build the workspace; three slices keep each job under its
+          # timeout. The slices select tests by name (bats --filter) because the file is protected and carries one tag.
+          - { group: tests, image: none, part: 1/3, filter: '^(setup-test-db|the test targets|G11|G12|a failing randomised)' }
+          - { group: tests, image: none, part: 2/3, filter: '^(G13|G14)' }
+          - { group: tests, image: none, part: 3/3, filter: '^(G15|G30)' }
           - { group: contracts, image: prod }
           - { group: load, image: prod }
           - { group: repository, image: none }
     env:
       GROUP: ${{ matrix.group }}
+      FILTER: ${{ matrix.filter }}
       APP_IMAGE: service-under-test:prod
       DEV_IMAGE: service-under-test:dev
       BUILD_IMAGE: '0'
@@ -289,7 +277,10 @@ jobs:
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=dev-image,mode=max' || '' }}
           secrets: |
             github_token=${{ github.token }}
-      - run: make bats BATS_ARGS="--filter-tags $GROUP"
+      - run: |
+          args="--filter-tags $GROUP"
+          if [ -n "$FILTER" ]; then args="$args --filter '$FILTER'"; fi
+          make bats BATS_ARGS="$args"
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
