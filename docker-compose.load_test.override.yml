@@ -92,6 +92,15 @@ services:
   outbox-relay:
     image: ${APP_IMAGE:-service:prod}
     command: ['outbox-relay']
+    # The image's health check probes the HTTP service; a worker serves none, so it checks its heartbeat file instead,
+    # as the Helm chart does.
+    healthcheck: &worker-healthcheck
+      test: ['CMD', '/app/service', 'healthcheck', '--worker'] # exec form: the image has no shell
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
     depends_on:
       app:
         condition: service_healthy
@@ -117,6 +126,7 @@ services:
   mail-relay:
     image: ${APP_IMAGE:-service:prod}
     command: ['mail-relay']
+    healthcheck: *worker-healthcheck
     depends_on:
       app:
         condition: service_healthy
