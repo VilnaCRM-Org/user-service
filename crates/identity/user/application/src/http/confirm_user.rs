@@ -24,7 +24,7 @@ use crate::query::get_user::UserView;
 pub struct ConfirmUserDto {
     /// The token of the confirmation mail.
     #[serde(default)]
-    #[schema(required = true)]
+    #[schema(required = true, min_length = 1, pattern = r"^[^\u0000]+$")]
     pub token: String,
 }
 

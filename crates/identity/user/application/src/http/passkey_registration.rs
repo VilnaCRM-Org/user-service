@@ -57,7 +57,12 @@ impl ToSchema for PasskeyRegistrationOptionsBody {
 pub struct PasskeyRegistrationCompleteBody {
     /// The identifier of the challenge that the first step answered.
     #[serde(default)]
-    #[schema(required = true, min_length = 1, max_length = 255)]
+    #[schema(
+        required = true,
+        min_length = 1,
+        max_length = 255,
+        pattern = r"^[^\u0000]+$"
+    )]
     pub challenge_id: String,
     /// The credential the authenticator made, as the browser produced it.
     #[serde(default = "no_credential", deserialize_with = "collection")]
@@ -65,7 +70,7 @@ pub struct PasskeyRegistrationCompleteBody {
     pub credential: Value,
     /// The name of the credential.
     #[serde(default)]
-    #[schema(max_length = 100)]
+    #[schema(max_length = 100, pattern = r"^[^\u0000]*$")]
     pub label: String,
 }
 

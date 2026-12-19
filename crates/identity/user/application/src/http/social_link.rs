@@ -72,7 +72,7 @@ fn two_factor_code(body: &[u8]) -> Option<String> {
     tag = "OAuth",
     summary = "Start linking a social provider",
     description = "Requires a signed-in user with a recent sign-in and, when two-factor is enabled, a valid `twoFactorCode` (a wrong code answers 401, `Invalid two-factor code.`). Call it with credentials included, so the browser keeps the flow-binding cookie. Records the user in the OAuth state, sets the flow-binding cookie and returns the provider authorization URL. The callback of this flow links the provider account to that user, issues no tokens and redirects to the frontend with a result code.",
-    params(("provider" = String, Path, description = "Supported social OAuth provider.", example = "github")),
+    params(("provider" = String, Path, description = "Supported social OAuth provider.", pattern = r"^[^\u0000]+$", example = "github")),
     request_body(
         content = Option<serde_json::Value>,
         content_type = "application/json",

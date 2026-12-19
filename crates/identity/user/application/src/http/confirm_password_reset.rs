@@ -24,7 +24,12 @@ use input::check;
 pub struct ConfirmPasswordResetBody {
     /// The token of the reset mail.
     #[serde(default)]
-    #[schema(required = true, max_length = 255, example = "reset-confirm-token")]
+    #[schema(
+        required = true,
+        max_length = 255,
+        pattern = r"^[^\u0000]*$",
+        example = "reset-confirm-token"
+    )]
     pub token: String,
     /// The new password of the account.
     #[serde(default)]
@@ -32,7 +37,7 @@ pub struct ConfirmPasswordResetBody {
         required = true,
         min_length = 8,
         max_length = 64,
-        pattern = r"^(.*[A-Z].*)$",
+        pattern = r"^[^\u0000]*[A-Z][^\u0000]*$",
         example = "passWORD1"
     )]
     pub new_password: String,

@@ -43,7 +43,7 @@ pub struct WebpImage(Vec<u8>);
     summary = "Serves a profile photo",
     description = "Public 512x512 WebP image, served by the local driver only.",
     params(
-        ("key" = String, Path, description = "Server-generated avatar object key.")
+        ("key" = String, Path, description = "Server-generated avatar object key.", pattern = r"^[^\u0000]+$")
     ),
     responses(
         (status = 200, description = "The avatar image.", body = inline(WebpImage), content_type = "image/webp"),

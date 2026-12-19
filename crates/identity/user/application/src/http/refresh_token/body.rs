@@ -20,7 +20,7 @@ pub struct RefreshTokenBody {
     /// The refresh token the client holds.
     #[serde(default)]
     #[validate(custom(function = "not_blank"))]
-    #[schema(required = true, min_length = 1)]
+    #[schema(required = true, min_length = 1, pattern = r"^[^\u0000]+$")]
     pub refresh_token: String,
 }
 

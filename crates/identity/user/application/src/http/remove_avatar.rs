@@ -26,7 +26,7 @@ use crate::problem::avatar::of_remove;
     summary = "Removes the profile photo",
     description = "Owner-only. Sets avatarUrl to null and deletes the stored object.",
     params(
-        ("id" = String, Path, description = "User identifier")
+        ("id" = String, Path, description = "User identifier", pattern = r"^[^\u0000]+$")
     ),
     responses(
         (status = 204, description = "Photo removed (also when there was none)"),

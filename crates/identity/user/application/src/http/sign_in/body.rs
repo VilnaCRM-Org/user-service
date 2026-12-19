@@ -38,7 +38,12 @@ pub struct SignInBody {
     /// The password of the account.
     #[serde(default)]
     #[validate(custom(function = "not_blank"), custom(function = "not_too_long"))]
-    #[schema(required = true, min_length = 1, max_length = 255)]
+    #[schema(
+        required = true,
+        min_length = 1,
+        max_length = 255,
+        pattern = r"^[^\u0000]+$"
+    )]
     pub password: String,
     /// Whether to stay signed in for longer.
     #[serde(default)]
