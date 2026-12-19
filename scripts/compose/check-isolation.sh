@@ -13,9 +13,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-user=${DB_USER:-users}
+user=${DB_USER:-app}
 password=${DB_PASSWORD:-local-dev-only}
-database=${DB_NAME:-users}
+database=${DB_NAME:-app}
 
 compose() { docker compose "$@"; }
 

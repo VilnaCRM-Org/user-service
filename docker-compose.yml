@@ -12,7 +12,7 @@ x-service-environment: &service-environment
   APP_ENV: ${APP_ENV:-prod}
   APP_PORT: '8081'
   LOG_LEVEL: ${LOG_LEVEL:-info}
-  DATABASE_URL: postgres://${DB_USER:-users}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-users}
+  DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
   VALKEY_URL: redis://valkey:6379/0
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   SMTP_HOST: mailpit
@@ -74,7 +74,7 @@ services:
       database:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://${DB_USER:-users}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-users}
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
     restart: 'no'
 
   database:
@@ -85,11 +85,11 @@ services:
       # login DB_USER, which owns DB_NAME and can open no other database (NFR-16), and the test login DB_TEST_USER.
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:-local-dev-only}
-      POSTGRES_DB: ${DB_NAME:-users}
-      DB_NAME: ${DB_NAME:-users}
-      DB_USER: ${DB_USER:-users}
+      POSTGRES_DB: ${DB_NAME:-app}
+      DB_NAME: ${DB_NAME:-app}
+      DB_USER: ${DB_USER:-app}
       DB_PASSWORD: ${DB_PASSWORD:-local-dev-only}
-      DB_TEST_USER: ${DB_TEST_USER:-users_test}
+      DB_TEST_USER: ${DB_TEST_USER:-app_tester}
       DB_TEST_PASSWORD: ${DB_TEST_PASSWORD:-local-dev-only}
       # From PostgreSQL 18 the image keeps the cluster in /var/lib/postgresql/<major>/docker and refuses a
       # mount at /var/lib/postgresql/data. Naming the old path keeps the data in db_data for every DB_VERSION.
