@@ -23,3 +23,5 @@ auth_gate.feature
 jwt_validation.feature
 text_input_nul.feature
 account_notifications.feature
+data_protection.feature
+input_validation.feature

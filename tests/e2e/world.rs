@@ -227,6 +227,7 @@ pub(crate) struct AppWorld {
     /// The request the `Given` steps are building.
     pub(crate) draft: Draft,
     request_body: Option<String>,
+    request_content_type: Option<String>,
     request_headers: Vec<(String, String)>,
     peer: Option<IpAddr>,
     pub(crate) sign_in: SignInScenario,
@@ -374,6 +375,11 @@ impl AppWorld {
         self.request_body = Some(body);
     }
 
+    /// Sends the next requests that carry a prepared body with `content_type` instead of JSON.
+    pub(crate) fn set_request_content_type(&mut self, content_type: &str) {
+        self.request_content_type = Some(content_type.to_owned());
+    }
+
     /// Adds a header to every later request.
     pub(crate) fn add_request_header(&mut self, name: &str, value: &str) {
         self.request_headers
@@ -503,8 +509,12 @@ impl AppWorld {
             _ => (content_type, body.to_owned()),
         };
         let body = self.substitute(&body).into_bytes();
+        let content_type = match (&self.request_content_type, &self.request_body) {
+            (Some(own), Some(_)) => Some(own.clone()),
+            _ => content_type.map(str::to_owned),
+        };
         let mut outgoing = Outgoing::signed_in(method, path, body);
-        outgoing.content_type = content_type;
+        outgoing.content_type = content_type.as_deref();
         self.deliver(outgoing).await;
     }
 

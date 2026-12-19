@@ -550,3 +550,17 @@ async fn token_b_revoked(world: &mut AppWorld) {
 async fn token_c_revoked(world: &mut AppWorld) {
     assert_stored_token_revoked(world, "tokenC").await;
 }
+
+#[then(expr = "the response should not contain the stored {string} value")]
+fn response_lacks_stored_value(world: &mut AppWorld, key: String) {
+    let value = world
+        .token_refresh
+        .stored_refresh_tokens
+        .get(&key)
+        .cloned()
+        .unwrap_or_else(|| panic!("nothing is stored as `{key}`"));
+    assert!(
+        !world.reply().body.contains(&value),
+        "the response holds the stored `{key}` value"
+    );
+}

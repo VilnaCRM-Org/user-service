@@ -9,6 +9,7 @@ mod graphql;
 pub(crate) mod graphql_auth;
 mod health_check;
 mod http;
+mod input;
 mod notifications;
 pub(crate) mod oauth;
 pub(crate) mod passkey;
