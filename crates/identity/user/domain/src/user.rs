@@ -361,21 +361,6 @@ impl User {
         });
     }
 
-    /// Whether `timestep` was accepted already or precedes the last accepted one, so that the code
-    /// is a replay.
-    #[must_use]
-    pub fn is_totp_timestep_replay(&self, timestep: i64) -> bool {
-        self.state
-            .last_accepted_totp_timestep
-            .is_some_and(|last| timestep <= last)
-    }
-
-    /// Records the accepted time step. The caller checks [`User::is_totp_timestep_replay`] first,
-    /// so only a step that moves forward arrives here.
-    pub const fn record_accepted_totp_timestep(&mut self, timestep: i64) {
-        self.state.last_accepted_totp_timestep = Some(timestep);
-    }
-
     /// The last accepted TOTP time step.
     #[must_use]
     pub const fn last_accepted_totp_timestep(&self) -> Option<i64> {

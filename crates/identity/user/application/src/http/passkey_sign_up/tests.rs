@@ -301,3 +301,16 @@ fn the_credential_schema_is_a_described_object_with_a_member() {
         json!({"type": "object", "description": "x", "minProperties": 1})
     );
 }
+
+#[test]
+fn the_flag_off_schema_is_the_boolean_the_contract_documents() {
+    let schema = serde_json::to_value(super::flag_off()).unwrap();
+    assert_eq!(
+        schema,
+        json!({
+            "type": "boolean",
+            "description": "Always `false`: no second factor is due.",
+            "enum": [false],
+        })
+    );
+}

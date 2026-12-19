@@ -39,28 +39,16 @@ fn failing_error(error: &TwoFactorError) -> bool {
 }
 
 #[test]
-fn a_code_of_the_window_gives_its_step_for_the_setup_without_spending_it() {
+fn a_code_of_the_window_is_accepted_for_the_setup_without_spending_the_step() {
     let setup = plain();
 
-    assert_eq!(
+    assert!(
         setup
             .checker
             .verify_for_setup(&user(Some(ENCRYPTED)), CODE)
-            .unwrap(),
-        STEP
+            .is_ok()
     );
     assert_eq!(*setup.store.last_step.lock().unwrap(), None);
-}
-
-#[test]
-fn a_step_that_was_accepted_already_is_invalid_for_the_setup() {
-    let mut accepted = user(Some(ENCRYPTED));
-    accepted.record_accepted_totp_timestep(STEP);
-
-    assert!(matches!(
-        plain().checker.verify_for_setup(&accepted, CODE),
-        Err(TwoFactorError::CodeInvalid)
-    ));
 }
 
 #[test]

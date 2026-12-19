@@ -314,7 +314,13 @@ async fn a_sweep_whose_last_batch_is_full_asks_once_more_and_stops_at_nothing(po
 async fn a_sweep_of_nothing_runs_once_and_a_batch_of_zero_ends_after_one_run(pool: PgPool) {
     swept_tables(&pool, 3, 0).await;
 
-    let none = sweep(&pool, SWEEP_STATEMENT, cutoff(), 0).await;
+    // A sweep that did not end would hang the run, so it is given a bound to fail within.
+    let none = tokio::time::timeout(
+        Duration::from_secs(10),
+        sweep(&pool, SWEEP_STATEMENT, cutoff(), 0),
+    )
+    .await
+    .expect("a batch of zero must end the sweep after one run");
     let runs_of_zero = count(&pool, "sweep_runs").await;
 
     assert_eq!(none.unwrap(), 0);

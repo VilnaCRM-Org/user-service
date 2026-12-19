@@ -65,22 +65,20 @@ impl CodeChecker {
         Self { ports }
     }
 
-    /// The time step of `code` when it is a TOTP code of the secret of `user` in the window,
-    /// without spending the step. The caller stores the step together with its own change (the
-    /// confirmation of a setup records it in the write that turns the factor on), so that the same
-    /// code cannot sign in afterwards.
+    /// Whether `code` is a TOTP code of the secret of `user` in the window, without spending its
+    /// time step: confirming a setup must leave the step to the first sign-in
+    /// (`verifyTotpForSetupOrFail`).
     ///
     /// # Errors
     ///
     /// [`TwoFactorError::CodeInvalid`] when the code is not six digits, the account has no secret
-    /// that decrypts, the code is not one of the window or its step was accepted already.
-    pub fn verify_for_setup(&self, user: &User, code: &str) -> Result<i64, TwoFactorError> {
-        if !is_totp_code(code) {
-            return Err(TwoFactorError::CodeInvalid);
+    /// that decrypts, or the code is not one of the window.
+    pub fn verify_for_setup(&self, user: &User, code: &str) -> Result<(), TwoFactorError> {
+        if is_totp_code(code) && self.accepted_timestep(user, code).is_some() {
+            Ok(())
+        } else {
+            Err(TwoFactorError::CodeInvalid)
         }
-        self.accepted_timestep(user, code)
-            .filter(|timestep| !user.is_totp_timestep_replay(*timestep))
-            .ok_or(TwoFactorError::CodeInvalid)
     }
 
     /// Checks `code`, a TOTP code or a recovery code, and spends it (`verifyAndConsumeOrFail`).
