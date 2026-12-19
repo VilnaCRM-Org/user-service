@@ -4,7 +4,7 @@ One row per requirement of `prd.md`. Every cited test function, feature file and
 
 Status: READY when the evidence exists, GAP when something is missing; the missing part is named.
 
-Totals: **75 requirements, 70 READY, 5 GAP** (53 FR rows: 50 READY, 3 GAP; 22 NFR rows: 20 READY, 2 GAP).
+Totals: **75 requirements, 69 READY, 6 GAP** (53 FR rows: 50 READY, 3 GAP; 22 NFR rows: 19 READY, 3 GAP).
 
 ## Functional requirements
 
