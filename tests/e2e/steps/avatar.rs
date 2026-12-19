@@ -129,6 +129,8 @@ async fn graphql(world: &mut AppWorld, query: &str) {
 }
 
 async fn remove_through_graphql(world: &mut AppWorld, id: &str) {
+    // The photo limiter counts the changes of the scenario from the first one.
+    world.rate_limit_buckets();
     graphql(
         world,
         &format!(
@@ -185,6 +187,8 @@ async fn upload_without_a_file_part(world: &mut AppWorld) {
 
 #[when("I remove the avatar of the current user")]
 async fn remove_the_avatar_of_the_current_user(world: &mut AppWorld) {
+    // The photo limiter counts the changes of the scenario from the first one.
+    world.rate_limit_buckets();
     let id = current_user_id(world).await;
     let path = format!("/api/users/{id}/avatar");
     world

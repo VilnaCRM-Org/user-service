@@ -134,7 +134,7 @@ fn adapters() -> Adapters {
             JwtVerifier::new(JWT_PUBLIC_PEM, jwt_settings(), Arc::new(clock())).unwrap(),
         ),
         rate_limits: None,
-        users: Arc::new(InMemoryUsers::new()),
+        users: Arc::new(InMemoryUsers::new().with(record(SIGNED_IN, "user-1"))),
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
         confirmations: Arc::new(InMemoryConfirmations::new()),
@@ -889,6 +889,8 @@ async fn a_client_ip_header_that_is_not_a_header_name_falls_back_to_x_forwarded_
     assert!(answer.headers.contains_key("x-request-id"));
 }
 
+/// The account of the token that `request` carries: its subject is the address `user-1`.
+const SIGNED_IN: &str = "8be90127-9840-4235-a6da-39b8debfb990";
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 const OTHER: &str = "8be90127-9840-4235-a6da-39b8debfb221";
 
@@ -896,6 +898,7 @@ fn with_users() -> Adapters {
     let mut adapters = adapters();
     let users = Arc::new(
         InMemoryUsers::new()
+            .with(record(SIGNED_IN, "user-1"))
             .with(record(OWNER, "owner@example.com"))
             .with(record(OTHER, "other@example.com")),
     );
@@ -1076,13 +1079,23 @@ async fn graphql_refuses_an_anonymous_caller(#[case] query: &str) {
 }
 
 #[tokio::test]
-async fn a_token_of_a_deleted_account_reads_as_nothing() {
+async fn a_token_of_a_deleted_account_is_the_401_problem() {
     let ghost = "8be90127-9840-4235-a6da-39b8debfb998";
+    let app = router(with_users(), &config("test")).unwrap();
+    let body = r#"{"query":"{ meUser { id } }"}"#;
 
-    let body = graphql(Some(ghost), "{ meUser { id } users { totalCount } }").await;
+    let answer = send_to(
+        &app,
+        request_as(ghost, Method::POST, "/api/graphql", Some(body)),
+    )
+    .await;
 
-    assert_eq!(body["data"]["meUser"], Value::Null);
-    assert_eq!(body["data"]["users"]["totalCount"], 0);
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    assert!(
+        answer.body.contains("Authentication required."),
+        "{}",
+        answer.body
+    );
 }
 
 #[tokio::test]
@@ -1143,7 +1156,11 @@ async fn a_registration_over_rest_answers_201_with_the_user_and_stores_it() {
 async fn a_registration_of_a_taken_address_over_rest_answers_422() {
     let registrations = Arc::new(InMemoryRegistrations::new());
     let mut adapters = registered(&registrations);
-    adapters.users = Arc::new(InMemoryUsers::new().with(record(OWNER, "owner@example.com")));
+    adapters.users = Arc::new(
+        InMemoryUsers::new()
+            .with(record(SIGNED_IN, "user-1"))
+            .with(record(OWNER, "owner@example.com")),
+    );
     let app = router(adapters, &config("test")).unwrap();
     let body = r#"{"email":"owner@example.com","initials":"NU","password":"Passw0rd1"}"#;
 

@@ -47,12 +47,14 @@ async fn authenticated_as_user_with_id(world: &mut AppWorld, email: String, id: 
 }
 
 #[given(expr = "I am authenticated as user {string} with role {string}")]
-fn authenticated_as_user_with_role(world: &mut AppWorld, email: String, role: String) {
+async fn authenticated_as_user_with_role(world: &mut AppWorld, email: String, role: String) {
     world.authenticate(Principal {
         email: Some(email),
         id: None,
         role: Some(role),
     });
+    // As the PHP step does, the account of the address exists from now on.
+    current_user_id(world).await;
 }
 
 #[given(expr = "I am authenticated with role {string}")]

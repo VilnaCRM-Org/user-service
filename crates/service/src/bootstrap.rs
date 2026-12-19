@@ -475,6 +475,7 @@ fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandle
             .with(Arc::new(SocialIdentityCleanup))
             .with(Arc::new(OAuthCredentialsCleanup))
             .with(Arc::new(PasskeyCredentialsCleanup)),
+        store: Arc::clone(&adapters.avatars.store),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
         events_topic: config.kafka.events_topic.clone(),

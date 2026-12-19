@@ -143,6 +143,9 @@ pub(crate) struct Principal {
     pub(crate) role: Option<String>,
 }
 
+/// The account that the forged tokens of the steps name as their subject.
+const FORGED_ACCOUNT: &str = "0194a2b4-6c1e-7d3a-9f21-5b8c4d2e1a07";
+
 /// The session every signed-in scenario user holds.
 const SESSION_ID: &str = "e2e-session";
 
@@ -211,6 +214,13 @@ pub(crate) struct Draft {
     pub(crate) mutation: Option<String>,
     /// The selection of the `GraphQL` operation.
     pub(crate) selection: Vec<String>,
+    /// The `GraphQL` query field and its arguments, such as `user(id: "...")`; it wins over
+    /// the mutation when a step put both together.
+    pub(crate) query: Option<String>,
+    /// The values that the user of the answer must carry for the fields the scenario selected.
+    pub(crate) expected: Vec<(String, String)>,
+    /// The id of a user and the password hash that a step remembered for it.
+    pub(crate) remembered_hash: Option<(String, String)>,
 }
 
 /// One instance per scenario; cucumber builds it with `Default`.
@@ -573,6 +583,8 @@ impl AppWorld {
         let url = self.database_url().await;
         if self.authorization.is_some() || self.principal.is_some() {
             open_session(&url, SESSION_ID).await;
+            // As the PHP test contexts do, the account of a forged token exists.
+            ensure_account(&url, FORGED_ACCOUNT, "forged-token@example.test").await;
         }
         if let Some(principal) = self.principal_with_id().await {
             open_session(&url, &principal.session_id()).await;
@@ -713,6 +725,27 @@ async fn open_session(url: &str, session_id: &str) {
     .execute(&mut connection)
     .await
     .expect("open the session");
+    connection.close().await.expect("close");
+}
+
+/// Stores the account `id` of `email` unless the scenario has stored it (or the address) already, so that
+/// the account of an access token exists as PHP `AccessTokenUserResolver` requires.
+async fn ensure_account(url: &str, id: &str, email: &str) {
+    let options = PgConnectOptions::from_str(url).expect("the scenario database url");
+    let mut connection = options
+        .connect()
+        .await
+        .expect("connect to the scenario database");
+    sqlx::query(
+        "INSERT INTO users (id, email, normalized_email, initials, password, confirmed, has_password) \
+         VALUES ($1::uuid, $2, $3, 'TU', 'not-a-hash', true, true) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(email)
+    .bind(normalize_email(email))
+    .execute(&mut connection)
+    .await
+    .expect("store the account of the token");
     connection.close().await.expect("close");
 }
 
