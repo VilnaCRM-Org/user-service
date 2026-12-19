@@ -139,6 +139,22 @@ fn a_document_nested_deeper_than_the_limit_is_left_alone() {
     assert_eq!(nesting(&deep), 80);
     assert_eq!(invocations(&deep, None, &none()), vec![]);
     assert_eq!(nesting("}}{"), 1);
+    assert_eq!(nesting("{}{}{}"), 1);
+}
+
+fn nested(levels: usize) -> String {
+    format!("mutation {}a{}", "{ a ".repeat(levels), "}".repeat(levels))
+}
+
+#[rstest]
+#[case(64, vec!["a"])]
+#[case(65, vec![])]
+#[case(66, vec![])]
+fn the_nesting_limit_is_inclusive(#[case] levels: usize, #[case] expected: Vec<&str>) {
+    let document = nested(levels);
+
+    assert_eq!(nesting(&document), levels);
+    assert_eq!(fields(&invocations(&document, None, &none())), expected);
 }
 
 #[test]

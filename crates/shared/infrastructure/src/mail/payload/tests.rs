@@ -55,6 +55,27 @@ fn the_message_id_is_the_same_for_the_same_delivery_and_differs_between_deliveri
 }
 
 #[test]
+fn the_message_id_is_the_lowercase_hex_of_the_first_half_of_the_digest_of_the_identity() {
+    use std::fmt::Write as _;
+
+    use sha2::{Digest as _, Sha256};
+
+    let digest = Sha256::digest(associated_data(&key("primary")));
+    let expected = digest
+        .iter()
+        .take(16)
+        .fold(String::new(), |mut text, byte| {
+            write!(text, "{byte:02x}").unwrap();
+            text
+        });
+
+    assert_eq!(
+        message_id(&key("primary"), "example.com"),
+        format!("{expected}@example.com")
+    );
+}
+
+#[test]
 fn the_associated_data_names_the_four_parts_of_the_identity() {
     assert_eq!(
         String::from_utf8(associated_data(&key("primary"))).unwrap(),

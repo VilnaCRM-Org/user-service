@@ -82,6 +82,8 @@ fn the_registry_returns_the_handler_of_a_type() {
 
     assert_eq!(registry.len(), 1);
     assert!(!registry.is_empty());
+    let registry = registry.with("user.deleted", Arc::new(ScriptedHandler::default()));
+    assert_eq!(registry.len(), 2);
     assert!(registry.get("user.registered").is_some());
-    assert!(registry.get("user.deleted").is_none());
+    assert!(registry.get("user.unknown").is_none());
 }

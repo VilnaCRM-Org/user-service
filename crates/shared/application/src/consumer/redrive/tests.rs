@@ -114,6 +114,8 @@ async fn the_limit_caps_what_is_taken_and_committed() {
     assert_eq!(report.entries.len(), 2);
     assert_eq!(report.republished, 2);
     assert_eq!(source.commits.lock().unwrap()[0].len(), 2);
+    // The limit is reached by the first poll: no further poll is made.
+    assert_eq!(source.poll_calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -158,6 +160,7 @@ async fn an_empty_topic_gives_an_empty_report_and_no_commit() {
 
     assert_eq!(report, RedriveReport::default());
     assert!(source.commits.lock().unwrap().is_empty());
+    assert_eq!(source.poll_calls.load(Ordering::SeqCst), 3);
 }
 
 #[tokio::test]

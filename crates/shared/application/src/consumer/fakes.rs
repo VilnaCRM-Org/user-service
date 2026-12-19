@@ -60,7 +60,8 @@ impl ScriptedSource {
 #[async_trait::async_trait]
 impl MessageSource for ScriptedSource {
     async fn poll(&self, _wait: Duration) -> Result<Vec<IncomingRecord>, MessagingError> {
-        self.poll_calls.fetch_add(1, Ordering::SeqCst);
+        let calls = self.poll_calls.fetch_add(1, Ordering::SeqCst);
+        assert!(calls < 1_000, "the loop polls without end");
         let scripted = self.polls.lock().unwrap().pop_front();
         if let Some(answer) = scripted {
             return answer;

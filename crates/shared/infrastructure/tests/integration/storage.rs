@@ -1,8 +1,15 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path;
 use object_store::{Attribute, ObjectStoreExt as _};
 use shared_domain::port::storage::{ObjectStore as _, StoredObject};
 use shared_infrastructure::storage::{ObjectStorage, S3Settings, StorageSettings};
+
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
 
 use super::support::bucket_settings;
 
@@ -106,4 +113,75 @@ async fn a_missing_bucket_is_a_storage_error() {
     let storage = bucket(&settings);
 
     assert!(storage.put("a.webp", vec![1], "image/webp").await.is_err());
+}
+
+/// A relay that counts the connections it accepts and answers each with `answer`, or, with `None`,
+/// with silence.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a store that fails on purpose needs a listener of its own"
+)]
+async fn failing_store(answer: Option<&'static str>) -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&accepted);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _peer)) = listener.accept().await else {
+                return;
+            };
+            counter.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let mut buffer = [0_u8; 4096];
+                let _read = stream.read(&mut buffer).await;
+                match answer {
+                    Some(text) => {
+                        let _written = stream.write_all(text.as_bytes()).await;
+                        let _closed = stream.shutdown().await;
+                    }
+                    None => tokio::time::sleep(Duration::from_secs(30)).await,
+                }
+            });
+        }
+    });
+    (url, accepted)
+}
+
+fn bucket_at(url: &str, timeout: Duration) -> ObjectStorage {
+    bucket(&S3Settings {
+        endpoint: Some(url.to_owned()),
+        region: "auto".to_owned(),
+        bucket: "avatars".to_owned(),
+        access_key_id: "key".to_owned(),
+        secret_access_key: "secret".to_owned(),
+        path_style: true,
+        prefix: "retry/".to_owned(),
+        timeout,
+    })
+}
+
+#[tokio::test]
+async fn a_failing_bucket_is_asked_the_first_time_and_twice_more() {
+    let (url, accepted) = failing_store(Some(
+        "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+    ))
+    .await;
+
+    let outcome = bucket_at(&url, Duration::from_secs(10)).get("a.webp").await;
+
+    assert!(outcome.is_err());
+    assert_eq!(accepted.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn a_bucket_that_does_not_answer_is_not_retried_after_the_time_limit() {
+    let (url, accepted) = failing_store(None).await;
+
+    let outcome = bucket_at(&url, Duration::from_millis(300))
+        .get("a.webp")
+        .await;
+
+    assert!(outcome.is_err());
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
 }

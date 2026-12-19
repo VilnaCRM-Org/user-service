@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use shared_domain::port::flags::FlagEvaluator as _;
 use shared_infrastructure::flags::{FlagsSettings, OfrepFlags};
+use test_support::log::LogRecorder;
 use tokio::io::AsyncReadExt as _;
 use tokio::net::TcpListener;
 use tokio::time::Instant;
@@ -86,7 +87,24 @@ async fn a_relay_that_is_down_gives_the_default_without_an_error() {
 
 #[tokio::test]
 async fn a_relay_url_the_provider_rejects_is_treated_as_no_relay() {
+    let (recorder, _guard) = LogRecorder::install();
     let flags = OfrepFlags::new(&settings("ftp://flags".to_owned())).await;
 
     assert!(flags.evaluate("any", true).await);
+    let lines: Vec<_> = recorder
+        .lines()
+        .into_iter()
+        .filter(|line| line.target.starts_with("shared_infrastructure"))
+        .collect();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "feature-flag relay unusable, every flag takes its default"
+    );
+    assert!(
+        lines[0]
+            .field("error")
+            .is_some_and(|error| !error.is_empty())
+    );
 }

@@ -155,12 +155,24 @@ async fn a_claim_is_exclusive_until_its_lease_runs_out_and_the_stale_holder_is_f
     assert_eq!(stale.fence, 1);
     assert_eq!(stale.attempts, 1);
     assert_eq!(stale.intent.recipient, "user1@example.com");
+    assert_eq!(stale.intent.token, intent(1, "primary", true).token);
     assert!(while_leased.is_none());
     assert_eq!((takeover.fence, takeover.attempts), (2, 2));
     assert!(!store.renew(&stale, LEASE).await.unwrap());
     assert!(!store.mark_sent(&stale).await.unwrap());
     assert!(store.mark_sent(&takeover).await.unwrap());
     assert_eq!(status_of(&pool, 1).await.0, "sent");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_claim_carries_the_token_of_its_row_and_none_for_a_notice(pool: PgPool) {
+    let clock = clock();
+    let store = store(&pool, &clock);
+    write(&pool, &clock, &[intent(2, "notice", false)]).await;
+
+    let notice = store.claim(TERMS).await.unwrap().unwrap();
+
+    assert_eq!(notice.intent.token, None);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

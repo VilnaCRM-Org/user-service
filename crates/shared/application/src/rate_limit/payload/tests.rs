@@ -51,6 +51,10 @@ fn a_value_is_found_at_any_depth_of_json_or_in_a_form(
     r#"{"query":"mutation($e: String) { s(email: $e) }","variables":{"e":""}}"#,
     None
 )]
+#[case(
+    r#"{"query":"mutation($_e: String!) { s(input: {email: $_e}) }","variables":{"_e":"under@b.c"}}"#,
+    Some("under@b.c")
+)]
 #[case(r#"{"query":"mutation { s(email: \"\") }"}"#, None)]
 #[case(r#"{"query":"mutation { s(email: \"unterminated) }"}"#, None)]
 #[case(r#"{"query":"mutation { s(email: 5) }"}"#, None)]
@@ -80,6 +84,14 @@ fn the_top_level_is_searched_by_key_order_and_only_there() {
     assert_eq!(
         resolve_top_level("pending_session_id=s1", &keys).as_deref(),
         Some("s1")
+    );
+    assert_eq!(
+        resolve_top_level("x=1&pending_session_id=s1", &keys).as_deref(),
+        Some("s1")
+    );
+    assert_eq!(
+        resolve_top_level("pendingSessionId=&pending_session_id=s2", &keys).as_deref(),
+        Some("s2")
     );
 }
 

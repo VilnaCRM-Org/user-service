@@ -220,3 +220,15 @@ fn a_violation_key_carries_its_numeric_arguments() {
         ]
     );
 }
+
+#[tokio::test]
+async fn the_rendered_problem_keeps_exactly_one_content_type_and_the_other_headers() {
+    let response = router()
+        .oneshot(Request::get("/header").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+
+    let types: Vec<_> = response.headers().get_all(CONTENT_TYPE).iter().collect();
+    assert_eq!(types, ["application/problem+json"]);
+    assert_eq!(response.headers().get_all(ALLOW).iter().count(), 1);
+}

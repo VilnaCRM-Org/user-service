@@ -21,6 +21,7 @@ fn a_cursor_is_the_base64_of_the_decimal_offset(#[case] offset: u64, #[case] cur
 #[case("!!!!")]
 #[case("YWJj")]
 #[case("LTE=")]
+#[case("KzU=")]
 fn a_value_that_is_not_the_cursor_of_an_offset_is_refused(#[case] cursor: &str) {
     assert_eq!(decode(cursor), None);
 }

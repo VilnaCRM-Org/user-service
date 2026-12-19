@@ -88,13 +88,39 @@ fn a_connector_shows_no_secret_in_its_debug_output() {
 }
 
 #[rstest]
-#[case::plaintext(KafkaSecurity::Plaintext)]
-#[case::ssl(KafkaSecurity::Ssl)]
-#[case::plain(KafkaSecurity::SaslPlaintext(credentials(SaslMechanism::Plain)))]
-#[case::scram_256(KafkaSecurity::SaslPlaintext(credentials(SaslMechanism::ScramSha256)))]
-#[case::scram_512(KafkaSecurity::SaslSsl(credentials(SaslMechanism::ScramSha512)))]
-fn every_security_protocol_has_a_client_configuration(#[case] security: KafkaSecurity) {
-    let _config = auth_config(&security);
+#[case::plaintext(
+    KafkaSecurity::Plaintext,
+    "security_protocol: Plaintext, sasl_mechanism: None, plain_credentials: None, scram_credentials: None"
+)]
+#[case::ssl(
+    KafkaSecurity::Ssl,
+    "security_protocol: Ssl, sasl_mechanism: None, plain_credentials: None"
+)]
+#[case::plain(
+    KafkaSecurity::SaslPlaintext(credentials(SaslMechanism::Plain)),
+    "security_protocol: SaslPlaintext, sasl_mechanism: Some(Plain), plain_credentials: Some(PlainCredentials { username: \"writer\""
+)]
+#[case::scram_256(
+    KafkaSecurity::SaslPlaintext(credentials(SaslMechanism::ScramSha256)),
+    "security_protocol: SaslPlaintext, sasl_mechanism: Some(ScramSha256), plain_credentials: None, scram_credentials: Some(ScramCredentials { username: \"writer\""
+)]
+#[case::scram_512(
+    KafkaSecurity::SaslSsl(credentials(SaslMechanism::ScramSha512)),
+    "security_protocol: SaslSsl, sasl_mechanism: Some(ScramSha512), plain_credentials: None, scram_credentials: Some(ScramCredentials { username: \"writer\""
+)]
+fn every_security_protocol_has_the_client_configuration_of_its_mechanism(
+    #[case] security: KafkaSecurity,
+    #[case] expected: &str,
+) {
+    let shown = format!("{:?}", auth_config(&security));
+
+    assert!(shown.contains(expected), "{shown}");
+    assert_eq!(
+        shown.contains("tls_config: Some"),
+        matches!(security, KafkaSecurity::Ssl | KafkaSecurity::SaslSsl(_)),
+        "{shown}"
+    );
+    assert!(!shown.contains("not-a-real-pass"));
 }
 
 #[test]

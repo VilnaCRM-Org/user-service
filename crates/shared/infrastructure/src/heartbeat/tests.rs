@@ -49,6 +49,7 @@ fn a_later_beat_moves_the_date_of_the_file() {
 
 #[test]
 fn a_beat_that_cannot_write_does_not_fail_the_loop() {
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
     let beat = FileHeartbeat::new(
         std::env::temp_dir()
             .join("no-such-directory-for-heartbeat")
@@ -57,6 +58,16 @@ fn a_beat_that_cannot_write_does_not_fail_the_loop() {
     );
 
     beat.beat();
+
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(lines[0].message, "the heartbeat file could not be touched");
+    assert!(
+        lines[0]
+            .field("error")
+            .is_some_and(|error| !error.is_empty())
+    );
 }
 
 #[test]

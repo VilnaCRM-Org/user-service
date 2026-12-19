@@ -1,8 +1,11 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore as _};
-use shared_infrastructure::valkey::ValkeyStore;
+use shared_infrastructure::valkey::{ValkeySettings, ValkeyStore};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
 
 use super::support::valkey_settings;
 
@@ -217,4 +220,98 @@ async fn parallel_failures_lock_once_and_never_count_past_the_limit() {
     assert_eq!(answers.iter().filter(|locked| **locked).count(), 16);
     assert_eq!(store.get(counter).await.unwrap(), None);
     assert_eq!(store.get(lock).await.unwrap(), Some("1".to_owned()));
+}
+
+/// The commands (as words) at the front of `buffer`, and how many bytes they took.
+fn take_command(buffer: &[u8]) -> Option<(Vec<String>, usize)> {
+    let text = std::str::from_utf8(buffer).ok()?;
+    let mut rest = text;
+    let (head, tail) = rest.split_once("\r\n")?;
+    let count: usize = head.strip_prefix('*')?.parse().ok()?;
+    rest = tail;
+    let mut words = Vec::new();
+    for _ in 0..count {
+        let (head, tail) = rest.split_once("\r\n")?;
+        let length: usize = head.strip_prefix('$')?.parse().ok()?;
+        let word = tail.get(..length)?;
+        rest = tail.get(length..)?.strip_prefix("\r\n")?;
+        words.push(word.to_owned());
+    }
+    Some((words, text.len().saturating_sub(rest.len())))
+}
+
+/// What the refusing server answers to a command: the handshake is accepted, the rest refused.
+fn answer_to(words: &[String]) -> &'static [u8] {
+    let handshake = matches!(
+        words
+            .first()
+            .map(|word| word.to_ascii_uppercase())
+            .as_deref(),
+        Some("CLIENT" | "HELLO" | "AUTH" | "SELECT")
+    );
+    if handshake {
+        b"+OK\r\n"
+    } else {
+        b"-ERR refused\r\n"
+    }
+}
+
+async fn serve(mut stream: tokio::net::TcpStream) {
+    let mut pending = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    while let Ok(read) = stream.read(&mut chunk).await {
+        if read == 0 {
+            return;
+        }
+        pending.extend_from_slice(chunk.get(..read).unwrap_or_default());
+        while let Some((words, used)) = take_command(&pending) {
+            pending.drain(..used);
+            if stream.write_all(answer_to(&words)).await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// A server that accepts connections, counts them and refuses every command but the handshake.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a server that fails on purpose needs a listener of its own"
+)]
+async fn refusing_server() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("redis://{}/0", listener.local_addr().unwrap());
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&accepted);
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _peer)) = listener.accept().await else {
+                return;
+            };
+            counter.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(serve(stream));
+        }
+    });
+    (url, accepted)
+}
+
+#[tokio::test]
+async fn a_failed_command_drops_the_connection_so_that_the_next_call_opens_a_new_one() {
+    let (url, accepted) = refusing_server().await;
+    let store = ValkeyStore::new(ValkeySettings {
+        url,
+        connect_timeout: Duration::from_secs(5),
+        command_timeout: Duration::from_secs(5),
+        retry_after: Duration::from_secs(1),
+        ca_pem: None,
+    })
+    .unwrap();
+    let unavailable = Err(KeyValueError::Unavailable {
+        retry_after: Duration::from_secs(1),
+    });
+
+    assert_eq!(store.get("k").await, unavailable);
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    assert_eq!(store.get("k").await, unavailable);
+    assert_eq!(accepted.load(Ordering::SeqCst), 2);
 }

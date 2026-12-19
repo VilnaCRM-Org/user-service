@@ -190,3 +190,41 @@ fn a_template_that_does_not_compile_is_a_render_error() {
 
     assert!(built.is_err());
 }
+
+fn shown(template: &str, value: minijinja::Value) -> String {
+    let mut environment = minijinja::Environment::new();
+    environment.set_formatter(super::twig_formatter);
+    environment.add_template(template, "{{ value }}").unwrap();
+    environment
+        .get_template(template)
+        .unwrap()
+        .render(minijinja::context! { value })
+        .unwrap()
+}
+
+#[test]
+fn the_formatter_escapes_only_html_strings_that_are_not_safe_and_leaves_the_rest_to_minijinja() {
+    // A string in HTML takes the Twig escapes.
+    assert_eq!(
+        shown("a.html", minijinja::Value::from("<a href=\"x\">'&'</a>")),
+        "&lt;a href=&quot;x&quot;&gt;&#039;&amp;&#039;&lt;/a&gt;"
+    );
+    // A string that is marked safe is written as it is.
+    assert_eq!(
+        shown(
+            "a.html",
+            minijinja::Value::from_safe_string("<b>'x'</b>".to_owned())
+        ),
+        "<b>'x'</b>"
+    );
+    // Outside HTML nothing is escaped.
+    assert_eq!(
+        shown("a.txt", minijinja::Value::from("<b>'x'</b>")),
+        "<b>'x'</b>"
+    );
+    // A value that is no string keeps the escapes of minijinja, not the ones of Twig.
+    assert_eq!(
+        shown("a.html", minijinja::Value::from(vec!["it's"])),
+        "[&quot;it&#x27;s&quot;]"
+    );
+}

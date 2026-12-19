@@ -85,6 +85,7 @@ fn without_an_identity_check_everybody_is_anonymous() {
     request.authorization = "Bearer good";
 
     assert!(!callers.is_authenticated(&request));
+    assert_eq!(NoIdentity.subject("good"), None);
 }
 
 #[tokio::test]
