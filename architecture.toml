@@ -47,14 +47,7 @@ external = [
 ]
 dev_external = ["http-body-util", "proptest", "rstest", "serde_json", "tokio", "tower"]
 # Ports only: no storage, broker, mail or object-store client may be reachable from this layer.
-forbidden_transitive = [
-    "krafka",
-    "lettre",
-    "moka",
-    "object_store",
-    "redis",
-    "sqlx",
-]
+forbidden_transitive = ["krafka", "lettre", "moka", "object_store", "redis", "sqlx"]
 
 [[layer]]
 name = "infrastructure"
