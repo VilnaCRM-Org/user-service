@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use lettre::address::Envelope;
 use lettre::transport::smtp::AsyncSmtpTransportBuilder;
+use lettre::transport::smtp::Error as SmtpError;
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport as _, Tokio1Executor};
 use shared_domain::Clock;
@@ -75,6 +76,7 @@ pub struct SmtpTransport {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     sender: Sender,
     clock: Arc<dyn Clock>,
+    timeout: Duration,
 }
 
 impl SmtpTransport {
@@ -99,6 +101,7 @@ impl SmtpTransport {
             transport: builder.build(),
             sender,
             clock,
+            timeout: settings.timeout,
         })
     }
 
@@ -122,15 +125,24 @@ impl SmtpTransport {
 
     async fn deliver(&self, mail: &RenderedMail) -> Result<(), DeliveryFailure> {
         let (envelope, bytes) = self.message(mail)?;
-        self.transport
-            .send_raw(&envelope, &bytes)
-            .await
-            .map(|_response| ())
-            .map_err(|error| {
-                tracing::warn!(%error, "the SMTP relay did not take a mail");
-                classify(error.status().map(u16::from), error.is_permanent())
-            })
+        // The timeout of lettre bounds one read or write; a relay that accepts the connection and
+        // then never speaks would hold the delivery for ever, so the whole attempt has a limit too.
+        match tokio::time::timeout(self.timeout, self.transport.send_raw(&envelope, &bytes)).await {
+            Ok(sent) => sent.map(|_response| ()).map_err(|error| refused(&error)),
+            Err(_elapsed) => Err(timed_out()),
+        }
     }
+}
+
+/// The failure of an attempt that the relay did not answer in time: a temporary one.
+fn timed_out() -> DeliveryFailure {
+    tracing::warn!("the SMTP relay did not answer within its timeout");
+    classify(None, false)
+}
+
+fn refused(error: &SmtpError) -> DeliveryFailure {
+    tracing::warn!(%error, "the SMTP relay did not take a mail");
+    classify(error.status().map(u16::from), error.is_permanent())
 }
 
 fn builder(settings: &SmtpSettings) -> Result<AsyncSmtpTransportBuilder, SmtpSetupError> {

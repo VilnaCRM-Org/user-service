@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
-use axum::http::{Request, header};
+use axum::http::{HeaderMap, Request, header};
 use clap::Parser as _;
 use health_check_domain::Dependency;
 use http_body_util::BodyExt as _;
@@ -131,6 +131,7 @@ fn text_of(path: &std::path::Path) -> String {
 #[derive(Debug)]
 pub(crate) struct Reply {
     pub(crate) status: u16,
+    pub(crate) headers: HeaderMap,
     pub(crate) body: String,
 }
 
@@ -186,6 +187,11 @@ impl Stack {
         }
     }
 
+    /// The same stack with another lockout store, as when the cache comes back.
+    pub(crate) fn replace_lockout(&mut self, lockout: Arc<dyn KeyValueStore>) {
+        self.lockout = lockout;
+    }
+
     /// Seconds since the epoch on the clock of the stack.
     pub(crate) fn now(&self) -> u64 {
         self.clock
@@ -236,6 +242,7 @@ impl Stack {
         let app = router(self.adapters(), &self.config).expect("assembled router");
         let response = app.oneshot(request).await.expect("infallible");
         let status = response.status().as_u16();
+        let headers = response.headers().clone();
         let bytes = response
             .into_body()
             .collect()
@@ -244,6 +251,7 @@ impl Stack {
             .to_bytes();
         Reply {
             status,
+            headers,
             body: String::from_utf8_lossy(&bytes).into_owned(),
         }
     }

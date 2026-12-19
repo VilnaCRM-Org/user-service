@@ -5,6 +5,8 @@ mod audit_redaction;
 #[cfg(test)]
 mod bootstrap;
 #[cfg(test)]
+mod broker_outage;
+#[cfg(test)]
 mod check_config;
 #[cfg(test)]
 mod event_subscribers;
@@ -35,7 +37,11 @@ mod serve;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
+mod timeouts;
+#[cfg(test)]
 mod user_read;
 
+#[cfg(test)]
+mod valkey_loss;
 #[cfg(test)]
 mod worker_commands;

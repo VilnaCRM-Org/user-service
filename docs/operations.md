@@ -6,6 +6,7 @@ Runbooks for operating the service and for maintaining the repository that hosts
 
 - [Migrations and rollback](#migrations-and-rollback)
 - [Health-probe runbook](#health-probe-runbook)
+- [Dependency loss and timeouts](#dependency-loss-and-timeouts)
 - [Logs and request ids](#logs-and-request-ids)
 - [Shutdown sequence](#shutdown-sequence)
 - [Canary release and post-deploy gate](#canary-release-and-post-deploy-gate)
@@ -143,6 +144,42 @@ When more than one probe fails, `detail` lists all messages in registration orde
 ### Starting without dependencies
 
 `serve` does not wait for dependencies. With the database, Valkey, Kafka and the key files unavailable, `/ping` and `/healthz` answer at once and `/api/health` answers with the problem document within about 4 seconds, naming each. This is the intended behaviour, not a failure of the service.
+
+## Dependency loss and timeouts
+
+Every call to a dependency has a timeout, and a lost dependency has a defined behaviour. The defaults below are asserted by `crates/service/tests/integration/timeouts.rs` (the `every_timeout_has_its_documented_default` test), and each behaviour by the integration test named in the last column; none of these tests stops a shared container, they use a closed port, a listener that never answers or a fault-injecting fake.
+
+### Timeout inventory
+
+| Dependency | Variable | Default | When it expires | Test |
+| --- | --- | --- | --- | --- |
+| A whole HTTP request | `HTTP_REQUEST_TIMEOUT` | 10 seconds | The request is cut off with 503 and the problem `The request exceeded its time budget.` | `timeouts.rs` |
+| Health probe | `HEALTH_PROBE_TIMEOUT` | 3 seconds | The probe counts as failed with `timed out after 3s`. | `timeouts.rs` |
+| PostgreSQL pool | `DATABASE_ACQUIRE_TIMEOUT` | 2 seconds | The caller gets an error; the request answers with the problem of the database. | `timeouts.rs` |
+| PostgreSQL statement | `DATABASE_STATEMENT_TIMEOUT` | 5 seconds | The server cancels the statement. | `timeouts.rs` |
+| Valkey connection | `VALKEY_CONNECT_TIMEOUT` | 500 milliseconds | The store is unavailable; see the behaviour below. | `timeouts.rs`, `valkey_loss.rs` |
+| Valkey command | `VALKEY_COMMAND_TIMEOUT` | 250 milliseconds | The store is unavailable; see the behaviour below. | `timeouts.rs`, `valkey_loss.rs` |
+| Kafka delivery | `KAFKA_DELIVERY_TIMEOUT_MS` | 5000 milliseconds | The record is not acknowledged; its outbox row stays pending. | `timeouts.rs`, `broker_outage.rs` |
+| SMTP exchange | `SMTP_TIMEOUT` | 5 seconds | One delivery attempt, the connection and the greeting included; the delivery fails transiently and the mail relay tries again. | `timeouts.rs` |
+| Object store (avatars) | the request timeout, `HTTP_REQUEST_TIMEOUT` | 10 seconds | The call fails after at most two repeats inside that budget. | `timeouts.rs` |
+| Social provider, connection | `OAUTH_PROVIDER_HTTP_CONNECT_TIMEOUT_MS` | 1500 milliseconds | The call fails; it is repeated `OAUTH_PROVIDER_HTTP_MAX_RETRIES` times (default 1). | `timeouts.rs` |
+| Social provider, whole call | `OAUTH_PROVIDER_HTTP_TIMEOUT_MS` | 5000 milliseconds | The call fails; the sign-in answers with the provider problem. | `timeouts.rs` |
+| Feature-flag relay | `FEATURE_FLAGS_TIMEOUT` | 200 milliseconds | The flag takes its default. | `timeouts.rs` |
+| Shutdown | `SHUTDOWN_GRACE_PERIOD` | 10 seconds | Requests still running are cut off and the process exits with status 1. | `timeouts.rs` |
+
+The configuration rejects a start in which the request timeout is not above the probe timeout, or the probe timeout below the database or Valkey timeouts, so that an outer limit never hides the real cause of an inner one.
+
+### Valkey lost
+
+Valkey holds the sign-in lockout counters. A password sign-in or a passkey sign-in that cannot read or write them answers 503 with a `Retry-After` header of one second and opens no session, whatever the credentials: an account is never signed in without its failures being counted, and a wrong password is never counted as nothing. Registration, reads and every other route do not depend on Valkey. When the store is back the counters start from what it holds: after a flush, 19 failures do not lock an account and the 20th does (`SIGNIN_LOCKOUT_MAX_ATTEMPTS`, default 20).
+
+### Kafka lost
+
+Registrations never wait for Kafka: the event is written to the outbox in the same transaction as the account. While the broker is down `outbox-relay` publishes nothing, counts `user_service_outbox_publish_failures_total` and asks again once per `OUTBOX_POLL_INTERVAL_MS`; the rows stay pending in order. After recovery every pending row is published once. The backlog gauges show the wait.
+
+### SMTP or the object store lost
+
+A mail that the relay cannot hand over stays in `mail_deliveries` and is retried; the request that queued it is already answered. An avatar upload or read fails with the problem of the storage after the budget above and changes nothing else.
 
 ## Logs and request ids
 
