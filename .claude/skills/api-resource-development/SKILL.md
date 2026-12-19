@@ -36,7 +36,7 @@ description: Use when adding or changing a REST or GraphQL operation, a command,
 
 ## Recipes
 
-These recipes live in this skill, which the template sync delivers, so they stay available in a service that removed the planning bundle under `specs/`.
+These recipes live in this skill, so they stay available when the planning bundle under `specs/` is removed.
 
 **Add a REST endpoint.**
 
@@ -67,7 +67,7 @@ These recipes live in this skill, which the template sync delivers, so they stay
 1. Create `subscriber/<purpose>_<event>.rs` implementing `DomainEventSubscriber<Event>`.
 2. Register it with `.subscribe(..)` in `bootstrap::event_bus` of `crates/service/src/bootstrap.rs`.
 3. A subscriber is idempotent and does not call the command bus.
-4. Delivery is at most once: work that must not be lost needs an outbox, which the template does not ship.
+4. In-process delivery is at most once: work that must not be lost goes through the transactional outbox (`outbox_messages`, written in the aggregate's transaction and published to Kafka by `service outbox-relay`), and the consumer of `user.events.v1` records `processed_messages` so a redelivered event changes nothing.
 
 **Add a migration.**
 

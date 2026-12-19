@@ -10,17 +10,19 @@
 [![Latest release](https://img.shields.io/github/v/release/VilnaCRM-Org/user-service)](https://github.com/VilnaCRM-Org/user-service/releases/latest)
 [![License](https://img.shields.io/github/license/VilnaCRM-Org/user-service)](LICENSE)
 
-User Service
+User Service is the VilnaCRM account service: registration and confirmation, sign-in with sessions and refresh tokens, two-factor authentication, passkeys, social sign-in, avatars, password reset, e-mail change and the OAuth 2 server. It is a pure Rust service (no PHP, no AWS, no MongoDB) that runs on the k3s stack.
 
 ## Baseline
 
-- Rust 1.100.1, pinned in `rust-toolchain.toml`, in a workspace with domain, application and infrastructure crates per bounded context
+- Rust 1.100.1, pinned in `rust-toolchain.toml`, in a workspace with domain, application and infrastructure crates per bounded context (`shared`, `health-check`, `user`, `oauth`)
 - REST and GraphQL endpoints with generated OpenAPI and GraphQL contract snapshots under `.github/`
-- PostgreSQL with migrations and compile-time checked queries
-- An architecture gate (`make architecture`) that keeps domain crates free of frameworks
+- PostgreSQL (CloudNativePG) behind PgBouncer, with migrations and compile-time checked queries
+- A transactional outbox that publishes domain events to Kafka, an idempotent consumer, Valkey for cache and lockout counters, SMTP for mail, Cloudflare R2 for avatars through `object_store` and GO Feature Flag for feature flags
+- Delivery as a Helm chart (`deploy/helm/user-service/`) with Argo Rollouts canaries; images are published to GHCR and signed with cosign
+- An architecture gate (`make architecture`) that keeps domain crates free of frameworks, and a C4 model in `workspace.dsl`
 - Unit, integration, end-to-end, mutation and load tests
 - A Make command surface that runs natively or in containers
-- Workflows for quality, tests, contracts, change control, security, releases and template updates
+- Workflows for quality, tests, contracts, change control, security and releases
 
 ## Supported host platforms
 
@@ -68,11 +70,11 @@ The single list of verification targets is in the "Verification" section of [`AG
 
 Pull requests run the Quality, Tests, Contracts, Change control, Security, Repository and Load tests workflows, including the mutation tests of the changed code and the smoke load profile. A weekly schedule runs the full mutation suite, a clean bootstrap, the security gates and the dev-container build. The average, stress and spike load profiles run on demand (`make load-tests`). A release is cut from `main` when conventional commits call for one. Every workflow calls the same Make targets that run locally, so a green local run predicts a green pull request. [`docs/repository-settings.md`](docs/repository-settings.md) lists the required status checks and repository settings.
 
-## Creating a service and receiving updates
+## Adding a bounded context
 
-Create a repository from this template and follow [`docs/new-service.md`](docs/new-service.md): set the package identity in the workspace manifest, adjust `bmalph/config.json` and the badges above, and choose one template-sync flavour. The two guides in the `.github` directory, `TEMPLATE_SYNC_APP.md` and `TEMPLATE_SYNC_PAT.md`, explain how updates of the template reach a service; each names the other by its bare file name, so deleting one flavour leaves no broken citation.
+New contexts follow [`docs/new-service.md`](docs/new-service.md): `make new-context group=<group> context=<context>` creates the three layer crates, and the same change updates `workspace.dsl` and the contract snapshots. Rate limiting is the job of the API gateway; the service keeps only the sign-in lockout and in-process fallbacks.
 
-## Cloud load testing
+## Load testing
 
 The k6 scenarios live in `tests/Load/`. `make load-tests` runs them locally. Profiles, budgets, the isolated environment and costs are in [`docs/load-testing.md`](docs/load-testing.md).
 
@@ -82,12 +84,12 @@ The k6 scenarios live in `tests/Load/`. `make load-tests` runs them locally. Pro
 - [`docs/getting-started.md`](docs/getting-started.md) — prerequisites and first request
 - [`docs/architecture.md`](docs/architecture.md) — layers, crates, request flow and error model
 - [`docs/adr/README.md`](docs/adr/README.md) — decision records
-- [`docs/new-service.md`](docs/new-service.md) — creating a service from the template
+- [`docs/new-service.md`](docs/new-service.md) — adding a bounded context
 - [`docs/environment.md`](docs/environment.md) — environment variables
 - [`docs/make-targets.md`](docs/make-targets.md) — Make targets
 - [`docs/operations.md`](docs/operations.md) — migrations, probes, logs and shutdown
 - [`docs/troubleshooting.md`](docs/troubleshooting.md) — common failures
-- [`docs/extension-seams.md`](docs/extension-seams.md) — where a service extends the template
+- [`docs/extension-seams.md`](docs/extension-seams.md) — where the service is extended
 - [`docs/load-testing.md`](docs/load-testing.md) — load tests
 - [`docs/repository-settings.md`](docs/repository-settings.md) — repository settings
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute
