@@ -14,7 +14,7 @@
 //! `validators` catalogue, which the problem renderer translates into the language of the request.
 
 use axum::http::StatusCode;
-use shared_application::http::{Problem, problem::Violation};
+use shared_application::http::{Problem, nul, problem::Violation};
 use user_domain::user::{Initials, Password};
 
 use crate::http::create_user::input::{
@@ -263,12 +263,19 @@ fn new_password_rules(mode: Mode, sent: &Sent) -> Vec<Violation> {
 }
 
 fn code_rules(sent: &Sent) -> Vec<Violation> {
-    sent.two_factor_code
-        .as_deref()
-        .filter(|code| code.chars().count() > MAX_CODE)
-        .map(|_code| violation("twoFactorCode", CODE_TOO_LONG_KEY, CODE_TOO_LONG))
-        .into_iter()
-        .collect()
+    let Some(code) = sent.two_factor_code.as_deref() else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    if code.chars().count() > MAX_CODE {
+        found.push(violation("twoFactorCode", CODE_TOO_LONG_KEY, CODE_TOO_LONG));
+    }
+    // The contract gives the code the pattern `^[^\u0000]*$`; the step-up reads the code only for an account with
+    // two-factor authentication, so a code that holds U+0000 would otherwise be accepted for any other account.
+    if nul::in_text(code) {
+        found.push(nul::violation("twoFactorCode"));
+    }
+    found
 }
 
 /// Checks what was sent; `email_taken` says that another account owns the address.

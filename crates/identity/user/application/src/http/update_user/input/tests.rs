@@ -232,6 +232,19 @@ fn a_long_second_factor_code_is_refused() {
 }
 
 #[test]
+fn a_second_factor_code_with_the_null_character_is_refused() {
+    let sent = Sent {
+        two_factor_code: Some("12\u{0}456".to_owned()),
+        ..Sent::default()
+    };
+
+    assert_eq!(
+        found(Mode::Patch, &sent, false),
+        [broken("twoFactorCode", "text.nul")]
+    );
+}
+
+#[test]
 fn put_and_the_mutation_resolve_the_values_as_written() {
     let resolved = resolve(full());
 
