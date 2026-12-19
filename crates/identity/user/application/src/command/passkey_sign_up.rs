@@ -15,6 +15,7 @@ pub mod error;
 
 use std::sync::Arc;
 
+use crate::audit;
 use serde_json::{Value, json};
 use shared_application::outbox::user_event_message;
 use shared_domain::port::outbox::OutboxMessage;
@@ -321,12 +322,10 @@ impl PasskeySignUpHandler {
     }
 
     fn audit_signed_in(&self, user_id: Uuid, session_id: Uuid, client: &ClientContext) {
-        let mut event = AuditEvent::new(AuditKind::SigninSuccess, AuditSubject::User(user_id))
+        let event = AuditEvent::new(AuditKind::SigninSuccess, AuditSubject::User(user_id))
             .with_session(session_id);
-        if let Ok(address) = client.ip_address.parse() {
-            event = event.with_client_ip(address);
-        }
-        self.audit.record(&event);
+        self.audit
+            .record(&audit::from_address(event, &client.ip_address));
     }
 }
 

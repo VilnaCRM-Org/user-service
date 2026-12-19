@@ -11,10 +11,10 @@
 //! The handler hands the tokens back, which a command may not do; for that reason it is a use
 //! case that the REST and the GraphQL adapter call, not a command on the bus.
 
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use crate::audit;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Uuid};
 use user_domain::access_token::IssueFailed;
 use user_domain::session::{
@@ -336,10 +336,7 @@ fn audit_event(kind: AuditKind, user: &User, session: &Session) -> AuditEvent {
         Ok(id) => event.with_session(id),
         Err(_not_a_uuid) => event,
     };
-    match session.ip_address.parse::<IpAddr>() {
-        Ok(address) => event.with_client_ip(address),
-        Err(_not_an_address) => event,
-    }
+    audit::from_address(event, &session.ip_address)
 }
 
 #[cfg(test)]

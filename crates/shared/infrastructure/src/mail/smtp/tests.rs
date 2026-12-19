@@ -124,3 +124,26 @@ async fn an_unreachable_relay_is_a_temporary_failure() {
         Err(DeliveryFailure::Transient { rcpt_stage: false })
     );
 }
+
+#[tokio::test]
+async fn a_relay_that_accepts_the_connection_and_never_speaks_is_a_temporary_failure_at_the_timeout()
+ {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test opens the socket its subject talks to"
+    )]
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut silent = settings(SmtpEncryption::None);
+    silent.port = listener.local_addr().unwrap().port();
+    silent.timeout = Duration::from_millis(100);
+    let transport = SmtpTransport::new(&silent, clock()).unwrap();
+
+    let started = tokio::time::Instant::now();
+    let answer = transport.send(&mail("user@example.com")).await;
+
+    assert_eq!(
+        answer,
+        Err(DeliveryFailure::Transient { rcpt_stage: false })
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
