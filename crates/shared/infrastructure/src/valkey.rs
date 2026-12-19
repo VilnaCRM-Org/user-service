@@ -199,11 +199,12 @@ impl ValkeyStore {
             let (generation, connection) = self.connected().await?;
             let answered =
                 tokio::time::timeout(self.settings.command_timeout, call.send(connection)).await;
-            let retry = match answered {
+            let failure = match answered {
                 Ok(Ok(value)) => return Ok(value),
-                Ok(Err(error)) => error.is_io_error() || error.is_connection_dropped(),
-                Err(_) => false,
+                outcome => outcome.ok().and_then(Result::err),
             };
+            let retry =
+                failure.is_some_and(|error| error.is_io_error() || error.is_connection_dropped());
             self.forget(generation).await;
             if !(retry && may_retry) {
                 return Err(self.unavailable());

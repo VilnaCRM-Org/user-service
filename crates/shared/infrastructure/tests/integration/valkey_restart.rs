@@ -22,11 +22,21 @@ struct Fake {
 
 impl Fake {
     /// Listens on `port` (0 for any), answering an error to the command `error_on`.
+    async fn start(port: u16, error_on: Option<&'static str>) -> (Self, u16) {
+        Self::start_with(port, error_on, None).await
+    }
+
+    /// Listens on `port` (0 for any), answering an error to the command `error_on` and nothing to the
+    /// command `silent_on`.
     #[expect(
         clippy::disallowed_methods,
         reason = "a server that restarts on purpose needs a listener of its own"
     )]
-    async fn start(port: u16, error_on: Option<&'static str>) -> (Self, u16) {
+    async fn start_with(
+        port: u16,
+        error_on: Option<&'static str>,
+        silent_on: Option<&'static str>,
+    ) -> (Self, u16) {
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let commands = Arc::new(Mutex::new(Vec::new()));
@@ -34,7 +44,7 @@ impl Fake {
         let task = tokio::spawn(async move {
             let mut connections = JoinSet::new();
             while let Ok((stream, _)) = listener.accept().await {
-                connections.spawn(serve(stream, Arc::clone(&seen), error_on));
+                connections.spawn(serve(stream, Arc::clone(&seen), error_on, silent_on));
             }
         });
         (Self { commands, task }, port)
@@ -61,7 +71,12 @@ fn number(line: &str) -> usize {
     line.trim().get(1..).unwrap().parse().unwrap()
 }
 
-async fn serve(stream: TcpStream, seen: Arc<Mutex<Vec<String>>>, error_on: Option<&str>) {
+async fn serve(
+    stream: TcpStream,
+    seen: Arc<Mutex<Vec<String>>>,
+    error_on: Option<&str>,
+    silent_on: Option<&str>,
+) {
     let (read, mut write) = stream.into_split();
     let mut read = BufReader::new(read);
     let mut line = String::new();
@@ -82,6 +97,9 @@ async fn serve(stream: TcpStream, seen: Arc<Mutex<Vec<String>>>, error_on: Optio
         }
         let name = words.first().unwrap().to_uppercase();
         seen.lock().unwrap().push(name.clone());
+        if silent_on == Some(name.as_str()) {
+            continue;
+        }
         let reply: &[u8] = match name.as_str() {
             _ if error_on == Some(name.as_str()) => b"-ERR boom\r\n",
             "GET" | "GETDEL" => b"$1\r\nv\r\n",
@@ -192,4 +210,26 @@ async fn an_idle_connection_whose_server_is_gone_is_unavailable() {
     tokio::time::sleep(IDLE).await;
 
     assert_eq!(store.get("k").await, Err(UNAVAILABLE));
+}
+
+#[tokio::test]
+async fn a_read_that_times_out_is_retried_once_then_unavailable() {
+    let (server, port) = Fake::start_with(0, None, Some("GET")).await;
+    let store = store(port);
+
+    assert_eq!(store.get("k").await, Err(UNAVAILABLE));
+
+    assert_eq!(server.seen("GET"), 2);
+}
+
+#[tokio::test]
+async fn a_script_that_times_out_is_not_retried() {
+    let (server, port) = Fake::start_with(0, None, Some("EVALSHA")).await;
+    let store = store(port);
+
+    let answered = store.increment_with_window("k", TTL).await;
+
+    assert!(answered.is_err(), "a silent server answered {answered:?}");
+    assert_eq!(server.seen("EVALSHA"), 1);
+    assert_eq!(server.seen("EVAL"), 0);
 }
