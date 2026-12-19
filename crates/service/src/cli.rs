@@ -10,6 +10,8 @@ use clap::{Args, Parser, Subcommand};
 
 #[cfg(any(test, feature = "test-fixtures"))]
 use crate::command::seed_oauth_client::SeedOauthClientArgs;
+#[cfg(feature = "test-fixtures")]
+use crate::command::seed_schemathesis::SeedSchemathesisArgs;
 use crate::config::app::AppArgs;
 use crate::config::auth::AuthArgs;
 use crate::config::avatars::AvatarsArgs;
@@ -64,6 +66,9 @@ pub enum Command {
     /// Create the OAuth client of the Schemathesis, load and end-to-end runs (test fixtures only).
     #[cfg(any(test, feature = "test-fixtures"))]
     SeedOauthClient(SeedOauthClientArgs),
+    /// Create the two accounts that the Schemathesis run acts on (test fixtures only).
+    #[cfg(feature = "test-fixtures")]
+    SeedSchemathesis(SeedSchemathesisArgs),
 }
 
 impl Command {
@@ -86,6 +91,8 @@ impl Command {
             Self::ReplayOutbox(_) => "replay-outbox",
             #[cfg(any(test, feature = "test-fixtures"))]
             Self::SeedOauthClient(_) => "seed-oauth-client",
+            #[cfg(feature = "test-fixtures")]
+            Self::SeedSchemathesis(_) => "seed-schemathesis",
         }
     }
 }

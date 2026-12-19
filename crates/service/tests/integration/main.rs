@@ -33,6 +33,8 @@ mod rate_limit;
 #[cfg(test)]
 mod seed_oauth_client;
 #[cfg(test)]
+mod seed_schemathesis;
+#[cfg(test)]
 mod serve;
 #[cfg(test)]
 mod support;

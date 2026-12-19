@@ -25,6 +25,8 @@ pub mod replay_outbox;
 pub mod routes_export;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod seed_oauth_client;
+#[cfg(feature = "test-fixtures")]
+pub mod seed_schemathesis;
 pub mod serve;
 pub mod worker;
 
@@ -51,6 +53,8 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
         Command::ReplayOutbox(args) => replay_outbox::run(&args, stdout, stderr),
         #[cfg(any(test, feature = "test-fixtures"))]
         Command::SeedOauthClient(args) => seed_oauth_client::run(&args, stdout, stderr),
+        #[cfg(feature = "test-fixtures")]
+        Command::SeedSchemathesis(args) => seed_schemathesis::run(&args, stdout, stderr),
         Command::Reap(args) => reap::run(&args, stdout, stderr),
     }
 }

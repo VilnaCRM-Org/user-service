@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 # Stages: base -> chef -> planner -> builder -> prod   (production image)
+#         builder -> fixtures-build -> fixtures        (seed image of the Schemathesis run, never shipped)
 #         base -> dev                                  (development image)
 # The tag of this image is the toolchain version: it equals rust-toolchain.toml and rust-version (G31 rule (c)).
 FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS base
@@ -56,6 +57,18 @@ ENV CARGO_INCREMENTAL=1 \
     PATH=/opt/bats/core/bin:/usr/local/cargo/bin:${PATH}
 EXPOSE 8081
 CMD ["watchexec", "--restart", "--stop-signal", "SIGTERM", "--watch", "crates", "--watch", "migrations", "--watch", "Cargo.toml", "--watch", "Cargo.lock", "--", "cargo", "run", "--locked", "-p", "service", "--", "serve"]
+
+# The fixtures image of the Schemathesis run: the same binary built with the `test-fixtures` feature, which adds the
+# `seed-*` commands that the production binary does not contain (FR-36). It only seeds the database of the isolated
+# load-test project (`make schemathesis-validate`); it is never published and the service under test is the prod image.
+FROM builder AS fixtures-build
+RUN cargo build --release --locked --package service --bin service --features test-fixtures \
+ && install -D target/release/service /out/service
+
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS fixtures
+COPY --from=fixtures-build --chown=0:0 --chmod=0555 /out/service /app/service
+USER 10001:10001
+ENTRYPOINT ["/app/service"]
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS prod
 # One image runs every role: `serve` (the web role) and the workers `outbox-relay`, `mail-relay`, `consume` and `reap`

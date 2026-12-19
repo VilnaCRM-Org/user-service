@@ -13,8 +13,11 @@ and batch) gets a unique prefix, because the example address can be registered o
 valid-looking addresses are left alone, so the negative cases still test the validation.
 """
 
+import os
 import re
+import struct
 import uuid
+import zlib
 from urllib.parse import parse_qs, urlparse
 
 import requests
@@ -27,6 +30,35 @@ REGISTRATIONS = ("/api/users", "/api/users/batch")
 # The client that `seed-oauth-client` of docker-compose.load_test.override.yml stores (see tests/Load/config.json.dist).
 CLIENT_ID = "ID123"
 CLIENT_SECRET = "Secret1"
+# The accounts of `service seed-schemathesis` (crates/service/src/command/seed_schemathesis.rs) and the service token that
+# scripts/service/schemathesis-seed.sh mints for the run.
+ACTOR_ID = "0190f3a0-0000-7000-8000-000000000001"
+ACTOR_EMAIL = "schemathesis.actor@example.com"
+TARGET_ID = "0190f3a0-0000-7000-8000-000000000002"
+TARGET_EMAIL = "schemathesis.target@example.com"
+PASSWORD = "Schemathesis1Pass"
+SERVICE_TOKEN = os.environ.get("SCHEMATHESIS_SERVICE_TOKEN")
+AUTH_COOKIE = "__Host-auth_token"
+# The operations that answer 401 to a caller without a token (the access list of crates/service/src/http/auth.rs).
+USER_PATHS = (
+    "/api/users/{id}",
+    "/api/users/{id}/avatar",
+    "/api/users/{id}/resend-confirmation-email",
+    "/api/2fa/confirm",
+    "/api/2fa/disable",
+    "/api/2fa/recovery-codes",
+    "/api/2fa/setup",
+    "/api/passkeys/register/complete",
+    "/api/passkeys/register/options",
+    "/api/signout",
+    "/api/signout/all",
+    "/api/social-identities/{provider}/link",
+    "/api/oauth/authorize",
+)
+SERVICE_PATHS = ("/api/users/batch",)
+# Calls that end the session of the caller: the next authenticated call signs in again.
+SESSION_ENDING = (("POST", "/api/signout"), ("POST", "/api/signout/all"), ("DELETE", "/api/users/{id}"))
+UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 ADDRESS = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
 
@@ -39,6 +71,13 @@ def before_call(context, case, **kwargs):
         case.body = unique_emails(case.body)
     elif path == CALLBACK:
         start_flow(case)
+    authenticate(case, path)
+
+
+@schemathesis.hook
+def after_call(context, case, response):
+    if (case.method, case.operation.path) in SESSION_ENDING and response.status_code < 300:
+        TOKENS.clear()
 
 
 def fill_client(case):
@@ -93,3 +132,86 @@ def start_flow(case):
     query.setdefault("code", "provider-code-123")
     case.query = query
     case.cookies = {**(case.cookies or {}), COOKIE: cookie}
+
+
+TOKENS = {}
+
+
+def authenticate(case, path):
+    """Send a valid token where the operation needs one, and the seeded account where it names an `{id}`.
+
+    A user operation acts as the seeded actor on its own account (an account may act on itself only), and the
+    deletion acts as the seeded target, so that it does not end the session of the actor. A generated `{id}` that is
+    not a UUID stays as it is: it tests the validation.
+    """
+    token = None
+    if path in SERVICE_PATHS:
+        token = SERVICE_TOKEN
+    elif path in USER_PATHS:
+        subject = TARGET_EMAIL if (case.method == "DELETE" and path == "/api/users/{id}") else ACTOR_EMAIL
+        token = user_token(subject, case.operation.schema.get_base_url())
+        parameters = case.path_parameters or {}
+        if isinstance(parameters.get("id"), str) and UUID.match(parameters["id"]):
+            seeded = TARGET_ID if subject == TARGET_EMAIL else ACTOR_ID
+            case.path_parameters = {**parameters, "id": seeded}
+    if path == "/api/users/{id}" and case.method in ("PUT", "PATCH"):
+        case.body = known_passwords(case.body)
+    if path == "/api/users/{id}/avatar":
+        case.body = valid_avatar(case.body)
+    if token and not any(name.lower() == "authorization" for name in (case.headers or {})):
+        case.headers = {**(case.headers or {}), "Authorization": f"Bearer {token}"}
+
+
+def user_token(email, base):
+    """The access token of a seeded account: its sign-in sets it in a cookie; kept until a call ends the session."""
+    if email in TOKENS:
+        return TOKENS[email]
+    try:
+        response = requests.post(
+            f"{base}/api/signin", json={"email": email, "password": PASSWORD}, timeout=30
+        )
+    except requests.RequestException:
+        return None
+    match = re.search(rf"{re.escape(AUTH_COOKIE)}=([^;]+)", response.headers.get("set-cookie", ""))
+    if response.status_code != 200 or not match:
+        return None
+    TOKENS[email] = match.group(1)
+    return match.group(1)
+
+
+OLD_PASSWORD = re.compile(r"^[^\x00]*\S[^\x00]*$")
+NEW_PASSWORD = re.compile(r"^(?=[^\x00]*[0-9])(?=[^\x00]*[A-Z])[^\x00]{8,64}$")
+
+
+def known_passwords(body):
+    """A password that the schema accepts (a null one included) is the seeded one: a current password of the wrong value is a 400 that the
+    contract cannot state, and the new one stays the seeded one so that the actor signs in again. A value that the
+    schema rejects stays as it is, because it tests the validation."""
+    if not isinstance(body, dict):
+        return body
+    changed = dict(body)
+    old, new = changed.get("oldPassword"), changed.get("newPassword")
+    if "oldPassword" in changed and (old is None or (isinstance(old, str) and len(old) <= 255 and OLD_PASSWORD.match(old))):
+        changed["oldPassword"] = PASSWORD
+    if isinstance(new, str) and NEW_PASSWORD.match(new):
+        changed["newPassword"] = PASSWORD
+    return changed
+
+
+def valid_avatar(body):
+    """The avatar of the example is a 1x1 image, which the service refuses (at least 32x32): send a 64x64 one."""
+    if isinstance(body, dict) and isinstance(body.get("avatar"), (bytes, bytearray)) and body["avatar"][:4] == b"\x89PNG":
+        return {**body, "avatar": png(64)}
+    return body
+
+
+def png(size):
+    """A grey square PNG of `size` pixels."""
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rows = b"".join(b"\x00" + b"\x80" * size for _ in range(size))
+    header = struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")

@@ -72,7 +72,7 @@ BMALPH_DRY_RUN ?= false
 REQUIRE_DOCKER = @$(DOCKER) info >/dev/null 2>&1 || { echo 'This target needs a reachable container engine (docker).' >&2; exit 2; }
 NODE_RUN = $(DOCKER_RUN) -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -v "$(CURDIR):/repo" -w /repo/tests/Load $(NODE_IMAGE)
 BATS = $(if $(wildcard .tools/bats/core/bin/bats),.tools/bats/core/bin/bats,bats)
-SCHEMATHESIS_RUN = $(DOCKER) run --rm --network host -v "$(CURDIR)/.github/openapi-spec:/data:ro" -v "$(CURDIR)/tests/schemathesis:/hooks:ro" -e SCHEMATHESIS_HOOKS=/hooks/hooks.py $(SCHEMATHESIS_IMAGE) run /data/spec.yaml --url $(SCHEMATHESIS_URL) $(SCHEMATHESIS_FLAGS)
+SCHEMATHESIS_RUN = $(DOCKER) run --rm --network host -v "$(CURDIR)/.github/openapi-spec:/data:ro" -v "$(CURDIR)/tests/schemathesis:/hooks:ro" -e SCHEMATHESIS_HOOKS=/hooks/hooks.py -e SCHEMATHESIS_SERVICE_TOKEN $(SCHEMATHESIS_IMAGE) run /data/spec.yaml --url $(SCHEMATHESIS_URL) $(SCHEMATHESIS_FLAGS)
 PRETTIER_REPO_ARGS = --config /repo/.prettierrc.yml --ignore-path /repo/.gitignore --ignore-path /repo/.prettierignore /repo
 PNPM_INSTALL = corepack pnpm install --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store
 
@@ -331,7 +331,7 @@ graphql-diff: ## Fail on a breaking GraphQL change against base_ref
 schemathesis-validate: ## Test the production image against the OpenAPI snapshot with Schemathesis
 	$(REQUIRE_DOCKER)
 ifeq ($(origin SCHEMATHESIS_URL),file)
-	scripts/with-load-test-stack.sh -- $(SCHEMATHESIS_RUN)
+	scripts/with-load-test-stack.sh -- scripts/service/schemathesis-seed.sh -- $(SCHEMATHESIS_RUN)
 else
 	$(SCHEMATHESIS_RUN)
 endif
