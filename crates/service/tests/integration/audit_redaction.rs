@@ -18,9 +18,7 @@ use sqlx::{PgPool, Row as _};
 use totp_rs::{Builder, Secret};
 use user_domain::credential::{PasswordHasher as _, RecoveryCodeHasher as _, SecretCipher as _};
 use user_domain::user::normalize_email;
-use user_infrastructure::crypto::{
-    AesGcmSecretCipher, Argon2RecoveryCodeHasher, BcryptPasswordHasher,
-};
+use user_infrastructure::crypto::{AesGcmSecretCipher, Argon2RecoveryCodeHasher};
 
 use crate::in_process::{Reply, Stack, TWO_FACTOR_KEY, audit_lines, capture_logs, captured_text};
 use crate::support::database_url;
@@ -146,7 +144,7 @@ impl Case {
 
     async fn seed(&mut self, pool: &PgPool, email: &str, two_factor: bool) -> String {
         self.secrets.push(email.to_owned());
-        let hash = BcryptPasswordHasher::with_cost(self.stack.config.auth.password_hash_cost)
+        let hash = service::bootstrap::argon2_hasher(&self.stack.config)
             .hash(PASSWORD)
             .await
             .expect("a hash");

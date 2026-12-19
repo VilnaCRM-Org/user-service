@@ -34,7 +34,7 @@ use test_support::registrations::InMemoryRegistrations;
 use test_support::users::InMemoryUsers;
 use tower::ServiceExt as _;
 use user_infrastructure::cache::CachedUserRepository;
-use user_infrastructure::crypto::BcryptPasswordHasher;
+use user_infrastructure::crypto::Argon2PasswordHasher;
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 const REQUEST_ID: &str = "panic-test-1";
@@ -103,7 +103,7 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
         confirmations: Arc::new(InMemoryConfirmations::new()),
-        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),
         sign_in: sign_in_ports(&config()),
         avatars: AvatarPorts::unconnected(&config(), Arc::new(FakeObjectStore::new())),
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),

@@ -114,7 +114,8 @@ pub(crate) fn base_config(database_url: &str) -> Config {
     config.database.acquire_timeout = Duration::from_secs(30);
     config.health_probe_timeout = Duration::from_secs(40);
     config.request_timeout = Duration::from_secs(60);
-    config.auth.password_hash_cost = 4;
+    config.auth.password_hash_memory_kib = 8;
+    config.auth.password_hash_iterations = 1;
     config.auth.jwt_private_key_file = text_of(&jwt_private_key_file());
     config.auth.jwt_public_key_file = text_of(&jwt_public_key_file());
     config.auth.oauth_private_key_file = text_of(&jwt_private_key_file());

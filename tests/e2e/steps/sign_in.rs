@@ -17,6 +17,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cucumber::{given, then, when};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde_json::{Value, json};
+use service::bootstrap::argon2_hasher;
 use shared_domain::UuidGenerator as _;
 use shared_domain::port::kv::KeyValueStore;
 use shared_infrastructure::id::UuidV7Generator;
@@ -26,7 +27,7 @@ use user_domain::credential::PasswordHasher as _;
 use user_domain::credential::SecretCipher as _;
 use user_domain::lockout::{LockoutPolicy, LockoutStore as _};
 use user_domain::user::normalize_email;
-use user_infrastructure::crypto::{AesGcmSecretCipher, BcryptPasswordHasher};
+use user_infrastructure::crypto::AesGcmSecretCipher;
 use user_infrastructure::lockout::KeyValueLockoutStore;
 
 use crate::world::{AppWorld, TWO_FACTOR_KEY, base_config};
@@ -203,7 +204,7 @@ async fn user_has_two_factor_with_secret(world: &mut AppWorld, email: String, se
 
 #[given(expr = "user with email {string} and password {string} exists")]
 async fn user_exists(world: &mut AppWorld, email: String, password: String) {
-    let hash = BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
+    let hash = argon2_hasher(&base_config())
         .hash(&password)
         .await
         .expect("a hash");
@@ -243,7 +244,7 @@ async fn user_has_two_factor(world: &mut AppWorld, email: String) {
 
 #[given(expr = "user {string} has changed password to {string}")]
 async fn user_changed_password(world: &mut AppWorld, email: String, password: String) {
-    let hash = BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
+    let hash = argon2_hasher(&base_config())
         .hash(&password)
         .await
         .expect("a hash");

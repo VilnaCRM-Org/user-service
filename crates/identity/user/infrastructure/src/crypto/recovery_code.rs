@@ -9,13 +9,14 @@ use super::password::{failed, run_blocking};
 /// The memory cost, in KiB.
 const MEMORY_KIB: u32 = 19_456;
 
-/// The number of passes.
-const ITERATIONS: u32 = 4;
+/// The number of passes of a new hash: the minimum of the OWASP Password Storage Cheat Sheet for
+/// 19 MiB. The PHP service used four; its hashes carry their own parameters and still verify.
+const ITERATIONS: u32 = 2;
 
 /// The number of lanes.
 const PARALLELISM: u32 = 1;
 
-/// Hashes recovery codes with Argon2id on a blocking thread, with 19,456 KiB, four passes and one
+/// Hashes recovery codes with Argon2id on a blocking thread, with 19,456 KiB, two passes and one
 /// lane unless a test asks for other parameters.
 ///
 /// The case of a code is ignored. A text that is not an Argon2 hash, such as a bare SHA-256 value,

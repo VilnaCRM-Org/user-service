@@ -17,12 +17,12 @@ use user_application::http::sign_in::cookie::AuthCookie;
 use user_domain::credential::{PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::lockout::{LockoutPolicy, LockoutStore};
 use user_domain::session::{SessionSignOut, SessionStore};
-use user_infrastructure::crypto::{BcryptPasswordHasher, RandomTokenGenerator, Sha256TokenHash};
+use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 use user_infrastructure::lockout::KeyValueLockoutStore;
 use user_infrastructure::persistence::sessions::PgSessionStore;
 use user_infrastructure::persistence::sign_out::PgSessionSignOut;
 
-use super::{Adapters, BootstrapError};
+use super::{Adapters, BootstrapError, argon2_hasher};
 use crate::config::Config;
 
 /// The driven ports of the sign-in.
@@ -40,14 +40,14 @@ pub struct SignInPorts {
     pub tokens: Arc<dyn TokenGenerator>,
     /// Hashes the secret of a refresh token for storage.
     pub token_hashes: Arc<dyn TokenHash>,
-    /// A hash of the dummy password at the configured cost, made once at startup.
+    /// A hash of the dummy password with the configured parameters, made once at startup.
     pub dummy_hash: String,
 }
 
-/// A hash of the dummy password at the cost of the environment, which a sign-in of an unknown
+/// A hash of the dummy password with the parameters of the environment, which a sign-in of an unknown
 /// address checks so that it takes as long as one of a known address.
 fn dummy_hash(config: &Config) -> String {
-    BcryptPasswordHasher::with_cost(config.auth.password_hash_cost)
+    argon2_hasher(config)
         .hash_now(DUMMY_PASSWORD)
         .unwrap_or_default()
 }

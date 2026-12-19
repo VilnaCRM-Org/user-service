@@ -40,7 +40,7 @@ use test_support::users::InMemoryUsers;
 use tower::ServiceExt as _;
 use user_domain::access_token::{AccessTokenVerifier as _, ROLE_SERVICE};
 use user_infrastructure::cache::CachedUserRepository;
-use user_infrastructure::crypto::BcryptPasswordHasher;
+use user_infrastructure::crypto::Argon2PasswordHasher;
 use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier};
 
 const CLIENT_ID: &str = "ClientCredId";
@@ -106,7 +106,7 @@ fn app(pool: PgPool) -> Router {
         users: Arc::new(InMemoryUsers::new()),
         registrations: Arc::new(InMemoryRegistrations::new()),
         confirmations: Arc::new(InMemoryConfirmations::new()),
-        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),
         sign_in: sign_in_ports(&config()),
         two_factor: two_factor_ports(&config()),
         avatars: AvatarPorts::unconnected(&config(), Arc::new(FakeObjectStore::new())),

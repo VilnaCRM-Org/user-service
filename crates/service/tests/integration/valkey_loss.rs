@@ -15,7 +15,7 @@ use shared_infrastructure::valkey::{ValkeySettings, ValkeyStore};
 use sqlx::PgPool;
 use user_domain::credential::PasswordHasher as _;
 use user_domain::user::normalize_email;
-use user_infrastructure::crypto::BcryptPasswordHasher;
+use user_infrastructure::crypto::Argon2PasswordHasher;
 
 use crate::in_process::Stack;
 use crate::support::{database_url, from_environment};
@@ -55,7 +55,7 @@ fn running() -> Arc<dyn KeyValueStore> {
 }
 
 async fn seed(pool: &PgPool, email: &str) -> String {
-    let hash = BcryptPasswordHasher::with_cost(4)
+    let hash = Argon2PasswordHasher::with_params(8, 1, 1)
         .hash(PASSWORD)
         .await
         .expect("a hash");

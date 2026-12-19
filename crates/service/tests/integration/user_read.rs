@@ -32,7 +32,7 @@ use tower::ServiceExt as _;
 use user_domain::access_token::AccessTokenIssuer as _;
 use user_domain::session::{ClientContext, Session};
 use user_infrastructure::cache::CachedUserRepository;
-use user_infrastructure::crypto::BcryptPasswordHasher;
+use user_infrastructure::crypto::Argon2PasswordHasher;
 use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier};
 
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
@@ -100,7 +100,7 @@ fn adapters() -> Adapters {
         users: Arc::<InMemoryUsers>::clone(&users),
         pool: None,
         registrations: Arc::new(InMemoryRegistrations::new()),
-        hasher: Arc::new(BcryptPasswordHasher::with_cost(4)),
+        hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),
         sign_in: SignInPorts::unconnected(&config(), Arc::<FakeKeyValueStore>::clone(&store))
             .unwrap()
             .with_sessions(Arc::new(InMemorySessions::default().with(session()))),
