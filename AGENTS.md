@@ -8,7 +8,7 @@ This file tells AI coding assistants how to work in this repository: the VilnaCR
 - Data: PostgreSQL (CloudNativePG) reached through PgBouncer in transaction mode with sqlx; Valkey for cache, rate-limit fallbacks and lockout counters; Kafka for domain events through a transactional outbox (`outbox_messages`), with an idempotent consumer (`processed_messages`).
 - Integrations: SMTP for mail (`mail_deliveries` under a lease), Cloudflare R2 for avatars through `object_store`, GO Feature Flag through OpenFeature, the social providers over HTTPS.
 - Rate limiting belongs to the API gateway; the service keeps only the sign-in lockout and the in-process fallbacks.
-- The workspace is modelled in `workspace.dsl`; the planning bundle is `specs/621-rust-rewrite/`. `legacy/php` is the read-only parity oracle of the old service and is removed by story 16.6; never edit it.
+- The workspace is modelled in `workspace.dsl`; the planning bundle is `specs/621-rust-rewrite/`.
 
 ## Mandatory Workflow For AI Agents
 

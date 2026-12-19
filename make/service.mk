@@ -42,8 +42,8 @@ HELM_CHART_DIR ?= deploy/helm/user-service
 NO_EMF_PATTERN := cloudwatch|\bemf\b|embedded[ -]metric[ -]format|"_aws"|aws_emf
 
 
-no-emf: ## Fail on an EMF or CloudWatch string anywhere in the repository (legacy PHP and planning excluded)
-	@if git grep --untracked -n -I -i -E '$(NO_EMF_PATTERN)' -- . ':(exclude)legacy' ':(exclude)specs' ':(exclude)_bmad' ':(exclude)bmalph' ':(exclude)make/service.mk' ':(exclude)tests/CLI/bats/no_emf.bats' ':(exclude)CHANGELOG.md' ':(exclude)*.dat' ':(exclude)docs/make-targets.md' ':(exclude)docs/make-targets-service.md'; then \
+no-emf: ## Fail on an EMF or CloudWatch string anywhere in the repository (the planning folders excluded)
+	@if git grep --untracked -n -I -i -E '$(NO_EMF_PATTERN)' -- . ':(exclude)specs' ':(exclude)_bmad' ':(exclude)bmalph' ':(exclude)make/service.mk' ':(exclude)CHANGELOG.md' ':(exclude)*.dat' ':(exclude)docs/make-targets.md' ':(exclude)docs/make-targets-service.md'; then \
 		echo 'no-emf: the lines above name EMF or CloudWatch; metrics are exposed as Prometheus text (FR-18)' >&2; \
 		exit 1; \
 	fi
@@ -51,23 +51,20 @@ no-emf: ## Fail on an EMF or CloudWatch string anywhere in the repository (legac
 # What the PHP service ran on and the Rust service does not: MongoDB, the AWS SDK and CLI, LocalStack, SQS, the SES
 # API, EMF and ECR. `aws-lc-rs`, the TLS crate, is no AWS service and does not match.
 NO_LEGACY_PATTERN := mongo|\baws-(config|sdk|smithy|load-tests|cli)|aws_cli|\bAWS_(SQS|SES|CLI)|localstack|\bsqs\b|\bses(v2)?\b|amazonses|\becr\b|$(NO_EMF_PATTERN)
-# Story 16.6 deletes legacy/php and empties this list. `legacy` and the planning folders describe the PHP service,
-# `features` and `CHANGELOG.md` carry its history, the Bats suites test the removed AWS targets, and the other files
-# are the leftovers of the AWS stack and prose that names it, which 16.6 removes (the protected ones under the label
-# approved-config-change).
-NO_LEGACY_EXCEPTIONS := crates/identity/user/infrastructure/data/public_suffix_list.dat legacy specs _bmad bmalph features CHANGELOG.md make/service.mk tests/CLI/bats \
-	.claude/settings.json architecture.toml make/tool-versions.mk xtask/src/arch/config/tests.rs \
-	crates/identity/user/domain/src/passkey/ports.rs crates/identity/user/infrastructure/src/persistence/reaper.rs \
-	migrations/20271001000000_create_passkeys.up.sql docs/adr/0008-tests-coverage-mutation.md \
-	docs/adr/0012-container-images.md docs/environment.md docs/extension-seams.md docs/load-testing.md \
-	docs/make-targets-service.md docs/make-targets.md docs/operations.md
+# The exception list of the leftovers is empty. What stays out of the scan is not a leftover:
+# the public suffix list (third-party data), the planning folders, the changelog and the PHP feature files (the
+# history and the acceptance wording of the PHP service), this file and the two make-target pages (they name the target no-emf)
+# and the fixture of the
+# architecture gate that tests the glob `aws-*` (protected, see xtask/src/arch/config/tests.rs) and the passkeys
+# migration, whose comment names the old TTL index (an applied migration is immutable: its checksum must not change).
+NO_LEGACY_OUT_OF_SCOPE := crates/identity/user/infrastructure/data/public_suffix_list.dat specs _bmad bmalph features CHANGELOG.md make/service.mk xtask/src/arch/config/tests.rs migrations/20271001000000_create_passkeys.up.sql docs/make-targets.md docs/make-targets-service.md
 NO_LEGACY_PHP_FILES := '*.php' 'composer.json' 'composer.lock' 'symfony.lock' 'phpunit.xml*' 'phpstan*.neon' 'deptrac.yaml'
 
-no-legacy: ## Fail on a PHP file or a MongoDB, AWS, LocalStack, SQS, SES, EMF or ECR reference outside the exception list
+no-legacy: ## Fail on a PHP file or a MongoDB, AWS, LocalStack, SQS, SES, EMF or ECR reference; no exception list
 	@fail=0; \
-	php="$$(git ls-files --cached --others --exclude-standard -- $(NO_LEGACY_PHP_FILES) | grep -v '^legacy/' || true)"; \
-	if [ -n "$$php" ]; then printf '%s\n' "$$php"; echo 'no-legacy: the files above are PHP files outside legacy/' >&2; fail=1; fi; \
-	if git grep --untracked -n -I -i -E '$(NO_LEGACY_PATTERN)' -- . $(foreach p,$(NO_LEGACY_EXCEPTIONS),':(exclude)$(p)'); then \
+	php="$$(git ls-files --cached --others --exclude-standard -- $(NO_LEGACY_PHP_FILES) || true)"; \
+	if [ -n "$$php" ]; then printf '%s\n' "$$php"; echo 'no-legacy: the files above are PHP files' >&2; fail=1; fi; \
+	if git grep --untracked -n -I -i -E '$(NO_LEGACY_PATTERN)' -- . $(foreach p,$(NO_LEGACY_OUT_OF_SCOPE),':(exclude)$(p)'); then \
 		echo 'no-legacy: the lines above name MongoDB, AWS, LocalStack, SQS, SES, EMF or ECR; the service runs on PostgreSQL, Kafka, Valkey and Kubernetes' >&2; fail=1; \
 	fi; \
 	exit $$fail

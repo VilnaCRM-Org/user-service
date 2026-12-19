@@ -10,8 +10,8 @@ The targets of `make/service.mk`: what this service adds to the template. Class,
 | `image-runtime-test` | HOST | production image (built when `IMAGE_TO_TEST` is empty) | no | Prove the hardening of the production image: uid 10001, read-only root, no shell, no setuid, ports 8080 and 9090 |
 | `integration-tests-pooler` | TOOL + HOST | database, test database, `pooler` | no | Run the integration tests through PgBouncer in transaction mode |
 | `migration-lint` | HOST | none | no | Fail when a migration drops, renames, narrows a type or adds NOT NULL without a default |
-| `no-emf` | HOST | none | no | Fail on an EMF or CloudWatch string anywhere in the repository (legacy PHP and planning excluded) |
-| `no-legacy` | HOST | none | no | Fail on a PHP file outside `legacy/` or a MongoDB, AWS, LocalStack, SQS, SES, EMF or ECR reference outside the exception list (`NO_LEGACY_EXCEPTIONS`, emptied by story 16.6) |
+| `no-emf` | HOST | none | no | Fail on a string of the PHP stack's metrics format anywhere in the repository (the planning folders excluded; the patterns are in `make/service.mk`) |
+| `no-legacy` | HOST | none | no | Fail on a PHP file or on a reference to the stack of the PHP service (the patterns are in `make/service.mk`); there is no exception list |
 | `observability-lint` | HOST | Docker and network access (the first run pulls the promtool image) | no | Check the alerts (promtool check and test), runbooks, metric names and dashboards of the observability pack |
 | `pooler-safety` | HOST | none | no | Fail when SQL in the sources or migrations needs session state behind a transaction pooler |
 | `routes-drift` | TOOL | none | no | Fail when `deploy/routes/user-service.json` differs from the routes that the router serves |
@@ -33,6 +33,6 @@ The targets of `make/service.mk`: what this service adds to the template. Class,
 
 `secret-isolation` runs `scripts/service/secret-isolation.py` (`--root DIR` for another tree; PyYAML is needed). For every workflow that a pull request starts it fails on a missing top-level `permissions`, on a `write` or `write-all` scope at the workflow level and at the job level (except `security-events: write` of a job that uploads CodeQL or SARIF findings), on a secret other than `GITHUB_TOKEN`, on an `environment:` and on an `actions/checkout` without `persist-credentials: false`. For every workflow it fails on a job that reads a secret or keeps the credentials of the checkout and runs in no Environment or has no `github.ref == 'refs/heads/main'` condition. The Environment, restricted to `main`, is the boundary; see `docs/repository-settings.md`.
 
-`no-legacy` fails on a `*.php`, `composer.*`, `symfony.lock`, `phpunit.xml*`, `phpstan*.neon` or `deptrac.yaml` file outside `legacy/` and on a MongoDB, AWS SDK or CLI, LocalStack, SQS, SES, EMF or ECR line outside `NO_LEGACY_EXCEPTIONS`, a list of the `legacy/` tree, the planning folders and the files that still name the removed stack. Story 16.6 deletes `legacy/` and empties the list.
+`no-legacy` fails on a `*.php`, `composer.*`, `symfony.lock`, `phpunit.xml*`, `phpstan*.neon` or `deptrac.yaml` file and on a line that names the stack of the PHP service (`NO_LEGACY_PATTERN` in `make/service.mk`). It has no exception list: `NO_LEGACY_OUT_OF_SCOPE` names only third-party data (the public suffix list), the planning folders, the changelog, the PHP feature files, `make/service.mk` and the two make-target pages (they name the target `no-emf`), which are history or hold the pattern, a test fixture of the architecture gate and the passkeys migration (an applied migration is immutable).
 
 `service-checks` is a gate of `make ci` (stage 6) and the only command of the job `service-checks` in `service.yml`.

@@ -14,7 +14,7 @@ use user_domain::user::normalize_email;
 
 use crate::world::{AppWorld, Outgoing, Principal};
 
-/// The directory of the fixture files (copied from the PHP suite, which story 16.6 deletes).
+/// The directory of the fixture files (copied from the PHP suite).
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/avatar/");
 
 /// The boundary of the multipart bodies that the steps send.
