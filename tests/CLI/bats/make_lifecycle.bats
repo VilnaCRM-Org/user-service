@@ -247,8 +247,10 @@ x-stand-in: &stand-in
   volumes: !reset []
   stop_grace_period: 1s # sleep ignores the stop signal as process 1
   # Healthy at once and for good: a slow runner that starts nine containers must not turn a stand-in unhealthy (a
-  # timeout of one second and one retry did), or `up --wait` stops at that stand-in and not at app.
-  healthcheck:
+  # timeout of one second and one retry did), or `up --wait` stops at that stand-in and not at app. `!override`:
+  # Compose v2.38 (the version of CI) merged the own health check of the minio service into this one, so the minio
+  # stand-in became unhealthy; the tag replaces the merge by this block alone.
+  healthcheck: !override
     test: ['CMD', 'true']
     interval: 1s
     timeout: 10s
