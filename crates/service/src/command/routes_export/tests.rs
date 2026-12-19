@@ -323,3 +323,12 @@ fn an_array_that_holds_an_object_is_never_written_inline() {
         "{\n  \"list\": [\n    {\n      \"a\": 1\n    }\n  ]\n}"
     );
 }
+
+#[test]
+fn an_empty_array_is_written_inline_even_past_the_print_width() {
+    // `  "` + 96 characters + `": ` is 102 columns, so `[]` ends past the print width.
+    let key = "k".repeat(96);
+    let value = json!({ key.clone(): [] });
+
+    assert_eq!(written(&value), format!("{{\n  \"{key}\": []\n}}"));
+}
