@@ -51,6 +51,9 @@ impl ToSchema for PasskeyRegistrationOptionsBody {
 }
 
 /// The schema of the credential: an object that holds at least one member.
+///
+/// The runtime also takes a non-empty list, because the PHP DTO types it `array`; the PHP snapshot (kept
+/// byte for byte) says `object` all the same, so the schema stays what the PHP service published.
 fn credential_schema() -> utoipa::openapi::Object {
     ObjectBuilder::new()
         .min_properties(Some(1))
@@ -135,15 +138,14 @@ impl CompletePasskeyRegistration {
     }
 }
 
-/// Whether `body` is empty or the empty JSON object, as the PHP `EmptyJsonObjectRequestValidator`
+/// Whether `body` is empty or the empty JSON object (`null` is not), as the PHP `EmptyJsonObjectRequestValidator`
 /// decides.
 fn is_empty_body(body: &[u8]) -> bool {
     let text = String::from_utf8_lossy(body);
     let text = text.trim();
     text.is_empty()
-        || serde_json::from_str::<Value>(text).is_ok_and(|value| {
-            value.is_null() || value.as_object().is_some_and(serde_json::Map::is_empty)
-        })
+        || serde_json::from_str::<Value>(text)
+            .is_ok_and(|value| value.as_object().is_some_and(serde_json::Map::is_empty))
 }
 
 /// Starts a passkey registration: answers the WebAuthn creation options for the account of the

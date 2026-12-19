@@ -33,7 +33,7 @@ impl std::fmt::Debug for RecoveryCodesOutput {
 ///
 /// # Errors
 ///
-/// 415 for a body of another media type, 401 for a wrong code or a setup that was never started, 409
+/// 415 for a body of another media type, 400 for a body that is not JSON, 401 for a wrong code or a setup that was never started, 409
 /// when two-factor authentication is on already, 422 for a body that breaks its rules.
 #[utoipa::path(
     post,

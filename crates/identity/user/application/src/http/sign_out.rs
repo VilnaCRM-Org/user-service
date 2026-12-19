@@ -5,14 +5,12 @@ pub mod cookie;
 
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
 use shared_application::http::Problem;
 use shared_domain::Clock;
 
 use super::caller::Caller;
-use super::setup_two_factor::body::assert_empty_body;
 use crate::command::sign_out::SignOutHandler;
 use crate::problem::sign_out::of_sign_out;
 
@@ -27,7 +25,7 @@ pub struct SignOutState {
 
 /// Revokes the current session and all its refresh tokens, and clears the session cookie.
 ///
-/// The body must be none, `null` or an empty object, as the contract says.
+/// The body is not read: the PHP input is an empty object.
 ///
 /// # Errors
 ///
@@ -54,14 +52,7 @@ pub struct SignOutState {
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]
-pub async fn signout_http(
-    State(state): State<SignOutState>,
-    Caller(caller): Caller,
-    body: Bytes,
-) -> Response {
-    if let Err(problem) = assert_empty_body(&body) {
-        return problem.into_response();
-    }
+pub async fn signout_http(State(state): State<SignOutState>, Caller(caller): Caller) -> Response {
     match state.handler.sign_out(&caller).await {
         Ok(()) => cookie::cleared_response(state.clock.now()),
         Err(error) => of_sign_out(error).into_response(),

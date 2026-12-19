@@ -257,7 +257,7 @@ fn only_nothing_or_the_empty_object_is_an_empty_body() {
     assert!(is_empty_body(b"{}"));
     assert!(is_empty_body(b"{ }"));
     assert!(!is_empty_body(b"[]"));
-    assert!(is_empty_body(b"null"));
+    assert!(!is_empty_body(b"null"));
     assert!(!is_empty_body(br#"{"a":null}"#));
     assert!(!is_empty_body(b"{"));
     assert!(!is_empty_body(&[0xFF, 0xFE]));
