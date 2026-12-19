@@ -5,7 +5,7 @@
 # Reads: SOAK_DURATION and SOAK_RPS (override the soak profile of config.json.dist), K6_IMAGE (default: the pinned
 #   image of make/tool-versions.mk), K6_BIN (a local k6 binary instead of the image), API_HOST (localhost), API_PORT
 #   ($LOAD_TEST_APP_PORT), MAILPIT_PORT ($LOAD_TEST_MAILPIT_PORT), serviceToken (a service JWT; minted from the keys
-#   of the isolated environment $LOAD_TEST_PROJECT when absent).
+#   of the isolated environment $LOAD_TEST_PROJECT by mint-service-token.sh when absent).
 # Exit status: the status of K6: 99 when a threshold was crossed.
 set -euo pipefail
 
@@ -17,12 +17,7 @@ scenario="${1:-}"
   exit 2
 }
 
-if [[ -z "${serviceToken:-}" ]]; then
-  [[ -n "${LOAD_TEST_PROJECT:-}" ]] || { echo "run-soak-flow.sh: set serviceToken or LOAD_TEST_PROJECT." >&2; exit 2; }
-  openssl_image="$(sed -n 's/^ *image: \(mirror.gcr.io\/alpine\/openssl:[^ ]*\).*/\1/p' "${REPO_ROOT}/docker-compose.load_test.override.yml" | head -n 1)"
-  serviceToken="$(docker run --rm -v "${LOAD_TEST_PROJECT}_load_test_keys:/secrets:ro" \
-    -v "${LOAD_DIR}/generate-service-token.sh:/generate.sh:ro" --entrypoint sh "${openssl_image}" /generate.sh)"
-fi
+serviceToken="$("${LOAD_DIR}/mint-service-token.sh")"
 export serviceToken
 export MAILPIT_PORT="${MAILPIT_PORT:-${LOAD_TEST_MAILPIT_PORT:-18025}}"
 export API_HOST="${API_HOST:-localhost}"
