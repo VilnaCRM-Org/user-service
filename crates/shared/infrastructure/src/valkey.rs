@@ -11,7 +11,9 @@
 //! safe to repeat, and replaced when the check fails; so a command that is not safe to repeat (the
 //! counters, the get-and-delete, the set-if-absent) is never sent twice. The plain read and the plain
 //! write are idempotent, so on a connection-level failure (the error does not show whether the
-//! command reached the server) they are retried once on a fresh connection.
+//! command reached the server) they are retried once on a fresh connection. A command that timed
+//! out is not retried: a slow server stays slow, and one call stays within one connect and one
+//! command timeout plus that single fast retry, which keeps the health probe inside its budget.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -52,10 +54,10 @@ enum Call<'a> {
 }
 
 impl Call<'_> {
-    async fn send<T: FromRedisValue>(
+    async fn send(
         &self,
         mut connection: MultiplexedConnection,
-    ) -> redis::RedisResult<T> {
+    ) -> redis::RedisResult<redis::Value> {
         match self {
             Self::Command(command) => command.query_async(&mut connection).await,
             Self::Script(invocation) => invocation.invoke_async(&mut connection).await,
@@ -171,10 +173,9 @@ impl ValkeyStore {
     async fn alive(&self, mut connection: MultiplexedConnection) -> bool {
         let command = redis::cmd("PING");
         let ping = command.query_async::<String>(&mut connection);
-        matches!(
-            tokio::time::timeout(self.settings.command_timeout, ping).await,
-            Ok(Ok(_))
-        )
+        tokio::time::timeout(self.settings.command_timeout, ping)
+            .await
+            .is_ok_and(|pinged| pinged.is_ok())
     }
 
     /// Forgets the connection of `generation`, if it is still the cached one.
@@ -186,30 +187,52 @@ impl ValkeyStore {
             .filter(|_| slot.generation != generation);
     }
 
-    /// Runs `call` on the connection, within the command timeout. A failure or a timeout drops the
-    /// connection and is reported as unavailable. A lost connection or a timeout of a command that
-    /// may be `Repeat::Idempotent` is retried once on a fresh connection; an error reply is not.
+    /// Runs `call` on the connection, within the command timeout, and reads the reply as `T`. A
+    /// failure or a timeout drops the connection and is reported as unavailable, as is a reply of
+    /// another shape. A lost connection of a command that may be `Repeat::Idempotent` is retried once
+    /// on a fresh connection; a timeout, of either timer, and an error reply are not.
     async fn run<T: FromRedisValue>(
         &self,
         repeat: Repeat,
         call: Call<'_>,
     ) -> Result<T, KeyValueError> {
-        let mut may_retry = repeat == Repeat::Idempotent;
-        loop {
-            let (generation, connection) = self.connected().await?;
-            let answered =
-                tokio::time::timeout(self.settings.command_timeout, call.send(connection)).await;
-            let reply = match answered {
-                Ok(Ok(value)) => return Ok(value),
-                failed => failed,
-            };
-            let retry = reply.map_or(true, |failed| failed.is_err_and(|error| is_lost(&error)));
-            self.forget(generation).await;
-            if !(retry && may_retry) {
-                return Err(self.unavailable());
-            }
-            may_retry = false;
+        let unavailable = self.unavailable();
+        let value = self.exchange(repeat, &call).await?;
+        T::from_redis_value(value).or(Err(unavailable))
+    }
+
+    /// Sends `call` and returns the raw reply, retrying it once as [`ValkeyStore::run`] describes.
+    async fn exchange(
+        &self,
+        repeat: Repeat,
+        call: &Call<'_>,
+    ) -> Result<redis::Value, KeyValueError> {
+        match self.attempt(call).await? {
+            Ok(value) => Ok(value),
+            Err(true) if repeat == Repeat::Idempotent => self
+                .attempt(call)
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .ok_or_else(|| self.unavailable()),
+            Err(_) => Err(self.unavailable()),
         }
+    }
+
+    /// Sends `call` once, within the command timeout. A failure drops the connection and comes back
+    /// as `Err(lost)`, where `lost` tells whether the connection was lost (see [`is_lost`]).
+    async fn attempt(&self, call: &Call<'_>) -> Result<Result<redis::Value, bool>, KeyValueError> {
+        let (generation, connection) = self.connected().await?;
+        let answered =
+            tokio::time::timeout(self.settings.command_timeout, call.send(connection)).await;
+        let reply = match answered {
+            Ok(Ok(value)) => return Ok(Ok(value)),
+            failed => failed,
+        };
+        self.forget(generation).await;
+        Ok(Err(reply.is_ok_and(|failed| {
+            failed.is_err_and(|error| is_lost(&error))
+        })))
     }
 
     /// Runs `script` over the key `key` with `arguments`, in one round trip.
@@ -361,10 +384,10 @@ impl KeyValueStore for ValkeyStore {
     }
 }
 
-/// Whether `error` means the connection was lost or the reply did not come in time, rather than an
-/// error reply of the server.
+/// Whether `error` means the connection was lost, rather than an error reply of the server or a
+/// reply that did not come in time (the response timeout of the connection is an I/O error too).
 fn is_lost(error: &redis::RedisError) -> bool {
-    error.is_io_error() || error.is_connection_dropped() || error.is_timeout()
+    !error.is_timeout() && (error.is_io_error() || error.is_connection_dropped())
 }
 
 #[cfg(test)]

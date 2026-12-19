@@ -213,13 +213,13 @@ async fn an_idle_connection_whose_server_is_gone_is_unavailable() {
 }
 
 #[tokio::test]
-async fn a_read_that_times_out_is_retried_once_then_unavailable() {
+async fn a_read_that_times_out_is_unavailable_and_not_retried() {
     let (server, port) = Fake::start_with(0, None, Some("GET")).await;
     let store = store(port);
 
     assert_eq!(store.get("k").await, Err(UNAVAILABLE));
 
-    assert_eq!(server.seen("GET"), 2);
+    assert_eq!(server.seen("GET"), 1);
 }
 
 #[tokio::test]
@@ -232,4 +232,27 @@ async fn a_script_that_times_out_is_not_retried() {
     assert_eq!(answered.err(), Some(UNAVAILABLE));
     assert_eq!(server.seen("EVALSHA"), 1);
     assert_eq!(server.seen("EVAL"), 0);
+}
+
+#[tokio::test]
+async fn a_retried_read_that_gets_an_error_reply_is_unavailable() {
+    let (first, port) = Fake::start(0, None).await;
+    let store = store(port);
+    assert_eq!(store.get("k").await, Ok(Some("v".to_owned())));
+    first.stop().await;
+    let (second, _) = Fake::start(port, Some("GET")).await;
+
+    assert_eq!(store.get("k").await, Err(UNAVAILABLE));
+
+    assert_eq!(second.seen("GET"), 1);
+}
+
+#[tokio::test]
+async fn a_read_whose_server_is_gone_is_unavailable_after_the_retry_cannot_connect() {
+    let (server, port) = Fake::start(0, None).await;
+    let store = store(port);
+    assert_eq!(store.get("k").await, Ok(Some("v".to_owned())));
+    server.stop().await;
+
+    assert_eq!(store.get("k").await, Err(UNAVAILABLE));
 }
