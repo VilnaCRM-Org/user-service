@@ -7,6 +7,12 @@ and puts the state of the redirect and the flow cookie into the generated reques
 generated value stay as they are; a provider the service does not know (an unsupported value) gets no state
 and keeps the answer that the snapshot documents for it.
 
+The deletion of an account removes it for the rest of the run. The seeded target is the account that the
+`DELETE /api/users/{id}` cases act as, so after its first successful deletion (a status below 300 for `TARGET_ID`)
+the hook remembers it and sends the later deletions with the token of the actor, aimed at the target: an account may
+act on itself only, so the service answers 403 or 404 (both documented), and the session of the actor is not ended.
+A sign-in that fails for an account that was not deleted still raises, so that the run fails loudly.
+
 Two more hooks keep schema-valid requests acceptable without any test code in the service: a token request
 without client credentials gets the seeded OAuth client, and the e-mail address of a registration (REST single
 and batch) gets a unique prefix, because the example address can be registered once. Values that are not
@@ -76,8 +82,18 @@ def before_call(context, case, **kwargs):
 
 @schemathesis.hook
 def after_call(context, case, response):
-    if (case.method, case.operation.path) in SESSION_ENDING and response.status_code < 300:
+    if (case.method, case.operation.path) not in SESSION_ENDING or response.status_code >= 300:
+        return
+    if is_deletion(case) and (case.path_parameters or {}).get("id") == TARGET_ID:
+        # The target account is gone: its token is of no use, and the actor keeps its session.
+        STATE["target_deleted"] = True
+        TOKENS.pop(TARGET_EMAIL, None)
+    else:
         TOKENS.clear()
+
+
+def is_deletion(case):
+    return case.method == "DELETE" and case.operation.path == "/api/users/{id}"
 
 
 def fill_client(case):
@@ -135,14 +151,17 @@ def start_flow(case):
 
 
 TOKENS = {}
+# What the run has changed in the service: the seeded target account is deleted by its first successful deletion.
+STATE = {"target_deleted": False}
 
 
 def authenticate(case, path):
     """Send a valid token where the operation needs one, and the seeded account where it names an `{id}`.
 
     A user operation acts as the seeded actor on its own account (an account may act on itself only), and the
-    deletion acts as the seeded target, so that it does not end the session of the actor. A generated `{id}` that is
-    not a UUID stays as it is: it tests the validation.
+    deletion acts as the seeded target, so that it does not end the session of the actor. Once the target is deleted,
+    a deletion acts as the actor against the target (a 403 or 404 that the snapshot documents). A generated `{id}`
+    that is not a UUID stays as it is: it tests the validation.
     """
     token = None
     if path in SERVICE_PATHS:
@@ -150,11 +169,12 @@ def authenticate(case, path):
             raise RuntimeError("SCHEMATHESIS_SERVICE_TOKEN is not set: the service operations cannot be tested")
         token = SERVICE_TOKEN
     elif path in USER_PATHS:
-        subject = TARGET_EMAIL if (case.method == "DELETE" and path == "/api/users/{id}") else ACTOR_EMAIL
+        deleting = case.method == "DELETE" and path == "/api/users/{id}"
+        subject = TARGET_EMAIL if deleting and not STATE["target_deleted"] else ACTOR_EMAIL
         token = user_token(subject, case.operation.schema.get_base_url())
         parameters = case.path_parameters or {}
         if isinstance(parameters.get("id"), str) and UUID.match(parameters["id"]):
-            seeded = TARGET_ID if subject == TARGET_EMAIL else ACTOR_ID
+            seeded = TARGET_ID if deleting else ACTOR_ID
             case.path_parameters = {**parameters, "id": seeded}
     if path == "/api/users/{id}" and case.method in ("PUT", "PATCH"):
         case.body = known_passwords(unique_emails(case.body))
