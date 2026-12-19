@@ -1,5 +1,5 @@
 //! The request body of the sign-out of every session (`SignOutAllDto`): none or a JSON object,
-//! whose members are ignored (see [`assert_object_body`](super::sign_out::body::assert_object_body)).
+//! whose members are ignored (see [`assert_object_body`](crate::http::sign_out::body::assert_object_body)).
 
 use utoipa::ToSchema;
 
