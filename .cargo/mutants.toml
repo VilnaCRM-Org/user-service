@@ -18,4 +18,8 @@ timeout_multiplier = 3.0
 minimum_test_timeout = 120
 
 # Equivalent mutants are listed here one by one, each with a comment that explains why.
-exclude_re = []
+exclude_re = [
+    # NodeQuery::node answers `null` for every id by design (no type of the API is a node of its own): its body is
+    # `drop(id); None`, so the mutant that returns None is the function itself and no test can tell them apart.
+    'replace NodeQuery::node -> Option<Node> with None',
+]
