@@ -164,9 +164,9 @@ fn is_empty_body(body: &[u8]) -> bool {
     description = "Creates WebAuthn public key creation options for the authenticated user.",
     request_body(
         content(
-            (Option<PasskeyRegistrationOptionsBody> = "application/json"),
-            (Option<PasskeyRegistrationOptionsBody> = "application/graphql"),
-            (Option<PasskeyRegistrationOptionsBody> = "application/ld+json"),
+            (PasskeyRegistrationOptionsBody = "application/json"),
+            (PasskeyRegistrationOptionsBody = "application/graphql"),
+            (PasskeyRegistrationOptionsBody = "application/ld+json"),
         ),
         description = "The new EmptyResponse resource",
     ),
@@ -258,9 +258,10 @@ where
     S: Clone + Send + Sync + 'static,
     PasskeyRegistrationState: FromRef<S>,
 {
-    OpenApiRouter::new()
+    let router = OpenApiRouter::new()
         .routes(routes!(passkey_register_options_http))
-        .routes(routes!(passkey_register_complete_http))
+        .routes(routes!(passkey_register_complete_http));
+    super::optional_bodies(router, &["/passkeys/register/options"])
 }
 
 #[cfg(test)]

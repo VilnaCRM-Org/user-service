@@ -94,13 +94,14 @@ where
     S: Clone + Send + Sync + 'static,
     TwoFactorState: FromRef<S>,
 {
-    OpenApiRouter::new()
+    let router = OpenApiRouter::new()
         .routes(routes!(setup_two_factor::setup_two_factor_http))
         .routes(routes!(confirm_two_factor::confirm_two_factor_http))
         .routes(routes!(disable_two_factor::disable_two_factor_http))
         .routes(routes!(
             regenerate_recovery_codes::regenerate_recovery_codes_http
-        ))
+        ));
+    optional_bodies(router, &["/2fa/setup"])
 }
 
 /// The routes of the sign-out of one session and of every session; `S` is the application state
@@ -111,9 +112,35 @@ where
     SignOutState: FromRef<S>,
     SignOutAllState: FromRef<S>,
 {
-    OpenApiRouter::new()
+    let router = OpenApiRouter::new()
         .routes(routes!(sign_out::signout_http))
-        .routes(routes!(sign_out_all::signout_all_http))
+        .routes(routes!(sign_out_all::signout_all_http));
+    optional_bodies(router, &["/signout", "/signout/all"])
+}
+
+/// Marks the request body of the `POST` operations at `paths` as optional.
+///
+/// The operations answer a request without a body, so the contract says `required: false`. The
+/// body is documented as the schema alone, without a `null` branch (a literal `null` is a 400);
+/// the `Option<T>` that utoipa reads as "optional" would add `oneOf: [schema, null]`.
+fn optional_bodies<S>(mut router: OpenApiRouter<S>, paths: &[&str]) -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    router
+        .get_openapi_mut()
+        .paths
+        .paths
+        .iter_mut()
+        .filter(|(path, _)| paths.contains(&path.as_str()))
+        .filter_map(|(_, item)| item.post.as_mut())
+        .filter_map(|operation| operation.request_body.as_mut())
+        .for_each(|body| {
+            if let utoipa::openapi::RefOr::T(inline) = body {
+                inline.required = None;
+            }
+        });
+    router
 }
 
 #[cfg(test)]

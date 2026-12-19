@@ -783,3 +783,27 @@ fn documents_the_statuses_the_doc_comments_of_the_handlers_name(
         assert!(responses[status].is_object(), "{method} {path} {status}");
     }
 }
+
+#[rstest]
+#[case("/api/2fa/setup")]
+#[case("/api/passkeys/register/options")]
+#[case("/api/signout")]
+#[case("/api/signout/all")]
+fn an_optional_empty_body_is_the_schema_alone_without_a_null_branch(#[case] path: &str) {
+    let json = json_document();
+    let body = &json["paths"][path]["post"]["requestBody"];
+
+    assert!(
+        body.get("required")
+            .is_none_or(|required| required == false)
+    );
+    for media_type in [
+        "application/json",
+        "application/ld+json",
+        "application/graphql",
+    ] {
+        let schema = &body["content"][media_type]["schema"];
+        assert!(schema["$ref"].is_string(), "{path} {media_type}");
+        assert!(schema.get("oneOf").is_none(), "{path} {media_type}");
+    }
+}

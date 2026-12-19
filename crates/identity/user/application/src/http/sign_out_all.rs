@@ -4,6 +4,7 @@ pub mod body;
 
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
 use shared_application::http::Problem;
@@ -25,11 +26,12 @@ pub struct SignOutAllState {
 
 /// Revokes all sessions and refresh tokens of the caller, and clears the session cookie.
 ///
-/// The body is not read: the PHP input is an empty object.
+/// The body is none, an empty one or a JSON object; the members of the object are ignored.
 ///
 /// # Errors
 ///
-/// 401 for a request without a user token.
+/// 400 for a body that is not JSON or not an object (`null` included), 401 for a request without
+/// a user token.
 #[utoipa::path(
     post,
     path = "/signout/all",
@@ -39,9 +41,9 @@ pub struct SignOutAllState {
     description = "Revokes all sessions and refresh tokens for the authenticated user, clears the session cookie.",
     request_body(
         content(
-            (Option<body::SignOutAllBody> = "application/json"),
-            (Option<body::SignOutAllBody> = "application/graphql"),
-            (Option<body::SignOutAllBody> = "application/ld+json"),
+            (body::SignOutAllBody = "application/json"),
+            (body::SignOutAllBody = "application/graphql"),
+            (body::SignOutAllBody = "application/ld+json"),
         ),
         description = "The new EmptyResponse resource",
     ),
@@ -56,7 +58,11 @@ pub struct SignOutAllState {
 pub async fn signout_all_http(
     State(state): State<SignOutAllState>,
     Caller(caller): Caller,
+    request_body: Bytes,
 ) -> Response {
+    if let Err(problem) = super::sign_out::body::assert_object_body(&request_body) {
+        return problem.into_response();
+    }
     match state.handler.sign_out_all(&caller).await {
         Ok(()) => cleared_response(state.clock.now()),
         Err(error) => of_sign_out(error).into_response(),

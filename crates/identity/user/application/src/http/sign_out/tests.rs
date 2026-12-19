@@ -8,6 +8,7 @@ use axum::http::header::{SET_COOKIE, WWW_AUTHENTICATE};
 use axum::http::{Method, Request, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt as _;
+use rstest::rstest;
 use serde_json::Value;
 use test_support::clock::FakeClock;
 use user_domain::access_token::Principal;
@@ -208,14 +209,69 @@ fn the_router_documents_both_operations_with_the_contract_names() {
     assert!(document["components"]["schemas"]["EmptyResponse.SignOutAllDto"].is_object());
 }
 
+#[rstest]
+#[case("/signout")]
+#[case("/signout/all")]
 #[tokio::test]
-async fn any_body_still_signs_out_because_the_body_is_not_read() {
+async fn an_empty_body_or_a_json_object_signs_out(#[case] path: &str) {
     let app = app(FakeSignOut::default());
 
+    for body in [
+        "",
+        "  \n",
+        "{}",
+        r#"{"email":"x","password":"y"}"#,
+        r#" {"unknown":[1,2]} "#,
+    ] {
+        let (response, _) = post_body(&app, path, Some(caller()), body).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT, "{path} {body}");
+    }
+}
+
+#[rstest]
+#[case("/signout")]
+#[case("/signout/all")]
+#[tokio::test]
+async fn a_body_that_is_not_an_object_answers_400_and_signs_nothing_out(#[case] path: &str) {
+    let app = app(FakeSignOut::default());
+
+    for (body, detail) in [
+        ("null", "The request body must be a JSON object."),
+        ("[null]", "The request body must be a JSON object."),
+        ("\"text\"", "The request body must be a JSON object."),
+        ("12", "The request body must be a JSON object."),
+        ("true", "The request body must be a JSON object."),
+        ("not json", "Invalid JSON body."),
+        ("{\"a\":", "Invalid JSON body."),
+    ] {
+        let (response, text) = post_body(&app, path, Some(caller()), body).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path} {body}");
+        assert!(
+            response.headers().get(SET_COOKIE).is_none(),
+            "{path} {body}"
+        );
+        let problem: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(problem["detail"], detail, "{path} {body}");
+        assert_eq!(problem["status"], 400);
+    }
+    assert_eq!(app.rig.calls().len(), 0);
+}
+
+#[test]
+fn the_body_is_documented_as_the_schema_alone_and_optional() {
+    let (_router, document) = sign_out_router::<State>().split_for_parts();
+    let document = serde_json::to_value(document).unwrap();
+
     for path in ["/signout", "/signout/all"] {
-        for body in [r#"{"email":"x"}"#, "[null]", "not json", "null", "{}"] {
-            let (response, _) = post_body(&app, path, Some(caller()), body).await;
-            assert_eq!(response.status(), StatusCode::NO_CONTENT, "{path} {body}");
-        }
+        let body = &document["paths"][path]["post"]["requestBody"];
+        assert!(body.get("required").is_none(), "{path}");
+        assert!(
+            body["content"]["application/json"]["schema"]["oneOf"].is_null(),
+            "{path}"
+        );
+        assert!(
+            body["content"]["application/json"]["schema"]["$ref"].is_string(),
+            "{path}"
+        );
     }
 }
