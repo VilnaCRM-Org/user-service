@@ -16,7 +16,7 @@ fn decode_bytes(input: &[u8], plus_is_space: bool) -> Vec<u8> {
         if byte == b'%'
             && let Some((high, low)) = hex_pair(rest)
         {
-            output.push(high << 4 | low);
+            output.push(high.wrapping_mul(16).wrapping_add(low));
             rest = rest.get(2..).unwrap_or_default();
         } else if byte == b'+' && plus_is_space {
             output.push(b' ');

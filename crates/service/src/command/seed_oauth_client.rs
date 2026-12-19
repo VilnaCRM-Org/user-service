@@ -1,8 +1,8 @@
 //! `service seed-oauth-client`: creates the OAuth client of the test runs.
 //!
-//! It exists only in a binary built with the `test-fixtures` feature and refuses to run unless
-//! `APP_ENV` names a test, Schemathesis or load environment, so production can neither contain
-//! nor run it (FR-36).
+//! It exists only in a binary built with the `test-fixtures` feature (and in the unit tests) and
+//! refuses to run unless `APP_ENV` names a test, Schemathesis or load environment, so production
+//! can neither contain nor run it (FR-36).
 //!
 //! The client is the one of the PHP command `app:seed-test-oauth-client`: the same identifier and
 //! secret, so the committed Schemathesis and load scripts keep working. The PHP client also held

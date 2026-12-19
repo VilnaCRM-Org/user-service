@@ -213,16 +213,16 @@ impl PgEmailChangeRequests {
     }
 
     /// Settles the request. Another account may take the address between the check and the write
-    /// (the unique index of `users.email` refuses it); the settlement then runs again as one that
-    /// found the address taken, which drops the pending address as the check would have.
+    /// (the unique index of `users.email` refuses it); the settlement then runs again, and its check
+    /// finds the address taken, which drops the pending address.
     async fn run(
         &self,
         claim: &Claim<'_>,
         writes: SettleWrites<'_>,
     ) -> Result<Settlement, EmailChangeError> {
-        match self.attempt(claim, writes, false).await {
+        match self.attempt(claim, writes).await {
             Err(Attempt::Collision) => self
-                .attempt(claim, writes, true)
+                .attempt(claim, writes)
                 .await
                 .map_err(Attempt::into_error),
             other => other.map_err(Attempt::into_error),
@@ -233,13 +233,12 @@ impl PgEmailChangeRequests {
         &self,
         claim: &Claim<'_>,
         writes: SettleWrites<'_>,
-        address_taken: bool,
     ) -> Result<Settlement, Attempt> {
         let mut work = UnitOfWork::begin(&self.pool).await?;
         let Some(mut locked) = self.lock(work.connection(), claim).await? else {
             return Ok(Settlement::NotFound);
         };
-        let settlement = judge(work.connection(), claim, &locked, address_taken).await?;
+        let settlement = judge(work.connection(), claim, &locked).await?;
         if settlement == Settlement::Superseded {
             work.commit().await?;
             return Ok(settlement);
@@ -362,16 +361,14 @@ async fn judge(
     connection: &mut PgConnection,
     claim: &Claim<'_>,
     locked: &Locked,
-    known_taken: bool,
 ) -> Result<Settlement, sqlx::Error> {
     let taken = claim.kind == RequestKind::Confirm
-        && (known_taken
-            || users::address_taken_on(
-                connection,
-                &normalize_email(&locked.request.new_email),
-                locked.user.id(),
-            )
-            .await?);
+        && users::address_taken_on(
+            connection,
+            &normalize_email(&locked.request.new_email),
+            locked.user.id(),
+        )
+        .await?;
     let verdict = locked.request.verdict(
         claim.kind,
         &AccountView {

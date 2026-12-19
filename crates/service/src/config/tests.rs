@@ -1307,7 +1307,6 @@ fn a_worker_names_an_invalid_management_variable() {
     assert_eq!(named, ["APP_HOST", "APP_MANAGEMENT_PORT"]);
 }
 
-#[cfg(feature = "test-fixtures")]
 #[test]
 fn a_command_that_reads_only_the_database_gets_its_settings_or_the_problems() {
     let settings = database_settings(&DatabaseArgs {

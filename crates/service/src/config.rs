@@ -506,7 +506,7 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
 }
 
 /// The PostgreSQL settings of a command that reads no other variable.
-#[cfg(feature = "test-fixtures")]
+#[cfg(any(test, feature = "test-fixtures"))]
 pub(crate) fn database_settings(args: &DatabaseArgs) -> Result<PostgresSettings, ConfigErrors> {
     let mut collector = Collector::default();
     database(&mut collector, args).ok_or(ConfigErrors(collector.problems))

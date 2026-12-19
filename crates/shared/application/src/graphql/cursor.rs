@@ -8,7 +8,9 @@ pub const DEFAULT_PAGE_SIZE: u64 = 30;
 /// Most items of a page.
 pub const MAX_PAGE_SIZE: u64 = 100;
 
+/// The base64 alphabet.
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// The padding of an incomplete group of four symbols.
 const PAD: char = '=';
 
 /// The arguments of a cursor connection.
@@ -47,10 +49,13 @@ impl Window {
     }
 }
 
-/// The cursor of the item at `offset`.
+/// The cursor of the item at `offset`: the decimal digits of the offset in padded base64.
+///
+/// The codec works with whole-number arithmetic: a group of three bytes is a number below 2^24 and
+/// each symbol is one digit of its base-64 form.
 #[must_use]
 pub fn encode(offset: u64) -> String {
-    const SHIFTS: [u32; 4] = [18, 12, 6, 0];
+    const PLACES: [u32; 4] = [262_144, 4_096, 64, 1];
     let digits = offset.to_string();
     let mut encoded = String::new();
     for chunk in digits.as_bytes().chunks(3) {
@@ -58,11 +63,14 @@ pub fn encode(offset: u64) -> String {
             .iter()
             .chain([0_u8, 0, 0].iter())
             .take(3)
-            .fold(0_u32, |bits, byte| (bits << 8) | u32::from(*byte));
-        for (index, shift) in SHIFTS.iter().enumerate() {
+            .fold(0_u32, |number, byte| {
+                number.saturating_mul(256).saturating_add(u32::from(*byte))
+            });
+        for (index, place) in PLACES.iter().enumerate() {
             if index <= chunk.len() {
-                let sextet = usize::try_from((group >> shift) & 0x3f).unwrap_or(0);
-                encoded.push(char::from(ALPHABET.get(sextet).copied().unwrap_or(b'A')));
+                let sextet = group.checked_div(*place).unwrap_or(0).checked_rem(64);
+                let symbol = sextet.and_then(|sextet| ALPHABET.get(usize::try_from(sextet).ok()?));
+                encoded.push(char::from(symbol.copied().unwrap_or(b'A')));
             } else {
                 encoded.push(PAD);
             }
@@ -72,24 +80,30 @@ pub fn encode(offset: u64) -> String {
 }
 
 /// The offset a cursor names, or `None` when it is not the cursor of an offset.
+///
+/// `pending` holds the bits of the symbols read that make no whole byte yet, `held` their count.
 #[must_use]
 pub fn decode(cursor: &str) -> Option<u64> {
-    let symbols = cursor.trim_end_matches(PAD);
-    let mut bits: u32 = 0;
-    let mut count: u32 = 0;
-    let mut text = String::new();
-    for symbol in symbols.bytes() {
+    let mut pending: u32 = 0;
+    let mut held: u32 = 0;
+    let mut text = Vec::new();
+    for symbol in cursor.trim_end_matches(PAD).bytes() {
         let value = ALPHABET.iter().position(|candidate| *candidate == symbol)?;
-        bits = (bits << 6) | u32::try_from(value).ok()?;
-        count = count.saturating_add(6);
-        if count >= 8 {
-            count = count.saturating_sub(8);
-            let byte = u8::try_from((bits >> count) & 0xff).ok()?;
-            text.push(char::from(byte));
+        pending = pending
+            .saturating_mul(64)
+            .saturating_add(u32::try_from(value).ok()?);
+        held = held.saturating_add(6);
+        if held >= 8 {
+            held = held.saturating_sub(8);
+            let scale = 2_u32.pow(held);
+            text.push(u8::try_from(pending.checked_div(scale)?).ok()?);
+            pending = pending.checked_rem(scale)?;
         }
     }
-    (!text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| text.parse().ok())
+    // `parse` alone would also take a sign, and rejects the empty text.
+    text.iter()
+        .all(u8::is_ascii_digit)
+        .then(|| String::from_utf8(text).ok()?.parse().ok())
         .flatten()
 }
 

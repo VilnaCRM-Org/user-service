@@ -158,11 +158,7 @@ fn is_host_name(host: &str) -> bool {
 }
 
 fn assert_host_name(rp_id: &str) -> Result<(), ConfigurationError> {
-    if rp_id.starts_with('.')
-        || rp_id.ends_with('.')
-        || rp_id.parse::<IpAddr>().is_ok()
-        || !is_host_name(rp_id)
-    {
+    if rp_id.parse::<IpAddr>().is_ok() || !is_host_name(rp_id) {
         return invalid(NOT_A_HOST);
     }
     Ok(())
@@ -188,10 +184,9 @@ impl SuffixRules {
             wildcard: HashSet::new(),
             exception: HashSet::new(),
         };
+        // A blank line and a `//` comment are no host name: `ascii_host` rejects them, so no rule
+        // comes of them.
         for rule in PUBLIC_SUFFIX_LIST.lines().map(str::trim) {
-            if rule.is_empty() || rule.starts_with("//") {
-                continue;
-            }
             if let Some(name) = rule.strip_prefix('!') {
                 rules.exception.extend(ascii_host(name));
             } else if let Some(name) = rule.strip_prefix("*.") {
