@@ -128,6 +128,7 @@ async fn the_backlog_gauges_are_the_backlog() {
 
 #[tokio::test]
 async fn an_unreadable_backlog_keeps_the_last_values() {
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
     let metrics = Arc::new(Gauges::default());
     let sampler = sampler(&metrics).with_backlog(Backlogs::answering(vec![
         Ok(backlog(7)),
@@ -138,6 +139,17 @@ async fn an_unreadable_backlog_keeps_the_last_values() {
     sampler.sample().await;
 
     assert_eq!(metrics.get(Gauge::OutboxPending), Some(7.0));
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "the backlog gauges keep their last values"
+    );
+    assert_eq!(
+        lines[0].field("error"),
+        Some("the backlog of the outbox and of the mail deliveries could not be read")
+    );
 }
 
 #[tokio::test(start_paused = true)]

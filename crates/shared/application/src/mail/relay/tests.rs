@@ -12,6 +12,7 @@ use shared_domain::port::mail::{
 };
 use shared_domain::port::messaging::Heartbeat;
 use shared_domain::value_object::uuid::Uuid;
+use test_support::log::LogRecorder;
 
 use super::{MailRelay, MailRelayPorts, MailRelaySettings, Outcome};
 
@@ -155,9 +156,13 @@ impl MailTransport for Transport {
 #[derive(Debug, Default)]
 struct Beats(AtomicUsize);
 
+/// More beats than any test needs: a relay that beats this often is spinning without a pause.
+const MOST_BEATS: usize = 1_000;
+
 impl Heartbeat for Beats {
     fn beat(&self) {
-        self.0.fetch_add(1, Ordering::Relaxed);
+        let beats = self.0.fetch_add(1, Ordering::Relaxed);
+        assert!(beats < MOST_BEATS, "the relay spins without waiting");
     }
 }
 
@@ -269,6 +274,7 @@ async fn a_mail_whose_token_is_gone_is_skipped_and_nothing_is_sent() {
 
 #[tokio::test]
 async fn a_currency_check_that_cannot_decide_puts_the_mail_back() {
+    let (recorder, _guard) = LogRecorder::install();
     let rig = rig(
         Store::with(claim(1, 0, true)),
         Err(CurrencyError::Unregistered),
@@ -280,6 +286,17 @@ async fn a_currency_check_that_cannot_decide_puts_the_mail_back() {
 
     assert_eq!(rig.store.calls(), ["release:30:false"]);
     assert_eq!(sent(&rig), 0);
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "the currency of a mail token could not be decided"
+    );
+    assert_eq!(
+        lines[0].field("error"),
+        Some("no currency check is registered for this kind of token")
+    );
 }
 
 #[tokio::test]
@@ -393,6 +410,7 @@ async fn the_wait_between_attempts_never_exceeds_the_cap() {
 
 #[tokio::test]
 async fn a_mail_that_cannot_be_rendered_fails_for_good() {
+    let (recorder, _guard) = LogRecorder::install();
     let rig = rig(Store::with(claim(1, 0, true)), Ok(true), false, Ok(()));
 
     assert_eq!(
@@ -400,6 +418,15 @@ async fn a_mail_that_cannot_be_rendered_fails_for_good() {
         Outcome::Failed(FailureReason::MessageRejected)
     );
     assert_eq!(sent(&rig), 0);
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::ERROR);
+    assert_eq!(lines[0].message, "a mail could not be rendered");
+    assert!(
+        lines[0]
+            .field("error")
+            .is_some_and(|error| !error.is_empty())
+    );
 }
 
 #[tokio::test]

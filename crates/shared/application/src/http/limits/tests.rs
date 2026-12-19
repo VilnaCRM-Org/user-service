@@ -132,3 +132,18 @@ async fn a_chunked_body_is_limited_as_it_is_read() {
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(body["type"], "/errors/413");
 }
+
+#[tokio::test]
+async fn a_declared_length_equal_to_the_limit_reaches_the_handler() {
+    let body = json_of(56);
+    assert_eq!(body.len(), 64);
+    let request = Request::post("/api/users")
+        .header("content-type", "application/json")
+        .header("content-length", "64")
+        .body(Body::from(body))
+        .unwrap();
+
+    let response = router().oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+}

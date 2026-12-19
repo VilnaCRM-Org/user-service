@@ -137,6 +137,8 @@ fn a_dead_letter_without_the_original_topic_goes_back_to_the_base_of_its_own() {
 #[case::named_password("password:hunter2", "[redacted]")]
 #[case::bearer("authorization=Bearer", "[redacted]")]
 #[case::long_token("got abcdefghijklmnopqrstuvwxyz0123456789 back", "got [redacted] back")]
+#[case::name_without_a_pair_is_kept("the key was lost", "the key was lost")]
+#[case::pair_without_a_secret_name_is_kept("mode=fast", "mode=fast")]
 #[case::uuid_is_kept(EVENT_ID, EVENT_ID)]
 #[case::spaces_collapse("a   b\n c", "a b c")]
 #[case::controls_dropped("a\u{7}b", "ab")]

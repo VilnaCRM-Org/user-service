@@ -5,6 +5,8 @@ use std::time::SystemTime;
 use shared_domain::port::messaging::{MessagingError, OutgoingRecord};
 use shared_domain::port::outbox::{OutboxStoreError, ReplayError};
 
+use rstest::rstest;
+use test_support::log::LogRecorder;
 use tokio::sync::oneshot;
 
 use super::*;
@@ -117,6 +119,7 @@ async fn a_round_beats_and_counts_what_it_published() {
 
 #[tokio::test]
 async fn a_failed_publication_grows_the_failure_counter_and_keeps_what_was_published() {
+    let (recorder, _guard) = LogRecorder::install();
     let store = ScriptedStore::answering(vec![Ok(report(1, Some(MessagingError::Unavailable)))]);
     let (metrics, beats) = (
         Arc::new(CountingRelayMetrics::default()),
@@ -128,6 +131,41 @@ async fn a_failed_publication_grows_the_failure_counter_and_keeps_what_was_publi
     assert_eq!(outcome.failure, Some(MessagingError::Unavailable));
     assert_eq!(metrics.published_total(), 1);
     assert_eq!(metrics.failures_total(), 1);
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "the outbox relay could not publish a message"
+    );
+    assert_eq!(
+        lines[0].field("error"),
+        Some(MessagingError::Unavailable.to_string().as_str())
+    );
+}
+
+#[rstest]
+#[case(2, false, Duration::ZERO)]
+#[case(3, false, Duration::ZERO)]
+#[case(1, false, Duration::from_secs(5))]
+#[case(0, false, Duration::from_secs(5))]
+#[case(2, true, Duration::from_secs(5))]
+#[case(1, true, Duration::from_secs(5))]
+fn only_a_full_batch_without_a_failure_is_followed_at_once(
+    #[case] published: usize,
+    #[case] failed: bool,
+    #[case] pause: Duration,
+) {
+    let store = ScriptedStore::answering(Vec::new());
+    let (metrics, beats) = (
+        Arc::new(CountingRelayMetrics::default()),
+        Arc::new(Beats::default()),
+    );
+    let failure = failed.then_some(MessagingError::Unavailable);
+
+    let waited = relay(&store, &metrics, &beats).pause(&report(published, failure));
+
+    assert_eq!(waited, pause);
 }
 
 #[tokio::test]

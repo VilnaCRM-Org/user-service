@@ -18,6 +18,7 @@ use super::{RequestLocale, negotiate, negotiate_locale};
 #[case::unsupported_falls_back("de,fr;q=0.8", Locale::En)]
 #[case::unsupported_then_supported("de,uk;q=0.1", Locale::Uk)]
 #[case::wildcard_is_ignored("*", Locale::En)]
+#[case::only_zero_quality_is_refused("uk;q=0", Locale::En)]
 #[case::zero_quality_is_refused("uk;q=0,en;q=0.1", Locale::En)]
 #[case::invalid_quality_is_ignored("uk;q=high,en;q=0.1", Locale::En)]
 #[case::quality_above_one_is_ignored("uk;q=1.5,en;q=0.1", Locale::En)]

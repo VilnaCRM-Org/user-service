@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 use shared_domain::port::consumption::MessageKey;
 use shared_domain::value_object::uuid::Uuid;
 use test_support::clock::FakeClock;
+use test_support::log::LogRecorder;
 use tokio::sync::oneshot;
 
 use super::*;
@@ -97,10 +98,12 @@ fn published_header(fixture: &Fixture, index: usize, name: &str) -> Option<Strin
 async fn a_message_delivered_twice_has_its_side_effect_once() {
     let twice = vec![Ok(vec![delivery(&[]), delivery(&[])])];
     let fixture = fixture(twice, ScriptedHandler::default());
+    let before = tokio::time::Instant::now();
 
     let handled = fixture.consumer.run_once().await.unwrap();
 
     assert_eq!(handled, 2);
+    assert_eq!(before.elapsed(), Duration::ZERO);
     assert_eq!(fixture.handler.calls(), 1);
     assert_eq!(fixture.log.status(&key(TYPE)), Some("done"));
     assert!(fixture.publisher.published.lock().unwrap().is_empty());
@@ -212,7 +215,15 @@ async fn a_permanent_failure_is_parked_without_a_retry() {
     let failing = ScriptedHandler::answering(vec![Err(HandlerError::Permanent("bad".to_owned()))]);
     let fixture = fixture(vec![Ok(vec![delivery(&[])])], failing);
 
+    let (recorder, _guard) = LogRecorder::install();
     fixture.consumer.run_once().await.unwrap();
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(lines[0].message, "message parked as a dead letter");
+    assert_eq!(lines[0].field("topic"), Some("user.events.v1.dlq"));
+    assert_eq!(lines[0].field("class"), Some("permanent"));
+    assert_eq!(lines[0].field("attempts"), Some("1"));
 
     assert_eq!(
         fixture.publisher.published.lock().unwrap()[0].topic,
@@ -252,8 +263,18 @@ async fn a_record_that_is_no_envelope_is_parked_as_invalid() {
 async fn a_message_of_an_unknown_type_is_skipped_and_committed() {
     let unknown = record(envelope(EVENT_ID, "user.deleted"), &[]);
     let fixture = fixture(vec![Ok(vec![unknown])], ScriptedHandler::default());
+    let (recorder, _guard) = LogRecorder::install();
 
     fixture.consumer.run_once().await.unwrap();
+
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::DEBUG);
+    assert_eq!(
+        lines[0].message,
+        "no handler for the event type; message skipped"
+    );
+    assert_eq!(lines[0].field("event_type"), Some("user.deleted"));
 
     assert_eq!(fixture.handler.calls(), 0);
     assert!(fixture.publisher.published.lock().unwrap().is_empty());
@@ -282,9 +303,18 @@ async fn a_failed_poll_is_survived_after_a_rest() {
         ScriptedHandler::default(),
     );
     let before = tokio::time::Instant::now();
+    let (recorder, _guard) = LogRecorder::install();
 
     let handled = fixture.consumer.run_once().await.unwrap();
 
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(lines[0].message, "the consumer could not poll");
+    assert_eq!(
+        lines[0].field("error"),
+        Some("the message broker is unavailable")
+    );
     assert_eq!(handled, 0);
     assert_eq!(before.elapsed(), Duration::from_secs(1));
     assert_eq!(fixture.beat.0.load(Ordering::SeqCst), 0);
@@ -358,17 +388,24 @@ async fn the_loop_applies_what_arrives_and_ends_when_told_to_stop() {
     let (stop, stopped) = oneshot::channel::<()>();
     let handler = Arc::clone(&fixture.handler);
 
-    let (outcome, ()) = tokio::join!(
-        fixture.consumer.run(async {
-            drop(stopped.await);
-        }),
-        async {
-            while handler.calls() == 0 {
-                tokio::time::sleep(Duration::from_millis(10)).await;
+    let both = async {
+        tokio::join!(
+            fixture.consumer.run(async {
+                drop(stopped.await);
+            }),
+            async {
+                while handler.calls() == 0 {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                stop.send(()).unwrap();
             }
-            stop.send(()).unwrap();
-        }
-    );
+        )
+    };
+    // A loop that ends before the first round never applies the message: the time bound makes
+    // that a failure instead of a wait without end.
+    let (outcome, ()) = tokio::time::timeout(Duration::from_secs(60), both)
+        .await
+        .expect("the loop must keep running until it is told to stop");
 
     assert_eq!(outcome, Ok(()));
     assert_eq!(fixture.handler.calls(), 1);

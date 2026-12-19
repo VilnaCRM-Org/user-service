@@ -95,6 +95,7 @@ fn the_value_walk_agrees_with_the_body_walk() {
 #[case(r#"{ a(x: "A\nB\"") }"#, false)]
 #[case("{ a(x: \"\"\"A\\u0000B\"\"\") }", false)]
 #[case("{ a(x: \"\"\"A\\\"\"\"\\u0000B\"\"\") }", false)]
+#[case("{ a(x: \"\"\"A\"\"\", y: \"\\u0000\") }", true)]
 #[case("{ a } # \\u0000 \"\n{ b(x: \"\\u0000\") }", true)]
 #[case("{ a } # \"\\u0000\"", false)]
 #[case("{ a(x: \"unterminated\n\\u0000 }", false)]

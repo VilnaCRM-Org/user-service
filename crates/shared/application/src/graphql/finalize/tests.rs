@@ -155,3 +155,31 @@ async fn a_client_error_without_a_detail_keeps_the_message_it_has() {
     assert_eq!(error["extensions"]["status"], 400);
     assert!(error["message"].is_string());
 }
+
+async fn refusal_of(query: &str, depth: usize, complexity: usize) -> async_graphql::Response {
+    let schema = Schema::build(Query, EmptyMutation, EmptySubscription)
+        .extension(Finalize)
+        .limit_depth(depth)
+        .limit_complexity(complexity)
+        .finish();
+    schema.execute(async_graphql::Request::new(query)).await
+}
+
+#[tokio::test]
+async fn a_query_nested_too_deep_is_refused_with_the_limit_named() {
+    let response = refusal_of("{ __schema { types { name } } }", 1, 1_000).await;
+
+    assert_eq!(response.errors.len(), 1);
+    assert_eq!(response.errors[0].message, "Max query depth should be 20.");
+}
+
+#[tokio::test]
+async fn a_query_too_complex_is_refused_with_the_limit_named() {
+    let response = refusal_of("{ plain conflict }", 20, 1).await;
+
+    assert_eq!(response.errors.len(), 1);
+    assert_eq!(
+        response.errors[0].message,
+        "Max query complexity should be 500."
+    );
+}
