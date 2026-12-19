@@ -37,6 +37,9 @@ const COOKIE: &str = "__Host-auth_token";
 /// The TOTP secret of the PHP scenarios.
 pub(crate) const DEFAULT_TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 /// What a sign-in may differ from another in time: the larger of this and 70 % of the first.
+/// Where the secret of a 2FA setup of the scenario is remembered.
+const SETUP_SECRET: &str = super::auth_gate::SECRET;
+
 const TIMING_FLOOR_MS: f64 = 250.0;
 
 /// What the sign-in steps remember between the steps of a scenario.
@@ -132,7 +135,14 @@ fn sending_empty_body(world: &mut AppWorld) {
 
 #[given("completing 2FA with the stored pending_session_id and a valid TOTP code")]
 fn completing_two_factor(world: &mut AppWorld) {
-    complete_with_secret(world, DEFAULT_TOTP_SECRET);
+    // The secret of the setup of the scenario when there is one, as in PHP.
+    let secret = world
+        .sign_in
+        .texts
+        .get(SETUP_SECRET)
+        .cloned()
+        .unwrap_or_else(|| DEFAULT_TOTP_SECRET.to_owned());
+    complete_with_secret(world, &secret);
 }
 
 #[given(expr = "completing 2FA with stored pending session and secret {string}")]

@@ -224,7 +224,7 @@ async fn resend_email_mutation(world: &mut AppWorld, id: String) {
 // The second factor, as far as the gate scenarios need it.
 
 /// Where the secret of the 2FA setup of the scenario is remembered.
-const SECRET: &str = "two_factor_secret";
+pub(crate) const SECRET: &str = "two_factor_secret";
 
 #[given("I have completed 2FA setup")]
 async fn completed_two_factor_setup(world: &mut AppWorld) {
@@ -247,12 +247,22 @@ async fn completed_two_factor_setup(world: &mut AppWorld) {
 
 #[given("confirming 2FA with a valid TOTP code")]
 fn confirming_with_valid_code(world: &mut AppWorld) {
+    // The secret of the setup that answered last, or the one a setup step remembered.
     let secret = world
+        .last_reply()
+        .and_then(|reply| {
+            reply
+                .json()
+                .get("secret")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .or_else(|| world.sign_in.texts.get(SECRET).cloned())
+        .expect("the 2FA setup stored a secret");
+    world
         .sign_in
         .texts
-        .get(SECRET)
-        .cloned()
-        .expect("the 2FA setup stored a secret");
+        .insert(SECRET.to_owned(), secret.clone());
     let code = totp_code(&secret, world.now());
     world.set_request_body(body_of(&[("twoFactorCode", Some(&code))]));
 }

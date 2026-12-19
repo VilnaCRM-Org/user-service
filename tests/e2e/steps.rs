@@ -21,6 +21,7 @@ pub(crate) mod password_reset;
 pub(crate) mod profile;
 mod rate_limit;
 pub(crate) mod session;
+mod session_lifecycle;
 pub(crate) mod sign_in;
 pub(crate) mod social;
 mod social_identity;

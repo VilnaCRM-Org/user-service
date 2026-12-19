@@ -1,5 +1,10 @@
 //! Steps of the two-factor features (`signin_story_2_*.feature`), in the PHP wording.
 
+#![expect(
+    clippy::needless_pass_by_ref_mut,
+    reason = "cucumber fixes the step signature: the world arrives by mutable reference"
+)]
+
 use cucumber::then;
 use user_domain::user::normalize_email;
 
@@ -19,4 +24,14 @@ async fn user_has_two_factor_disabled(world: &mut AppWorld, email: String) {
         Some(false),
         "the account of {email} has two-factor authentication on, or does not exist"
     );
+}
+
+#[then(expr = "the response should contain {int} recovery codes")]
+fn response_holds_recovery_codes(world: &mut AppWorld, count: usize) {
+    let body = world.reply().json();
+    let codes = body
+        .get("recovery_codes")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or_else(|| panic!("the body holds no recovery codes: {}", world.reply().body));
+    assert_eq!(codes.len(), count);
 }

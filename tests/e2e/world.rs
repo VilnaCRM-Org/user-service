@@ -402,6 +402,8 @@ impl AppWorld {
 
     /// Sends `body` as the JSON body of the next request that has none of its own.
     pub(crate) fn set_request_body(&mut self, body: String) {
+        // A body drafted by an earlier step would win over this later one.
+        self.draft.body = None;
         self.request_body = Some(body);
     }
 
@@ -457,6 +459,11 @@ impl AppWorld {
             .duration_since(SystemTime::UNIX_EPOCH)
             .expect("the clock is after the epoch")
             .as_secs()
+    }
+
+    /// The last response, when a request was sent.
+    pub(crate) fn last_reply(&self) -> Option<&Reply> {
+        self.reply.as_ref()
     }
 
     /// The last response.

@@ -9,7 +9,7 @@
 )]
 
 use cucumber::gherkin::Step;
-use cucumber::{then, when};
+use cucumber::{given, then, when};
 use serde_json::Value;
 
 use crate::world::AppWorld;
@@ -153,11 +153,13 @@ fn json_should_not_have_field(world: &mut AppWorld, field: String) {
     );
 }
 
+#[given(expr = "the response field {string} should be true")]
 #[then(expr = "the response field {string} should be true")]
 fn field_should_be_true(world: &mut AppWorld, field: String) {
     assert_field(world, &field, &Value::Bool(true));
 }
 
+#[given(expr = "the response field {string} should be false")]
 #[then(expr = "the response field {string} should be false")]
 fn field_should_be_false(world: &mut AppWorld, field: String) {
     assert_field(world, &field, &Value::Bool(false));
