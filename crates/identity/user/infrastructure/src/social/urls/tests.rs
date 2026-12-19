@@ -127,3 +127,18 @@ fn local_endpoints_hang_under_the_base() {
         None
     );
 }
+
+#[test]
+fn a_stand_in_serves_every_provider_under_its_own_path() {
+    let github = ProviderUrls::sandbox(SocialProvider::Github, "http://stub:8080/");
+    assert_eq!(github.authorization, "http://stub:8080/github/authorize");
+    assert_eq!(github.token, "http://stub:8080/github/token");
+    assert_eq!(github.userinfo, "http://stub:8080/github/userinfo");
+    assert_eq!(
+        github.emails.as_deref(),
+        Some("http://stub:8080/github/emails")
+    );
+    let twitter = ProviderUrls::sandbox(SocialProvider::Twitter, "http://stub:8080");
+    assert_eq!(twitter.token, "http://stub:8080/twitter/token");
+    assert_eq!(twitter.emails, None);
+}

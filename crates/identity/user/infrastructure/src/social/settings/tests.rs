@@ -24,6 +24,7 @@ fn settings(on: [bool; 4]) -> SocialSettings {
         twitter: credentials("twitter", on[3]),
         facebook_graph_api_version: "v19.0".to_owned(),
         budget: HttpBudget::default(),
+        provider_base_url: None,
     }
 }
 
@@ -37,6 +38,37 @@ fn every_provider_with_a_client_id_is_switched_on_in_php_order() {
 fn a_provider_without_a_client_id_is_registered_all_the_same_as_in_php() {
     let providers = settings([false; 4]).providers().unwrap();
     assert_eq!(providers.supported(), SocialProvider::ALL);
+}
+
+#[test]
+fn a_stand_in_base_url_moves_every_provider_under_it() {
+    let mut sandboxed = settings([true; 4]);
+    sandboxed.provider_base_url = Some("http://provider-stub:8080/".to_owned());
+    let providers = sandboxed.providers().unwrap();
+
+    for provider in SocialProvider::ALL {
+        let url = providers
+            .get(provider.as_str())
+            .unwrap()
+            .authorization_url("state", "challenge");
+        let expected = format!("http://provider-stub:8080/{}/authorize?", provider.as_str());
+        assert!(url.starts_with(&expected), "{url}");
+    }
+}
+
+#[test]
+fn without_a_stand_in_the_providers_are_the_real_ones() {
+    let providers = settings([true; 4]).providers().unwrap();
+
+    let url = providers
+        .get("github")
+        .unwrap()
+        .authorization_url("state", "challenge");
+
+    assert!(
+        url.starts_with("https://github.com/login/oauth/authorize?"),
+        "{url}"
+    );
 }
 
 #[test]

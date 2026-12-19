@@ -52,6 +52,17 @@ impl ProviderUrls {
         }
     }
 
+    /// Endpoints of a stand-in provider served at `base`: `/{provider}/authorize`, `/token`,
+    /// `/userinfo` and, for GitHub, `/emails`. The load-test stack and the Schemathesis run use it
+    /// through `OAUTH_PROVIDER_BASE_URL`; production refuses that setting.
+    #[must_use]
+    pub fn sandbox(provider: SocialProvider, base: &str) -> Self {
+        Self::under(
+            provider,
+            &format!("{}/{}", base.trim_end_matches('/'), provider.as_str()),
+        )
+    }
+
     /// Endpoints under `base` (`/authorize`, `/token`, `/userinfo`, `/emails`): a provider that a
     /// test serves on a local port.
     #[must_use]

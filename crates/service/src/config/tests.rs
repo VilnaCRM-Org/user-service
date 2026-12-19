@@ -1032,6 +1032,28 @@ fn production_refuses_a_development_database_password() {
 }
 
 #[test]
+fn production_refuses_a_stand_in_for_the_social_providers() {
+    let found = problems_with(&[("OAUTH_PROVIDER_BASE_URL", "http://provider-stub:8080")]);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "OAUTH_PROVIDER_BASE_URL");
+    assert!(found[0].1.contains("empty in prod"));
+}
+
+#[test]
+fn a_stand_in_for_the_social_providers_is_accepted_outside_production() {
+    let url = "http://provider-stub:8080";
+    assert_eq!(
+        config_with(&[("APP_ENV", "test"), ("OAUTH_PROVIDER_BASE_URL", url)])
+            .social
+            .provider_base_url
+            .as_deref(),
+        Some(url)
+    );
+    assert_eq!(config_with(&[]).social.provider_base_url, None);
+}
+
+#[test]
 fn the_secrets_never_appear_in_a_debug_rendering() {
     let config = config_with(&[]);
 
