@@ -28,6 +28,8 @@ pub struct UserPutDto {
     /// The e-mail address of the account.
     #[serde(default)]
     #[schema(
+        value_type = String,
+        required = true,
         format = "email",
         max_length = 255,
         example = "update-user@example.com"
@@ -36,6 +38,8 @@ pub struct UserPutDto {
     /// The initials of the owner.
     #[serde(default)]
     #[schema(
+        value_type = String,
+        required = true,
         max_length = 255,
         pattern = r"^(?!\d)[^\u0000]*\S[^\u0000]*$",
         example = "Update User"
@@ -44,6 +48,8 @@ pub struct UserPutDto {
     /// The current password.
     #[serde(default, rename = "oldPassword")]
     #[schema(
+        value_type = String,
+        required = true,
         max_length = 255,
         pattern = r"^[^\u0000]*\S[^\u0000]*$",
         example = "Password1!"
@@ -52,6 +58,8 @@ pub struct UserPutDto {
     /// The new password.
     #[serde(default, rename = "newPassword")]
     #[schema(
+        value_type = String,
+        required = true,
         max_length = 64,
         pattern = r"^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$",
         example = "Password1!"

@@ -17,7 +17,10 @@ pub struct DisableTwoFactorBody {
         custom(function = "not_blank"),
         custom(function = "totp_or_recovery_code")
     )]
-    #[schema(pattern = r"^(.*(^\d{6}$|^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$).*)$")]
+    #[schema(
+        required = true,
+        pattern = r"^(.*(^\d{6}$|^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$).*)$"
+    )]
     pub two_factor_code: String,
 }
 

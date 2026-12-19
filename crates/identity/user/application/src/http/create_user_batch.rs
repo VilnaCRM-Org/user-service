@@ -20,6 +20,7 @@ use utoipa_axum::routes;
 use crate::command::create_user::CreateUser;
 use crate::command::create_user_batch::{BatchOutcome, CreateUserBatch};
 use crate::http::caller::Caller;
+use crate::http::create_user::UserRegisterDto;
 use crate::http::get_user::document::UserOutput;
 use crate::problem::{access_denied, of_create, of_read};
 use crate::query::email_taken::EmailTaken;
@@ -45,7 +46,7 @@ pub struct BatchState {
 pub struct UserRegisterBatchDto {
     /// The users to register.
     #[serde(default)]
-    #[schema(value_type = Vec<Object>)]
+    #[schema(required = true, value_type = Vec<UserRegisterDto>, min_items = 1)]
     pub users: Vec<Value>,
 }
 

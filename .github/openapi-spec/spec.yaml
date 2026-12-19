@@ -37,6 +37,8 @@ paths:
       responses:
         '200':
           description: 2FA confirmed, recovery codes returned
+        '400':
+          description: Invalid request payload
         '401':
           description: Invalid code or authentication required
         '409':
@@ -78,6 +80,8 @@ paths:
       responses:
         '204':
           description: 2FA disabled successfully
+        '400':
+          description: Invalid request payload
         '401':
           description: Invalid code or authentication required
         '403':
@@ -141,14 +145,19 @@ paths:
         content:
           application/graphql:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.SetupTwoFactorDto'
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.SetupTwoFactorDto'
+              - type: 'null'
           application/json:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.SetupTwoFactorDto'
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.SetupTwoFactorDto'
+              - type: 'null'
           application/ld+json:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.SetupTwoFactorDto'
-        required: true
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.SetupTwoFactorDto'
+              - type: 'null'
       responses:
         '200':
           description: 2FA setup payload generated
@@ -391,6 +400,7 @@ paths:
         schema:
           type: string
           minLength: 1
+          pattern: ^code$
         example: code
       - name: client_id
         in: query
@@ -438,8 +448,6 @@ paths:
                 format: uri
                 description: The address of the `Location` header of a redirect.
               description: The URI to redirect to for user authorization
-          content:
-            application/json: {}
         '400':
           description: Unsupported grant type
           content:
@@ -450,7 +458,6 @@ paths:
                 required:
                 - error
                 - error_description
-                - hint
                 properties:
                   error:
                     type: string
@@ -459,8 +466,10 @@ paths:
                     type: string
                     description: What is wrong.
                   hint:
-                    type: string
-                    description: What to check.
+                    type:
+                    - string
+                    - 'null'
+                    description: What to check, when the service has something to add.
         '401':
           description: Invalid client credentials, or authentication required
           content:
@@ -471,7 +480,6 @@ paths:
                 required:
                 - error
                 - error_description
-                - hint
                 properties:
                   error:
                     type: string
@@ -480,8 +488,10 @@ paths:
                     type: string
                     description: What is wrong.
                   hint:
-                    type: string
-                    description: What to check.
+                    type:
+                    - string
+                    - 'null'
+                    description: What to check, when the service has something to add.
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
@@ -690,14 +700,19 @@ paths:
         content:
           application/graphql:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.PasskeyRegistrationOptionsDto'
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.PasskeyRegistrationOptionsDto'
+              - type: 'null'
           application/json:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.PasskeyRegistrationOptionsDto'
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.PasskeyRegistrationOptionsDto'
+              - type: 'null'
           application/ld+json:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.PasskeyRegistrationOptionsDto'
-        required: true
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.PasskeyRegistrationOptionsDto'
+              - type: 'null'
       responses:
         '200':
           description: Passkey creation options generated
@@ -1190,14 +1205,19 @@ paths:
         content:
           application/graphql:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.SignOutDto'
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.SignOutDto'
+              - type: 'null'
           application/json:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.SignOutDto'
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.SignOutDto'
+              - type: 'null'
           application/ld+json:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.SignOutDto'
-        required: true
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.SignOutDto'
+              - type: 'null'
       responses:
         '204':
           description: Signed out successfully
@@ -1223,14 +1243,19 @@ paths:
         content:
           application/graphql:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.SignOutAllDto'
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.SignOutAllDto'
+              - type: 'null'
           application/json:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.SignOutAllDto'
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.SignOutAllDto'
+              - type: 'null'
           application/ld+json:
             schema:
-              $ref: '#/components/schemas/EmptyResponse.SignOutAllDto'
-        required: true
+              oneOf:
+              - $ref: '#/components/schemas/EmptyResponse.SignOutAllDto'
+              - type: 'null'
       responses:
         '204':
           description: Signed out from all sessions successfully
@@ -1978,8 +2003,6 @@ paths:
       responses:
         '200':
           description: Email was send again
-          content:
-            application/json: {}
         '400':
           description: Bad request
           content:
@@ -2071,6 +2094,8 @@ components:
     EmptyResponse.ConfirmTwoFactorDto:
       type: object
       description: What a client sends to confirm the setup.
+      required:
+      - twoFactorCode
       properties:
         twoFactorCode:
           type: string
@@ -2079,6 +2104,8 @@ components:
     EmptyResponse.DisableTwoFactorDto:
       type: object
       description: What a client sends to turn two-factor authentication off.
+      required:
+      - twoFactorCode
       properties:
         twoFactorCode:
           type: string
@@ -2100,6 +2127,7 @@ components:
         credential:
           type: object
           description: The credential the authenticator made, as the browser produced it.
+          minProperties: 1
         label:
           type: string
           description: The name of the credential.
@@ -2468,33 +2496,25 @@ components:
       description: 'The body of a `PATCH`: every member is optional.'
       properties:
         email:
-          type:
-          - string
-          - 'null'
+          type: string
           format: email
           description: The e-mail address of the account.
           example: update-user@example.com
           maxLength: 255
         initials:
-          type:
-          - string
-          - 'null'
+          type: string
           description: The initials of the owner.
           example: Update User
           maxLength: 255
           pattern: ^(?!\d)[^\u0000]*\S[^\u0000]*$
         newPassword:
-          type:
-          - string
-          - 'null'
+          type: string
           description: The new password.
           example: Password1!
           maxLength: 64
           pattern: ^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$
         oldPassword:
-          type:
-          - string
-          - 'null'
+          type: string
           description: The current password.
           example: Password1!
           maxLength: 255
@@ -2512,35 +2532,32 @@ components:
     User.UserPutDto:
       type: object
       description: The body of a replacement.
+      required:
+      - email
+      - initials
+      - oldPassword
+      - newPassword
       properties:
         email:
-          type:
-          - string
-          - 'null'
+          type: string
           format: email
           description: The e-mail address of the account.
           example: update-user@example.com
           maxLength: 255
         initials:
-          type:
-          - string
-          - 'null'
+          type: string
           description: The initials of the owner.
           example: Update User
           maxLength: 255
           pattern: ^(?!\d)[^\u0000]*\S[^\u0000]*$
         newPassword:
-          type:
-          - string
-          - 'null'
+          type: string
           description: The new password.
           example: Password1!
           maxLength: 64
           pattern: ^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$
         oldPassword:
-          type:
-          - string
-          - 'null'
+          type: string
           description: The current password.
           example: Password1!
           maxLength: 255
@@ -2558,12 +2575,15 @@ components:
     User.UserRegisterBatchDto:
       type: object
       description: The body of a batch registration.
+      required:
+      - users
       properties:
         users:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/User.UserRegisterDto'
           description: The users to register.
+          minItems: 1
       additionalProperties: false
     User.UserRegisterDto:
       type: object

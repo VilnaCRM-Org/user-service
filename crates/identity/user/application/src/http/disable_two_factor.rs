@@ -36,6 +36,7 @@ use body::DisableTwoFactorBody;
     ),
     responses(
         (status = 204, description = "2FA disabled successfully"),
+        (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Invalid code or authentication required"),
         (status = 403, description = "2FA is not enabled"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),

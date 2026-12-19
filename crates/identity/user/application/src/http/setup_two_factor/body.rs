@@ -16,7 +16,7 @@ pub const BODY_NOT_ACCEPTED: &str = "This operation does not accept request body
 )]
 pub struct SetupTwoFactorBody {}
 
-/// Whether `body` is empty or an empty JSON object, after trimming the whitespace PHP trims
+/// Whether `body` is empty, `null` (the contract makes the body optional) or an empty JSON object, after trimming the whitespace PHP trims
 /// (`EmptyJsonObjectRequestValidator`).
 ///
 /// # Errors
@@ -26,8 +26,9 @@ pub fn assert_empty_body(body: &[u8]) -> Result<(), Problem> {
     let text = String::from_utf8_lossy(body);
     let trimmed = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\u{0B}'));
     let empty = trimmed.is_empty()
-        || serde_json::from_str::<serde_json::Value>(trimmed)
-            .is_ok_and(|value| value.as_object().is_some_and(serde_json::Map::is_empty));
+        || serde_json::from_str::<serde_json::Value>(trimmed).is_ok_and(|value| {
+            value.is_null() || value.as_object().is_some_and(serde_json::Map::is_empty)
+        });
     if empty {
         Ok(())
     } else {

@@ -155,7 +155,7 @@ def authenticate(case, path):
             seeded = TARGET_ID if subject == TARGET_EMAIL else ACTOR_ID
             case.path_parameters = {**parameters, "id": seeded}
     if path == "/api/users/{id}" and case.method in ("PUT", "PATCH"):
-        case.body = known_passwords(case.body)
+        case.body = known_passwords(unique_emails(case.body))
     if path == "/api/users/{id}/avatar":
         case.body = valid_avatar(case.body)
     if token and not any(name.lower() == "authorization" for name in (case.headers or {})):
@@ -184,17 +184,19 @@ NEW_PASSWORD = re.compile(r"^(?=[^\x00]*[0-9])(?=[^\x00]*[A-Z])[^\x00]{8,64}$")
 
 
 def known_passwords(body):
-    """A password that the schema accepts (a null one included) is the seeded one: a current password of the wrong value is a 400 that the
+    """A password that the schema accepts is the seeded one: a current password of the wrong value is a 400 that the
     contract cannot state, and the new one stays the seeded one so that the actor signs in again. A value that the
     schema rejects stays as it is, because it tests the validation."""
     if not isinstance(body, dict):
         return body
     changed = dict(body)
     old, new = changed.get("oldPassword"), changed.get("newPassword")
-    if "oldPassword" in changed and (old is None or (isinstance(old, str) and len(old) <= 255 and OLD_PASSWORD.match(old))):
+    if isinstance(old, str) and len(old) <= 255 and OLD_PASSWORD.match(old):
         changed["oldPassword"] = PASSWORD
     if isinstance(new, str) and NEW_PASSWORD.match(new):
         changed["newPassword"] = PASSWORD
+        # A change of the password names the current one: the schema cannot say that one member needs the other.
+        changed.setdefault("oldPassword", PASSWORD)
     return changed
 
 

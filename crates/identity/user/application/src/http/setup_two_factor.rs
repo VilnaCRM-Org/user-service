@@ -58,9 +58,9 @@ impl SetupTwoFactorOutput {
     description = "Generates a TOTP secret and provisioning URI for the authenticated user.",
     request_body(
         content(
-            (SetupTwoFactorBody = "application/json"),
-            (SetupTwoFactorBody = "application/graphql"),
-            (SetupTwoFactorBody = "application/ld+json"),
+            (Option<SetupTwoFactorBody> = "application/json"),
+            (Option<SetupTwoFactorBody> = "application/graphql"),
+            (Option<SetupTwoFactorBody> = "application/ld+json"),
         ),
         description = "The new EmptyResponse resource",
     ),

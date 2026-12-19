@@ -69,19 +69,19 @@ where
 pub struct UserPatchDto {
     /// The e-mail address of the account.
     #[serde(default)]
-    #[schema(value_type = Option<String>, format = "email", max_length = 255, example = "update-user@example.com")]
+    #[schema(value_type = String, format = "email", max_length = 255, example = "update-user@example.com")]
     pub email: Field,
     /// The initials of the owner.
     #[serde(default)]
-    #[schema(value_type = Option<String>, max_length = 255, pattern = r"^(?!\d)[^\u0000]*\S[^\u0000]*$", example = "Update User")]
+    #[schema(value_type = String, max_length = 255, pattern = r"^(?!\d)[^\u0000]*\S[^\u0000]*$", example = "Update User")]
     pub initials: Field,
     /// The current password.
     #[serde(default, rename = "oldPassword")]
-    #[schema(value_type = Option<String>, max_length = 255, pattern = r"^[^\u0000]*\S[^\u0000]*$", example = "Password1!")]
+    #[schema(value_type = String, max_length = 255, pattern = r"^[^\u0000]*\S[^\u0000]*$", example = "Password1!")]
     pub old_password: Field,
     /// The new password.
     #[serde(default, rename = "newPassword")]
-    #[schema(value_type = Option<String>, max_length = 64, pattern = r"^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$", example = "Password1!")]
+    #[schema(value_type = String, max_length = 64, pattern = r"^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$", example = "Password1!")]
     pub new_password: Field,
     /// The second-factor code, for a change of the address of an account with two-factor
     /// authentication.

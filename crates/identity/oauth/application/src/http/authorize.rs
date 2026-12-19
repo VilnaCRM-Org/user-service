@@ -42,7 +42,7 @@ pub trait ResourceOwners: Debug + Send + Sync {
 )]
 struct AuthorizeParams {
     /// Response type
-    #[param(min_length = 1, example = "code")]
+    #[param(min_length = 1, pattern = r"^code$", example = "code")]
     response_type: String,
     /// Client ID
     #[param(min_length = 1, example = "dc0bc6323f16fecd4224a3860ca894c5")]
@@ -69,8 +69,8 @@ struct AuthorizeError {
     error: String,
     /// What is wrong.
     error_description: String,
-    /// What to check.
-    hint: String,
+    /// What to check, when the service has something to add.
+    hint: Option<String>,
 }
 
 /// The address of the `Location` header of a redirect.
@@ -100,8 +100,7 @@ pub struct LocationUri(String);
         (
             status = 302,
             description = "Redirect to the provided redirect URI with authorization code.",
-            headers(("Location" = inline(LocationUri), description = "The URI to redirect to for user authorization")),
-            content_type = "application/json"
+            headers(("Location" = inline(LocationUri), description = "The URI to redirect to for user authorization"))
         ),
         (
             status = 400,

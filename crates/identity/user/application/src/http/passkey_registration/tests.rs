@@ -93,7 +93,7 @@ async fn the_first_step_answers_the_challenge_and_the_options() {
 async fn the_first_step_does_not_accept_a_body() {
     let app = app(Parts::default(), false);
 
-    for body in ["[]", "null", r#"{"a":1}"#, "not json", "0"] {
+    for body in ["[]", r#"{"a":1}"#, "not json", "0"] {
         let (response, json) = send(&app, OPTIONS, body, Some(signed_in(USER_ID))).await;
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body:?}");
@@ -257,7 +257,7 @@ fn only_nothing_or_the_empty_object_is_an_empty_body() {
     assert!(is_empty_body(b"{}"));
     assert!(is_empty_body(b"{ }"));
     assert!(!is_empty_body(b"[]"));
-    assert!(!is_empty_body(b"null"));
+    assert!(is_empty_body(b"null"));
     assert!(!is_empty_body(br#"{"a":null}"#));
     assert!(!is_empty_body(b"{"));
     assert!(!is_empty_body(&[0xFF, 0xFE]));

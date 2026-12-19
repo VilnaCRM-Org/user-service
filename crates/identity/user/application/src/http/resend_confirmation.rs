@@ -50,8 +50,8 @@ pub fn atom(moment: SystemTime) -> String {
     )
 }
 
-/// The problem of a body that PHP refuses: nothing is expected, so an empty body, an object and an
-/// empty list are fine.
+/// The problem of a body that PHP refuses: nothing is expected, so an empty body, an object, `null` (the
+/// contract allows it) and an empty list are fine.
 ///
 /// # Errors
 ///
@@ -61,7 +61,7 @@ pub fn check_body(body: &[u8]) -> Result<(), Problem> {
         return Ok(());
     }
     match serde_json::from_slice::<Value>(body) {
-        Ok(Value::Object(_)) => Ok(()),
+        Ok(Value::Object(_) | Value::Null) => Ok(()),
         Ok(Value::Array(entries)) if entries.is_empty() => Ok(()),
         Ok(Value::Array(_)) => {
             Err(Problem::new(StatusCode::BAD_REQUEST).with_detail(EXPECTED_OBJECT))
@@ -142,7 +142,7 @@ pub async fn resend(
     ),
     request_body(content = Option<RetryDto>, content_type = "application/json", description = "This operation does not expect a body."),
     responses(
-        (status = 200, description = "Email was send again", content_type = "application/json"),
+        (status = 200, description = "Email was send again"),
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),

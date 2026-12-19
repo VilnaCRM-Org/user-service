@@ -4,12 +4,14 @@ pub mod body;
 
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
 use shared_application::http::Problem;
 use shared_domain::Clock;
 
 use super::caller::Caller;
+use super::setup_two_factor::body::assert_empty_body;
 use super::sign_out::cookie::cleared_response;
 use crate::command::sign_out_all::SignOutAllHandler;
 use crate::problem::sign_out::of_sign_out;
@@ -39,9 +41,9 @@ pub struct SignOutAllState {
     description = "Revokes all sessions and refresh tokens for the authenticated user, clears the session cookie.",
     request_body(
         content(
-            (body::SignOutAllBody = "application/json"),
-            (body::SignOutAllBody = "application/graphql"),
-            (body::SignOutAllBody = "application/ld+json"),
+            (Option<body::SignOutAllBody> = "application/json"),
+            (Option<body::SignOutAllBody> = "application/graphql"),
+            (Option<body::SignOutAllBody> = "application/ld+json"),
         ),
         description = "The new EmptyResponse resource",
     ),
@@ -56,7 +58,11 @@ pub struct SignOutAllState {
 pub async fn signout_all_http(
     State(state): State<SignOutAllState>,
     Caller(caller): Caller,
+    body: Bytes,
 ) -> Response {
+    if let Err(problem) = assert_empty_body(&body) {
+        return problem.into_response();
+    }
     match state.handler.sign_out_all(&caller).await {
         Ok(()) => cleared_response(state.clock.now()),
         Err(error) => of_sign_out(error).into_response(),

@@ -50,6 +50,16 @@ impl ToSchema for PasskeyRegistrationOptionsBody {
     }
 }
 
+/// The schema of the credential: an object that holds at least one member.
+fn credential_schema() -> utoipa::openapi::Object {
+    ObjectBuilder::new()
+        .min_properties(Some(1))
+        .description(Some(
+            "The credential the authenticator made, as the browser produced it.",
+        ))
+        .build()
+}
+
 /// The body of the second step (`PasskeyRegistrationCompleteDto`).
 #[derive(Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -66,7 +76,7 @@ pub struct PasskeyRegistrationCompleteBody {
     pub challenge_id: String,
     /// The credential the authenticator made, as the browser produced it.
     #[serde(default = "no_credential", deserialize_with = "collection")]
-    #[schema(required = true, value_type = Object)]
+    #[schema(required = true, schema_with = credential_schema)]
     pub credential: Value,
     /// The name of the credential.
     #[serde(default)]
@@ -131,8 +141,9 @@ fn is_empty_body(body: &[u8]) -> bool {
     let text = String::from_utf8_lossy(body);
     let text = text.trim();
     text.is_empty()
-        || serde_json::from_str::<Value>(text)
-            .is_ok_and(|value| value.as_object().is_some_and(serde_json::Map::is_empty))
+        || serde_json::from_str::<Value>(text).is_ok_and(|value| {
+            value.is_null() || value.as_object().is_some_and(serde_json::Map::is_empty)
+        })
 }
 
 /// Starts a passkey registration: answers the WebAuthn creation options for the account of the
@@ -151,9 +162,9 @@ fn is_empty_body(body: &[u8]) -> bool {
     description = "Creates WebAuthn public key creation options for the authenticated user.",
     request_body(
         content(
-            (PasskeyRegistrationOptionsBody = "application/json"),
-            (PasskeyRegistrationOptionsBody = "application/graphql"),
-            (PasskeyRegistrationOptionsBody = "application/ld+json"),
+            (Option<PasskeyRegistrationOptionsBody> = "application/json"),
+            (Option<PasskeyRegistrationOptionsBody> = "application/graphql"),
+            (Option<PasskeyRegistrationOptionsBody> = "application/ld+json"),
         ),
         description = "The new EmptyResponse resource",
     ),

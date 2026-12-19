@@ -14,7 +14,7 @@ pub struct ConfirmTwoFactorBody {
     /// The six digits that the authenticator shows.
     #[serde(default)]
     #[validate(custom(function = "not_blank"), custom(function = "totp_code"))]
-    #[schema(pattern = r"^(\d{6})$")]
+    #[schema(required = true, pattern = r"^(\d{6})$")]
     pub two_factor_code: String,
 }
 

@@ -56,10 +56,19 @@ fn app(store: FakeSignOut) -> App {
 }
 
 async fn post(app: &App, path: &str, caller: Option<Principal>) -> (Response, String) {
+    post_body(app, path, caller, "").await
+}
+
+async fn post_body(
+    app: &App,
+    path: &str,
+    caller: Option<Principal>,
+    content: &str,
+) -> (Response, String) {
     let mut request = Request::builder()
         .method(Method::POST)
         .uri(path)
-        .body(Body::empty())
+        .body(Body::from(content.to_owned()))
         .unwrap();
     if let Some(caller) = caller {
         request.extensions_mut().insert(caller);
@@ -197,4 +206,26 @@ fn the_router_documents_both_operations_with_the_contract_names() {
     );
     assert!(document["components"]["schemas"]["EmptyResponse.SignOutDto"].is_object());
     assert!(document["components"]["schemas"]["EmptyResponse.SignOutAllDto"].is_object());
+}
+
+#[tokio::test]
+async fn a_body_that_is_not_empty_is_a_400_and_signs_nobody_out() {
+    let app = app(FakeSignOut::default());
+
+    for path in ["/signout", "/signout/all"] {
+        let (response, body) = post_body(&app, path, Some(caller()), "[null]").await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
+        assert!(
+            body.contains("does not accept request body content"),
+            "{path}"
+        );
+        for accepted in ["null", "{}"] {
+            let (response, _) = post_body(&app, path, Some(caller()), accepted).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::NO_CONTENT,
+                "{path} {accepted}"
+            );
+        }
+    }
 }

@@ -76,6 +76,7 @@ async fn a_body_that_is_not_an_object_gets_400() {
     assert_eq!(list_status, StatusCode::BAD_REQUEST);
     assert_eq!(list["detail"], "Request body must be a JSON object.");
     assert!(check_body(b"{}").is_ok());
+    assert!(check_body(b"null").is_ok());
 }
 
 #[tokio::test]
