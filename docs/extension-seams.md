@@ -71,7 +71,7 @@ The seam is the persistence design: each repository method is one statement and 
 
 1. Add a migration pair that creates an `outbox` table in the context that owns the events (`make create-migration name=create_outbox`; see `docs/operations.md` for the migration rules): event id, event name, aggregate id, serialised payload, `occurred_at`, a state or `published_at` column, and an index for the unpublished rows.
 2. Introduce a unit-of-work port in the Domain crate of the context, with an adapter in its Infrastructure crate that saves the aggregate and inserts the outbox rows in one SQL transaction. The handler calls the unit of work instead of the repository and the bus.
-3. Add a relay: a task that reads unpublished rows in order, publishes them to the event bus or to a queue (the SQS client of `shared_infrastructure::messaging::sqs_client` is the seam for an asynchronous consumer), and marks them as published. Delivery then becomes at least once, so every subscriber must be idempotent, which the guidance already demands.
+3. Add a relay: a task that reads unpublished rows in order, publishes them to the event bus or to a queue, and marks them as published. Delivery then becomes at least once, so every subscriber must be idempotent, which the guidance already demands.
 4. Start the relay from `serve` and stop it inside the shutdown grace period. Add its failures to the log messages in `docs/operations.md`.
 5. Regenerate `.sqlx/` with `make sqlx-prepare`, add integration tests that kill the relay between the insert and the mark, and remove the statement about at-most-once delivery from the documents that carry it.
 

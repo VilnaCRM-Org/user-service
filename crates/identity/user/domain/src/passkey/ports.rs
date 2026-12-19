@@ -70,7 +70,7 @@ pub trait PasskeyChallengeStore: std::fmt::Debug + Send + Sync {
     async fn delete(&self, id: &str) -> Result<bool, PasskeyStoreError>;
 
     /// Deletes every challenge that is expired at `now`, claimed or not (the replacement of the
-    /// MongoDB TTL index); answers how many.
+    /// TTL index of the PHP service); answers how many.
     ///
     /// # Errors
     ///

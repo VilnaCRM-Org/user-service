@@ -11,8 +11,6 @@ _bmad-output/
 bmalph/
 specs/
 docs/
-# The PHP reference is not built into the Rust image.
-legacy/
 # Build output and reports.
 target/
 mutants.out*/

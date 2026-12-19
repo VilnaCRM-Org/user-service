@@ -67,7 +67,7 @@ fn reads_a_payload_laid_out_as_iv_tag_ciphertext() {
     assert_eq!(cipher.decrypt(&built).unwrap(), "secret");
 }
 
-/// Written by `TwoFactorSecretEncryptor::encrypt` of the PHP service (`legacy/php`) with
+/// Written by `TwoFactorSecretEncryptor::encrypt` of the PHP service with
 /// `TWO_FACTOR_ENCRYPTION_KEY` of its `.env.test`.
 const PHP_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 const PHP_PAYLOAD: &str = "3FiihrX6roZikLUocWGx3UdhVQfHMIcg+oydK4YCpTu5vpIH2TTN4OvQrZ0=";

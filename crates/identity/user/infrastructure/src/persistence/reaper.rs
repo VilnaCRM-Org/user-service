@@ -6,7 +6,7 @@
 //! is its own short transaction, never waits for a row a writer holds and needs no session state
 //! (`make pooler-safety`). A batch that deleted fewer rows than its size, or none, ends the table.
 //!
-//! The windows follow the PHP service: the Mongo TTL indexes of `pending_two_factor`,
+//! The windows follow the PHP service: the TTL indexes of `pending_two_factor`,
 //! `passkey_challenges` and `processed_messages` removed a row at its `expires_at` (here the first
 //! two keep an hour of grace, as ADR US-ADR-5 of the migration decided); PHP never removed the
 //! other rows, so their windows are those of the migration design.
