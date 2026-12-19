@@ -22,6 +22,8 @@ mod processed_messages;
 #[cfg(test)]
 mod rate_limit;
 #[cfg(test)]
+mod schema_conventions;
+#[cfg(test)]
 mod storage;
 #[cfg(test)]
 mod support;

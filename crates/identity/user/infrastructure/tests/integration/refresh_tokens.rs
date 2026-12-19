@@ -199,6 +199,46 @@ async fn the_grace_guard_refuses_a_token_rotated_before_the_window_or_never_rota
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn of_eight_parallel_supersedes_each_old_token_is_superseded_exactly_once(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let store = PgSessionStore::new(busy_pool(options, connect).await);
+    store.insert_session(&session("s1", "u1")).await.unwrap();
+    store
+        .insert_refresh_token(&token("t1", "s1", "u1", 'a'))
+        .await
+        .unwrap();
+    store
+        .insert_refresh_token(&token("t2", "s1", "u1", 'b'))
+        .await
+        .unwrap();
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for writer in 0..WRITERS {
+        let store = store.clone();
+        let when = at(u64::try_from(writer).unwrap());
+        tasks.spawn(async move { store.supersede_active("s1", "t2", when).await });
+    }
+    let results = tasks.join_all().await;
+
+    let counts: Vec<u64> = results.into_iter().map(Result::unwrap).collect();
+    assert_eq!(counts.iter().filter(|count| **count == 1).count(), 1);
+    assert_eq!(counts.iter().sum::<u64>(), 1);
+    let tokens = store.refresh_tokens_of_session("s1").await.unwrap();
+    let old = tokens.iter().find(|token| token.id == "t1").unwrap();
+    assert!(old.is_rotated());
+    assert!(old.grace_used);
+    assert!(
+        !tokens
+            .iter()
+            .find(|token| token.id == "t2")
+            .unwrap()
+            .is_rotated()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn superseding_leaves_only_the_new_token_active_and_the_old_ones_are_theft_when_presented(
     pool: PgPool,
 ) {

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use shared_domain::port::outbox::OutboxMessage;
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::deletion::{AccountRemoval, AccountRemover as _, UserDeletionCleanup};
 use user_domain::passkey::{
     Backup, PasskeyCredential, PasskeyCredentialStore as _, PasskeyRecord, PasskeyStoreError,
@@ -13,7 +14,7 @@ use user_infrastructure::persistence::{
     PgUserRepository,
 };
 
-use crate::support::{at, id, user};
+use crate::support::{WRITERS, at, busy_pool, id, user};
 
 fn record(credential_id: &str, sign_count: u32) -> PasskeyRecord {
     PasskeyRecord {
@@ -122,6 +123,39 @@ async fn of_two_sign_ins_from_one_counter_only_one_advances_it(pool: PgPool) {
     );
 
     assert_ne!(a.unwrap(), b.unwrap());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn of_eight_parallel_sign_ins_from_one_counter_exactly_one_advances_it(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let store = PgPasskeyCredentials::new(busy_pool(options, connect).await);
+    let saved = credential("1", "u1", 0);
+    store.save(&saved).await.unwrap();
+    let expected = saved.record.usage();
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for writer in 1..=WRITERS {
+        let store = store.clone();
+        let used = saved
+            .clone()
+            .used(record("cred-1", u32::try_from(writer).unwrap()), at(10));
+        tasks.spawn(async move { store.record_usage(&used, expected).await });
+    }
+    let results = tasks.join_all().await;
+
+    let winners = results
+        .into_iter()
+        .filter(|result| *result.as_ref().unwrap())
+        .count();
+    assert_eq!(winners, 1);
+    let stored = store
+        .find_by_credential_id("cred-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((1..=8).contains(&stored.record.sign_count));
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
