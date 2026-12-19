@@ -1,0 +1,77 @@
+# QA additions to the load-test compose stack (docker-compose.yml + docker-compose.load_test.override.yml).
+# Used only by tests/qa/run-stack.sh. It adds the event consumer, a second application container that keeps the
+# production default rate limits (the main one has them lifted), and a Python image that Docker Hub does not rate limit.
+services:
+  app:
+    environment:
+      OAUTH_AUTHORIZE_IMPLICIT_CONSENT: 'true'
+  seed-oauth-client:
+    image: postgres:19-alpine
+  provider-stub:
+    image: mirror.gcr.io/library/python:3.13-alpine
+  app-rl:
+    image: ${APP_IMAGE:-service:prod}
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      APP_ENV: test
+      APP_PORT: '8081'
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
+      VALKEY_URL: redis://valkey:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      AVATAR_S3_ENDPOINT: http://minio:9000
+      AVATAR_S3_BUCKET: ${AVATAR_S3_BUCKET:-avatars}
+      AVATAR_S3_USE_PATH_STYLE: 'true'
+      AVATAR_S3_ACCESS_KEY_ID: ${OBJECT_STORE_USER:-users-dev}
+      AVATAR_S3_SECRET_ACCESS_KEY: ${OBJECT_STORE_PASSWORD:-local-dev-only}
+      FEATURE_FLAGS_OFREP_URL: http://flags:1031
+      AVATAR_STORAGE_DRIVER: local
+      AVATAR_STORAGE_PATH: /srv/app/var/avatars
+      TWO_FACTOR_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+      MAIL_PAYLOAD_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+      OAUTH_PROVIDER_BASE_URL: http://provider-stub:8080
+    volumes:
+      - load_test_keys:/run/secrets:ro
+    tmpfs: ['/srv/app/var/avatars:uid=10001,gid=10001,mode=0700']
+    ports:
+      - '127.0.0.1:${QA_APP_RL_PORT:-18082}:8081'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    restart: 'no'
+  consumer:
+    image: ${APP_IMAGE:-service:prod}
+    command: ['consume']
+    healthcheck:
+      test: ['CMD', '/app/service', 'healthcheck', '--worker']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      APP_ENV: test
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
+      VALKEY_URL: redis://valkey:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      AVATAR_S3_ENDPOINT: http://minio:9000
+      AVATAR_S3_BUCKET: ${AVATAR_S3_BUCKET:-avatars}
+      AVATAR_S3_USE_PATH_STYLE: 'true'
+      AVATAR_S3_ACCESS_KEY_ID: ${OBJECT_STORE_USER:-users-dev}
+      AVATAR_S3_SECRET_ACCESS_KEY: ${OBJECT_STORE_PASSWORD:-local-dev-only}
+      MAIL_PAYLOAD_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'

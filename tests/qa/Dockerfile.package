@@ -1,0 +1,11 @@
+# Package a binary that was built on the host (cargo build --release --locked -p service --bin service) like the
+# `prod` stage of the repository Dockerfile. Used only when the container build cannot reach the crates registry.
+FROM gcr.io/distroless/cc-debian13:nonroot
+COPY --chown=0:0 --chmod=0555 service /app/service
+ENV APP_ENV=prod APP_HOST=0.0.0.0 APP_PORT=8080 APP_MANAGEMENT_PORT=9090 MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576
+USER 10001:10001
+EXPOSE 8080 9090
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 CMD ["/app/service", "healthcheck"]
+ENTRYPOINT ["/app/service"]
+CMD ["serve"]
