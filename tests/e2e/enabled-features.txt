@@ -25,3 +25,8 @@ text_input_nul.feature
 account_notifications.feature
 data_protection.feature
 input_validation.feature
+security_headers.feature
+cors.feature
+rate_limiting.feature
+user_localization.feature
+user_graphql_localization.feature

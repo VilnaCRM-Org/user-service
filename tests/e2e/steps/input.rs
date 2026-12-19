@@ -117,14 +117,6 @@ fn malformed_sign_in(world: &mut AppWorld) {
 
 // Second factor.
 
-#[given(expr = "completing 2FA with pending_session_id {string} and code {string}")]
-fn complete_with_session_and_code(world: &mut AppWorld, pending: String, code: String) {
-    json_body(
-        world,
-        &json!({"pendingSessionId": pending, "twoFactorCode": code}),
-    );
-}
-
 #[given(expr = "completing 2FA with pending_session_id {string} and null code")]
 fn complete_with_null_code(world: &mut AppWorld, pending: String) {
     json_body(

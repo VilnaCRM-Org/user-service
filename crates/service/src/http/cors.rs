@@ -6,7 +6,7 @@ use axum::extract::{Request, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_CREDENTIALS, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
     ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_MAX_AGE,
-    ACCESS_CONTROL_REQUEST_METHOD, ORIGIN, VARY,
+    ACCESS_CONTROL_REQUEST_HEADERS, ACCESS_CONTROL_REQUEST_METHOD, CONTENT_TYPE, ORIGIN, VARY,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
@@ -66,6 +66,34 @@ fn mark(response: &mut Response, origin: HeaderValue) {
     headers.append(VARY, HeaderValue::from_static("Origin"));
 }
 
+/// The first header that a preflight asks to send and that the API does not allow.
+fn unlisted_header(headers: &HeaderMap) -> Option<String> {
+    let allowed: Vec<String> = HEADERS
+        .split(',')
+        .map(|name| name.trim().to_ascii_lowercase())
+        .collect();
+    headers
+        .get(ACCESS_CONTROL_REQUEST_HEADERS)?
+        .to_str()
+        .ok()?
+        .split(',')
+        .map(|name| name.trim().to_ascii_lowercase())
+        .find(|name| !name.is_empty() && !allowed.contains(name))
+}
+
+/// The answer of a preflight that asks for a header the API does not allow.
+fn unauthorized_header(header: &str) -> Response {
+    let mut response = Response::new(axum::body::Body::from(format!(
+        "Unauthorized header {header}"
+    )));
+    *response.status_mut() = StatusCode::BAD_REQUEST;
+    response.headers_mut().insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=UTF-8"),
+    );
+    response
+}
+
 /// Answers a preflight request itself and adds the CORS headers to the response of an allowed
 /// origin; an origin that is not allowed gets none.
 pub async fn cross_origin(State(cors): State<Arc<Cors>>, request: Request, next: Next) -> Response {
@@ -76,8 +104,10 @@ pub async fn cross_origin(State(cors): State<Arc<Cors>>, request: Request, next:
             .contains_key(ACCESS_CONTROL_REQUEST_METHOD);
     if preflight {
         let mut response = Response::new(axum::body::Body::empty());
-        *response.status_mut() = StatusCode::NO_CONTENT;
         if let Some(origin) = origin {
+            if let Some(header) = unlisted_header(request.headers()) {
+                return unauthorized_header(&header);
+            }
             mark(&mut response, origin);
             let headers = response.headers_mut();
             headers.insert(

@@ -86,9 +86,14 @@ impl UpdateUserMutation {
         let Some(id) = identifier(iri) else {
             return Err(problem_to_error(missing_item(iri)));
         };
-        let target = read_target(queries, &caller, id)
-            .await
-            .map_err(problem_to_error)?;
+        let target = read_target(queries, &caller, id).await.map_err(|problem| {
+            // API Platform words the missing item with the IRI, as for `deleteUser`.
+            problem_to_error(if problem.status == 404 {
+                missing_item(iri)
+            } else {
+                problem
+            })
+        })?;
         let resolved = validated(queries, &target, Mode::Mutation, input.sent(), None)
             .await
             .map_err(problem_to_error)?;

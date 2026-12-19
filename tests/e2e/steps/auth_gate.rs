@@ -46,17 +46,6 @@ fn updating_user(world: &mut AppWorld, email: String, initials: String, old: Str
     ]));
 }
 
-#[given(expr = "confirming user with token {string}")]
-fn confirming_user(world: &mut AppWorld, token: String) {
-    world.set_request_body(body_of(&[("token", Some(&token))]));
-}
-
-#[given(expr = "confirming 2FA with code {string}")]
-#[given(expr = "disabling 2FA with code {string}")]
-fn two_factor_code(world: &mut AppWorld, code: String) {
-    world.set_request_body(body_of(&[("twoFactorCode", Some(&code))]));
-}
-
 // Credentials.
 
 #[given(expr = "I am authenticated via bearer token as user {string}")]

@@ -69,7 +69,7 @@ fn prepare(world: &mut AppWorld, email: Option<&str>, password: Option<&str>, re
 }
 
 #[given(expr = "signing in with email {string} and password {string}")]
-fn signing_in(world: &mut AppWorld, email: String, password: String) {
+pub(crate) fn signing_in(world: &mut AppWorld, email: String, password: String) {
     prepare(world, Some(&email), Some(&password), false);
 }
 
@@ -240,7 +240,8 @@ async fn user_does_not_exist(world: &mut AppWorld, email: String) {
 
 #[given(regex = r#"^user with email "([^"]*)" has (?:2FA|two-factor) enabled$"#)]
 async fn user_has_two_factor(world: &mut AppWorld, email: String) {
-    store_two_factor_secret(world, &email, DEFAULT_TOTP_SECRET).await;
+    // As the PHP step does, the second factor has the default secret of the scenarios.
+    user_has_two_factor_with_secret(world, email, DEFAULT_TOTP_SECRET.to_owned()).await;
 }
 
 #[given(expr = "user {string} has changed password to {string}")]

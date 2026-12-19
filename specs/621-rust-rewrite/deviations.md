@@ -29,6 +29,13 @@ the worker without a request.
 
 The epic text asks for the lockout to count failed passkey sign-ins. PHP does not: its passkey sign-in only reads `isLocked` and records no failure. The Rust rewrite follows PHP, so the passkey sign-in reads the lockout of the password sign-in and never counts toward it. The coordinator decided this on 2026-12-17.
 
+## Story 14.1: security headers and CORS
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| The status of the preflight of an origin that is not allowed | Only the absence of the CORS headers is asserted. | 200, as for an allowed origin, without the CORS headers. | `features/cors.feature` asserts the 200 of an allowed origin and, for an unlisted one, that no `Access-Control-Allow-Origin` of that origin is sent; no PHP test asserts its status. |
+
+A preflight that asks for a header the API does not allow (`Content-Type`, `Authorization`, `X-Request-Id`, `X-Correlation-Id` are allowed) is a 400 with the body `Unauthorized header <name>`, as PHP gives it. The test environment of the scenarios allows the origin pattern of the PHP `.env.test`; the default configuration allows none.
 ## Text with the NUL character (U+0000)
 
 | Area | PHP | Rust | Why |
@@ -62,3 +69,11 @@ The epic text asks for the lockout to count failed passkey sign-ins. PHP does no
 | Area | PHP | Rust | Why |
 | --- | --- | --- | --- |
 | The message of a query over the depth or complexity limit | `Max query depth should be 20 but got 25.` and `Max query complexity should be 500 but got 520.` | `Max query depth should be 20.` and `Max query complexity should be 500.` | The GraphQL engine reports only that a limit was crossed, not by how much. The message names the limit, which is what `graphql_authentication.feature` asserts ("about depth", "about complexity"). |
+
+## Story 14.3: rate-limit parity
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| The `password_reset` limit of the scenarios | `.env.test` allows 1000 requests per address and hour, and the scenario "Password reset remains opaque after 1000 requests per email" expects `204` after 1000 requests. | The end-to-end world allows 10000, so that 1000 requests leave tokens; the service answers `429` once the bucket of the address is empty. | The PHP step evidently does not empty the bucket that the handler reads (with a limit of 1000 the next request would be a `429`); the Rust step takes its tokens from the real bucket. The limit of the world is a test setting only. |
+
+The GraphQL arms and the REST routes of the same operation count the same limiters with the same keys; `rate_limit/coverage.rs` lists the pairs and fails when a throttled mutation is in neither the list of pairs nor the list of mutations whose REST twin has no limiter in the gate.

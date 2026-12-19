@@ -88,7 +88,7 @@ async fn a_request_without_an_origin_gets_no_cors_header() {
 async fn the_preflight_of_an_allowed_origin_is_answered_with_the_php_headers() {
     let (status, headers) = call(ALLOWED, preflight("http://localhost:3000")).await;
 
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(
         headers["access-control-allow-origin"],
         "http://localhost:3000"
@@ -109,7 +109,7 @@ async fn the_preflight_of_an_allowed_origin_is_answered_with_the_php_headers() {
 async fn the_preflight_of_an_unlisted_origin_gets_no_cors_header() {
     let (status, headers) = call(ALLOWED, preflight("https://evil.example.org")).await;
 
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
     assert!(!headers.contains_key("access-control-allow-origin"));
     assert!(!headers.contains_key("access-control-allow-methods"));
 }
@@ -154,4 +154,67 @@ async fn the_origin_is_matched_without_regard_to_case() {
         headers["access-control-allow-origin"],
         "HTTPS://APP.EXAMPLE.COM"
     );
+}
+
+fn preflight_requesting(headers: &str) -> Request<Body> {
+    Request::builder()
+        .method(Method::OPTIONS)
+        .uri("/api/users")
+        .header("origin", "http://localhost")
+        .header("access-control-request-method", "POST")
+        .header("access-control-request-headers", headers)
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_preflight_may_ask_for_every_allowed_header_in_any_case() {
+    let request =
+        preflight_requesting("authorization, Content-Type ,x-correlation-id,X-REQUEST-ID");
+
+    let (status, headers) = call(ALLOWED, request).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["access-control-allow-origin"], "http://localhost");
+}
+
+#[rstest::rstest]
+#[case("x-not-allowed")]
+#[case("authorization, x-not-allowed")]
+#[tokio::test]
+async fn a_preflight_that_asks_for_an_unlisted_header_is_refused(#[case] requested: &str) {
+    let response = Router::new()
+        .route("/api/users", get(ok))
+        .layer(from_fn_with_state(
+            Arc::new(Cors::new(ALLOWED)),
+            cross_origin,
+        ))
+        .oneshot(preflight_requesting(requested))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        !response
+            .headers()
+            .contains_key("access-control-allow-origin")
+    );
+    let body = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    assert_eq!(&body[..], b"Unauthorized header x-not-allowed");
+}
+
+#[tokio::test]
+async fn a_requested_header_list_that_is_no_text_asks_for_nothing_unlisted() {
+    let mut request = preflight_requesting("authorization");
+    request.headers_mut().insert(
+        "access-control-request-headers",
+        axum::http::HeaderValue::from_bytes(b"\xff").unwrap(),
+    );
+
+    let (status, headers) = call(ALLOWED, request).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["access-control-allow-origin"], "http://localhost");
 }
