@@ -7,6 +7,8 @@ use shared_domain::{BoxError, Command as _, CommandHandler as _};
 use test_support::account_removal::{FakeAccountRemover, FakeTransaction};
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
+use test_support::log::LogRecorder;
+use test_support::object_store::FakeObjectStore;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::deletion::{DeletionTransaction, UserDeletionCleanup};
@@ -40,10 +42,27 @@ fn handler_over(
     cleanups: UserDeletionCleanups,
     at: SystemTime,
 ) -> DeleteUserHandler {
+    handler_with_store(
+        users,
+        remover,
+        cleanups,
+        at,
+        Arc::new(FakeObjectStore::new()),
+    )
+}
+
+fn handler_with_store(
+    users: Arc<InMemoryUsers>,
+    remover: Arc<FakeAccountRemover>,
+    cleanups: UserDeletionCleanups,
+    at: SystemTime,
+    store: Arc<FakeObjectStore>,
+) -> DeleteUserHandler {
     DeleteUserHandler::new(DeleteUserPorts {
         users,
         remover,
         cleanups,
+        store,
         clock: Arc::new(FakeClock::at(at)),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         events_topic: TOPIC.to_owned(),
@@ -125,6 +144,54 @@ async fn the_event_carries_the_key_of_the_avatar_for_its_subscriber() {
         envelope["data"]["avatarKey"],
         "0123456789abcdef0123456789abcdef.webp"
     );
+}
+
+const AVATAR: &str = "0123456789abcdef0123456789abcdef.webp";
+
+fn user_with_avatar() -> Arc<InMemoryUsers> {
+    let mut account = record(OWNER, "owner@example.com");
+    account.avatar_key = Some(AvatarKey::parse(AVATAR).unwrap());
+    Arc::new(InMemoryUsers::new().with(account))
+}
+
+#[tokio::test]
+async fn the_avatar_object_is_deleted_with_the_account() {
+    let users = user_with_avatar();
+    let store = Arc::new(FakeObjectStore::new());
+    store
+        .put_now(AVATAR, b"image".to_vec(), "image/webp")
+        .unwrap();
+    let remover = Arc::new(FakeAccountRemover::new(Arc::clone(&users)));
+    let handler = handler_with_store(
+        users,
+        remover,
+        UserDeletionCleanups::new(),
+        now(),
+        Arc::clone(&store),
+    );
+
+    handler.handle(command(OWNER, Some(owner()))).await.unwrap();
+
+    assert_eq!(store.keys().unwrap(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_failed_object_delete_is_logged_and_the_deletion_stands() {
+    let users = user_with_avatar();
+    let remover = Arc::new(FakeAccountRemover::new(Arc::clone(&users)));
+    let handler = handler_with_store(
+        Arc::clone(&users),
+        remover,
+        UserDeletionCleanups::new(),
+        now(),
+        Arc::new(FakeObjectStore::failing()),
+    );
+    let (log, _guard) = LogRecorder::install();
+
+    handler.handle(command(OWNER, Some(owner()))).await.unwrap();
+
+    assert_eq!(log.lines().len(), 1);
+    assert!(!stored(&users, OWNER).await);
 }
 
 #[tokio::test]
@@ -236,6 +303,7 @@ async fn an_account_removed_by_another_request_meanwhile_is_not_found() {
         users: users(),
         remover: Arc::new(GoneRemover),
         cleanups: UserDeletionCleanups::new(),
+        store: Arc::new(FakeObjectStore::new()),
         clock: Arc::new(FakeClock::at(now())),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         events_topic: TOPIC.to_owned(),

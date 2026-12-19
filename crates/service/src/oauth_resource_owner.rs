@@ -76,7 +76,7 @@ impl ResourceOwners for PrincipalResourceOwners {
 
 /// Whether the subject has the shape of a UUID of version 1 to 8, as the PHP resolver tests it;
 /// such a subject is looked up by id, any other by e-mail.
-fn looks_like_uuid(subject: &str) -> bool {
+pub(crate) fn looks_like_uuid(subject: &str) -> bool {
     let groups: Vec<&str> = subject.split('-').collect();
     let lengths: Vec<usize> = groups.iter().map(|group| group.len()).collect();
     lengths == [8, 4, 4, 4, 12]

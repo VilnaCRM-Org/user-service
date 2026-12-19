@@ -130,6 +130,10 @@ fn creating_user_with_graphql(
         literal(&initials),
         literal(&password)
     ));
+    world.draft.expected = vec![
+        ("email".to_owned(), email),
+        ("initials".to_owned(), initials),
+    ];
 }
 
 #[given("requesting to return user's id and email")]
@@ -142,16 +146,25 @@ fn requesting_id(world: &mut AppWorld) {
     world.draft.selection = vec!["id".to_owned()];
 }
 
+#[given("graphQL request is send")]
 #[when("graphQL request is send")]
 #[when("graphQL request is sent")]
 async fn graphql_request_is_sent(world: &mut AppWorld) {
-    let mutation = world
-        .draft
-        .mutation
-        .clone()
-        .expect("a mutation was put together by a Given step");
-    let selection = world.draft.selection.join(" ");
-    let query = format!("mutation {{ {mutation} {{ user {{ {selection} }} }} }}");
+    let selection = if world.draft.selection.is_empty() {
+        "id".to_owned()
+    } else {
+        world.draft.selection.join(" ")
+    };
+    let query = match (&world.draft.query, &world.draft.mutation) {
+        (Some(field), _) if field.starts_with("users(") => {
+            format!("query {{ {field} {{ edges {{ node {{ {selection} }} }} }} }}")
+        }
+        (Some(field), _) => format!("query {{ {field} {{ {selection} }} }}"),
+        (None, Some(mutation)) => {
+            format!("mutation {{ {mutation} {{ user {{ {selection} }} }} }}")
+        }
+        (None, None) => panic!("a query or a mutation was put together by a Given step"),
+    };
     let body = json!({"query": query}).to_string();
     world
         .send("POST", "/api/graphql", Some("application/json"), &body)

@@ -50,7 +50,7 @@ const TIMING_SAMPLES: usize = 5;
 /// What the sign-in steps remember between the steps of a scenario.
 #[derive(Debug, Default)]
 pub(crate) struct SignInScenario {
-    email: Option<String>,
+    pub(crate) email: Option<String>,
     pub(crate) texts: HashMap<String, String>,
     times: HashMap<String, f64>,
 }
@@ -231,7 +231,7 @@ async fn user_exists(world: &mut AppWorld, email: String, password: String) {
     let id = UuidV7Generator.generate().to_string();
     sqlx::query(
         "INSERT INTO users (id, email, normalized_email, initials, password, confirmed, has_password) \
-         VALUES ($1::uuid, $2, $3, 'TU', $4, true, true)",
+         VALUES ($1::uuid, $2, $3, 'TU', $4, false, true)",
     )
     .bind(id)
     .bind(&email)

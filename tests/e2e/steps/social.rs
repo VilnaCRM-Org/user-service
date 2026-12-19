@@ -18,7 +18,7 @@ use user_domain::social::{
 };
 use user_domain::user::normalize_email;
 
-use crate::world::AppWorld;
+use crate::world::{AppWorld, Outgoing};
 
 /// The code for which the token exchange fails.
 const PROVIDER_ERROR_CODE: &str = "provider-error";
@@ -201,5 +201,6 @@ async fn complete(
         .clone();
     world.set_request_cookie(&format!("oauth_flow_binding={binding}"));
     let path = format!("/api/auth/social/{provider}/callback?code={code}&state={state}");
-    world.send("GET", &path, None, "").await;
+    // The browser that comes back from the provider presents no access token.
+    world.deliver(Outgoing::anonymous("GET", &path)).await;
 }

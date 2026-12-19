@@ -5,6 +5,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use test_support::clock::FakeClock;
 use test_support::sessions::InMemorySessions;
+use test_support::users::{InMemoryUsers, record};
 use tower::ServiceExt as _;
 use user_domain::access_token::{Principal, ROLE_SERVICE, ROLE_USER};
 use user_domain::session::{ClientContext, RevocationReason, Session};
@@ -12,6 +13,7 @@ use user_domain::session::{ClientContext, RevocationReason, Session};
 use super::*;
 
 const NOW: u64 = 1_000;
+const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 
 fn at(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH
@@ -22,7 +24,7 @@ fn at(seconds: u64) -> SystemTime {
 fn session(id: &str) -> Session {
     Session::open(
         id.to_owned(),
-        "user-1".to_owned(),
+        OWNER.to_owned(),
         ClientContext {
             ip_address: "203.0.113.9".to_owned(),
             user_agent: "agent".to_owned(),
@@ -34,7 +36,7 @@ fn session(id: &str) -> Session {
 
 fn user(session_id: Option<&str>) -> Principal {
     Principal::new(
-        "user-1".to_owned(),
+        OWNER.to_owned(),
         session_id.map(str::to_owned),
         vec![ROLE_USER.to_owned()],
     )
@@ -44,8 +46,24 @@ async fn reached() -> &'static str {
     "reached"
 }
 
+fn accounts() -> InMemoryUsers {
+    InMemoryUsers::new().with(record(OWNER, "owner@example.com"))
+}
+
 async fn status(sessions: InMemorySessions, principal: Option<Principal>) -> StatusCode {
-    let gate = SessionGate::new(Arc::new(sessions), Arc::new(FakeClock::at(at(NOW))));
+    status_with(sessions, accounts(), principal).await
+}
+
+async fn status_with(
+    sessions: InMemorySessions,
+    users: InMemoryUsers,
+    principal: Option<Principal>,
+) -> StatusCode {
+    let gate = SessionGate::new(
+        Arc::new(sessions),
+        Arc::new(users),
+        Arc::new(FakeClock::at(at(NOW))),
+    );
     let app = Router::new()
         .fallback(reached)
         .layer(axum::middleware::from_fn_with_state(
@@ -137,6 +155,47 @@ async fn a_store_that_fails_refuses_the_request_with_503() {
 
     assert_eq!(
         status(sessions, Some(user(Some("s1")))).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[tokio::test]
+async fn a_token_whose_account_is_gone_is_refused() {
+    let sessions = InMemorySessions::default().with(session("s1"));
+
+    assert_eq!(
+        status_with(sessions, InMemoryUsers::new(), Some(user(Some("s1")))).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_subject_that_is_an_address_names_the_account_by_address() {
+    let address = |subject: &str| {
+        Principal::new(
+            subject.to_owned(),
+            Some("s1".to_owned()),
+            vec![ROLE_USER.to_owned()],
+        )
+    };
+    let sessions = || InMemorySessions::default().with(session("s1"));
+
+    assert_eq!(
+        status(sessions(), Some(address("owner@example.com"))).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        status(sessions(), Some(address("other@example.com"))).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_user_store_that_fails_refuses_the_request_with_503() {
+    let sessions = InMemorySessions::default().with(session("s1"));
+
+    assert_eq!(
+        status_with(sessions, InMemoryUsers::failing(), Some(user(Some("s1")))).await,
         StatusCode::SERVICE_UNAVAILABLE
     );
 }

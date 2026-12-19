@@ -1,10 +1,15 @@
 //! Steps about the scenario itself: the clock and the signed-in user.
 
 use cucumber::given;
+use service::bootstrap::argon2_hasher;
+use user_domain::credential::PasswordHasher as _;
 
 use crate::steps::avatar::current_user_id;
 use crate::steps::profile::insert_user;
-use crate::world::{AppWorld, Principal};
+use crate::world::{AppWorld, Principal, base_config};
+
+/// The password of the signed-in users of the PHP steps.
+const DEFAULT_PASSWORD: &str = "passWORD1";
 
 /// The minutes after which the PHP scenarios consider a pending two-factor session gone.
 const PENDING_SESSION_MINUTES: u64 = 5;
@@ -31,8 +36,24 @@ async fn authenticated_as_user(world: &mut AppWorld, email: String) {
         id: None,
         role: None,
     });
-    // As the PHP step does, the account of the address exists from now on.
+    // As the PHP step does, the account of the address exists from now on, and its password is the default one.
     current_user_id(world).await;
+    set_default_password(world).await;
+}
+
+/// The password that the PHP step gives the signed-in user.
+async fn set_default_password(world: &mut AppWorld) {
+    let id = current_user_id(world).await;
+    let hash = argon2_hasher(&base_config())
+        .hash(DEFAULT_PASSWORD)
+        .await
+        .expect("a hash");
+    sqlx::query("UPDATE users SET password = $1, has_password = true WHERE id = $2::uuid")
+        .bind(hash)
+        .bind(id)
+        .execute(&mut world.connect().await)
+        .await
+        .expect("the password is stored");
 }
 
 #[given(expr = "I am authenticated as user {string} with id {string}")]
@@ -47,12 +68,14 @@ async fn authenticated_as_user_with_id(world: &mut AppWorld, email: String, id: 
 }
 
 #[given(expr = "I am authenticated as user {string} with role {string}")]
-fn authenticated_as_user_with_role(world: &mut AppWorld, email: String, role: String) {
+async fn authenticated_as_user_with_role(world: &mut AppWorld, email: String, role: String) {
     world.authenticate(Principal {
         email: Some(email),
         id: None,
         role: Some(role),
     });
+    // As the PHP step does, the account of the address exists from now on.
+    current_user_id(world).await;
 }
 
 #[given(expr = "I am authenticated with role {string}")]

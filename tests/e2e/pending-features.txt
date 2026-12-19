@@ -1,10 +1,3 @@
 # The feature files of features/ that are neither enabled nor run yet: the PHP files whose story has not landed. A file that
 # is in neither this list nor enabled-features.txt (a new file, or a planted one) runs, so an undefined step in it fails the
 # run. A story moves its files from here to enabled-features.txt. The last story removes both lists (story 16.5).
-profile_changes_without_password.feature
-social_identity_linking.feature
-two_factor_auth.feature
-user_avatar.feature
-user_graphql_operations.feature
-user_operations.feature
-user_two_factor_enabled.feature

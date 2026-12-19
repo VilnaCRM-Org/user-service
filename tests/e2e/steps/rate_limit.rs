@@ -206,6 +206,16 @@ async fn recovery_codes(world: &mut AppWorld, count: u32) {
     consume_current_user(world, "recovery_codes", count).await;
 }
 
+#[given(expr = "{int} social link start requests have been sent within 1 minute")]
+async fn social_link_start(world: &mut AppWorld, count: u32) {
+    consume_current_user(world, "social_link_start", count).await;
+}
+
+#[given(expr = "{int} social unlink requests have been sent within 1 minute")]
+async fn social_unlink(world: &mut AppWorld, count: u32) {
+    consume_current_user(world, "social_unlink", count).await;
+}
+
 #[given(expr = "{int} signout requests have been sent within 1 minute")]
 async fn sign_out(world: &mut AppWorld, count: u32) {
     consume_current_user(world, "signout", count).await;
