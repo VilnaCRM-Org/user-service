@@ -61,3 +61,53 @@ fn the_item_documents_its_identifier_and_the_statuses() {
         ["200", "401", "403", "404", "406", "500", "default"]
     );
 }
+
+#[test]
+fn only_an_inline_body_of_a_named_post_operation_is_made_optional() {
+    use utoipa::openapi::path::{OperationBuilder, PathItem};
+    use utoipa::openapi::request_body::RequestBodyBuilder;
+    use utoipa::openapi::{Ref, RefOr, Required};
+
+    use super::optional_bodies;
+
+    let required = || {
+        Some(
+            RequestBodyBuilder::new()
+                .required(Some(Required::True))
+                .build(),
+        )
+    };
+    let post = |request_body| {
+        PathItem::new(
+            utoipa::openapi::HttpMethod::Post,
+            OperationBuilder::new().request_body(request_body).build(),
+        )
+    };
+    let mut router = utoipa_axum::router::OpenApiRouter::<()>::new();
+    let paths = &mut router.get_openapi_mut().paths.paths;
+    paths.insert("/named".to_owned(), post(required()));
+    paths.insert("/other".to_owned(), post(required()));
+    let mut referenced = post(required());
+    referenced.post.as_mut().unwrap().request_body =
+        Some(RefOr::Ref(Ref::new("#/components/requestBodies/Shared")));
+    paths.insert("/referenced".to_owned(), referenced);
+    paths.insert(
+        "/read".to_owned(),
+        PathItem::new(
+            utoipa::openapi::HttpMethod::Get,
+            OperationBuilder::new().build(),
+        ),
+    );
+
+    let document = optional_bodies(router, &["/named", "/referenced", "/read"])
+        .get_openapi()
+        .clone();
+    let document = serde_json::to_value(document).unwrap();
+
+    assert!(document["paths"]["/named"]["post"]["requestBody"]["required"].is_null());
+    assert_eq!(
+        document["paths"]["/other"]["post"]["requestBody"]["required"],
+        true
+    );
+    assert!(document["paths"]["/referenced"]["post"]["requestBody"]["$ref"].is_string());
+}
