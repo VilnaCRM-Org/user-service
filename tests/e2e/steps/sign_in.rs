@@ -45,7 +45,7 @@ const TIMING_FLOOR_MS: f64 = 250.0;
 /// The answers of a timing check: the fastest of this many is compared, which keeps one slow
 /// answer (a cold pool, a busy machine) from deciding the check. Each sign-in is one failed
 /// attempt, and the lockout opens at 20 per address, so a scenario with two checks stays far below.
-const TIMING_SAMPLES: usize = 5;
+pub(crate) const TIMING_SAMPLES: usize = 5;
 
 /// What the sign-in steps remember between the steps of a scenario.
 #[derive(Debug, Default)]

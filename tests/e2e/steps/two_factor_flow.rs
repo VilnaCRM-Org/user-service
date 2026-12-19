@@ -22,7 +22,7 @@ use user_domain::user::normalize_email;
 use user_infrastructure::crypto::Argon2RecoveryCodeHasher;
 
 use crate::steps::auth_gate::SECRET;
-use crate::steps::sign_in::{DEFAULT_TOTP_SECRET, totp_code};
+use crate::steps::sign_in::{DEFAULT_TOTP_SECRET, TIMING_SAMPLES, totp_code};
 use crate::world::AppWorld;
 
 /// Where `input.rs` remembers the e-mail address of the account whose recovery codes it created.
@@ -565,15 +565,53 @@ fn stored_values_differ(world: &mut AppWorld, first: String, second: String) {
 
 // Timing.
 
+/// The password of the account that the timing scenario signs in with.
+const TIMING_PASSWORD: &str = "passWORD1";
+
+/// Signs the account of the scenario in again and answers the id of the new pending session.
+///
+/// Every timed answer gets a pending session of its own: a pending session allows only
+/// `MAX_FAILED_ATTEMPTS` failures, and a valid completion consumes it.
+async fn fresh_pending(world: &mut AppWorld) -> String {
+    let email = world
+        .sign_in
+        .email
+        .clone()
+        .expect("a step named the account that signs in");
+    let body = json!({ "email": email, "password": TIMING_PASSWORD });
+    world.set_request_body(body.to_string());
+    world.send("POST", "/api/signin", None, "").await;
+    assert_eq!(world.reply().status, 200, "body: {}", world.reply().body);
+    world.reply().json()["pending_session_id"]
+        .as_str()
+        .expect("the sign-in answers a pending_session_id")
+        .to_owned()
+}
+
+/// Completes the second factor of a new pending session with `code` and answers the time taken.
+async fn timed_completion(world: &mut AppWorld, code: &str, status: u16) -> f64 {
+    let session = fresh_pending(world).await;
+    complete_with(world, &session, code);
+    world.send("POST", "/api/signin/2fa", None, "").await;
+    assert_eq!(world.reply().status, status, "body: {}", world.reply().body);
+    world.reply().elapsed_ms
+}
+
 #[then("the response time should not reveal code validity")]
 async fn time_does_not_reveal_validity(world: &mut AppWorld) {
-    let invalid = world.reply().elapsed_ms;
-    let session = pending(world);
-    let code = totp_code(DEFAULT_TOTP_SECRET, world.now());
-    complete_with(world, &session, &code);
-    world.send("POST", "/api/signin/2fa", None, "").await;
-    assert_eq!(world.reply().status, 200, "body: {}", world.reply().body);
-    let control = world.reply().elapsed_ms;
+    // A single answer is noisy, so the fastest of several answers of each kind is compared, as the
+    // other timing steps do. The invalid answer that the scenario holds is the first sample.
+    let mut invalid = world.reply().elapsed_ms;
+    for _ in 1..TIMING_SAMPLES {
+        invalid = invalid.min(timed_completion(world, "000000", 401).await);
+    }
+    let mut control = f64::INFINITY;
+    for _ in 0..TIMING_SAMPLES {
+        // The replay guard refuses a time step that was accepted: each valid code is of a later one.
+        world.fakes().clock.advance_minutes(1);
+        let code = totp_code(DEFAULT_TOTP_SECRET, world.now());
+        control = control.min(timed_completion(world, &code, 200).await);
+    }
     let allowed = TIMING_FLOOR_MS
         .max(control * TIMING_SHARE)
         .max(invalid * TIMING_SHARE);
