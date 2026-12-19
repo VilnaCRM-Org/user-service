@@ -373,7 +373,7 @@ type completeTwoFactorUserPayload {
 }
 
 "CompleteTwoFactors a AuthPayload."
-type completeTwoFactorUserPayloadData {
+type completeTwoFactorUserPayloadData implements Node {
   _id: String!
   accessToken: String
   challengeId: String
