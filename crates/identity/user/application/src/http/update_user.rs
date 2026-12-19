@@ -11,8 +11,8 @@ pub mod input;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::body::Bytes;
-use axum::extract::{FromRef, FromRequestParts};
+use axum::body::{Body, Bytes};
+use axum::extract::{FromRef, FromRequest as _, FromRequestParts, Request};
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use axum::response::Response;
@@ -115,15 +115,21 @@ impl UserPatchDto {
 }
 
 /// The body of a request, read after the record: the problem of a body that is not the expected
-/// JSON is the same as for every other operation.
+/// JSON is the same as for every other operation, the 415 problem of a media type that is not JSON
+/// included.
 ///
 /// # Errors
 ///
-/// The 400 problem of a body that is not JSON or does not fit `T`.
-pub fn parse_body<T: DeserializeOwned>(body: &Bytes) -> Result<T, Problem> {
-    Json::<T>::from_bytes(body)
-        .map(|Json(value)| value)
-        .map_err(Problem::from)
+/// The 415 problem of a request without a JSON media type, the 400 problem of a body that is not
+/// JSON or does not fit `T`.
+pub async fn parse_body<T: DeserializeOwned>(
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Result<T, Problem> {
+    let mut request = Request::new(Body::from(body.clone()));
+    *request.headers_mut() = headers.clone();
+    let Json(value) = Json::<T>::from_request(request, &()).await?;
+    Ok(value)
 }
 
 /// Reads the record that is updated for `caller`.
@@ -210,7 +216,7 @@ pub async fn apply(
 /// # Errors
 ///
 /// 406 for a format other than JSON and JSON-LD, 404 when nobody has the identifier, 403 for the
-/// record of another user, 400 for a body that is not the expected JSON, a null or blank field or
+/// record of another user, 415 for a body of another media type, 400 for a body that is not the expected JSON, a null or blank field or
 /// a wrong current password, 422 for input that breaks a rule, 401 or 403 when the step-up of an
 /// address change fails.
 #[utoipa::path(
@@ -233,6 +239,7 @@ pub async fn apply(
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
+        (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -245,7 +252,7 @@ pub async fn update_user_http(
 ) -> Result<Response, UpdateRejection> {
     let format = Format::negotiate(&headers)?;
     let target = read_target(&queries, &principal, &id).await?;
-    let dto: UserPatchDto = parse_body(&body)?;
+    let dto: UserPatchDto = parse_body(&headers, &body).await?;
     let resolved = validated(&queries, &target, Mode::Patch, dto.sent(), dto.first_null()).await?;
     let updated = apply(&queries, &commands, principal, &target, resolved).await?;
     Ok(format.item(&updated))

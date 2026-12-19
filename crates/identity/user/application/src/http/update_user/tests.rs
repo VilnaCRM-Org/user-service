@@ -279,3 +279,59 @@ async fn a_failing_lookup_of_the_address_is_a_500() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(buses.dispatched().len(), 0);
 }
+
+#[rstest::rstest]
+#[case::plain_text(Some("text/plain"))]
+#[case::xml(Some("application/xml"))]
+#[case::form(Some("application/x-www-form-urlencoded"))]
+#[case::none(None)]
+#[tokio::test]
+async fn a_body_that_is_not_json_by_media_type_is_a_415(#[case] content_type: Option<&str>) {
+    let buses = Arc::new(Buses::new());
+    let (router, _document) = router::<UpdateState>().split_for_parts();
+    let mut request = Request::builder()
+        .method(Method::PATCH)
+        .uri(format!("/users/{OWNER}"))
+        .extension(principal());
+    if let Some(content_type) = content_type {
+        request = request.header(header::CONTENT_TYPE, content_type);
+    }
+
+    let response = router
+        .with_state(UpdateState::over(&buses))
+        .oneshot(
+            request
+                .body(Body::from(json!({"initials": "New Name"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let problem: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(problem["status"], 415);
+    assert_eq!(buses.dispatched().len(), 0);
+}
+
+#[tokio::test]
+async fn the_record_is_read_before_the_media_type_is_checked() {
+    let mut buses = Buses::new();
+    buses.read = Err(UserReadError::NotFound);
+    let (router, _document) = router::<UpdateState>().split_for_parts();
+    let request = Request::builder()
+        .method(Method::PATCH)
+        .uri(format!("/users/{OWNER}"))
+        .header(header::CONTENT_TYPE, "text/plain")
+        .extension(principal())
+        .body(Body::from("{}"))
+        .unwrap();
+
+    let response = router
+        .with_state(UpdateState::over(&Arc::new(buses)))
+        .oneshot(request)
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}

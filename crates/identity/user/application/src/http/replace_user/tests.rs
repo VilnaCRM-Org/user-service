@@ -92,3 +92,37 @@ async fn a_missing_user_is_a_404_before_the_body_is_read() {
 
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[rstest::rstest]
+#[case::plain_text(Some("text/plain"))]
+#[case::xml(Some("application/xml"))]
+#[case::form(Some("application/x-www-form-urlencoded"))]
+#[case::none(None)]
+#[tokio::test]
+async fn a_body_that_is_not_json_by_media_type_is_a_415(#[case] content_type: Option<&str>) {
+    let buses = Arc::new(Buses::new());
+    let (router, _document) = router::<UpdateState>().split_for_parts();
+    let mut request = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/users/{OWNER}"))
+        .extension(Principal::new(
+            OWNER.to_owned(),
+            None,
+            vec![ROLE_USER.to_owned()],
+        ));
+    if let Some(content_type) = content_type {
+        request = request.header(header::CONTENT_TYPE, content_type);
+    }
+
+    let response = router
+        .with_state(UpdateState::over(&buses))
+        .oneshot(request.body(Body::from(full())).unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let problem: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(problem["status"], 415);
+    assert_eq!(buses.dispatched().len(), 0);
+}
