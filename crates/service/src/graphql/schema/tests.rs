@@ -10,6 +10,24 @@ fn the_sdl_is_the_documented_schema() {
 }
 
 #[test]
+fn the_sdl_lists_the_root_types_first() {
+    let text = sdl();
+    let query = text.find("type Query {").expect("the SDL has a Query");
+    let mutation = text
+        .find("type Mutation {")
+        .expect("the SDL has a Mutation");
+
+    assert!(text.starts_with("\"Query root.\"\ntype Query {"));
+    assert!(query < mutation);
+    assert!(
+        mutation
+            < text
+                .find("type AuthPayload ")
+                .expect("the SDL has AuthPayload")
+    );
+}
+
+#[test]
 fn the_sdl_has_the_platform_artefacts_of_the_php_snapshot() {
     let text = sdl();
     let snapshot = include_str!("../../../../../.github/graphql-spec/spec");

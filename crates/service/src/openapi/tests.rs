@@ -660,7 +660,7 @@ fn documents_the_response_content_types_of_the_php_contract() {
 }
 
 #[test]
-fn the_token_request_documents_a_null_member_as_the_absent_one_it_is() {
+fn the_token_request_documents_no_null_member_as_the_service_refuses_it() {
     let json = json_document();
     let members = &json["paths"]["/api/oauth/token"]["post"]["requestBody"]["content"]["application/json"]
         ["schema"]["properties"];
@@ -673,11 +673,7 @@ fn the_token_request_documents_a_null_member_as_the_absent_one_it_is() {
         "refresh_token",
         "scope",
     ] {
-        assert_eq!(
-            members[member]["type"],
-            json!(["string", "null"]),
-            "{member}"
-        );
+        assert_eq!(members[member]["type"], json!("string"), "{member}");
     }
 }
 
@@ -721,28 +717,46 @@ fn a_member_the_rules_refuse_to_miss_is_required(
 #[rstest]
 #[case("EmptyResponse.PasskeySignUpCompleteDto")]
 #[case("EmptyResponse.PasskeySignInCompleteDto")]
-fn the_credential_of_a_passkey_is_an_object_without_a_bound_of_the_php_contract(
-    #[case] schema: &str,
-) {
+fn the_credential_of_a_passkey_is_an_object_with_a_member(#[case] schema: &str) {
     let json = json_document();
     let credential = &json["components"]["schemas"][schema]["properties"]["credential"];
 
     assert_eq!(credential["type"], "object");
-    assert!(credential.get("minProperties").is_none());
+    assert_eq!(credential["minProperties"], 1);
     assert!(credential["description"].is_string());
 }
 
 #[test]
-fn the_social_callback_documents_the_parameters_without_the_bounds_the_php_contract_lacks() {
+fn the_requests_state_the_bounds_the_handlers_enforce() {
+    let json = json_document();
+    let schemas = &json["components"]["schemas"];
+    let token = &schemas["User.ConfirmUserDto.jsonMergePatch"]["properties"]["token"];
+    let initials = &schemas["User.UserRegisterDto"]["properties"]["initials"];
+
+    assert_eq!(token["minLength"], 1);
+    assert_eq!(token["pattern"], "^[^\\u0000]+$");
+    assert_eq!(initials["pattern"], "^(?!\\d)[^\\u0000]*\\S[^\\u0000]*$");
+}
+
+#[test]
+fn the_social_callback_documents_the_text_parameters_without_the_nul_character() {
     let json = json_document();
     let parameters = json["paths"]["/api/auth/social/{provider}/callback"]["get"]["parameters"]
         .as_array()
         .unwrap();
     let find = |name: &str| parameters.iter().find(|p| p["name"] == name).unwrap();
 
-    for name in ["state", "code", "error", "oauth_flow_binding"] {
-        assert_eq!(find(name)["schema"], json!({"type": "string"}), "{name}");
+    for name in ["state", "code", "error"] {
+        assert_eq!(
+            find(name)["schema"],
+            json!({"type": "string", "pattern": "^[^\\u0000]+$"}),
+            "{name}"
+        );
     }
+    assert_eq!(
+        find("oauth_flow_binding")["schema"],
+        json!({"type": "string"})
+    );
     assert_eq!(find("state")["required"], true);
     assert_eq!(find("oauth_flow_binding")["in"], "cookie");
     assert_eq!(find("oauth_flow_binding")["required"], true);

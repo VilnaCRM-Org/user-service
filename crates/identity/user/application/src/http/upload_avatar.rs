@@ -128,7 +128,7 @@ async fn part(
     summary = "Uploads or replaces the profile photo",
     description = "Owner-only. Send a multipart/form-data request with one file part named \"avatar\". The type is detected from the file bytes (JPEG, PNG or WebP only), the size and the pixel dimensions are limited, and the image is re-encoded to a 512x512 WebP without any metadata (EXIF/GPS included). A previous photo is deleted.",
     params(
-        ("id" = String, Path, description = "User identifier")
+        ("id" = String, Path, description = "User identifier", pattern = r"^[^\u0000]+$")
     ),
     request_body(content = inline(AvatarUpload), content_type = "multipart/form-data"),
     responses(

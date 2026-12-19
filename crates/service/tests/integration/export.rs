@@ -7,7 +7,7 @@ use crate::support::{Scratch, stderr};
 
 #[rstest]
 #[case("openapi-export", "openapi: 3.1.0\n")]
-#[case("graphql-export", "type AuthPayload implements Node {\n")]
+#[case("graphql-export", "\"Query root.\"\ntype Query {\n")]
 #[case("routes-export", "{\n")]
 fn twenty_runs_with_an_empty_environment_are_byte_identical(
     #[case] command: &str,

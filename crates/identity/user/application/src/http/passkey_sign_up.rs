@@ -47,11 +47,15 @@ pub struct PasskeySignUpOptionsBody {
     pub email: String,
     /// The initials of the owner.
     #[serde(default)]
-    #[schema(required = true, max_length = 255, pattern = r"^(?!\d).*\S.*$")]
+    #[schema(
+        required = true,
+        max_length = 255,
+        pattern = r"^(?!\d)[^\u0000]*\S[^\u0000]*$"
+    )]
     pub initials: String,
     /// The name the authenticator shows; the initials when blank.
     #[serde(default)]
-    #[schema(max_length = 255)]
+    #[schema(max_length = 255, pattern = r"^[^\u0000]*$")]
     pub display_name: String,
 }
 
@@ -62,7 +66,12 @@ pub struct PasskeySignUpOptionsBody {
 pub struct PasskeySignUpCompleteBody {
     /// The identifier of the challenge that the first step answered.
     #[serde(default)]
-    #[schema(required = true, min_length = 1, max_length = 255)]
+    #[schema(
+        required = true,
+        min_length = 1,
+        max_length = 255,
+        pattern = r"^[^\u0000]+$"
+    )]
     pub challenge_id: String,
     /// The credential the authenticator made, as the browser produced it.
     #[serde(default = "no_credential", deserialize_with = "collection")]
@@ -70,7 +79,7 @@ pub struct PasskeySignUpCompleteBody {
     pub credential: Value,
     /// The name of the credential.
     #[serde(default)]
-    #[schema(max_length = 100)]
+    #[schema(max_length = 100, pattern = r"^[^\u0000]*$")]
     pub label: String,
     /// Whether to stay signed in for longer.
     #[serde(default)]
@@ -86,11 +95,12 @@ impl std::fmt::Debug for PasskeySignUpCompleteBody {
     }
 }
 
-/// The schema of a credential that is an object, with `description`. The rule of `Count` that asks
-/// for a member is the check of the handler; the contract states no bound, as the PHP one.
+/// The schema of a credential that is an object with at least one member, with `description`. The
+/// handler answers 422 for an empty object (the rule of `Count`), so the contract states the bound.
 pub(crate) fn non_empty_object(description: &str) -> utoipa::openapi::Object {
     utoipa::openapi::ObjectBuilder::new()
         .schema_type(utoipa::openapi::Type::Object)
+        .min_properties(Some(1))
         .description(Some(description))
         .build()
 }

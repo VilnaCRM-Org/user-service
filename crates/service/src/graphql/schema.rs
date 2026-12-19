@@ -61,17 +61,42 @@ pub fn builder_for(introspection: bool) -> SchemaBuilder<Query, Mutation, EmptyS
     }
 }
 
-/// The schema definition language of the schema, sorted so that it is byte-stable (AD-17).
+/// The root types, in the order that the SDL lists them first, as the PHP snapshot does.
+const ROOT_TYPES: [&str; 2] = ["type Query {", "type Mutation {"];
+
+/// Moves the definitions of the root types to the head of `sdl`, `Query` first, and keeps the
+/// order of every other definition. A definition is a block between blank lines; the description
+/// of a root type travels with it.
+fn roots_first(sdl: &str) -> String {
+    let blocks: Vec<&str> = sdl.split("\n\n").collect();
+    let is_root = |block: &str, root: &str| block.lines().any(|line| line == root);
+    let mut ordered: Vec<&str> = Vec::with_capacity(blocks.len());
+    for root in ROOT_TYPES {
+        ordered.extend(blocks.iter().copied().filter(|block| is_root(block, root)));
+    }
+    ordered.extend(
+        blocks
+            .iter()
+            .copied()
+            .filter(|block| !ROOT_TYPES.iter().any(|root| is_root(block, root))),
+    );
+    ordered.join("\n\n")
+}
+
+/// The schema definition language of the schema, sorted so that it is byte-stable (AD-17), with
+/// the root types first.
 #[must_use]
 pub fn sdl() -> String {
-    builder().finish().sdl_with_options(
-        SDLExportOptions::new()
-            .sorted_fields()
-            .sorted_arguments()
-            .sorted_enum_items()
-            .prefer_single_line_descriptions()
-            .use_space_ident()
-            .indent_width(2),
+    roots_first(
+        &builder().finish().sdl_with_options(
+            SDLExportOptions::new()
+                .sorted_fields()
+                .sorted_arguments()
+                .sorted_enum_items()
+                .prefer_single_line_descriptions()
+                .use_space_ident()
+                .indent_width(2),
+        ),
     )
 }
 

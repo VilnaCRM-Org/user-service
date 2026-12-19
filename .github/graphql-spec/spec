@@ -1,3 +1,148 @@
+"Query root."
+type Query {
+  authPayload(id: ID!): AuthPayload
+  authPayloads(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
+    "Returns the first n elements from the list."
+    first: Int,
+    "Returns the last n elements from the list."
+    last: Int
+  ): AuthPayloadCursorConnection
+  emptyResponse(id: ID!): EmptyResponse
+  emptyResponses(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
+    "Returns the first n elements from the list."
+    first: Int,
+    "Returns the last n elements from the list."
+    last: Int
+  ): EmptyResponseCursorConnection
+  healthCheck(id: ID!): HealthCheck
+  healthChecks(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
+    "Returns the first n elements from the list."
+    first: Int,
+    "Returns the last n elements from the list."
+    last: Int
+  ): HealthCheckCursorConnection
+  meUser: User
+  "Fetches an object given its ID."
+  node(
+    "ID of the object."
+    id: ID!
+  ): Node
+  """
+  Read model of a linked social provider, as shown to its owner.
+  
+  It deliberately carries neither the provider account id nor any token.
+  """
+  socialIdentities(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
+    "Returns the first n elements from the list."
+    first: Int,
+    "Returns the last n elements from the list."
+    last: Int
+  ): SocialIdentityCursorConnection
+  """
+  Read model of a linked social provider, as shown to its owner.
+  
+  It deliberately carries neither the provider account id nor any token.
+  """
+  socialIdentity(id: ID!): SocialIdentity
+  user(id: ID!): User
+  users(
+    "Returns the elements in the list that come after the specified cursor."
+    after: String,
+    "Returns the elements in the list that come before the specified cursor."
+    before: String,
+    "Returns the first n elements from the list."
+    first: Int,
+    "Returns the last n elements from the list."
+    last: Int
+  ): UserCursorConnection
+}
+
+"Mutation root."
+type Mutation {
+  "CancelEmailChanges a User."
+  cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload
+  "CompleteTwoFactors a AuthPayload."
+  completeTwoFactorUser(input: completeTwoFactorUserInput!): completeTwoFactorUserPayload
+  "ConfirmEmailChanges a User."
+  confirmEmailChangeUser(input: confirmEmailChangeUserInput!): confirmEmailChangeUserPayload
+  "ConfirmPasswordResets a User."
+  confirmPasswordResetUser(input: confirmPasswordResetUserInput!): confirmPasswordResetUserPayload
+  "ConfirmTwoFactors a AuthPayload."
+  confirmTwoFactorUser(input: confirmTwoFactorUserInput!): confirmTwoFactorUserPayload
+  "Confirms a User."
+  confirmUser(input: confirmUserInput!): confirmUserPayload
+  "Creates a EmptyResponse."
+  createEmptyResponse(input: createEmptyResponseInput!): createEmptyResponsePayload
+  "Creates a HealthCheck."
+  createHealthCheck(input: createHealthCheckInput!): createHealthCheckPayload
+  "Creates a User."
+  createUser(input: createUserInput!): createUserPayload
+  "Deletes a EmptyResponse."
+  deleteEmptyResponse(input: deleteEmptyResponseInput!): deleteEmptyResponsePayload
+  "Deletes a HealthCheck."
+  deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
+  "Deletes a User."
+  deleteUser(input: deleteUserInput!): deleteUserPayload
+  "DisableTwoFactors a AuthPayload."
+  disableTwoFactorUser(input: disableTwoFactorUserInput!): disableTwoFactorUserPayload
+  "Verifies WebAuthn attestation and stores a passkey for the authenticated user."
+  passkeyRegistrationCompleteUser(input: passkeyRegistrationCompleteUserInput!): passkeyRegistrationCompleteUserPayload
+  "Creates WebAuthn public key creation options for the authenticated user."
+  passkeyRegistrationOptionsUser(input: passkeyRegistrationOptionsUserInput!): passkeyRegistrationOptionsUserPayload
+  "Verifies WebAuthn assertion and returns authentication data."
+  passkeySignInCompleteUser(input: passkeySignInCompleteUserInput!): passkeySignInCompleteUserPayload
+  "Creates WebAuthn public key request options for passkey sign-in."
+  passkeySignInOptionsUser(input: passkeySignInOptionsUserInput!): passkeySignInOptionsUserPayload
+  "Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
+  passkeySignUpCompleteUser(input: passkeySignUpCompleteUserInput!): passkeySignUpCompleteUserPayload
+  "Creates WebAuthn public key creation options for a new passkey-backed account."
+  passkeySignUpOptionsUser(input: passkeySignUpOptionsUserInput!): passkeySignUpOptionsUserPayload
+  "RefreshTokens a AuthPayload."
+  refreshTokenUser(input: refreshTokenUserInput!): refreshTokenUserPayload
+  "RegenerateRecoveryCodess a AuthPayload."
+  regenerateRecoveryCodesUser(input: regenerateRecoveryCodesUserInput!): regenerateRecoveryCodesUserPayload
+  "RemoveAvatars a User."
+  removeAvatarUser(input: removeAvatarUserInput!): removeAvatarUserPayload
+  "RequestPasswordResets a User."
+  requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
+  "ResendEmailTos a User."
+  resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
+  "SetPasswords a User."
+  setPasswordUser(input: setPasswordUserInput!): setPasswordUserPayload
+  "SetupTwoFactors a AuthPayload."
+  setupTwoFactorUser(input: setupTwoFactorUserInput!): setupTwoFactorUserPayload
+  "SignIns a AuthPayload."
+  signInUser(input: signInUserInput!): signInUserPayload
+  "SignOutAlls a AuthPayload."
+  signOutAllUser(input: signOutAllUserInput!): signOutAllUserPayload
+  "SignOuts a AuthPayload."
+  signOutUser(input: signOutUserInput!): signOutUserPayload
+  "UnlinkSocialIdentitys a AuthPayload."
+  unlinkSocialIdentityUser(input: unlinkSocialIdentityUserInput!): unlinkSocialIdentityUserPayload
+  "Updates a EmptyResponse."
+  updateEmptyResponse(input: updateEmptyResponseInput!): updateEmptyResponsePayload
+  "Updates a HealthCheck."
+  updateHealthCheck(input: updateHealthCheckInput!): updateHealthCheckPayload
+  "Updates a User."
+  updateUser(input: updateUserInput!): updateUserPayload
+}
+
 type AuthPayload implements Node {
   "The IRI of the resource."
   id: ID!
@@ -106,155 +251,10 @@ type HealthCheckPageInfo {
 "The `Iterable` scalar type represents an array or a Traversable with any kind of data."
 scalar Iterable
 
-"Mutation root."
-type Mutation {
-  "CancelEmailChanges a User."
-  cancelEmailChangeUser(input: cancelEmailChangeUserInput!): cancelEmailChangeUserPayload
-  "CompleteTwoFactors a AuthPayload."
-  completeTwoFactorUser(input: completeTwoFactorUserInput!): completeTwoFactorUserPayload
-  "ConfirmEmailChanges a User."
-  confirmEmailChangeUser(input: confirmEmailChangeUserInput!): confirmEmailChangeUserPayload
-  "ConfirmPasswordResets a User."
-  confirmPasswordResetUser(input: confirmPasswordResetUserInput!): confirmPasswordResetUserPayload
-  "ConfirmTwoFactors a AuthPayload."
-  confirmTwoFactorUser(input: confirmTwoFactorUserInput!): confirmTwoFactorUserPayload
-  "Confirms a User."
-  confirmUser(input: confirmUserInput!): confirmUserPayload
-  "Creates a EmptyResponse."
-  createEmptyResponse(input: createEmptyResponseInput!): createEmptyResponsePayload
-  "Creates a HealthCheck."
-  createHealthCheck(input: createHealthCheckInput!): createHealthCheckPayload
-  "Creates a User."
-  createUser(input: createUserInput!): createUserPayload
-  "Deletes a EmptyResponse."
-  deleteEmptyResponse(input: deleteEmptyResponseInput!): deleteEmptyResponsePayload
-  "Deletes a HealthCheck."
-  deleteHealthCheck(input: deleteHealthCheckInput!): deleteHealthCheckPayload
-  "Deletes a User."
-  deleteUser(input: deleteUserInput!): deleteUserPayload
-  "DisableTwoFactors a AuthPayload."
-  disableTwoFactorUser(input: disableTwoFactorUserInput!): disableTwoFactorUserPayload
-  "Verifies WebAuthn attestation and stores a passkey for the authenticated user."
-  passkeyRegistrationCompleteUser(input: passkeyRegistrationCompleteUserInput!): passkeyRegistrationCompleteUserPayload
-  "Creates WebAuthn public key creation options for the authenticated user."
-  passkeyRegistrationOptionsUser(input: passkeyRegistrationOptionsUserInput!): passkeyRegistrationOptionsUserPayload
-  "Verifies WebAuthn assertion and returns authentication data."
-  passkeySignInCompleteUser(input: passkeySignInCompleteUserInput!): passkeySignInCompleteUserPayload
-  "Creates WebAuthn public key request options for passkey sign-in."
-  passkeySignInOptionsUser(input: passkeySignInOptionsUserInput!): passkeySignInOptionsUserPayload
-  "Verifies WebAuthn attestation, creates the account, stores the passkey, and returns authentication data."
-  passkeySignUpCompleteUser(input: passkeySignUpCompleteUserInput!): passkeySignUpCompleteUserPayload
-  "Creates WebAuthn public key creation options for a new passkey-backed account."
-  passkeySignUpOptionsUser(input: passkeySignUpOptionsUserInput!): passkeySignUpOptionsUserPayload
-  "RefreshTokens a AuthPayload."
-  refreshTokenUser(input: refreshTokenUserInput!): refreshTokenUserPayload
-  "RegenerateRecoveryCodess a AuthPayload."
-  regenerateRecoveryCodesUser(input: regenerateRecoveryCodesUserInput!): regenerateRecoveryCodesUserPayload
-  "RemoveAvatars a User."
-  removeAvatarUser(input: removeAvatarUserInput!): removeAvatarUserPayload
-  "RequestPasswordResets a User."
-  requestPasswordResetUser(input: requestPasswordResetUserInput!): requestPasswordResetUserPayload
-  "ResendEmailTos a User."
-  resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
-  "SetPasswords a User."
-  setPasswordUser(input: setPasswordUserInput!): setPasswordUserPayload
-  "SetupTwoFactors a AuthPayload."
-  setupTwoFactorUser(input: setupTwoFactorUserInput!): setupTwoFactorUserPayload
-  "SignIns a AuthPayload."
-  signInUser(input: signInUserInput!): signInUserPayload
-  "SignOutAlls a AuthPayload."
-  signOutAllUser(input: signOutAllUserInput!): signOutAllUserPayload
-  "SignOuts a AuthPayload."
-  signOutUser(input: signOutUserInput!): signOutUserPayload
-  "UnlinkSocialIdentitys a AuthPayload."
-  unlinkSocialIdentityUser(input: unlinkSocialIdentityUserInput!): unlinkSocialIdentityUserPayload
-  "Updates a EmptyResponse."
-  updateEmptyResponse(input: updateEmptyResponseInput!): updateEmptyResponsePayload
-  "Updates a HealthCheck."
-  updateHealthCheck(input: updateHealthCheckInput!): updateHealthCheckPayload
-  "Updates a User."
-  updateUser(input: updateUserInput!): updateUserPayload
-}
-
 "A node, according to the Relay specification."
 interface Node {
   "The id of this node."
   id: ID!
-}
-
-"Query root."
-type Query {
-  authPayload(id: ID!): AuthPayload
-  authPayloads(
-    "Returns the elements in the list that come after the specified cursor."
-    after: String,
-    "Returns the elements in the list that come before the specified cursor."
-    before: String,
-    "Returns the first n elements from the list."
-    first: Int,
-    "Returns the last n elements from the list."
-    last: Int
-  ): AuthPayloadCursorConnection
-  emptyResponse(id: ID!): EmptyResponse
-  emptyResponses(
-    "Returns the elements in the list that come after the specified cursor."
-    after: String,
-    "Returns the elements in the list that come before the specified cursor."
-    before: String,
-    "Returns the first n elements from the list."
-    first: Int,
-    "Returns the last n elements from the list."
-    last: Int
-  ): EmptyResponseCursorConnection
-  healthCheck(id: ID!): HealthCheck
-  healthChecks(
-    "Returns the elements in the list that come after the specified cursor."
-    after: String,
-    "Returns the elements in the list that come before the specified cursor."
-    before: String,
-    "Returns the first n elements from the list."
-    first: Int,
-    "Returns the last n elements from the list."
-    last: Int
-  ): HealthCheckCursorConnection
-  meUser: User
-  "Fetches an object given its ID."
-  node(
-    "ID of the object."
-    id: ID!
-  ): Node
-  """
-  Read model of a linked social provider, as shown to its owner.
-  
-  It deliberately carries neither the provider account id nor any token.
-  """
-  socialIdentities(
-    "Returns the elements in the list that come after the specified cursor."
-    after: String,
-    "Returns the elements in the list that come before the specified cursor."
-    before: String,
-    "Returns the first n elements from the list."
-    first: Int,
-    "Returns the last n elements from the list."
-    last: Int
-  ): SocialIdentityCursorConnection
-  """
-  Read model of a linked social provider, as shown to its owner.
-  
-  It deliberately carries neither the provider account id nor any token.
-  """
-  socialIdentity(id: ID!): SocialIdentity
-  user(id: ID!): User
-  users(
-    "Returns the elements in the list that come after the specified cursor."
-    after: String,
-    "Returns the elements in the list that come before the specified cursor."
-    before: String,
-    "Returns the first n elements from the list."
-    first: Int,
-    "Returns the last n elements from the list."
-    last: Int
-  ): UserCursorConnection
 }
 
 """

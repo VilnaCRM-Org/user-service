@@ -40,7 +40,7 @@ pub struct UserRegisterDto {
     #[schema(
         required = true,
         max_length = 255,
-        pattern = r"^(?!\d).*\S.*$",
+        pattern = r"^(?!\d)[^\u0000]*\S[^\u0000]*$",
         example = "Create User"
     )]
     pub initials: String,
@@ -50,7 +50,7 @@ pub struct UserRegisterDto {
         required = true,
         min_length = 8,
         max_length = 64,
-        pattern = r"^(?=.*[0-9])(?=.*[A-Z]).{8,64}$",
+        pattern = r"^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$",
         example = "CreatePass1!"
     )]
     pub password: String,

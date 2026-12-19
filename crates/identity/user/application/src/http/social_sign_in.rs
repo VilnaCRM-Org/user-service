@@ -74,7 +74,7 @@ where
     tag = "OAuth",
     summary = "Start social OAuth flow",
     description = "Creates an OAuth state record, sets the flow-binding cookie, and redirects the client to the selected provider.",
-    params(("provider" = String, Path, description = "Supported social OAuth provider.", example = "github")),
+    params(("provider" = String, Path, description = "Supported social OAuth provider.", pattern = r"^[^\u0000]+$", example = "github")),
     responses(
         (status = 302, description = "Redirect to the external social provider."),
         (status = 400, description = "RFC 7807 problem response.", body = SocialProblem, content_type = "application/problem+json"),
@@ -137,10 +137,10 @@ fn redirect(state: &SocialSignInState, location: &str, binding: &str) -> Respons
     summary = "Handle social OAuth callback",
     description = "Consumes the OAuth state, exchanges the provider code, requires the flow-binding cookie from the initiate redirect, and returns either tokens or a pending 2FA session. A link flow started by a signed-in user redirects to the frontend with a result code instead and issues no tokens.",
     params(
-        ("provider" = String, Path, description = "Supported social OAuth provider.", example = "github"),
-        ("code" = Option<String>, Query, description = "Authorization code received from the provider. Absent when the user refused the consent screen.", example = "provider-code-123"),
-        ("error" = Option<String>, Query, description = "Sent by the provider instead of `code` when the user refuses the consent screen (`access_denied`). Any other value is rejected as missing parameters.", example = "access_denied"),
-        ("state" = String, Query, description = "OAuth state value received from the provider.", example = "state-123"),
+        ("provider" = String, Path, description = "Supported social OAuth provider.", pattern = r"^[^\u0000]+$", example = "github"),
+        ("code" = Option<String>, Query, description = "Authorization code received from the provider. Absent when the user refused the consent screen.", pattern = r"^[^\u0000]+$", example = "provider-code-123"),
+        ("error" = Option<String>, Query, description = "Sent by the provider instead of `code` when the user refuses the consent screen (`access_denied`). Any other value is rejected as missing parameters.", pattern = r"^[^\u0000]+$", example = "access_denied"),
+        ("state" = String, Query, description = "OAuth state value received from the provider.", pattern = r"^[^\u0000]+$", example = "state-123"),
         ("oauth_flow_binding" = String, Cookie, description = "The flow-binding cookie that the initiate redirect set; a callback without it is rejected as missing parameters.", example = "binding-123"),
     ),
     responses(

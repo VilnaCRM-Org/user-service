@@ -35,24 +35,32 @@ pub struct UserPutDto {
     pub email: Option<String>,
     /// The initials of the owner.
     #[serde(default)]
-    #[schema(max_length = 255, pattern = r"^(?!\d).*\S.*$", example = "Update User")]
+    #[schema(
+        max_length = 255,
+        pattern = r"^(?!\d)[^\u0000]*\S[^\u0000]*$",
+        example = "Update User"
+    )]
     pub initials: Option<String>,
     /// The current password.
     #[serde(default, rename = "oldPassword")]
-    #[schema(max_length = 255, pattern = r"\S", example = "Password1!")]
+    #[schema(
+        max_length = 255,
+        pattern = r"^[^\u0000]*\S[^\u0000]*$",
+        example = "Password1!"
+    )]
     pub old_password: Option<String>,
     /// The new password.
     #[serde(default, rename = "newPassword")]
     #[schema(
         max_length = 64,
-        pattern = r"^(?=.*[0-9])(?=.*[A-Z]).{8,64}$",
+        pattern = r"^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$",
         example = "Password1!"
     )]
     pub new_password: Option<String>,
     /// The second-factor code, for a change of the address of an account with two-factor
     /// authentication.
     #[serde(default, rename = "twoFactorCode")]
-    #[schema(max_length = 32, example = "123456")]
+    #[schema(max_length = 32, pattern = r"^[^\u0000]*$", example = "123456")]
     pub two_factor_code: Option<String>,
 }
 
