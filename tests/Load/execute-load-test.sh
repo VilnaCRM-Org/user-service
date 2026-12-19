@@ -32,13 +32,21 @@ fi
 # The scenarios that wait for a mail read it from the Mailpit of the isolated environment.
 export MAILPIT_PORT="${MAILPIT_PORT:-${LOAD_TEST_MAILPIT_PORT:-18025}}"
 
+# The scenarios that seed accounts through the batch endpoint need a service token: it is minted from the keys of the
+# isolated environment (serviceToken, when set, is used as it is). Without either, the scenarios that need it fail
+# with their own message.
+if [[ -n "${serviceToken:-}" || -n "${LOAD_TEST_PROJECT:-}" ]]; then
+  serviceToken="$("${LOAD_DIR}/mint-service-token.sh")"
+  export serviceToken
+fi
+
 echo "Executing load test for scenario: ${scenario}"
 echo "Options - Smoke: ${run_smoke}, Average: ${run_average}, Stress: ${run_stress}, Spike: ${run_spike}"
 
 mkdir -p "${LOAD_DIR}/results"
 
 docker run --rm --network host --user "$(id -u):$(id -g)" \
-  -v "${LOAD_DIR}:/loadTests" -e API_HOST -e API_PORT -e MAILPIT_PORT \
+  -v "${LOAD_DIR}:/loadTests" -e API_HOST -e API_PORT -e MAILPIT_PORT -e serviceToken \
   -e K6_WEB_DASHBOARD=true -e K6_WEB_DASHBOARD_PORT=-1 -e K6_WEB_DASHBOARD_PERIOD=1s \
   -e K6_WEB_DASHBOARD_EXPORT="/loadTests/results/${html_prefix}${scenario}.html" \
   "${K6_IMAGE}" run --summary-trend-stats='avg,min,med,max,p(95),p(99)' "/loadTests/scripts/${scenario}.js" \
