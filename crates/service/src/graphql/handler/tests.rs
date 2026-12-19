@@ -323,3 +323,22 @@ async fn the_verified_principal_of_the_request_is_extracted() {
 async fn a_request_without_a_principal_is_anonymous() {
     assert_eq!(principal_of(post_json("{}")).await, MaybePrincipal(None));
 }
+
+#[rstest]
+#[case::literal(
+    r#"{"query":"mutation { createUser(input: {email: \"a@b.c\", initials: \"A\\u0000B\", password: \"x\"}) { user { id } } }"}"#,
+    "query"
+)]
+#[case::variable(
+    r#"{"query":"query($n: String!) { __type(name: $n) { name } }","variables":{"n":"A\u0000B"}}"#,
+    "variables.n"
+)]
+#[tokio::test]
+async fn a_nul_in_a_literal_or_a_variable_is_a_422_problem(#[case] body: &str, #[case] path: &str) {
+    let response = send(post_json(body)).await;
+
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let problem = json_of(response).await;
+    assert_eq!(problem["violations"][0]["propertyPath"], path);
+    assert_eq!(problem["violations"][0]["code"], "TEXT_CONTAINS_NUL");
+}
