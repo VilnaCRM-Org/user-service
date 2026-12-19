@@ -607,7 +607,7 @@ PROBE
   [[ -n "${output}" ]]
   # FR111: the assistant runs each gate of the verification list without a prompt.
   for target in ${output}; do
-    jq -e --arg entry "Bash(make ${target}:*)" '.permissions.allow | index($entry) != null' .claude/settings.json >/dev/null \
+    jq -e --arg entry "Bash(make ${target})" '.permissions.allow | index($entry) != null' .claude/settings.json >/dev/null \
       || missing+=" ${target}"
   done
   assert_equal "${missing}" ''
