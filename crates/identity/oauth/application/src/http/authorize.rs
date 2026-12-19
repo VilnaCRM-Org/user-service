@@ -69,7 +69,8 @@ struct AuthorizeError {
     error: String,
     /// What is wrong.
     error_description: String,
-    /// What to check, when the service has something to add.
+    /// What to check, when the service has something to add; the key is omitted, never null.
+    #[schema(nullable = false)]
     hint: Option<String>,
 }
 
