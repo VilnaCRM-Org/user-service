@@ -16,9 +16,32 @@ services:
     volumes:
       - load_test_keys:/secrets
     restart: 'no'
+  # The OAuth client of the `oauth` load scenario (`clientID` and `clientSecret` of tests/Load/config.json.dist; the
+  # secret is stored as its SHA-256). The production image has no command that creates a client.
+  seed-oauth-client:
+    image: postgres:${DB_VERSION:-19}-alpine
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: ${DB_PASSWORD:-local-dev-only}
+    command:
+      - psql
+      - --host=database
+      - --username=${DB_USER:-app}
+      - --dbname=${DB_NAME:-app}
+      - --set=ON_ERROR_STOP=1
+      - --command=INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, active, allow_plain_text_pkce) VALUES ('ID123', 'ClientName', '64340506142b0e1babcb02c342d76a854469d5d61edf4bd6cb1c249ac009726e', '["https://example.com"]', '["client_credentials"]', '[]', true, false) ON CONFLICT DO NOTHING
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'
   app:
     depends_on:
       keygen:
+        condition: service_completed_successfully
+      seed-oauth-client:
         condition: service_completed_successfully
     volumes:
       - load_test_keys:/run/secrets:ro
@@ -26,6 +49,7 @@ services:
       APP_ENV: test
       # Test-only key: 32 bytes in base64 (the letter a 32 times).
       TWO_FACTOR_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+      MAIL_PAYLOAD_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
       # Schemathesis sends bodies just over the default 64 KiB limit, which answers 413 (an answer the snapshot does not
       # document); the limit is raised for the run only.
       HTTP_MAX_BODY_BYTES: '1048576'
@@ -62,6 +86,46 @@ services:
     ports: !override
       - '127.0.0.1:${LOAD_TEST_APP_PORT:-18081}:8081'
     restart: 'no'
+  # The workers that the mail scenarios and the soak run need: the outbox relay turns the events of the requests into
+  # Kafka messages and mail intents, and the mail relay sends the mails that the scenarios read from Mailpit. They run
+  # the image of the app against the same stand-ins.
+  outbox-relay:
+    image: ${APP_IMAGE:-service:prod}
+    command: ['outbox-relay']
+    depends_on:
+      app:
+        condition: service_healthy
+    environment: &worker-environment
+      APP_ENV: test
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
+      VALKEY_URL: redis://valkey:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      AVATAR_S3_ENDPOINT: http://minio:9000
+      AVATAR_S3_BUCKET: ${AVATAR_S3_BUCKET:-avatars}
+      AVATAR_S3_USE_PATH_STYLE: 'true'
+      AVATAR_S3_ACCESS_KEY_ID: ${OBJECT_STORE_USER:-users-dev}
+      AVATAR_S3_SECRET_ACCESS_KEY: ${OBJECT_STORE_PASSWORD:-local-dev-only}
+      MAIL_PAYLOAD_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'
+  mail-relay:
+    image: ${APP_IMAGE:-service:prod}
+    command: ['mail-relay']
+    depends_on:
+      app:
+        condition: service_healthy
+    environment: *worker-environment
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'
   database:
     ports: !reset []
     restart: 'no'
@@ -72,7 +136,9 @@ services:
     ports: !reset []
     restart: 'no'
   mailpit:
-    ports: !reset []
+    # The mail scenarios of tests/Load read the mails that the mail relay sends through the web API of Mailpit.
+    ports: !override
+      - '127.0.0.1:${LOAD_TEST_MAILPIT_PORT:-18025}:8025'
     restart: 'no'
   minio:
     ports: !reset []

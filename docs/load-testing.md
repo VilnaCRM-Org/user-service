@@ -90,6 +90,8 @@ One row per measurement. Add a row for every new measurement; do not overwrite o
 | `make spike-load-tests` | every scenario, spike profile |
 | `make load-tests` | every scenario, all four profiles |
 | `make execute-load-tests-script scenario=health runAverage=false runStress=false runSpike=false` | one scenario; every profile runs unless its switch (`runSmoke`, `runAverage`, `runStress`, `runSpike`) is set to `false`, so this example runs the smoke profile only; the selected profiles run one after the other with the pause `delayBetweenScenarios` between them, also when a profile in the middle is switched off |
+| `make soak-load-tests` | the soak flows in rounds, memory sampled after each round (see below) |
+| `make restart-load-test` | restarts the app under load and fails when an accepted request is lost |
 | `make lint-load-tests` | ESLint and Prettier on the load-test JavaScript |
 
 Every run writes one self-contained HTML dashboard to `tests/Load/results/<prefix><scenario>.html` and prints K6's end-of-run summary with the statistics `avg,min,med,max,p(95),p(99)`. The prefixes are `smoke-`, `average-`, `stress-`, `spike-` and `all-`; a run of `make execute-load-tests-script` has none. The directory is git-ignored apart from its `.gitignore`. CI uploads it as the artifact `load-test-results` (14 days).
@@ -110,6 +112,18 @@ A scenario is one script and one configuration entry; no runner needs an edit.
 Only the four budget values of the shipped configuration are protected in `config.json.dist`, and `utils/thresholdsBuilder.js` is protected as a file: run `make validate-configuration` when you change either.
 
 The assistant skill `load-testing` shows the same steps with the example resource as its illustration.
+
+## The scenarios
+
+`tests/Load/scripts` holds one script for each operation of the PHP service's load suite, 56 in all: the REST operations, the GraphQL operations, the OAuth and passkey routes, the documentation routes and `health`. Each has the four profiles in `config.json.dist`, a p99 budget (`threshold`, the PHP suite's value) and a p95 budget. The p95 budget is `p95` of the profile when it states one, otherwise 70% of its p99 budget, so that a slow median cannot hide behind a generous tail. The error budget is the checks rate (above 99%) of `utils/thresholdsBuilder.js`; scenarios that expect an error status (the unauthenticated routes expect 401) check that status, and K6's own `http_req_failed` is not a budget there.
+
+The scenarios that need accounts create them in `setup()` through `POST /api/users/batch` with a service token (`serviceToken`, a JWT signed with the key of the environment; `execute-load-test.sh` and `run-soak-flow.sh` mint it from the isolated environment), sign them in when the scenario needs tokens, and hand them to the iterations as setup data; nothing is written to disk, so the stock K6 image is enough. The scenarios that read mails (`confirmUser`, `resetPasswordConfirm`, the GraphQL equivalents) read them from the web API of Mailpit, published on `LOAD_TEST_MAILPIT_PORT` (default `18025`) of the isolated environment, after `setup()` has waited for a quiet mailbox, so that the mails of an earlier step cannot be taken for their own. The isolated environment runs the `outbox-relay` and `mail-relay` workers for them.
+
+## Soak and restart
+
+`tests/Load/soak` holds the long-running flows: `avatar` (upload and delete), `emailChange`, `graphqlErrors`, `mailFlow` (registrations and password resets, which feed the outbox relay and the mail relay) and `socialLink`. `make soak-load-tests` (or `tests/Load/run-soak.sh [scenario...]`) runs each of them in rounds (`SOAK_ROUNDS`, default 6; `SOAK_DURATION`, default 60 seconds at `SOAK_RPS`, default 10) and reads the resident memory of `app`, `outbox-relay` and `mail-relay` after each round. The first two rounds are warm-up. The run fails when a flow crosses its thresholds, when a target grows by more than 8 MiB from one round to the next, or by more than 32 MiB over the rounds after the warm-up. The samples go to `tests/Load/results/soak.csv`.
+
+`make restart-load-test` restarts the `app` of the isolated environment 15 seconds into a 40-second sign-in load and fails when a request that the service accepted gets no answer (a reset, an end of stream, a timeout or a 5xx; `lost_requests` of `soak/restartUnderLoad.js`). A request that finds nothing listening is refused, not lost, and is counted as `refused_requests`: the service drains in-flight requests within the 15 seconds of `stop_grace_period`, and the client retries what was refused.
 
 ## The isolated environment
 

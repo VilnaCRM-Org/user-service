@@ -267,6 +267,7 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `BREAKING_CHANGE_APPROVED` | empty | `true` waives the approval of a breaking API change (set by CI from the label) | none |
 | `LOAD_TEST_PROJECT` | `$(PROJECT_NAME)-load` | exported; compose project of the isolated production-image environment | none |
 | `LOAD_TEST_APP_PORT` | `18081` | exported; host port of the service in that environment | none |
+| `LOAD_TEST_MAILPIT_PORT` | `18025` | exported; host port of the web API of Mailpit in that environment, read by the mail scenarios of `tests/Load` | none |
 | `SCHEMATHESIS_URL` | `http://localhost:$(LOAD_TEST_APP_PORT)` | target of Schemathesis; when the caller sets it nothing is started | `SCHEMATHESIS_URL` |
 | `scenario` | empty | parameter of `execute-load-tests-script` | `scenario` |
 | `runSmoke` | `true` | parameter of `execute-load-tests-script` | `runSmoke` |
