@@ -11,4 +11,3 @@ two_factor_auth.feature
 user_avatar.feature
 user_graphql_operations.feature
 user_operations.feature
-user_two_factor_enabled.feature
