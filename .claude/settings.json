@@ -55,6 +55,7 @@
       "Bash(make graphql-diff)",
       "Bash(make schemathesis-validate)",
       "Bash(make smoke-load-tests)",
+      "Bash(make service-checks)",
       "Bash(make pre-commit)",
       "Bash(make pre-push)",
       "Bash(make check-commit-message)",
