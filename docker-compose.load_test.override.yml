@@ -45,7 +45,13 @@ services:
     volumes:
       - ./tests/schemathesis/provider_stub.py:/stub/provider_stub.py:ro
     healthcheck:
-      test: ['CMD', 'python', '-c', "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/github/token')"]
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/github/token')",
+        ]
       interval: 5s
       timeout: 3s
       retries: 10
