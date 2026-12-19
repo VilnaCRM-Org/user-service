@@ -3,3 +3,22 @@
 #   # <date of acceptance>: <reason>. Review by <review date, at most three months later>.
 #   <commit>:<file>:<rule>:<line>      (history finding) or <file>:<rule>:<line> (working file)
 # A real secret is never accepted: revoke and rotate it, then remove it from the history.
+
+# 2026-12-19: the APP_SECRET value is a development-secret case of a configuration test that must be rejected. Review by 2027-03-19.
+crates/service/tests/integration/check_config.rs:generic-api-key:139
+# 2026-12-19: a JWT with an empty signature, a negative scenario; it holds no key. Review by 2027-03-19.
+features/jwt_validation.feature:jwt:173
+# 2026-12-19: the test key pairs of tests/support/fixtures/jwt, used by the tests and the development override only. Review by 2027-03-19.
+tests/support/fixtures/jwt/other-private.pem:private-key:1
+tests/support/fixtures/jwt/private.pem:private-key:1
+# 2026-12-19: a commit hash of the run summary, not a credential. Review by 2027-03-19.
+specs/passkey-authentication/run-summary.md:generic-api-key:163
+# 2026-12-19: the example token, secret and refresh-token values of the generated OpenAPI contract and its copy. Review by 2027-03-19.
+.github/openapi-spec/spec.yaml:generic-api-key:1564
+.github/openapi-spec/spec.yaml:generic-api-key:1565
+.github/openapi-spec/spec.yaml:generic-api-key:1665
+.github/openapi-spec/spec.yaml:generic-api-key:1668
+deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1564
+deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1565
+deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1665
+deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1668

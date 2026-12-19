@@ -22,6 +22,7 @@ teardown() {
 
 # Edits a flag file: `edit FILE PYTHON` runs PYTHON with the parsed document in `d` and writes it back.
 edit() {
+  require_command python3
   python3 -c 'import sys, yaml
 path = sys.argv[1]
 d = yaml.safe_load(open(path))
@@ -45,6 +46,7 @@ sign_record() {
 }
 
 @test "the exposure flag is off by default and declares the ladder" {
+  require_command python3
   run python3 -c 'import sys, yaml
 f = yaml.safe_load(open(sys.argv[1]))["user-service.k8s-exposure"]
 print(f["defaultRule"]["variation"], ",".join(str(x) for x in f["metadata"]["exposureLadder"]))' "${REPO_ROOT}/deploy/flags/prod.yaml"
