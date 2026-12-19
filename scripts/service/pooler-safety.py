@@ -75,6 +75,10 @@ def scan_rust(path):
     source = RUST_COMMENT.sub(blank, path.read_text(encoding="utf-8"))
     for match in LITERAL.finditer(source):
         literal = match.group(2) if match.group(2) is not None else match.group(3)
+        # A literal that starts with a blank continues a statement that concat! joins (`" SET revoked = TRUE"` after
+        # `"UPDATE "`); a statement of its own starts with its keyword.
+        if literal[:1].isspace():
+            continue
         line = source.count("\n", 0, match.start()) + 1
         for offset, statement in sql_statements(literal):
             yield from violations_of(statement, line + offset - 1)

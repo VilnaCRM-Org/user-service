@@ -56,6 +56,7 @@ make build-prod-image
 make image-scan
 make schemathesis-validate
 make smoke-load-tests
+make service-checks
 make bats
 ```
 

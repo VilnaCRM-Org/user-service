@@ -8,6 +8,7 @@ A service that adds pull-request workflows of its own lists their jobs in a seco
 
 - [Required status checks](#required-status-checks)
 - [Merging](#merging)
+- [Environments](#environments)
 - [Release identity](#release-identity)
 - [Private vulnerability reporting](#private-vulnerability-reporting)
 - [Review App](#review-app)
@@ -102,13 +103,29 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 | `docs-check` | Documentation drift | G26 | yes |
 | `architecture-model` | Architecture model | G27 | yes |
 
+### `service.yml` (Service)
+
+| Job | Check name | Gate | Required |
+| --- | --- | --- | --- |
+| `changes` | Changes (Service) | none | yes |
+| `service-checks` | Service checks | `make service-checks`: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags lint, gate lanes, chart tests, promtool, route drift | yes |
+
+### `supply-chain.yml` (Supply chain)
+
+| Job | Check name | Gate | Required |
+| --- | --- | --- | --- |
+| `dependency-review` | Dependency review | blocks a pull request that adds a vulnerable dependency | yes |
+| `cargo-audit` | Advisory audit | `cargo audit --deny warnings` | yes |
+
 The jobs that are not required have a reason:
 
 - `mutation-plan` sizes the matrix of the mutation run and `mutation-shard` is one slice of it; their aggregator `mutation-tests` fails when any shard fails.
 - `bats-group` is one of six groups of the Bats suite; its aggregator `bats` fails when any group fails.
 - `clippy-sarif-upload` and `codeql` publish findings to code scanning. They are not gates, and they are skipped where code scanning is not available (see [Code scanning](#code-scanning)).
 
-The workflows `release.yml`, `template-sync-app.yml`, `template-sync-pat.yml` and `scheduled.yml` do not run on pull requests, so they have no status check. A failed scheduled run is a failed workflow run with GitHub's standard notification; no issue is opened automatically.
+The jobs of `supply-chain.yml` named `dependency-policy` and `secrets-scan` run only on the daily schedule, and `dependency-review` only on pull requests. `cargo-audit` runs on all three.
+
+The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `template-sync-pat.yml`, `coverage.yml` and `scheduled.yml` do not run on pull requests, so they have no status check. A failed scheduled run is a failed workflow run with GitHub's standard notification; no issue is opened automatically.
 
 ## Merging
 
@@ -117,9 +134,24 @@ The workflows `release.yml`, `template-sync-app.yml`, `template-sync-pat.yml` an
 - Require branches to be up to date before merging, so that the required checks ran on the merged result.
 - Delete head branches after merge.
 
+## Environments
+
+A secret that a repository stores for all workflows is readable by any workflow file on any branch that is pushed to the repository, because the branch brings its own copy of the file. An `if:` on the ref inside the workflow is no protection: the branch edits it away. The boundary is a GitHub Environment, whose deployment-branch rule is applied by GitHub before the job starts. Create these three Environments under Settings, Environments, and store the secrets of the table in the Environment, never as repository secrets:
+
+| Environment | Used by | Secrets | Deployment branches |
+| --- | --- | --- | --- |
+| `release` | job `release` of `release.yml` and of `release-image.yml` | `VILNACRM_APP_ID`, `VILNACRM_APP_PRIVATE_KEY` | selected branches: `main` only |
+| `template-sync` | job `sync` of `template-sync-app.yml` | `VILNACRM_APP_ID`, `VILNACRM_APP_PRIVATE_KEY` | selected branches: `main` only |
+| `coverage` | job `coverage` of `coverage.yml` | `CODECOV_TOKEN` | selected branches: `main` only |
+
+- Set "Deployment branches and tags" to "Selected branches and tags" and add the single rule `main`. Add no tag rule.
+- Required reviewers are optional. Add them to `release` when a person should approve every release; the release then waits for the approval.
+- The jobs keep the condition `github.ref == 'refs/heads/main'` as defence in depth.
+- No job of a pull-request workflow names an Environment, reads a secret, grants a write scope (but `security-events: write` of the SARIF upload jobs) or keeps the credentials of the checkout. `make secret-isolation` (part of `make service-checks`) checks this statically on every workflow, and fails when a job that reads a secret or keeps credentials runs in no Environment or has no `main` condition.
+
 ## Release identity
 
-`release.yml` pushes a release commit and a tag to `main` with the token of a GitHub App. Branch protection on `main` must let that App push without a pull request: add the App to the list of identities that may bypass the pull-request requirement, or the equivalent allowance of your protection model. The release commit carries `[skip ci]`, so it starts no workflow. Creating the App, its permissions and its two secrets are described in `.github/AUTORELEASE.md`.
+`release.yml` pushes a release commit and a tag to `main` with the token of a GitHub App, and then starts `release-image.yml` for the tag. That workflow builds the production image natively on `ubuntu-24.04` and `ubuntu-24.04-arm` (the arm runner is free in a public repository and a paid runner in a private one), publishes the index `linux/amd64` + `linux/arm64` to `ghcr.io/<owner>/<repository>:<version>`, signs it keylessly with cosign and attaches a provenance attestation and an SPDX SBOM attestation. It uses no cloud credential; the token of the run needs only `packages: write`. Enable "Read and write permissions" for packages of the repository if your organisation restricts them. Branch protection on `main` must let that App push without a pull request: add the App to the list of identities that may bypass the pull-request requirement, or the equivalent allowance of your protection model. The release commit carries `[skip ci]`, so it starts no workflow. Creating the App, its permissions and its two secrets are described in `.github/AUTORELEASE.md`.
 
 Without the App and its secrets the release job succeeds with a notice and nothing is released.
 
@@ -137,9 +169,9 @@ The file is the PHP template's `.coderabbit.yaml` unchanged (FR97). The test "FR
 
 | Name | Kind | Used by | When absent |
 | --- | --- | --- | --- |
-| `VILNACRM_APP_ID`, `VILNACRM_APP_PRIVATE_KEY` | secrets | `release.yml`, `template-sync-app.yml` | the job succeeds with a notice; nothing is released or synchronised |
+| `VILNACRM_APP_ID`, `VILNACRM_APP_PRIVATE_KEY` | Environment secrets (`release`, `template-sync`) | `release.yml`, `template-sync-app.yml` | the job succeeds with a notice; nothing is released or synchronised |
 | `PERSONAL_ACCESS_TOKEN` | secret | `template-sync-pat.yml` | the job succeeds with a notice |
-| `CODECOV_TOKEN` | secret | job `tests` | the upload step is skipped with a notice; the coverage gate is unaffected |
+| `CODECOV_TOKEN` | Environment secret (`coverage`) | job `coverage` of `coverage.yml`, on pushes to `main` | the upload step is skipped with a notice; the coverage gate is unaffected |
 | `CODE_SCANNING_ENABLED` | repository variable | `clippy-sarif-upload`, `codeql` and the scheduled `code-scanning` job | unset: published in a public repository, skipped with a notice in a private one |
 | `GITHUB_TOKEN` | automatic | every workflow | not a setting; it is read-only except where a job states otherwise |
 
@@ -165,6 +197,8 @@ Only maintainers should be allowed to apply the two approval labels. A label app
 
 Two jobs publish findings to code scanning: `clippy-sarif-upload` (the Clippy findings) and `codeql` (CodeQL for Rust and for the workflow files), and the scheduled run repeats both. The jobs that execute the code of a pull request never publish: they hand their findings to a separate job.
 
+The two publishing jobs are the only pull-request jobs with a write scope: `security-events: write`, next to `contents: read` and `actions: read`. They upload SARIF and nothing else: no secret, no Environment, no persisted credential. `make secret-isolation` allows exactly this scope for a job that has a CodeQL `analyze` or `upload-sarif` step and refuses any other write scope in a pull-request job.
+
 - Leave the CodeQL "default setup" switched off. The workflow `security.yml` runs CodeQL itself, and a second setup publishes the same findings twice and conflicts with the advanced configuration.
 - In a public repository code scanning is always available and nothing needs to be set.
 - In a private repository that has code scanning (GitHub Advanced Security), create the repository variable `CODE_SCANNING_ENABLED` with the value `true`.
@@ -180,8 +214,6 @@ The template does not ship the following. Each is a decision for the owners of a
 - Auto-merge for pull requests whose required checks passed.
 - A stale bot for abandoned issues and pull requests.
 - OSSF Scorecard, to publish a supply-chain score.
-- Multi-architecture container images (the images of the template are built for the architecture of the runner).
-- Image publishing with an SBOM and provenance attestation.
 - Stored performance baselines and a trend comparison of the load tests.
 - An automatic issue for a failed scheduled run.
 - Automatic updates of the versions in `make/tool-versions.mk` (a maintainer reviews it, see `docs/operations.md`).
