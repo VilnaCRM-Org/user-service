@@ -5,7 +5,6 @@ cookie_security.feature
 password_reset_auth_integration.feature
 profile_changes_without_password.feature
 session_lifecycle.feature
-social_identity_linking.feature
 token_refresh.feature
 user_avatar.feature
 user_graphql_operations.feature

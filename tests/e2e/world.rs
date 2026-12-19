@@ -143,6 +143,9 @@ pub(crate) struct Principal {
     pub(crate) role: Option<String>,
 }
 
+/// The owner of the sessions that forged tokens name, a user that no scenario signs in as.
+const FORGED_TOKENS_USER: &str = "e2e-forged-tokens";
+
 /// The session every signed-in scenario user holds.
 const SESSION_ID: &str = "e2e-session";
 
@@ -568,10 +571,12 @@ impl AppWorld {
         } = outgoing;
         let url = self.database_url().await;
         if self.authorization.is_some() || self.principal.is_some() {
-            open_session(&url, SESSION_ID).await;
+            open_session(&url, SESSION_ID, FORGED_TOKENS_USER).await;
         }
         if let Some(principal) = self.principal_with_id().await {
-            open_session(&url, &principal.session_id()).await;
+            // The session belongs to the account the token names, as the session of a sign-in does.
+            let owner = principal.id.as_deref().unwrap_or(FORGED_TOKENS_USER);
+            open_session(&url, &principal.session_id(), owner).await;
         }
         let mut config = base_config();
         config.database.url = url;
@@ -692,9 +697,10 @@ fn derived_id(text: &str) -> String {
 }
 
 /// Opens, once, a session that the forged tokens of the steps name, so that the access token of
-/// such a request meets an active session as the PHP test context creates one. It belongs to a
-/// user that no scenario signs in as, and a revoked one stays revoked.
-async fn open_session(url: &str, session_id: &str) {
+/// such a request meets an active session as the PHP test context creates one. The session of a signed-in
+/// scenario user belongs to its account, any other to a user that no scenario signs in as; a revoked one
+/// stays revoked.
+async fn open_session(url: &str, session_id: &str, user_id: &str) {
     let options = PgConnectOptions::from_str(url).expect("the scenario database url");
     let mut connection = options
         .connect()
@@ -702,10 +708,11 @@ async fn open_session(url: &str, session_id: &str) {
         .expect("connect to the scenario database");
     sqlx::query(
         "INSERT INTO auth_sessions (id, user_id, ip_address, user_agent, created_at, expires_at, remember_me) \
-         VALUES ($1, 'e2e-forged-tokens', '127.0.0.1', 'e2e', now(), TIMESTAMPTZ '2100-01-01 00:00:00+00', false) \
+         VALUES ($1, $2, '127.0.0.1', 'e2e', now(), TIMESTAMPTZ '2100-01-01 00:00:00+00', false) \
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(session_id)
+    .bind(user_id)
     .execute(&mut connection)
     .await
     .expect("open the session");

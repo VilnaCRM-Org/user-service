@@ -152,6 +152,7 @@ fn invalid_bearer(world: &mut AppWorld) {
 }
 
 #[given(expr = "the {string} account {string} is linked to user {string}")]
+#[then(expr = "the {string} account {string} is linked to user {string}")]
 async fn account_is_linked(world: &mut AppWorld, provider: String, code: String, email: String) {
     let id = user_id(world, &email).await;
     let provider_id = account_id(&provider, &code);
@@ -329,6 +330,17 @@ fn identity_provider_is(world: &mut AppWorld, provider: String) {
         json.pointer("/data/socialIdentity/provider")
             .and_then(Value::as_str),
         Some(provider.as_str()),
+        "body: {}",
+        world.reply().body
+    );
+}
+
+#[then(expr = "the graphql error status should be {string}")]
+fn quoted_error_status_is(world: &mut AppWorld, status: String) {
+    let json = world.reply().json();
+    assert_eq!(
+        json.pointer("/errors/0/extensions/status"),
+        Some(&json!(status.parse::<u16>().expect("a status code"))),
         "body: {}",
         world.reply().body
     );

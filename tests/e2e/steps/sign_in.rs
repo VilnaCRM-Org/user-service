@@ -216,7 +216,7 @@ async fn user_exists(world: &mut AppWorld, email: String, password: String) {
     let id = UuidV7Generator.generate().to_string();
     sqlx::query(
         "INSERT INTO users (id, email, normalized_email, initials, password, confirmed, has_password) \
-         VALUES ($1::uuid, $2, $3, 'TU', $4, true, true)",
+         VALUES ($1::uuid, $2, $3, 'TU', $4, false, true)",
     )
     .bind(id)
     .bind(&email)
