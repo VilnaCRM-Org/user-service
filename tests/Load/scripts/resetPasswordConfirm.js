@@ -17,8 +17,9 @@ const authFlowUtils = new AuthFlowUtils(utils);
 let users = [];
 
 export function setup() {
-  // The confirmation mails of the new accounts arrive first; the scenario reads only its own reset mails.
-  const preparedUsers = insertUsersUtils.prepareUsers();
+  // Every confirmation mail of the new accounts must arrive before the mailbox is emptied: a late one
+  // would take a place before the reset mails, which the scenario reads by their position.
+  const preparedUsers = insertUsersUtils.prepareUsers({ freshEmails: true });
   mailCatcherUtils.waitForQuietMailbox();
   mailCatcherUtils.clearMessages();
 
