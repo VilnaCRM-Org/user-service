@@ -26,4 +26,5 @@ pub(crate) mod social;
 mod social_identity;
 pub(crate) mod token_refresh;
 mod two_factor;
+mod user_operations;
 mod users;

@@ -211,6 +211,13 @@ pub(crate) struct Draft {
     pub(crate) mutation: Option<String>,
     /// The selection of the `GraphQL` operation.
     pub(crate) selection: Vec<String>,
+    /// The `GraphQL` query field and its arguments, such as `user(id: "...")`; it wins over
+    /// the mutation when a step put both together.
+    pub(crate) query: Option<String>,
+    /// The values that the user of the answer must carry for the fields the scenario selected.
+    pub(crate) expected: Vec<(String, String)>,
+    /// The id of a user and the password hash that a step remembered for it.
+    pub(crate) remembered_hash: Option<(String, String)>,
 }
 
 /// One instance per scenario; cucumber builds it with `Default`.

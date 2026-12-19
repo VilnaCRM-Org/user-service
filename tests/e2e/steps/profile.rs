@@ -31,7 +31,7 @@ use crate::world::{AppWorld, base_config};
 const SESSION_ID: &str = "e2e-session";
 /// The recovery code that a user with two-factor authentication holds, and that the steps send as
 /// the valid code.
-const RECOVERY_CODE: &str = "ABCD-EFGH";
+pub(crate) const RECOVERY_CODE: &str = "ABCD-EFGH";
 /// How old the session of a sign-in is that "has not completed high-trust re-auth recently".
 const STALE: Duration = Duration::from_mins(10);
 
