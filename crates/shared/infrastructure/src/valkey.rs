@@ -187,8 +187,8 @@ impl ValkeyStore {
     }
 
     /// Runs `call` on the connection, within the command timeout. A failure or a timeout drops the
-    /// connection and is reported as unavailable. A connection-level failure of a command that may be
-    /// `Repeat::Idempotent` is retried once on a fresh connection.
+    /// connection and is reported as unavailable. A lost connection or a timeout of a command that
+    /// may be `Repeat::Idempotent` is retried once on a fresh connection; an error reply is not.
     async fn run<T: FromRedisValue>(
         &self,
         repeat: Repeat,
@@ -199,12 +199,11 @@ impl ValkeyStore {
             let (generation, connection) = self.connected().await?;
             let answered =
                 tokio::time::timeout(self.settings.command_timeout, call.send(connection)).await;
-            let failure = match answered {
+            let reply = match answered {
                 Ok(Ok(value)) => return Ok(value),
-                outcome => outcome.ok().and_then(Result::err),
+                failed => failed,
             };
-            let retry =
-                failure.is_some_and(|error| error.is_io_error() || error.is_connection_dropped());
+            let retry = reply.map_or(true, |failed| failed.is_err_and(|error| is_lost(&error)));
             self.forget(generation).await;
             if !(retry && may_retry) {
                 return Err(self.unavailable());
@@ -360,6 +359,12 @@ impl KeyValueStore for ValkeyStore {
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
         self.remove(key).await
     }
+}
+
+/// Whether `error` means the connection was lost or the reply did not come in time, rather than an
+/// error reply of the server.
+fn is_lost(error: &redis::RedisError) -> bool {
+    error.is_io_error() || error.is_connection_dropped() || error.is_timeout()
 }
 
 #[cfg(test)]

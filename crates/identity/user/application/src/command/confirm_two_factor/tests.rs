@@ -79,6 +79,8 @@ async fn the_confirmation_leaves_the_time_step_to_the_first_sign_in() {
     let rig = Parts::started().rig();
     rig.confirm.confirm(&caller(), CODE).await.unwrap();
 
+    let enabled = rig.enrollment.enabled.lock().unwrap().clone();
+    assert_eq!(enabled[0].user.last_accepted_totp_timestep, None);
     assert_eq!(*rig.store.last_step.lock().unwrap(), None);
 }
 

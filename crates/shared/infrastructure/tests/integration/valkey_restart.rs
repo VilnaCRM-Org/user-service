@@ -229,7 +229,7 @@ async fn a_script_that_times_out_is_not_retried() {
 
     let answered = store.increment_with_window("k", TTL).await;
 
-    assert!(answered.is_err(), "a silent server answered {answered:?}");
+    assert_eq!(answered.err(), Some(UNAVAILABLE));
     assert_eq!(server.seen("EVALSHA"), 1);
     assert_eq!(server.seen("EVAL"), 0);
 }

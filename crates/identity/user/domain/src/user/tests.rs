@@ -416,10 +416,11 @@ fn setting_the_avatar_returns_the_previous_key() {
 
 #[test]
 fn two_factor_can_be_enabled_and_disabled_with_its_state() {
-    let mut user = user();
+    let mut state = record();
+    state.last_accepted_totp_timestep = Some(10);
+    let mut user = User::restore(state);
     user.set_two_factor_secret(Some("encrypted".to_owned()));
     user.enable_two_factor(context());
-    user.record_accepted_totp_timestep(10);
 
     assert!(user.is_two_factor_enabled());
     assert_eq!(user.two_factor_secret(), Some("encrypted"));
@@ -447,25 +448,6 @@ fn turning_two_factor_on_and_off_records_its_events() {
     assert_eq!(
         kinds,
         vec!["user.two_factor_enabled", "user.two_factor_disabled"]
-    );
-}
-
-#[rstest]
-#[case::nothing_accepted_yet(None, 5, false)]
-#[case::older_step(Some(10), 9, true)]
-#[case::same_step(Some(10), 10, true)]
-#[case::newer_step(Some(10), 11, false)]
-fn detects_a_replayed_totp_step(
-    #[case] last: Option<i64>,
-    #[case] candidate: i64,
-    #[case] replay: bool,
-) {
-    let mut state = record();
-    state.last_accepted_totp_timestep = last;
-
-    assert_eq!(
-        User::restore(state).is_totp_timestep_replay(candidate),
-        replay
     );
 }
 
