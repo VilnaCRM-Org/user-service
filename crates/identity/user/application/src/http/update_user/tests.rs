@@ -136,6 +136,7 @@ async fn a_null_field_is_a_400_after_the_validation() {
     for (field, message) in [
         ("email", "email must not be null."),
         ("initials", "initials must not be null."),
+        ("oldPassword", "oldPassword must not be null."),
         ("newPassword", "newPassword must not be null."),
     ] {
         let (status, body, _headers) =

@@ -6,6 +6,9 @@
 //! The command stores a confirmed *actor*, whose address and password the hooks of
 //! `tests/schemathesis/` use to sign in, and a confirmed *target* with a well-known identifier, which
 //! the operations with a `{id}` path parameter act on. Running it again replaces both accounts.
+//!
+//! The fixture hash intentionally uses the compiled Argon2 defaults, not the `PASSWORD_HASH_*` configuration: a
+//! configuration that is not the default only rehashes the password at the first sign-in.
 
 use std::io::Write;
 use std::process::ExitCode;

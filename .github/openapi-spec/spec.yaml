@@ -466,10 +466,8 @@ paths:
                     type: string
                     description: What is wrong.
                   hint:
-                    type:
-                    - string
-                    - 'null'
-                    description: What to check, when the service has something to add.
+                    type: string
+                    description: What to check, when the service has something to add; the key is omitted, never null.
         '401':
           description: Invalid client credentials, or authentication required
           content:
@@ -488,10 +486,8 @@ paths:
                     type: string
                     description: What is wrong.
                   hint:
-                    type:
-                    - string
-                    - 'null'
-                    description: What to check, when the service has something to add.
+                    type: string
+                    description: What to check, when the service has something to add; the key is omitted, never null.
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'

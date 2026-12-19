@@ -45,6 +45,13 @@ async fn it_stores_two_confirmed_accounts_with_a_hashed_password(pool: PgPool) {
     }
 }
 
+async fn hashes(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar("SELECT password FROM users ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn running_it_again_replaces_the_accounts(pool: PgPool) {
     let url = database_url(&pool).await;
@@ -52,11 +59,19 @@ async fn running_it_again_replaces_the_accounts(pool: PgPool) {
     let variables = [("APP_ENV", "test"), ("DATABASE_URL", url.as_str())];
 
     let first = scratch.run(&["seed-schemathesis"], &variables);
+    let before = hashes(&pool).await;
     let second = scratch.run(&["seed-schemathesis"], &variables);
+    let after = hashes(&pool).await;
 
     assert!(first.status.success());
     assert!(second.status.success());
     assert_eq!(users(&pool).await, 2);
+    // The salts of Argon2 differ, so a different hash proves that the rows were rewritten.
+    assert_eq!(before.len(), 2);
+    assert_eq!(after.len(), 2);
+    for (old, new) in before.iter().zip(&after) {
+        assert_ne!(old, new);
+    }
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

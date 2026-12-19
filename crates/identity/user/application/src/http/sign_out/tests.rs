@@ -209,23 +209,13 @@ fn the_router_documents_both_operations_with_the_contract_names() {
 }
 
 #[tokio::test]
-async fn a_body_that_is_not_empty_is_a_400_and_signs_nobody_out() {
+async fn any_body_still_signs_out_because_the_body_is_not_read() {
     let app = app(FakeSignOut::default());
 
     for path in ["/signout", "/signout/all"] {
-        let (response, body) = post_body(&app, path, Some(caller()), "[null]").await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
-        assert!(
-            body.contains("does not accept request body content"),
-            "{path}"
-        );
-        for accepted in ["null", "{}"] {
-            let (response, _) = post_body(&app, path, Some(caller()), accepted).await;
-            assert_eq!(
-                response.status(),
-                StatusCode::NO_CONTENT,
-                "{path} {accepted}"
-            );
+        for body in [r#"{"email":"x"}"#, "[null]", "not json", "null", "{}"] {
+            let (response, _) = post_body(&app, path, Some(caller()), body).await;
+            assert_eq!(response.status(), StatusCode::NO_CONTENT, "{path} {body}");
         }
     }
 }
