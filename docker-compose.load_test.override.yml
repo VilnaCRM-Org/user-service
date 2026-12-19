@@ -47,6 +47,11 @@ services:
       - load_test_keys:/run/secrets:ro
     environment:
       APP_ENV: test
+      # The getAvatar scenario measures the avatar-serving path of the service, which only the local driver has
+      # (production serves avatars from the CDN of AVATAR_PUBLIC_BASE_URL, and the service answers 404 for them).
+      # The directory is a tmpfs, because the root filesystem is read-only.
+      AVATAR_STORAGE_DRIVER: local
+      AVATAR_STORAGE_PATH: /srv/app/var/avatars
       # Test-only key: 32 bytes in base64 (the letter a 32 times).
       TWO_FACTOR_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
       MAIL_PAYLOAD_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
@@ -83,6 +88,7 @@ services:
       USER_COLLECTION_RATE_LIMIT_MAX_REQUESTS: '1000000'
       USER_DELETE_RATE_LIMIT_MAX_REQUESTS: '1000000'
       USER_UPDATE_RATE_LIMIT_MAX_REQUESTS: '1000000'
+    tmpfs: ['/srv/app/var/avatars:uid=10001,gid=10001,mode=0700']
     ports: !override
       - '127.0.0.1:${LOAD_TEST_APP_PORT:-18081}:8081'
     restart: 'no'
