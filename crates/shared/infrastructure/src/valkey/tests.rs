@@ -59,6 +59,16 @@ fn the_debug_text_hides_the_credentials() {
 
     assert!(!text.contains("hunter2"));
     assert!(!format!("{store:?}").contains("hunter2"));
+    assert_eq!(
+        text,
+        "ValkeySettings { connect_timeout: 200ms, command_timeout: 200ms, retry_after: 3s, .. }"
+    );
+    let shown = format!("{store:?}");
+    assert!(
+        shown.starts_with("ValkeyStore { endpoint: Direct("),
+        "{shown}"
+    );
+    assert!(shown.ends_with(", .. }"), "{shown}");
 }
 
 #[tokio::test]

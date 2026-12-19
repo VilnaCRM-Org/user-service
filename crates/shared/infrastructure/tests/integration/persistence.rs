@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use shared_infrastructure::persistence::sweep::sweep;
 use shared_infrastructure::persistence::{MIGRATOR, PostgresSettings, UnitOfWork, connect_lazy};
 use sqlx::pool::PoolConnection;
 use sqlx::{PgPool, Postgres, Row as _};
@@ -244,4 +245,120 @@ async fn statements_work_on_a_pool_without_a_statement_cache() {
             .unwrap();
         assert_eq!(echoed, round);
     }
+}
+
+const SWEEP_STATEMENT: &str = "WITH ran AS (INSERT INTO sweep_runs DEFAULT VALUES) \
+    DELETE FROM sweep_rows WHERE id IN \
+    (SELECT id FROM sweep_rows WHERE seen_at < $1 ORDER BY id LIMIT $2)";
+
+/// Tables with `old` rows older than the cut-off, `young` rows newer than it and a table that
+/// counts the runs of the statement.
+async fn swept_tables(pool: &PgPool, old: i32, young: i32) {
+    sqlx::query("CREATE TABLE sweep_rows (id int PRIMARY KEY, seen_at timestamptz NOT NULL)")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("CREATE TABLE sweep_runs (id serial PRIMARY KEY)")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO sweep_rows SELECT n, CASE WHEN n <= $1 THEN '2000-01-01'::timestamptz \
+         ELSE '2100-01-01'::timestamptz END FROM generate_series(1, $1 + $2) AS n",
+    )
+    .bind(old)
+    .bind(young)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn count(pool: &PgPool, table: &'static str) -> i64 {
+    let sql = if table == "sweep_runs" {
+        "SELECT count(*) FROM sweep_runs"
+    } else {
+        "SELECT count(*) FROM sweep_rows"
+    };
+    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+}
+
+fn cutoff() -> time::OffsetDateTime {
+    time::OffsetDateTime::UNIX_EPOCH
+        .checked_add(time::Duration::days(365 * 80))
+        .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sweep_deletes_every_old_row_in_batches_and_stops_after_the_short_one(pool: PgPool) {
+    swept_tables(&pool, 5, 3).await;
+
+    let deleted = sweep(&pool, SWEEP_STATEMENT, cutoff(), 2).await.unwrap();
+
+    assert_eq!(deleted, 5);
+    assert_eq!(count(&pool, "sweep_rows").await, 3);
+    // Two full batches and a short one: no run is spent on finding out that nothing is left.
+    assert_eq!(count(&pool, "sweep_runs").await, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sweep_whose_last_batch_is_full_asks_once_more_and_stops_at_nothing(pool: PgPool) {
+    swept_tables(&pool, 4, 0).await;
+
+    let deleted = sweep(&pool, SWEEP_STATEMENT, cutoff(), 2).await.unwrap();
+
+    assert_eq!(deleted, 4);
+    assert_eq!(count(&pool, "sweep_runs").await, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sweep_of_nothing_runs_once_and_a_batch_of_zero_ends_after_one_run(pool: PgPool) {
+    swept_tables(&pool, 3, 0).await;
+
+    let none = sweep(&pool, SWEEP_STATEMENT, cutoff(), 0).await;
+    let runs_of_zero = count(&pool, "sweep_runs").await;
+
+    assert_eq!(none.unwrap(), 0);
+    assert_eq!(runs_of_zero, 1);
+    assert_eq!(count(&pool, "sweep_rows").await, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_failing_statement_is_the_error_of_the_sweep(pool: PgPool) {
+    assert!(
+        sweep(
+            &pool,
+            "DELETE FROM no_such_table WHERE $1 < $2",
+            cutoff(),
+            2
+        )
+        .await
+        .is_err()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_rollback_that_the_database_cannot_do_is_an_error(pool: PgPool) {
+    let mut work = UnitOfWork::begin(&pool).await.unwrap();
+    let backend: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(work.connection())
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_terminate_backend($1)")
+        .bind(backend)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for _ in 0..500 {
+        let alive: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE pid = $1")
+            .bind(backend)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        if alive == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    assert!(work.rollback().await.is_err());
 }

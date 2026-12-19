@@ -90,6 +90,7 @@ async fn a_failed_call_drops_its_producer_and_the_next_call_connects_again() {
     let publisher = KrafkaPublisher::on(broker.connector());
 
     let first = bounded_test(publisher.publish(record(Some("k"), "a"))).await;
+    assert!(publisher.producer.lock().await.is_none());
     let second = bounded_test(publisher.publish(record(Some("k"), "b"))).await;
 
     assert_eq!(first, Err(MessagingError::Unavailable));

@@ -1,7 +1,7 @@
 use rstest::rstest;
 use shared_domain::{Arg, Locale};
 
-use super::Message;
+use super::{Message, category};
 
 fn format(source: &str, locale: Locale, args: &[(&str, Arg)]) -> String {
     Message::parse(source).unwrap().format(locale, args)
@@ -127,4 +127,36 @@ fn rejects_a_malformed_message(#[case] source: &str, #[case] reason: &str) {
     assert_eq!(error.reason, reason);
     assert_eq!(error.source_text, source);
     assert!(error.to_string().contains(reason));
+}
+
+#[rstest]
+#[case(1, "one")]
+#[case(21, "one")]
+#[case(101, "one")]
+#[case(11, "many")]
+#[case(111, "many")]
+#[case(2, "few")]
+#[case(3, "few")]
+#[case(4, "few")]
+#[case(22, "few")]
+#[case(104, "few")]
+#[case(12, "many")]
+#[case(13, "many")]
+#[case(14, "many")]
+#[case(112, "many")]
+#[case(0, "many")]
+#[case(5, "many")]
+#[case(100, "many")]
+#[case(-2, "few")]
+fn the_ukrainian_plural_categories_follow_cldr(#[case] value: i64, #[case] expected: &str) {
+    assert_eq!(category(Locale::Uk, value), expected);
+}
+
+#[rstest]
+#[case(1, "one")]
+#[case(-1, "one")]
+#[case(0, "other")]
+#[case(2, "other")]
+fn the_english_plural_categories_follow_cldr(#[case] value: i64, #[case] expected: &str) {
+    assert_eq!(category(Locale::En, value), expected);
 }
