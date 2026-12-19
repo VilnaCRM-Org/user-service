@@ -30,6 +30,7 @@ RUN cargo build --release --locked --package service --bin service \
 
 FROM base AS dev
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3008 # dev stage only, never shipped: tools follow the security updates of the Debian suite, and exact versions would break the build when the mirror drops them
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git jq make xz-utils \
  && rm -rf /var/lib/apt/lists/*
