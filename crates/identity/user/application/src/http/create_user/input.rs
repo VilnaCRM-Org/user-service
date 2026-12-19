@@ -7,6 +7,7 @@
 
 use shared_application::http::problem::Violation;
 use shared_domain::NormalizedEmail;
+use std::cmp::Ordering;
 use user_domain::user::password::MIN_LENGTH as PASSWORD_MIN;
 use user_domain::user::{Initials, InitialsViolation, Password, PasswordViolation};
 
@@ -144,8 +145,10 @@ fn password_violations(password: &str) -> (Option<Password>, Vec<Violation>) {
 
 pub(crate) fn password_rule(rule: PasswordViolation, length: usize) -> Violation {
     let code = match rule {
-        PasswordViolation::Length if length < PASSWORD_MIN => CODE_TOO_SHORT,
-        PasswordViolation::Length => CODE_TOO_LONG,
+        PasswordViolation::Length => match length.cmp(&PASSWORD_MIN) {
+            Ordering::Less => CODE_TOO_SHORT,
+            Ordering::Equal | Ordering::Greater => CODE_TOO_LONG,
+        },
         PasswordViolation::MissingNumber | PasswordViolation::MissingUppercase => CODE_REGEX,
     };
     violation("password", rule.message_key(), code)

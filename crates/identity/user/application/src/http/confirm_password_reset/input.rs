@@ -8,6 +8,7 @@
 //! letter).
 
 use shared_application::http::problem::Violation;
+use std::cmp::Ordering;
 use user_domain::user::Password;
 use user_domain::user::PasswordViolation;
 use user_domain::user::password::MIN_LENGTH as PASSWORD_MIN;
@@ -68,8 +69,10 @@ fn password_violations(password: &str) -> Vec<Violation> {
 
 fn password_rule(rule: PasswordViolation, length: usize) -> Violation {
     let code = match rule {
-        PasswordViolation::Length if length < PASSWORD_MIN => CODE_TOO_SHORT,
-        PasswordViolation::Length => CODE_TOO_LONG,
+        PasswordViolation::Length => match length.cmp(&PASSWORD_MIN) {
+            Ordering::Less => CODE_TOO_SHORT,
+            Ordering::Equal | Ordering::Greater => CODE_TOO_LONG,
+        },
         PasswordViolation::MissingNumber | PasswordViolation::MissingUppercase => CODE_REGEX,
     };
     violation("newPassword", rule.message_key(), code)
