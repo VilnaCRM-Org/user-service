@@ -16,6 +16,7 @@ pub mod resolve;
 
 use std::sync::Arc;
 
+use crate::audit;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Uuid, UuidGenerator};
 use user_domain::access_token::Principal;
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator};
@@ -311,11 +312,8 @@ impl SocialSignInHandler {
     fn audit_signed_in(&self, user: &User, session_id: Uuid, client: &ClientContext) {
         let event = AuditEvent::new(AuditKind::SigninSuccess, AuditSubject::User(user.id()))
             .with_session(session_id);
-        let event = match client.ip_address.parse() {
-            Ok(address) => event.with_client_ip(address),
-            Err(_not_an_address) => event,
-        };
-        self.audit.record(&event);
+        self.audit
+            .record(&audit::from_address(event, &client.ip_address));
     }
 }
 

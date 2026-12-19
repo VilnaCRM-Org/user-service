@@ -1,6 +1,8 @@
 //! Integration tests of the service binary: it is spawned as a process, with a cleared environment.
 
 #[cfg(test)]
+mod audit_redaction;
+#[cfg(test)]
 mod bootstrap;
 #[cfg(test)]
 mod check_config;
@@ -10,6 +12,8 @@ mod event_subscribers;
 mod export;
 #[cfg(test)]
 mod healthcheck;
+#[cfg(test)]
+mod in_process;
 #[cfg(test)]
 mod mail_relay;
 #[cfg(test)]

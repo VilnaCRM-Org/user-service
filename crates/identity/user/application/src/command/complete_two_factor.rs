@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use crate::audit;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock};
 use user_domain::session::{
     ClientContext, MAX_FAILED_ATTEMPTS, PendingTwoFactor, SessionStore, SessionStoreError,
@@ -308,10 +309,7 @@ fn warning_for(remaining: u64) -> Option<String> {
 
 /// The event with the address of the client, when it is one.
 fn with_client(event: AuditEvent, request: &CompleteTwoFactorRequest) -> AuditEvent {
-    match request.client.ip_address.parse::<std::net::IpAddr>() {
-        Ok(address) => event.with_client_ip(address),
-        Err(_not_an_address) => event,
-    }
+    audit::from_address(event, &request.client.ip_address)
 }
 
 #[cfg(test)]

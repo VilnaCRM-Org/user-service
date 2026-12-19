@@ -10,10 +10,10 @@
 pub mod credentials;
 pub mod session;
 
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::audit;
 use shared_domain::{
     AuditEvent, AuditKind, AuditLog, AuditSubject, Metrics, NormalizedEmail, Uuid,
 };
@@ -191,10 +191,7 @@ impl SignInHandler {
 
 /// The event with the address of the client, when it is one.
 pub(crate) fn with_client(event: AuditEvent, request: &SignInRequest) -> AuditEvent {
-    match request.client.ip_address.parse::<IpAddr>() {
-        Ok(address) => event.with_client_ip(address),
-        Err(_not_an_address) => event,
-    }
+    audit::from_address(event, &request.client.ip_address)
 }
 
 /// Who an event about `email` is about when the account does not exist.
