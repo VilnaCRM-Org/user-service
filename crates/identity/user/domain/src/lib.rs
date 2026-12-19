@@ -12,6 +12,7 @@ pub mod deletion;
 pub mod email_change;
 pub mod lockout;
 pub mod mail_records;
+pub mod notification;
 pub mod passkey;
 pub mod password_reset;
 pub mod profile;

@@ -184,10 +184,10 @@ pub async fn passkey_register_options_http(
 ///
 /// # Errors
 ///
-/// 400 for a body that is not the expected JSON or a credential that is not one, 401 without a
-/// token, for a challenge that is not usable or a credential that does not verify, 409 for a
-/// credential that is stored already, 422 for input that breaks a rule, 503 while passkeys are
-/// closed to production traffic.
+/// 415 for a body of another media type, 400 for a body that is not the expected JSON or a
+/// credential that is not one, 401 without a token, for a challenge that is not usable or a
+/// credential that does not verify, 409 for a credential that is stored already, 422 for input that
+/// breaks a rule, 503 while passkeys are closed to production traffic.
 #[utoipa::path(
     post,
     path = "/passkeys/register/complete",

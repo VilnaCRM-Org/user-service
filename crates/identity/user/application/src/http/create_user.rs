@@ -29,6 +29,7 @@ pub struct UserRegisterDto {
     /// The e-mail address of the account.
     #[serde(default)]
     #[schema(
+        required = true,
         format = "email",
         max_length = 255,
         example = "create-user@example.com"
@@ -36,11 +37,17 @@ pub struct UserRegisterDto {
     pub email: String,
     /// The initials of the owner.
     #[serde(default)]
-    #[schema(max_length = 255, pattern = r"^(?!\d).*\S.*$", example = "Create User")]
+    #[schema(
+        required = true,
+        max_length = 255,
+        pattern = r"^(?!\d).*\S.*$",
+        example = "Create User"
+    )]
     pub initials: String,
     /// The password of the account.
     #[serde(default)]
     #[schema(
+        required = true,
         min_length = 8,
         max_length = 64,
         pattern = r"^(?=.*[0-9])(?=.*[A-Z]).{8,64}$",
@@ -79,8 +86,9 @@ pub async fn register(
 ///
 /// # Errors
 ///
-/// 406 for a format other than JSON and JSON-LD, 400 for a body that is not the expected JSON, 422
-/// for input that breaks a rule, 409 for an address that was taken meanwhile.
+/// 415 for a body of another media type, 406 for a format other than JSON and JSON-LD, 400 for a
+/// body that is not the expected JSON, 422 for input that breaks a rule, 409 for an address that was
+/// taken meanwhile.
 #[utoipa::path(
     post,
     path = "/users",
@@ -94,6 +102,8 @@ pub async fn register(
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = Problem, content_type = "application/problem+json"),
+        (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Conflict", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]

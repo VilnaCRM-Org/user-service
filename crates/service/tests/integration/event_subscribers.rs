@@ -22,10 +22,13 @@ use sqlx::PgPool;
 use test_support::clock::FakeClock;
 use test_support::kv::FakeKeyValueStore;
 use test_support::object_store::FakeObjectStore;
+use user_application::subscriber::account_notifications::AccountNotificationSettings;
 use user_domain::confirmation::{ConfirmationToken, Registration, RegistrationStore as _};
 use user_domain::user::{EventContext, Initials, User};
 use user_infrastructure::cache::CachedUserRepository;
-use user_infrastructure::persistence::{PgMailRecords, PgRegistrationStore, PgUserRepository};
+use user_infrastructure::persistence::{
+    PgMailRecords, PgNotificationQueue, PgRegistrationStore, PgUserRepository,
+};
 
 const WINDOW: ProcessedWindow = ProcessedWindow {
     lease: Duration::from_mins(5),
@@ -111,6 +114,11 @@ fn stack(pool: &PgPool) -> Stack {
         store: Arc::<FakeObjectStore>::clone(&store),
         mail_records: Arc::new(PgMailRecords::new(pool.clone())),
         metrics: Arc::<PrometheusMetrics>::clone(&metrics),
+        notifications: Arc::new(PgNotificationQueue::new(pool.clone())),
+        account_notifications: AccountNotificationSettings {
+            enabled: true,
+            topic: "notifications".to_owned(),
+        },
     });
     Stack {
         log: PgProcessedMessages::new(pool.clone(), shared, WINDOW),
@@ -273,5 +281,32 @@ async fn the_three_events_of_one_event_id_are_each_consumed(pool: PgPool) {
             .render()
             .lines()
             .any(|line| line == "user_service_users_updated_total 2")
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_password_change_applied_by_two_workers_queues_one_notification(pool: PgPool) {
+    let stack = stack(&pool);
+    let event = message(
+        id(400),
+        "password.changed",
+        &json!({ "userId": id(1).to_string() }),
+    );
+
+    apply(&stack, &event).await;
+    apply(&stack, &event).await;
+
+    let queued: Vec<(String, String)> = sqlx::query_as(
+        "SELECT record_key, event_type FROM outbox_messages WHERE topic = 'notifications'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        queued,
+        vec![(
+            id(1).to_string(),
+            "user.account.password_changed".to_owned()
+        )]
     );
 }

@@ -62,27 +62,26 @@ struct TokenRequestDoc {
     )]
     grant_type: String,
     /// The client; may come from the `Basic` header instead.
-    #[schema(pattern = "^.+$", nullable = false)]
+    #[schema(pattern = "^.+$")]
     client_id: Option<String>,
     /// The secret of the client; may come from the `Basic` header instead.
-    #[schema(pattern = "^.+$", nullable = false)]
+    #[schema(pattern = "^.+$")]
     client_secret: Option<String>,
     /// The redirect URI of the authorization request.
     #[schema(
         format = "uri",
         pattern = "^https?://.+$",
-        example = "https://example.com",
-        nullable = false
+        example = "https://example.com"
     )]
     redirect_uri: Option<String>,
     /// The authorization code.
-    #[schema(pattern = "^.+$", nullable = false)]
+    #[schema(pattern = "^.+$")]
     code: Option<String>,
     /// The refresh token.
-    #[schema(pattern = "^.+$", nullable = false)]
+    #[schema(pattern = "^.+$")]
     refresh_token: Option<String>,
     /// The scopes, separated by spaces.
-    #[schema(pattern = "^.+$", example = "profile email", nullable = false)]
+    #[schema(pattern = "^.+$", example = "profile email")]
     scope: Option<String>,
 }
 

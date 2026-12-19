@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use futures_util::future::try_join_all;
 use shared_domain::UuidGenerator;
 use user_domain::credential::{HashingFailed, RecoveryCodeHasher};
 use user_domain::two_factor::recovery_code::COUNT;
@@ -51,18 +52,15 @@ impl RecoveryCodeIssuer {
     ///
     /// [`HashingFailed`] when a code cannot be hashed; nothing is returned then.
     pub async fn issue(&self, user_id: &str) -> Result<IssuedCodes, HashingFailed> {
-        let mut plain = Vec::with_capacity(COUNT);
-        let mut hashed = Vec::with_capacity(COUNT);
-        for _ in 0..COUNT {
-            let code = self.generator.generate();
-            let hash = self.hasher.hash(&code).await?;
-            hashed.push(RecoveryCode::new(
-                self.ids.generate().to_string(),
-                user_id.to_owned(),
-                hash,
-            ));
-            plain.push(code);
-        }
+        let plain: Vec<String> = (0..COUNT).map(|_| self.generator.generate()).collect();
+        // The eight hashes run side by side; the hasher bounds how many are computed at once.
+        let digests = try_join_all(plain.iter().map(|code| self.hasher.hash(code))).await?;
+        let hashed = digests
+            .into_iter()
+            .map(|hash| {
+                RecoveryCode::new(self.ids.generate().to_string(), user_id.to_owned(), hash)
+            })
+            .collect();
         Ok(IssuedCodes { plain, hashed })
     }
 }

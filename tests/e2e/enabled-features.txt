@@ -21,3 +21,5 @@ password_reset.feature
 graphql_authentication.feature
 auth_gate.feature
 jwt_validation.feature
+text_input_nul.feature
+account_notifications.feature

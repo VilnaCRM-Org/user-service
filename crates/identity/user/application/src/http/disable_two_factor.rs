@@ -17,8 +17,8 @@ use body::DisableTwoFactorBody;
 ///
 /// # Errors
 ///
-/// 401 for a wrong code, 403 when two-factor authentication is off, 422 for a body that breaks its
-/// rules.
+/// 415 for a body of another media type, 401 for a wrong code, 403 when two-factor authentication is
+/// off, 422 for a body that breaks its rules.
 #[utoipa::path(
     post,
     path = "/2fa/disable",

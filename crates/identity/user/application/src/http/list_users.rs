@@ -48,21 +48,24 @@ pub struct ListParams {
     pub partial: Option<String>,
 }
 
+/// The largest page number, `PHP_INT_MAX`.
+const LARGEST_PAGE: u64 = i64::MAX.cast_unsigned();
+
 /// Reads the page number as PHP's `(int)` cast reads a numeric string: a number past the largest
-/// integer saturates, so a page nobody can reach is an empty page and not a malformed request.
+/// integer (`PHP_INT_MAX`, `i64::MAX`) saturates there, so a page nobody can reach is an empty
+/// page and not a malformed request. The pipeline in front of the handler saturates at the same
+/// value.
 fn saturating_page<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     let text = Option::<String>::deserialize(deserializer)?;
-    text.map(|text| {
-        text.parse::<u64>().or_else(|error| {
-            if text.bytes().all(|byte| byte.is_ascii_digit()) && !text.is_empty() {
-                Ok(u64::MAX)
-            } else {
-                Err(serde::de::Error::custom(error))
-            }
-        })
+    text.map(|text| match text.parse::<u64>() {
+        Ok(page) => Ok(page.min(LARGEST_PAGE)),
+        Err(_) if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) => {
+            Ok(LARGEST_PAGE)
+        }
+        Err(error) => Err(serde::de::Error::custom(error)),
     })
     .transpose()
 }
@@ -71,7 +74,7 @@ where
 ///
 /// # Errors
 ///
-/// 406 for a format other than JSON and JSON-LD, 422 for a page outside the bounds, 403 for a
+/// 406 for a format other than JSON and JSON-LD, 400 for a page outside the bounds, 403 for a
 /// caller without the user role.
 #[utoipa::path(
     get,
@@ -85,6 +88,8 @@ where
         (status = 200, description = "Users returned", body = [UserOutput], content_type = "application/json"),
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
+        (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
         (status = "default", description = "Problem response.", body = Problem, content_type = "application/problem+json"),
     ),

@@ -70,6 +70,7 @@ en/validators not.blank
 en/validators password.invalid.length
 en/validators password.missing.number
 en/validators password.missing.uppercase
+en/validators text.nul
 uk/messages email.confirm.subject
 uk/messages email.confirm.text
 uk/messages email.not.unique
@@ -142,3 +143,4 @@ uk/validators not.blank
 uk/validators password.invalid.length
 uk/validators password.missing.number
 uk/validators password.missing.uppercase
+uk/validators text.nul

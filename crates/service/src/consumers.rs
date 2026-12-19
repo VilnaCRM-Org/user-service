@@ -13,10 +13,14 @@ use shared_application::consumer::{
 };
 use shared_domain::Metrics;
 use shared_domain::port::storage::ObjectStore;
+use user_application::subscriber::account_notifications::{
+    self, AccountNotificationSettings, AccountNotifications,
+};
 use user_application::subscriber::avatar_cleanup::{self, AvatarCleanup};
 use user_application::subscriber::mail_records_cleanup::{self, MailRecordsCleanup};
 use user_application::subscriber::metrics::{self, BusinessMetric, COUNTED, FailureCounted};
 use user_domain::mail_records::MailRecords;
+use user_domain::notification::NotificationQueue;
 
 /// What the subscribers act on.
 #[derive(Debug, Clone)]
@@ -27,6 +31,10 @@ pub struct SubscriberPorts {
     pub mail_records: Arc<dyn MailRecords>,
     /// Where the business metrics and the failures of the subscribers are counted.
     pub metrics: Arc<dyn Metrics>,
+    /// Where the account notifications are queued for notification-service.
+    pub notifications: Arc<dyn NotificationQueue>,
+    /// Whether and where the account notifications are queued.
+    pub account_notifications: AccountNotificationSettings,
 }
 
 /// Runs every handler of one event type, in the order they were registered.
@@ -119,6 +127,22 @@ fn registrations(ports: &SubscriberPorts) -> Vec<Registration> {
             counts: false,
         },
     ];
+    let notifications: Arc<dyn MessageHandler> = counted(
+        account_notifications::SUBSCRIBER,
+        Arc::new(AccountNotifications::new(
+            Arc::clone(&ports.notifications),
+            ports.account_notifications.clone(),
+        )),
+    );
+    all.extend(
+        account_notifications::EVENT_TYPES
+            .iter()
+            .map(|event_type| Registration {
+                event_type,
+                handler: Arc::clone(&notifications),
+                counts: false,
+            }),
+    );
     all.extend(COUNTED.iter().map(|(event_type, counter)| Registration {
         event_type,
         handler: counted(

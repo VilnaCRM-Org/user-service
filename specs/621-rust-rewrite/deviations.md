@@ -29,6 +29,34 @@ the worker without a request.
 
 The epic text asks for the lockout to count failed passkey sign-ins. PHP does not: its passkey sign-in only reads `isLocked` and records no failure. The Rust rewrite follows PHP, so the passkey sign-in reads the lockout of the password sign-in and never counts toward it. The coordinator decided this on 2026-12-17.
 
+## Text with the NUL character (U+0000)
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| A string of a JSON body, a path parameter or a GraphQL string literal that holds U+0000 (`initials`, `displayName`, `label`, a token, a name inside a credential) | MongoDB stores the text as it comes, and no validator looks for the character, so the request succeeds. An e-mail address with it is refused by the `Email` constraint, as in Rust. | 422 problem with the violation `TEXT_CONTAINS_NUL` ("This value must not contain the null character.") that names the field. | PostgreSQL stores neither a `text` value nor a `jsonb` string with U+0000, so the write failed inside the database and the client got a bare 500. The API answers a validation error instead; no PHP test covers the input. |
+| A `client_id` with U+0000 at the token endpoint | `invalid_client`. | `invalid_client` (unchanged: `ClientId` accepts letters, digits, `-`, `_` and `.` only). | The OAuth endpoints answer in the League format, not as a problem document. |
+
+## Story 13.2: account notifications
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| Social link and unlink | `SocialIdentityLinkedNotificationSubscriber` and its unlink twin send an e-mail to the owner; no `user.account.*` record exists. | One record `user.account.social_identity_linked` or `user.account.social_identity_unlinked` with `params.provider`, besides the e-mail. | The acceptance criteria of the story list the two changes among those that write a record. No PHP test asserts the absence; the codes are new, so notification-service ignores them until it knows them. |
+| Where the record is built | `AccountNotificationEventSubscriber` queued a Messenger message in the request, after the flush. | The consumer of `user.events.v1` appends the record to the outbox, from where the relay publishes it. | The outbox replaces the Redis queue (no lost record between the save and the enqueue); the record, its id and its key are unchanged. |
+
+## Recovery codes: new hashes use two Argon2id passes
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| Parameters of a newly generated recovery-code hash | Argon2id, 19,456 KiB, four passes, one lane. | Argon2id, 19,456 KiB, two passes, one lane. | Two passes at 19 MiB is the minimum of the OWASP Password Storage Cheat Sheet; four passes only doubled the 410 ms that a batch of eight codes took. Hashes of the PHP service carry their own parameters and still verify. The eight hashes of a batch, and the stored hashes of a check, also run side by side on the blocking pool, at most one per CPU. |
+
+## Passwords: new hashes are Argon2id, not bcrypt
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| Hash of a new password | bcrypt, cost 15 in prod (about 2.3 s per hash on the reference machine, measured), 12 in test. | Argon2id PHC string, 19,456 KiB, two passes, one lane (the OWASP Password Storage Cheat Sheet setting), about 20 ms per hash and 26 ms per check. The parameters are `PASSWORD_HASH_MEMORY_KIB`, `PASSWORD_HASH_ITERATIONS` and `PASSWORD_HASH_PARALLELISM`; `PASSWORD_HASH_COST` is removed. | Every endpoint that hashes or checks a password (sign-up, sign-in, 2FA sign-in, batch, password change, reset, social and passkey sign-up) took seconds at cost 15; the OWASP setting keeps each of them far below 100 ms and costs 19 MiB per hash. |
+| Hash of an existing password | bcrypt (`$2y$`), any cost. | Still verified (any `$2y$` or `$2b$` hash, any cost, and a hash of another Argon2id setting); a successful sign-in replaces it with an Argon2id hash through the existing `needs_rehash` path. | The PHP data is migrated as it is. The first sign-in of a migrated account still pays its old bcrypt cost once (about 2.3 s at cost 15); the same applies to the sign-in of an unknown address, which checks the dummy hash and now takes as long as an Argon2id check, so an unknown address answers faster than a not-yet-migrated account until that account has signed in once. |
+| Concurrency of hashing | PHP-FPM workers hash one request each. | Hashing runs on the blocking pool, at most one hash per CPU at a time (a semaphore), so the memory for hashing is bounded by the number of CPUs times 19 MiB; further requests wait. The prod image sets `MALLOC_ARENA_MAX=2` and `MALLOC_MMAP_THRESHOLD_=1048576` so glibc returns the 19 MiB blocks. | A burst must queue, not spawn threads or grow the resident size. |
+
 ## Story 14.7: GraphQL depth and complexity refusals
 
 | Area | PHP | Rust | Why |

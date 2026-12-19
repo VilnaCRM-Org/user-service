@@ -24,6 +24,7 @@ pub struct RequestPasswordResetBody {
     /// The e-mail address of the account.
     #[serde(default)]
     #[schema(
+        required = true,
         format = "email",
         max_length = 254,
         example = "password-reset@example.com"
@@ -55,8 +56,9 @@ pub async fn request(
 ///
 /// # Errors
 ///
-/// 400 for a body that is not the expected JSON, 422 for an address that is blank, invalid or
-/// longer than 254 characters, 429 for an address that asked more than three times in an hour.
+/// 415 for a body of another media type, 400 for a body that is not the expected JSON, 422 for an
+/// address that is blank, invalid or longer than 254 characters, 429 for an address that asked more
+/// than three times in an hour.
 #[utoipa::path(
     post,
     path = "/reset-password",

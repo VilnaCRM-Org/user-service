@@ -19,12 +19,12 @@ use oauth_domain::secret::ClientSecretHasher as _;
 use oauth_infrastructure::persistence::client::PgClientRepository;
 use oauth_infrastructure::secret::Sha256ClientSecrets;
 use serde_json::{Map, Value, json};
+use service::bootstrap::argon2_hasher;
 use shared_domain::UuidGenerator as _;
 use shared_infrastructure::id::UuidV7Generator;
 use sqlx::PgPool;
 use user_domain::credential::PasswordHasher as _;
 use user_domain::user::normalize_email;
-use user_infrastructure::crypto::BcryptPasswordHasher;
 
 use crate::world::{AppWorld, base_config};
 
@@ -222,7 +222,7 @@ fn using_pkce(world: &mut AppWorld) {
 
 #[given(expr = "authenticating user with email {string} and password {string}")]
 async fn authenticating_user(world: &mut AppWorld, email: String, password: String) {
-    let hash = BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
+    let hash = argon2_hasher(&base_config())
         .hash(&password)
         .await
         .expect("a hash");

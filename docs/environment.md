@@ -55,7 +55,9 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `SIGNIN_LOCKOUT_MAX_ATTEMPTS` | `20` | Failed sign-ins inside the window that lock the account |
 | `SIGNIN_LOCKOUT_SECONDS` | `900` | Seconds a locked account stays locked |
 | `SIGNIN_LOCKOUT_ATTEMPT_WINDOW_SECONDS` | `3600` | Seconds a failed sign-in counts towards the lockout |
-| `PASSWORD_HASH_COST` | `15` | Bcrypt cost of every new password hash, 4 to 31; PHP used 15 in prod, 12 in test and 4 in load tests. A hash of another cost is replaced at the next sign-in. `.env.test` sets `4` to keep the tests fast |
+| `PASSWORD_HASH_MEMORY_KIB` | `19456` | Argon2id memory cost in KiB of every new password hash, 8 to 1048576 (OWASP Password Storage Cheat Sheet: 19 MiB with 2 passes). The service computes at most one hash per CPU at a time, so its memory for hashing is bounded by that many times this value. A hash of other parameters, and every bcrypt hash of the PHP service, is replaced at the next successful sign-in. `.env.test` sets `8` to keep the tests fast |
+| `PASSWORD_HASH_ITERATIONS` | `2` | Argon2id passes of every new password hash, 1 to 16 |
+| `PASSWORD_HASH_PARALLELISM` | `1` | Argon2id lanes of every new password hash, 1 to 16 |
 | `JWT_PRIVATE_KEY_FILE` | `/run/secrets/jwt/private.pem` | Path of the mounted PEM private key that signs the access tokens |
 | `JWT_PUBLIC_KEY_FILE` | `/run/secrets/jwt/public.pem` | Path of the mounted PEM public key that verifies the access tokens |
 | `OAUTH_PRIVATE_KEY_FILE` | `/run/secrets/oauth/private.pem` | Path of the mounted PEM private key of the OAuth authorization server (PHP OAUTH_PRIVATE_KEY) |

@@ -21,9 +21,9 @@
 
 pub mod error;
 
-use std::net::IpAddr;
 use std::sync::Arc;
 
+use crate::audit;
 use serde_json::Value;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, UuidGenerator};
 use user_domain::lockout::LockoutStore;
@@ -371,11 +371,8 @@ impl PasskeySignInHandler {
     }
 
     fn audit(&self, event: AuditEvent, client: &ClientContext) {
-        let event = match client.ip_address.parse::<IpAddr>() {
-            Ok(address) => event.with_client_ip(address),
-            Err(_not_an_address) => event,
-        };
-        self.audit.record(&event);
+        self.audit
+            .record(&audit::from_address(event, &client.ip_address));
     }
 }
 

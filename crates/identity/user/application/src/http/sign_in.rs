@@ -89,8 +89,9 @@ impl SignInRequest {
 ///
 /// # Errors
 ///
-/// 400 for a body that is not JSON, 422 for a body that breaks its rules, 401 for wrong
-/// credentials, 423 while the account is locked, 503 while the lockout cannot be checked.
+/// 415 for a body of another media type, 400 for a body that is not JSON, 422 for a body that breaks
+/// its rules, 401 for wrong credentials, 423 while the account is locked, 503 while the lockout
+/// cannot be checked.
 #[utoipa::path(
     post,
     path = "/signin",
@@ -113,6 +114,7 @@ impl SignInRequest {
         (status = 423, description = "Account is temporarily locked"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
+        (status = 503, description = "The lockout cannot be checked", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]

@@ -5,6 +5,7 @@
 //! infrastructure layer. The use-case modules (`command`, `query`, `subscriber`, `error`) do not
 //! import `axum`, `utoipa` or `async_graphql`; only `http`, `graphql` and `problem` may.
 
+mod audit;
 pub mod command;
 pub mod credential_reset;
 pub mod deletion;
