@@ -16,7 +16,7 @@ use cucumber::{given, then, when};
 use serde_json::{Map, Value, json};
 
 use crate::steps::auth::claims;
-use crate::steps::avatar::user_id;
+use crate::steps::avatar::{current_user_id, user_id};
 use crate::steps::sign_in::totp_code;
 use crate::world::{AppWorld, Principal};
 
@@ -50,12 +50,14 @@ fn updating_user(world: &mut AppWorld, email: String, initials: String, old: Str
 
 #[given(expr = "I am authenticated via bearer token as user {string}")]
 #[given(expr = "I have a valid Bearer token for user {string}")]
-fn bearer_token(world: &mut AppWorld, email: String) {
+async fn bearer_token(world: &mut AppWorld, email: String) {
     world.authenticate(Principal {
         email: Some(email),
         id: None,
         role: None,
     });
+    // As the PHP step does, the account of the address exists from now on.
+    current_user_id(world).await;
 }
 
 /// Presents the access token of the account of `email` as the cookie of the request, on a session of
@@ -247,12 +249,22 @@ async fn completed_two_factor_setup(world: &mut AppWorld) {
 
 #[given("confirming 2FA with a valid TOTP code")]
 fn confirming_with_valid_code(world: &mut AppWorld) {
+    // The secret of the setup that answered last, or the one a setup step remembered.
     let secret = world
+        .last_reply()
+        .and_then(|reply| {
+            reply
+                .json()
+                .get("secret")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .or_else(|| world.sign_in.texts.get(SECRET).cloned())
+        .expect("the 2FA setup stored a secret");
+    world
         .sign_in
         .texts
-        .get(SECRET)
-        .cloned()
-        .expect("the 2FA setup stored a secret");
+        .insert(SECRET.to_owned(), secret.clone());
     let code = totp_code(&secret, world.now());
     world.set_request_body(body_of(&[("twoFactorCode", Some(&code))]));
 }

@@ -4,18 +4,21 @@
 //! is read first, so a missing user is a 404 for any signed-in caller and another user's record a
 //! 403, as for the reads. The deletion removes the user, revokes its sessions and refresh tokens,
 //! runs the registered cleanups and writes `UserDeleted` to the outbox, all in one transaction.
-//! The subscribers of the event remove the avatar object and clear the caches.
+//! The avatar object is removed right after the commit, as the PHP handler does, and the subscribers
+//! of the event remove it again (a repeated delete is harmless) and clear the caches.
 
 use std::sync::Arc;
 
 use serde_json::json;
 use shared_application::outbox::{EnvelopeError, user_event_message};
 use shared_domain::port::outbox::OutboxMessage;
+use shared_domain::port::storage::ObjectStore;
 use shared_domain::{AggregateRoot as _, Clock, Command, CommandHandler, UuidGenerator};
 use user_domain::access_token::Principal;
 use user_domain::deletion::{AccountRemoval, AccountRemovalError, AccountRemover};
 use user_domain::user::{EventContext, User, UserRepository, UserRepositoryError};
 
+use crate::command::upload_avatar::forget;
 use crate::deletion::UserDeletionCleanups;
 use crate::query::get_user::access::{owns, user_role};
 
@@ -62,6 +65,8 @@ pub struct DeleteUserPorts {
     pub remover: Arc<dyn AccountRemover>,
     /// The cleanups of the other stories, run in that transaction.
     pub cleanups: UserDeletionCleanups,
+    /// Keeps the images; the avatar of the deleted user is removed from it.
+    pub store: Arc<dyn ObjectStore>,
     /// The current time.
     pub clock: Arc<dyn Clock>,
     /// Identifier of the event.
@@ -96,6 +101,7 @@ impl DeleteUserHandler {
         if !owns(caller, &user) {
             return Err(UserDeletionError::Forbidden);
         }
+        let avatar = user.avatar_key().cloned();
         let now = self.ports.clock.now();
         user.delete(EventContext {
             event_id: self.ports.ids.generate(),
@@ -116,7 +122,11 @@ impl DeleteUserHandler {
                 failure @ (AccountRemovalError::Unavailable | AccountRemovalError::Cleanup(_)) => {
                     UserDeletionError::Removal(failure)
                 }
-            })
+            })?;
+        if let Some(key) = &avatar {
+            forget(self.ports.store.as_ref(), key).await;
+        }
+        Ok(())
     }
 
     /// The envelopes of the events of `user`: the id of the user and the key of the avatar object

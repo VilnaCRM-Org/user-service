@@ -32,6 +32,14 @@ user_localization.feature
 user_graphql_localization.feature
 error_format.feature
 graphql_error_codes.feature
+cookie_security.feature
+session_lifecycle.feature
+token_refresh.feature
+password_reset_auth_integration.feature
+user_operations.feature
+user_graphql_operations.feature
+profile_changes_without_password.feature
+user_avatar.feature
 user_two_factor_enabled.feature
 two_factor_auth.feature
 social_identity_linking.feature

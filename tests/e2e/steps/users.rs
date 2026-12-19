@@ -130,6 +130,10 @@ fn creating_user_with_graphql(
         literal(&initials),
         literal(&password)
     ));
+    world.draft.expected = vec![
+        ("email".to_owned(), email),
+        ("initials".to_owned(), initials),
+    ];
 }
 
 #[given("requesting to return user's id and email")]

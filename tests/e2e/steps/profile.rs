@@ -32,7 +32,7 @@ use crate::world::{AppWorld, base_config};
 const SESSION_ID: &str = "e2e-session";
 /// The recovery code that a user with two-factor authentication holds, and that the steps send as
 /// the valid code.
-const RECOVERY_CODE: &str = "ABCD-EFGH";
+pub(crate) const RECOVERY_CODE: &str = "ABCD-EFGH";
 /// How old the session of a sign-in is that "has not completed high-trust re-auth recently".
 const STALE: Duration = Duration::from_mins(10);
 
@@ -110,6 +110,11 @@ async fn id_of(world: &mut AppWorld, email: &str) -> String {
 /// Stores the session of the scenario user, opened `age` ago.
 async fn open_session(world: &mut AppWorld, email: &str, age: Duration) {
     let id = id_of(world, email).await;
+    // The session that the access token of the signed-in user names.
+    let session = world.principal().map_or_else(
+        || SESSION_ID.to_owned(),
+        crate::world::Principal::session_id,
+    );
     let opened = world
         .fakes()
         .clock
@@ -124,7 +129,7 @@ async fn open_session(world: &mut AppWorld, email: &str, age: Duration) {
          VALUES ($1, $2, '127.0.0.1', 'behat', $3, $4) \
          ON CONFLICT (id) DO UPDATE SET created_at = EXCLUDED.created_at",
     )
-    .bind(format!("{SESSION_ID}-{id}"))
+    .bind(session)
     .bind(id)
     .bind(OffsetDateTime::from(opened))
     .bind(OffsetDateTime::from(ends))

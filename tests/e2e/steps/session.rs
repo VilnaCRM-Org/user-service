@@ -45,7 +45,7 @@ fn is_uuid(text: &str) -> bool {
 }
 
 /// The id of the user `identifier` (an e-mail address or an id), which is stored when missing.
-async fn user_id(world: &mut AppWorld, identifier: &str) -> String {
+pub(crate) async fn user_id(world: &mut AppWorld, identifier: &str) -> String {
     let mut connection = world.connect().await;
     let found: Option<String> = if is_uuid(identifier) {
         sqlx::query_scalar("SELECT id::text FROM users WHERE id = $1::uuid")
@@ -142,6 +142,11 @@ fn tracked(world: &AppWorld) -> Tracked {
         .tracked
         .clone()
         .expect("a step tracked a session")
+}
+
+/// The refresh token of session `number`.
+pub(crate) fn session_refresh_token(world: &AppWorld, number: usize) -> String {
+    session_at(world, number).refresh_token
 }
 
 fn session_at(world: &AppWorld, number: usize) -> Tracked {
@@ -271,11 +276,13 @@ async fn all_revoked(world: &mut AppWorld, count: usize) {
     }
 }
 
+#[given(expr = "session {int} should be revoked")]
 #[then(expr = "session {int} should be revoked")]
 async fn one_revoked(world: &mut AppWorld, number: usize) {
     assert_revoked(world, number).await;
 }
 
+#[given(expr = "sessions on devices {int} and {int} should be revoked")]
 #[then(expr = "sessions on devices {int} and {int} should be revoked")]
 async fn two_revoked(world: &mut AppWorld, first: usize, second: usize) {
     assert_revoked(world, first).await;
