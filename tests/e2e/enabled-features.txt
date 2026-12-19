@@ -19,3 +19,5 @@ signin_story_2_1.feature
 signin.feature
 password_reset.feature
 graphql_authentication.feature
+auth_gate.feature
+jwt_validation.feature

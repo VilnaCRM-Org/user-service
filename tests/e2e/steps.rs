@@ -1,6 +1,7 @@
 //! Step definitions of the Gherkin suite, in the wording of the PHP feature files.
 
 pub(crate) mod auth;
+mod auth_gate;
 pub(crate) mod avatar;
 mod common;
 mod email_change;

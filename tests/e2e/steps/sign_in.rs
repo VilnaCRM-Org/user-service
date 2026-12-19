@@ -34,7 +34,7 @@ use crate::world::{AppWorld, TWO_FACTOR_KEY, base_config};
 /// The name of the cookie of the access token.
 const COOKIE: &str = "__Host-auth_token";
 /// The TOTP secret of the PHP scenarios.
-const DEFAULT_TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
+pub(crate) const DEFAULT_TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 /// What a sign-in may differ from another in time: the larger of this and 70 % of the first.
 const TIMING_FLOOR_MS: f64 = 250.0;
 
@@ -175,7 +175,7 @@ fn pending_session_id(world: &AppWorld) -> String {
 }
 
 /// The six-digit code of `secret` at `seconds` since the epoch (SHA-1, 30 s steps).
-fn totp_code(secret: &str, seconds: u64) -> String {
+pub(crate) fn totp_code(secret: &str, seconds: u64) -> String {
     Builder::new()
         .with_secret(Secret::try_from_base32(secret).expect("a base32 secret"))
         .with_digits(6)
@@ -187,13 +187,18 @@ fn totp_code(secret: &str, seconds: u64) -> String {
 
 #[given(expr = "user with email {string} has two-factor enabled with secret {string}")]
 async fn user_has_two_factor_with_secret(world: &mut AppWorld, email: String, secret: String) {
+    store_two_factor_secret(world, &email, &secret).await;
+}
+
+/// Enables two-factor authentication for `email` with the TOTP secret `secret`, sealed as the service seals it.
+pub(crate) async fn store_two_factor_secret(world: &mut AppWorld, email: &str, secret: &str) {
     let cipher = AesGcmSecretCipher::new("v1", TWO_FACTOR_KEY).expect("the key of the scenarios");
-    let sealed = cipher.encrypt(&secret).expect("the secret is sealed");
+    let sealed = cipher.encrypt(secret).expect("the secret is sealed");
     sqlx::query(
         "UPDATE users SET two_factor_enabled = true, two_factor_secret = $1 WHERE normalized_email = $2",
     )
     .bind(sealed)
-    .bind(normalize_email(&email))
+    .bind(normalize_email(email))
     .execute(&mut world.connect().await)
     .await
     .expect("the secret is stored");
@@ -234,11 +239,7 @@ async fn user_does_not_exist(world: &mut AppWorld, email: String) {
 
 #[given(regex = r#"^user with email "([^"]*)" has (?:2FA|two-factor) enabled$"#)]
 async fn user_has_two_factor(world: &mut AppWorld, email: String) {
-    sqlx::query("UPDATE users SET two_factor_enabled = true WHERE normalized_email = $1")
-        .bind(normalize_email(&email))
-        .execute(&mut world.connect().await)
-        .await
-        .expect("the flag is stored");
+    store_two_factor_secret(world, &email, DEFAULT_TOTP_SECRET).await;
 }
 
 #[given(expr = "user {string} has changed password to {string}")]

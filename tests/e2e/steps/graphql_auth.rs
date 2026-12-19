@@ -16,10 +16,10 @@ use std::fmt::Write as _;
 use cucumber::{given, then, when};
 use serde_json::{Value, json};
 use service::config::AppEnv;
-use user_domain::user::normalize_email;
 
 use crate::steps::avatar::{current_user_id, user_id};
 use crate::steps::profile::insert_user;
+use crate::steps::sign_in::{DEFAULT_TOTP_SECRET, store_two_factor_secret};
 use crate::world::AppWorld;
 
 /// The endpoint of GraphQL.
@@ -114,7 +114,12 @@ async fn no_argument_mutation(world: &mut AppWorld, name: String) {
 }
 
 /// The mutation `field` of the user CRUD, with `input` and the `selection` of the `user`.
-async fn send_user_mutation(world: &mut AppWorld, field: &str, input: &str, selection: &str) {
+pub(super) async fn send_user_mutation(
+    world: &mut AppWorld,
+    field: &str,
+    input: &str,
+    selection: &str,
+) {
     world.graphql.query_name = field.to_owned();
     send_query(
         world,
@@ -276,11 +281,7 @@ fn application_environment(world: &mut AppWorld, environment: String) {
 #[given(expr = "user {string} has 2FA enabled")]
 async fn user_has_two_factor(world: &mut AppWorld, email: String) {
     user_id(world, &email).await;
-    sqlx::query("UPDATE users SET two_factor_enabled = true WHERE normalized_email = $1")
-        .bind(normalize_email(&email))
-        .execute(&mut world.connect().await)
-        .await
-        .expect("the flag is stored");
+    store_two_factor_secret(world, &email, DEFAULT_TOTP_SECRET).await;
 }
 
 #[given(expr = "user with id {string} exists")]

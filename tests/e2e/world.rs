@@ -352,13 +352,6 @@ impl AppWorld {
         self.principal.as_ref()
     }
 
-    /// The e-mail address of the signed-in principal, when the scenario named one.
-    pub(crate) fn principal_email(&self) -> Option<String> {
-        self.principal
-            .as_ref()
-            .and_then(|principal| principal.email.clone())
-    }
-
     /// Presents `value` as the whole `Authorization` header of every later request, whatever the
     /// signed-in user is.
     pub(crate) fn present_authorization(&mut self, value: String) {
@@ -385,6 +378,12 @@ impl AppWorld {
     pub(crate) fn add_request_header(&mut self, name: &str, value: &str) {
         self.request_headers
             .push((name.to_owned(), value.to_owned()));
+    }
+
+    /// Stops sending the header `name`.
+    pub(crate) fn remove_request_header(&mut self, name: &str) {
+        self.request_headers
+            .retain(|(header, _)| !header.eq_ignore_ascii_case(name));
     }
 
     /// Presents `cookie` (a `name=value` pair) as the only `Cookie` header of every later request.

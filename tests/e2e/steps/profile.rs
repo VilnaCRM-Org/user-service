@@ -46,20 +46,39 @@ pub(crate) async fn insert_user(
     password: &str,
     has_password: bool,
 ) {
+    // The signed-in principal owns its own account; any other account gets an address of its own.
     let email = world
-        .principal_email()
+        .principal()
+        .filter(|principal| principal.id.as_deref() == Some(id))
+        .and_then(|principal| principal.email.clone())
         .unwrap_or_else(|| format!("{id}@example.com"));
+    store_user(world, id, &email, password, has_password).await;
+}
+
+/// Stores the account `id` of `email`.
+pub(crate) async fn insert_user_for(world: &mut AppWorld, email: &str, id: &str, password: &str) {
+    store_user(world, id, email, password, true).await;
+}
+
+async fn store_user(
+    world: &mut AppWorld,
+    id: &str,
+    email: &str,
+    password: &str,
+    has_password: bool,
+) {
     let hash = BcryptPasswordHasher::with_cost(base_config().auth.password_hash_cost)
         .hash(password)
         .await
         .expect("a hash");
     sqlx::query(
         "INSERT INTO users (id, email, normalized_email, initials, password, confirmed, has_password) \
-         VALUES ($1::uuid, $2, $3, 'TU', $4, true, $5)",
+         VALUES ($1::uuid, $2, $3, 'TU', $4, true, $5) \
+         ON CONFLICT (id) DO UPDATE SET password = EXCLUDED.password, has_password = EXCLUDED.has_password",
     )
     .bind(id)
-    .bind(&email)
-    .bind(normalize_email(&email))
+    .bind(email)
+    .bind(normalize_email(email))
     .bind(hash)
     .bind(has_password)
     .execute(&mut world.connect().await)

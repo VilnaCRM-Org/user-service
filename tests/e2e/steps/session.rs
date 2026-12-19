@@ -169,11 +169,15 @@ async fn authenticated_with_tracked_session(world: &mut AppWorld, email: String)
 }
 
 #[given(expr = "I am authenticated on session {int} for user {string}")]
-#[given(expr = "I am authenticated as user {string} on device {int}")]
 fn authenticated_on_session(world: &mut AppWorld, number: usize, identifier: String) {
     assert!(!identifier.is_empty(), "the step names a user");
     let session = session_at(world, number);
     track(world, session);
+}
+
+#[given(expr = "I am authenticated as user {string} on device {int}")]
+fn authenticated_on_device(world: &mut AppWorld, identifier: String, number: usize) {
+    authenticated_on_session(world, number, identifier);
 }
 
 // Tokens.
@@ -276,6 +280,53 @@ async fn one_revoked(world: &mut AppWorld, number: usize) {
 async fn two_revoked(world: &mut AppWorld, first: usize, second: usize) {
     assert_revoked(world, first).await;
     assert_revoked(world, second).await;
+}
+
+/// Whether the session `number` is revoked.
+async fn is_revoked(world: &mut AppWorld, session_id: &str) -> bool {
+    sqlx::query_scalar("SELECT revoked_at IS NOT NULL FROM auth_sessions WHERE id = $1")
+        .bind(session_id)
+        .fetch_one(&mut world.connect().await)
+        .await
+        .expect("the session exists")
+}
+
+#[then(expr = "session {int} should remain valid")]
+async fn one_remains_valid(world: &mut AppWorld, number: usize) {
+    let session = session_at(world, number);
+    assert!(
+        !is_revoked(world, &session.session_id).await,
+        "Session {number} should remain valid."
+    );
+}
+
+#[then("the current session should remain valid")]
+async fn current_remains_valid(world: &mut AppWorld) {
+    let session = tracked(world);
+    assert!(
+        !is_revoked(world, &session.session_id).await,
+        "The current session should remain valid."
+    );
+}
+
+#[then(expr = "session {int} refresh tokens should be revoked")]
+async fn refresh_tokens_revoked(world: &mut AppWorld, number: usize) {
+    let session = session_at(world, number);
+    let unrevoked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM auth_refresh_tokens WHERE session_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(&session.session_id)
+    .fetch_one(&mut world.connect().await)
+    .await
+    .expect("the refresh tokens are readable");
+    let total: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM auth_refresh_tokens WHERE session_id = $1")
+            .bind(&session.session_id)
+            .fetch_one(&mut world.connect().await)
+            .await
+            .expect("the refresh tokens are readable");
+    assert!(total > 0, "Session {number} has no refresh token.");
+    assert_eq!(unrevoked, 0, "Session {number} has refresh tokens left.");
 }
 
 // The answer.
