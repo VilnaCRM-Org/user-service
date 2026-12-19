@@ -194,3 +194,30 @@ async fn the_pool_gauges_are_sampled_until_the_task_is_aborted() {
     );
     assert!(sampling.await.unwrap_err().is_cancelled());
 }
+
+#[test]
+fn the_metrics_address_is_logged() {
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
+
+    log_metrics_listening("127.0.0.1:9090".parse().unwrap());
+
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::INFO);
+    assert_eq!(lines[0].message, "metrics listening");
+    assert_eq!(lines[0].field("addr"), Some("127.0.0.1:9090"));
+}
+
+#[test]
+fn a_failed_worker_is_logged_with_its_name_and_error() {
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
+
+    log_failed("reap", &"boom".into());
+
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::ERROR);
+    assert_eq!(lines[0].message, "worker failed");
+    assert_eq!(lines[0].field("command"), Some("reap"));
+    assert_eq!(lines[0].field("error"), Some("boom"));
+}

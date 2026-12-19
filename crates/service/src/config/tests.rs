@@ -1306,3 +1306,23 @@ fn a_worker_names_an_invalid_management_variable() {
     let named: Vec<&str> = errors.problems().iter().map(|p| p.variable).collect();
     assert_eq!(named, ["APP_HOST", "APP_MANAGEMENT_PORT"]);
 }
+
+#[cfg(feature = "test-fixtures")]
+#[test]
+fn a_command_that_reads_only_the_database_gets_its_settings_or_the_problems() {
+    let settings = database_settings(&DatabaseArgs {
+        url: Some("postgres://app:pw@localhost:5432/app".to_owned()),
+        max_connections: Some("7".to_owned()),
+        acquire_timeout: Some("3s".to_owned()),
+        statement_timeout: Some("9s".to_owned()),
+    })
+    .unwrap();
+
+    assert_eq!(settings.url, "postgres://app:pw@localhost:5432/app");
+    assert_eq!(settings.max_connections, 7);
+    assert_eq!(settings.acquire_timeout, Duration::from_secs(3));
+    assert_eq!(settings.statement_timeout, Duration::from_secs(9));
+    let errors = database_settings(&DatabaseArgs::default()).unwrap_err();
+    assert_eq!(errors.0.len(), 1);
+    assert_eq!(errors.0[0].variable, "DATABASE_URL");
+}

@@ -213,3 +213,6 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> SocialSignInState {
         ),
     }
 }
+
+#[cfg(test)]
+mod tests;

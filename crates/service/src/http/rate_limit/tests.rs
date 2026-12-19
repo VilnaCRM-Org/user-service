@@ -475,3 +475,47 @@ fn refresh_token_borrows_the_limit_of_oauth_token() {
     assert_eq!(found["signin_ip"].max_requests, 5);
     assert_eq!(found.len(), 29);
 }
+
+async fn keys_of(request: Request) -> String {
+    let store = Arc::new(Recording::default());
+    let app = app(Arc::<Recording>::clone(&store), 100, 1024);
+
+    let (status, _headers, _body) = send(&app, request).await;
+
+    assert_eq!(status, StatusCode::OK);
+    store.keys.lock().unwrap().join(" ")
+}
+
+#[tokio::test]
+async fn the_buckets_of_an_address_are_keyed_by_the_address_of_the_client() {
+    let known = keys_of(request(Method::POST, "/api/reset-password", "")).await;
+    let unknown = keys_of(
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/reset-password")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+
+    assert!(known.contains("203.0.113.7"), "{known}");
+    assert!(!known.contains("0.0.0.0"), "{known}");
+    assert!(unknown.contains("0.0.0.0"), "{unknown}");
+}
+
+#[tokio::test]
+async fn the_body_of_a_post_to_another_path_is_not_read() {
+    let app = app(Arc::new(InMemoryBuckets::new()), 100, 8);
+
+    let (status, _headers, _body) = send(
+        &app,
+        request(
+            Method::POST,
+            "/api/reset-password",
+            "a body that is much longer than eight bytes",
+        ),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+}

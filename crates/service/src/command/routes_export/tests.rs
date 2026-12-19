@@ -274,3 +274,52 @@ fn a_scalar_array_that_is_too_wide_is_written_one_item_per_line_and_an_empty_obj
         )
     );
 }
+
+fn written(value: &Value) -> String {
+    let mut text = String::new();
+    let start = Place {
+        depth: 0,
+        column: 0,
+        comma: false,
+    };
+    write_value(&mut text, value, start);
+    text
+}
+
+#[test]
+fn an_empty_array_is_written_inline() {
+    assert_eq!(written(&json!({ "none": [] })), "{\n  \"none\": []\n}");
+    assert_eq!(written(&json!([])), "[]");
+}
+
+#[test]
+fn a_member_array_may_fill_the_line_up_to_the_print_width_and_the_comma_counts() {
+    // `  "k": ` is 7 columns; `["` + 89 characters + `"]` is 93, so 100 without a comma and 101 with one.
+    let fits = "x".repeat(89);
+    let value = json!({ "k": [&fits], "m": [&fits] });
+
+    assert_eq!(
+        written(&value),
+        format!("{{\n  \"k\": [\n    \"{fits}\"\n  ],\n  \"m\": [\"{fits}\"]\n}}")
+    );
+}
+
+#[test]
+fn an_array_item_that_is_an_array_counts_its_comma_unless_it_is_the_last() {
+    // The items sit at column 2; `["` + 94 characters + `"]` is 98: 100 without a comma, 101 with one.
+    let fits = "x".repeat(94);
+    let value = json!([[&fits], [&fits]]);
+
+    assert_eq!(
+        written(&value),
+        format!("[\n  [\n    \"{fits}\"\n  ],\n  [\"{fits}\"]\n]")
+    );
+}
+
+#[test]
+fn an_array_that_holds_an_object_is_never_written_inline() {
+    assert_eq!(
+        written(&json!({ "list": [{ "a": 1 }] })),
+        "{\n  \"list\": [\n    {\n      \"a\": 1\n    }\n  ]\n}"
+    );
+}

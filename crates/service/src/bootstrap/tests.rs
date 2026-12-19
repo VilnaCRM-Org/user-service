@@ -29,7 +29,8 @@ use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{
     Adapters, BootstrapError, avatar_urls, create_user_batch_handler, create_user_handler,
-    delete_user_handler, event_bus, register_commands, register_queries, router,
+    delete_user_handler, event_bus, key_files, rate_limit_state, register_commands,
+    register_queries, router,
 };
 use crate::bootstrap::AvatarPorts;
 use crate::bootstrap::sign_in::SignInPorts;
@@ -485,4 +486,54 @@ async fn the_dummy_hash_of_the_sign_in_is_made_at_the_cost_of_the_environment() 
             .await
             .unwrap()
     );
+}
+
+#[test]
+fn readiness_requires_the_four_mounted_key_files_in_this_order() {
+    let mut config = config("test");
+    config.auth.jwt_private_key_file = "/keys/jwt-private.pem".to_owned();
+    config.auth.jwt_public_key_file = "/keys/jwt-public.pem".to_owned();
+    config.auth.oauth_private_key_file = "/keys/oauth-private.pem".to_owned();
+    config.auth.oauth_public_key_file = "/keys/oauth-public.pem".to_owned();
+
+    assert_eq!(
+        key_files(&config),
+        [
+            "/keys/jwt-private.pem",
+            "/keys/jwt-public.pem",
+            "/keys/oauth-private.pem",
+            "/keys/oauth-public.pem",
+        ]
+        .map(std::path::PathBuf::from)
+    );
+}
+
+#[tokio::test]
+async fn the_rate_limiters_exist_only_over_buckets() {
+    let mut config = config("test");
+    config.max_body_bytes = 4_321;
+    let without = adapters();
+    let mut with = adapters();
+    with.rate_limits = Some(Arc::new(
+        shared_application::rate_limit::InMemoryBuckets::new(),
+    ));
+
+    assert!(rate_limit_state(&without, &config).unwrap().is_none());
+    let state = rate_limit_state(&with, &config).unwrap().unwrap();
+    assert_eq!(state.max_body, 4_321);
+}
+
+#[tokio::test]
+async fn the_passkey_gate_opens_only_in_production_with_traffic_and_monitoring_both_on() {
+    for (traffic, monitoring) in [(true, false), (false, true), (false, false)] {
+        let mut config = config("test");
+        config.app_env = crate::config::AppEnv::Prod;
+        config.passkey.production_traffic_enabled = traffic;
+        config.passkey.production_monitoring_ready = monitoring;
+
+        assert!(
+            router(adapters(), &config).is_ok(),
+            "traffic {traffic}, monitoring {monitoring}"
+        );
+    }
 }
