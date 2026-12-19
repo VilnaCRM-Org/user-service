@@ -37,24 +37,6 @@ fn body_of(members: &[(&str, Option<&str>)]) -> String {
     Value::Object(object).to_string()
 }
 
-#[given(
-    expr = "updating user with email {string}, initials {string}, oldPassword {string}, newPassword {string}"
-)]
-fn updating_user_with_new_password(
-    world: &mut AppWorld,
-    email: String,
-    initials: String,
-    old: String,
-    new: String,
-) {
-    world.set_request_body(body_of(&[
-        ("email", Some(&email)),
-        ("initials", Some(&initials)),
-        ("oldPassword", Some(&old)),
-        ("newPassword", Some(&new)),
-    ]));
-}
-
 #[given(expr = "updating user with email {string}, initials {string}, oldPassword {string}")]
 fn updating_user(world: &mut AppWorld, email: String, initials: String, old: String) {
     world.set_request_body(body_of(&[
