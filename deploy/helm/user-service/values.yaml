@@ -106,10 +106,11 @@ probes:
     timeoutSeconds: 3
     failureThreshold: 30
 
-# Small requests, one pod fits many on a Cloud VPS node; the memory limit leaves room for a password hash.
+# A request of half a core: a password hash needs a full core for about 20 ms, so a smaller request lets the
+# CPU-based autoscaler scale out on the first sign-ins. The memory limit leaves room for a password hash.
 resources:
   requests:
-    cpu: 100m
+    cpu: 500m
     memory: 128Mi
   limits:
     cpu: '1'

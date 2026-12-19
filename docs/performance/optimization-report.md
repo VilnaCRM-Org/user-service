@@ -58,9 +58,9 @@ Idle RSS rose from 26 to about 52 MiB with mimalloc, a fixed cost against a peak
 - Fewer queries per request: a saving of a fraction of a millisecond against a 20 ms hash; the extra reads belong to the uniqueness and authentication rules.
 - Weaker Argon2id parameters: out of scope, below the OWASP minimum.
 
-## Recommendations (not applied)
+## Recommendations
 
-- Helm `resources.requests.cpu` is 100m while a hash needs a full core for about 20 ms: a CPU-based HPA at 70 percent of the request scales on the first sign-ins. Consider a request near 500m. This changes deployment behaviour, so it was left for a maintainer.
+- Applied with approval: Helm `resources.requests.cpu` rose from 100m to 500m. A hash needs a full core for about 20 ms, so a CPU-based HPA at 70 percent of a 100m request scaled out on the first sign-ins.
 - Re-run the suite through PgBouncer and with the mail scenarios in the Docker-based stack (`make average-load-tests`) to confirm these numbers on the reference environment.
 
 ## Protected configuration
