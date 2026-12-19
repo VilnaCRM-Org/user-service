@@ -57,6 +57,20 @@ fn the_store_reports_its_policy() {
     assert_eq!(fixture().store.policy(), LockoutPolicy::default());
 }
 
+#[test]
+fn the_store_reports_the_policy_it_was_given_not_the_default() {
+    let policy = LockoutPolicy {
+        max_attempts: 3,
+        attempt_window: Duration::from_secs(7),
+        lock_duration: Duration::from_secs(11),
+    };
+    assert_ne!(policy, LockoutPolicy::default());
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let store = KeyValueLockoutStore::new(Arc::new(FakeKeyValueStore::new(clock)), policy);
+
+    assert_eq!(store.policy(), policy);
+}
+
 #[tokio::test]
 async fn nineteen_failures_do_not_lock() {
     let fixture = fixture();

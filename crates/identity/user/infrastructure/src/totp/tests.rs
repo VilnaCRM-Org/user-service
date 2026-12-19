@@ -1,3 +1,4 @@
+use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
 use totp_rs::{Builder, Secret};
@@ -147,11 +148,22 @@ fn the_low_five_bits_choose_the_character() {
 
 #[test]
 fn a_generated_recovery_code_has_the_valid_format() {
-    let code = RandomRecoveryCodeGenerator.generate();
+    // The generator loops until a draw is usable: a bug that makes every draw unusable would hang
+    // the test, so the draw runs on its own thread and the test gives up after a few seconds.
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ignored = sender.send((
+            RandomRecoveryCodeGenerator.generate(),
+            RandomRecoveryCodeGenerator.generate(),
+        ));
+    });
+    let (code, other) = receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the generator must answer");
 
     assert!(is_valid_format(&code));
     assert_eq!(code, code.to_uppercase());
-    assert_ne!(code, RandomRecoveryCodeGenerator.generate());
+    assert_ne!(code, other);
 }
 
 #[test]
@@ -159,6 +171,9 @@ fn unusable_draws_are_repeated_until_a_code_is_possible() {
     let mut draws = 0;
     let code = generate_with(|bytes| {
         draws += 1;
+        // A buffer too small for a code would loop forever: fail instead of hanging.
+        assert!(draws <= 3, "the third draw must have given a code");
+        assert_eq!(bytes.len(), 8);
         bytes.fill(if draws < 3 { 255 } else { 2 });
     });
 

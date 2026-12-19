@@ -118,6 +118,34 @@ async fn a_registration_writes_the_account_the_token_the_event_and_the_mail_toge
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_registration_forgets_the_cache_keys_of_the_new_account(pool: PgPool) {
+    use shared_domain::port::kv::KeyValueStore as _;
+    use user_infrastructure::cache::keys::{email_key, id_key};
+
+    let valkey = shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap();
+    let keys = [id_key(id(77)), email_key("forget@example.com")];
+    for key in &keys {
+        valkey
+            .set(key, "stale", std::time::Duration::from_mins(1))
+            .await
+            .unwrap();
+    }
+
+    store(&pool)
+        .register(&registration(77, "forget@example.com"))
+        .await
+        .unwrap();
+
+    for key in &keys {
+        assert_eq!(
+            valkey.get(key).await.unwrap(),
+            None,
+            "{key} is still cached"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn the_raw_token_is_in_no_table_but_the_sealed_mail_payload(pool: PgPool) {
     store(&pool)
         .register(&registration(1, "ann@example.com"))
