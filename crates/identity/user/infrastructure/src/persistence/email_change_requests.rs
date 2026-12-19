@@ -554,7 +554,8 @@ impl UserDeletionCleanup for EmailChangeRequestsCleanup {
 
 #[cfg(test)]
 mod tests {
-    use super::{Attempt, EmailChangeError};
+    use super::{Attempt, EmailChangeError, is_duplicate_address};
+    use user_domain::user::UserRepositoryError;
 
     #[test]
     fn a_collision_that_stays_is_a_failure_and_other_errors_pass() {
@@ -566,5 +567,15 @@ mod tests {
             Attempt::from(EmailChangeError::Unavailable).into_error(),
             EmailChangeError::Unavailable
         ));
+    }
+
+    #[test]
+    fn only_the_refusal_of_the_unique_address_is_a_duplicate_address() {
+        let duplicate = UserRepositoryError::DuplicateEmail {
+            email: "a@example.com".to_owned(),
+        };
+        assert!(is_duplicate_address(&duplicate));
+        assert!(!is_duplicate_address(&UserRepositoryError::Unavailable));
+        assert!(!is_duplicate_address(&std::io::Error::other("down")));
     }
 }

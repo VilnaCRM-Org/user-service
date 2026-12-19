@@ -693,3 +693,29 @@ async fn a_confirmation_whose_session_table_fails_is_unavailable_and_settles_not
     assert_eq!(settled, Err(EmailChangeError::Unavailable));
     assert_eq!(user_of(&pool).await.email(), "ann@example.com");
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_write_error_that_is_not_a_taken_address_is_not_retried(pool: PgPool) {
+    pending(&pool, 1).await;
+    // Refuses the first write of a confirmed address only; a sequence is not rolled back, so a
+    // second attempt would pass and settle the request.
+    for statement in [
+        "CREATE SEQUENCE refusals",
+        "CREATE FUNCTION refuse_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+         IF nextval('refusals') = 1 THEN RAISE EXCEPTION 'refused once'; END IF; \
+         RETURN NEW; END $$",
+        "CREATE TRIGGER refuse_once BEFORE UPDATE OF email ON users \
+         FOR EACH ROW EXECUTE FUNCTION refuse_once()",
+    ] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
+
+    let settled = settle(&pool, &claim(RequestKind::Confirm, 'a', 100)).await;
+
+    assert_eq!(settled, Err(EmailChangeError::Unavailable));
+    assert_eq!(user_of(&pool).await.email(), "ann@example.com");
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM email_change_requests").await,
+        1
+    );
+}
