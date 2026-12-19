@@ -33,3 +33,4 @@ user_graphql_localization.feature
 error_format.feature
 graphql_error_codes.feature
 user_operations.feature
+user_graphql_operations.feature
