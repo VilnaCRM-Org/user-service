@@ -246,6 +246,9 @@ pub(crate) struct AppWorld {
 /// A key of 32 bytes in base64 for the secrets of the second factor.
 pub(crate) const TWO_FACTOR_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
+/// Password-reset requests per hour and address that the scenarios allow.
+const PASSWORD_RESET_LIMIT: u32 = 10_000;
+
 /// The origins that may call the API in the scenarios: the local development servers.
 const CORS_ALLOW_ORIGIN: &str = r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$";
 
@@ -270,6 +273,13 @@ pub(crate) fn base_config() -> Config {
     config.auth.two_factor_encryption_key = Secret::new(TWO_FACTOR_KEY);
     // The test environment of the PHP service (`.env.test`) lets the local front ends call the API.
     config.app.cors_allow_origin = CORS_ALLOW_ORIGIN.to_owned();
+    // The test environment of PHP allows a thousand password-reset requests per address and hour, and
+    // its scenario sends a thousand and expects the next one to be answered; this one allows more.
+    for limiter in &mut config.rate_limits.0 {
+        if limiter.name == "password_reset" {
+            limiter.limit.max_requests = PASSWORD_RESET_LIMIT;
+        }
+    }
     config
 }
 

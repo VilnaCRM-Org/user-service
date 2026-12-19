@@ -7,6 +7,8 @@
 
 pub mod bucket;
 pub mod catalogue;
+#[cfg(test)]
+mod coverage;
 pub mod engine;
 pub mod graphql;
 pub mod memory;
