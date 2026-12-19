@@ -90,7 +90,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `OAUTH_TWITTER_CLIENT_SECRET` | empty | Client secret of the Twitter OAuth application |
 | `OAUTH_TWITTER_REDIRECT_URI` | empty | Redirect URI registered with Twitter; API_BASE_URL/api/auth/social/twitter/callback when empty |
 | `OAUTH_FACEBOOK_GRAPH_API_VERSION` | `v19.0` | Version of the Facebook Graph API |
-| `OAUTH_PROVIDER_BASE_URL` | empty | Base URL of a stand-in for the four providers (`/<provider>/token`, `/userinfo`, `/emails`); empty talks to the real providers; refused in prod |
+| `OAUTH_PROVIDER_BASE_URL` | empty | Base URL of a stand-in for the four providers (`/<provider>/token`, `/<provider>/userinfo` and, for GitHub, `/<provider>/emails`); empty talks to the real providers; refused in prod |
 | `OAUTH_PROVIDER_HTTP_CONNECT_TIMEOUT_MS` | `1500` | Milliseconds to open a connection to a provider |
 | `OAUTH_PROVIDER_HTTP_MAX_RETRIES` | `1` | Retries of a failed provider call |
 | `OAUTH_PROVIDER_HTTP_TIMEOUT_MS` | `5000` | Milliseconds a provider call may take |
