@@ -19,7 +19,7 @@ use test_support::log::LogRecorder;
 use tower::ServiceExt as _;
 use user_domain::access_token::{AccessTokenRejection, AccessTokenVerifier, Principal};
 
-use super::{RateLimitState, VerifiedSubject, cookie, gate, limit_rate, limits, retry_seconds};
+use super::{RateLimitState, VerifiedSubject, gate, limit_rate, limits, retry_seconds};
 use crate::config::limits::{LIMITER_NAMES, Limiter, RateLimitsSettings};
 use crate::config::read::RateLimit;
 use crate::http::client_address::ClientAddress;
@@ -253,6 +253,36 @@ async fn an_authenticated_caller_is_limited_by_its_subject_and_by_the_authentica
     assert!(!keys.contains("forged"), "{keys}");
 }
 
+fn with_cookies(lines: &[&str]) -> Request {
+    let mut request = request(Method::POST, "/api/signout", "");
+    for line in lines {
+        request
+            .headers_mut()
+            .append(header::COOKIE, line.parse().unwrap());
+    }
+    request
+}
+
+#[tokio::test]
+async fn the_auth_cookie_in_a_second_cookie_header_names_the_same_subject() {
+    let one = keys_of(with_cookies(&["__Host-auth_token=good-alice"])).await;
+    let two = keys_of(with_cookies(&[
+        "theme=dark",
+        "__Host-auth_token=good-alice",
+    ]))
+    .await;
+
+    assert!(one.contains("signout:user:alice"), "{one}");
+    assert!(two.contains("signout:user:alice"), "{two}");
+}
+
+#[tokio::test]
+async fn a_subject_limiter_without_a_subject_is_keyed_by_the_client_address() {
+    let keys = keys_of(with_cookies(&["__Host-auth_token=forged"])).await;
+
+    assert!(keys.contains("signout:ip:203.0.113.7"), "{keys}");
+}
+
 #[tokio::test]
 async fn a_path_outside_the_api_is_not_limited() {
     let app = app(Arc::new(InMemoryBuckets::new()), 1, 1024);
@@ -362,16 +392,6 @@ fn the_retry_after_is_whole_seconds_rounded_up_and_at_least_one() {
     assert_eq!(retry_seconds(Duration::from_millis(1)), 1);
     assert_eq!(retry_seconds(Duration::from_millis(1001)), 2);
     assert_eq!(retry_seconds(Duration::from_secs(30)), 30);
-}
-
-#[test]
-fn a_cookie_is_found_by_name() {
-    assert_eq!(
-        cookie("a=1; __Host-auth_token=tok; b=2", "__Host-auth_token"),
-        "tok"
-    );
-    assert_eq!(cookie("a=1", "__Host-auth_token"), "");
-    assert_eq!(cookie("", "__Host-auth_token"), "");
 }
 
 #[test]
