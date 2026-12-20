@@ -1,10 +1,11 @@
 //! Log capture for tests: a minimal `tracing` subscriber that records the events of one thread.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use tracing::Dispatch;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
-use tracing::subscriber::DefaultGuard;
+use tracing::subscriber::{DefaultGuard, NoSubscriber};
 use tracing::{Event, Level, Metadata, Subscriber};
 
 /// One recorded event.
@@ -66,6 +67,7 @@ impl LogRecorder {
     /// not recorded.
     #[must_use]
     pub fn install() -> (Self, DefaultGuard) {
+        anchor();
         let recorder = Self::default();
         let guard = tracing::subscriber::set_default(recorder.clone());
         (recorder, guard)
@@ -79,6 +81,22 @@ impl LogRecorder {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+}
+
+/// Keeps two subscribers that record nothing registered for the life of the process.
+///
+/// With at most one registered subscriber, `tracing` asks only the subscriber of the thread that
+/// first reaches a callsite and caches its answer for every thread, so a test thread without a
+/// recorder could leave a callsite disabled for the recorder of another test. With two always
+/// registered, a callsite asks every registered subscriber, and each install asks again.
+fn anchor() {
+    static ANCHORS: OnceLock<[Dispatch; 2]> = OnceLock::new();
+    let _anchors = ANCHORS.get_or_init(|| {
+        [
+            Dispatch::new(NoSubscriber::default()),
+            Dispatch::new(NoSubscriber::default()),
+        ]
+    });
 }
 
 impl Subscriber for LogRecorder {
