@@ -1,12 +1,17 @@
 //! The `auth_sessions` table and the store that joins it with the refresh-token and the
 //! pending-second-factor tables.
 //!
-//! Every revocation is one statement: a data-modifying common table expression revokes the
-//! sessions and, in the same snapshot, the refresh tokens that belong to them.
+//! Every revocation takes the row locks of the sessions it covers first, ordered by id, and only
+//! then runs one statement in which a data-modifying common table expression revokes the sessions
+//! and, in the same snapshot, the refresh tokens that belong to them. This is the lock order of
+//! `refresh_tokens::rotate` (session row, then token rows): with one global order, a sign-out and
+//! a refresh of one session cannot wait for each other (PostgreSQL error 40P01). A common table
+//! expression does not order its parts, so the lock is a statement of its own.
 
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use shared_infrastructure::persistence::UnitOfWork;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
@@ -17,15 +22,32 @@ use user_domain::session::{
 
 use super::{pending_two_factor, refresh_tokens};
 
+/// Locks one session row; the row that answers is the proof that the session exists.
+pub(super) const LOCK_SESSION: &str = "SELECT id FROM auth_sessions WHERE id = $1 FOR UPDATE";
+
+/// Locks, ordered by id, the sessions of a user that a revocation can touch: the sessions that are
+/// not revoked yet and the revoked ones that still hold an active token (a session revoked alone
+/// leaves its tokens), but not the spared session.
+const LOCK_SESSIONS_OF_USER: &str = "SELECT id FROM auth_sessions \
+    WHERE user_id = $1 AND ($2::varchar IS NULL OR id <> $2) \
+    AND (revoked_at IS NULL OR EXISTS (SELECT 1 FROM auth_refresh_tokens t \
+         WHERE t.session_id = auth_sessions.id AND t.revoked_at IS NULL)) \
+    ORDER BY id FOR UPDATE";
+
+/// Revokes a session and its tokens in one snapshot. Run it after [`LOCK_SESSION`], on the same
+/// transaction.
 pub(super) const REVOKE_SESSION_AND_TOKENS: &str = "WITH revoked_session AS ( \
         UPDATE auth_sessions SET revoked_at = $2, revoked_reason = $3 \
         WHERE id = $1 AND revoked_at IS NULL RETURNING id) \
     UPDATE auth_refresh_tokens SET revoked_at = $2, revoked_reason = $3 \
     WHERE session_id = $1 AND revoked_at IS NULL";
 
+/// Revokes the sessions of a user, but the spared one, and their tokens. Run it after
+/// [`LOCK_SESSIONS_OF_USER`], on the same transaction; `$5` holds the ids that it locked.
 const REVOKE_BY_USER: &str = "WITH revoked AS ( \
         UPDATE auth_sessions SET revoked_at = $3, revoked_reason = $4 \
         WHERE user_id = $1 AND revoked_at IS NULL AND ($2::varchar IS NULL OR id <> $2) \
+        AND id = ANY($5::varchar[]) \
         RETURNING id), \
     tokens AS ( \
         UPDATE auth_refresh_tokens SET revoked_at = $3, revoked_reason = $4 \
@@ -93,13 +115,9 @@ impl PgSessionStore {
         at: SystemTime,
         reason: RevocationReason,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(REVOKE_SESSION_AND_TOKENS)
-            .bind(id)
-            .bind(OffsetDateTime::from(at))
-            .bind(reason.as_str())
-            .execute(&self.pool)
-            .await
-            .map(|_revoked| ())
+        let mut work = UnitOfWork::begin(&self.pool).await?;
+        revoke_session_on(work.connection(), id, at, reason).await?;
+        work.commit().await
     }
 
     async fn revoke_for_user(
@@ -109,8 +127,10 @@ impl PgSessionStore {
         at: SystemTime,
         reason: RevocationReason,
     ) -> Result<RevokedCount, sqlx::Error> {
-        let mut connection = self.pool.acquire().await?;
-        revoke_on(&mut connection, user_id, except_session_id, at, reason).await
+        let mut work = UnitOfWork::begin(&self.pool).await?;
+        let revoked = revoke_on(work.connection(), user_id, except_session_id, at, reason).await?;
+        work.commit().await?;
+        Ok(revoked)
     }
 }
 
@@ -138,8 +158,37 @@ pub(super) async fn insert_session_on<'e>(
     .map(|_inserted| ())
 }
 
+/// Revokes the session `id` and its refresh tokens on `connection`, which is the connection of a
+/// transaction: the session row is locked first, then the tokens. Answers whether the session
+/// exists.
+///
+/// # Errors
+///
+/// The error of the database.
+pub(super) async fn revoke_session_on(
+    connection: &mut PgConnection,
+    id: &str,
+    at: SystemTime,
+    reason: RevocationReason,
+) -> Result<bool, sqlx::Error> {
+    let exists = sqlx::query(LOCK_SESSION)
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await?
+        .is_some();
+    sqlx::query(REVOKE_SESSION_AND_TOKENS)
+        .bind(id)
+        .bind(OffsetDateTime::from(at))
+        .bind(reason.as_str())
+        .execute(connection)
+        .await?;
+    Ok(exists)
+}
+
 /// Revokes the sessions and the refresh tokens of `user_id` on `connection`, so that the
 /// revocation can share the transaction of a larger change. See [`SessionStore::revoke_by_user`].
+///
+/// The sessions are locked first, ordered by id, and then revoked together with their tokens.
 ///
 /// # Errors
 ///
@@ -151,11 +200,17 @@ pub async fn revoke_on(
     at: SystemTime,
     reason: RevocationReason,
 ) -> Result<RevokedCount, sqlx::Error> {
+    let locked: Vec<String> = sqlx::query_scalar(LOCK_SESSIONS_OF_USER)
+        .bind(user_id)
+        .bind(except_session_id)
+        .fetch_all(&mut *connection)
+        .await?;
     let row = sqlx::query(REVOKE_BY_USER)
         .bind(user_id)
         .bind(except_session_id)
         .bind(OffsetDateTime::from(at))
         .bind(reason.as_str())
+        .bind(&locked)
         .fetch_one(connection)
         .await?;
     Ok(RevokedCount {
