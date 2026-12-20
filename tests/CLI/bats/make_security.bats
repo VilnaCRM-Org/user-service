@@ -25,6 +25,9 @@ teardown() {
   if [[ -n "${container:-}" ]]; then
     docker rm --force "${container}" >/dev/null 2>&1 || true
   fi
+  if [[ -n "${keys:-}" ]]; then
+    rm -rf -- "${keys}"
+  fi
   rm -rf -- target/reports/image-scan
 }
 
@@ -351,7 +354,7 @@ LISTING
 @test "the production image becomes healthy through its own healthcheck with a read-only root and no capabilities" {
   require_docker
   require_command openssl
-  local image status key keys
+  local image status key
   image="$(production_image)"
   key="$(openssl rand -base64 32)"
   # Production refuses the key pairs committed for the tests, so the test makes a throwaway pair and a second private

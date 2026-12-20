@@ -20,7 +20,6 @@ description: Use when running the repository checks or fixing a failing gate bef
   - `make ci-tests`
   - `make ci-contracts`
   - `make ci-delivery`
-  - `make ci-cli`
 
 ## Rules
 

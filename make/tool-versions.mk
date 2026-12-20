@@ -23,8 +23,8 @@ export GRAPHQL_INSPECTOR_VERSION     := 7.0.2
 export YAMLLINT_VERSION              := 1.38.0
 export BMALPH_VERSION                := 2.11.0
 export DEVCONTAINER_CLI_VERSION      := 0.90.0
-# cocogitto: the release flow (scripts/release.sh) and its Bats test; the on-demand `make bats` installs it through the
-# cargo-binstall fallback of the install action, release.yml through its pinned action.
+# cocogitto: the release flow (scripts/release.sh) and its Bats test; `make install` (scripts/install-tools.sh) installs it
+# locally, the install action of CI through its cargo-binstall fallback, release.yml through its pinned action.
 export COCOGITTO_VERSION             := 7.0.0
 
 # Bats (scripts/install-bats.sh): tag and commit SHA.
