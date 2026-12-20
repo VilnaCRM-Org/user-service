@@ -1194,7 +1194,7 @@ As a maintainer, I want CI that enforces every gate without AWS, so that the PR 
 
 **Depends on:** 16.2, 15.8
 
-### Story 16.5: Full acceptance run of every scenario (813 PHP scenarios; 877 at the head)
+### Story 16.5: Full acceptance run of every scenario (813 PHP scenarios; 879 at the head)
 
 As the issue owner, I want all PHP scenarios run together, so that parity is proven in one run.
 
@@ -1202,7 +1202,7 @@ As the issue owner, I want all PHP scenarios run together, so that parity is pro
 
 **Acceptance Criteria:**
 - **Given** the allow-list, **When** it is removed, **Then** the harness runs every file under `features/`.
-- **Given** the 36 PHP files and the rewritten template files, **When** `make.e2e_tests` runs three times in a row, **Then** all 813 PHP scenarios pass every time with 0 failed and 0 skipped steps. At the head the harness runs 877 scenarios and 5,039 steps in 42 files (the PHP files plus the added ones); three runs are recorded in `evidence/gate-runs.md`.
+- **Given** the 36 PHP files and the rewritten template files, **When** `make.e2e_tests` runs three times in a row, **Then** all 813 PHP scenarios pass every time with 0 failed and 0 skipped steps. At the head the harness runs 879 scenarios and 5,069 steps in 42 files (the PHP files plus the added ones); three runs are recorded in `evidence/gate-runs.md`.
 - **Given** the diff of `features/` against `main`, **When** it is compared with the PRD change register, **Then** they match.
 - **Given** the story's change, **When** the DoD gates run, **Then** they pass at 100 % coverage.
 
