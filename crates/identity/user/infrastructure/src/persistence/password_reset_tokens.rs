@@ -187,6 +187,16 @@ impl PgPasswordResetStore {
 
     async fn store(&self, issue: &PasswordResetIssue) -> Result<(), BoxError> {
         let mut work = UnitOfWork::begin(&self.pool).await?;
+        // The row of the account is locked until the commit: a change of the address or of the
+        // password that commits first shows here, and one that follows invalidates this token.
+        let owner: Option<String> =
+            sqlx::query_scalar("SELECT email FROM users WHERE id = $1::uuid FOR UPDATE")
+                .bind(issue.token.user_id.to_string())
+                .fetch_optional(work.connection())
+                .await?;
+        if owner.as_deref() != Some(issue.email.as_str()) {
+            return Err("the account is gone or has another address".into());
+        }
         insert(work.connection(), &issue.token).await?;
         outbox::append(work.connection(), &issue.outbox).await?;
         self.mail

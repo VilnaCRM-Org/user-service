@@ -45,7 +45,8 @@ use user_domain::user::UserRepository;
 
 use super::Adapters;
 use crate::config::Config;
-use crate::oauth_resource_owner::PrincipalResourceOwners;
+use crate::oauth_resource_owner::{PrincipalResourceOwners, UserOwnerDirectory};
+use crate::service_tokens::{OAuthServiceTokens, ServiceTokens, UnavailableServiceTokens};
 
 /// Signs the access tokens of the OAuth server with the access-token issuer of the service, so
 /// that the verifier of the service accepts them as tokens with the role `ROLE_SERVICE`.
@@ -153,6 +154,20 @@ pub(super) fn state_of(
         sessions: &adapters.sign_in.sessions,
         consent,
     })
+}
+
+/// The judge of the service tokens over the OAuth stores; without a pool no token is vouched for.
+pub(super) fn service_tokens(adapters: &Adapters) -> Arc<dyn ServiceTokens> {
+    match &adapters.pool {
+        Some(pool) => Arc::new(OAuthServiceTokens::new(
+            Arc::new(PgAccessTokenRepository::new(
+                pool.clone(),
+                Arc::clone(&adapters.clock),
+            )),
+            Arc::new(PgClientRepository::new(pool.clone())),
+        )),
+        None => Arc::new(UnavailableServiceTokens),
+    }
 }
 
 /// The state of the OAuth routes over the pool; without a pool they answer 503.
@@ -297,6 +312,7 @@ fn token_endpoint(
         sealer,
         refresh_tokens: issuers.refresh_store,
         access_token_store: issuers.access_store,
+        owners: Arc::new(UserOwnerDirectory::new(Arc::clone(dependencies.users))),
         credentials: issuers.credentials,
         access_tokens: Arc::clone(&issuers.access_tokens),
         issuance: issuers.refresh_tokens,

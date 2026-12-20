@@ -68,6 +68,10 @@ impl PasswordResetToken {
 
 /// Everything one request of a known address writes in one transaction.
 pub struct PasswordResetIssue {
+    /// The address the request was made for: the store refuses the issue when the account no
+    /// longer has it, so that a request that raced with a change of the address or of the
+    /// password mails nobody.
+    pub email: String,
     /// The token, as the digest.
     pub token: PasswordResetToken,
     /// The envelopes of the events of the request.
@@ -93,7 +97,8 @@ pub struct PasswordResetStoreError;
 #[async_trait::async_trait]
 pub trait PasswordResetStore: std::fmt::Debug + Send + Sync {
     /// Inserts the token, the outbox rows and the mail intents in one transaction; nothing is
-    /// stored when one of them fails.
+    /// stored when one of them fails, or when the account is gone or no longer has the address of
+    /// the issue.
     ///
     /// # Errors
     ///

@@ -20,6 +20,7 @@ use serde::Deserialize;
 use shared_domain::Clock;
 
 use super::GrantHandler;
+use crate::authorize_endpoint::owner::OwnerDirectory;
 use crate::token_endpoint::access_token::AccessTokenIssuance;
 use crate::token_endpoint::client::ClientAuthenticator;
 use crate::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
@@ -31,6 +32,7 @@ const CANNOT_DECRYPT: &str = "Cannot decrypt the refresh token";
 const NOT_LINKED: &str = "Token is not linked to client";
 const EXPIRED: &str = "Token has expired";
 const REVOKED: &str = "Token has been revoked";
+const OWNER_CHANGED: &str = "The resource owner of the token no longer exists";
 
 /// The payload of a sealed refresh token, as `RefreshTokenIssuance` writes it.
 #[derive(Debug, Deserialize)]
@@ -67,6 +69,9 @@ pub struct RefreshTokenPorts {
     /// Revokes the credentials of a user at a client when a rotated refresh token is presented
     /// again.
     pub credentials: Arc<dyn CredentialsRevoker>,
+    /// The accounts of the resource owners: a user token is refused once its owner is gone or has
+    /// another address.
+    pub owners: Arc<dyn OwnerDirectory>,
     /// Issues the new access token.
     pub access_tokens: Arc<AccessTokenIssuance>,
     /// Issues the new refresh token.
@@ -182,6 +187,54 @@ impl RefreshTokenGrant {
         Ok(scopes::finalize(requested, client)?)
     }
 
+    /// A refresh token of a user is good only while that user still exists with the address the
+    /// token was issued for; otherwise its whole family is revoked.
+    async fn confirm_owner(&self, client: &Client, token: &Redeemable) -> Result<(), TokenError> {
+        let Some(user) = token.user.as_deref() else {
+            return Ok(());
+        };
+        let present = self
+            .ports
+            .owners
+            .has_account(user)
+            .await
+            .map_err(|_unavailable| TokenError::Unavailable)?;
+        if present {
+            return Ok(());
+        }
+        self.reuse_detected(client, Some(user)).await?;
+        self.ports.refresh_tokens.revoke(&token.id).await?;
+        Err(OAuthError::invalid_refresh_token(OWNER_CHANGED).into())
+    }
+
+    /// The generation of the family of the user of `token` at `client`, before the rotation.
+    async fn generation(&self, client: &Client, token: &Redeemable) -> Result<i64, TokenError> {
+        match token.user.as_deref() {
+            Some(user) => Ok(self
+                .ports
+                .credentials
+                .family_generation(user, &client.id)
+                .await?),
+            None => Ok(0),
+        }
+    }
+
+    /// The new tokens are stored; when a revocation of the family ran since the rotation began,
+    /// a concurrent reuse of the rotated token revoked the family before they existed, so they are
+    /// revoked now and the request is refused.
+    async fn confirm_family(
+        &self,
+        client: &Client,
+        token: &Redeemable,
+        before: i64,
+    ) -> Result<(), TokenError> {
+        if self.generation(client, token).await? == before {
+            return Ok(());
+        }
+        self.reuse_detected(client, token.user.as_deref()).await?;
+        Err(OAuthError::invalid_refresh_token(REVOKED).into())
+    }
+
     /// Revokes the old refresh token, then the access token it came with.
     ///
     /// The refresh token is revoked in one step that tells whether this request won it, so of two
@@ -218,6 +271,8 @@ impl GrantHandler for RefreshTokenGrant {
             .await?;
         let token = self.validate(request, &client).await?;
         let scopes = Self::scopes(request, &token, &client)?;
+        self.confirm_owner(&client, &token).await?;
+        let generation = self.generation(&client, &token).await?;
         self.expire(&client, &token).await?;
         let access = self
             .ports
@@ -229,6 +284,7 @@ impl GrantHandler for RefreshTokenGrant {
             .issuance
             .issue(&client, &access, token.user.as_deref(), &scopes)
             .await?;
+        self.confirm_family(&client, &token, generation).await?;
         Ok(TokenResponse {
             access_token: access.token,
             expires_in: access.expires_in,

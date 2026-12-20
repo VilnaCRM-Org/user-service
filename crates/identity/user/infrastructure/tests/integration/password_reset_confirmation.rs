@@ -189,7 +189,9 @@ async fn a_confirmation_consumes_the_token_replaces_the_password_and_revokes_the
 async fn confirming_one_token_spends_every_other_outstanding_token_of_the_user(pool: PgPool) {
     let stack = stack(&pool);
     let owner = populated(&pool).await;
+    crate::password_reset_tokens::seed_owners(&pool).await;
     store(&pool).issue(&issue(1, 'b')).await.unwrap();
+    crate::password_reset_tokens::seed_owners(&pool).await;
     store(&pool).issue(&issue(2, 'c')).await.unwrap();
 
     stack

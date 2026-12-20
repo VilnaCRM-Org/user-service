@@ -46,11 +46,38 @@ pub(crate) fn mail_outbox() -> MailOutbox {
     )
 }
 
+/// The address of the owner of the requests that `issue(number, _)` makes.
+pub(crate) fn owner_email(number: u128) -> String {
+    if number == 1 {
+        "ann@example.com".to_owned()
+    } else {
+        format!("owner{number}@example.com")
+    }
+}
+
+/// Stores the owners of `issue(1, _)` to `issue(3, _)`.
+pub(crate) async fn seed_owners(pool: &PgPool) {
+    for number in 1..=3 {
+        let record = crate::support::record(number, &owner_email(number));
+        sqlx::query(
+            "INSERT INTO users (id, email, normalized_email, initials, password, confirmed, has_password) \
+             VALUES ($1, $2, $3, 'AB', 'hash', true, true) ON CONFLICT DO NOTHING",
+        )
+        .bind(record.id.as_uuid())
+        .bind(&record.email)
+        .bind(user_domain::user::normalize_email(&record.email))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
 pub(crate) fn issue(number: u128, character: char) -> PasswordResetIssue {
     let event_id = id(number
         .saturating_mul(1_000)
         .saturating_add(u128::from(character)));
     PasswordResetIssue {
+        email: owner_email(number),
         token: token(number, character),
         outbox: [
             "user.password_reset_requested",
@@ -118,6 +145,7 @@ async fn a_token_reads_back_with_every_field(pool: PgPool) {
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_request_writes_the_token_the_two_events_and_the_mail_together(pool: PgPool) {
+    seed_owners(&pool).await;
     store(&pool).issue(&issue(1, 'a')).await.unwrap();
 
     assert_eq!(stored(&pool, &hash('a')).await, Some(token(1, 'a')));
@@ -127,6 +155,7 @@ async fn a_request_writes_the_token_the_two_events_and_the_mail_together(pool: P
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn the_raw_token_is_in_no_table_but_the_sealed_mail_payload(pool: PgPool) {
+    seed_owners(&pool).await;
     store(&pool).issue(&issue(1, 'a')).await.unwrap();
 
     let plain: i64 =
@@ -141,9 +170,11 @@ async fn the_raw_token_is_in_no_table_but_the_sealed_mail_payload(pool: PgPool) 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_failure_after_the_token_rolls_the_token_back(pool: PgPool) {
     let store = store(&pool);
+    seed_owners(&pool).await;
     store.issue(&issue(1, 'a')).await.unwrap();
 
     // The same token digest again violates the primary key; the second request leaves nothing.
+    seed_owners(&pool).await;
     let error = store.issue(&issue(2, 'a')).await.unwrap_err();
 
     assert_eq!(error, PasswordResetStoreError);
@@ -156,7 +187,9 @@ async fn a_failure_after_the_token_rolls_the_token_back(pool: PgPool) {
 async fn a_user_may_hold_several_live_tokens(pool: PgPool) {
     let store = store(&pool);
 
+    seed_owners(&pool).await;
     store.issue(&issue(1, 'a')).await.unwrap();
+    seed_owners(&pool).await;
     store.issue(&issue(1, 'b')).await.unwrap();
 
     assert_eq!(count(&pool, "password_reset_tokens").await, 2);
@@ -164,6 +197,7 @@ async fn a_user_may_hold_several_live_tokens(pool: PgPool) {
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_token_is_consumed_once_and_then_refused(pool: PgPool) {
+    seed_owners(&pool).await;
     store(&pool).issue(&issue(1, 'a')).await.unwrap();
     let mut connection = pool.acquire().await.unwrap();
 
@@ -179,6 +213,7 @@ async fn a_token_is_consumed_once_and_then_refused(pool: PgPool) {
 async fn an_unknown_or_expired_token_is_not_consumed_and_the_last_instant_still_counts(
     pool: PgPool,
 ) {
+    seed_owners(&pool).await;
     store(&pool).issue(&issue(1, 'a')).await.unwrap();
     let mut connection = pool.acquire().await.unwrap();
 
@@ -201,6 +236,7 @@ async fn of_eight_parallel_confirmations_of_one_token_exactly_one_wins(
     connect: PgConnectOptions,
 ) {
     let pool = busy_pool(options, connect).await;
+    seed_owners(&pool).await;
     store(&pool).issue(&issue(1, 'a')).await.unwrap();
 
     let mut tasks = tokio::task::JoinSet::new();
@@ -220,12 +256,11 @@ async fn of_eight_parallel_confirmations_of_one_token_exactly_one_wins(
 async fn the_currency_check_accepts_a_live_token_of_an_existing_user_and_refuses_the_rest(
     pool: PgPool,
 ) {
-    PgUserRepository::new(pool.clone())
-        .save(&user(1, "ann@example.com"))
-        .await
-        .unwrap();
+    seed_owners(&pool).await;
     store(&pool).issue(&issue(1, 'a')).await.unwrap();
-    store(&pool).issue(&issue(2, 'b')).await.unwrap();
+    let mut work = UnitOfWork::begin(&pool).await.unwrap();
+    insert(work.connection(), &token(9, 'b')).await.unwrap();
+    work.commit().await.unwrap();
     let reference = |character| TokenReference {
         kind: TokenKind::PasswordReset,
         hash: hash(character),
@@ -257,10 +292,13 @@ async fn deleting_an_account_removes_its_tokens_and_only_its_tokens(pool: PgPool
     );
     let owner = user(1, "ann@example.com");
     users.save(&owner).await.unwrap();
-    users.save(&user(2, "bob@example.com")).await.unwrap();
+    users.save(&user(2, &owner_email(2))).await.unwrap();
     let store = store(&pool);
+    seed_owners(&pool).await;
     store.issue(&issue(1, 'a')).await.unwrap();
+    seed_owners(&pool).await;
     store.issue(&issue(1, 'b')).await.unwrap();
+    seed_owners(&pool).await;
     store.issue(&issue(2, 'c')).await.unwrap();
     let cleanups: Vec<Arc<dyn UserDeletionCleanup>> = vec![Arc::new(PasswordResetTokensCleanup)];
 
@@ -294,4 +332,29 @@ async fn the_currency_check_of_a_closed_pool_is_a_store_failure(pool: PgPool) {
         .await;
 
     assert_eq!(result, Err(CurrencyError::Store));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_request_for_an_address_the_account_no_longer_has_stores_nothing(pool: PgPool) {
+    seed_owners(&pool).await;
+    sqlx::query("UPDATE users SET email = 'moved@example.com', normalized_email = 'moved@example.com' WHERE id = $1")
+        .bind(id(1).as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let error = store(&pool).issue(&issue(1, 'a')).await.unwrap_err();
+
+    assert_eq!(error, PasswordResetStoreError);
+    assert_eq!(count(&pool, "password_reset_tokens").await, 0);
+    assert_eq!(count(&pool, "outbox_messages").await, 0);
+    assert_eq!(count(&pool, "mail_deliveries").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_request_for_an_account_that_is_gone_stores_nothing(pool: PgPool) {
+    let error = store(&pool).issue(&issue(1, 'a')).await.unwrap_err();
+
+    assert_eq!(error, PasswordResetStoreError);
+    assert_eq!(count(&pool, "password_reset_tokens").await, 0);
 }
