@@ -71,7 +71,7 @@ NOTES = {
         "| `make architecture` | pass, 0 violations |",
         "| `make routes-drift` | pass |",
         "| `make validate-contract-snapshots` | not run: no contract changed (the 406 type is not part of a snapshot) |",
-        "| `make tests-with-coverage` | pass at `82a77a94`: 5,666 tests (2 skipped), 29,763 lines with 0 uncovered, 5,139 functions with 0 uncovered |",
-        "| `make e2e-tests` | pass at `82a77a94`, three consecutive runs: 42 features, 877 scenarios, 5,039 steps, all passed each time |",
+        "| `make tests-with-coverage` | pass at `0fb66d4f`: 5,666 tests (2 skipped), 29,763 lines with 0 uncovered, 5,139 functions with 0 uncovered |",
+        "| `make e2e-tests` | pass at `0fb66d4f`, three consecutive runs: 42 features, 877 scenarios, 5,039 steps, all passed each time |",
     ],
 }

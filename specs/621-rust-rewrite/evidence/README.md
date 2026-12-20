@@ -1,6 +1,6 @@
 # Verification evidence pack (story 16.8)
 
-This folder answers one question for the FR/NFR review gate and for QA: for every requirement, where is the proof. It was drafted on 2026-12-19 from the branch `s16-8` and refreshed on 2026-12-20 at the head `82a77a94`. A script checked that each named test function, feature file, make target, workflow job and path exists. The pack names tests; the runs that were made are in [`gate-runs.md`](gate-runs.md) (e2e three times, the QA harness, coverage and the other gates, and what was not run). A test name is the evidence that a behaviour has a test, not that the test passed at the final head.
+This folder answers one question for the FR/NFR review gate and for QA: for every requirement, where is the proof. It was drafted on 2026-12-19 from the branch `s16-8` and refreshed on 2026-12-20 at the head `0fb66d4f`. A script checked that each named test function, feature file, make target, workflow job and path exists. The pack names tests; the runs that were made are in [`gate-runs.md`](gate-runs.md) (e2e three times, the QA harness, coverage and the other gates, and what was not run). A test name is the evidence that a behaviour has a test, not that the test passed at the final head.
 
 Status words: READY when the evidence exists and nothing is known to be missing; PARTIAL when the evidence exists in part, the missing part is named in the row; GAP when nothing exists.
 
