@@ -44,7 +44,11 @@ function confirmWithCandidateCodes(accessToken, secret) {
 
 export default function regenerateRecoveryCodes(data) {
   users = data.users;
-  const user = insertUsersUtils.pickUser(users, exec.scenario.iterationInTest);
+  const user = insertUsersUtils.pickUserForProfile(
+    users,
+    exec.scenario.name,
+    exec.scenario.iterationInTest
+  );
 
   const signInResult = authFlowUtils.signIn(user.email, user.password);
   utils.checkResponse(

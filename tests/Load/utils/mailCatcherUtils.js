@@ -153,6 +153,38 @@ export default class MailCatcherUtils {
     return this.messageIds;
   }
 
+  /**
+   * The confirmation tokens of messages 1..`count`, read once in the setup stage.
+   *
+   * Reading them in the iterations made every virtual user list the whole mailbox on its first iteration (16 pages of 500
+   * mails for 7,800 mails) and fetch one mail per iteration: with 150 to 200 virtual users Mailpit answered slowly or not
+   * at all, a list that failed stayed empty and was read again by the next iteration, and the requests of the scenario
+   * (which carry the tag of the profile) took the time of Mailpit. Here the mailbox is listed once and the iterations
+   * only send the request under test.
+   */
+  getConfirmationTokens(count, concurrency = 20) {
+    const ids = this.getMessageIds().slice(0, count);
+    const tokens = [];
+    for (let index = 0; index < ids.length; index += concurrency) {
+      const responses = http.batch(
+        ids
+          .slice(index, index + concurrency)
+          .map(id => ['GET', `${this.mailUrl}/message/${id}/raw`, null, { timeout: '60s' }])
+      );
+      responses.forEach(response => {
+        tokens.push(response.status === 200 ? this.extractConfirmationToken(response.body) : null);
+      });
+    }
+    const missing = tokens.filter(token => token === null).length;
+    if (tokens.length < count || missing > 0) {
+      throw new Error(
+        `Only ${tokens.length - missing} of ${count} confirmation tokens could be read from the mails`
+      );
+    }
+
+    return tokens;
+  }
+
   getRawMessage(messageNumber) {
     const id = this.getMessageIds()[messageNumber - 1];
     if (id === undefined) {
