@@ -16,7 +16,7 @@ use axum::http::header::{CACHE_CONTROL, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
-use shared_application::http::{ApiPath, Problem};
+use shared_application::http::{ApiPath, Problem, ValidationProblem};
 
 use crate::http::social_problem::SocialLinkProblem;
 use utoipa::ToSchema;
@@ -84,6 +84,7 @@ fn two_factor_code(body: &[u8]) -> Option<String> {
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
         (status = 409, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
+        (status = 422, description = "The provider holds the NUL character", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 429, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
         (status = 503, description = "Provider unavailable", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),

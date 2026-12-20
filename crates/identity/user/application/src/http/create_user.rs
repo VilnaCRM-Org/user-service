@@ -100,6 +100,7 @@ pub async fn register(
     responses(
         (status = 201, description = "User created", body = UserOutput, content_type = "application/json"),
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),

@@ -8,7 +8,7 @@ use axum::http::header::{
 };
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
-use shared_application::http::{ApiPath, Problem};
+use shared_application::http::{ApiPath, Problem, ValidationProblem};
 use shared_domain::QueryBus;
 use user_domain::user::AvatarKey;
 use utoipa_axum::router::OpenApiRouter;
@@ -48,6 +48,7 @@ pub struct WebpImage(Vec<u8>);
     responses(
         (status = 200, description = "The avatar image.", body = inline(WebpImage), content_type = "image/webp"),
         (status = 404, description = "No avatar is stored under this key.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The key holds the NUL character", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 503, description = "The avatar storage is temporarily unavailable.", body = Problem, content_type = "application/problem+json"),
     ),
 )]

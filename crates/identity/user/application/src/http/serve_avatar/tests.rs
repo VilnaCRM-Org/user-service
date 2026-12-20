@@ -111,3 +111,17 @@ async fn a_key_that_has_not_the_key_form_is_a_404_before_the_store_is_asked() {
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{key}");
     }
 }
+
+#[test]
+fn the_nul_answer_is_documented_as_a_422_problem() {
+    let (_router, document) = router::<Arc<dyn QueryBus>>().split_for_parts();
+    let document = serde_json::to_value(document).unwrap();
+    let responses = &document["paths"]["/avatars/{key}"]["get"]["responses"];
+
+    assert!(
+        responses["422"]["content"]
+            .as_object()
+            .unwrap()
+            .contains_key("application/problem+json")
+    );
+}

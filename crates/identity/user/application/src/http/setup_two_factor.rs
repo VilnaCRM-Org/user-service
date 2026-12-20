@@ -68,6 +68,7 @@ impl SetupTwoFactorOutput {
         (status = 200, description = "2FA setup payload generated"),
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Authentication required"),
+        (status = 403, description = "The token does not hold the user role", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Two-factor authentication is already enabled"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

@@ -179,3 +179,17 @@ fn the_second_factor_code_is_read_from_a_json_body_only() {
     assert_eq!(two_factor_code(b"{}"), None);
     assert_eq!(two_factor_code(br#"{"twoFactorCode":123456}"#), None);
 }
+
+#[test]
+fn the_nul_answer_is_documented_as_a_422_problem() {
+    let (_router, document) = router::<SocialSignInState>().split_for_parts();
+    let document = serde_json::to_value(document).unwrap();
+    let responses = &document["paths"]["/social-identities/{provider}/link"]["post"]["responses"];
+
+    assert!(
+        responses["422"]["content"]
+            .as_object()
+            .unwrap()
+            .contains_key("application/problem+json")
+    );
+}

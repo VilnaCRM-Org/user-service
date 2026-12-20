@@ -4,7 +4,9 @@ use serde_json::json;
 
 use super::SetupTwoFactorOutput;
 use crate::command::two_factor::doubles::{EMAIL, Parts, SECRET, user_record};
+use crate::http::two_factor::TwoFactorState;
 use crate::http::two_factor::harness::{app, post, post_as_user};
+use crate::http::two_factor_router;
 
 const URI: &str = "/2fa/setup";
 
@@ -70,4 +72,18 @@ fn the_debug_form_hides_the_secret() {
     };
 
     assert!(!format!("{output:?}").contains(SECRET));
+}
+
+#[test]
+fn the_service_token_answer_is_documented_as_a_403_problem() {
+    let (_router, document) = two_factor_router::<TwoFactorState>().split_for_parts();
+    let document = serde_json::to_value(document).unwrap();
+    let responses = &document["paths"]["/2fa/setup"]["post"]["responses"];
+
+    assert!(
+        responses["403"]["content"]
+            .as_object()
+            .unwrap()
+            .contains_key("application/problem+json")
+    );
 }
