@@ -397,3 +397,24 @@ def _():
     assert set(parse_qs(urlparse(r.h("location")).query)) <= {"code", "state"}, r.h("location")
     assert "access_token" not in r.h("location")
     assert "no-store" in (r.h("cache-control") or "")
+
+
+@case("OA-026", "A client without grants may use no grant", A, "security", "P1", "A client whose grants list is empty.", "client_credentials and authorization_code requests.", "invalid_client at the token endpoint and at the authorization endpoint; no token and no code.")
+def _():
+    cid, sec = mk_client(grants=())
+    oerror(token({"grant_type": "client_credentials", "client_id": cid, "client_secret": sec}), 401, "invalid_client")
+    u = login()
+    r = authorize(u, {"response_type": "code", "client_id": cid, "redirect_uri": REDIRECT, "state": "st-1"})
+    assert r.status in (400, 401) and "code=" not in (r.h("location") or ""), r
+
+
+@case("OA-027", "A replayed authorization code revokes the tokens of its first redemption", A, "security", "P1", "A client with authorization_code and refresh_token.", "Exchange a code, exchange it again, then use the first refresh token.", "Second exchange invalid_grant; the first refresh token is then refused.")
+def _():
+    cid, sec = mk_client(grants=("authorization_code", "refresh_token"))
+    u = login()
+    code, _r = get_code(u, cid)
+    body = {"grant_type": "authorization_code", "client_id": cid, "client_secret": sec, "redirect_uri": REDIRECT, "code": code}
+    rt = expect(token(body), 200).json["refresh_token"]
+    oerror(token(body), 400, "invalid_grant")
+    r = token({"grant_type": "refresh_token", "client_id": cid, "client_secret": sec, "refresh_token": rt})
+    assert r.status == 400 and r.json["error"] in ("invalid_grant", "invalid_request"), r

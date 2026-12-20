@@ -4,6 +4,7 @@ pub mod avatar;
 pub mod complete_two_factor;
 pub mod confirm_password_reset;
 pub mod email_change;
+pub mod passkey_management;
 pub mod passkey_registration;
 pub mod passkey_sign_in;
 pub mod passkey_sign_up;
@@ -22,6 +23,7 @@ use shared_domain::BusError;
 use crate::command::create_user::CreateUserError;
 use crate::command::delete_user::UserDeletionError;
 use crate::error::UserReadError;
+use update_user::of_step_up;
 
 /// The detail of the 403 document, as the access-control layer words it.
 pub const ACCESS_DENIED: &str = "Access Denied.";
@@ -61,12 +63,14 @@ pub fn of_create(error: BusError<CreateUserError>) -> Problem {
     }
 }
 
-/// The problem of a failed deletion: 404, 403, or the 500 problem, whose cause is logged once.
+/// The problem of a failed deletion: 404, 403, the step-up problems (403 for a stale sign-in or a
+/// missing code, 401 for a wrong code), or the 500 problem, whose cause is logged once.
 #[must_use]
 pub fn of_delete(error: BusError<UserDeletionError>) -> Problem {
     match error {
         BusError::Handler(UserDeletionError::NotFound) => Problem::not_found(),
         BusError::Handler(UserDeletionError::Forbidden) => access_denied(),
+        BusError::Handler(UserDeletionError::StepUp(refused)) => of_step_up(&refused),
         failure @ (BusError::NotRegistered { .. }
         | BusError::Handler(
             UserDeletionError::Unavailable(_)

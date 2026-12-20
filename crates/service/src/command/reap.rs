@@ -9,16 +9,24 @@
 use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use oauth_infrastructure::persistence::reaper::PgOAuthReaper;
 use shared_domain::{BoxError, Clock};
 use shared_infrastructure::clock::SystemClock;
+use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::persistence::connect_lazy;
+use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use user_application::command::reap_unconfirmed_accounts::{
+    UnconfirmedAccountReaper, UnconfirmedAccountReaperPorts,
+};
+use user_infrastructure::persistence::account_removal::PgAccountRemover;
 use user_infrastructure::persistence::reaper::{PgReaper, Retention};
+use user_infrastructure::persistence::users::PgUserRepository;
 
+use crate::bootstrap::deletion_cleanups;
 use crate::cli::ReapArgs;
 use crate::command::{self, REJECTED, serve};
 use crate::config::WorkerSettings;
@@ -118,7 +126,44 @@ fn retention(settings: &WorkerSettings) -> Retention {
     }
 }
 
-/// Clears every table that has a time to live of the rows that ended before `before`.
+/// The name that the removal of the unconfirmed accounts has in the summary.
+pub const UNCONFIRMED_ACCOUNTS: &str = "unconfirmed_accounts";
+
+/// The reaper of the accounts that nobody confirmed: the removal of an account of the deletion by
+/// its owner, with the same cleanups, and no cache to forget.
+fn account_reaper(pool: &PgPool, settings: &WorkerSettings) -> UnconfirmedAccountReaper {
+    UnconfirmedAccountReaper::new(UnconfirmedAccountReaperPorts {
+        accounts: Arc::new(PgUserRepository::new(pool.clone())),
+        remover: Arc::new(PgAccountRemover::uncached(pool.clone())),
+        cleanups: deletion_cleanups(),
+        clock: Arc::new(SystemClock),
+        ids: Arc::new(UuidV7Generator),
+        events_topic: settings.kafka.events_topic.clone(),
+    })
+}
+
+/// Removes the accounts that are unconfirmed past `UNCONFIRMED_ACCOUNT_TTL` and reports them as one
+/// table.
+async fn reap_accounts(
+    settings: &WorkerSettings,
+    pool: &PgPool,
+    before: OffsetDateTime,
+) -> Outcome {
+    let removed = account_reaper(pool, settings)
+        .reap(
+            SystemTime::from(before),
+            settings.kafka.unconfirmed_account_ttl,
+        )
+        .await;
+    let outcome = removed.map_err(|error| {
+        tracing::error!(error = ?error, "the unconfirmed accounts could not be removed");
+        error.to_string()
+    });
+    (UNCONFIRMED_ACCOUNTS, outcome)
+}
+
+/// Clears every table that has a time to live of the rows that ended before `before`, and removes
+/// the accounts that stayed unconfirmed for too long.
 async fn execute(
     settings: &WorkerSettings,
     before: OffsetDateTime,
@@ -127,11 +172,13 @@ async fn execute(
     let user = PgReaper::new(pool.clone(), retention(settings), BATCH)
         .reap(before)
         .await;
-    let oauth = PgOAuthReaper::new(pool, BATCH).reap(before).await;
+    let oauth = PgOAuthReaper::new(pool.clone(), BATCH).reap(before).await;
     let readable = |(table, outcome): (&'static str, Result<u64, sqlx::Error>)| {
         (table, outcome.map_err(|error| error.to_string()))
     };
-    Ok(user.into_iter().chain(oauth).map(readable).collect())
+    let mut outcomes: Vec<Outcome> = user.into_iter().chain(oauth).map(readable).collect();
+    outcomes.push(reap_accounts(settings, &pool, before).await);
+    Ok(outcomes)
 }
 
 fn start(settings: &WorkerSettings, before: OffsetDateTime) -> Result<Vec<Outcome>, BoxError> {

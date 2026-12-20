@@ -149,19 +149,19 @@ fn is_empty_body(body: &[u8]) -> bool {
 }
 
 /// Starts a passkey registration: answers the WebAuthn creation options for the account of the
-/// caller.
+/// caller, who needs a recent sign-in.
 ///
 /// # Errors
 ///
-/// 400 for a body that is not empty, 401 without a token, 503 while passkeys are closed to
-/// production traffic.
+/// 400 for a body that is not empty, 401 without a token, 403 for a sign-in that is not recent,
+/// 503 while passkeys are closed to production traffic.
 #[utoipa::path(
     post,
     path = "/passkeys/register/options",
     operation_id = "passkey_register_options_http",
     tag = "Authentication",
     summary = "Start authenticated passkey registration",
-    description = "Creates WebAuthn public key creation options for the authenticated user.",
+    description = "Creates WebAuthn public key creation options for the authenticated user. Requires a recent sign-in: an older session answers 403, `Re-authentication required.`",
     request_body(
         content(
             (PasskeyRegistrationOptionsBody = "application/json"),
@@ -174,6 +174,7 @@ fn is_empty_body(body: &[u8]) -> bool {
         (status = 200, description = "Passkey creation options generated", body = inline(PasskeyRegistrationOptionsOutput), content_type = "application/json"),
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Authentication required"),
+        (status = 403, description = "Re-authentication required", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Production passkey traffic disabled until monitoring is ready", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

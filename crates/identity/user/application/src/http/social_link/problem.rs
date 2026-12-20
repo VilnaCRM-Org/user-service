@@ -7,7 +7,7 @@ use shared_application::http::Problem;
 
 use crate::command::social_link::SocialLinkError;
 use crate::command::social_sign_in::SocialSignInError;
-use crate::http::social_sign_in::problem::of_social;
+use crate::http::social_sign_in::problem::{document, of_social};
 use crate::problem::update_user::{UpdateRejection, of_step_up};
 
 /// The detail of the 401 of a token without a session.
@@ -26,6 +26,11 @@ pub fn of_link(error: SocialLinkError) -> Response {
         )
         .into_response(),
         SocialLinkError::UserNotFound => Problem::not_found().into_response(),
+        SocialLinkError::AccountUnconfirmed => document(
+            403,
+            "Confirm your e-mail address before you link a provider account.",
+            "account_unconfirmed",
+        ),
         SocialLinkError::StepUp(refused) => {
             UpdateRejection::from(of_step_up(&refused)).into_response()
         }

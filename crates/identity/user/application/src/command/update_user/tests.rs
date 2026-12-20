@@ -425,6 +425,7 @@ async fn a_new_address_becomes_the_pending_one_after_the_step_up() {
     rig.handler
         .handle(UpdateUser {
             email: "new@example.com".to_owned(),
+            old_password: Some("Passw0rd1".to_owned()),
             ..command()
         })
         .await
@@ -437,6 +438,99 @@ async fn a_new_address_becomes_the_pending_one_after_the_step_up() {
         Some("new@example.com")
     );
     assert_eq!(types(&written), ["email.change_requested", "user.updated"]);
+}
+
+#[tokio::test]
+async fn an_address_change_without_two_factor_needs_the_current_password() {
+    for old_password in [None, Some("Wrong0ne".to_owned())] {
+        let rig = setup().rig();
+
+        let result = rig
+            .handler
+            .handle(UpdateUser {
+                email: "new@example.com".to_owned(),
+                old_password,
+                ..command()
+            })
+            .await;
+
+        assert!(matches!(result, Err(UpdateUserError::InvalidPassword)));
+        assert!(rig.store.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_stale_sign_in_is_refused_before_the_password_is_asked() {
+    let mut setup = setup();
+    setup.step_up = step_up(
+        Some(Duration::from_secs(301)),
+        MemoryStore::default(),
+        false,
+    );
+    let rig = setup.rig();
+
+    let result = rig
+        .handler
+        .handle(UpdateUser {
+            email: "new@example.com".to_owned(),
+            ..command()
+        })
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(UpdateUserError::StepUp(
+            StepUpError::ReauthenticationRequired
+        ))
+    ));
+    assert!(rig.store.is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_password_spends_no_second_factor_code() {
+    let mut setup = setup();
+    setup.users = InMemoryUsers::new().with(UserRecord {
+        two_factor_enabled: true,
+        two_factor_secret: Some(ENCRYPTED.to_owned()),
+        ..owner_record()
+    });
+    let rig = setup.rig();
+
+    let result = rig
+        .handler
+        .handle(UpdateUser {
+            email: "new@example.com".to_owned(),
+            old_password: Some("Wrong0ne".to_owned()),
+            two_factor_code: Some(CODE.to_owned()),
+            ..command()
+        })
+        .await;
+
+    assert!(matches!(result, Err(UpdateUserError::InvalidPassword)));
+    assert!(rig.store.is_empty());
+}
+
+#[tokio::test]
+async fn an_account_without_a_password_changes_its_address_on_the_step_up_alone() {
+    let mut setup = setup();
+    setup.users = InMemoryUsers::new().with(UserRecord {
+        has_password: Some(false),
+        ..owner_record()
+    });
+    let rig = setup.rig();
+
+    rig.handler
+        .handle(UpdateUser {
+            email: "new@example.com".to_owned(),
+            ..command()
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        rig.store.only().record.pending_email.as_deref(),
+        Some("new@example.com")
+    );
 }
 
 #[tokio::test]
@@ -453,6 +547,7 @@ async fn an_address_change_needs_a_recent_sign_in() {
         .handler
         .handle(UpdateUser {
             email: "new@example.com".to_owned(),
+            old_password: Some("Passw0rd1".to_owned()),
             ..command()
         })
         .await;
@@ -661,6 +756,7 @@ async fn a_new_address_issues_the_request_with_its_two_tokens_and_mails() {
     rig.handler
         .handle(UpdateUser {
             email: "new@example.com".to_owned(),
+            old_password: Some("Passw0rd1".to_owned()),
             ..command()
         })
         .await
@@ -703,6 +799,7 @@ async fn the_mails_share_the_id_of_the_event_that_requested_the_change() {
     rig.handler
         .handle(UpdateUser {
             email: "new@example.com".to_owned(),
+            old_password: Some("Passw0rd1".to_owned()),
             ..command()
         })
         .await

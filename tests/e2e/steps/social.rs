@@ -142,6 +142,15 @@ async fn user_is_confirmed(world: &mut AppWorld, email: String) {
         .expect("the flag is stored");
 }
 
+#[given(regex = r#"^user with email "([^"]*)" is not confirmed$"#)]
+async fn user_is_not_confirmed(world: &mut AppWorld, email: String) {
+    sqlx::query("UPDATE users SET confirmed = false WHERE normalized_email = $1")
+        .bind(normalize_email(&email))
+        .execute(&mut world.connect().await)
+        .await
+        .expect("the flag is stored");
+}
+
 #[then(expr = "I store the OAuth state from the redirect location as {string}")]
 fn store_state(world: &mut AppWorld, name: String) {
     let location = world
@@ -199,7 +208,7 @@ async fn complete(
         .get(&cookie)
         .expect("a stored cookie")
         .clone();
-    world.set_request_cookie(&format!("oauth_flow_binding={binding}"));
+    world.set_request_cookie(&format!("__Host-oauth_flow_binding={binding}"));
     let path = format!("/api/auth/social/{provider}/callback?code={code}&state={state}");
     // The browser that comes back from the provider presents no access token.
     world.deliver(Outgoing::anonymous("GET", &path)).await;

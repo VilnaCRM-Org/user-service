@@ -46,12 +46,11 @@ spec:
               envFrom:
                 - configMapRef:
                     name: {{ include "user-service.fullname" . }}
-                - secretRef:
-                    name: {{ required "secret.existingSecret is required: the (sealed) Secret that holds DATABASE_URL, APP_SECRET and the other credentials" .Values.secret.existingSecret }}
-              {{- with .Values.extraEnv }}
               env:
+                {{- include "user-service.secretEnvVars" (dict "root" . "names" (include "user-service.reapSecretEnv" .)) | nindent 16 }}
+                {{- with .Values.extraEnv }}
                 {{- toYaml . | nindent 16 }}
-              {{- end }}
+                {{- end }}
               resources:
                 {{- toYaml .Values.reap.resources | nindent 16 }}
               volumeMounts:

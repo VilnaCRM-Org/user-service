@@ -34,6 +34,10 @@ config:
   KAFKA_BOOTSTRAP_SERVERS: kafka.kafka.svc:9092
   SMTP_HOST: mailpit.mail.svc
   FEATURE_FLAGS_OFREP_URL: http://flags.flags.svc:1031
+  # The pod network of the k3s cluster (its default is 10.42.0.0/16), where the gateway pods of the `gateway` namespace run. Only
+  # they may reach the API port (networkPolicy.ingress.gateway). The chart refuses to render without a value. Replace it
+  # with the pod CIDR of the gateway when the cluster uses another network, and narrow it where the CNI allows (docs/operations.md).
+  GATEWAY_TRUSTED_CIDRS: 10.42.0.0/16
 
 autoscaling:
   enabled: false
@@ -51,7 +55,6 @@ sealedSecrets:
   secret:
     encryptedData:
       DATABASE_URL: AgPlaceholderReplaceWithKubesealOutput
-      DATABASE_MIGRATION_URL: AgPlaceholderReplaceWithKubesealOutput
       APP_SECRET: AgPlaceholderReplaceWithKubesealOutput
       OAUTH_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
       TWO_FACTOR_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput

@@ -12,9 +12,10 @@ use oauth_application::token_endpoint::access_token::{
     AccessTokenIssuance, AccessTokenSettings, AccessTokenSigner, SigningFailed,
 };
 use oauth_application::token_endpoint::client::ClientAuthenticator;
-use oauth_application::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
+use oauth_application::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
 use oauth_application::token_endpoint::sealer::{OpenFailed, PayloadSealer, Purpose, SealFailed};
 use oauth_domain::client::{Client, ClientId};
+use oauth_domain::grant::Grant;
 use oauth_domain::repository::ClientRepository as _;
 use oauth_domain::scope::Scope;
 use oauth_domain::secret::ClientSecretHasher as _;
@@ -90,7 +91,8 @@ async fn rig(pool: &PgPool) -> Rig {
         ClientId::parse("ClientCredId").unwrap(),
         "Race".to_owned(),
         Some(Sha256ClientSecrets::new().hash("ClientCredSecret")),
-    );
+    )
+    .with_grants(Grant::ALL.to_vec());
     let clients = Arc::new(PgClientRepository::new(pool.clone()));
     clients.save(&client).await.unwrap();
     let access_store = Arc::new(PgAccessTokenRepository::new(
@@ -168,7 +170,15 @@ async fn concurrent_presentations_leave_no_active_token_of_the_family(pool: PgPo
             .unwrap();
         let sealed = rig
             .refresh
-            .issue(&rig.client, &access, Some(USER), &scopes)
+            .issue(
+                &rig.client,
+                &access,
+                Holder {
+                    user: Some(USER),
+                    scopes: &scopes,
+                    code: None,
+                },
+            )
             .await
             .unwrap();
         let body = json!({"grant_type": "refresh_token", "refresh_token": sealed}).to_string();

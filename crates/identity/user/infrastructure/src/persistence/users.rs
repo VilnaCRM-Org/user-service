@@ -5,10 +5,14 @@
 //! [`UserRepositoryError::DuplicateEmail`], recognised by the name of the index and never by the
 //! text of the message.
 
+use std::time::SystemTime;
+
 use async_trait::async_trait;
 use shared_domain::Uuid;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row as _};
+use time::OffsetDateTime;
+use user_domain::deletion::UnconfirmedAccounts;
 use user_domain::user::{
     AvatarKey, SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError,
     normalize_email,
@@ -195,6 +199,28 @@ impl PgUserRepository {
             " FROM users WHERE normalized_email = ANY($1) ORDER BY normalized_email"
         ))
         .bind(&normalized)
+        .fetch_all(&self.pool)
+        .await
+        .and_then(|rows| rows.iter().map(user_of).collect())
+        .map_err(|error| read_failed(&error))
+    }
+}
+
+#[async_trait]
+impl UnconfirmedAccounts for PgUserRepository {
+    async fn unconfirmed_before(
+        &self,
+        before: SystemTime,
+        limit: u32,
+    ) -> Result<Vec<User>, UserRepositoryError> {
+        sqlx::query(concat!(
+            "SELECT ",
+            user_columns!(),
+            " FROM users WHERE confirmed = FALSE AND created_at < $1 \
+             ORDER BY created_at, id LIMIT $2"
+        ))
+        .bind(OffsetDateTime::from(before))
+        .bind(i64::from(limit))
         .fetch_all(&self.pool)
         .await
         .and_then(|rows| rows.iter().map(user_of).collect())

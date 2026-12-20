@@ -272,6 +272,23 @@ async fn a_public_client_restricted_to_other_grants_is_refused() {
 }
 
 #[tokio::test]
+async fn a_client_without_any_grant_is_refused_for_every_grant() {
+    let public = public().with_grants(Vec::new());
+    let confidential = crate::fakes::confidential().with_grants(Vec::new());
+    let public_body = request(r#"{"client_id":"PublicId"}"#, None);
+    let confidential_body = request("{}", Some(BASIC_OK));
+    let rig = working(vec![public, confidential]);
+
+    for grant in Grant::ALL {
+        for body in [&public_body, &confidential_body] {
+            let found = rig.authenticator.authenticate(body, grant, false).await;
+
+            assert_eq!(found, Err(invalid_client()), "{grant:?}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn an_active_public_client_with_the_grant_is_authenticated() {
     let body = r#"{"client_id":"PublicId"}"#;
     let client = public().with_grants(vec![Grant::ClientCredentials]);

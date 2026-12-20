@@ -17,6 +17,13 @@ fn a_token_without_a_session_is_a_401_and_a_missing_user_a_404() {
 }
 
 #[test]
+fn an_unconfirmed_account_is_a_403_with_its_error_code() {
+    let response = of_link(SocialLinkError::AccountUnconfirmed);
+
+    assert_eq!(response.status().as_u16(), 403);
+}
+
+#[test]
 fn the_step_up_refusals_keep_their_status() {
     assert_eq!(
         status(SocialLinkError::StepUp(

@@ -152,13 +152,13 @@ async fn a_failure_of_a_store_is_a_500_without_its_cause() {
 }
 
 #[tokio::test]
-async fn a_locked_account_answers_the_documented_503_with_the_wait_of_the_lock() {
+async fn a_locked_account_answers_423_with_the_wait_of_the_lock() {
     let (status, retry, body) = read(of_social(SocialSignInError::Locked {
         retry_after: Duration::from_mins(15),
     }))
     .await;
 
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(status, StatusCode::LOCKED);
     assert_eq!(retry.as_deref(), Some("900"));
     assert_eq!(body["error_code"], "account_locked");
     assert_eq!(body["detail"], "Account temporarily locked");

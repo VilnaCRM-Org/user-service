@@ -14,6 +14,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use cucumber::{given, then, when};
 use oauth_domain::client::{Client, ClientId, RedirectUri};
+use oauth_domain::grant::Grant;
 use oauth_domain::repository::ClientRepository as _;
 use oauth_domain::secret::ClientSecretHasher as _;
 use oauth_infrastructure::persistence::client::PgClientRepository;
@@ -50,6 +51,17 @@ const WRONG_VERIFIER: &str = "wrongVerifierwrongVerifierwrongVerifierwrong";
 
 /// Registers a client with the redirect URI `uri`; a client without a secret is public.
 async fn register(world: &mut AppWorld, id: &str, secret: Option<&str>, uri: &str) {
+    register_with(world, id, secret, uri, Grant::ALL.to_vec()).await;
+}
+
+/// Registers a client that may use `grants`; a client with none may use no grant.
+async fn register_with(
+    world: &mut AppWorld,
+    id: &str,
+    secret: Option<&str>,
+    uri: &str,
+    grants: Vec<Grant>,
+) {
     let url = world.database_url().await;
     let pool = PgPool::connect(&url)
         .await
@@ -60,7 +72,8 @@ async fn register(world: &mut AppWorld, id: &str, secret: Option<&str>, uri: &st
         format!("Client {id}"),
         hash,
     )
-    .with_redirect_uris(vec![RedirectUri::parse(uri).expect("a redirect URI")]);
+    .with_redirect_uris(vec![RedirectUri::parse(uri).expect("a redirect URI")])
+    .with_grants(grants);
     PgClientRepository::new(pool.clone())
         .save(&client)
         .await
@@ -93,6 +106,11 @@ async fn send_token_request(world: &mut AppWorld, mut body: Map<String, Value>) 
 #[given(expr = "client with id {string}, secret {string} and redirect uri {string} exists")]
 async fn client_exists(world: &mut AppWorld, id: String, secret: String, uri: String) {
     register(world, &id, Some(&secret), &uri).await;
+}
+
+#[given(expr = "client with id {string}, secret {string} and no grants exists")]
+async fn client_without_grants_exists(world: &mut AppWorld, id: String, secret: String) {
+    register_with(world, &id, Some(&secret), "https://example.com", Vec::new()).await;
 }
 
 #[given(expr = "public client with id {string} and redirect uri {string} exists")]

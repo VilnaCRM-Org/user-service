@@ -832,8 +832,8 @@ async fn store_service_token(url: &str, client_id: &str, token_id: &str) {
         .await
         .expect("connect to the scenario database");
     sqlx::query(
-        "INSERT INTO oauth2_clients (identifier, name, active, allow_plain_text_pkce) \
-         VALUES ($1, 'e2e service', TRUE, FALSE) ON CONFLICT DO NOTHING",
+        "INSERT INTO oauth2_clients (identifier, name, grants, active, allow_plain_text_pkce) \
+         VALUES ($1, 'e2e service', '[\"client_credentials\"]', TRUE, FALSE) ON CONFLICT DO NOTHING",
     )
     .bind(client_id)
     .execute(&mut connection)

@@ -80,7 +80,7 @@ Credentials the service cannot start without in test and production (docs/enviro
 one is refused. The optional credentials (SMTP, Kafka, object store, social providers) may be left out.
 */}}
 {{- define "user-service.requiredSecretEnv" -}}
-DATABASE_URL DATABASE_MIGRATION_URL APP_SECRET OAUTH_ENCRYPTION_KEY TWO_FACTOR_ENCRYPTION_KEY MAIL_PAYLOAD_ENCRYPTION_KEY VALKEY_URL
+DATABASE_URL APP_SECRET OAUTH_ENCRYPTION_KEY TWO_FACTOR_ENCRYPTION_KEY MAIL_PAYLOAD_ENCRYPTION_KEY VALKEY_URL
 {{- end -}}
 
 {{/*

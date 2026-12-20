@@ -14,13 +14,21 @@ use crate::config::valkey::ValkeyArgs;
 /// The object-store endpoint of the smallest production configuration (Cloudflare R2).
 const R2_ENDPOINT: &str = "https://account.r2.cloudflarestorage.com";
 
+/// A production database URL: a strong password and TLS.
+const SECURE_DATABASE_URL: &str =
+    "postgres://app:a-production-password@localhost:5432/app?sslmode=require";
+
 /// The smallest configuration that production accepts: the database, the frontend origin and the
 /// four keys.
 fn valid() -> ServeArgs {
     ServeArgs {
         database: DatabaseArgs {
-            url: Some("postgres://app:a-production-password@localhost:5432/app".to_owned()),
+            url: Some(SECURE_DATABASE_URL.to_owned()),
             ..DatabaseArgs::default()
+        },
+        valkey: ValkeyArgs {
+            url: some("rediss://valkey:6379/0"),
+            ..ValkeyArgs::default()
         },
         app: AppArgs {
             secret: some("a-production-application-secret-of-32-bytes"),
@@ -34,7 +42,12 @@ fn valid() -> ServeArgs {
         },
         mail: MailArgs {
             payload_encryption_key: some("a-production-mail-payload-key-of-32-bytes"),
+            smtp_encryption: some("starttls"),
             ..MailArgs::default()
+        },
+        kafka: KafkaArgs {
+            security_protocol: some("ssl"),
+            ..KafkaArgs::default()
         },
         avatars: AvatarsArgs {
             s3_endpoint: some(R2_ENDPOINT),
@@ -75,7 +88,7 @@ fn the_defaults_are_the_documented_ones() {
     assert_eq!(config.log_level, "info");
     assert_eq!(
         config.database.url,
-        "postgres://app:a-production-password@localhost:5432/app"
+        "postgres://app:a-production-password@localhost:5432/app?sslmode=require"
     );
     assert_eq!(config.database.max_connections, 10);
     assert_eq!(config.database.acquire_timeout, Duration::from_secs(2));
@@ -384,7 +397,7 @@ fn the_migrate_wait_timeout_defaults_to_thirty_seconds() {
     assert_eq!(settings.wait_timeout, Duration::from_secs(30));
     assert_eq!(
         settings.database.url,
-        "postgres://app:a-production-password@localhost:5432/app"
+        "postgres://app:a-production-password@localhost:5432/app?sslmode=require"
     );
 }
 
@@ -427,7 +440,7 @@ fn timeouts(acquire: &str, command: &str, probe: &str, request: &str) -> ServeAr
         },
         valkey: ValkeyArgs {
             command_timeout: some(command),
-            ..ValkeyArgs::default()
+            ..valid().valkey
         },
         health_probe_timeout: some(probe),
         http_request_timeout: some(request),
@@ -703,10 +716,14 @@ fn with(extra: &[(&str, &str)]) -> ServeArgs {
     let mut values: std::collections::BTreeMap<&str, &str> = [
         ("APP_ENV", "prod"),
         ("LOG_LEVEL", "info"),
-        (
-            "DATABASE_URL",
-            "postgres://app:a-production-password@localhost:5432/app",
-        ),
+        ("DATABASE_URL", SECURE_DATABASE_URL),
+        // The transports of production are encrypted, whatever the environment of the test run holds.
+        ("VALKEY_URL", "rediss://valkey:6379/0"),
+        ("VALKEY_LOCKOUT_URL", ""),
+        ("SMTP_ENCRYPTION", "starttls"),
+        ("KAFKA_SECURITY_PROTOCOL", "ssl"),
+        ("KAFKA_SASL_MECHANISM", ""),
+        ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "0"),
         ("APP_SECRET", "a-production-application-secret-of-32-bytes"),
         ("FRONTEND_BASE_URL", "https://app.example.com"),
         ("OAUTH_ENCRYPTION_KEY", "a-production-oauth-encryption-key"),
@@ -755,13 +772,28 @@ fn the_defaults_of_every_group_are_the_documented_ones() {
 
     assert_eq!(config.app.api_base_url, "https://localhost");
     assert_eq!(config.app.cors_allow_origin, "(?!)");
-    assert_eq!(config.valkey.url, "redis://valkey:6379/0");
-    assert_eq!(config.valkey.lockout_url(), "redis://valkey:6379/0");
+    // The production configuration of `valid()` sets the TLS URL; the default is the cleartext one.
+    assert_eq!(config.valkey.url, "rediss://valkey:6379/0");
+    assert_eq!(config.valkey.lockout_url(), "rediss://valkey:6379/0");
     assert_eq!(config.valkey.command_timeout, Duration::from_millis(250));
     assert_eq!(config.valkey.user_cache_ttl, Duration::from_secs(600));
     assert_eq!(config.auth.jwt_issuer, "vilnacrm-user-service");
     assert_eq!(config.auth.jwt_token_ttl, Duration::from_secs(3600));
     assert_eq!(config.auth.lockout_max_attempts, 20);
+    assert_eq!(config.auth.lockout_account_max_attempts, 100);
+    assert_eq!(
+        config.auth.password_legacy_timing_floor,
+        Duration::from_millis(2_500)
+    );
+    assert_eq!(config.auth.two_factor_lockout_max_attempts, 10);
+    assert_eq!(
+        config.auth.two_factor_lockout_duration,
+        Duration::from_mins(15)
+    );
+    assert_eq!(
+        config.kafka.unconfirmed_account_ttl,
+        Duration::from_hours(720)
+    );
     assert_eq!(config.auth.password_hash_memory_kib, 19_456);
     assert_eq!(config.auth.password_hash_iterations, 2);
     assert_eq!(config.auth.password_hash_parallelism, 1);
@@ -787,7 +819,7 @@ fn the_defaults_of_every_group_are_the_documented_ones() {
     assert_eq!(config.avatars.s3_endpoint.as_deref(), Some(R2_ENDPOINT));
     assert_eq!(config.avatars.max_bytes, 2_097_152);
     assert_eq!(config.mail.smtp_port, 1025);
-    assert_eq!(config.mail.smtp_encryption, "none");
+    assert_eq!(config.mail.smtp_encryption, "starttls");
     assert_eq!(config.kafka.bootstrap_servers, "kafka:9092");
     assert_eq!(config.kafka.delivery_timeout, Duration::from_secs(5));
     assert!(!config.kafka.account_notifications_enabled);
@@ -830,6 +862,8 @@ fn the_social_redirect_uris_default_to_the_callbacks_of_the_public_base_url() {
 #[test]
 fn every_group_accepts_valid_values() {
     let config = config_with(&[
+        // The development environment: it accepts the cleartext values below.
+        ("APP_ENV", "dev"),
         ("API_BASE_URL", "https://api.example.com"),
         ("CORS_ALLOW_ORIGIN", "^https://app.example.com$"),
         ("VALKEY_URL", "rediss://cache:6380/1"),
@@ -839,6 +873,11 @@ fn every_group_accepts_valid_values() {
         ("JWT_ISSUER", "issuer"),
         ("AUTH_ACCESS_TOKEN_TTL_SECONDS", "120"),
         ("SIGNIN_LOCKOUT_MAX_ATTEMPTS", "5"),
+        ("SIGNIN_LOCKOUT_ACCOUNT_MAX_ATTEMPTS", "50"),
+        ("PASSWORD_LEGACY_TIMING_FLOOR_MS", "0"),
+        ("TWO_FACTOR_LOCKOUT_MAX_ATTEMPTS", "4"),
+        ("TWO_FACTOR_LOCKOUT_SECONDS", "120"),
+        ("UNCONFIRMED_ACCOUNT_TTL", "86400"),
         ("PASSWORD_HASH_MEMORY_KIB", "8"),
         ("PASSWORD_HASH_ITERATIONS", "1"),
         ("PASSWORD_HASH_PARALLELISM", "2"),
@@ -875,6 +914,17 @@ fn every_group_accepts_valid_values() {
     assert_eq!(config.valkey.lockout_url(), "redis://lockout:6379/2");
     assert_eq!(config.valkey.command_timeout, Duration::from_millis(100));
     assert_eq!(config.auth.lockout_max_attempts, 5);
+    assert_eq!(config.auth.lockout_account_max_attempts, 50);
+    assert_eq!(config.auth.password_legacy_timing_floor, Duration::ZERO);
+    assert_eq!(config.auth.two_factor_lockout_max_attempts, 4);
+    assert_eq!(
+        config.auth.two_factor_lockout_duration,
+        Duration::from_secs(120)
+    );
+    assert_eq!(
+        config.kafka.unconfirmed_account_ttl,
+        Duration::from_hours(24)
+    );
     assert_eq!(config.auth.password_hash_memory_kib, 8);
     assert_eq!(config.auth.password_hash_iterations, 1);
     assert_eq!(config.auth.password_hash_parallelism, 2);
@@ -1086,7 +1136,7 @@ fn development_allows_an_http_frontend_but_not_a_path() {
 #[test]
 fn production_refuses_a_development_database_password() {
     for password in DEVELOPMENT_SECRETS {
-        let url = format!("postgres://app:{password}@localhost:5432/app");
+        let url = format!("postgres://app:{password}@localhost:5432/app?sslmode=require");
         let found = problems_with(&[("DATABASE_URL", &url)]);
 
         assert_eq!(found.len(), 1, "{password}");
@@ -1307,6 +1357,7 @@ fn migrate_keeps_the_name_of_a_problem_that_is_not_the_url() {
 #[test]
 fn a_worker_whose_sasl_protocol_has_no_mechanism_names_the_variable() {
     let args = WorkerArgs {
+        app_env: some("dev"),
         database: DatabaseArgs {
             url: Some("postgres://app:pw@database:5432/app".to_owned()),
             ..DatabaseArgs::default()
@@ -1326,6 +1377,7 @@ fn a_worker_whose_sasl_protocol_has_no_mechanism_names_the_variable() {
 
 fn worker_with(management: ManagementArgs) -> WorkerArgs {
     WorkerArgs {
+        app_env: some("dev"),
         database: DatabaseArgs {
             url: Some("postgres://app:pw@database:5432/app".to_owned()),
             ..DatabaseArgs::default()
@@ -1544,6 +1596,10 @@ fn prod_worker(database_url: &str) -> WorkerArgs {
             url: some(database_url),
             ..DatabaseArgs::default()
         },
+        kafka: KafkaArgs {
+            security_protocol: some("ssl"),
+            ..KafkaArgs::default()
+        },
         ..WorkerArgs::default()
     }
 }
@@ -1558,14 +1614,15 @@ fn worker_variables(args: &WorkerArgs) -> Vec<&'static str> {
 
 #[test]
 fn a_production_worker_refuses_a_development_database_password() {
-    let args = prod_worker("postgres://app:local-dev-only@database:5432/app");
+    let args = prod_worker("postgres://app:local-dev-only@database:5432/app?sslmode=require");
 
     assert_eq!(worker_variables(&args), ["DATABASE_URL"]);
 }
 
 #[test]
 fn a_production_worker_needs_the_secrets_of_the_integrations_it_switches_on() {
-    let mut args = prod_worker("postgres://app:a-production-password@database:5432/app");
+    let mut args =
+        prod_worker("postgres://app:a-production-password@database:5432/app?sslmode=verify-full");
     args.kafka.sasl_mechanism = some("PLAIN");
     args.avatars.s3_access_key_id = some("key");
 
@@ -1580,7 +1637,7 @@ fn a_production_worker_needs_the_secrets_of_the_integrations_it_switches_on() {
 
 #[test]
 fn a_worker_is_in_production_unless_the_environment_says_otherwise() {
-    let mut args = prod_worker("postgres://app:local-dev-only@database:5432/app");
+    let mut args = prod_worker("postgres://app:local-dev-only@database:5432/app?sslmode=require");
     args.app_env = None;
     assert_eq!(worker_variables(&args), ["DATABASE_URL"]);
 
@@ -1596,11 +1653,12 @@ fn prod_mail_worker(key: &str) -> MailRelayArgs {
     MailRelayArgs {
         app_env: some("prod"),
         database: DatabaseArgs {
-            url: some("postgres://app:a-production-password@database:5432/app"),
+            url: some("postgres://app:a-production-password@database:5432/app?sslmode=require"),
             ..DatabaseArgs::default()
         },
         mail: MailArgs {
             payload_encryption_key: some(key),
+            smtp_encryption: some("tls"),
             ..MailArgs::default()
         },
         ..MailRelayArgs::default()
@@ -1635,4 +1693,198 @@ fn the_production_mail_worker_needs_its_smtp_password_and_accepts_a_strong_key()
     args.app_env = some("dev");
     args.mail.payload_encryption_key = some("short");
     assert!(MailWorkerSettings::from_args(&args).is_ok());
+}
+
+#[rstest]
+#[case("postgres://app:a-production-password@db:5432/app")]
+#[case("postgres://app:a-production-password@db:5432/app?sslmode=disable")]
+#[case("postgres://app:a-production-password@db:5432/app?sslmode=prefer")]
+#[case("postgres://app:a-production-password@db:5432/app?sslmode=allow")]
+fn production_refuses_a_database_url_without_tls(#[case] url: &str) {
+    assert_eq!(
+        problems_with(&[("DATABASE_URL", url)])
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>(),
+        ["DATABASE_URL"]
+    );
+    let args = prod_worker(url);
+    assert_eq!(worker_variables(&args), ["DATABASE_URL"]);
+    let mut mail = prod_mail_worker("a-production-mail-payload-key-of-32-bytes");
+    mail.database.url = some(url);
+    assert_eq!(mail_worker_variables(&mail), ["DATABASE_URL"]);
+}
+
+#[rstest]
+#[case("require")]
+#[case("verify-ca")]
+#[case("verify-full")]
+fn production_accepts_a_database_url_with_tls(#[case] mode: &str) {
+    let url = format!("postgres://app:a-production-password@db:5432/app?sslmode={mode}");
+
+    assert!(Config::from_args(with(&[("DATABASE_URL", &url)])).is_ok());
+    assert!(WorkerSettings::from_args(&prod_worker(&url)).is_ok());
+}
+
+#[test]
+fn development_and_test_accept_a_database_url_without_tls() {
+    for app_env in ["dev", "test"] {
+        let url = "postgres://app:a-password@db:5432/app";
+        let config = Config::from_args(with(&[("APP_ENV", app_env), ("DATABASE_URL", url)]));
+
+        assert!(config.is_ok(), "{app_env}");
+    }
+}
+
+#[test]
+fn production_refuses_cleartext_smtp() {
+    let found = problems_with(&[("SMTP_ENCRYPTION", "none")]);
+
+    assert_eq!(
+        found.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        ["SMTP_ENCRYPTION"]
+    );
+    for mode in ["starttls", "tls"] {
+        assert!(Config::from_args(with(&[("SMTP_ENCRYPTION", mode)])).is_ok());
+    }
+    let mut mail = prod_mail_worker("a-production-mail-payload-key-of-32-bytes");
+    mail.mail.smtp_encryption = some("none");
+    assert_eq!(mail_worker_variables(&mail), ["SMTP_ENCRYPTION"]);
+}
+
+#[rstest]
+#[case("plaintext")]
+#[case("sasl_plaintext")]
+fn production_refuses_a_cleartext_kafka_protocol(#[case] protocol: &str) {
+    let found = problems_with(&[
+        ("KAFKA_SECURITY_PROTOCOL", protocol),
+        ("KAFKA_SASL_MECHANISM", "PLAIN"),
+        ("KAFKA_SASL_USERNAME", "service"),
+        ("KAFKA_SASL_PASSWORD", "a-production-kafka-password"),
+    ]);
+
+    assert_eq!(
+        found.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        ["KAFKA_SECURITY_PROTOCOL"]
+    );
+    let mut args = prod_worker("postgres://app:a-production-password@db:5432/app?sslmode=require");
+    args.kafka.security_protocol = some(protocol);
+    args.kafka.sasl_mechanism = some("PLAIN");
+    args.kafka.sasl_username = some("service");
+    args.kafka.sasl_password = some("a-production-kafka-password");
+    assert_eq!(worker_variables(&args), ["KAFKA_SECURITY_PROTOCOL"]);
+}
+
+#[test]
+fn production_accepts_ssl_and_sasl_ssl_kafka_with_its_credentials() {
+    assert!(Config::from_args(with(&[("KAFKA_SECURITY_PROTOCOL", "ssl")])).is_ok());
+    let sasl = [
+        ("KAFKA_SECURITY_PROTOCOL", "sasl_ssl"),
+        ("KAFKA_SASL_MECHANISM", "SCRAM-SHA-512"),
+        ("KAFKA_SASL_USERNAME", "service"),
+        ("KAFKA_SASL_PASSWORD", "a-production-kafka-password"),
+    ];
+    assert!(Config::from_args(with(&sasl)).is_ok());
+}
+
+#[rstest]
+#[case(&[], "KAFKA_SASL_MECHANISM")]
+#[case(
+    &[("KAFKA_SASL_MECHANISM", "PLAIN"), ("KAFKA_SASL_PASSWORD", "a-production-kafka-password")],
+    "KAFKA_SASL_USERNAME"
+)]
+#[case(
+    &[("KAFKA_SASL_MECHANISM", "PLAIN"), ("KAFKA_SASL_USERNAME", "service")],
+    "KAFKA_SASL_PASSWORD"
+)]
+fn production_sasl_ssl_needs_the_mechanism_the_user_and_the_password(
+    #[case] given: &[(&str, &str)],
+    #[case] missing: &str,
+) {
+    let mut extra = vec![("KAFKA_SECURITY_PROTOCOL", "sasl_ssl")];
+    extra.extend_from_slice(given);
+
+    let found = problems_with(&extra);
+
+    assert_eq!(
+        found.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        [missing]
+    );
+}
+
+#[rstest]
+#[case("VALKEY_URL", "redis://valkey:6379/0")]
+#[case("VALKEY_LOCKOUT_URL", "redis://lockout:6379/0")]
+fn production_refuses_a_cleartext_valkey_url(#[case] variable: &str, #[case] url: &str) {
+    let found = problems_with(&[(variable, url)]);
+
+    assert_eq!(
+        found.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        [variable]
+    );
+    assert!(!found[0].1.contains(url), "{found:?}");
+    assert!(
+        Config::from_args(with(&[(variable, "rediss://valkey:6380/0")])).is_ok(),
+        "{variable}"
+    );
+}
+
+#[test]
+fn development_and_test_accept_cleartext_transports() {
+    for app_env in ["dev", "test"] {
+        let config = Config::from_args(with(&[
+            ("APP_ENV", app_env),
+            ("DATABASE_URL", "postgres://app:a-password@db:5432/app"),
+            ("VALKEY_URL", "redis://valkey:6379/0"),
+            ("SMTP_ENCRYPTION", "none"),
+            ("KAFKA_SECURITY_PROTOCOL", "plaintext"),
+            ("AVATAR_S3_ENDPOINT", "http://minio:9000"),
+            ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "1"),
+        ]));
+
+        assert!(config.is_ok(), "{app_env}: {config:?}");
+    }
+}
+
+#[test]
+fn production_refuses_an_http_object_store_endpoint_with_the_s3_driver_only() {
+    let endpoint = "http://minio:9000";
+    let found = problems_with(&[("AVATAR_S3_ENDPOINT", endpoint)]);
+
+    assert_eq!(
+        found.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        ["AVATAR_S3_ENDPOINT"]
+    );
+    assert!(
+        Config::from_args(with(&[("AVATAR_S3_ENDPOINT", "HTTPS://store.example.com")])).is_ok()
+    );
+    let local = [
+        ("AVATAR_STORAGE_DRIVER", "local"),
+        ("AVATAR_S3_ENDPOINT", endpoint),
+    ];
+    assert!(Config::from_args(with(&local)).is_ok());
+
+    let mut args = prod_worker("postgres://app:a-production-password@db:5432/app?sslmode=require");
+    args.avatars.s3_endpoint = some(endpoint);
+    assert_eq!(worker_variables(&args), ["AVATAR_S3_ENDPOINT"]);
+    args.avatars.storage_driver = some("local");
+    assert!(WorkerSettings::from_args(&args).is_ok());
+}
+
+#[test]
+fn production_refuses_the_implicit_consent_and_the_other_environments_keep_it() {
+    let found = problems_with(&[("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "1")]);
+
+    assert_eq!(
+        found.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        ["OAUTH_AUTHORIZE_IMPLICIT_CONSENT"]
+    );
+    assert!(!config_with(&[]).auth.oauth_authorize_implicit_consent);
+    for app_env in ["dev", "test"] {
+        let config = config_with(&[
+            ("APP_ENV", app_env),
+            ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "1"),
+        ]);
+        assert!(config.auth.oauth_authorize_implicit_consent, "{app_env}");
+    }
 }

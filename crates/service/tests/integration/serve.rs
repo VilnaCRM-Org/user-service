@@ -14,7 +14,7 @@ use crate::support::{
 const REQUEST_ID: &str = "serve-test-1";
 
 /// The configuration of a service that starts but whose dependencies do not answer.
-const DEAD_DEPENDENCIES: [(&str, &str); 7] = [
+const DEAD_DEPENDENCIES: [(&str, &str); 10] = [
     ("DATABASE_URL", DEAD_DATABASE_URL),
     VALID_ENVIRONMENT[1],
     VALID_ENVIRONMENT[2],
@@ -22,6 +22,9 @@ const DEAD_DEPENDENCIES: [(&str, &str); 7] = [
     VALID_ENVIRONMENT[4],
     VALID_ENVIRONMENT[5],
     VALID_ENVIRONMENT[6],
+    VALID_ENVIRONMENT[7],
+    VALID_ENVIRONMENT[8],
+    VALID_ENVIRONMENT[9],
 ];
 
 /// Messages written outside a request.
@@ -365,7 +368,10 @@ fn unreachable_dependencies_do_not_stop_ping_and_health_names_them() {
 fn the_database_url_and_credentials_are_never_logged() {
     let scratch = Scratch::new();
     let mut variables = VALID_ENVIRONMENT.to_vec();
-    variables[0] = ("DATABASE_URL", "postgres://app:s3cret-pass@127.0.0.1:1/app");
+    variables[0] = (
+        "DATABASE_URL",
+        "postgres://app:s3cret-pass@127.0.0.1:1/app?sslmode=require",
+    );
     let server = serve(&scratch, &variables);
     let _answer = server.get("/api/health");
 

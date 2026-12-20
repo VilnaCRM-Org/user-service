@@ -4,6 +4,7 @@ import InsertUsersUtils from '../utils/insertUsersUtils.js';
 import ScenarioUtils from '../utils/scenarioUtils.js';
 import Utils from '../utils/utils.js';
 import MailCatcherUtils from '../utils/mailCatcherUtils.js';
+import AuthFlowUtils from '../utils/authFlowUtils.js';
 
 const scenarioName = 'graphQLDeleteUser';
 
@@ -11,6 +12,7 @@ const utils = new Utils();
 const scenarioUtils = new ScenarioUtils(utils, scenarioName);
 const insertUsersUtils = new InsertUsersUtils(utils, scenarioName);
 const mailCatcherUtils = new MailCatcherUtils(utils);
+const authFlowUtils = new AuthFlowUtils(utils);
 
 let users = [];
 
@@ -29,6 +31,19 @@ export default function deleteUser(data) {
   );
   utils.checkUserIsDefined(user);
 
+  // The step-up of a sensitive change needs a sign-in no older than five minutes, which a token of
+  // the setup would not have for long: every iteration signs in first.
+  const signInResult = authFlowUtils.signIn(user.email, user.password);
+  utils.checkResponse(
+    signInResult.response,
+    'sign-in for graphQL delete user is status 200',
+    res => res.status === 200
+  );
+  const accessToken = signInResult.body?.access_token;
+  if (typeof accessToken !== 'string' || accessToken.length === 0) {
+    return;
+  }
+
   const id = utils.getGraphQLIdPrefix() + user.id;
   const mutationName = 'deleteUser';
 
@@ -44,7 +59,7 @@ export default function deleteUser(data) {
   const response = http.post(
     utils.getBaseGraphQLUrl(),
     JSON.stringify({ query: mutation }),
-    utils.getJsonHeaderWithAuth(user.accessToken)
+    utils.getJsonHeaderWithAuth(accessToken)
   );
 
   utils.checkResponse(

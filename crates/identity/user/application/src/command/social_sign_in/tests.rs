@@ -259,6 +259,84 @@ async fn a_locked_account_with_two_factor_gets_no_pending_step() {
 }
 
 #[tokio::test]
+async fn a_locked_address_gets_no_new_account_and_no_link() {
+    let mut parts = github("New.User@Example.com", true);
+    parts.lockout = CountingLockout::new(0);
+    let rig = parts.rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(matches!(error, SocialSignInError::Locked { .. }));
+    assert!(rig.identities.identities.lock().unwrap().is_empty());
+    assert!(
+        rig.users
+            .find_by_email_case_insensitive("new.user@example.com")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let events = rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, AuditKind::Lockout);
+    assert_eq!(events[0].subject, AuditSubject::Anonymous);
+}
+
+#[tokio::test]
+async fn a_locked_account_with_the_address_is_not_linked_automatically() {
+    let mut parts = with_known_user(github("KNOWN@example.com", true));
+    parts.lockout = CountingLockout::new(0);
+    let rig = parts.rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(matches!(error, SocialSignInError::Locked { .. }));
+    assert!(rig.identities.identities.lock().unwrap().is_empty());
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    let events = rig.audit.events();
+    assert_eq!(
+        events[0].subject,
+        AuditSubject::User(Uuid::parse(USER_ID).unwrap())
+    );
+}
+
+#[tokio::test]
+async fn a_locked_address_of_several_accounts_is_refused_without_a_subject() {
+    let mut parts = github(EMAIL, true);
+    parts.lockout = CountingLockout::new(0);
+    parts.users = parts
+        .users
+        .with(known_user())
+        .with(test_support::users::record(
+            "018dd6ba-e901-7a8c-b27d-65d122caca6c",
+            "KNOWN@example.com",
+        ));
+    let rig = parts.rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(matches!(error, SocialSignInError::Locked { .. }));
+    assert_eq!(rig.audit.events()[0].subject, AuditSubject::Anonymous);
+}
+
+#[tokio::test]
+async fn a_lockout_store_that_cannot_answer_stops_a_verified_address_before_it_resolves() {
+    let mut parts = github("New.User@Example.com", true);
+    parts.lockout = CountingLockout {
+        failing: true,
+        ..CountingLockout::new(3)
+    };
+    let rig = parts.rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        SocialSignInError::LockoutUnavailable { .. }
+    ));
+    assert!(rig.identities.identities.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_lockout_store_that_cannot_answer_opens_no_session() {
     let rig = linked_known_user(CountingLockout {
         failing: true,

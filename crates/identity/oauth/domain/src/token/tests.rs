@@ -79,6 +79,20 @@ fn a_new_refresh_token_is_not_revoked_and_expires_at_its_expiry() {
 }
 
 #[test]
+fn a_refresh_token_carries_the_code_it_came_from() {
+    let expiry = UNIX_EPOCH + Duration::from_secs(1_000);
+    let token = RefreshToken::new(id("r"), expiry, None);
+
+    assert_eq!(token.authorization_code, None);
+    assert_eq!(
+        token
+            .with_authorization_code(Some(id("c")))
+            .authorization_code,
+        Some(id("c"))
+    );
+}
+
+#[test]
 fn an_identifier_from_two_uuids_has_the_form_and_64_characters() {
     let id = TokenId::from_uuids(
         Uuid::parse("0190a8c3-1c3e-7b2a-9f10-5d4e6a7b8c9d").unwrap(),

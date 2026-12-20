@@ -85,6 +85,7 @@ fn two_factor_code(body: &[u8]) -> Option<String> {
         (status = 403, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
         (status = 409, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
         (status = 422, description = "The provider holds the NUL character", body = ValidationProblem, content_type = "application/problem+json"),
+        (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = SocialLinkProblem, content_type = "application/problem+json"),
         (status = 429, description = "RFC 7807 problem response.", body = SocialLinkProblem, content_type = "application/problem+json"),
         (status = 503, description = "Provider unavailable", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),

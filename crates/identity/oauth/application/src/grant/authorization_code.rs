@@ -13,7 +13,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use oauth_domain::client::Client;
 use oauth_domain::grant::Grant;
-use oauth_domain::repository::AuthorizationCodeRepository;
+use oauth_domain::repository::{AuthorizationCodeRepository, CredentialsRevoker};
 use oauth_domain::scope::Scope;
 use oauth_domain::token::TokenId;
 use shared_domain::Clock;
@@ -21,7 +21,7 @@ use shared_domain::Clock;
 use super::GrantHandler;
 use crate::token_endpoint::access_token::AccessTokenIssuance;
 use crate::token_endpoint::client::ClientAuthenticator;
-use crate::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
+use crate::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
 use crate::token_endpoint::scopes;
 use crate::token_endpoint::sealer::{PayloadSealer, Purpose};
 use crate::token_endpoint::{OAuthError, TokenError, TokenRequest, TokenResponse};
@@ -39,6 +39,8 @@ pub struct AuthorizationCodePorts {
     pub clients: Arc<ClientAuthenticator>,
     /// The store of the authorization codes.
     pub codes: Arc<dyn AuthorizationCodeRepository>,
+    /// Revokes the tokens issued from a code that is redeemed a second time.
+    pub credentials: Arc<dyn CredentialsRevoker>,
     /// Opens the sealed code.
     pub sealer: Arc<dyn PayloadSealer>,
     /// Issues the access token.
@@ -104,9 +106,12 @@ impl AuthorizationCodeGrant {
             Ok(id) => self.ports.codes.find(&id).await?,
             Err(_malformed) => None,
         };
-        let Some(code) = code.filter(|code| !code.revoked) else {
+        let Some(code) = code else {
             return Err(revoked().into());
         };
+        if code.revoked {
+            return Err(self.refuse_revoked(&code, client, payload).await);
+        }
         if payload.client_id != client.id.as_str() {
             return Err(OAuthError::invalid_request_hint(
                 "Authorization code was not issued to this client",
@@ -115,6 +120,48 @@ impl AuthorizationCodeGrant {
         }
         check_redirect_uri(payload, request)?;
         Ok(code)
+    }
+
+    /// The refusal of a code that was revoked: when the client is the one the code was issued to,
+    /// it is a second redemption and what was issued from the code is revoked first.
+    async fn refuse_revoked(
+        &self,
+        code: &oauth_domain::code::AuthorizationCode,
+        client: &Client,
+        payload: &CodePayload,
+    ) -> TokenError {
+        if payload.client_id == client.id.as_str()
+            && let Err(failed) = self.replayed(&code.id).await
+        {
+            return failed;
+        }
+        OAuthError::invalid_grant(REVOKED).into()
+    }
+
+    /// A code that was redeemed already came back (RFC 6749 section 4.1.2, RFC 9700 section 4.5):
+    /// what was issued from it is revoked. The client was authenticated and the code is its own,
+    /// so the request cannot revoke the tokens of another client.
+    async fn replayed(&self, code: &TokenId) -> Result<(), TokenError> {
+        self.ports
+            .credentials
+            .revoke_for_authorization_code(code)
+            .await?;
+        Ok(())
+    }
+
+    /// The tokens are stored: when a second redemption ran since the code was claimed, it revoked
+    /// what existed then, so what this request stored is revoked now and the request is refused.
+    async fn confirm_unreplayed(&self, code: &TokenId) -> Result<(), TokenError> {
+        if self
+            .ports
+            .credentials
+            .authorization_code_replayed(code)
+            .await?
+        {
+            self.replayed(code).await?;
+            return Err(OAuthError::invalid_grant(REVOKED).into());
+        }
+        Ok(())
     }
 }
 
@@ -196,6 +243,7 @@ impl GrantHandler for AuthorizationCodeGrant {
         // The code is claimed before anything is issued: of two requests that redeem it at the
         // same time only one wins, and the other is refused as a revoked code.
         if !self.ports.codes.revoke(&code.id).await? {
+            self.replayed(&code.id).await?;
             return Err(OAuthError::invalid_grant(REVOKED).into());
         }
         let user = payload.user_id.clone();
@@ -207,8 +255,17 @@ impl GrantHandler for AuthorizationCodeGrant {
         let refresh = self
             .ports
             .refresh_tokens
-            .issue(&client, &access, user.as_deref(), &scopes)
+            .issue(
+                &client,
+                &access,
+                Holder {
+                    user: user.as_deref(),
+                    scopes: &scopes,
+                    code: Some(&code.id),
+                },
+            )
             .await?;
+        self.confirm_unreplayed(&code.id).await?;
         Ok(TokenResponse {
             access_token: access.token,
             expires_in: access.expires_in,

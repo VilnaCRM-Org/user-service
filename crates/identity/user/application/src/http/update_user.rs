@@ -253,6 +253,7 @@ pub async fn apply(
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
+        (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),

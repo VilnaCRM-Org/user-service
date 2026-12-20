@@ -36,9 +36,9 @@ pub(super) fn encode_redirect_uris(uris: &[RedirectUri]) -> String {
 
 /// The entries of `stored` that `parse` still knows.
 ///
-/// An empty list of grants or scopes means "everything is allowed", so a stored list whose every
-/// entry is gone must not decode to an empty one: a client restricted to a retired grant would
-/// become a client that may use all of them. It is an error, and the client cannot be used.
+/// An empty list of scopes means "everything is allowed", so a stored list whose every entry is
+/// gone must not decode to an empty one: a client restricted to a retired scope would become a
+/// client that may use all of them. It is an error, and the client cannot be used.
 fn known<T, E>(
     stored: &[String],
     parse: impl Fn(&str) -> Result<T, E>,

@@ -83,7 +83,7 @@ fn callback_uri() -> String {
 }
 
 fn binding_cookie() -> String {
-    format!("oauth_flow_binding={BINDING}")
+    format!("__Host-oauth_flow_binding={BINDING}")
 }
 
 #[tokio::test]
@@ -97,7 +97,7 @@ async fn the_initiate_endpoint_redirects_with_the_binding_cookie() {
     assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
     assert_eq!(
         response.headers()[SET_COOKIE],
-        "oauth_flow_binding=binding-1; expires=Thu, 01 Jan 1970 00:10:00 GMT; Max-Age=600; path=/api/auth/social; secure; httponly; samesite=lax"
+        "__Host-oauth_flow_binding=binding-1; expires=Thu, 01 Jan 1970 00:10:00 GMT; Max-Age=600; path=/; secure; httponly; samesite=lax"
     );
     let started = app.rig.flows.started.lock().unwrap().clone();
     assert_eq!(
@@ -310,10 +310,10 @@ async fn the_cookie_is_found_among_others() {
     let mut headers = HeaderMap::new();
     headers.append(
         COOKIE,
-        HeaderValue::from_static("a=1; oauth_flow_binding=xyz; b=2"),
+        HeaderValue::from_static("a=1; __Host-oauth_flow_binding=xyz; b=2"),
     );
 
-    assert_eq!(cookie_value(&headers, "oauth_flow_binding"), "xyz");
+    assert_eq!(cookie_value(&headers, "__Host-oauth_flow_binding"), "xyz");
     assert_eq!(cookie_value(&headers, "missing"), "");
     assert_eq!(cookie_value(&HeaderMap::new(), "a"), "");
 }

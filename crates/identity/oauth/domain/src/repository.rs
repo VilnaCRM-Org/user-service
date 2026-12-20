@@ -127,4 +127,14 @@ pub trait CredentialsRevoker: Debug + Send + Sync {
         user_identifier: &str,
         client: &ClientId,
     ) -> Result<i64, OAuthStoreError>;
+
+    /// Revokes what was issued from the authorization code `code` (RFC 6749 section 4.1.2): the
+    /// refresh tokens that carry its identifier, the refresh tokens rotated from them (they
+    /// inherit it) and the access tokens of all of them. The code is marked as replayed before
+    /// anything is revoked, so [`Self::authorization_code_replayed`] answers `true` from then on.
+    async fn revoke_for_authorization_code(&self, code: &TokenId) -> Result<(), OAuthStoreError>;
+
+    /// Whether [`Self::revoke_for_authorization_code`] ran for `code`: a redemption that stored
+    /// its tokens asks it, and revokes them when a replay raced it.
+    async fn authorization_code_replayed(&self, code: &TokenId) -> Result<bool, OAuthStoreError>;
 }

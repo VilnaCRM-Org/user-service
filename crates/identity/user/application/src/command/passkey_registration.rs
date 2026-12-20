@@ -8,10 +8,11 @@
 //! conflict) and removes the challenge, which is best effort once the credential is stored.
 //!
 //! The PHP service asks for no recent sign-in, no second factor and no limit on the number of
-//! credentials, and writes no event or audit entry for a registration. This one differs: once the
-//! credential is stored it writes the audit line `auth.passkey.registered` and appends the event
-//! `user.passkey_registered`, which the account notifications turn into a record for the owner
-//! (see `deviations.md`, story 13.2).
+//! credentials, and writes no event or audit entry for a registration. This one differs: `start`
+//! needs a recent sign-in, as the other changes of the security of the account do, and once the
+//! credential is stored `complete` writes the audit line `auth.passkey.registered` and appends the
+//! event `user.passkey_registered`, which the account notifications turn into a record for the
+//! owner (see `deviations.md`, story 13.2 and SEC-06).
 
 pub mod error;
 pub mod event;
@@ -28,6 +29,7 @@ use user_domain::passkey::{
 use user_domain::user::{User, UserRepository, normalize_email};
 
 use crate::query::get_user::access::user_role;
+use crate::step_up::StepUp;
 pub use error::{PasskeyRegistrationError, PasskeyRegistrationFailure};
 use event::PasskeyRegistered;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Uuid, UuidGenerator};
@@ -81,6 +83,8 @@ pub struct PasskeyRegistrationPorts {
     pub events_topic: String,
     /// The `auth_audit` channel.
     pub audit: Arc<dyn AuditLog>,
+    /// The step-up checks of the start.
+    pub step_up: StepUp,
 }
 
 /// Adds passkeys to the accounts of signed-in users.
@@ -102,13 +106,16 @@ impl PasskeyRegistrationHandler {
     ///
     /// [`PasskeyRegistrationError::Forbidden`] for a caller without `ROLE_USER`,
     /// [`PasskeyRegistrationError::Unauthenticated`] when the token names no account,
+    /// [`PasskeyRegistrationError::StepUp`] when the sign-in is not recent,
     /// [`PasskeyRegistrationError::Passkey`] when the options cannot be built and
     /// [`PasskeyRegistrationError::Failed`] when a store fails.
     pub async fn start(
         &self,
         caller: Option<&Principal>,
     ) -> Result<StartedPasskeyRegistration, PasskeyRegistrationError> {
-        let user = self.authenticated(caller).await?;
+        let principal = user_role(caller).ok_or(PasskeyRegistrationError::Forbidden)?;
+        let user = self.authenticated(principal).await?;
+        self.ports.step_up.assert_recent_sign_in(principal).await?;
         let user_id = user.id().to_string();
         let email = normalize_email(user.email());
         let display_name = user.initials();
@@ -252,9 +259,8 @@ impl PasskeyRegistrationHandler {
     /// The account of `caller`.
     async fn authenticated(
         &self,
-        caller: Option<&Principal>,
+        principal: &Principal,
     ) -> Result<User, PasskeyRegistrationError> {
-        let principal = user_role(caller).ok_or(PasskeyRegistrationError::Forbidden)?;
         self.ports
             .users
             .find_by_id(principal.subject())

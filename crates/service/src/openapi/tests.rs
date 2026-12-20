@@ -82,7 +82,7 @@ fn documents_every_operation(
     "post",
     "disable_2fa_http",
     "Authentication",
-    ("Disable two-factor authentication", "Verifies TOTP or recovery code, disables 2FA, clears secret, and deletes all recovery codes.", "204 400 401 403 415 422 500")
+    ("Disable two-factor authentication", "Verifies TOTP or recovery code, disables 2FA, clears secret, and deletes all recovery codes.", "204 400 401 403 415 422 423 500")
 )]
 #[case(
     "/api/2fa/recovery-codes",
@@ -352,7 +352,7 @@ fn an_export_error_names_the_document_and_keeps_its_cause() {
     "/api/auth/social/{provider}/callback",
     "oauth_social_callback_get",
     "Handle social OAuth callback",
-    "200 302 400 409 422 500 503"
+    "200 302 400 409 422 423 500 503"
 )]
 fn documents_the_social_sign_in_operations_as_the_snapshot_does(
     #[case] path: &str,
@@ -756,12 +756,12 @@ fn the_social_callback_documents_the_text_parameters_without_the_nul_character()
         );
     }
     assert_eq!(
-        find("oauth_flow_binding")["schema"],
+        find("__Host-oauth_flow_binding")["schema"],
         json!({"type": "string"})
     );
     assert_eq!(find("state")["required"], true);
-    assert_eq!(find("oauth_flow_binding")["in"], "cookie");
-    assert_eq!(find("oauth_flow_binding")["required"], true);
+    assert_eq!(find("__Host-oauth_flow_binding")["in"], "cookie");
+    assert_eq!(find("__Host-oauth_flow_binding")["required"], true);
 }
 
 #[rstest]

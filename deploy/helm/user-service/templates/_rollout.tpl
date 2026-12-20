@@ -48,14 +48,14 @@ spec:
       envFrom:
         - configMapRef:
             name: {{ include "user-service.fullname" . }}
-        # Credentials: DATABASE_URL (the PgBouncer pooler of the CloudNativePG cluster), APP_SECRET, the encryption
-        # keys, the SMTP and Kafka passwords, the OAuth client secrets and the object-store keys.
-        - secretRef:
-            name: {{ required "secret.existingSecret is required: the (sealed) Secret that holds DATABASE_URL, APP_SECRET and the other credentials" .Values.secret.existingSecret }}
-      {{- with .Values.extraEnv }}
+      # Credentials, one secretKeyRef each (never the whole Secret): DATABASE_URL (the PgBouncer pooler of the
+      # CloudNativePG cluster), APP_SECRET, the encryption keys, the SMTP and Kafka passwords, the OAuth client secrets
+      # and the object-store keys. The web pod is the only role that mounts the signing keys below.
       env:
+        {{- include "user-service.secretEnvVars" (dict "root" . "names" (include "user-service.webSecretEnv" .)) | nindent 8 }}
+        {{- with .Values.extraEnv }}
         {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- end }}
       lifecycle:
         preStop:
           # The image has no shell, so the delay is the sleep action of the kubelet.

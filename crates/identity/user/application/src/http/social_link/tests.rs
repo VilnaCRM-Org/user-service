@@ -98,7 +98,7 @@ async fn a_start_answers_the_authorization_url_and_sets_the_binding_cookie() {
         headers[SET_COOKIE]
             .to_str()
             .unwrap()
-            .starts_with("oauth_flow_binding=binding-1;")
+            .starts_with("__Host-oauth_flow_binding=binding-1;")
     );
     let started = app.rig.flows.started.lock().unwrap().clone();
     let [request] = started.as_slice() else {

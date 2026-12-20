@@ -9,6 +9,7 @@ use user_domain::deletion::AccountRemovalError;
 
 use crate::command::delete_user::{DeleteUser, UserDeletionError};
 use crate::graphql::{UsersMutation, UsersQuery};
+use crate::step_up::StepUpError;
 use crate::testing::signed_in;
 
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
@@ -159,4 +160,44 @@ fn the_schema_has_the_mutation_field_of_the_contract() {
         sdl.contains("deleteUser(input: deleteUserInput!): deleteUserPayload"),
         "{sdl}"
     );
+}
+
+#[tokio::test]
+async fn the_two_factor_code_travels_in_the_command() {
+    let bus = Arc::new(FakeCommandBus::handling(|command: DeleteUser| {
+        assert_eq!(command.two_factor_code.as_deref(), Some("123456"));
+        Ok(())
+    }));
+    let query = format!(
+        r#"mutation {{ deleteUser(input: {{ id: "/api/users/{OWNER}", twoFactorCode: "123456" }}) {{ user {{ id }} }} }}"#
+    );
+
+    let response = run(Arc::clone(&bus), &query, Some(signed_in(OWNER))).await;
+
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(bus.dispatched(), ["DeleteUser"]);
+}
+
+#[tokio::test]
+async fn a_refused_step_up_is_a_403_error_for_a_stale_sign_in_and_a_401_for_a_wrong_code() {
+    let stale = run(
+        answering(|| {
+            Err(UserDeletionError::StepUp(
+                StepUpError::ReauthenticationRequired,
+            ))
+        }),
+        &mutation(&format!("/api/users/{OWNER}")),
+        Some(signed_in(OWNER)),
+    )
+    .await;
+    let wrong = run(
+        answering(|| Err(UserDeletionError::StepUp(StepUpError::CodeInvalid))),
+        &mutation(&format!("/api/users/{OWNER}")),
+        Some(signed_in(OWNER)),
+    )
+    .await;
+
+    assert_eq!(error_of(&stale)["extensions"]["status"], 403);
+    assert_eq!(error_of(&stale)["message"], "Re-authentication required.");
+    assert_eq!(error_of(&wrong)["extensions"]["status"], 401);
 }

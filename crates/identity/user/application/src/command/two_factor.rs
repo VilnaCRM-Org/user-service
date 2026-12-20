@@ -7,6 +7,7 @@
 pub mod checker;
 pub mod error;
 pub mod issuer;
+pub mod lockout;
 
 use serde_json::json;
 use shared_application::outbox::{EnvelopeError, user_event_message};
@@ -18,6 +19,7 @@ use user_domain::user::{User, UserRepository};
 pub use checker::{Accepted, CheckerPorts, CodeChecker, Consumed};
 pub use error::{TwoFactorError, TwoFactorFailure};
 pub use issuer::{IssuedCodes, RecoveryCodeIssuer};
+pub use lockout::SecondFactorLockout;
 
 /// The account that the access token names, or [`TwoFactorError::AuthenticationRequired`] when
 /// it is gone (`AuthenticatedUserResolver`).

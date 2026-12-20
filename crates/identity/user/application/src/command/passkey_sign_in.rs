@@ -308,7 +308,12 @@ impl PasskeySignInHandler {
         client: &ClientContext,
     ) -> Result<(), PasskeySignInError> {
         let email = normalize_email(owner.email());
-        if !self.ports.lockout.is_locked(&email).await? {
+        if !self
+            .ports
+            .lockout
+            .is_locked(&email, &client.ip_address)
+            .await?
+        {
             return Ok(());
         }
         self.audit(

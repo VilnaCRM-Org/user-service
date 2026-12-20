@@ -166,15 +166,24 @@ tests:
           path: spec.startingDeadlineSeconds
           value: 120
 
-  - it: gives the reaper the settings and the credentials of the release
+  - it: gives the reaper the settings of the release and the credentials it reads
     template: reap-cronjob.yaml.txt
     asserts:
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].envFrom[0].configMapRef.name
           value: rel-user-service
-      - equal:
-          path: spec.jobTemplate.spec.template.spec.containers[0].envFrom[1].secretRef.name
-          value: user-service
+      - lengthEqual:
+          path: spec.jobTemplate.spec.template.spec.containers[0].envFrom
+          count: 1
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                name: user-service
+                key: DATABASE_URL
+                optional: true
       - equal:
           path: spec.jobTemplate.spec.template.spec.securityContext.runAsUser
           value: 10001

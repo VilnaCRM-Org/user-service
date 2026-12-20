@@ -1,3 +1,7 @@
+use std::time::Duration;
+
+use crate::command::two_factor::doubles::MemoryStore;
+use crate::step_up::doubles::step_up;
 use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema, Value, Variables};
@@ -268,4 +272,23 @@ fn the_data_of_a_step_has_a_debug_form() {
 
     assert!(shown.contains("passkeyRegistrationOptionsUserPayloadData"));
     assert!(shown.contains("passkeyRegistrationCompleteUserPayloadData"));
+}
+
+#[tokio::test]
+async fn the_first_step_of_a_stale_sign_in_is_a_403_error_and_stores_nothing() {
+    let rig = Parts {
+        step_up: step_up(
+            Some(Duration::from_secs(301)),
+            MemoryStore::default(),
+            false,
+        ),
+        ..Parts::default()
+    }
+    .rig();
+
+    let response = run(&rig, OPTIONS, &json!({}), Some(signed_in(USER_ID))).await;
+
+    assert_eq!(error(&response)["extensions"]["status"], 403);
+    assert_eq!(error(&response)["message"], "Re-authentication required.");
+    assert_eq!(rig.challenges.len(), 0);
 }

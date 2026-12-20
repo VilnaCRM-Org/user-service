@@ -4,7 +4,9 @@ use axum::http::header::{RETRY_AFTER, WWW_AUTHENTICATE};
 use axum::response::IntoResponse as _;
 use user_domain::session::SessionStoreError;
 
-use super::{ACCOUNT_LOCKED, INVALID_CREDENTIALS, TEMPORARILY_UNAVAILABLE, of_sign_in, seconds};
+use super::{
+    ACCOUNT_LOCKED, INVALID_CREDENTIALS, TEMPORARILY_UNAVAILABLE, of_sign_in, retry_after_seconds,
+};
 use crate::command::sign_in::SignInError;
 
 #[test]
@@ -67,8 +69,8 @@ fn another_failure_is_the_500_problem_without_headers() {
 
 #[test]
 fn the_wait_is_rounded_up_and_never_zero() {
-    assert_eq!(seconds(Duration::ZERO), 1);
-    assert_eq!(seconds(Duration::from_millis(1)), 1);
-    assert_eq!(seconds(Duration::from_secs(3)), 3);
-    assert_eq!(seconds(Duration::from_millis(3001)), 4);
+    assert_eq!(retry_after_seconds(Duration::ZERO), 1);
+    assert_eq!(retry_after_seconds(Duration::from_millis(1)), 1);
+    assert_eq!(retry_after_seconds(Duration::from_secs(3)), 3);
+    assert_eq!(retry_after_seconds(Duration::from_millis(3001)), 4);
 }

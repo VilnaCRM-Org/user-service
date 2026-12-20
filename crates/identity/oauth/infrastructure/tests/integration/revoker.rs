@@ -107,6 +107,105 @@ async fn revoking_a_user_revokes_the_tokens_codes_and_refresh_tokens_of_that_use
     assert_eq!(revoked(&store, "b").await, [false, false, false]);
 }
 
+/// A code with a chain of tokens: the access token and the refresh token of its redemption, and a
+/// refresh token rotated from it whose access token is stored too; and a second, unrelated chain.
+async fn seed_chains(store: &Store) {
+    store.clients.save(&client("alpha")).await.unwrap();
+    store.codes.save(&code("c-1", "alpha", None)).await.unwrap();
+    store.codes.save(&code("c-2", "alpha", None)).await.unwrap();
+    for (access, refresh, origin) in [
+        ("t-1", "r-1", "c-1"),
+        ("t-1b", "r-1b", "c-1"),
+        ("t-2", "r-2", "c-2"),
+    ] {
+        store
+            .access
+            .save(&access_token(access, "alpha", None))
+            .await
+            .unwrap();
+        store
+            .refresh
+            .save(
+                &refresh_token(refresh, Some(access))
+                    .with_owner(client_id("alpha"), None)
+                    .with_authorization_code(Some(token_id(origin))),
+            )
+            .await
+            .unwrap();
+    }
+}
+
+async fn access_revoked(store: &Store, id: &str) -> bool {
+    store
+        .access
+        .find(&token_id(id))
+        .await
+        .unwrap()
+        .unwrap()
+        .revoked
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_code_revokes_its_chain_and_only_its_chain(pool: PgPool) {
+    let store = store(&pool);
+    seed_chains(&store).await;
+
+    store
+        .revoker
+        .revoke_for_authorization_code(&token_id("c-1"))
+        .await
+        .unwrap();
+
+    for id in ["r-1", "r-1b"] {
+        assert!(refresh_revoked(&store, id).await, "{id}");
+    }
+    for id in ["t-1", "t-1b"] {
+        assert!(access_revoked(&store, id).await, "{id}");
+    }
+    assert!(!refresh_revoked(&store, "r-2").await);
+    assert!(!access_revoked(&store, "t-2").await);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_code_is_replayed_once_its_revocation_ran(pool: PgPool) {
+    let store = store(&pool);
+    seed_chains(&store).await;
+    let before = store
+        .revoker
+        .authorization_code_replayed(&token_id("c-1"))
+        .await
+        .unwrap();
+
+    store
+        .revoker
+        .revoke_for_authorization_code(&token_id("c-1"))
+        .await
+        .unwrap();
+
+    assert!(!before);
+    assert!(
+        store
+            .revoker
+            .authorization_code_replayed(&token_id("c-1"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !store
+            .revoker
+            .authorization_code_replayed(&token_id("c-2"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !store
+            .revoker
+            .authorization_code_replayed(&token_id("unknown"))
+            .await
+            .unwrap()
+    );
+}
+
 /// The refresh tokens as they are once their access tokens were reaped or never stored.
 async fn orphan_refresh_tokens(store: &Store, pool: &PgPool) {
     sqlx::query("DELETE FROM oauth2_access_tokens")
@@ -261,6 +360,18 @@ async fn a_database_without_the_tables_fails_both_revocations(pool: PgPool) {
     assert!(
         revoker
             .revoke_for_client(&client_id("alpha"))
+            .await
+            .is_err()
+    );
+    assert!(
+        revoker
+            .revoke_for_authorization_code(&token_id("c-1"))
+            .await
+            .is_err()
+    );
+    assert!(
+        revoker
+            .authorization_code_replayed(&token_id("c-1"))
             .await
             .is_err()
     );

@@ -12,12 +12,13 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-/// Every variable of a valid production configuration that has no default: the database, the
-/// frontend origin, the four keys and the object-store endpoint.
-pub(crate) const VALID_ENVIRONMENT: [(&str, &str); 7] = [
+/// Every variable of a valid production configuration that has no default, or whose default is a
+/// cleartext connection that production refuses: the database, the frontend origin, the four keys,
+/// the object-store endpoint, Valkey, SMTP and Kafka.
+pub(crate) const VALID_ENVIRONMENT: [(&str, &str); 10] = [
     (
         "DATABASE_URL",
-        "postgres://app:integration-test-password@127.0.0.1:5432/app",
+        "postgres://app:integration-test-password@127.0.0.1:5432/app?sslmode=require",
     ),
     ("FRONTEND_BASE_URL", "https://app.example.com"),
     ("APP_SECRET", "integration-test-application-secret"),
@@ -37,6 +38,9 @@ pub(crate) const VALID_ENVIRONMENT: [(&str, &str); 7] = [
         "AVATAR_S3_ENDPOINT",
         "https://account.r2.cloudflarestorage.com",
     ),
+    ("VALKEY_URL", "rediss://127.0.0.1:6380/0"),
+    ("SMTP_ENCRYPTION", "starttls"),
+    ("KAFKA_SECURITY_PROTOCOL", "ssl"),
 ];
 
 /// [`VALID_ENVIRONMENT`] followed by `extra`: a variable of `extra` that is also in the valid
@@ -48,7 +52,7 @@ pub(crate) fn valid_with<'a>(extra: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a 
 }
 
 /// URL that nothing listens on: the "unreachable database" case. No container is stopped.
-pub(crate) const DEAD_DATABASE_URL: &str = "postgres://app:unused@127.0.0.1:1/app";
+pub(crate) const DEAD_DATABASE_URL: &str = "postgres://app:unused@127.0.0.1:1/app?sslmode=require";
 
 static SEQUENCE: AtomicU32 = AtomicU32::new(0);
 
@@ -179,7 +183,13 @@ pub(crate) fn stack_with(database_url: &str) -> Vec<(&'static str, String)> {
     variables.extend(
         VALID_ENVIRONMENT
             .iter()
-            .filter(|(name, _)| *name != "DATABASE_URL")
+            // The test environment reaches the cleartext services of the compose stack.
+            .filter(|(name, _)| {
+                !matches!(
+                    *name,
+                    "DATABASE_URL" | "VALKEY_URL" | "SMTP_ENCRYPTION" | "KAFKA_SECURITY_PROTOCOL"
+                )
+            })
             .map(|(name, value)| (*name, (*value).to_owned())),
     );
     for name in ["VALKEY_URL", "KAFKA_BOOTSTRAP_SERVERS"] {

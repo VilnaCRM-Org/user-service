@@ -3,7 +3,7 @@ use test_support::users::InMemoryUsers;
 
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
-    CODE, FakeEnrollment, MemoryStore, Parts, Rig, STEP, TOPIC, USER_ID, caller,
+    CODE, FakeEnrollment, MemoryGuard, MemoryStore, Parts, Rig, STEP, TOPIC, USER_ID, caller,
 };
 
 fn kinds(rig: &Rig) -> Vec<(AuditKind, Option<&'static str>)> {
@@ -144,4 +144,31 @@ async fn an_event_that_cannot_be_written_stops_the_change() {
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     assert!(rig.enrollment.disabled.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn wrong_codes_lock_the_second_factor_and_a_correct_code_cannot_disable_it() {
+    let rig = Parts {
+        guard: MemoryGuard::new(2),
+        ..Parts::enabled()
+    }
+    .rig();
+
+    let first = rig.disable.disable(&caller(), "000000").await;
+    let locking = rig.disable.disable(&caller(), "111111").await;
+    let correct = rig.disable.disable(&caller(), CODE).await;
+
+    assert!(matches!(first, Err(TwoFactorError::CodeInvalid)));
+    assert!(matches!(
+        locking,
+        Err(TwoFactorError::TooManyAttempts { .. })
+    ));
+    assert!(matches!(
+        correct,
+        Err(TwoFactorError::TooManyAttempts { .. })
+    ));
+    assert!(rig.enrollment.disabled.lock().unwrap().is_empty());
+    assert_eq!(*rig.store.last_step.lock().unwrap(), None);
+    assert_eq!(rig.queue.messages.lock().unwrap().len(), 1);
+    assert!(rig.guard.is_set());
 }

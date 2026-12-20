@@ -6,7 +6,7 @@
 //! checked). The tokens are the answer, which a command may not hand back, so this is a use case that the REST and the GraphQL adapter call.
 
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::audit;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock};
@@ -18,13 +18,16 @@ use user_domain::user::{User, UserRepository, UserRepositoryError};
 
 use super::sign_in::session::{IssuedTokens, SessionIssuer};
 use super::sign_in::{SessionPorts, SessionSettings, SignInFailure};
-use super::two_factor::{CodeChecker, Consumed, TwoFactorError};
+use super::two_factor::{Accepted, CodeChecker, Consumed, TwoFactorError};
 
 /// At most this many recovery codes left earns a warning.
 const WARNING_THRESHOLD: u64 = 2;
 
 /// The reason of the audit event of a wrong code.
 const REASON_INVALID_CODE: &str = "invalid_code";
+
+/// The reason of the audit event of a code that was refused because the second factor is locked.
+const REASON_LOCKED: &str = "locked";
 
 /// What a client sends to complete a sign-in.
 #[derive(Clone, PartialEq, Eq)]
@@ -68,6 +71,13 @@ pub enum CompleteTwoFactorError {
     /// The code does not match; the step stays for a retry.
     #[error("Invalid two-factor code.")]
     CodeInvalid,
+    /// Too many wrong codes of the account across its pending steps: its second factor is locked
+    /// until the lock ends (security finding SEC-32).
+    #[error("Too many two-factor attempts. Try again later.")]
+    Locked {
+        /// How long the client should wait.
+        retry_after: Duration,
+    },
     /// A store, the hasher or the signer failed.
     #[error("the second factor could not be completed")]
     Failed(#[source] CompleteTwoFactorFailure),
@@ -78,6 +88,8 @@ impl CompleteTwoFactorError {
     pub const SESSION_EXPIRED_CODE: &'static str = "TWO_FACTOR_SESSION_EXPIRED";
     /// The stable code of [`CompleteTwoFactorError::CodeInvalid`].
     pub const CODE_INVALID_CODE: &'static str = TwoFactorError::CODE_INVALID_CODE;
+    /// The stable code of [`CompleteTwoFactorError::Locked`].
+    pub const LOCKED_CODE: &'static str = TwoFactorError::TOO_MANY_ATTEMPTS_CODE;
 }
 
 /// What failed behind a [`CompleteTwoFactorError::Failed`].
@@ -178,22 +190,7 @@ impl CompleteTwoFactorHandler {
             .await?
             .filter(User::is_two_factor_enabled)
             .ok_or(CompleteTwoFactorError::SessionExpired)?;
-        let accepted = match self
-            .ports
-            .checker
-            .verify(&user, &request.two_factor_code)
-            .await
-        {
-            Ok(accepted) => accepted,
-            Err(TwoFactorError::CodeInvalid) => {
-                return Err(self.rejected(&pending, attempts, &user, request).await?);
-            }
-            Err(other) => {
-                return Err(CompleteTwoFactorError::Failed(
-                    CompleteTwoFactorFailure::Code(other),
-                ));
-            }
-        };
+        let accepted = self.checked(&pending, attempts, &user, request).await?;
         // Only the request that ends the pending step may spend the code: a parallel request that
         // lost the step must not burn a recovery code and get no session for it.
         if !self
@@ -213,6 +210,34 @@ impl CompleteTwoFactorHandler {
             }
         };
         self.finish(&user, &pending, consumed, request).await
+    }
+
+    /// Checks the code of the request; a wrong code and a locked second factor are answered with
+    /// their events.
+    async fn checked(
+        &self,
+        pending: &PendingTwoFactor,
+        attempts: u32,
+        user: &User,
+        request: &CompleteTwoFactorRequest,
+    ) -> Result<Accepted, CompleteTwoFactorError> {
+        match self
+            .ports
+            .checker
+            .verify(user, &request.two_factor_code)
+            .await
+        {
+            Ok(accepted) => Ok(accepted),
+            Err(TwoFactorError::CodeInvalid) => {
+                Err(self.rejected(pending, attempts, user, request).await?)
+            }
+            Err(TwoFactorError::TooManyAttempts { retry_after }) => {
+                Err(self.locked_out(user, request, retry_after))
+            }
+            Err(other) => Err(CompleteTwoFactorError::Failed(
+                CompleteTwoFactorFailure::Code(other),
+            )),
+        }
     }
 
     /// Reserves an attempt before the code is looked at, in one atomic step: of parallel requests
@@ -247,6 +272,22 @@ impl CompleteTwoFactorHandler {
             request,
         ));
         Ok(CompleteTwoFactorError::CodeInvalid)
+    }
+
+    /// Answers the lock of the second factor, with the event of a refused code: the code of a
+    /// locked account is never looked at.
+    fn locked_out(
+        &self,
+        user: &User,
+        request: &CompleteTwoFactorRequest,
+        retry_after: Duration,
+    ) -> CompleteTwoFactorError {
+        self.ports.audit.record(&with_client(
+            AuditEvent::new(AuditKind::TwoFactorFailure, AuditSubject::User(user.id()))
+                .with_reason(REASON_LOCKED),
+            request,
+        ));
+        CompleteTwoFactorError::Locked { retry_after }
     }
 
     /// Opens the session of a step whose code was accepted and writes the events.

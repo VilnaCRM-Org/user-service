@@ -40,15 +40,24 @@ tests:
           path: spec.template.spec.containers
           count: 1
 
-  - it: gives the consumer every setting and credential of the release, the avatar storage included
+  - it: gives the consumer the settings of the release and the credentials it reads, the avatar storage included
     template: worker-events.yaml.txt
     asserts:
       - equal:
           path: spec.template.spec.containers[0].envFrom[0].configMapRef.name
           value: rel-user-service
-      - equal:
-          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
-          value: user-service
+      - lengthEqual:
+          path: spec.template.spec.containers[0].envFrom
+          count: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AVATAR_S3_SECRET_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: user-service
+                key: AVATAR_S3_SECRET_ACCESS_KEY
+                optional: true
 
   - it: keeps a fixed number of replicas
     template: worker-outbox.yaml.txt
@@ -165,14 +174,14 @@ tests:
             name: tmp
             mountPath: /tmp
 
-  - it: injects the settings from the shared ConfigMap and the credentials from the Secret
+  - it: injects the settings from the shared ConfigMap and its credentials one by one from the Secret
     template: worker-events.yaml.txt
     asserts:
       - equal:
           path: spec.template.spec.containers[0].envFrom[0].configMapRef.name
           value: rel-user-service
       - equal:
-          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.name
           value: user-service
 
   - it: selects its own pods only

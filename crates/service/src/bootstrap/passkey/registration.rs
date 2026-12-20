@@ -13,6 +13,7 @@ use user_infrastructure::persistence::{
 use user_infrastructure::webauthn::WebauthnPasskeys;
 
 use super::configuration;
+use crate::bootstrap::profile::step_up;
 use crate::bootstrap::{Adapters, BootstrapError};
 use crate::config::Config;
 
@@ -41,6 +42,7 @@ pub(in crate::bootstrap) fn state(
         events: Arc::new(PgPasskeyEvents::new(pool)),
         events_topic: config.kafka.events_topic.clone(),
         audit: Arc::clone(&adapters.audit),
+        step_up: step_up(adapters),
         verifier: Arc::new(verifier),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),

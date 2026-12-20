@@ -10,6 +10,7 @@ MP = "application/merge-patch+json"
 PROTECTED = [
     ("POST", "/api/2fa/confirm", {"twoFactorCode": "123456"}, "application/json"), ("POST", "/api/2fa/disable", {"twoFactorCode": "123456"}, "application/json"),
     ("POST", "/api/2fa/recovery-codes", {}, "application/json"), ("POST", "/api/2fa/setup", {}, "application/json"),
+    ("GET", "/api/passkeys", None, None), ("DELETE", f"/api/passkeys/{UID}", None, None),
     ("POST", "/api/passkeys/register/complete", {"challengeId": "x", "credential": {"id": "x"}}, "application/json"), ("POST", "/api/passkeys/register/options", {}, "application/json"),
     ("POST", "/api/signout", {}, "application/json"), ("POST", "/api/signout/all", {}, "application/json"),
     ("POST", "/api/social-identities/github/link", None, "application/json"), ("GET", "/api/users", None, None),

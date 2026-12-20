@@ -10,6 +10,7 @@ use shared_application::http::Problem;
 use user_domain::passkey::PasskeyError;
 
 use super::access_denied;
+use super::update_user::of_step_up;
 use super::passkey_sign_up::{
     CREDENTIAL_TAKEN, INVALID_CHALLENGE, INVALID_CREDENTIAL, PasskeySignUpRejection,
 };
@@ -34,8 +35,8 @@ pub fn body_rejected() -> PasskeyRegistrationRejection {
     detailed(StatusCode::BAD_REQUEST, NO_BODY_ACCEPTED).into()
 }
 
-/// The rejection of a failed passkey registration: 400, 401, 403, 409, or the 500 problem, whose
-/// cause is logged once.
+/// The rejection of a failed passkey registration: 400, 401, 403 (also for a sign-in that is not
+/// recent), 409, or the 500 problem, whose cause is logged once.
 #[must_use]
 pub fn of_passkey_registration(error: PasskeyRegistrationError) -> PasskeyRegistrationRejection {
     let problem = match error {
@@ -43,6 +44,7 @@ pub fn of_passkey_registration(error: PasskeyRegistrationError) -> PasskeyRegist
         PasskeyRegistrationError::Unauthenticated => {
             detailed(StatusCode::UNAUTHORIZED, AUTHENTICATION_REQUIRED)
         }
+        PasskeyRegistrationError::StepUp(refused) => of_step_up(&refused),
         PasskeyRegistrationError::CredentialTaken => {
             detailed(StatusCode::CONFLICT, CREDENTIAL_TAKEN)
         }

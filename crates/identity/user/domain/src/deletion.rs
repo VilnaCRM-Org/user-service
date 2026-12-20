@@ -13,7 +13,7 @@ use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{BoxError, Classified, ErrorClass};
 
 use crate::session::RevocationReason;
-use crate::user::User;
+use crate::user::{User, UserRepositoryError};
 
 /// The reason recorded on the sessions and the refresh tokens that the deletion revokes.
 pub const REVOCATION_REASON: RevocationReason = RevocationReason::UserInitiated;
@@ -92,6 +92,26 @@ pub trait AccountRemover: std::fmt::Debug + Send + Sync {
         removal: &AccountRemoval,
         cleanups: &[Arc<dyn UserDeletionCleanup>],
     ) -> Result<(), AccountRemovalError>;
+}
+
+/// Finds the accounts that nobody confirmed, for the reaper that removes them.
+///
+/// An account is confirmed by the token of its confirmation mail or by the completion of an e-mail
+/// change; a passkey or a provider account confirms nothing, so none of them keeps an account from
+/// the reaper (security finding SEC-19).
+#[async_trait::async_trait]
+pub trait UnconfirmedAccounts: std::fmt::Debug + Send + Sync {
+    /// The accounts that are still unconfirmed and were created before `before`, oldest first, at
+    /// most `limit` of them.
+    ///
+    /// # Errors
+    ///
+    /// [`UserRepositoryError::Unavailable`] when the store cannot answer.
+    async fn unconfirmed_before(
+        &self,
+        before: SystemTime,
+        limit: u32,
+    ) -> Result<Vec<User>, UserRepositoryError>;
 }
 
 #[cfg(test)]

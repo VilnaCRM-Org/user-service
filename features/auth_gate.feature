@@ -142,8 +142,18 @@ Feature: Authentication Gate and Access Control
   Scenario: User can DELETE their own resource
     Given I am authenticated as user "owner-delete@test.com" with id "8be90127-9840-4235-a6da-39b8debfb233"
     And user with id "8be90127-9840-4235-a6da-39b8debfb233" exists
+    And user "owner-delete@test.com" has completed high-trust re-auth within 5 minutes
     When DELETE request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb233"
     Then the response status code should be 204
+
+  Scenario: User cannot DELETE their own resource without a recent sign-in
+    Given I am authenticated as user "owner-delete-stale@test.com" with id "8be90127-9840-4235-a6da-39b8debfb243"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb243" exists
+    And user "owner-delete-stale@test.com" has not completed high-trust re-auth recently
+    When DELETE request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb243"
+    Then the response status code should be 403
+    And the error message should be "Re-authentication required."
+    And user with id "8be90127-9840-4235-a6da-39b8debfb243" should have email "owner-delete-stale@test.com"
 
   Scenario: User cannot DELETE another user's resource
     Given I am authenticated as user "attacker-delete@test.com" with id "8be90127-9840-4235-a6da-39b8debfb234"

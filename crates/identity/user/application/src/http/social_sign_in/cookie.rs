@@ -1,4 +1,4 @@
-//! The cookie that binds a social flow to the browser that started it (`oauth_flow_binding`).
+//! The cookie that binds a social flow to the browser that started it (`__Host-oauth_flow_binding`).
 
 use std::time::{Duration, SystemTime};
 
@@ -15,8 +15,8 @@ pub struct FlowCookie {
 }
 
 impl FlowCookie {
-    /// The `Set-Cookie` value that stores `binding` from `now` on, in the form Symfony writes it
-    /// (`Secure`, `HttpOnly`, `SameSite=Lax`, the path of the social routes), or `None` for a token
+    /// The `Set-Cookie` value that stores `binding` from `now` on, as the `__Host-` prefix needs it
+    /// (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, which the `__Host-` prefix needs), or `None` for a token
     /// that is not a valid header value.
     #[must_use]
     pub fn header(&self, binding: &str, now: SystemTime) -> Option<HeaderValue> {

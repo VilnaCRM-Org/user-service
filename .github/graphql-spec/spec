@@ -542,6 +542,7 @@ type deleteHealthCheckPayload {
 input deleteUserInput {
   clientMutationId: String
   id: ID!
+  twoFactorCode: String
 }
 
 "Deletes a User."

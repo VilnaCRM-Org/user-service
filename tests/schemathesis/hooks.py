@@ -30,7 +30,7 @@ import requests
 import schemathesis
 
 CALLBACK = "/api/auth/social/{provider}/callback"
-COOKIE = "oauth_flow_binding"
+COOKIE = "__Host-oauth_flow_binding"
 TOKEN = "/api/oauth/token"
 REGISTRATIONS = ("/api/users", "/api/users/batch")
 # The client that `seed-oauth-client` of docker-compose.load_test.override.yml stores (see tests/Load/config.json.dist).
@@ -54,6 +54,8 @@ USER_PATHS = (
     "/api/2fa/disable",
     "/api/2fa/recovery-codes",
     "/api/2fa/setup",
+    "/api/passkeys",
+    "/api/passkeys/{id}",
     "/api/passkeys/register/complete",
     "/api/passkeys/register/options",
     "/api/signout",

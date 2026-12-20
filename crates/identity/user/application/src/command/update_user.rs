@@ -8,8 +8,9 @@
 //! - initials: the signed-in owner is enough;
 //! - a password change: the current password, and only for an account whose owner knows its
 //!   password (the first password goes through story 8.3);
-//! - an e-mail change: a recent sign-in plus the second factor when it is on. The change itself is
-//!   only requested: the address becomes the pending one and `EmailChangeRequested` is queued;
+//! - an e-mail change: a recent sign-in, the current password when the account has one and no
+//!   second factor, and the second factor when it is on. The change itself is only requested:
+//!   the address becomes the pending one and `EmailChangeRequested` is queued;
 //! - a current password that is sent is always verified.
 //!
 //! An address change issues the confirmation token (mailed to the new address) and the cancellation
@@ -101,7 +102,8 @@ pub enum UpdateUserError {
     /// The caller may not update this record: it lacks the role or is not the owner.
     #[error("access denied")]
     Forbidden,
-    /// The current password is missing, wrong, or the account has no known password.
+    /// The current password is missing, wrong, or the account has no known password (for an
+    /// address change: missing or wrong for an account with a password and no second factor).
     #[error("Old password is invalid")]
     InvalidPassword,
     /// The step-up check of an e-mail change refused it.
@@ -264,20 +266,31 @@ impl UpdateUserHandler {
         }
     }
 
-    /// The proof the update owes: the current password when it is sent or the password changes, and
-    /// the step-up when the address changes.
+    /// The proof the update owes, in the order of the other sensitive changes: for an address
+    /// change a recent sign-in, then the current password when it is sent, when the password
+    /// changes or when the address of an account with a password and no second factor changes, and
+    /// last the second factor of an address change, so a refusal before it spends no code.
     async fn authorize(&self, command: &UpdateUser, user: &User) -> Result<(), UpdateUserError> {
-        if (command.changes_password() || command.old_password.is_some())
+        let changes_email = user.is_email_change(&command.email);
+        if changes_email {
+            self.ports
+                .step_up
+                .assert_recent_sign_in(&command.caller)
+                .await?;
+        }
+        if (command.changes_password()
+            || command.old_password.is_some()
+            || owes_password_for_address(command, user))
             && !self
                 .is_current_password(user, command.old_password.as_deref())
                 .await?
         {
             return Err(UpdateUserError::InvalidPassword);
         }
-        if user.is_email_change(&command.email) {
+        if changes_email {
             self.ports
                 .step_up
-                .assert_step_up(&command.caller, user, command.two_factor_code.as_deref())
+                .assert_second_factor(user, command.two_factor_code.as_deref())
                 .await?;
         }
         Ok(())
@@ -320,6 +333,13 @@ impl UpdateUserHandler {
             None => Ok(None),
         }
     }
+}
+
+/// Whether the change of the address owes the current password: the account has a password and no
+/// second factor, which is the proof of the other accounts. An account without a password has only
+/// the recent sign-in to give.
+fn owes_password_for_address(command: &UpdateUser, user: &User) -> bool {
+    user.is_email_change(&command.email) && user.has_password() && !user.is_two_factor_enabled()
 }
 
 /// Applies the update to `user` and takes the events it recorded.

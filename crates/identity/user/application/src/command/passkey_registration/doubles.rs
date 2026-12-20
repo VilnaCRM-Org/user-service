@@ -15,6 +15,8 @@ use user_domain::passkey::{
 };
 
 use crate::command::sign_in::doubles::RecordedAudit;
+use crate::step_up::StepUp;
+use crate::step_up::doubles::recent;
 
 use super::{CompletePasskeyRegistration, PasskeyRegistrationHandler, PasskeyRegistrationPorts};
 pub(crate) use crate::command::passkey_sign_up::doubles::{
@@ -171,6 +173,8 @@ impl PasskeyChallengeStore for MemoryChallenges {
 pub(crate) struct MemoryCredentials {
     pub(crate) rows: Mutex<Vec<PasskeyCredential>>,
     pub(crate) failing: bool,
+    /// Only the removal fails.
+    pub(crate) delete_failing: bool,
 }
 
 impl MemoryCredentials {
@@ -211,8 +215,16 @@ impl PasskeyCredentialStore for MemoryCredentials {
         Ok(false)
     }
 
-    async fn delete(&self, _id: &str) -> Result<bool, PasskeyStoreError> {
-        Ok(false)
+    async fn delete(&self, id: &str) -> Result<bool, PasskeyStoreError> {
+        if self.delete_failing {
+            return Err(PasskeyStoreError);
+        }
+        let mut rows = locked(&self.rows);
+        let before = rows.len();
+        rows.retain(|row| row.id != id);
+        let removed = rows.len() != before;
+        drop(rows);
+        Ok(removed)
     }
 
     async fn delete_by_user_id(&self, _user_id: &str) -> Result<u64, PasskeyStoreError> {
@@ -257,6 +269,7 @@ pub(crate) struct Parts {
     pub(crate) credentials: MemoryCredentials,
     pub(crate) verifier: FakeVerifier,
     pub(crate) events: RecordedEvents,
+    pub(crate) step_up: StepUp,
 }
 
 impl Default for Parts {
@@ -267,6 +280,7 @@ impl Default for Parts {
             credentials: MemoryCredentials::default(),
             verifier: FakeVerifier::default(),
             events: RecordedEvents::default(),
+            step_up: recent(),
         }
     }
 }
@@ -301,6 +315,7 @@ impl Parts {
             events: Arc::<RecordedEvents>::clone(&events),
             events_topic: "user.events.v1".to_owned(),
             audit: Arc::<RecordedAudit>::clone(&audit),
+            step_up: self.step_up,
         });
         Rig {
             handler,

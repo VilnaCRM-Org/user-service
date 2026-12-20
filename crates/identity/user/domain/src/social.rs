@@ -6,7 +6,7 @@
 //!
 //! The rules are those of the PHP service: four providers (`github`, `google`, `facebook`,
 //! `twitter`), PKCE with S256 for every flow, a random state kept for 600 s and bound to the
-//! browser by the `oauth_flow_binding` cookie, and a provider e-mail that is trusted only when the
+//! browser by the `__Host-oauth_flow_binding` cookie, and a provider e-mail that is trusted only when the
 //! provider proves it is verified (Facebook never does).
 
 pub mod error;

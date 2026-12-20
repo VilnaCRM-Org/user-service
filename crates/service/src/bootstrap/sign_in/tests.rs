@@ -28,12 +28,14 @@ fn config() -> Config {
 fn the_policy_is_the_configured_numbers() {
     let mut config = config();
     config.auth.lockout_max_attempts = 7;
+    config.auth.lockout_account_max_attempts = 70;
     config.auth.lockout_attempt_window = Duration::from_secs(61);
     config.auth.lockout_duration = Duration::from_secs(62);
 
     let policy = lockout_policy(&config);
 
     assert_eq!(policy.max_attempts, 7);
+    assert_eq!(policy.account_max_attempts, 70);
     assert_eq!(policy.attempt_window, Duration::from_secs(61));
     assert_eq!(policy.lock_duration, Duration::from_secs(62));
 }
@@ -48,7 +50,11 @@ async fn the_lockout_of_the_ports_can_be_moved_to_another_store() {
         .unwrap()
         .with_lockout_store(Arc::<FakeKeyValueStore>::clone(&second), &config);
 
-    ports.lockout.record_failure("a@b.co").await.unwrap();
+    ports
+        .lockout
+        .record_failure("a@b.co", "203.0.113.7")
+        .await
+        .unwrap();
 
     assert!(
         first
@@ -322,4 +328,23 @@ async fn the_store_double_answers_empty_to_the_rest() {
             .is_none()
     );
     assert!(!store.delete_pending_two_factor("p").await.unwrap());
+}
+
+fn kv() -> Arc<FakeKeyValueStore> {
+    Arc::new(FakeKeyValueStore::new(Arc::new(FakeClock::at(
+        SystemTime::UNIX_EPOCH,
+    ))))
+}
+
+#[tokio::test]
+async fn the_timing_floor_is_the_configured_milliseconds_and_zero_switches_it_off() {
+    let mut config = config();
+    config.auth.password_legacy_timing_floor = Duration::from_millis(1_500);
+    let ports = SignInPorts::unconnected(&config, kv()).unwrap();
+
+    assert_eq!(ports.timing_floor, Some(Duration::from_millis(1_500)));
+
+    config.auth.password_legacy_timing_floor = Duration::ZERO;
+    let off = SignInPorts::unconnected(&config, kv()).unwrap();
+    assert_eq!(off.timing_floor, None);
 }

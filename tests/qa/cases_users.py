@@ -145,6 +145,26 @@ def _():
     expect(post("/api/users", {"email": u.email, "initials": "QA", "password": PASSWORD}), 201)
 
 
+@case("USR-017", "Deleting the own account needs a recent sign-in (SEC-31)", A_USR, "security", "P1", "User whose sign-in is older than 300 s.", "Age the session; DELETE /api/users/{id}; sign in again and DELETE.", "403 'Re-authentication required.', the account stays; after a new sign-in 204.")
+def _():
+    u = login()
+    age_session_db(u)
+    expect_problem(call("DELETE", f"/api/users/{u.id}", token=u.access), 403)
+    assert get(f"/api/users/{u.id}", token=u.access).status == 200
+    login(u)
+    expect(call("DELETE", f"/api/users/{u.id}", token=u.access), 204)
+
+
+@case("USR-018", "Deleting an account with 2FA needs the code in the body (SEC-31)", A_USR, "security", "P1", "User with 2FA and a recent sign-in.", "DELETE without a body, with a wrong code, with the right code.", "403 'Two-factor code required.', 401 'Invalid two-factor code.', 204; the account stays until the last.")
+def _():
+    u = login()
+    enable_2fa(u)
+    expect_problem(call("DELETE", f"/api/users/{u.id}", token=u.access), 403)
+    expect_problem(call("DELETE", f"/api/users/{u.id}", json_body={"twoFactorCode": "000000"}, token=u.access), 401)
+    assert get(f"/api/users/{u.id}", token=u.access).status == 200
+    expect(call("DELETE", f"/api/users/{u.id}", json_body={"twoFactorCode": u.codes[0]}, token=u.access), 204)
+
+
 @case("USR-012", "Deleting twice", A_USR, "negative", "P2", "Signed-in user.", "DELETE twice with the same token.", "204 then 401 (token of a deleted user).")
 def _():
     u = login()
@@ -461,12 +481,13 @@ def _():
     assert r.json["pendingEmail"] is None
 
 
-@case("EML-009", "E-mail change with a stale sign-in and no password needs re-authentication", A_EML, "security", "P1", "User whose sign-in is older than 300 s.", "Age the session; PATCH {email} only; PATCH {email, oldPassword}.", "Without password 403 'sudo mode'; nothing pending; with the right password the change is accepted.")
+@case("EML-009", "E-mail change with a stale sign-in needs re-authentication, with or without the password", A_EML, "security", "P1", "User whose sign-in is older than 300 s.", "Age the session; PATCH {email} only; PATCH {email, oldPassword}.", "Both 403 'Re-authentication required.' (the sign-in is checked before the password); nothing pending.")
 def _():
     u = login()
     age_session_db(u)
     r = patch(u, {"email": email()})
     expect_problem(r, 403)
+    expect_problem(patch(u, {"email": email(), "oldPassword": PASSWORD}), 403)
     assert get(f"/api/users/{u.id}", token=u.access).json["pendingEmail"] is None
 
 
@@ -487,6 +508,18 @@ def _():
     assert get(f"/api/users/{u.id}", token=u.access).json["pendingEmail"] is None
     r = patch(u, {"email": ne, "oldPassword": PASSWORD, "twoFactorCode": totp(u.secret)})
     assert r.status == 200, r
+
+
+@case("EML-013", "E-mail change without 2FA needs the current password (SEC-31)", A_EML, "security", "P1", "Signed-in user with a password and no 2FA.", "PATCH {email} without oldPassword; with a wrong one; with the right one (REST and GraphQL).", "400 'Old password is invalid' for the first two, nothing pending; the right one is accepted and the address becomes pending.")
+def _():
+    u = login()
+    ne = email()
+    expect_problem(patch(u, {"email": ne}), 400)
+    expect_problem(patch(u, {"email": ne, "oldPassword": "Wr0ngPassw0rd"}), 400)
+    expect_problem(put(u, {"email": ne, "initials": "QA", "newPassword": "Passw0rd1x", "oldPassword": "Wr0ngPassw0rd"}), 400)
+    assert get(f"/api/users/{u.id}", token=u.access).json["pendingEmail"] is None
+    r = patch(u, {"email": ne, "oldPassword": PASSWORD})
+    assert r.status == 200 and r.json["pendingEmail"] == ne, r
 
 
 @case("EML-011", "Confirmation token of the old address cannot be used after an e-mail change (token binding)", A_EML, "security", "P2", "Unconfirmed user who changes the e-mail before confirming (impossible without sign-in) is covered by confirmed users.", "Register, confirm, change e-mail, replay the original confirmation token.", "404.")

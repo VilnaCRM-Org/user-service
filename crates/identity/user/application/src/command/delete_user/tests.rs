@@ -14,8 +14,13 @@ use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::deletion::{DeletionTransaction, UserDeletionCleanup};
 use user_domain::user::{AvatarKey, User, UserRepository as _};
 
+use user_domain::user::UserRecord;
+
 use super::{DeleteUser, DeleteUserHandler, DeleteUserPorts, UserDeletionError};
+use crate::command::two_factor::doubles::{CODE, ENCRYPTED, MemoryStore, SESSION_ID};
 use crate::deletion::UserDeletionCleanups;
+use crate::step_up::doubles::{recent, step_up};
+use crate::step_up::{StepUp, StepUpError};
 
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 const OTHER: &str = "8be90127-9840-4235-a6da-39b8debfb221";
@@ -58,9 +63,20 @@ fn handler_with_store(
     at: SystemTime,
     store: Arc<FakeObjectStore>,
 ) -> DeleteUserHandler {
+    handler_stepped((users, remover), cleanups, at, store, recent())
+}
+
+fn handler_stepped(
+    (users, remover): (Arc<InMemoryUsers>, Arc<FakeAccountRemover>),
+    cleanups: UserDeletionCleanups,
+    at: SystemTime,
+    store: Arc<FakeObjectStore>,
+    step_up: StepUp,
+) -> DeleteUserHandler {
     DeleteUserHandler::new(DeleteUserPorts {
         users,
         remover,
+        step_up,
         cleanups,
         store,
         clock: Arc::new(FakeClock::at(at)),
@@ -83,13 +99,18 @@ fn handler(users: &Arc<InMemoryUsers>) -> (DeleteUserHandler, Arc<FakeAccountRem
 }
 
 fn owner() -> Principal {
-    Principal::new(OWNER.to_owned(), None, vec![ROLE_USER.to_owned()])
+    Principal::new(
+        OWNER.to_owned(),
+        Some(SESSION_ID.to_owned()),
+        vec![ROLE_USER.to_owned()],
+    )
 }
 
 fn command(id: &str, caller: Option<Principal>) -> DeleteUser {
     DeleteUser {
         id: id.to_owned(),
         caller,
+        two_factor_code: None,
     }
 }
 
@@ -302,6 +323,7 @@ async fn an_account_removed_by_another_request_meanwhile_is_not_found() {
     let handler = DeleteUserHandler::new(DeleteUserPorts {
         users: users(),
         remover: Arc::new(GoneRemover),
+        step_up: recent(),
         cleanups: UserDeletionCleanups::new(),
         store: Arc::new(FakeObjectStore::new()),
         clock: Arc::new(FakeClock::at(now())),
@@ -396,4 +418,139 @@ async fn a_time_before_1970_cannot_be_written_to_the_envelope() {
 fn the_errors_say_what_failed() {
     assert_eq!(UserDeletionError::NotFound.to_string(), "user not found");
     assert_eq!(UserDeletionError::Forbidden.to_string(), "access denied");
+}
+
+fn two_factor_users() -> Arc<InMemoryUsers> {
+    Arc::new(InMemoryUsers::new().with(UserRecord {
+        two_factor_enabled: true,
+        two_factor_secret: Some(ENCRYPTED.to_owned()),
+        ..record(OWNER, "owner@example.com")
+    }))
+}
+
+fn stepped(
+    users: &Arc<InMemoryUsers>,
+    step_up: StepUp,
+) -> (DeleteUserHandler, Arc<FakeAccountRemover>) {
+    let remover = Arc::new(FakeAccountRemover::new(Arc::clone(users)));
+    let handler = handler_stepped(
+        (Arc::clone(users), Arc::clone(&remover)),
+        UserDeletionCleanups::new(),
+        now(),
+        Arc::new(FakeObjectStore::new()),
+        step_up,
+    );
+    (handler, remover)
+}
+
+#[tokio::test]
+async fn a_sign_in_older_than_the_window_must_be_repeated_and_nothing_is_removed() {
+    let users = users();
+    let old = step_up(
+        Some(Duration::from_secs(301)),
+        MemoryStore::default(),
+        false,
+    );
+    let (handler, remover) = stepped(&users, old);
+
+    let error = handler
+        .handle(command(OWNER, Some(owner())))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        UserDeletionError::StepUp(StepUpError::ReauthenticationRequired)
+    ));
+    assert!(stored(&users, OWNER).await);
+    assert_eq!(remover.removed().len(), 0);
+}
+
+#[tokio::test]
+async fn a_token_without_a_session_must_sign_in_again() {
+    let users = users();
+    let (handler, _remover) = handler(&users);
+    let sessionless = Principal::new(OWNER.to_owned(), None, vec![ROLE_USER.to_owned()]);
+
+    let error = handler
+        .handle(command(OWNER, Some(sessionless)))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        UserDeletionError::StepUp(StepUpError::ReauthenticationRequired)
+    ));
+    assert!(stored(&users, OWNER).await);
+}
+
+#[tokio::test]
+async fn the_record_of_another_user_is_forbidden_before_any_step_up() {
+    let users = users();
+    let old = step_up(
+        Some(Duration::from_secs(301)),
+        MemoryStore::default(),
+        false,
+    );
+    let (handler, _remover) = stepped(&users, old);
+
+    let error = handler
+        .handle(command(OTHER, Some(owner())))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, UserDeletionError::Forbidden));
+}
+
+#[tokio::test]
+async fn an_account_with_two_factor_needs_a_code() {
+    let users = two_factor_users();
+    let (handler, remover) = stepped(&users, recent());
+
+    let error = handler
+        .handle(command(OWNER, Some(owner())))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        UserDeletionError::StepUp(StepUpError::CodeRequired)
+    ));
+    assert!(stored(&users, OWNER).await);
+    assert_eq!(remover.removed().len(), 0);
+}
+
+#[tokio::test]
+async fn a_wrong_code_keeps_the_account_and_a_valid_code_removes_it() {
+    let users = two_factor_users();
+    let (handler, remover) = stepped(&users, recent());
+    let with_code = |code: &str| DeleteUser {
+        two_factor_code: Some(code.to_owned()),
+        ..command(OWNER, Some(owner()))
+    };
+
+    let error = handler.handle(with_code("000000")).await.unwrap_err();
+    assert!(matches!(
+        error,
+        UserDeletionError::StepUp(StepUpError::CodeInvalid)
+    ));
+    assert!(stored(&users, OWNER).await);
+
+    handler.handle(with_code(CODE)).await.unwrap();
+    assert!(!stored(&users, OWNER).await);
+    assert_eq!(remover.removed().len(), 1);
+}
+
+#[test]
+fn the_debug_form_names_the_user_and_leaves_the_code_out() {
+    let text = format!(
+        "{:?}",
+        DeleteUser {
+            two_factor_code: Some("123456".to_owned()),
+            ..command(OWNER, None)
+        }
+    );
+
+    assert!(text.contains(OWNER), "{text}");
+    assert!(!text.contains("123456"), "{text}");
 }

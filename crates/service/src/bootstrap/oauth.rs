@@ -301,6 +301,7 @@ fn token_endpoint(
     let authorization_code = AuthorizationCodeGrant::new(AuthorizationCodePorts {
         clients: Arc::clone(&issuers.clients),
         codes,
+        credentials: Arc::clone(&issuers.credentials),
         sealer: Arc::clone(&sealer),
         access_tokens: Arc::clone(&issuers.access_tokens),
         refresh_tokens: Arc::clone(&issuers.refresh_tokens),

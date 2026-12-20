@@ -23,7 +23,7 @@ use super::GrantHandler;
 use crate::authorize_endpoint::owner::OwnerDirectory;
 use crate::token_endpoint::access_token::AccessTokenIssuance;
 use crate::token_endpoint::client::ClientAuthenticator;
-use crate::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
+use crate::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
 use crate::token_endpoint::scopes;
 use crate::token_endpoint::sealer::{PayloadSealer, Purpose};
 use crate::token_endpoint::{OAuthError, TokenError, TokenRequest, TokenResponse};
@@ -53,6 +53,8 @@ struct Redeemable {
     access: Option<TokenId>,
     scopes: Vec<String>,
     user: Option<String>,
+    /// The authorization code the token descends from; the new tokens inherit it.
+    code: Option<TokenId>,
 }
 
 /// The ports of the grant.
@@ -121,7 +123,7 @@ impl RefreshTokenGrant {
         let id = TokenId::parse(&payload.refresh_token_id).map_err(|_malformed| revoked())?;
         // A token that is not stored (removed by the reaper) counts as revoked, as in the bundle.
         let stored = self.ports.refresh_tokens.find(&id).await?;
-        match stored {
+        let code = match stored {
             None => return Err(revoked().into()),
             Some(token) if token.revoked => {
                 // A stored token that was revoked is a rotated one presented again.
@@ -129,13 +131,14 @@ impl RefreshTokenGrant {
                     .await?;
                 return Err(revoked().into());
             }
-            Some(_) => {}
-        }
+            Some(token) => token.authorization_code,
+        };
         Ok(Redeemable {
             id,
             access: TokenId::parse(&payload.access_token_id).ok(),
             scopes: payload.scopes,
             user: payload.user_id,
+            code,
         })
     }
 
@@ -235,6 +238,28 @@ impl RefreshTokenGrant {
         Err(OAuthError::invalid_refresh_token(REVOKED).into())
     }
 
+    /// The new tokens are stored; when the authorization code they descend from was redeemed a
+    /// second time since the rotation began, that revocation did not see them, so they are
+    /// revoked now and the request is refused.
+    async fn confirm_code(&self, token: &Redeemable) -> Result<(), TokenError> {
+        let Some(code) = token.code.as_ref() else {
+            return Ok(());
+        };
+        if !self
+            .ports
+            .credentials
+            .authorization_code_replayed(code)
+            .await?
+        {
+            return Ok(());
+        }
+        self.ports
+            .credentials
+            .revoke_for_authorization_code(code)
+            .await?;
+        Err(OAuthError::invalid_refresh_token(REVOKED).into())
+    }
+
     /// Revokes the old refresh token, then the access token it came with.
     ///
     /// The refresh token is revoked in one step that tells whether this request won it, so of two
@@ -282,9 +307,18 @@ impl GrantHandler for RefreshTokenGrant {
         let refresh = self
             .ports
             .issuance
-            .issue(&client, &access, token.user.as_deref(), &scopes)
+            .issue(
+                &client,
+                &access,
+                Holder {
+                    user: token.user.as_deref(),
+                    scopes: &scopes,
+                    code: token.code.as_ref(),
+                },
+            )
             .await?;
         self.confirm_family(&client, &token, generation).await?;
+        self.confirm_code(&token).await?;
         Ok(TokenResponse {
             access_token: access.token,
             expires_in: access.expires_in,

@@ -11,6 +11,7 @@ use clap::Parser as _;
 use health_check_domain::Dependency;
 use http_body_util::BodyExt as _;
 use oauth_domain::client::{Client, ClientId, RedirectUri};
+use oauth_domain::grant::Grant;
 use oauth_domain::repository::ClientRepository as _;
 use oauth_domain::secret::ClientSecretHasher as _;
 use oauth_infrastructure::persistence::client::PgClientRepository;
@@ -130,7 +131,8 @@ async fn seed(pool: &PgPool) {
         "Service".to_owned(),
         Some(hash),
     )
-    .with_redirect_uris(vec![RedirectUri::parse("https://example.com").unwrap()]);
+    .with_redirect_uris(vec![RedirectUri::parse("https://example.com").unwrap()])
+    .with_grants(Grant::ALL.to_vec());
     PgClientRepository::new(pool.clone())
         .save(&client)
         .await

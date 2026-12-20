@@ -5,7 +5,7 @@ from registry import case, matrix
 A = "Social sign-in and linking"
 PROVIDERS = ("google", "github", "facebook", "twitter")
 STUB = {"github": "stub-github@example.com", "google": "stub-google@example.com", "facebook": "stub-facebook@example.com", "twitter": "stub-twitter@example.com"}
-BIND = "oauth_flow_binding"
+BIND = "__Host-oauth_flow_binding"
 
 
 def start(provider):
@@ -26,7 +26,7 @@ def reset_stub(provider):
     psql(f"delete from users where email='{STUB[provider]}'")
 
 
-@case("SOC-001", "Initiation redirects with state, S256 PKCE and a flow-binding cookie", A, "positive", "P1", "None.", "GET /api/auth/social/{provider} for the four providers", "302 to the provider with state (>=32 hex), code_challenge, code_challenge_method=S256, the callback redirect_uri; Set-Cookie oauth_flow_binding HttpOnly, Secure, SameSite=Lax, Path=/api/auth/social, Max-Age=600; Cache-Control no-store.")
+@case("SOC-001", "Initiation redirects with state, S256 PKCE and a flow-binding cookie", A, "positive", "P1", "None.", "GET /api/auth/social/{provider} for the four providers", "302 to the provider with state (>=32 hex), code_challenge, code_challenge_method=S256, the callback redirect_uri; Set-Cookie __Host-oauth_flow_binding HttpOnly, Secure, SameSite=Lax, Path=/, Max-Age=600; Cache-Control no-store.")
 def _():
     for p in PROVIDERS:
         r = get(f"/api/auth/social/{p}")
@@ -36,7 +36,7 @@ def _():
         assert q["code_challenge_method"] == ["S256"] and q["code_challenge"][0], q
         assert q["redirect_uri"][0].endswith(f"/api/auth/social/{p}/callback"), q["redirect_uri"]
         c = r.cookie(BIND).lower()
-        for a in ("httponly", "secure", "samesite=lax", "path=/api/auth/social", "max-age=600"):
+        for a in ("httponly", "secure", "samesite=lax", "path=/", "max-age=600"):
             assert a in c, (p, a, c)
         assert "domain=" not in c and "no-store" in r.h("cache-control")
 

@@ -72,6 +72,8 @@ services:
       - load_test_keys:/run/secrets:ro
     environment:
       APP_ENV: test
+      # No legacy bcrypt hash exists in this environment: refused sign-ins are not padded (PASSWORD_LEGACY_TIMING_FLOOR_MS).
+      PASSWORD_LEGACY_TIMING_FLOOR_MS: '0'
       # The getAvatar scenario measures the avatar-serving path of the service, which only the local driver has
       # (production serves avatars from the CDN of AVATAR_PUBLIC_BASE_URL, and the service answers 404 for them).
       # The directory is a tmpfs, because the root filesystem is read-only.

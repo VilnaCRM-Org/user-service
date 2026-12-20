@@ -104,6 +104,48 @@ DATABASE_URL DATABASE_MIGRATION_URL APP_SECRET VALKEY_URL VALKEY_LOCKOUT_URL OAU
 {{- end -}}
 
 {{/*
+The credentials of each role (SEC-12). A pod receives exactly the names below, one secretKeyRef each, and never the whole
+Secret: a worker holds no signing key and no token secret, and DATABASE_MIGRATION_URL is built by the migrate Job from the
+Secret of the database cluster and never enters the Secret of the release. A name that the Secret lacks is skipped
+(optional), so a credential that an integration does not use is simply not set; the service refuses the missing
+credentials of an integration that is switched on.
+*/}}
+{{- define "user-service.webSecretEnv" -}}
+DATABASE_URL APP_SECRET VALKEY_URL VALKEY_LOCKOUT_URL OAUTH_PASSPHRASE OAUTH_ENCRYPTION_KEY TWO_FACTOR_ENCRYPTION_KEY MAIL_PAYLOAD_ENCRYPTION_KEY SMTP_PASSWORD KAFKA_SASL_PASSWORD OAUTH_GITHUB_CLIENT_SECRET OAUTH_GOOGLE_CLIENT_SECRET OAUTH_FACEBOOK_CLIENT_SECRET OAUTH_TWITTER_CLIENT_SECRET AVATAR_S3_ACCESS_KEY_ID AVATAR_S3_SECRET_ACCESS_KEY
+{{- end -}}
+
+{{- define "user-service.outboxRelaySecretEnv" -}}
+DATABASE_URL KAFKA_SASL_PASSWORD
+{{- end -}}
+
+{{- define "user-service.mailRelaySecretEnv" -}}
+DATABASE_URL MAIL_PAYLOAD_ENCRYPTION_KEY SMTP_PASSWORD
+{{- end -}}
+
+{{- define "user-service.consumeSecretEnv" -}}
+DATABASE_URL KAFKA_SASL_PASSWORD AVATAR_S3_ACCESS_KEY_ID AVATAR_S3_SECRET_ACCESS_KEY
+{{- end -}}
+
+{{- define "user-service.reapSecretEnv" -}}
+DATABASE_URL KAFKA_SASL_PASSWORD
+{{- end -}}
+
+{{/*
+The env entries of the credentials of one role. Call with (dict "root" . "names" (include "user-service.reapSecretEnv" .)).
+*/}}
+{{- define "user-service.secretEnvVars" -}}
+{{- $secret := required "secret.existingSecret is required: the (sealed) Secret that holds DATABASE_URL, APP_SECRET and the other credentials" .root.Values.secret.existingSecret -}}
+{{- range $name := splitList " " .names }}
+- name: {{ $name }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ $secret }}
+      key: {{ $name }}
+      optional: true
+{{- end }}
+{{- end -}}
+
+{{/*
 Story 15.3: the background roles. Each role has its own component label, so that its selector never matches a pod of
 another role (the web selector above carries component: web). Call with (dict "root" . "component" "worker-outbox").
 */}}
@@ -141,7 +183,8 @@ loop at the next safe point after SIGTERM. Empty: the drain plus the margin.
 {{- end -}}
 
 {{/*
-One worker container. Call with (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "resources" ...). The
+One worker container. Call with (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "secrets" (include
+"user-service.outboxRelaySecretEnv" .) "resources" ...). The
 heartbeat file is private to the container (/tmp is shared by the containers of a pod) and `healthcheck --worker` reads
 its age: the liveness probe fails when the loop has not beaten the file for workers.heartbeatMaxAgeSeconds.
 */}}
@@ -160,13 +203,12 @@ its age: the liveness probe fails when the loop has not beaten the file for work
   envFrom:
     - configMapRef:
         name: {{ include "user-service.fullname" $root }}
-    - secretRef:
-        name: {{ required "secret.existingSecret is required: the (sealed) Secret that holds DATABASE_URL, APP_SECRET and the other credentials" $root.Values.secret.existingSecret }}
   env:
     - name: WORKER_HEARTBEAT_FILE
       value: {{ $file }}
     - name: WORKER_HEARTBEAT_MAX_AGE_SECONDS
       value: {{ $root.Values.workers.heartbeatMaxAgeSeconds | quote }}
+    {{- include "user-service.secretEnvVars" (dict "root" $root "names" .secrets) | nindent 4 }}
     {{- with $root.Values.extraEnv }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
@@ -183,13 +225,6 @@ its age: the liveness probe fails when the loop has not beaten the file for work
   volumeMounts:
     - name: tmp
       mountPath: /tmp
-    {{- range $name, $key := $root.Values.keys }}
-    {{- if $key.existingSecret }}
-    - name: {{ $name }}-keys
-      mountPath: {{ $key.mountPath }}
-      readOnly: true
-    {{- end }}
-    {{- end }}
 {{- end -}}
 
 {{/*
@@ -216,6 +251,9 @@ securityContext:
     sizeLimit: {{ .Values.tmpSizeLimit }}
 {{- end -}}
 
+{{/*
+The key pairs are for the web pods only: no worker and no job mounts a signing key.
+*/}}
 {{- define "user-service.keyVolumes" -}}
 {{- range $name, $key := .Values.keys }}
 {{- if $key.existingSecret }}

@@ -29,6 +29,7 @@ struct Stored {
     access_token: Option<String>,
     client: Option<String>,
     user_identifier: Option<String>,
+    authorization_code: Option<String>,
 }
 
 impl Stored {
@@ -40,6 +41,7 @@ impl Stored {
             access_token: row.try_get("access_token")?,
             client: row.try_get("client")?,
             user_identifier: row.try_get("user_identifier")?,
+            authorization_code: row.try_get("authorization_code")?,
         })
     }
 
@@ -61,6 +63,12 @@ impl Stored {
                 .transpose()
                 .map_err(stored_invalid)?,
             user_identifier: self.user_identifier,
+            authorization_code: self
+                .authorization_code
+                .as_deref()
+                .map(TokenId::parse)
+                .transpose()
+                .map_err(stored_invalid)?,
         })
     }
 }
@@ -74,8 +82,8 @@ impl PgRefreshTokenRepository {
 
     async fn lookup(&self, id: &TokenId) -> Result<Option<RefreshToken>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT identifier, expiry, revoked, access_token, client, user_identifier \
-             FROM oauth2_refresh_tokens WHERE identifier = $1 AND expiry > $2",
+            "SELECT identifier, expiry, revoked, access_token, client, user_identifier, \
+             authorization_code FROM oauth2_refresh_tokens WHERE identifier = $1 AND expiry > $2",
         )
         .bind(id.as_str())
         .bind(column_time(self.clock.now()))
@@ -88,11 +96,12 @@ impl PgRefreshTokenRepository {
     async fn store(&self, token: &RefreshToken) -> Result<(), sqlx::Error> {
         sqlx::query(
             "INSERT INTO oauth2_refresh_tokens \
-             (identifier, expiry, revoked, access_token, client, user_identifier) \
-             VALUES ($1, $2, $3, $4, $5, $6) \
+             (identifier, expiry, revoked, access_token, client, user_identifier, \
+             authorization_code) VALUES ($1, $2, $3, $4, $5, $6, $7) \
              ON CONFLICT (identifier) DO UPDATE SET expiry = EXCLUDED.expiry, \
              revoked = EXCLUDED.revoked, access_token = EXCLUDED.access_token, \
-             client = EXCLUDED.client, user_identifier = EXCLUDED.user_identifier",
+             client = EXCLUDED.client, user_identifier = EXCLUDED.user_identifier, \
+             authorization_code = EXCLUDED.authorization_code",
         )
         .bind(token.id.as_str())
         .bind(column_time(token.expiry))
@@ -100,6 +109,7 @@ impl PgRefreshTokenRepository {
         .bind(token.access_token.as_ref().map(TokenId::as_str))
         .bind(token.client.as_ref().map(ClientId::as_str))
         .bind(token.user_identifier.as_deref())
+        .bind(token.authorization_code.as_ref().map(TokenId::as_str))
         .execute(&self.pool)
         .await?;
         Ok(())

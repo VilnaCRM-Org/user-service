@@ -327,18 +327,43 @@ async fn user_changed_password(world: &mut AppWorld, email: String, password: St
 
 // Lockout.
 
-#[given(
-    regex = r#"^(\d+) failed sign-in attempts (?:have been|are) recorded for email "([^"]*)"$"#
-)]
-async fn failures_recorded(world: &mut AppWorld, attempts: u32, email: String) {
+/// The address of the client of a scenario that names none: the peer of the test requests.
+const DEFAULT_CLIENT: &str = "127.0.0.1";
+
+/// Records `attempts` failed sign-ins of `email` from `client` in the lockout of the scenario.
+async fn record_failures(world: &AppWorld, attempts: u32, email: &str, client: &str) {
     let kv: Arc<dyn KeyValueStore> =
         Arc::<test_support::kv::FakeKeyValueStore>::clone(&world.fakes().kv);
     let lockout = KeyValueLockoutStore::new(kv, LockoutPolicy::default());
     for _attempt in 0..attempts {
         lockout
-            .record_failure(&normalize_email(&email))
+            .record_failure(&normalize_email(email), client)
             .await
             .expect("the failure is recorded");
+    }
+}
+
+#[given(
+    regex = r#"^(\d+) failed sign-in attempts (?:have been|are) recorded for email "([^"]*)"$"#
+)]
+async fn failures_recorded(world: &mut AppWorld, attempts: u32, email: String) {
+    record_failures(world, attempts, &email, DEFAULT_CLIENT).await;
+}
+
+#[given(
+    regex = r#"^(\d+) failed sign-in attempts have been recorded for email "([^"]*)" from IP "([^"]*)"$"#
+)]
+async fn failures_recorded_from_ip(world: &mut AppWorld, attempts: u32, email: String, ip: String) {
+    record_failures(world, attempts, &email, &ip).await;
+}
+
+#[given(
+    regex = r#"^(\d+) failed sign-in attempts have been recorded for email "([^"]*)" from as many networks$"#
+)]
+async fn failures_recorded_from_many_networks(world: &mut AppWorld, attempts: u32, email: String) {
+    for attempt in 0..attempts {
+        let client = format!("10.{}.{}.1", attempt / 200, attempt % 200);
+        record_failures(world, 1, &email, &client).await;
     }
 }
 

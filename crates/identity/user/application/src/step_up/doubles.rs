@@ -8,7 +8,8 @@ use test_support::clock::FakeClock;
 
 use super::{StepUp, StepUpPorts};
 use crate::command::two_factor::doubles::{
-    FixedTotp, FoundSession, MemoryStore, PrefixCipher, PrefixHasher, now, session_aged,
+    FixedTotp, FoundSession, MemoryStore, PrefixCipher, PrefixHasher, now, open_lockout,
+    session_aged,
 };
 use crate::command::two_factor::{CheckerPorts, CodeChecker};
 
@@ -31,6 +32,7 @@ pub(crate) fn step_up(
             store: Arc::new(store),
             hasher: Arc::new(PrefixHasher::default()),
             clock: Arc::<FakeClock>::clone(&clock),
+            lockout: open_lockout(),
         }),
         clock,
     })

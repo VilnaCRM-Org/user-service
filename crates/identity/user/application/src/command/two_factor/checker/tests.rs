@@ -6,8 +6,8 @@ use user_domain::user::User;
 use super::{CheckerPorts, CodeChecker, Consumed};
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
-    CODE, ENCRYPTED, FixedTotp, MemoryStore, NEXT_CODE, PrefixCipher, PrefixHasher, STEP, now,
-    user_record,
+    CODE, ENCRYPTED, FixedTotp, GuardFails, MemoryGuard, MemoryQueue, MemoryStore, NEXT_CODE,
+    PrefixCipher, PrefixHasher, STEP, lockout_of, now, open_lockout, user_record,
 };
 
 struct Setup {
@@ -23,6 +23,7 @@ fn setup(store: MemoryStore, hasher: PrefixHasher) -> Setup {
         store: Arc::<MemoryStore>::clone(&store),
         hasher: Arc::new(hasher),
         clock: Arc::new(FakeClock::at(now())),
+        lockout: open_lockout(),
     });
     Setup { checker, store }
 }
@@ -217,4 +218,176 @@ async fn a_code_of_neither_shape_is_invalid() {
             .await;
         assert!(matches!(result, Err(TwoFactorError::CodeInvalid)), "{code}");
     }
+}
+
+/// A checker whose account locks after `limit` wrong codes, with the guard and the queue.
+fn guarded(
+    limit: u32,
+) -> (
+    CodeChecker,
+    Arc<MemoryGuard>,
+    Arc<MemoryQueue>,
+    Arc<MemoryStore>,
+) {
+    guarded_by(MemoryGuard::new(limit))
+}
+
+fn guarded_by(
+    guard: MemoryGuard,
+) -> (
+    CodeChecker,
+    Arc<MemoryGuard>,
+    Arc<MemoryQueue>,
+    Arc<MemoryStore>,
+) {
+    let guard = Arc::new(guard);
+    let queue = Arc::new(MemoryQueue::default());
+    let store = Arc::new(MemoryStore::default());
+    let checker = CodeChecker::new(CheckerPorts {
+        totp: Arc::new(FixedTotp),
+        cipher: Arc::new(PrefixCipher::default()),
+        store: Arc::<MemoryStore>::clone(&store),
+        hasher: Arc::new(PrefixHasher::default()),
+        clock: Arc::new(FakeClock::at(now())),
+        lockout: lockout_of(&guard, &queue, true),
+    });
+    (checker, guard, queue, store)
+}
+
+#[tokio::test]
+async fn wrong_codes_of_the_account_lock_its_second_factor_and_a_correct_code_is_refused() {
+    let (checker, guard, queue, store) = guarded(3);
+    let user = user(Some(ENCRYPTED));
+
+    let first = checker.verify_and_consume(&user, "000000").await;
+    let second = checker.verify_and_consume(&user, "111111").await;
+    let locking = checker.verify_and_consume(&user, "222222").await;
+    let correct = checker.verify_and_consume(&user, CODE).await;
+
+    assert!(matches!(first, Err(TwoFactorError::CodeInvalid)));
+    assert!(matches!(second, Err(TwoFactorError::CodeInvalid)));
+    assert!(matches!(
+        locking,
+        Err(TwoFactorError::TooManyAttempts { retry_after }) if retry_after == std::time::Duration::from_mins(15)
+    ));
+    assert!(matches!(
+        correct,
+        Err(TwoFactorError::TooManyAttempts { .. })
+    ));
+    assert_eq!(
+        *store.last_step.lock().unwrap(),
+        None,
+        "a locked account spends nothing"
+    );
+    assert!(guard.is_set());
+    assert_eq!(queue.messages.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_correct_code_forgets_the_wrong_ones_before_it() {
+    let (checker, guard, _queue, _store) = guarded(3);
+    let user = user(Some(ENCRYPTED));
+    checker
+        .verify_and_consume(&user, "000000")
+        .await
+        .unwrap_err();
+    checker
+        .verify_and_consume(&user, "111111")
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        checker.verify_and_consume(&user, CODE).await.unwrap(),
+        Consumed::Totp
+    );
+    assert_eq!(guard.failures(), 0);
+    checker
+        .verify_and_consume(&user, "000000")
+        .await
+        .unwrap_err();
+    checker
+        .verify_and_consume(&user, "111111")
+        .await
+        .unwrap_err();
+    assert!(!guard.is_set());
+}
+
+#[tokio::test]
+async fn a_wrong_recovery_code_and_a_wrong_shape_count_as_wrong_codes() {
+    let (checker, guard, _queue, _store) = guarded(10);
+    let user = user(Some(ENCRYPTED));
+
+    checker.verify(&user, "abcd-efgh-ijkl").await.unwrap_err();
+    checker.verify(&user, "not a code").await.unwrap_err();
+
+    assert_eq!(guard.failures(), 2);
+}
+
+#[tokio::test]
+async fn a_failing_store_is_not_counted_as_a_wrong_code() {
+    let guard = Arc::new(MemoryGuard::new(10));
+    let queue = Arc::new(MemoryQueue::default());
+    let checker = CodeChecker::new(CheckerPorts {
+        totp: Arc::new(FixedTotp),
+        cipher: Arc::new(PrefixCipher::default()),
+        store: Arc::new(MemoryStore {
+            failing: true,
+            ..MemoryStore::default()
+        }),
+        hasher: Arc::new(PrefixHasher::default()),
+        clock: Arc::new(FakeClock::at(now())),
+        lockout: lockout_of(&guard, &queue, true),
+    });
+
+    let result = checker.verify(&user(Some(ENCRYPTED)), CODE).await;
+
+    assert!(failing_error(&result.unwrap_err()));
+    assert_eq!(guard.failures(), 0);
+}
+
+#[tokio::test]
+async fn a_lockout_store_that_cannot_answer_refuses_the_check_before_the_code_is_looked_at() {
+    for fails in [GuardFails::Reading, GuardFails::Counting] {
+        let (checker, _guard, _queue, store) = guarded_by(MemoryGuard {
+            fails,
+            ..MemoryGuard::new(3)
+        });
+        let code = if fails == GuardFails::Reading {
+            CODE
+        } else {
+            "000000"
+        };
+
+        let result = checker.verify(&user(Some(ENCRYPTED)), code).await;
+
+        assert!(failing_error(&result.unwrap_err()));
+        assert_eq!(*store.last_step.lock().unwrap(), None);
+    }
+}
+
+#[tokio::test]
+async fn a_correct_code_is_accepted_when_the_count_cannot_be_forgotten() {
+    let (checker, _guard, _queue, _store) = guarded_by(MemoryGuard {
+        fails: GuardFails::Clearing,
+        ..MemoryGuard::new(3)
+    });
+
+    let result = checker
+        .verify_and_consume(&user(Some(ENCRYPTED)), CODE)
+        .await;
+
+    assert_eq!(result.unwrap(), Consumed::Totp);
+}
+
+#[tokio::test]
+async fn the_setup_check_does_not_count_or_lock() {
+    let (checker, guard, _queue, _store) = guarded(1);
+
+    assert!(
+        checker
+            .verify_for_setup(&user(Some(ENCRYPTED)), "000000")
+            .is_err()
+    );
+
+    assert_eq!(guard.failures(), 0);
 }

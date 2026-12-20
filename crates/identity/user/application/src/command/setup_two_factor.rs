@@ -1,13 +1,20 @@
 //! Starts the two-factor setup (`SetupTwoFactorCommandHandler`): a new secret, stored encrypted
 //! and not yet in force.
+//!
+//! It needs a recent sign-in (sudo mode), as the other changes of the security of the account do;
+//! the confirmation needs no check of its own, because it only completes a secret that a setup of
+//! a recent sign-in stored.
 
 use std::sync::Arc;
 
+use shared_domain::Clock;
 use user_domain::access_token::Principal;
 use user_domain::credential::SecretCipher;
+use user_domain::session::SessionStore;
 use user_domain::two_factor::{TotpGenerator, TotpSetup};
 use user_domain::user::{UserColumn, UserRepository};
 
+use super::regenerate_recovery_codes::has_recent_session;
 use super::two_factor::{TwoFactorError, resolve};
 
 /// What the setup reads and writes.
@@ -19,6 +26,10 @@ pub struct SetupPorts {
     pub totp: Arc<dyn TotpGenerator>,
     /// Encrypts the secret for storage.
     pub cipher: Arc<dyn SecretCipher>,
+    /// The session of the caller.
+    pub sessions: Arc<dyn SessionStore>,
+    /// The time.
+    pub clock: Arc<dyn Clock>,
 }
 
 /// Starts the setup of two-factor authentication for the caller.
@@ -41,12 +52,23 @@ impl SetupTwoFactorHandler {
     /// # Errors
     ///
     /// [`TwoFactorError::AuthenticationRequired`] when the account is gone,
-    /// [`TwoFactorError::AlreadyEnabled`] when two-factor authentication is on and
-    /// [`TwoFactorError::Failed`] when the store or the cipher fails.
+    /// [`TwoFactorError::AlreadyEnabled`] when two-factor authentication is on,
+    /// [`TwoFactorError::ReauthenticationRequired`] when the session is older than
+    /// [`SUDO_MODE_TTL`](super::regenerate_recovery_codes::SUDO_MODE_TTL) or unknown and
+    /// [`TwoFactorError::Failed`] when a dependency fails. Nothing is stored for any of them.
     pub async fn setup(&self, caller: &Principal) -> Result<TotpSetup, TwoFactorError> {
         let mut user = resolve(self.ports.users.as_ref(), caller).await?;
         if user.is_two_factor_enabled() {
             return Err(TwoFactorError::AlreadyEnabled);
+        }
+        if !has_recent_session(
+            self.ports.sessions.as_ref(),
+            self.ports.clock.as_ref(),
+            caller,
+        )
+        .await?
+        {
+            return Err(TwoFactorError::ReauthenticationRequired);
         }
         let setup = self.ports.totp.create(user.email());
         user.set_two_factor_secret(Some(self.ports.cipher.encrypt(&setup.secret)?));

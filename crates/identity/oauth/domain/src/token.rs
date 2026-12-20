@@ -143,6 +143,9 @@ pub struct RefreshToken {
     pub client: Option<ClientId>,
     /// The user the token acts for (the e-mail), if any.
     pub user_identifier: Option<String>,
+    /// The authorization code the token, or the token it was rotated from, was issued from; a
+    /// second redemption of the code revokes every token that carries its identifier.
+    pub authorization_code: Option<TokenId>,
 }
 
 impl RefreshToken {
@@ -156,7 +159,15 @@ impl RefreshToken {
             access_token,
             client: None,
             user_identifier: None,
+            authorization_code: None,
         }
+    }
+
+    /// The token issued from the authorization code `code`.
+    #[must_use]
+    pub fn with_authorization_code(mut self, code: Option<TokenId>) -> Self {
+        self.authorization_code = code;
+        self
     }
 
     /// The token issued to `client` for `user_identifier`.

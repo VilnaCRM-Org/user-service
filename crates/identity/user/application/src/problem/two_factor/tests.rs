@@ -96,3 +96,30 @@ fn another_failure_is_the_500_problem_without_headers() {
     assert_eq!(code, None);
     assert!(!challenged);
 }
+
+#[test]
+fn a_locked_second_factor_is_a_423_with_retry_after_and_its_code() {
+    let error = TwoFactorError::TooManyAttempts {
+        retry_after: std::time::Duration::from_millis(900_500),
+    };
+
+    let rejection = of_two_factor(&error);
+
+    let response = rejection.clone().into_response();
+    let problem = rejection.into_problem();
+    assert_eq!(problem.status, 423);
+    assert_eq!(
+        problem.detail.as_deref(),
+        Some("Too many two-factor attempts. Try again later.")
+    );
+    assert_eq!(problem.code(), Some("TWO_FACTOR_TOO_MANY_ATTEMPTS"));
+    assert_eq!(response.headers()["retry-after"], "901");
+    assert!(!response.headers().contains_key(WWW_AUTHENTICATE));
+}
+
+#[test]
+fn the_other_refusals_carry_no_retry_after() {
+    let response = of_two_factor(&TwoFactorError::CodeInvalid).into_response();
+
+    assert!(!response.headers().contains_key("retry-after"));
+}

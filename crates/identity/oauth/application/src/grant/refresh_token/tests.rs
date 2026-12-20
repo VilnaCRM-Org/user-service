@@ -63,6 +63,10 @@ impl AccessTokenRepository for AccessStore {
 
 /// Records the families that the grant revoked, and fails when told to.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch per answer that a test turns"
+)]
 struct Credentials {
     revoked: Mutex<Vec<String>>,
     failing: bool,
@@ -70,6 +74,10 @@ struct Credentials {
     /// family ran between two reads.
     drifting: bool,
     reads: Mutex<i64>,
+    /// The codes whose tokens the grant revoked.
+    codes: Mutex<Vec<TokenId>>,
+    /// Every code counts as replayed: a second redemption raced the rotation.
+    replayed: bool,
 }
 
 #[async_trait::async_trait]
@@ -110,6 +118,15 @@ impl CredentialsRevoker for Credentials {
             *reads = reads.saturating_add(1);
         }
         Ok(*reads)
+    }
+
+    async fn revoke_for_authorization_code(&self, code: &TokenId) -> Result<(), OAuthStoreError> {
+        self.codes.lock().unwrap().push(code.clone());
+        Ok(())
+    }
+
+    async fn authorization_code_replayed(&self, _code: &TokenId) -> Result<bool, OAuthStoreError> {
+        Ok(self.replayed)
     }
 }
 
@@ -189,6 +206,8 @@ enum Break {
     Credentials,
     /// A revocation of the family runs while the new tokens are stored.
     FamilyRevokedMeanwhile,
+    /// A second redemption of the authorization code runs while the new tokens are stored.
+    CodeReplayedMeanwhile,
 }
 
 /// What a test changes about the working setup.
@@ -290,7 +309,8 @@ async fn rig(clients: Vec<Client>, setup: Setup) -> Rig {
             | Break::AccessSave
             | Break::Signer
             | Break::Credentials
-            | Break::FamilyRevokedMeanwhile => Revoke::Delegate,
+            | Break::FamilyRevokedMeanwhile
+            | Break::CodeReplayedMeanwhile => Revoke::Delegate,
         },
     });
     let credentials = Arc::new(Credentials {
@@ -298,6 +318,8 @@ async fn rig(clients: Vec<Client>, setup: Setup) -> Rig {
         failing: setup.broken == Break::Credentials,
         drifting: setup.broken == Break::FamilyRevokedMeanwhile,
         reads: Mutex::default(),
+        codes: Mutex::default(),
+        replayed: setup.broken == Break::CodeReplayedMeanwhile,
     });
     let grant = RefreshTokenGrant::new(RefreshTokenPorts {
         clients: Arc::clone(&grant_fixture.authenticator),
@@ -1156,6 +1178,45 @@ async fn a_family_revoked_while_the_new_tokens_are_stored_revokes_them_too() {
         OAuthError::invalid_refresh_token("Token has been revoked")
     );
     assert_eq!(families(&rig), [format!("{OWNER} at ClientCredId")]);
+}
+
+#[tokio::test]
+async fn the_rotated_token_descends_from_the_code_of_the_old_one() {
+    let rig = rig(vec![confidential()], Setup::default()).await;
+    let first = tail(&rig);
+    let code = first.authorization_code.clone().unwrap();
+
+    rig.grant
+        .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+        .await
+        .unwrap();
+
+    assert_eq!(tail(&rig).authorization_code, Some(code));
+}
+
+#[tokio::test]
+async fn a_code_replayed_while_the_tokens_rotate_revokes_them_and_refuses_the_request() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            broken: Break::CodeReplayedMeanwhile,
+            ..Setup::default()
+        },
+    )
+    .await;
+    let code = tail(&rig).authorization_code.unwrap();
+
+    let error = error_of(
+        rig.grant
+            .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+            .await,
+    );
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_refresh_token("Token has been revoked")
+    );
+    assert_eq!(*rig.credentials.codes.lock().unwrap(), [code]);
 }
 
 #[tokio::test]

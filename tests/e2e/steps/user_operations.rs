@@ -172,6 +172,11 @@ fn updating_one_member_only(world: &mut AppWorld, member: String, value: String)
     world.draft.body = Some(json!({ member: value }).to_string());
 }
 
+#[given(expr = "updating user with email {string} and oldPassword {string}")]
+fn updating_email_with_password(world: &mut AppWorld, email: String, old_password: String) {
+    world.draft.body = Some(json!({"email": email, "oldPassword": old_password}).to_string());
+}
+
 #[given(expr = "updating user with email {string} and a valid two-factor code")]
 fn updating_email_with_code(world: &mut AppWorld, email: String) {
     world.draft.body = Some(json!({"email": email, "twoFactorCode": RECOVERY_CODE}).to_string());

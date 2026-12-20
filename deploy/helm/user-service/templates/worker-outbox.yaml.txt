@@ -34,11 +34,10 @@ spec:
       terminationGracePeriodSeconds: {{ include "user-service.workerTerminationGracePeriodSeconds" . }}
       containers:
         # Two loops of one role: the outbox rows go to Kafka, the pending mails go over SMTP.
-        {{- include "user-service.workerContainer" (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "resources" .Values.workers.outbox.resources) | nindent 8 }}
-        {{- include "user-service.workerContainer" (dict "root" . "name" "mail-relay" "args" (list "mail-relay") "resources" .Values.workers.outbox.mailResources) | nindent 8 }}
+        {{- include "user-service.workerContainer" (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "secrets" (include "user-service.outboxRelaySecretEnv" .) "resources" .Values.workers.outbox.resources) | nindent 8 }}
+        {{- include "user-service.workerContainer" (dict "root" . "name" "mail-relay" "args" (list "mail-relay") "secrets" (include "user-service.mailRelaySecretEnv" .) "resources" .Values.workers.outbox.mailResources) | nindent 8 }}
       volumes:
         {{- include "user-service.tmpVolume" . | nindent 8 }}
-        {{- include "user-service.keyVolumes" . | nindent 8 }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

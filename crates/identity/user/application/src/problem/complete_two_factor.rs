@@ -1,19 +1,22 @@
 //! The problem documents of a failed completion of a sign-in, shared by the REST and the GraphQL
 //! adapter.
 
-use axum::http::header::WWW_AUTHENTICATE;
+use std::time::Duration;
+
+use axum::http::header::{RETRY_AFTER, WWW_AUTHENTICATE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use shared_application::http::Problem;
 
 use crate::command::complete_two_factor::CompleteTwoFactorError;
+use crate::problem::sign_in::retry_after_seconds;
 
 /// The challenge of a 401: the access token is a bearer token.
 const BEARER: &str = "Bearer";
 
 /// A failed completion: its problem, which answers 401 with the `Bearer` challenge where PHP did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CompleteRejection(Problem);
+pub struct CompleteRejection(Problem, Option<Duration>);
 
 impl CompleteRejection {
     /// The problem document, for the GraphQL adapter, which has no headers.
@@ -26,7 +29,13 @@ impl CompleteRejection {
 impl IntoResponse for CompleteRejection {
     fn into_response(self) -> Response {
         let challenge = self.0.status == StatusCode::UNAUTHORIZED.as_u16();
+        let wait = self.1;
         let mut response = self.0.into_response();
+        if let Some(wait) = wait {
+            response
+                .headers_mut()
+                .insert(RETRY_AFTER, HeaderValue::from(retry_after_seconds(wait)));
+        }
         if challenge {
             response
                 .headers_mut()
@@ -42,8 +51,9 @@ fn unauthorized(error: &CompleteTwoFactorError, code: &'static str) -> Problem {
         .with_code(code)
 }
 
-/// The rejection of a failed completion: 401 for a step or a code that is not valid, or the 500
-/// problem, whose cause is logged once.
+/// The rejection of a failed completion: 401 for a step or a code that is not valid, 423 with
+/// `Retry-After` while the second factor of the account is locked, or the 500 problem, whose cause
+/// is logged once.
 #[must_use]
 pub fn of_complete(error: &CompleteTwoFactorError) -> CompleteRejection {
     let problem = match error {
@@ -53,9 +63,17 @@ pub fn of_complete(error: &CompleteTwoFactorError) -> CompleteRejection {
         CompleteTwoFactorError::CodeInvalid => {
             unauthorized(error, CompleteTwoFactorError::CODE_INVALID_CODE)
         }
+        CompleteTwoFactorError::Locked { .. } => Problem::new(StatusCode::LOCKED)
+            .with_detail(error.to_string())
+            .with_code(CompleteTwoFactorError::LOCKED_CODE),
         CompleteTwoFactorError::Failed(_) => Problem::internal(error),
     };
-    CompleteRejection(problem)
+    let wait = if let CompleteTwoFactorError::Locked { retry_after } = error {
+        Some(*retry_after)
+    } else {
+        None
+    };
+    CompleteRejection(problem, wait)
 }
 
 #[cfg(test)]

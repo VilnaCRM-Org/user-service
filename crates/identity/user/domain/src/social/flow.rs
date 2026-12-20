@@ -11,10 +11,10 @@ use super::error::SocialFlowError;
 use super::provider::SocialProvider;
 
 /// The name of the cookie that binds a flow to the browser that started it.
-pub const FLOW_BINDING_COOKIE: &str = "oauth_flow_binding";
+pub const FLOW_BINDING_COOKIE: &str = "__Host-oauth_flow_binding";
 
-/// The path of the cookie: only the social routes see it.
-pub const FLOW_COOKIE_PATH: &str = "/api/auth/social";
+/// The path of the cookie: `/`, as the `__Host-` prefix demands.
+pub const FLOW_COOKIE_PATH: &str = "/";
 
 /// How long a state lives, and the lifetime of the cookie (`OAUTH_STATE_TTL_SECONDS`).
 pub const STATE_TTL: Duration = Duration::from_mins(10);
