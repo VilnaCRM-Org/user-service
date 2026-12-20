@@ -47,26 +47,6 @@ fn a_valid_environment_exits_0_and_prints_configuration_ok() {
 }
 
 #[test]
-fn the_report_names_how_the_pooler_setting_was_decided() {
-    let scratch = Scratch::new();
-
-    let guessed = scratch.run(&["check-config"], &VALID_ENVIRONMENT);
-    let declared = scratch.run(
-        &["check-config"],
-        &valid_with(&[("DATABASE_POOLED", "false")]),
-    );
-
-    assert_eq!(
-        stdout(&guessed),
-        "configuration OK\nDATABASE_POOLED: false (guessed from DATABASE_URL)\n"
-    );
-    assert_eq!(
-        stdout(&declared),
-        "configuration OK\nDATABASE_POOLED: false (declared)\n"
-    );
-}
-
-#[test]
 fn every_variable_of_the_table_is_accepted_together() {
     let scratch = Scratch::new();
 
@@ -613,4 +593,24 @@ fn development_keeps_the_cleartext_defaults_and_the_implicit_consent() {
     let output = scratch.run(&["check-config"], &variables);
 
     assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn the_report_names_how_the_pooler_setting_was_decided() {
+    let scratch = Scratch::new();
+
+    let guessed = scratch.run(&["check-config"], &VALID_ENVIRONMENT);
+    let declared = scratch.run(
+        &["check-config"],
+        &valid_with(&[("DATABASE_POOLED", "false")]),
+    );
+
+    assert_eq!(
+        stdout(&guessed),
+        "configuration OK\nDATABASE_POOLED: false (guessed from DATABASE_URL)\n"
+    );
+    assert_eq!(
+        stdout(&declared),
+        "configuration OK\nDATABASE_POOLED: false (declared)\n"
+    );
 }

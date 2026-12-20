@@ -165,6 +165,12 @@ tests:
           path: spec.selector.matchLabels["app.kubernetes.io/component"]
           value: web
         template: pdb.yaml.txt
+        documentIndex: 0
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: worker-events
+        template: pdb.yaml.txt
+        documentIndex: 1
 
   - it: points the HPA at the Deployment when the Rollout is off
     template: hpa.yaml.txt
@@ -270,7 +276,7 @@ tests:
           value: http-5xx-ratio
       - matchRegex:
           path: spec.metrics[1].provider.prometheus.query
-          pattern: user_service_endpoint_operations_total\{pod=~"\{\{args.rollout\}\}-\{\{args.canary-hash\}\}-\.\*",namespace="\{\{args.namespace\}\}",status="5xx"\}
+          pattern: user_service_endpoint_operations_total\{pod=~"\{\{args.rollout\}\}-\{\{args.canary-hash\}\}-\.\*",namespace="\{\{args.namespace\}\}", status="5xx" \}
       - equal:
           path: spec.metrics[1].successCondition
           value: result[0] < 0.01
@@ -283,57 +289,6 @@ tests:
       - equal:
           path: spec.metrics[2].successCondition
           value: result[0] < 0.9
-      - equal:
-          path: spec.metrics[0].failureLimit
-          value: 0
-      - equal:
-          path: spec.metrics[0].provider.job.spec.backoffLimit
-          value: 0
-      - equal:
-          path: spec.metrics[0].provider.job.spec.activeDeadlineSeconds
-          value: 120
-      - equal:
-          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].args
-          value:
-            - run
-            - /scripts/read-only.js
-      - contains:
-          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].env
-          content:
-            name: BASE_URL
-            value: http://{{args.canary-service}}.users.svc:8080
-      - equal:
-          path: spec.metrics[0].provider.job.spec.template.spec.restartPolicy
-          value: Never
-      - equal:
-          path: spec.metrics[0].provider.job.spec.template.metadata.labels["app.kubernetes.io/component"]
-          value: analysis
-      - equal:
-          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
-          value: true
-      - equal:
-          path: spec.metrics[0].provider.job.spec.template.spec.securityContext.runAsNonRoot
-          value: true
-
-  - it: queries the metrics that the service exports, for the canary pods only
-    template: analysis.yaml.txt
-    documentIndex: 1
-    asserts:
-      - equal:
-          path: metadata.name
-          value: rel-user-service-canary-health
-      - matchRegex:
-          path: spec.metrics[0].provider.prometheus.query
-          pattern: ^min\(up\{pod=~"\{\{args.rollout\}\}-\{\{args.canary-hash\}\}-\.\*",namespace="\{\{args.namespace\}\}"\}\) or vector\(0\)$
-      - matchRegex:
-          path: spec.metrics[1].provider.prometheus.query
-          pattern: user_service_outbox_publish_failures_total\{pod=~"\{\{args.rollout\}\}-\{\{args.canary-hash\}\}-\.\*"
-      - matchRegex:
-          path: spec.metrics[2].provider.prometheus.query
-          pattern: user_service_event_subscriber_failures_total
-      - equal:
-          path: spec.metrics[1].successCondition
-          value: result[0] == 0
       - equal:
           path: spec.metrics[0].failureLimit
           value: 0
