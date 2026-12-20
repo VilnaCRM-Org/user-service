@@ -150,3 +150,28 @@ async fn a_failure_of_a_store_is_a_500_without_its_cause() {
         assert!(!body.to_string().contains("secret"));
     }
 }
+
+#[tokio::test]
+async fn a_locked_account_answers_the_documented_503_with_the_wait_of_the_lock() {
+    let (status, retry, body) = read(of_social(SocialSignInError::Locked {
+        retry_after: Duration::from_mins(15),
+    }))
+    .await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(retry.as_deref(), Some("900"));
+    assert_eq!(body["error_code"], "account_locked");
+    assert_eq!(body["detail"], "Account temporarily locked");
+}
+
+#[tokio::test]
+async fn an_unavailable_lockout_store_asks_the_client_to_wait() {
+    let (status, retry, body) = read(of_social(SocialSignInError::LockoutUnavailable {
+        retry_after: Duration::from_secs(5),
+    }))
+    .await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(retry.as_deref(), Some("5"));
+    assert_eq!(body["error_code"], "temporarily_unavailable");
+}

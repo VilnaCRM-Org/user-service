@@ -193,16 +193,19 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
         now: SystemTime,
     ) -> Result<bool, SessionStoreError>;
 
-    /// Counts a wrong code on a live step and answers the new count; `None` when the step is gone
-    /// or ended before `now`.
+    /// Reserves one attempt on a live step before its code is checked, and answers the count of
+    /// attempts including this one. The check of the cap and the count are one atomic step, so of
+    /// several parallel requests at most `max_attempts` get a reservation; `None` when the step
+    /// is gone, ended before `now` or has no attempt left.
     ///
     /// # Errors
     ///
     /// [`SessionStoreError`] when the store fails.
-    async fn record_pending_failure(
+    async fn reserve_pending_attempt(
         &self,
         id: &str,
         now: SystemTime,
+        max_attempts: u32,
     ) -> Result<Option<u32>, SessionStoreError>;
 
     /// Removes the pending step; answers whether a row was removed.

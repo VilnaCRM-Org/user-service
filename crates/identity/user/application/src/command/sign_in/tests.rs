@@ -236,6 +236,56 @@ async fn a_locked_account_refuses_even_the_right_password_and_counts_nothing() {
 }
 
 #[tokio::test]
+async fn a_lock_set_during_the_verification_refuses_the_right_password_and_keeps_the_lock() {
+    let rig = Parts {
+        lockout: CountingLockout {
+            locked_from_read: Some(2),
+            ..CountingLockout::new(5)
+        },
+        ..Parts::default()
+    }
+    .rig();
+    *rig.lockout.failures.lock().unwrap() = 1;
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignInError::Locked { .. }));
+    assert_eq!(rig.lockout.count(), 1, "the lock must not be cleared");
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    let events = rig.audit.events();
+    assert_eq!(events.last().unwrap().kind, AuditKind::Lockout);
+    assert_eq!(rig.metrics.count(Counter::AccountLockouts), 0);
+}
+
+#[tokio::test]
+async fn a_lock_set_during_the_verification_answers_locked_to_a_wrong_password_too() {
+    let rig = Parts {
+        lockout: CountingLockout {
+            locked_from_read: Some(2),
+            ..CountingLockout::new(5)
+        },
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignInError::Locked { .. }));
+    assert_eq!(rig.lockout.count(), 0);
+    let events = rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, AuditKind::Lockout);
+}
+
+#[tokio::test]
 async fn an_account_with_two_factor_gets_a_pending_step_and_no_tokens() {
     let rig = Parts {
         users: test_support::users::InMemoryUsers::new()
@@ -597,7 +647,7 @@ async fn the_store_double_answers_empty_to_what_a_sign_in_does_not_use() {
     assert!(!store.consume_pending_two_factor("p", now).await.unwrap());
     assert!(
         store
-            .record_pending_failure("p", now)
+            .reserve_pending_attempt("p", now, 5)
             .await
             .unwrap()
             .is_none()

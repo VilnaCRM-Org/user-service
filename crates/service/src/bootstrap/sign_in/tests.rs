@@ -187,10 +187,11 @@ impl SessionStore for Steps {
         Ok(false)
     }
 
-    async fn record_pending_failure(
+    async fn reserve_pending_attempt(
         &self,
         _id: &str,
         _now: SystemTime,
+        _max_attempts: u32,
     ) -> Result<Option<u32>, SessionStoreError> {
         Ok(None)
     }
@@ -315,7 +316,7 @@ async fn the_store_double_answers_empty_to_the_rest() {
     assert!(!store.consume_pending_two_factor("p", now).await.unwrap());
     assert!(
         store
-            .record_pending_failure("p", now)
+            .reserve_pending_attempt("p", now, 5)
             .await
             .unwrap()
             .is_none()

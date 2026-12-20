@@ -513,10 +513,11 @@ impl SessionStore for FoundSession {
         Ok(false)
     }
 
-    async fn record_pending_failure(
+    async fn reserve_pending_attempt(
         &self,
         _id: &str,
         _now: SystemTime,
+        _max_attempts: u32,
     ) -> Result<Option<u32>, SessionStoreError> {
         Ok(None)
     }

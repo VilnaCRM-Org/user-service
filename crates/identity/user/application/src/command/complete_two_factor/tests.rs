@@ -249,6 +249,41 @@ async fn a_step_that_used_up_its_attempts_is_expired_even_if_still_stored() {
 }
 
 #[tokio::test]
+async fn attempts_that_parallel_requests_reserved_refuse_the_code_before_it_is_checked() {
+    let mut used_up = step(false);
+    used_up.failed_attempts = 5;
+    let mut parts = Parts::with_user(user_record(true, Some(ENCRYPTED)), Some(used_up));
+    parts.sessions.stale_snapshot = true;
+    let rig = parts.rig();
+
+    let result = complete(&rig, CODE).await;
+
+    assert!(matches!(
+        result,
+        Err(CompleteTwoFactorError::SessionExpired)
+    ));
+    assert_eq!(
+        *rig.store.last_step.lock().unwrap(),
+        None,
+        "the checker must not run for a step without an attempt left"
+    );
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    assert_eq!(kinds(&rig), vec![]);
+}
+
+#[tokio::test]
+async fn the_fifth_attempt_with_the_right_code_still_opens_the_session() {
+    let mut fourth = step(false);
+    fourth.failed_attempts = 4;
+    let rig = Parts::with_user(user_record(true, Some(ENCRYPTED)), Some(fourth)).rig();
+
+    let result = complete(&rig, CODE).await;
+
+    assert!(result.is_ok());
+    assert!(rig.sessions.step(PENDING_ID).is_none());
+}
+
+#[tokio::test]
 async fn an_unknown_or_ended_step_is_expired() {
     let mut ended = step(false);
     ended.expires_at = now().checked_sub(Duration::from_secs(1)).unwrap();

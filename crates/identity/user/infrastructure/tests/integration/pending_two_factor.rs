@@ -73,7 +73,10 @@ async fn an_expired_step_that_the_reaper_has_not_removed_is_rejected_by_the_pred
             .unwrap()
     );
     assert_eq!(
-        store.record_pending_failure("p1", at(1_301)).await.unwrap(),
+        store
+            .reserve_pending_attempt("p1", at(1_301), 5)
+            .await
+            .unwrap(),
         None
     );
     assert!(
@@ -115,7 +118,7 @@ async fn of_eight_parallel_consumes_of_one_step_exactly_one_wins(
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn failed_attempts_are_counted_atomically_on_a_live_step(
+async fn of_eight_parallel_reservations_on_one_step_exactly_five_succeed(
     options: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -125,17 +128,47 @@ async fn failed_attempts_are_counted_atomically_on_a_live_step(
     let mut tasks = tokio::task::JoinSet::new();
     for _ in 0..WRITERS {
         let store = store.clone();
-        tasks.spawn(async move { store.record_pending_failure("p1", at(1_100)).await });
+        tasks.spawn(async move { store.reserve_pending_attempt("p1", at(1_100), 5).await });
     }
-    let mut counts: Vec<u32> = tasks
-        .join_all()
-        .await
+    let results = tasks.join_all().await;
+
+    let mut counts: Vec<u32> = results
         .into_iter()
-        .map(|result| result.unwrap().unwrap())
+        .filter_map(|result| result.unwrap())
         .collect();
     counts.sort_unstable();
+    assert_eq!(counts, vec![1, 2, 3, 4, 5]);
+    let found = store
+        .find_pending_two_factor("p1", at(1_100))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.failed_attempts, 5);
+}
 
-    assert_eq!(counts, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_reservation_is_refused_on_an_exhausted_unknown_or_ended_step(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    let mut exhausted = pending("p1");
+    for _ in 0..5 {
+        exhausted.record_failed_attempt();
+    }
+    store.save_pending_two_factor(&exhausted).await.unwrap();
+
+    assert_eq!(
+        store
+            .reserve_pending_attempt("p1", at(1_100), 5)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        store
+            .reserve_pending_attempt("missing", at(1_100), 5)
+            .await
+            .unwrap(),
+        None
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

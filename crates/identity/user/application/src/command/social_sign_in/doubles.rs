@@ -18,7 +18,7 @@ use user_domain::user::UserRecord;
 use super::{SocialCallback, SocialSignInHandler, SocialSignInPorts};
 use crate::command::sign_in::SessionPorts;
 use crate::command::sign_in::doubles::{
-    FixedIssuer, FixedTokens, MemorySessions, PlainHasher, RecordedAudit, SETTINGS,
+    CountingLockout, FixedIssuer, FixedTokens, MemorySessions, PlainHasher, RecordedAudit, SETTINGS,
 };
 use crate::command::social_link::doubles::{RecordedEvents, Wiring, handler as link_handler};
 use crate::command::two_factor::doubles::{FoundSession, session_aged};
@@ -312,6 +312,7 @@ pub(crate) struct Parts {
     pub(crate) users: InMemoryUsers,
     pub(crate) sessions: MemorySessions,
     pub(crate) hasher: PlainHasher,
+    pub(crate) lockout: CountingLockout,
 }
 
 impl Parts {
@@ -325,6 +326,7 @@ impl Parts {
             users: InMemoryUsers::new(),
             sessions: MemorySessions::default(),
             hasher: PlainHasher { failing: false },
+            lockout: CountingLockout::new(3),
         }
     }
 
@@ -340,6 +342,7 @@ impl Parts {
         let users = Arc::new(self.users);
         let sessions = Arc::new(self.sessions);
         let audit = Arc::new(RecordedAudit::default());
+        let lockout = Arc::new(self.lockout);
         let clock = Arc::new(FakeClock::at(
             SystemTime::UNIX_EPOCH
                 .checked_add(Duration::from_secs(1_000))
@@ -369,6 +372,7 @@ impl Parts {
                 tokens: Arc::new(FixedTokens),
                 clock: Arc::<FakeClock>::clone(&clock),
                 ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+                lockout,
             },
             SessionPorts {
                 sessions: Arc::<MemorySessions>::clone(&sessions),

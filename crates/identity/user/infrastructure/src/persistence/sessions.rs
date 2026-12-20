@@ -338,12 +338,13 @@ impl SessionStore for PgSessionStore {
             .map_err(|error| store_failed(&error))
     }
 
-    async fn record_pending_failure(
+    async fn reserve_pending_attempt(
         &self,
         id: &str,
         now: SystemTime,
+        max_attempts: u32,
     ) -> Result<Option<u32>, SessionStoreError> {
-        pending_two_factor::record_failure(&self.pool, id, now)
+        pending_two_factor::reserve_attempt(&self.pool, id, now, max_attempts)
             .await
             .map_err(|error| store_failed(&error))
     }

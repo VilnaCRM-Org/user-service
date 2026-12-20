@@ -2,10 +2,11 @@
 //!
 //! The client holds the identifier of a pending step that the sign-in stored. A valid TOTP code or
 //! recovery code ends the step and opens the session as the sign-in does; a wrong code counts
-//! against the step, which ends after five of them. The tokens are the answer, which a command may
-//! not hand back, so this is a use case that the REST and the GraphQL adapter call.
+//! against the step, which ends after five attempts (an attempt is reserved before the code is
+//! checked). The tokens are the answer, which a command may not hand back, so this is a use case that the REST and the GraphQL adapter call.
 
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use crate::audit;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock};
@@ -168,8 +169,8 @@ impl CompleteTwoFactorHandler {
             .sessions
             .find_pending_two_factor(&request.pending_session_id, now)
             .await?
-            .filter(|pending| !pending.has_exhausted_attempts())
             .ok_or(CompleteTwoFactorError::SessionExpired)?;
+        let attempts = self.reserve_attempt(&pending, now).await?;
         let user = self
             .ports
             .users
@@ -185,7 +186,7 @@ impl CompleteTwoFactorHandler {
         {
             Ok(accepted) => accepted,
             Err(TwoFactorError::CodeInvalid) => {
-                return Err(self.rejected(&pending, &user, request).await?);
+                return Err(self.rejected(&pending, attempts, &user, request).await?);
             }
             Err(other) => {
                 return Err(CompleteTwoFactorError::Failed(
@@ -214,19 +215,30 @@ impl CompleteTwoFactorHandler {
         self.finish(&user, &pending, consumed, request).await
     }
 
-    /// Counts a wrong code against the step, ends the step at the fifth, writes the event and
-    /// answers the error of the request.
+    /// Reserves an attempt before the code is looked at, in one atomic step: of parallel requests
+    /// on one step at most `MAX_FAILED_ATTEMPTS` get one and verify a code. The count includes
+    /// this attempt.
+    async fn reserve_attempt(
+        &self,
+        pending: &PendingTwoFactor,
+        now: SystemTime,
+    ) -> Result<u32, CompleteTwoFactorError> {
+        self.sessions
+            .reserve_pending_attempt(&pending.id, now, MAX_FAILED_ATTEMPTS)
+            .await?
+            .ok_or(CompleteTwoFactorError::SessionExpired)
+    }
+
+    /// Ends the step when the reserved attempt was the last, writes the event and answers the
+    /// error of the request; the wrong code is already counted by the reservation.
     async fn rejected(
         &self,
         pending: &PendingTwoFactor,
+        attempts: u32,
         user: &User,
         request: &CompleteTwoFactorRequest,
     ) -> Result<CompleteTwoFactorError, CompleteTwoFactorError> {
-        let failures = self
-            .sessions
-            .record_pending_failure(&pending.id, self.clock.now())
-            .await?;
-        if failures.is_some_and(|count| count >= MAX_FAILED_ATTEMPTS) {
+        if attempts >= MAX_FAILED_ATTEMPTS {
             self.sessions.delete_pending_two_factor(&pending.id).await?;
         }
         self.ports.audit.record(&with_client(
