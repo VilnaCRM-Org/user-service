@@ -41,6 +41,8 @@ pub(crate) const ENCRYPTED: &str = "enc:BASE32SECRET";
 pub(crate) const CODE: &str = "123456";
 /// The time step of [`CODE`] at [`now`].
 pub(crate) const STEP: i64 = 33;
+/// The code of the time step after [`STEP`].
+pub(crate) const NEXT_CODE: &str = "654321";
 /// The identifier of the session of the caller.
 pub(crate) const SESSION_ID: &str = "session-1";
 /// The topic of the events.
@@ -131,7 +133,14 @@ impl TotpGenerator for FixedTotp {
 
 impl TotpVerifier for FixedTotp {
     fn resolve_accepted_timestep(&self, secret: &str, code: &str, _now: SystemTime) -> Option<i64> {
-        (secret == SECRET && code == CODE).then_some(STEP)
+        if secret != SECRET {
+            return None;
+        }
+        match code {
+            CODE => Some(STEP),
+            NEXT_CODE => Some(STEP + 1),
+            _ => None,
+        }
     }
 }
 

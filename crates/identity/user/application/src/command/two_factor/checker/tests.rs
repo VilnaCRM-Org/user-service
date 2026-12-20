@@ -6,7 +6,8 @@ use user_domain::user::User;
 use super::{CheckerPorts, CodeChecker, Consumed};
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
-    CODE, ENCRYPTED, FixedTotp, MemoryStore, PrefixCipher, PrefixHasher, STEP, now, user_record,
+    CODE, ENCRYPTED, FixedTotp, MemoryStore, NEXT_CODE, PrefixCipher, PrefixHasher, STEP, now,
+    user_record,
 };
 
 struct Setup {
@@ -39,16 +40,37 @@ fn failing_error(error: &TwoFactorError) -> bool {
 }
 
 #[test]
-fn a_code_of_the_window_is_accepted_for_the_setup_without_spending_the_step() {
+fn a_code_of_the_window_gives_its_time_step_for_the_setup_without_spending_it() {
     let setup = plain();
 
-    assert!(
+    assert_eq!(
         setup
             .checker
             .verify_for_setup(&user(Some(ENCRYPTED)), CODE)
-            .is_ok()
+            .unwrap(),
+        STEP
     );
     assert_eq!(*setup.store.last_step.lock().unwrap(), None);
+}
+
+#[tokio::test]
+async fn once_the_confirmation_stored_its_step_the_same_code_is_refused_and_the_next_one_accepted()
+{
+    let setup = setup(
+        MemoryStore {
+            last_step: std::sync::Mutex::new(Some(STEP)),
+            ..MemoryStore::default()
+        },
+        PrefixHasher::default(),
+    );
+    let user = user(Some(ENCRYPTED));
+
+    let same = setup.checker.verify_and_consume(&user, CODE).await;
+    let next = setup.checker.verify_and_consume(&user, NEXT_CODE).await;
+
+    assert!(matches!(same, Err(TwoFactorError::CodeInvalid)));
+    assert_eq!(next.unwrap(), Consumed::Totp);
+    assert_eq!(*setup.store.last_step.lock().unwrap(), Some(STEP + 1));
 }
 
 #[test]

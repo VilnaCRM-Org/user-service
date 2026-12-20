@@ -3,6 +3,12 @@
 A deviation is a place where the Rust service is deliberately stricter than the PHP one and no PHP Behat or
 PHPUnit test asserts the PHP behaviour. Where a PHP test asserts it, the Rust service matches PHP and is not listed.
 
+## Two-factor confirmation spends the time step of its code (RFC 6238 section 5.2)
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| The code of `POST /api/2fa/confirm` and its time step | `verifyTotpForSetupOrFail` checks the code and leaves its step unspent "to the first sign-in", so the same six digits sign in once more while the step is in the window. | The step that the code matched becomes `last_accepted_totp_timestep` of the account, in the transaction that turns 2FA on (`TwoFactorEnrollment::enable`, under the row lock). The same code at sign-in, step-up or disable answers 401 `Invalid two-factor code.`; the code of the next step is accepted once. | RFC 6238 section 5.2 and the OWASP guidance forbid accepting a code twice. The value is set, not raised to the maximum of the old and new value: the old value belongs to a secret that is gone, and a stale pending sign-in that completed after a disable could leave it ahead of the new secret, so that the first sign-in with the confirmed secret failed for up to one step. The two PHP scenarios that confirm and sign in at once ("Complete 2FA enable and subsequent sign-in lifecycle", "2FA enable revokes other sessions then new sign-in requires 2FA") keep their wording; the step that produces the second-factor code after a confirm uses the code of the next time step, which the window accepts. |
+
 ## Story 8.1: profile update and password change
 
 | Area | PHP | Rust | Why |
