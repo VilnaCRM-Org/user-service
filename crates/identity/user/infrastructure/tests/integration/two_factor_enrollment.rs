@@ -6,10 +6,11 @@ use sqlx::PgPool;
 use user_domain::session::SessionStore as _;
 use user_domain::two_factor::{
     Enabling, EnrollmentError, EventsFailed, RecoveryCode, TwoFactorEnrollment as _,
+    TwoFactorStore as _,
 };
 use user_domain::user::{EventContext, User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
-use user_infrastructure::persistence::{PgSessionStore, PgTwoFactorEnrollment, PgUserRepository};
+use user_infrastructure::persistence::{PgSessionStore, PgTwoFactorEnrollment, PgTwoFactorStore, PgUserRepository};
 
 use crate::sessions::{session, token};
 use crate::support::{at, id, record, valkey_settings};
@@ -121,6 +122,62 @@ async fn enabling_stores_everything_and_keeps_only_the_current_session(pool: PgP
     )
     .await;
     assert_eq!(kept, 1);
+}
+
+async fn enable_at_step(pool: &PgPool, mut user: User, step: i64) -> Option<i64> {
+    user.restart_totp_watermark(step);
+    user.enable_two_factor(context());
+    let batch = codes();
+    enrollment(pool)
+        .enable(
+            &Enabling {
+                user: &user,
+                codes: &batch,
+                keep_session_id: None,
+                at: at(5),
+            },
+            &|_revoked| Ok(vec![message("user.two_factor_enabled")]),
+        )
+        .await
+        .unwrap();
+    PgUserRepository::new(pool.clone())
+        .find_by_id(&id(1).to_string())
+        .await
+        .unwrap()
+        .unwrap()
+        .last_accepted_totp_timestep()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn enabling_stores_the_time_step_of_the_confirm_code_so_that_it_cannot_sign_in(pool: PgPool) {
+    let user = stored_user(&pool).await;
+
+    let stored = enable_at_step(&pool, user, 33).await;
+
+    assert_eq!(stored, Some(33));
+    let store = PgTwoFactorStore::new(pool.clone());
+    let owner = id(1).to_string();
+    assert!(!store.advance_totp_timestep(&owner, 33).await.unwrap());
+    assert!(store.advance_totp_timestep(&owner, 34).await.unwrap());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn enabling_overwrites_a_stale_higher_watermark_of_the_old_secret(pool: PgPool) {
+    let stale = {
+        let mut record = record(1, "ann@example.com");
+        record.two_factor_enabled = false;
+        record.two_factor_secret = Some("sealed".to_owned());
+        record.last_accepted_totp_timestep = Some(500);
+        User::restore(record)
+    };
+    PgUserRepository::new(pool.clone())
+        .save(&stale)
+        .await
+        .unwrap();
+
+    let stored = enable_at_step(&pool, stale, 33).await;
+
+    assert_eq!(stored, Some(33));
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

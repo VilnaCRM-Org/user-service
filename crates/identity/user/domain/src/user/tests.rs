@@ -434,6 +434,17 @@ fn two_factor_can_be_enabled_and_disabled_with_its_state() {
 }
 
 #[test]
+fn restarting_the_watermark_overwrites_a_higher_value_of_the_old_secret() {
+    let mut state = record();
+    state.last_accepted_totp_timestep = Some(90);
+    let mut user = User::restore(state);
+
+    user.restart_totp_watermark(10);
+
+    assert_eq!(user.last_accepted_totp_timestep(), Some(10));
+}
+
+#[test]
 fn turning_two_factor_on_and_off_records_its_events() {
     let mut user = user();
     user.enable_two_factor(context());

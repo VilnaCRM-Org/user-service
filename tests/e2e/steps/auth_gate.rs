@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::steps::auth::claims;
 use crate::steps::avatar::{current_user_id, user_id};
-use crate::steps::sign_in::totp_code;
+use crate::steps::sign_in::{TIME_STEP_SECONDS, totp_code};
 use crate::world::{AppWorld, Principal};
 
 /// The name of the cookie of the access token.
@@ -227,6 +227,8 @@ async fn resend_email_mutation(world: &mut AppWorld, id: String) {
 
 /// Where the secret of the 2FA setup of the scenario is remembered.
 pub(crate) const SECRET: &str = "two_factor_secret";
+/// The key of the time step that the confirming code of the scenario spent, as text.
+pub(crate) const CONFIRMED_STEP: &str = "two_factor_confirmed_step";
 
 #[given("I have completed 2FA setup")]
 async fn completed_two_factor_setup(world: &mut AppWorld) {
@@ -266,5 +268,11 @@ fn confirming_with_valid_code(world: &mut AppWorld) {
         .texts
         .insert(SECRET.to_owned(), secret.clone());
     let code = totp_code(&secret, world.now());
+    // The confirmation spends the step of its code (RFC 6238 section 5.2): later codes of the
+    // scenario must be of a step after it.
+    world.sign_in.texts.insert(
+        CONFIRMED_STEP.to_owned(),
+        (world.now() / TIME_STEP_SECONDS).to_string(),
+    );
     world.set_request_body(body_of(&[("twoFactorCode", Some(&code))]));
 }

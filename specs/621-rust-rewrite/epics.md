@@ -581,7 +581,7 @@ As a developer, I want the TOTP and recovery-code rules with atomic stores, so t
 **Owns:** `crates/identity/user/domain/src/two_factor/**`, migration `20270701000000_create_recovery_codes`, `crates/identity/user/infrastructure/src/{persistence/recovery_codes,totp}.rs`.
 
 **Acceptance Criteria:**
-- **Given** a secret, **When** a code of the current or previous 30 s window is checked, **Then** it is accepted, older windows are rejected, and a time step at or below `last_accepted_totp_timestep` is rejected; 8 parallel checks of one code give one winner.
+- **Given** a secret, **When** a code of the current or previous 30 s window is checked, **Then** it is accepted, older windows are rejected, and a time step at or below `last_accepted_totp_timestep` is rejected; 8 parallel checks of one code give one winner. **Given** a pending setup, **When** the confirming code is accepted, **Then** its time step is stored as `last_accepted_totp_timestep` in the same transaction (overwriting a stale value) and the same code is refused at sign-in while the next step's code is accepted.
 - **Given** 8 recovery codes `XXXX-XXXX`, **When** one is used by 8 parallel requests, **Then** exactly one succeeds.
 - **Given** the issuer `VilnaCRM`, **When** setup runs, **Then** the `otpauth://` URI matches the PHP format.
 - **Given** the story's change, **When** the DoD gates run with `make.sqlx_prepare` in the serialized step, **Then** they pass at 100 % coverage.

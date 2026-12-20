@@ -46,7 +46,7 @@ Related documents: [`test-plan.md`](test-plan.md), [`test-cases.md`](test-cases.
 | Real WebAuthn authenticators | A software authenticator is not part of the harness; passkey completion is tested with malformed and forged credentials and with the option documents, and the happy path is covered by the repository's unit tests. Recorded as a coverage gap in the report. |
 | Kubernetes, Helm, Argo Rollouts, cosign, image scanning | Delivery gates of the repository (`make service-checks`, `make image-scan`). |
 | Load and soak performance | `tests/Load` owns it; only latency-shape checks (timing side channels) are done here. |
-| The four defects another worker is fixing | Valkey reconnect after a silent restart, Content-Type 415 of `PATCH`/`PUT /api/users/{id}`, replay of the TOTP code at `/api/2fa/confirm`, unknown fields on `PATCH`/`PUT`. Cases that touch them are tagged `KNOWN` and are not fixed here. |
+| The four defects another worker is fixing | Valkey reconnect after a silent restart, Content-Type 415 of `PATCH`/`PUT /api/users/{id}`, replay of the TOTP code at `/api/2fa/confirm` (since fixed, see the deviation in `deviations.md`, case TFA-023), unknown fields on `PATCH`/`PUT`. Cases that touch them are tagged `KNOWN` and are not fixed here. |
 
 ## 3. Test levels
 
