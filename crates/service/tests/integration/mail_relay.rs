@@ -76,7 +76,7 @@ fn store(pool: &PgPool, clock: &Arc<FakeClock>) -> PgMailDeliveryStore {
 async fn write(pool: &PgPool, clock: &FakeClock, intents: &[MailIntent]) {
     let mut work = UnitOfWork::begin(pool).await.unwrap();
     MailOutbox::new(cipher(), "example.com")
-        .append(work.connection(), intents, clock.now())
+        .append(work.connection(), intents, "user-1", clock.now())
         .await
         .unwrap();
     work.commit().await.unwrap();

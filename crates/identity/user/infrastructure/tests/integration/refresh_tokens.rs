@@ -383,7 +383,9 @@ async fn a_superseded_token_that_is_presented_revokes_the_session_and_every_toke
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_token_reads_back_with_its_session_in_one_statement(pool: PgPool) {
     let store = PgSessionStore::new(pool);
-    let stored_session = session("s1", "u1");
+    // The session outlives the token (which ends at 1000), so at 1001 only the token has expired.
+    let mut stored_session = session("s1", "u1");
+    stored_session.expires_at = at(2_000);
     let stored_token = token("t1", "s1", "u1", 'a');
     store.insert_session(&stored_session).await.unwrap();
     store.insert_refresh_token(&stored_token).await.unwrap();
@@ -413,6 +415,10 @@ async fn a_token_reads_back_with_its_session_in_one_statement(pool: PgPool) {
     assert!(orphan.is_none(), "a token without a session is not found");
     assert!(unknown.is_none());
     assert!(late.is_none(), "an expired token is not found");
+    assert!(
+        store.find_session("s1", at(1_001)).await.unwrap().is_some(),
+        "the session is still live then, so the token's own expiry decided"
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -519,4 +525,92 @@ async fn of_eight_parallel_rotations_of_one_token_exactly_one_stores_a_successor
     assert_eq!(winners(results), 1);
     let stored = store.refresh_tokens_of_session("s1").await.unwrap();
     assert_eq!(stored.len(), 2, "the old token and the one successor");
+}
+
+/// A token of the session `session` whose hash is `number` in hexadecimal.
+fn numbered(id: &str, session: &str, number: usize) -> RefreshToken {
+    let mut stored = token(id, session, "u1", 'a');
+    stored.token_hash = format!("{number:064x}");
+    stored
+}
+
+/// The number of a token: four per session, `slot` 0 and 1 are the active tokens and 2 and 3 their
+/// successors.
+fn number_of(session_index: usize, slot: usize) -> usize {
+    session_index.saturating_mul(4).saturating_add(slot)
+}
+
+/// Two active tokens of one session are what a grace-period reuse leaves behind. Rotating both at
+/// once used to lock each own token and then wait for the sibling in the supersede, which
+/// PostgreSQL ends with a deadlock error (40P01) for one of them.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn parallel_rotations_of_two_active_tokens_of_one_session_never_deadlock(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const SESSIONS: usize = 20;
+    const ROUNDS: usize = 10;
+    let store = PgSessionStore::new(busy_pool(options, connect).await);
+
+    for round in 0..ROUNDS {
+        let mut tasks = tokio::task::JoinSet::new();
+        for index in 0..SESSIONS {
+            let session_id = format!("s{round}-{index}");
+            let session = session_id.clone();
+            let session_index = round.saturating_mul(SESSIONS).saturating_add(index);
+            store
+                .insert_session(&crate::sessions::session(&session_id, "u1"))
+                .await
+                .unwrap();
+            // Both tokens exist before either rotation starts.
+            let olds: Vec<RefreshToken> = [0, 1]
+                .into_iter()
+                .map(|slot| {
+                    numbered(
+                        &format!("{session}-old{slot}"),
+                        &session,
+                        number_of(session_index, slot),
+                    )
+                })
+                .collect();
+            for old in &olds {
+                store.insert_refresh_token(old).await.unwrap();
+            }
+            for (slot, old) in olds.into_iter().enumerate() {
+                let store = store.clone();
+                let successor = numbered(
+                    &format!("{session}-new{slot}"),
+                    &session,
+                    number_of(session_index, slot.saturating_add(2)),
+                );
+                let session = session.clone();
+                tasks.spawn(async move {
+                    let won = store
+                        .rotate_refresh_token(&old.token_hash, &successor, at(100))
+                        .await;
+                    (session, won)
+                });
+            }
+        }
+        let mut wins = std::collections::BTreeMap::<String, usize>::new();
+        for (session, won) in tasks.join_all().await {
+            let won = won.unwrap_or_else(|_| panic!("a rotation of {session} failed (deadlock?)"));
+            let counted = wins.entry(session).or_default();
+            *counted = counted.saturating_add(usize::from(won));
+        }
+        for (session, won) in wins {
+            assert_eq!(won, 1, "exactly one rotation of {session} wins");
+            let stored = store.refresh_tokens_of_session(&session).await.unwrap();
+            let active = stored
+                .iter()
+                .filter(|stored| stored.rotated_at.is_none() && stored.revoked_at.is_none())
+                .count();
+            assert_eq!(
+                stored.len(),
+                3,
+                "{session}: two old tokens and one successor"
+            );
+            assert_eq!(active, 1, "{session}: exactly one active successor");
+        }
+    }
 }

@@ -202,7 +202,12 @@ impl PgPasswordResetStore {
         insert(work.connection(), &issue.token).await?;
         outbox::append(work.connection(), &issue.outbox).await?;
         self.mail
-            .append(work.connection(), &issue.mails, self.clock.now())
+            .append(
+                work.connection(),
+                &issue.mails,
+                &issue.token.user_id.to_string(),
+                self.clock.now(),
+            )
             .await?;
         work.commit().await?;
         Ok(())

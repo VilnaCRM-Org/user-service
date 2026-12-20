@@ -2,6 +2,22 @@ use sqlx::ConnectOptions as _;
 
 use super::*;
 
+fn with_cache(statement_cache_capacity: usize) -> PostgresSettings {
+    PostgresSettings {
+        url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
+        max_connections: 1,
+        min_connections: 0,
+        test_before_acquire: true,
+        statement_cache_capacity,
+        idle_timeout: Duration::from_mins(5),
+        max_lifetime: Duration::from_mins(30),
+        lock_timeout: Duration::from_secs(5),
+        idle_in_transaction_timeout: Duration::from_secs(30),
+        acquire_timeout: Duration::from_millis(100),
+        statement_timeout: Duration::from_secs(1),
+    }
+}
+
 #[test]
 fn a_statement_timeout_is_sent_in_whole_milliseconds() {
     assert_eq!(timeout_millis(Duration::from_millis(1500)), "1500");
@@ -25,16 +41,7 @@ fn a_statement_timeout_above_the_maximum_is_lowered_to_it() {
 async fn an_unparsable_url_is_rejected_without_network_access() {
     let settings = PostgresSettings {
         url: "not a url".to_owned(),
-        max_connections: 1,
-        min_connections: 0,
-        test_before_acquire: true,
-        statement_cache_capacity: 100,
-        idle_timeout: Duration::from_mins(5),
-        max_lifetime: Duration::from_mins(30),
-        lock_timeout: Duration::from_secs(5),
-        idle_in_transaction_timeout: Duration::from_secs(30),
-        acquire_timeout: Duration::from_millis(100),
-        statement_timeout: Duration::from_secs(1),
+        ..with_cache(DEFAULT_STATEMENT_CACHE_CAPACITY)
     };
 
     let result = connect_lazy(&settings);
@@ -45,17 +52,8 @@ async fn an_unparsable_url_is_rejected_without_network_access() {
 #[tokio::test]
 async fn a_valid_url_gives_a_pool_that_has_not_connected() {
     let settings = PostgresSettings {
-        url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
         max_connections: 3,
-        min_connections: 0,
-        test_before_acquire: true,
-        statement_cache_capacity: 100,
-        idle_timeout: Duration::from_mins(5),
-        max_lifetime: Duration::from_mins(30),
-        lock_timeout: Duration::from_secs(5),
-        idle_in_transaction_timeout: Duration::from_secs(30),
-        acquire_timeout: Duration::from_millis(100),
-        statement_timeout: Duration::from_secs(1),
+        ..with_cache(DEFAULT_STATEMENT_CACHE_CAPACITY)
     };
 
     let pool = connect_lazy(&settings).unwrap();
@@ -66,22 +64,6 @@ async fn a_valid_url_gives_a_pool_that_has_not_connected() {
         pool.options().get_acquire_timeout(),
         Duration::from_millis(100)
     );
-}
-
-fn with_cache(statement_cache_capacity: usize) -> PostgresSettings {
-    PostgresSettings {
-        url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
-        max_connections: 1,
-        min_connections: 0,
-        test_before_acquire: true,
-        statement_cache_capacity,
-        idle_timeout: Duration::from_mins(5),
-        max_lifetime: Duration::from_mins(30),
-        lock_timeout: Duration::from_secs(5),
-        idle_in_transaction_timeout: Duration::from_secs(30),
-        acquire_timeout: Duration::from_millis(100),
-        statement_timeout: Duration::from_secs(1),
-    }
 }
 
 #[tokio::test]
@@ -112,17 +94,9 @@ fn the_default_capacity_is_the_limit_that_the_compose_pooler_sets() {
 #[tokio::test]
 async fn a_pool_that_has_not_connected_is_empty_and_reports_its_maximum() {
     let settings = PostgresSettings {
-        url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
         max_connections: 7,
-        min_connections: 0,
-        test_before_acquire: true,
-        statement_cache_capacity: 100,
-        idle_timeout: Duration::from_mins(5),
-        max_lifetime: Duration::from_mins(30),
-        lock_timeout: Duration::from_secs(5),
-        idle_in_transaction_timeout: Duration::from_secs(30),
         acquire_timeout: Duration::from_secs(1),
-        statement_timeout: Duration::from_secs(1),
+        ..with_cache(DEFAULT_STATEMENT_CACHE_CAPACITY)
     };
     let probe = PgPoolProbe::new(connect_lazy(&settings).unwrap());
 
@@ -140,17 +114,11 @@ async fn a_pool_that_has_not_connected_is_empty_and_reports_its_maximum() {
 async fn the_floor_and_the_acquire_ping_follow_the_settings_and_the_floor_never_passes_the_maximum()
 {
     let settings = |min_connections, test_before_acquire| PostgresSettings {
-        url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
         max_connections: 4,
         min_connections,
         test_before_acquire,
-        statement_cache_capacity: 100,
-        idle_timeout: Duration::from_mins(5),
-        max_lifetime: Duration::from_mins(30),
-        lock_timeout: Duration::from_secs(5),
-        idle_in_transaction_timeout: Duration::from_secs(30),
         acquire_timeout: Duration::from_secs(1),
-        statement_timeout: Duration::from_secs(1),
+        ..with_cache(DEFAULT_STATEMENT_CACHE_CAPACITY)
     };
 
     let tuned = connect_lazy(&settings(2, false)).unwrap();
@@ -168,7 +136,7 @@ fn tuned() -> PostgresSettings {
         idle_in_transaction_timeout: Duration::from_secs(20),
         idle_timeout: Duration::from_mins(3),
         max_lifetime: Duration::from_mins(20),
-        ..with_cache(100)
+        ..with_cache(DEFAULT_STATEMENT_CACHE_CAPACITY)
     }
 }
 

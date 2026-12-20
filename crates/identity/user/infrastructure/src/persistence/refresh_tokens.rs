@@ -7,6 +7,7 @@
 
 use std::time::SystemTime;
 
+use shared_infrastructure::persistence::UnitOfWork;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row as _};
 use time::OffsetDateTime;
@@ -128,7 +129,8 @@ pub(super) async fn mark_rotated(
     .map(|done| done.rows_affected() > 0)
 }
 
-/// The rotation of a token and the storing of its successor, in one statement.
+/// The rotation of a token and the storing of its successor, in one statement (run under the
+/// session lock of [`LOCK_SESSION`]).
 ///
 /// The CTE `rotated` is the guard of [`mark_rotated`]; the successor is inserted and the other
 /// active tokens of its session superseded only if the guard let this call win (the rotated token
@@ -150,15 +152,30 @@ const ROTATE: &str = "WITH rotated AS ( \
         AND EXISTS (SELECT 1 FROM rotated) RETURNING id) \
     SELECT EXISTS (SELECT 1 FROM rotated) AS won";
 
+/// The lock that serialises the rotations of one session: taken before [`ROTATE`] touches a token.
+///
+/// A session can hold several active tokens (a reuse inside the grace window issues one next to
+/// the other). Two rotations of different tokens of it would each lock their own token in
+/// `rotated` and then wait for the sibling in `superseded`, and PostgreSQL ends one of them with
+/// a deadlock error. With this lock first, the second rotation starts when the first has
+/// committed; its token has been superseded by then and it loses, which is the same outcome as
+/// the race of one token. A session that is not there locks nothing.
+const LOCK_SESSION: &str = "SELECT 1 FROM auth_sessions WHERE id = $1 FOR UPDATE";
+
 /// Rotates `old_token_hash` and stores `successor`, which is a fresh token (neither rotated nor
-/// revoked), in one round trip; see [`ROTATE`].
+/// revoked), in one short transaction: the session lock of [`LOCK_SESSION`], then [`ROTATE`].
 pub(super) async fn rotate(
     pool: &PgPool,
     old_token_hash: &str,
     successor: &RefreshToken,
     at: SystemTime,
 ) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(ROTATE)
+    let mut work = UnitOfWork::begin(pool).await?;
+    sqlx::query(LOCK_SESSION)
+        .bind(&successor.session_id)
+        .execute(work.connection())
+        .await?;
+    let won = sqlx::query_scalar(ROTATE)
         .bind(old_token_hash)
         .bind(OffsetDateTime::from(at))
         .bind(&successor.id)
@@ -166,8 +183,10 @@ pub(super) async fn rotate(
         .bind(&successor.user_id)
         .bind(&successor.token_hash)
         .bind(OffsetDateTime::from(successor.expires_at))
-        .fetch_one(pool)
-        .await
+        .fetch_one(work.connection())
+        .await?;
+    work.commit().await?;
+    Ok(won)
 }
 
 /// The grace guard: the one reuse of a rotated token inside its window is spent once.

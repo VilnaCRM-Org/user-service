@@ -319,17 +319,20 @@ impl ValkeyStore {
     }
 
     async fn remove(&self, key: &str) -> Result<bool, KeyValueError> {
-        self.remove_all(&[key.to_owned()])
+        self.remove_all(&[key.to_owned()], Repeat::Never)
             .await
             .map(|removed| removed > 0)
     }
 
-    async fn remove_all(&self, keys: &[String]) -> Result<u64, KeyValueError> {
+    /// Sends one `DEL` for `keys`. `repeat` says whether a lost connection may send it again: the
+    /// count of a second send can be lower than that of the first, so only a caller that ignores
+    /// the count asks for [`Repeat::Idempotent`].
+    async fn remove_all(&self, keys: &[String], repeat: Repeat) -> Result<u64, KeyValueError> {
         let mut command = redis::cmd("DEL");
         for key in keys {
             command.arg(key.as_str());
         }
-        self.query(Repeat::Never, command).await
+        self.query(repeat, command).await
     }
 }
 
@@ -397,7 +400,9 @@ impl KeyValueStore for ValkeyStore {
         if keys.is_empty() {
             return Ok(0);
         }
-        self.remove_all(keys).await
+        // The caller forgets cache keys and ignores the count, and deleting a key twice has the
+        // effect of deleting it once, so a lost connection is retried once as for a plain write.
+        self.remove_all(keys, Repeat::Idempotent).await
     }
 }
 

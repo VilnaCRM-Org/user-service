@@ -6,7 +6,7 @@ use user_domain::session::ClientContext;
 
 use crate::command::complete_two_factor::CompleteTwoFactorRequest;
 use crate::command::confirm_password_reset::ConfirmPasswordReset;
-use crate::command::confirm_user::{ConfirmUser, ConfirmationTarget};
+use crate::command::confirm_user::{ConfirmUser, ConfirmationFound, ConfirmationTarget};
 use crate::command::refresh_token::RefreshTokenRequest;
 use crate::command::sign_in::SignInRequest;
 use crate::command::sign_in::session::IssuedTokens;
@@ -27,6 +27,7 @@ use crate::http::refresh_token::body::RefreshTokenBody;
 use crate::http::setup_two_factor::SetupTwoFactorOutput;
 use crate::http::sign_in::body::SignInBody;
 use crate::http::update_user::input::{Resolved, Sent};
+use crate::query::get_user::UserView;
 
 const SECRET: &str = "s3cr3t-value";
 
@@ -70,6 +71,31 @@ fn a_confirmation_target_hides_the_token() {
     };
 
     assert_eq!(format!("{query:?}"), "ConfirmationTarget { .. }");
+}
+
+#[test]
+fn a_confirmation_found_hides_the_digest_and_the_address() {
+    let user = record("8be90127-9840-4235-a6da-39b8debfb223", "ada@example.com");
+    let found = ConfirmationFound {
+        view: UserView {
+            id: user.id.to_string(),
+            email: user.email.clone(),
+            initials: user.initials.clone(),
+            confirmed: false,
+            has_password: true,
+            pending_email: None,
+            two_factor_enabled: None,
+            avatar_url: None,
+        },
+        token_hash: SECRET.to_owned(),
+        user,
+    };
+
+    let shown = format!("{found:?}");
+
+    assert!(shown.starts_with("ConfirmationFound {"), "{shown}");
+    assert!(!shown.contains(SECRET), "{shown}");
+    assert!(!shown.contains("ada@example.com"), "{shown}");
 }
 
 #[test]

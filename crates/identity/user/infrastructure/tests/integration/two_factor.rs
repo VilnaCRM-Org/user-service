@@ -55,6 +55,27 @@ async fn replacing_a_batch_removes_the_old_codes_of_that_user_only(pool: PgPool)
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_replacement_may_reuse_the_identifier_of_an_old_code(pool: PgPool) {
+    let store = PgTwoFactorStore::new(pool);
+    store
+        .replace_recovery_codes("u1", &batch("u1"))
+        .await
+        .unwrap();
+    let mut reused = code("u1-c1", "u1");
+    reused.code_hash = "hash-new".to_owned();
+
+    store
+        .replace_recovery_codes("u1", &[reused.clone(), code("u1-c2", "u1")])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        store.find_recovery_codes("u1").await.unwrap(),
+        vec![reused, code("u1-c2", "u1")]
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_failed_replacement_keeps_the_old_batch(pool: PgPool) {
     let store = PgTwoFactorStore::new(pool);
     store

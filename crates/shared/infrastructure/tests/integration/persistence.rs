@@ -352,9 +352,10 @@ async fn a_cached_statement_still_works_after_the_server_connection_was_lost() {
     // Only the backend of this very transaction is ended: behind the pooler a server connection that
     // was used before may serve another test by now.
     let mut work = UnitOfWork::begin(&pool).await.unwrap();
-    let _answer = sqlx::query("SELECT pg_terminate_backend(pg_backend_pid())")
+    let answer = sqlx::query("SELECT pg_terminate_backend(pg_backend_pid())")
         .execute(work.connection())
         .await;
+    assert!(answer.is_err(), "the backend must be ended: {answer:?}");
     drop(work);
 
     let (echoed, _process) = in_a_transaction(&pool, 2).await;

@@ -54,6 +54,11 @@ impl MailOutbox {
 
     /// Appends `intents` on the connection of a unit of work, due at `now`.
     ///
+    /// `record_key` is the key of the records that the mails belong to (the id of the user): it is
+    /// stored on every row, so that the mail of an account is found and erased by it whatever
+    /// the order in which the unit of work wrote the event of the mail, and whether an event was
+    /// written at all (a resent confirmation has none).
+    ///
     /// The rows exist when the unit of work commits and not at all when it rolls back. An intent
     /// that is already there (same event, type, subscriber and role) is left as it is.
     ///
@@ -64,10 +69,11 @@ impl MailOutbox {
         &self,
         connection: &mut PgConnection,
         intents: &[MailIntent],
+        record_key: &str,
         now: SystemTime,
     ) -> Result<(), AppendError> {
         for intent in intents {
-            self.insert(connection, intent, OffsetDateTime::from(now))
+            self.insert(connection, intent, record_key, OffsetDateTime::from(now))
                 .await?;
         }
         Ok(())
@@ -77,6 +83,7 @@ impl MailOutbox {
         &self,
         connection: &mut PgConnection,
         intent: &MailIntent,
+        record_key: &str,
         now: OffsetDateTime,
     ) -> Result<(), AppendError> {
         let sealed = self
@@ -85,8 +92,7 @@ impl MailOutbox {
         sqlx::query(
             "INSERT INTO mail_deliveries (id, event_id, event_type, subscriber, role, message_id, \
              token_kind, token_hash, payload, next_attempt_at, created_at, updated_at, record_key) \
-             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9, \
-             (SELECT record_key FROM outbox_messages WHERE id = $1 AND event_type = $2)) \
+             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9, $10) \
              ON CONFLICT (event_id, event_type, subscriber, role) DO NOTHING",
         )
         .bind(intent.key.event_id.as_uuid())
@@ -98,6 +104,7 @@ impl MailOutbox {
         .bind(intent.token.as_ref().map(|token| token.hash.as_str()))
         .bind(sealed)
         .bind(now)
+        .bind(record_key)
         .execute(&mut *connection)
         .await?;
         Ok(())

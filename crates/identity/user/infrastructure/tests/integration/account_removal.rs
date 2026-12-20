@@ -408,6 +408,50 @@ async fn of_two_parallel_removals_exactly_one_writes_the_event(pool: PgPool) {
     assert_eq!(count(&pool, "outbox_messages").await, 1);
 }
 
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn rows_that_a_writer_commits_while_the_removal_waits_for_the_user_row_are_removed_too(
+    pool: PgPool,
+) {
+    let stack = stack(pool.clone());
+    let owner = populated(&pool, 1, EMAIL).await;
+    let owner_id = owner.id().to_string();
+    let mut writer = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+        .bind(owner.id().as_uuid())
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let remover = stack.remover.clone();
+    let removing = tokio::spawn(async move { remover.remove(&removal(owner), &[]).await });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        !removing.is_finished(),
+        "the removal waits for the row lock"
+    );
+
+    sqlx::query(
+        "INSERT INTO pending_two_factor (id, user_id, created_at, expires_at) \
+         VALUES ('late-pending', $1, now(), now() + interval '1 hour')",
+    )
+    .bind(&owner_id)
+    .execute(&mut *writer)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO recovery_codes (id, user_id, code_hash) VALUES ('late-code', $1, 'hash')",
+    )
+    .bind(&owner_id)
+    .execute(&mut *writer)
+    .await
+    .unwrap();
+    writer.commit().await.unwrap();
+
+    removing.await.unwrap().unwrap();
+    assert_eq!(count(&pool, "users").await, 0);
+    assert_eq!(count(&pool, "pending_two_factor").await, 0);
+    assert_eq!(count(&pool, "recovery_codes").await, 0);
+}
+
 #[test]
 fn a_transaction_of_another_adapter_is_not_a_postgres_transaction() {
     struct Foreign;

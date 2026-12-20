@@ -1,9 +1,14 @@
 //! PostgreSQL access: the pool, the unit of work and the migrations embedded in the binary.
 //!
 //! Every adapter of this module is safe behind `PgBouncer` in transaction mode (`make pooler-safety`
-//! checks the sources): no session state and no advisory lock. The statement cache of the pool is on
-//! and relies on the prepared-statement tracking of `PgBouncer` 1.21 and later
-//! (`max_prepared_statements`); no source runs `PREPARE` or `DEALLOCATE` itself.
+//! checks the sources): no source runs `SET`, `PREPARE`, `DEALLOCATE` or an advisory lock, so no
+//! adapter depends on the state of a session. Two settings of the pool do reach the pooler:
+//!
+//! - the three timeouts of the pool (`statement_timeout`, `lock_timeout`,
+//!   `idle_in_transaction_session_timeout`) travel as startup options, which `PgBouncer` accepts
+//!   only when `track_extra_parameters` of the pooler lists all three;
+//! - the statement cache of the pool is on and relies on the prepared-statement tracking of
+//!   `PgBouncer` 1.21 and later (`max_prepared_statements`).
 
 pub mod backlog;
 pub mod migrator;

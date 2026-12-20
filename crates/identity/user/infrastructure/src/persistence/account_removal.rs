@@ -22,13 +22,18 @@ use user_domain::user::User;
 use super::sessions::revoke_on;
 use crate::cache::CachedUserRepository;
 
-/// The row of the user and the tables that hold only data of the user, in one round trip. The
-/// statement of the user row takes its lock, so of two parallel deletions exactly one counts a
-/// removed row; the other answers 0 and its transaction is dropped, which undoes the rest.
-const DELETE_ROWS: &str = "WITH removed AS (DELETE FROM users WHERE id = $1 RETURNING id), \
-    pending AS (DELETE FROM pending_two_factor WHERE user_id = $2), \
-    codes AS (DELETE FROM recovery_codes WHERE user_id = $2) \
+/// The row of the user. The statement takes its lock, so of two parallel deletions exactly one
+/// counts a removed row; the other answers 0 and its transaction is dropped, which undoes the rest.
+const DELETE_USER: &str = "WITH removed AS (DELETE FROM users WHERE id = $1 RETURNING id) \
     SELECT count(*) FROM removed";
+
+/// The tables that hold only data of the user, in one statement of their own. It is a later
+/// statement than [`DELETE_USER`] on purpose: a statement of `READ COMMITTED` takes its snapshot
+/// when it starts, so it sees what a concurrent writer committed while the user row was locked
+/// (a pending second-factor step, a recovery code), which a single statement with the user
+/// delete would miss.
+const DELETE_OWNED: &str = "WITH pending AS (DELETE FROM pending_two_factor WHERE user_id = $1) \
+    DELETE FROM recovery_codes WHERE user_id = $1";
 
 /// The transaction of a deletion, as the cleanups written for PostgreSQL see it.
 ///
@@ -116,14 +121,17 @@ impl PgAccountRemover {
         let id = removal.user.id();
         let user_id = id.to_string();
         let connection = transaction.connection();
-        let removed: i64 = sqlx::query_scalar(DELETE_ROWS)
+        let removed: i64 = sqlx::query_scalar(DELETE_USER)
             .bind(id.as_uuid())
-            .bind(&user_id)
             .fetch_one(&mut *connection)
             .await?;
         if removed == 0 {
             return Err(RowsError::Gone);
         }
+        sqlx::query(DELETE_OWNED)
+            .bind(&user_id)
+            .execute(&mut *connection)
+            .await?;
         revoke_on(
             connection,
             &user_id,

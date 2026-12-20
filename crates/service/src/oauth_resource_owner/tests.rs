@@ -106,6 +106,15 @@ impl SessionStore for Sessions {
         Ok(false)
     }
 
+    async fn rotate_refresh_token(
+        &self,
+        _old_token_hash: &str,
+        _new_token: &RefreshToken,
+        _at: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        Ok(false)
+    }
+
     async fn mark_grace_used_if_eligible(
         &self,
         _token_hash: &str,

@@ -327,6 +327,16 @@ async fn a_token_whose_user_id_is_not_a_canonical_uuid_matches_nobody_and_raises
             .unwrap();
 
         assert!(!confirmed, "{user_id}");
+        assert_eq!(
+            count(&pool, "SELECT COUNT(*) FROM confirmation_tokens").await,
+            1,
+            "{user_id}: the token stays"
+        );
+        assert_eq!(
+            count(&pool, "SELECT COUNT(*) FROM outbox_messages").await,
+            0,
+            "{user_id}: no event is written"
+        );
         sqlx::query("DELETE FROM users")
             .execute(&pool)
             .await
