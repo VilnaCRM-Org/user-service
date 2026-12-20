@@ -14,8 +14,7 @@ load test_helper
 # bats file_tags=tests
 
 # The CI switch MUTANTS_IN_PLACE of the caller (NFR40), read here because setup() unsets every Make variable of the
-# caller. The G15 test passes it on: the hosted job sets it, so cargo-mutants builds in the checkout whose target/
-# the Rust cache restores; locally it is unset, so cargo-mutants builds in a scratch copy, as `make ci` does.
+# caller. The on-demand G15 test passes it on; when it is unset, cargo-mutants builds in a scratch copy.
 CALLER_MUTANTS_IN_PLACE="${MUTANTS_IN_PLACE-}"
 
 setup() {
@@ -240,6 +239,8 @@ dev_sql() {
 
 # bats test_tags=slow
 @test "G15: a function whose tests miss a mutant makes mutation-tests-diff fail with a MISSED line" {
+  # On demand only: mutation testing is no gate of make ci or of the pull-request pipeline (owner decision 2026-12-20).
+  [[ "${RUN_MUTATION_TESTS-}" == 1 ]] || skip 'on-demand mutation test: set RUN_MUTATION_TESTS=1'
   require_docker
   require_command cargo-mutants
   local status_before

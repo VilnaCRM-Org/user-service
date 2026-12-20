@@ -17,12 +17,12 @@ description: Use when writing, running or debugging tests at any level.
 - `make e2e-tests` runs the Gherkin scenarios under `features/`.
 - `make setup-test-db` drops, creates and migrates the test database.
 - `make tests-with-coverage` runs the unit and integration suites once under instrumentation and enforces the coverage floor.
-- `make mutation-tests-diff` mutates the code changed against the base ref.
+- `make mutation-tests-diff` mutates the code changed against the base ref. It runs on demand and in the weekly schedule; it is no gate of `make ci` or of a pull request.
 - `make bats` runs the Makefile tests under `tests/CLI/bats/`.
 
 ## Rules
 
-- Run by risk: unit tests first, then integration, then end-to-end, then coverage and mutation.
+- Run by risk: unit tests first, then integration, then end-to-end, then coverage; run mutation on demand.
 - Unit tests sit in a `tests.rs` file next to the module, never inline; shared fakes and builders live in `tests/support/`.
 - Every branch of production code needs a test that fails when the branch is mutated; a surviving mutant means a missing assertion, not an exclusion.
 - Never add a coverage exclusion, skip a test or weaken an assertion to obtain a pass.

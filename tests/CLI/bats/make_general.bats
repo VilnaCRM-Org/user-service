@@ -134,13 +134,13 @@ run_hook() {
   assert_equal "${listed}" "${block}"
 }
 
-@test "make -n ci shows the seven stages in order" {
+@test "make -n ci shows the six stages in order" {
   run make -n ci
   assert_success
   # shellcheck disable=SC2016 # the dollar sign belongs to the recipe text
-  assert_line 'for stage in ci-preflight ci-static-analysis ci-tests ci-contracts ci-mutation ci-delivery ci-cli; do make --no-print-directory $stage; done'
+  assert_line 'for stage in ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery ci-cli; do make --no-print-directory $stage; done'
   # The first gate of every stage, in the order of the stages.
-  local gates=(validate-configuration format-check setup-test-db validate-contract-snapshots mutation-tests-diff build-prod-image bats)
+  local gates=(validate-configuration format-check setup-test-db validate-contract-snapshots build-prod-image bats)
   local previous=0 gate line
   for gate in "${gates[@]}"; do
     line="$(awk -v gate="make --no-print-directory ${gate}" '$0 == gate {print NR; exit}' <<<"${output}")"
@@ -580,7 +580,7 @@ PROBE
     bash -c "source tests/CLI/bats/test_helper.bash && isolate_make_environment && make --no-print-directory -f Makefile -f \"\$1\" probe" \
     _ "${tmp}/probe.mk"
   assert_success
-  assert_line 'outer: BATS_ARGS=[] BATS_PATH=[tests/CLI/bats] CI_STAGES=[ci-preflight ci-static-analysis ci-tests ci-contracts ci-mutation ci-delivery ci-cli] DEPS=[database valkey kafka kafka-init mailpit minio minio-init flags] base_ref=[origin/main]'
+  assert_line 'outer: BATS_ARGS=[] BATS_PATH=[tests/CLI/bats] CI_STAGES=[ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery ci-cli] DEPS=[database valkey kafka kafka-init mailpit minio minio-init flags] base_ref=[origin/main]'
   assert_line 'kept: BUILD_IMAGE=[0] DOCKER=[/nonexistent/docker] DOCKER_COMPOSE=[nonexistent compose] APP_IMAGE=[a:b] DEV_IMAGE=[c:d] LOAD_TEST_PROJECT=[lp]'
   assert_line 'kept: COMPOSE_PROJECT_NAME=[cpn] RUN_IN_CONTAINER=[1] DB_PORT=[1111] VALKEY_PORT=[2222]'
   assert_line 'flags: [] level=[0]'

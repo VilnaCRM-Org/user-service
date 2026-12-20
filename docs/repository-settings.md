@@ -21,11 +21,11 @@ A service that adds pull-request workflows of its own lists their jobs in a seco
 
 Every pull-request workflow runs on pull requests to `main` and on pushes to `main`. The tables name every job by its id, with the check name that GitHub shows in brackets. Mark the jobs in the column "Required" as required status checks of the branch protection of `main`.
 
-A job that is skipped counts as passing for a required check. This is intended for a documentation-only change: jobs that depend on the change detection (the "code" jobs) are skipped for a documentation-only change. Every job is a "code" job except the `changes` job itself, the aggregators `mutation-tests` and `bats` (they always run and pass when their matrix was skipped), and `secrets-scan`, `lint-repo`, `invariants`, `docs-check`, `title` and `validate-configuration`, which run for every change. The job `title` is also skipped for Dependabot pull requests and for pull requests labelled `template_sync`. A job that has nothing to do reports why in its log.
+A job that is skipped counts as passing for a required check. This is intended for a documentation-only change: jobs that depend on the change detection (the "code" jobs) are skipped for a documentation-only change. Every job is a "code" job except the `changes` job itself, the aggregator `bats` (they always run and pass when their matrix was skipped), and `secrets-scan`, `lint-repo`, `invariants`, `docs-check`, `title` and `validate-configuration`, which run for every change. The job `title` is also skipped for Dependabot pull requests and for pull requests labelled `template_sync`. A job that has nothing to do reports why in its log.
 
 The `changes` job of each workflow is a required check too, under a name of its own ("Changes (Quality)", "Changes (Tests)" and so on). This is what makes a failure of the change detection block the merge: when `changes` fails or is cancelled, every code job that needs it is skipped, and the skipped jobs would count as passing, so the red `changes` check is the only signal left. The names are unique because a required check is matched by name: seven checks called "Changes" would all be satisfied by any one of them.
 
-The matrix jobs have an aggregator job with a fixed name. The aggregator is the required check, because the names of the matrix jobs depend on the number of shards and groups: mark `mutation-tests` and `bats`, never `mutation-shard` and `bats-group`.
+The matrix jobs have an aggregator job with a fixed name. The aggregator is the required check, because the names of the matrix jobs depend on the number of shards and groups: mark `bats`, never `bats-group`.
 
 ### `quality.yml` (Quality)
 
@@ -51,9 +51,6 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 | `changes` | Changes (Tests) | none | yes |
 | `tests` | Tests and coverage | G11, G12, G14 | yes |
 | `e2e-tests` | End-to-end tests | G13 | yes |
-| `mutation-plan` | Mutation plan | none (sizes the matrix) | no |
-| `mutation-shard` | Mutation shard k/n | G15 (one shard) | no |
-| `mutation-tests` | Mutation tests | G15 (aggregator) | yes |
 | `bats-group` | Bats: group | G16 (one group) | no |
 | `bats` | Makefile tests (Bats) | G16 (aggregator) | yes |
 
@@ -119,7 +116,6 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 
 The jobs that are not required have a reason:
 
-- `mutation-plan` sizes the matrix of the mutation run and `mutation-shard` is one slice of it; their aggregator `mutation-tests` fails when any shard fails.
 - `bats-group` is one of six groups of the Bats suite; its aggregator `bats` fails when any group fails.
 - `clippy-sarif-upload` and `codeql` publish findings to code scanning. They are not gates, and they are skipped where code scanning is not available (see [Code scanning](#code-scanning)).
 

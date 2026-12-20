@@ -105,106 +105,6 @@ jobs:
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
-  mutation-plan:
-    name: Mutation plan
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      count: ${{ steps.plan.outputs.count }}
-      shards: ${{ steps.plan.outputs.shards }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache-shared-key: mutation-in-place
-          cache-save-if: false
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: cargo-mutants@27.1.0
-          fallback: none
-      - id: plan
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: scripts/ci/mutation-plan.sh >> "$GITHUB_OUTPUT"
-
-  mutation-shard:
-    name: Mutation shard ${{ matrix.shard }}
-    needs: [changes, mutation-plan]
-    if: needs.changes.outputs.code == 'true' && needs.mutation-plan.outputs.count != '0'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
-    env:
-      EVENT_NAME: ${{ github.event_name }}
-      BASE_REF: ${{ github.base_ref }}
-      SHARD: ${{ matrix.shard }}
-      # cargo-mutants builds in the checkout, whose target/ the Rust cache restores and saves (NFR40).
-      MUTANTS_IN_PLACE: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache-shared-key: mutation-in-place
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && matrix.index == 1 }}
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.151
-          fallback: none
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: sqlx-cli@0.9.0
-          fallback: cargo-binstall
-      - if: ${{ env.EVENT_NAME == 'pull_request' }}
-        run: make mutation-tests-diff base_ref="origin/$BASE_REF" MUTANTS_SHARD="$SHARD"
-      - if: ${{ env.EVENT_NAME != 'pull_request' }}
-        run: make mutation-tests MUTANTS_SHARD="$SHARD"
-      - if: ${{ always() }}
-        run: |
-          # NFR40: compile units of third-party crates in this shard's cargo-mutants builds, 0 on a warm rerun.
-          if [ -d mutants.out/log ]; then
-            count=$(cat mutants.out/log/*.log | sed 's/\x1b\[[0-9;]*m//g' | grep -E '^[[:space:]]+Compiling ' | grep -vc '(/' || true)
-            echo "Third-party crates compiled by cargo-mutants in this shard: ${count}"
-          fi
-      - if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mutants-${{ matrix.index }}
-          path: mutants.out/
-      - if: ${{ failure() }}
-        run: docker compose logs --no-color
-
-  mutation-tests:
-    name: Mutation tests
-    needs: [changes, mutation-plan, mutation-shard]
-    if: ${{ always() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - env:
-          RESULTS: ${{ needs.changes.result }} ${{ needs.mutation-plan.result }} ${{ needs.mutation-shard.result }}
-        run: |
-          for result in $RESULTS; do
-            case "$result" in
-              success | skipped) ;;
-              *)
-                echo "A mutation job ended with: $RESULTS" >&2
-                exit 1
-                ;;
-            esac
-          done
-
   bats-group:
     name: "Bats: ${{ matrix.group }}${{ matrix.part && format(' {0}', matrix.part) || '' }}"
     needs: changes
@@ -233,8 +133,6 @@ jobs:
       APP_IMAGE: service-under-test:prod
       DEV_IMAGE: service-under-test:dev
       BUILD_IMAGE: '0'
-      # The G15 test of the tests group runs cargo-mutants in the checkout, whose target/ the Rust cache restores.
-      MUTANTS_IN_PLACE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -242,13 +140,11 @@ jobs:
           fetch-depth: 0
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1 # zizmor: ignore[cache-poisoning] images are loaded locally, never pushed
         with:
-          # The tests group has a key of its own since its G15 test builds in place: rust-cache saves nothing on an
-          # exact key hit, and the entry of the old key holds no build of that selection.
-          cache-shared-key: ${{ matrix.group == 'tests' && 'bats-tests-in-place' || format('bats-{0}', matrix.group) }}
+          cache-shared-key: ${{ format('bats-{0}', matrix.group) }}
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
-          tool: cargo-nextest@0.9.151,cargo-llvm-cov@0.9.1,cargo-mutants@27.1.0,cargo-deny@0.20.2,cargo-shear@1.14.0,cargo-hack@0.6.46,taplo@0.10.0,typos@1.52.0,zizmor@1.32.0
+          tool: cargo-nextest@0.9.151,cargo-llvm-cov@0.9.1,cargo-deny@0.20.2,cargo-shear@1.14.0,cargo-hack@0.6.46,taplo@0.10.0,typos@1.52.0,zizmor@1.32.0
           fallback: none
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:

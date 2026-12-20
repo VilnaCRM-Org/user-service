@@ -16,7 +16,7 @@ The targets of `make/service.mk`: what this service adds to the template. Class,
 | `pooler-safety` | HOST | none | no | Fail when SQL in the sources or migrations needs session state behind a transaction pooler |
 | `routes-drift` | TOOL | none | no | Fail when `deploy/routes/user-service.json` differs from the routes that the router serves |
 | `secret-isolation` | HOST | none | no | Fail when a pull-request job has a write token, a secret or persisted credentials, or a job with a secret has no Environment (`scripts/service/secret-isolation.py`) |
-| `service-checks` | HOST + TOOL | Docker, network access, the service build | yes (stage 6) | Run `pooler-safety`, `migration-lint`, `no-emf`, `no-legacy`, `secret-isolation`, `flags-lint`, `check-gate-lanes`, `helm-test`, `observability-lint` and `routes-drift` in this order and stop at the first failure; the job `service-checks` of `service.yml` runs it |
+| `service-checks` | HOST + TOOL | Docker, network access, the service build | yes (stage 5) | Run `pooler-safety`, `migration-lint`, `no-emf`, `no-legacy`, `secret-isolation`, `flags-lint`, `check-gate-lanes`, `helm-test`, `observability-lint` and `routes-drift` in this order and stop at the first failure; the job `service-checks` of `service.yml` runs it |
 
 `pooler-safety` and `migration-lint` run `scripts/service/pooler-safety.py` and `scripts/service/migration-lint.py`, which take optional paths and print `file:line: reason` for every violation (exit status 1; 2 for an unknown path).
 
@@ -35,4 +35,4 @@ The targets of `make/service.mk`: what this service adds to the template. Class,
 
 `no-legacy` fails on a `*.php`, `composer.*`, `symfony.lock`, `phpunit.xml*`, `phpstan*.neon` or `deptrac.yaml` file and on a line that names the stack of the PHP service (`NO_LEGACY_PATTERN` in `make/service.mk`). It has no exception list: `NO_LEGACY_OUT_OF_SCOPE` names only third-party data (the public suffix list), the planning folders, the changelog, the PHP feature files, `make/service.mk` and the two make-target pages (they name the target `no-emf`), which are history or hold the pattern, a test fixture of the architecture gate and the passkeys migration (an applied migration is immutable).
 
-`service-checks` is a gate of `make ci` (stage 6) and the only command of the job `service-checks` in `service.yml`.
+`service-checks` is a gate of `make ci` (stage 5) and the only command of the job `service-checks` in `service.yml`.
