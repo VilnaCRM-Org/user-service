@@ -161,6 +161,20 @@ pub(crate) async fn database_url(pool: &sqlx::PgPool) -> String {
     format!("{server}/{name}")
 }
 
+/// The URL of the database of a `#[sqlx::test]` over a direct connection, which is what `migrate`
+/// accepts: with `make integration-tests-pooler` the URL of the suite names the pooler port, so
+/// the port of the database (`DB_PORT`) takes its place.
+pub(crate) async fn direct_database_url(pool: &sqlx::PgPool) -> String {
+    let url = database_url(pool).await;
+    let port = |name: &str| from_environment(name).and_then(|value| value.into_string().ok());
+    match (port("POOLER_PORT"), port("DB_PORT")) {
+        (Some(pooler), Some(direct)) => {
+            url.replacen(&format!(":{pooler}/"), &format!(":{direct}/"), 1)
+        }
+        _ => url,
+    }
+}
+
 /// A listener on a free loopback port that accepts connections (the kernel does) and never
 /// answers: the peer connects and then waits.
 #[expect(

@@ -14,10 +14,10 @@ use std::str::FromStr as _;
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 /// What a DNS label of the host contains when it stands for the pooler: the compose service
-/// `pooler`, the CloudNativePG `<cluster>-pooler-rw` services and the usual `pgbouncer`.
+/// `pooler`, the `CloudNativePG` `<cluster>-pooler-rw` services and the usual `pgbouncer`.
 const POOLER_MARKERS: [&str; 2] = ["pooler", "pgbouncer"];
 
-/// The port PgBouncer listens on by default.
+/// The port `PgBouncer` listens on by default.
 const POOLER_PORT: u16 = 6432;
 
 /// Why a URL cannot be used to migrate.
@@ -32,7 +32,7 @@ pub enum MigrationUrlError {
 }
 
 /// Whether `url` goes through the pooler: a DNS label of its host contains `pooler` or
-/// `pgbouncer` (in any letter case), or its port is 6432, the port of PgBouncer.
+/// `pgbouncer` (in any letter case), or its port is 6432, the port of `PgBouncer`.
 ///
 /// # Errors
 ///

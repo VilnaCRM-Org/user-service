@@ -382,12 +382,12 @@ async fn a_pool_without_a_statement_cache_still_works() {
 
 /// Statements that differ in their number of parameters, the shape that a pooler which does not
 /// track a statement answers with 08P01 ("bind message supplies N parameters, but prepared
-/// statement requires M").
-const BURST_STATEMENTS: [&str; 4] = [
-    "SELECT $1::int",
-    "SELECT $1::int + $2::int",
-    "SELECT $1::int + $2::int + $3::int",
-    "SELECT $1::int + $2::int + $3::int + $4::int",
+/// statement requires M"), each with its parameter count.
+const BURST_STATEMENTS: [(&str, usize); 4] = [
+    ("SELECT $1::int", 1),
+    ("SELECT $1::int + $2::int", 2),
+    ("SELECT $1::int + $2::int + $3::int", 3),
+    ("SELECT $1::int + $2::int + $3::int + $4::int", 4),
 ];
 
 /// Clients of the burst and statements each of them runs.
@@ -395,20 +395,54 @@ const BURST_CLIENTS: usize = 32;
 const BURST_ITERATIONS: usize = 20;
 
 /// Runs one statement of the burst with `parameters` parameters of value 1, once on the pool and
-/// once inside a transaction, and answers both sums.
-async fn burst_round(pool: &PgPool, parameters: usize) -> Result<(i32, i32), sqlx::Error> {
-    let statement = BURST_STATEMENTS[parameters - 1];
+/// once inside a transaction, and names what went wrong.
+async fn burst_round(
+    pool: &PgPool,
+    statement: &'static str,
+    parameters: usize,
+) -> Result<(), String> {
     let mut pooled = sqlx::query_scalar::<_, i32>(statement);
     let mut in_work = sqlx::query_scalar::<_, i32>(statement);
     for _parameter in 0..parameters {
         pooled = pooled.bind(1_i32);
         in_work = in_work.bind(1_i32);
     }
-    let direct = pooled.fetch_one(pool).await?;
-    let mut work = UnitOfWork::begin(pool).await?;
-    let inside = in_work.fetch_one(work.connection()).await?;
-    work.commit().await?;
-    Ok((direct, inside))
+    let expected = i32::try_from(parameters).unwrap();
+    let direct = pooled
+        .fetch_one(pool)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut work = UnitOfWork::begin(pool)
+        .await
+        .map_err(|error| error.to_string())?;
+    let inside = in_work
+        .fetch_one(work.connection())
+        .await
+        .map_err(|error| error.to_string())?;
+    work.commit().await.map_err(|error| error.to_string())?;
+    if (direct, inside) == (expected, expected) {
+        return Ok(());
+    }
+    Err(format!(
+        "{parameters} parameters answered {direct} and {inside}"
+    ))
+}
+
+/// One client of the burst: its rounds start at its own statement, so that every statement meets
+/// every other one on the shared server connections.
+async fn burst_client(pool: PgPool, client: usize) -> Vec<String> {
+    let mut errors = Vec::new();
+    let rounds = BURST_STATEMENTS
+        .iter()
+        .cycle()
+        .skip(client)
+        .take(BURST_ITERATIONS);
+    for (statement, parameters) in rounds {
+        if let Err(error) = burst_round(&pool, statement, *parameters).await {
+            errors.push(error);
+        }
+    }
+    errors
 }
 
 /// A burst of clients that run parameterised statements of different parameter counts through the
@@ -431,21 +465,7 @@ async fn a_burst_of_clients_with_differing_parameter_counts_meets_no_prepared_st
         let start = std::sync::Arc::clone(&start);
         clients.spawn(async move {
             start.wait().await;
-            let mut errors = Vec::new();
-            for iteration in 0..BURST_ITERATIONS {
-                let parameters = (client + iteration) % BURST_STATEMENTS.len() + 1;
-                match burst_round(&pool, parameters).await {
-                    Ok(sums)
-                        if sums
-                            == (
-                                i32::try_from(parameters).unwrap(),
-                                i32::try_from(parameters).unwrap(),
-                            ) => {}
-                    Ok(sums) => errors.push(format!("{parameters} parameters answered {sums:?}")),
-                    Err(error) => errors.push(error.to_string()),
-                }
-            }
-            errors
+            burst_client(pool, client).await
         });
     }
 

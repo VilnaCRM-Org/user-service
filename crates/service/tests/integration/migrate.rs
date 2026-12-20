@@ -8,7 +8,9 @@ use shared_infrastructure::persistence::migrator::MIGRATOR;
 use sqlx::PgPool;
 use tokio::time::Instant;
 
-use crate::support::{DEAD_DATABASE_URL, Scratch, database_url, silent_listener, stderr, stdout};
+use crate::support::{
+    DEAD_DATABASE_URL, Scratch, direct_database_url, silent_listener, stderr, stdout,
+};
 
 /// What a process start and the output handling may add to a wait that is bounded by its timeout.
 const MARGIN: Duration = Duration::from_millis(700);
@@ -31,7 +33,7 @@ fn embedded() -> usize {
 
 #[sqlx::test(migrations = false)]
 async fn migrate_applies_every_migration_once_and_nothing_the_second_time(pool: PgPool) {
-    let url = database_url(&pool).await;
+    let url = direct_database_url(&pool).await;
     let scratch = Scratch::new();
 
     let first = scratch.run(&["migrate"], &[("DATABASE_URL", &url)]);
@@ -51,7 +53,7 @@ async fn migrate_applies_every_migration_once_and_nothing_the_second_time(pool: 
 
 #[sqlx::test(migrations = false)]
 async fn revert_walks_back_every_applied_migration_and_then_has_nothing_to_revert(pool: PgPool) {
-    let url = database_url(&pool).await;
+    let url = direct_database_url(&pool).await;
     let scratch = Scratch::new();
     let variables = [("DATABASE_URL", url.as_str())];
     assert!(scratch.run(&["migrate"], &variables).status.success());
@@ -71,7 +73,7 @@ async fn revert_walks_back_every_applied_migration_and_then_has_nothing_to_rever
 
 #[sqlx::test(migrations = false)]
 async fn revert_on_a_database_that_was_never_migrated_has_nothing_to_revert(pool: PgPool) {
-    let url = database_url(&pool).await;
+    let url = direct_database_url(&pool).await;
 
     let output = Scratch::new().run(&["migrate", "revert"], &[("DATABASE_URL", &url)]);
 
