@@ -38,7 +38,7 @@ Owner column: **this session** means a commit of this branch; **pool & delete ow
 | H3 | High | Outbox relay holds a transaction with `FOR UPDATE` across the Kafka publish: a stall pins the xmin horizon and blocks vacuum | Static before the fix. After: no idle-in-transaction backend, `backend_xid`/`backend_xmin` NULL during an 18 s broker stall; claim 4.2 ms, selection 3.7 → 0.57 ms | Leased claim (owner decision of 2026-12-20); see the relay section | fixed: 804ceaeb |
 | H4 | High (assumed) | The production Pooler may drop the `options` startup parameter and leave `statement_timeout` at 0 | Compose honours it (`SHOW statement_timeout` = 1500ms through the pooler); the prod Pooler is not in the repository | Pooler parameters and the deploy smoke check in `docs/operations.md` | documented, ab97e197 (this session); platform owner must apply |
 | H5 | High | No connection budget: defaults of 10 per role against an assumed `max_client_conn` 100 | 110 clients steady, 150 on a rollout surge (assumed CloudNativePG defaults); now 64 and 82 | `database.maxConnections` per role in the chart, Pooler sizing in the docs | 24ea70fe, ab97e197 (this session) |
-| H6 | High | `lock_timeout` and `idle_in_transaction_session_timeout` are set nowhere; `options` carried them to the compose pooler as `FATAL: unsupported startup parameter` | Live on PgBouncer 1.26.2 before the change | Pooler tracks them now in compose; server backstop documented; the pool sends `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout` as startup options | 24cf3a5f (this session); pool: 10f36a8f (fixed) |
+| H6 | High | `lock_timeout` and `idle_in_transaction_session_timeout` are set nowhere; `options` carried them to the compose pooler as `FATAL: unsupported startup parameter` | Live on PgBouncer 1.26.2 before the change | Pooler tracks them now in compose; server backstop documented; the pool sends `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout` as startup options. **Fixed in code, open as a deployment prerequisite:** the production Pooler is outside this repository, and until its `track_extra_parameters` lists all three (or an equivalent), PgBouncer refuses every connection with `unsupported startup parameter in options` | 24cf3a5f (this session); pool: 10f36a8f (fixed in code); **prerequisite open** until the platform owner applies the Pooler parameters and the smoke check of `docs/operations.md` passes |
 | H7 | High | Statement cache 0 behind PgBouncer in transaction mode: sqlx sends unnamed prepared statements that the pooler does not track, so a burst of clients meets `08P01` ("bind message supplies N parameters, but prepared statement \"\" requires M") and `26000` ("unnamed prepared statement does not exist") | Found during this review. 40-client burst with capacity 0: both errors; with the cache on (default 100, named statements, PgBouncer 1.26.2 `max_prepared_statements`): 0 errors. The burst test through the compose pooler with capacity 0: 486 errors in 1,280 rounds | Cache re-enabled (58d35cd2); `DATABASE_STATEMENT_CACHE_CAPACITY=0` is a configuration error for a URL that goes through the pooler, at startup and in `service check-config` (ec7f804c); burst test `a_burst_of_clients_with_differing_parameter_counts_meets_no_prepared_statement_error` in the pooler suite (ebbb34f4); deploy requirement in `docs/operations.md`: PgBouncer 1.21 or later and `max_prepared_statements` at least the capacity | fixed (this session) |
 | M1 | Medium | Mail lease-expiry sweep runs before every claim and costs O(pending) | 27.1 (cold) / 7.1 generic at 4k pending; 0.13 with a lease index that turns claims non-HOT | Throttle the sweep (at most once per 10 s); no index | routed to pool & delete owner; still open: `take` in `mail/store.rs` runs the sweep before every claim |
 | M2 | Medium | `backlog_mail_failed` seq-scans `mail_deliveries` on every probe | 41.9 / 35.9 (custom / generic, 800k rows) → 0.64 / 0.96 (index-only scan, 264 kB partial index); the 76-statement run saw 66 / 88 → 1.2 | `CREATE INDEX CONCURRENTLY mail_deliveries_failed_idx … WHERE status = 'failed'` | 4e445076 (this session) |
@@ -62,25 +62,41 @@ Owner column: **this session** means a commit of this branch; **pool & delete ow
 
 ### One pool builder
 
-Every role calls `connect_lazy` in `crates/shared/infrastructure/src/persistence/pool.rs`. It sets the statement cache (`DATABASE_STATEMENT_CACHE_CAPACITY`, default 100; `0` is refused behind the pooler), a `statement_timeout` startup option (`DATABASE_STATEMENT_TIMEOUT`, default 5 s, 1 ms to 24 days), `max_connections` (`DATABASE_MAX_CONNECTIONS`, default 10, range 1 to 100) and `acquire_timeout` (`DATABASE_ACQUIRE_TIMEOUT`, default 2 s). The pool starts lazily, so the service starts while the database is down.
+Every role calls `connect_lazy` in `crates/shared/infrastructure/src/persistence/pool.rs`. It sets the statement cache, the three timeouts as startup options, the pool bounds and lifecycle, and the `application_name`; the values are in the table below. The pool starts lazily, so the service starts while the database is down.
 
 **One pool per process (correction).** The several `connect_lazy` call sites in the web wiring do not mean several pools per pod. Production already used one pool per process: the other `connect_lazy` calls in the web wiring were `None` fallbacks that only test wiring reached, and the measured peak was 6 sockets with `DATABASE_MAX_CONNECTIONS=6`, before and after the change. `ef4e6b2e` removed the fallbacks (the pool is a required field of `Adapters`), and the guard test `bootstrap::tests::each_process_role_builds_exactly_one_pool` fails when a role builds a second pool, so the regression cannot return unnoticed.
 
-| Role (subcommand) | Pool built in | Size now (chart) | Min | Acquire | Idle, lifetime, test on acquire |
-| --- | --- | --- | --- | --- | --- |
-| web (`serve`) | `bootstrap.rs`, one shared pool | 8 | 0 | 2 s | sqlx defaults |
-| outbox relay (`outbox-relay`) | `command/outbox_relay.rs` | 3 | 0 | 2 s | defaults |
-| mail relay (`mail-relay`) | `command/mail_relay.rs` | 3 | 0 | 2 s | defaults |
-| events consumer (`consume`) | `command/consume.rs` | 4 | 0 | 2 s | defaults |
-| reaper (`reap`, CronJob every 5 minutes, overlap forbidden) | `command/reap.rs` | 2 | 0 | 2 s | defaults |
-| `migrate` | `command/migrate.rs`, uses one connection | 1 | 0 | 2 s | defaults |
+| Role (subcommand) | Pool built in | `DATABASE_MAX_CONNECTIONS` (chart `database.maxConnections`) |
+| --- | --- | --- |
+| web (`serve`) | `bootstrap.rs`, one shared pool | 8 (`web`) |
+| outbox relay (`outbox-relay`) | `command/outbox_relay.rs` | 3 (`outboxRelay`) |
+| mail relay (`mail-relay`) | `command/mail_relay.rs` | 3 (`mailRelay`) |
+| events consumer (`consume`) | `command/consume.rs` | 4 (`events`) |
+| reaper (`reap`, CronJob every 5 minutes, overlap forbidden) | `command/reap.rs` | 2 (`reap`) |
+| `migrate` | `command/migrate.rs`, uses one connection | 1 (`migrate`) |
 
-The sizes are `database.maxConnections` in `deploy/helm/user-service/values.yaml` (commit 24ea70fe). Without them every role would default to 10. The sqlx defaults are an idle timeout of 10 minutes, a maximum lifetime of 30 minutes and a liveness check on every acquire.
+The sizes are `database.maxConnections` in `deploy/helm/user-service/values.yaml` (commit 24ea70fe); without them every role would default to 10. Every other pool setting is the same for all six roles, because the chart sets none of them. The values come from the code: the defaults are in `crates/service/src/config.rs` (`database`, `pool_sizes`, `connection_lifetimes`, `server_timeouts`, `statement_timeout`) and `crates/shared/infrastructure/src/persistence/pool.rs` (the `DEFAULT_*` constants), and each is set by the variable in the second column.
+
+| Setting | Variable | Default | Source |
+| --- | --- | --- | --- |
+| Minimum connections | `DATABASE_MIN_CONNECTIONS` | 0 (range 0 to 100, never above the maximum) | `config.rs`, `pool_sizes` |
+| Maximum connections | `DATABASE_MAX_CONNECTIONS` | 10 (range 1 to 100); the chart overrides it per role, see above | `config.rs`, `pool_sizes`; `values.yaml` |
+| Acquire timeout | `DATABASE_ACQUIRE_TIMEOUT` | 2 s | `config.rs`, `database` |
+| Idle timeout | `DATABASE_IDLE_TIMEOUT` | 5 min (range 1 s to 24 h) | `pool.rs`, `DEFAULT_IDLE_TIMEOUT` |
+| Maximum lifetime | `DATABASE_MAX_LIFETIME` | 30 min (range 1 s to 24 h) | `pool.rs`, `DEFAULT_MAX_LIFETIME` |
+| Test before acquire | `DATABASE_TEST_BEFORE_ACQUIRE` | `true`: one liveness round trip per acquisition of an idle connection | `config.rs`, `database` |
+| Statement cache | `DATABASE_STATEMENT_CACHE_CAPACITY` | 100 per connection (range 0 to 1000; 0 is refused behind the pooler) | `pool.rs`, `DEFAULT_STATEMENT_CACHE_CAPACITY` |
+| `statement_timeout` | `DATABASE_STATEMENT_TIMEOUT` | 5 s (1 ms to 24 d) | `config.rs`, `statement_timeout` |
+| `lock_timeout` | `DATABASE_LOCK_TIMEOUT` | 5 s (1 ms to 24 d) | `pool.rs`, `DEFAULT_LOCK_TIMEOUT` |
+| `idle_in_transaction_session_timeout` | `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT` | 30 s (1 ms to 24 d) | `pool.rs`, `DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT` |
+| `application_name` | none | `user-service-<role>` (`web`, `outbox-relay`, `mail-relay`, `events`, `reap`, `migrate`) | `pool.rs`, `connect_lazy_as` |
+
+These are not the sqlx defaults. sqlx would use an idle timeout of 10 minutes, a maximum lifetime of 30 minutes, a liveness check on every acquire and no minimum; this service sets the idle timeout to 5 minutes (`DEFAULT_IDLE_TIMEOUT`, 58d35cd2, 10f36a8f) and keeps the other defaults.
 
 ### Timeouts, application name, TLS
 
 - **`statement_timeout`** is sent as a startup option, not `SET`, so it is pooler-safe and the same for every connection.
-- **`lock_timeout` and `idle_in_transaction_session_timeout`** are sent as startup options since 10f36a8f (defaults 5s and 30s). The compose pooler tracks them (24cf3a5f); the production Pooler must track them too or every connection fails with `unsupported startup parameter in options`. The server settings in [`docs/operations.md`](../../docs/operations.md#server-parameters-cloudnativepg-postgresqlparameters) (`idle_in_transaction_session_timeout` 60s) are the backstop, and `ALTER ROLE app SET lock_timeout = '5s'` bounds a lock wait of the application login.
+- **`lock_timeout` and `idle_in_transaction_session_timeout`** are sent as startup options since 10f36a8f (defaults 5s and 30s). The compose pooler tracks them (24cf3a5f); the production Pooler must track them too (`track_extra_parameters` lists `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout`) or PgBouncer refuses every connection with `unsupported startup parameter in options`. **This is a deployment prerequisite and it stays open** until the platform's Pooler carries the parameters and the smoke check of `docs/operations.md` shows the three values through the Pooler; the code side is done, the repository cannot close the platform side. The server settings in [`docs/operations.md`](../../docs/operations.md#server-parameters-cloudnativepg-postgresqlparameters) (`idle_in_transaction_session_timeout` 60s) are the backstop, and `ALTER ROLE app SET lock_timeout = '5s'` bounds a lock wait of the application login.
 - **`application_name`** is `user-service-<role>` since 10f36a8f. It passes through PgBouncer (verified live), so every pod can be told apart in `pg_stat_activity` and `SHOW CLIENTS`.
 - **TLS** is by URL `sslmode` only. Production refuses a `DATABASE_URL` without `require`, `verify-ca` or `verify-full`; the migrate Job URL carries `sslmode` from `migrate.database.sslMode` (default `require`).
 
@@ -151,7 +167,10 @@ Summary of the plans before any fix:
 - Grep results: no `OFFSET`, no `SELECT *`, no query builder, no `lower()`, `LIKE` or `ILIKE` in SQL. `FOR UPDATE` appears in the user, 2FA and password-reset row locks, the outbox relay (without `SKIP LOCKED`, by design: it preserves per-key order), and `FOR UPDATE SKIP LOCKED` in the mail claim and the reaper batches.
 - No N+1 reads. N+1 writes are listed under M6.
 
-Rewrites shipped: `$1::bpchar` for every `CHAR(64)` hash comparison (password reset, email change, the confirmation currency join, and the `auth_refresh_tokens` statements that used `::char(64)`), the guarded uuid comparison for `users.id`, and the partial index of M2. The statements of `confirmations.rs` and the revoke-by-user statements were not changed here.
+Rewrites shipped: `$1::bpchar` for every `CHAR(64)` hash comparison (password reset, email change, the confirmation currency join, and the `auth_refresh_tokens` statements that used `::char(64)`), the guarded uuid comparison for `users.id`, and the partial index of M2. The statements of `confirmations.rs` and the revoke-by-user statements were changed by the optimization session and arrived with the merge:
+
+- **Confirmations (fixed: f3e17796).** `crates/identity/user/infrastructure/src/persistence/confirmations.rs` binds the hash as `$1::bpchar`: `BY_HASH` is `… FROM confirmation_tokens WHERE token_hash = $1::bpchar`, the consume `DELETE` is `DELETE FROM confirmation_tokens WHERE token_hash = $1::bpchar AND expires_at > $2 AND EXISTS (SELECT 1 FROM users WHERE users.id = CASE WHEN confirmation_tokens.user_id ~ '<canonical uuid>' THEN confirmation_tokens.user_id::uuid END AND users.email = confirmation_tokens.email)`, and the resend `UPDATE` ends `WHERE user_id = $6 AND token_hash = $7::bpchar`. Before: 52.5 and 25.6 ms (seq scan); the experiment measured 0.30 and 0.28 ms with `::char(64)`; the shipped `::bpchar` form was not re-measured on the full 76-statement run.
+- **Revoke-by-user (fixed: 159da608).** `sessions.rs` (`REVOKE_BY_USER`) selects the refresh tokens to revoke with `id IN (SELECT id FROM auth_refresh_tokens WHERE session_id IN (SELECT id FROM revoked) UNION SELECT id FROM auth_refresh_tokens WHERE user_id = $1 AND ($2::varchar IS NULL OR session_id <> $2))`, and `credentials_revoker.rs` revokes the OAuth refresh tokens of a user with `identifier IN (SELECT identifier FROM oauth2_refresh_tokens WHERE user_identifier = $1 UNION SELECT identifier FROM oauth2_refresh_tokens WHERE access_token IN (SELECT identifier FROM oauth2_access_tokens WHERE user_identifier = $1))`. The timings (279 → 5.4 ms, 147 → 1.1 ms) are those of the candidate `UNION` rewrite in Appendix A; the merged statements were not re-measured. Client-wide revocation keeps its `OR` form on purpose.
 
 ## 4. Write-heavy tables
 
@@ -235,7 +254,7 @@ One discrepancy between the sources: the connection review recommended `idle_in_
   4. Migration 3 (transactional): `ADD CONSTRAINT … NOT VALID`, then `VALIDATE CONSTRAINT` (`SHARE UPDATE EXCLUSIVE`) as its own step.
 - **`-- no-transaction` convention.** sqlx checks that the file starts with exactly `-- no-transaction`, so the marker is the first bytes of the file. A file with the marker is sent as one simple-protocol query; several statements would become an implicit transaction, in which `CREATE INDEX CONCURRENTLY` refuses to run. So: **one `CONCURRENTLY` statement per file**, and the down file needs the marker too (`DROP INDEX CONCURRENTLY`). A failed concurrent build leaves an `INVALID` index, and `IF NOT EXISTS` then turns a retry into a silent no-op: drop the invalid index first. A long build runs under `DATABASE_STATEMENT_TIMEOUT`: the Helm Job sets 60s, and `SET statement_timeout` cannot share the file, so raise the variable for that run.
 - **Expand-only lint.** `make migration-lint` fails any `DROP`, `RENAME`, `TRUNCATE`, type change, `SET NOT NULL` on an existing column and `NOT NULL` without a default in an `up` migration, because the old version still serves while the new one deploys. That is why this review proposes no `DROP` migration (next section). `make pooler-safety` rejects session state (`SET`) in migrations.
-- **`lock_timeout`.** A migration that needs `ACCESS EXCLUSIVE` should fail fast instead of queueing every later statement behind it. `SET lock_timeout` cannot appear in a migration (`make pooler-safety`), so the direct migration connection should carry it as a startup option (`pool.rs`, routed) or as `ALTER ROLE app SET lock_timeout` on the cluster.
+- **`lock_timeout`.** A migration that needs `ACCESS EXCLUSIVE` should fail fast instead of queueing every later statement behind it. `SET lock_timeout` cannot appear in a migration (`make pooler-safety`), so the direct migration connection should carry it as a startup option (`pool.rs`, fixed: 10f36a8f, `DATABASE_LOCK_TIMEOUT`) or as `ALTER ROLE app SET lock_timeout` on the cluster.
 - Down migrations were exercised only by the repository's apply, revert and apply catalog test and by the new storage test, not on a populated database.
 
 ## Contract-phase follow-up
@@ -266,9 +285,9 @@ These belong to other owners. Rows marked fixed arrived with the merge of the op
 
 | Area | Recommendation | Evidence |
 | --- | --- | --- |
-| `pool.rs`: options (fixed: 10f36a8f) | Add `lock_timeout` and `idle_in_transaction_session_timeout` to the startup `options` only after the production Pooler tracks them; the migrate role (direct connection) can take `lock_timeout=5000` at once. | Compose pooler tracks them (24cf3a5f); without tracking, every connection fails |
+| `pool.rs`: options (fixed in code: 10f36a8f; deployment prerequisite open) | The pool now sends `lock_timeout` and `idle_in_transaction_session_timeout` with `statement_timeout`. The production Pooler must list all three in `track_extra_parameters` before a release that contains 10f36a8f is rolled out; the migrate role (direct connection) is not affected. | Compose pooler tracks them (24cf3a5f); without tracking, every connection fails |
 | `pool.rs`: `application_name` (fixed: 10f36a8f) | `user-service-<role>` from the subcommand (`web`, `outbox-relay`, `mail-relay`, `events`, `reap`, `migrate`). | Passes through PgBouncer, verified live |
-| `pool.rs`: lifecycle (fixed: 58d35cd2, 10f36a8f; `test_before_acquire` is configurable) | `test_before_acquire(false)` (a round trip per acquire), `idle_timeout` 5 min, `max_lifetime` 30 min (below the pooler `server_lifetime` 3600 s). | sqlx defaults are 10 min, 30 min and on |
+| `pool.rs`: lifecycle (fixed: 58d35cd2, 10f36a8f; `test_before_acquire` is configurable) | `idle_timeout` 5 min and `max_lifetime` 30 min (below the pooler `server_lifetime` 3600 s) are the defaults; `test_before_acquire` defaults to `true`, and `DATABASE_TEST_BEFORE_ACQUIRE=false` removes the round trip per acquire. | sqlx defaults are 10 min, 30 min and on; see the table in section 1 |
 | `pool.rs`: statement cache and the generic-plan trap | The cache can be re-enabled on PgBouncer 1.26.2 with a capacity at or below `max_prepared_statements` (100 locally, 200 in production). **Do not enable it before the partial-index statements carry `AND normalized_email <> ''`** (L2): as a generic plan, `users_by_any_case` goes from 0.54 ms to 72 ms and `users_address_taken` from 0.14 ms to 58 ms (Parallel Seq Scan of 1M users). Planning costs 0.1 to 1.8 ms per call without the cache, so the cache is worth having once L2 is closed. The cache was enabled by owner decision of 2026-12-20 (58d35cd2) while L2 stays open, and turning it off again is no option behind the pooler (H7). | Appendix A, generic column |
 | `pool.rs`: `plan_cache_mode` | The pooler tracks it (40601475), so the pool can send `plan_cache_mode=force_custom_plan` as a startup option as a safe default when the cache is on. | `pgbouncer.ini` |
 | `confirmations.rs` (fixed: f3e17796) | `BY_HASH`: `token_hash = $1::bpchar` (52 ms → 0.07 ms); the consume `DELETE`: `token_hash = $1::bpchar` and the uuid-guarded join (25.6 ms → 0.06 ms); the `UPDATE … WHERE user_id = $6 AND token_hash = $7` with `$7::bpchar`; tests with a 65-character hash and a non-uuid `user_id`. | `evidence/01`, `evidence/02` |
@@ -324,17 +343,18 @@ The mail relay holds no lock across the SMTP call: it claims `mail_deliveries` w
 1. **Contract-phase drops** (M4): who sanctions a path past the expand-only lint, and when the production `pg_stat_user_indexes` reading starts.
 2. **`oauth2_family_generations` retention** (L4): delete on account removal; for live users only a bound at the longest refresh-token lifetime is safe, because a missing row reads as generation 0.
 3. **`ensure_direct_url`** (M9) and the compose `migrate` service (M10): both are unprotected files, small changes, nobody has taken them.
-4. **`deleteUser` and mail cleanup** (M3): accept 100 ms below about 5M outbox rows, or add the `record_key` column on `mail_deliveries`.
-5. **Multi-row inserts** (M6): `outbox::append`, `MailOutbox::append` and the user batch loop per row.
-6. **Production CloudNativePG `Cluster` and `Pooler`**: not in the repository. Someone must apply the parameters of `docs/operations.md` and run the smoke check (`SHOW statement_timeout` through the pooler, expecting the value that was sent).
-7. **Token hash and user id types** (M7): bytea and uuid for new tables only.
-8. **`passkey_challenges::purge_expired`** (L5): remove or batch.
-9. **`uuidv7()`** for `mail_deliveries.id` (L3).
-10. **Prod verification** of the figures marked *assumed*: `SHOW CONFIG` on the production Pooler, and a `pg_stat_statements` read after a week of traffic to compare against Appendix A.
+4. **Multi-row inserts** (M6): `outbox::append`, `MailOutbox::append` and the user batch loop per row.
+5. **Production CloudNativePG `Cluster` and `Pooler`**: not in the repository. Someone must apply the parameters of `docs/operations.md` and run the smoke check (`SHOW statement_timeout`, `SHOW lock_timeout` and `SHOW idle_in_transaction_session_timeout` through the pooler, expecting the values that were sent). This includes the H6 prerequisite: `track_extra_parameters` must list the three startup options, or no connection succeeds.
+6. **Token hash and user id types** (M7): bytea and uuid for new tables only.
+7. **`passkey_challenges::purge_expired`** (L5): remove or batch.
+8. **`uuidv7()`** for `mail_deliveries.id` (L3).
+9. **Prod verification** of the figures marked *assumed*: `SHOW CONFIG` on the production Pooler, and a `pg_stat_statements` read after a week of traffic to compare against Appendix A.
+
+Resolved since the review: M3 (`deleteUser` and mail cleanup). `mail_deliveries.record_key` and its partial index arrived in 33768c9f, every writer keys its delivery and `deleteUser` removes the user's mail in one transaction since 6c0aedc3. Deliveries written before the column whose outbox row was already reaped stay unkeyed, as the former join missed them too.
 
 ## Appendix A: the 76-statement inventory
 
-Custom = what the service did with the statement cache off, which is unsafe behind transaction-mode PgBouncer (H7). Generic = what the statement cache does. "After" is the measured rewrite or index candidate; where a row says routed or owner decision, the rewrite was measured; the routed fix is owned by and fixed in the optimization session's branch and arrives with the merge before push. Rows without an "after" had no issue to fix. Plans are the first scan node of the custom plan.
+Custom = what the service did with the statement cache off, which is unsafe behind transaction-mode PgBouncer (H7). Generic = what the statement cache does. "After" is the measured rewrite or index candidate; where a row says fixed, the "after" is the measurement of the candidate rewrite and the hash in the status column is the commit that shipped it (the shipped SQL was not re-measured on this run); where a row says routed or owner decision, the rewrite was measured and the fix is still open. Rows without an "after" had no issue to fix. Plans are the first scan node of the custom plan.
 
 | Statement | Before custom / generic (ms) | Plan before (custom) | After custom / generic (ms) | Status |
 | --- | --- | --- | --- | --- |
@@ -342,9 +362,9 @@ Custom = what the service did with the statement cache off, which is unsafe behi
 | `backlog_mail_pending` | 0.74 / 0.53 | Index-only scan mail_deliveries_due_idx | — | no action |
 | `backlog_outbox` | 1.49 / 1.19 | Index scan outbox_messages_pending_idx | — | no action |
 | `confirmation_by_hash_CASTED` | 0.57 / 0.18 | Index scan confirmation_tokens_pkey | — | no action |
-| `confirmation_by_hash_TEXTPARAM` | 52.49 / 41.78 | Seq scan confirmation_tokens | 0.30 / 0.19 | routed (confirmations.rs) |
+| `confirmation_by_hash_TEXTPARAM` | 52.49 / 41.78 | Seq scan confirmation_tokens | 0.30 / 0.19 | fixed: f3e17796 (`$1::bpchar`; after-timing is the candidate, not re-measured) |
 | `confirmation_by_user` | 0.72 / 0.10 | Index scan uniq_confirmation_tokens_user_id | — | no action |
-| `confirmation_consume_delete` | 25.64 / 34.49 | Seq scan confirmation_tokens | 0.28 / 0.12 | routed (confirmations.rs) |
+| `confirmation_consume_delete` | 25.64 / 34.49 | Seq scan confirmation_tokens | 0.28 / 0.12 | fixed: f3e17796 (`$1::bpchar`; after-timing is the candidate, not re-measured) |
 | `confirmation_currency_join` | 31.60 / 0.11 | Parallel seq scan confirmation_tokens | 0.22 / 0.08 | fixed b0c7dbc3, e4306809 |
 | `emailchg_by_user` | 0.10 / 0.08 | Index scan uniq_email_change_requests_user_id | — | no action |
 | `emailchg_currency_join_confirm` | 2006.13 / 1436.34 | Index-only scan users_pkey | 0.34 / 0.25 | fixed b0c7dbc3, e4306809 |
@@ -358,8 +378,8 @@ Custom = what the service did with the statement cache off, which is unsafe behi
 | `oauth_revoke_client_refresh_OR` | 1157.75 / 1094.81 | Seq scan oauth2_refresh_tokens | 3178.06 / 3439.55 | do not rewrite (3.2 s vs 1.2 s) |
 | `oauth_revoke_code_chain_access` | 0.30 / 0.09 | insert/write | — | no action |
 | `oauth_revoke_user_access` | 0.72 / 0.35 | Index scan oauth2_access_tokens_user_identifier_idx | — | no action |
-| `oauth_revoke_user_client_refresh_OR` | 104.03 / 98.74 | Seq scan oauth2_refresh_tokens | 0.31 / 0.09 | routed (revoke-by-user owner) |
-| `oauth_revoke_user_refresh_OR` | 147.24 / 142.93 | Seq scan oauth2_refresh_tokens | 1.08 / 0.29 | routed (revoke-by-user owner) |
+| `oauth_revoke_user_client_refresh_OR` | 104.03 / 98.74 | Seq scan oauth2_refresh_tokens | 0.31 / 0.09 | fixed: 159da608 (`UNION`; after-timing is the candidate, not re-measured) |
+| `oauth_revoke_user_refresh_OR` | 147.24 / 142.93 | Seq scan oauth2_refresh_tokens | 1.08 / 0.29 | fixed: 159da608 (`UNION`; after-timing is the candidate, not re-measured) |
 | `oauth_token_find` | 0.16 / 0.10 | Index scan oauth2_access_tokens_pkey | — | no action |
 | `outbox_append` | 0.61 / 0.10 | insert/write | — | no action |
 | `outbox_relay_mark_published` | 3.95 / 1.57 | Index scan outbox_messages_pkey | — | no action |
@@ -400,7 +420,7 @@ Custom = what the service did with the statement cache off, which is unsafe behi
 | `refresh_of_session` | 0.17 / 0.15 | Index scan idx_auth_refresh_tokens_session_revoked | — | no action |
 | `refresh_supersede` | 0.37 / 0.29 | Index scan idx_auth_refresh_tokens_session_revoked | — | no action |
 | `session_find` | 0.14 / 0.08 | Index scan auth_sessions_pkey | — | no action |
-| `session_revoke_by_user` | 278.81 / 275.90 | Index scan idx_auth_sessions_user_revoked | 5.45 / 0.95 | routed (revoke-by-user owner) |
+| `session_revoke_by_user` | 278.81 / 275.90 | Index scan idx_auth_sessions_user_revoked | 5.45 / 0.95 | fixed: 159da608 (`UNION`; after-timing is the candidate, not re-measured) |
 | `session_revoke_one` | 0.41 / 0.13 | Index scan auth_sessions_pkey | — | no action |
 | `session_revoke_with_tokens` | 0.94 / 0.31 | Index scan auth_sessions_pkey | — | no action |
 | `signout_email_by_idtext` | 84.19 / 76.65 | Parallel seq scan users | 0.11 / 0.05 | fixed e4306809 |

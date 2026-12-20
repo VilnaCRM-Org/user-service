@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
-# Stages: base -> chef -> planner -> builder -> prod   (production image)
-#         builder -> fixtures-build -> fixtures        (seed image of the Schemathesis run, never shipped)
-#         base -> dev                                  (development image)
+# Stages: base -> chef -> planner -> cook -> builder -> prod   (production image)
+#         cook -> fixtures-build -> fixtures                          (seed image of the Schemathesis run, never shipped)
+#         base -> dev                                                 (development image)
 # The tag of this image is the toolchain version: it equals rust-toolchain.toml and rust-version (G31 rule (c)).
 FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS base
 WORKDIR /app
@@ -20,10 +20,13 @@ FROM chef AS planner
 COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
-FROM chef AS builder
+FROM chef AS cook
 COPY --from=planner /app/recipe.json recipe.json
-# Dependency layer: rebuilt only when a manifest or Cargo.lock changes.
+# Dependency layer: rebuilt only when a manifest or Cargo.lock changes. The production and the fixtures build both
+# start here, so they run side by side in CI and share this layer.
 RUN cargo chef cook --release --locked --package service --recipe-path recipe.json
+
+FROM cook AS builder
 # Application layer. `.sqlx/` and `migrations/` arrive with this COPY.
 COPY . .
 RUN cargo build --release --locked --package service --bin service \
@@ -61,7 +64,8 @@ CMD ["watchexec", "--restart", "--stop-signal", "SIGTERM", "--watch", "crates", 
 # The fixtures image of the Schemathesis run: the same binary built with the `test-fixtures` feature, which adds the
 # `seed-*` commands that the production binary does not contain (FR-36). It only seeds the database of the isolated
 # load-test project (`make schemathesis-validate`); it is never published and the service under test is the prod image.
-FROM builder AS fixtures-build
+FROM cook AS fixtures-build
+COPY . .
 RUN cargo build --release --locked --package service --bin service --features test-fixtures \
  && install -D target/release/service /out/service
 

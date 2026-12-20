@@ -210,15 +210,26 @@ jobs:
       - run: docker load --input "${{ runner.temp }}/fixtures-image/fixtures-image.tar"
       - run: make schemathesis-validate
 
-  smoke-load-tests:
-    name: Smoke load tests
+  # The smoke profile runs every scenario one after another, which is the longest stretch of the pipeline. It is split
+  # over parallel jobs: each shard starts its own stack from the same image and runs its share of the sorted scenario
+  # list (tests/Load/run-smoke-load-tests.sh), with the same profile and the same thresholds.
+  smoke-load-tests-shard:
+    name: Smoke load tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [changes, build-image]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       APP_IMAGE: service-under-test:prod
       BUILD_IMAGE: '0'
+      # The count is the size of the matrix, so adding or removing a shard cannot leave a scenario unassigned; the
+      # script refuses an index above the count. The shard values must stay 1..n.
+      SMOKE_SHARD_COUNT: ${{ strategy.job-total }}
+      SMOKE_SHARD_INDEX: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -232,6 +243,21 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: load-test-results
+          name: load-test-results-${{ matrix.shard }}
           path: tests/Load/results/
           retention-days: 14
+
+  # The required check keeps its name: it passes only when every shard passed, and it is skipped, as before, when
+  # the change touches no code.
+  smoke-load-tests:
+    name: Smoke load tests
+    needs: [changes, smoke-load-tests-shard]
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          SHARDS_RESULT: ${{ needs.smoke-load-tests-shard.result }}
+        run: |
+          echo "Smoke load test shards: ${SHARDS_RESULT}"
+          test "${SHARDS_RESULT}" = success

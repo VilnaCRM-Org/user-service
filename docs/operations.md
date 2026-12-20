@@ -243,7 +243,7 @@ The `Pooler` (`spec.pgbouncer.parameters`) must carry, and the deploy smoke chec
 | --- | --- | --- |
 | `pool_mode` | `transaction` (`spec.pgbouncer.poolMode`) | a connection is held for a transaction only |
 | `max_prepared_statements` | 200 | sqlx prepares statements at protocol level; 0 would break them |
-| `track_extra_parameters` | `statement_timeout,lock_timeout,idle_in_transaction_session_timeout,plan_cache_mode` | the pool sends `statement_timeout` as a startup option; PgBouncer refuses an untracked parameter in `options` with `unsupported startup parameter`, and drops one that `ignore_startup_parameters` lists, which leaves the timeout at 0 without an error |
+| `track_extra_parameters` | `statement_timeout,lock_timeout,idle_in_transaction_session_timeout,plan_cache_mode` | the pool sends all three timeouts as startup options; PgBouncer refuses an untracked parameter in `options` with `unsupported startup parameter`, and drops one that `ignore_startup_parameters` lists, which leaves the timeout at 0 without an error |
 | `ignore_startup_parameters` | `extra_float_digits` | must not list `options` |
 | `query_wait_timeout` | 5 | below `HTTP_REQUEST_TIMEOUT` (10 s): a saturated pool fails fast and the request does not queue for the default 120 s |
 | `max_client_conn` | 400 | see the budget |
@@ -259,7 +259,7 @@ PGOPTIONS='-c statement_timeout=1234' psql "$DATABASE_URL" -Atc 'SHOW statement_
 
 through the pooler. It must print `1234ms`; `0` means the pooler ignores the startup option and the service runs without a statement timeout. Check `lock_timeout` and `idle_in_transaction_session_timeout` the same way. The compose pooler proves the check: `psql "host=127.0.0.1 port=6432 user=app dbname=app options='-c lock_timeout=1s'" -c 'show lock_timeout'` prints `1s`. Read the effective configuration with `SHOW CONFIG` on the pooler admin console.
 
-The `lock_timeout` and `idle_in_transaction_session_timeout` of the pool are not sent yet: the pool code sends `statement_timeout` only. They can be sent once the production Pooler tracks them. Until then the server settings below are the backstop, and `ALTER ROLE app SET lock_timeout = '5s'` (CNPG `bootstrap.initdb.postInitApplicationSQL`) bounds a lock wait of the application login.
+**Deployment prerequisite, open until the platform applies it.** The pool sends `lock_timeout` and `idle_in_transaction_session_timeout` with `statement_timeout` as startup `options` of every connection (`crates/shared/infrastructure/src/persistence/pool.rs`). PgBouncer refuses a startup parameter that it does not track, so a release of the service may be rolled out only to a Pooler whose `track_extra_parameters` lists all three (or an equivalent setting); otherwise every connection fails with `unsupported startup parameter in options`. This repository does not render the production Pooler, so nothing here can close this item: it is closed when the smoke check above prints the three values through the production Pooler. The server settings below are the backstop, and `ALTER ROLE app SET lock_timeout = '5s'` (CNPG `bootstrap.initdb.postInitApplicationSQL`) bounds a lock wait of the application login.
 
 ### Migrations use the primary
 
@@ -738,7 +738,7 @@ Every job that compiles Rust code or builds an image restores a cache that a run
 
 ### Building the production image once
 
-`tests.yml` builds the production image (`build-image`, Dockerfile target `prod`) and the Schemathesis fixtures image (`build-fixtures-image`, target `fixtures`) once per run, exports them with `outputs: type=docker,dest=...` and uploads them as the one-day artifacts `prod-image` and `fixtures-image`. The jobs `image-scan`, `schemathesis` and `smoke-load-tests` download them and run `docker load`, with `BUILD_IMAGE=0`; the fixtures image is named by `FIXTURES_IMAGE` (`service-under-test:fixtures`): when `BUILD_IMAGE=0` and `FIXTURES_IMAGE` is set, `scripts/service/schemathesis-seed.sh` names that image for both seed services in a temporary compose override and runs them without `--build` (compose has no `run --no-build`; without `--build` it uses the named image), otherwise it builds the image as before. The buildx caches (scopes `prod-image`, `fixtures-image`, `dev-image`) are saved on `main` and on pull requests.
+`tests.yml` builds the production image (`build-image`, Dockerfile target `prod`) and the Schemathesis fixtures image (`build-fixtures-image`, target `fixtures`) once per run, exports them with `outputs: type=docker,dest=...` and uploads them as the one-day artifacts `prod-image` and `fixtures-image`. The jobs `image-scan`, `schemathesis` and `smoke-load-tests-shard` (four shards; the check `Smoke load tests` aggregates them) download them and run `docker load`, with `BUILD_IMAGE=0`; the fixtures image is named by `FIXTURES_IMAGE` (`service-under-test:fixtures`): when `BUILD_IMAGE=0` and `FIXTURES_IMAGE` is set, `scripts/service/schemathesis-seed.sh` names that image for both seed services in a temporary compose override and runs them without `--build` (compose has no `run --no-build`; without `--build` it uses the named image), otherwise it builds the image as before. The buildx caches (scopes `prod-image`, `fixtures-image`, `dev-image`) are saved on `main` and on pull requests.
 
 ### Bats jobs
 
