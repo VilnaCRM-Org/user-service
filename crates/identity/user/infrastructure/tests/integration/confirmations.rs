@@ -365,6 +365,45 @@ async fn racing_confirmations_confirm_once(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_hash_longer_than_the_stored_one_matches_nothing_in_any_lookup(pool: PgPool) {
+    let user = register(&pool, 1, "ann@example.com", &digest("a")).await;
+    let store = store(&pool, 60);
+    // 65 characters: `::char(64)` would truncate the last one and match the stored digest.
+    let overlong = format!("{}b", digest("a"));
+    let live = PgConfirmationTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+    let previous =
+        ConfirmationToken::issue(overlong.clone(), id(1), "ann@example.com".to_owned(), at(0));
+
+    assert!(store.find_by_hash(&overlong).await.unwrap().is_none());
+    assert!(
+        !store
+            .consume(&consumption(user, &overlong, 60))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !store
+            .replace(&replacement(Some(previous), id(1), &digest("c"), 60))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !live
+            .is_current(&TokenReference {
+                kind: TokenKind::Confirmation,
+                hash: overlong,
+            })
+            .await
+            .unwrap()
+    );
+    assert!(store.find_by_hash(&digest("a")).await.unwrap().is_some());
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM mail_deliveries").await,
+        0
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_resend_replaces_the_token_and_writes_the_mail_together(pool: PgPool) {
     register(&pool, 1, "ann@example.com", &digest("a")).await;
     let store = store(&pool, 120);
