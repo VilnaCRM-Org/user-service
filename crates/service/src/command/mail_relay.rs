@@ -31,8 +31,8 @@ use user_infrastructure::persistence::{PgEmailChangeTokens, PgPasswordResetToken
 use crate::cli::MailRelayArgs;
 use crate::command::serve::{self, Signals, log_signal};
 use crate::command::worker::{self, Stop};
-use crate::config::MailWorkerSettings;
 use crate::config::mail::MailSettings;
+use crate::config::{MailWorkerSettings, mail_relay_concurrency_for};
 use crate::telemetry;
 
 /// How to reach the relay, from the mail group. The group validates `SMTP_ENCRYPTION`, so any
@@ -51,6 +51,34 @@ fn smtp(mail: &MailSettings) -> SmtpSettings {
         timeout: mail.smtp_timeout,
         sender: mail.sender.clone(),
     }
+}
+
+/// The pacing of the relay: the defaults, with the deliveries in flight lowered to what the pool
+/// serves. A pool that cannot serve `MAIL_RELAY_CONCURRENCY` (the default 8 against a pool of 3)
+/// would make the deliveries wait for a connection until `DATABASE_ACQUIRE_TIMEOUT` and be tried
+/// again after the retry delay, so the relay runs fewer and says so.
+fn pacing(settings: &MailWorkerSettings) -> Pacing {
+    Pacing {
+        concurrency: served_concurrency(settings),
+        ..Pacing::default()
+    }
+}
+
+/// The concurrency that the pool serves; a warning names it and the configured one when they differ.
+fn served_concurrency(settings: &MailWorkerSettings) -> usize {
+    let max_connections = settings.database.max_connections;
+    let served = mail_relay_concurrency_for(settings.concurrency, max_connections);
+    if served < settings.concurrency {
+        log_lowered(settings.concurrency, served, max_connections);
+    }
+    served
+}
+
+const LOWERED: &str =
+    "MAIL_RELAY_CONCURRENCY is above what DATABASE_MAX_CONNECTIONS serves, the relay sends fewer";
+
+fn log_lowered(configured: usize, effective: usize, max_connections: u32) {
+    tracing::warn!(configured, effective, max_connections, "{LOWERED}");
 }
 
 /// The relay of the settings, over the real adapters. Nothing is contacted before the first round.
@@ -90,7 +118,7 @@ fn relay(settings: &MailWorkerSettings, pool: PgPool) -> Result<MailRelay, BoxEr
                 clock,
             )),
         },
-        Pacing::default(),
+        pacing(settings),
     ))
 }
 

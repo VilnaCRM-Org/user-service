@@ -22,7 +22,7 @@ tests:
             name: DATABASE_MAX_CONNECTIONS
             value: '8'
 
-  - it: gives each worker container its own pool size
+  - it: gives each worker container its own pool size, the mail relay one for its concurrent deliveries
     template: worker-outbox.yaml.txt
     asserts:
       - contains:
@@ -34,7 +34,7 @@ tests:
           path: spec.template.spec.containers[1].env
           content:
             name: DATABASE_MAX_CONNECTIONS
-            value: '3'
+            value: '10'
 
   - it: gives the consumer 4 connections
     template: worker-events.yaml.txt

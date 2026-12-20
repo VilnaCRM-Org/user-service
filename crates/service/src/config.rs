@@ -398,8 +398,37 @@ pub struct MailWorkerSettings {
     pub mail: MailSettings,
     /// The file the worker touches once per round.
     pub heartbeat_file: String,
+    /// How many mails the relay is asked to send at once (`MAIL_RELAY_CONCURRENCY`). The relay
+    /// runs [`mail_relay_concurrency_for`] of it: no more than its pool can serve.
+    pub concurrency: usize,
     /// Where the worker serves `/metrics`.
     pub management: Management,
+}
+
+/// The mails the relay sends at once when `MAIL_RELAY_CONCURRENCY` is not set.
+pub const DEFAULT_MAIL_RELAY_CONCURRENCY: usize = 8;
+
+/// The most that `MAIL_RELAY_CONCURRENCY` may ask for.
+pub const MAX_MAIL_RELAY_CONCURRENCY: usize = 64;
+
+/// How many deliveries a pool of `max_connections` serves at once, and at least 1.
+///
+/// Every delivery takes a pooled connection for each statement it runs (the currency check, the lease renewal and
+/// the outcome), and the loop that claims the next delivery takes one as well, so one connection
+/// is kept for the claim; deliveries beyond that would only wait for the pool until
+/// `DATABASE_ACQUIRE_TIMEOUT`, fail and be tried again after the retry delay.
+#[must_use]
+pub fn mail_relay_capacity(max_connections: u32) -> usize {
+    usize::try_from(max_connections)
+        .unwrap_or(usize::MAX)
+        .saturating_sub(1)
+        .max(1)
+}
+
+/// The deliveries the relay runs at once: `configured`, lowered to what the pool serves.
+#[must_use]
+pub fn mail_relay_concurrency_for(configured: usize, max_connections: u32) -> usize {
+    configured.min(mail_relay_capacity(max_connections))
 }
 
 impl MailWorkerSettings {
@@ -421,14 +450,8 @@ impl MailWorkerSettings {
                 read::non_empty(mail.payload_encryption_key.expose()),
             )
         });
-        let heartbeat_file = collector.collect(
-            "WORKER_HEARTBEAT_FILE",
-            read::non_empty(
-                args.heartbeat_file
-                    .as_deref()
-                    .unwrap_or("/tmp/user-service-worker.heartbeat"),
-            ),
-        );
+        let heartbeat_file = collector.collect("WORKER_HEARTBEAT_FILE", heartbeat_file(args));
+        let concurrency = mail_relay_concurrency(&mut collector, args, database.as_ref());
         let management = management(&mut collector, &args.management);
         if let (Some(app_env), Some(database), Some(mail)) = (app_env, &database, &mail) {
             rules::check_mail_worker(&mut collector, app_env, database.url.as_str(), mail);
@@ -439,8 +462,17 @@ impl MailWorkerSettings {
             Some(mail),
             Some(_key),
             Some(heartbeat_file),
+            Some(concurrency),
             Some(management),
-        ) = (log_level, database, mail, key, heartbeat_file, management)
+        ) = (
+            log_level,
+            database,
+            mail,
+            key,
+            heartbeat_file,
+            concurrency,
+            management,
+        )
         else {
             return Err(ConfigErrors(collector.problems));
         };
@@ -452,9 +484,49 @@ impl MailWorkerSettings {
             database,
             mail,
             heartbeat_file,
+            concurrency,
             management,
         })
     }
+}
+
+/// The heartbeat file of the mail relay: the variable or the default, never blank.
+fn heartbeat_file(args: &MailRelayArgs) -> Parsed<String> {
+    read::non_empty(
+        args.heartbeat_file
+            .as_deref()
+            .unwrap_or("/tmp/user-service-worker.heartbeat"),
+    )
+}
+
+/// `MAIL_RELAY_CONCURRENCY`, refused when it was set and the pool cannot serve it. Only a value that was set is
+/// refused: the default is lowered at start-up with a warning, so a small pool needs no setting.
+fn mail_relay_concurrency(
+    collector: &mut Collector,
+    args: &MailRelayArgs,
+    database: Option<&PostgresSettings>,
+) -> Option<usize> {
+    let concurrency = collector.collect(
+        "MAIL_RELAY_CONCURRENCY",
+        bounded(
+            args.concurrency.as_deref(),
+            DEFAULT_MAIL_RELAY_CONCURRENCY,
+            1..=MAX_MAIL_RELAY_CONCURRENCY,
+        ),
+    )?;
+    let max_connections = database.map_or(u32::MAX, |database| database.max_connections);
+    let capacity = mail_relay_capacity(max_connections);
+    if args.concurrency.is_some() && concurrency > capacity {
+        collector.reject(
+            "MAIL_RELAY_CONCURRENCY",
+            format!(
+                "must not be above {capacity}: DATABASE_MAX_CONNECTIONS ({max_connections}) keeps \
+                 one connection for the claim of the next delivery, and a delivery in flight \
+                 needs the pool for each of its statements"
+            ),
+        );
+    }
+    Some(concurrency)
 }
 
 /// Where a worker serves `/metrics`.

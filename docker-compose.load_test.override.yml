@@ -144,8 +144,9 @@ services:
         condition: service_healthy
     environment: &worker-environment
       APP_ENV: test
-      # Pool sizes per role, as the Helm chart sets them (database.maxConnections: outboxRelay 3, mailRelay 3,
-      # events 4). The anchor carries the 3 of the two relays; the consumer overrides it below.
+      # Pool sizes per role, as the Helm chart sets them (database.maxConnections: outboxRelay 3, mailRelay 10,
+      # events 4). The anchor carries the 3 of the outbox relay, which is serial; the mail relay and the consumer
+      # override it below.
       DATABASE_MAX_CONNECTIONS: '3'
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
@@ -171,7 +172,12 @@ services:
     depends_on:
       app:
         condition: service_healthy
-    environment: *worker-environment
+    environment:
+      <<: *worker-environment
+      # MAIL_RELAY_CONCURRENCY (8) deliveries at once, each taking a pooled connection per statement, plus one for the
+      # claim loop and one of headroom. A pool of 3 made the deliveries time out on the pool (2 s) and wait 30 s to retry.
+      DATABASE_MAX_CONNECTIONS: '10'
+      MAIL_RELAY_CONCURRENCY: ${MAIL_RELAY_CONCURRENCY:-8}
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']

@@ -190,6 +190,15 @@ pub struct MailRelayArgs {
         hide_env_values = true
     )]
     pub heartbeat_file: Option<String>,
+    /// How many mails the relay sends at once, from 1 to 64 (default 8). Every delivery in flight
+    /// needs the pool, so a value above `DATABASE_MAX_CONNECTIONS` minus one is refused when it is
+    /// set, and the default is lowered to that when the pool is smaller.
+    #[arg(
+        long = "mail-relay-concurrency",
+        env = "MAIL_RELAY_CONCURRENCY",
+        hide_env_values = true
+    )]
+    pub concurrency: Option<String>,
     /// Where the worker serves `/metrics`.
     #[command(flatten)]
     pub management: ManagementArgs,

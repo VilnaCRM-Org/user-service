@@ -189,13 +189,17 @@ autoscaling:
 # The sum must stay below the Pooler's max_client_conn (with room for a canary), and the servers behind it
 # (pooler instances x (default_pool_size + reserve_pool_size)) below the cluster's max_connections minus
 # superuser_reserved_connections and the connections of CloudNativePG and monitoring. With the numbers of values-prod.yaml
-# (web 8 x (6 + 1) = 56, outbox 3 + mail 3 = 6, events 4 x 2 = 8, reap 2, migrate 1) that is 73 clients.
-# The relay and reaper loops are serial, so 2 to 3 connections do not limit them; web needs one per concurrent query.
+# (web 8 x (6 + 1) = 56, outbox 3 + mail 10 = 13, events 4 x 2 = 8, reap 2, migrate 1) that is 80 clients.
+# The outbox relay and reaper loops are serial, so 2 to 3 connections do not limit them; web needs one per concurrent query.
+# The mail relay settles MAIL_RELAY_CONCURRENCY (default 8) deliveries at once and every one takes a pooled connection for each
+# statement, with one more for the claim loop: its pool is that number plus one, plus one of headroom (10). A smaller pool makes
+# the deliveries wait for a connection until DATABASE_ACQUIRE_TIMEOUT, fail and be retried after 30 s; the relay then lowers
+# its concurrency to pool - 1 and logs a warning, and a MAIL_RELAY_CONCURRENCY above that is refused at start-up.
 database:
   maxConnections:
     web: 8
     outboxRelay: 3
-    mailRelay: 3
+    mailRelay: 10
     events: 4
     reap: 2
     migrate: 1

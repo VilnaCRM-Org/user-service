@@ -2246,3 +2246,17 @@ fn production_refuses_the_implicit_consent_and_the_other_environments_keep_it() 
         assert!(config.auth.oauth_authorize_implicit_consent, "{app_env}");
     }
 }
+
+#[rstest]
+#[case(1, 1)]
+#[case(2, 1)]
+#[case(3, 2)]
+#[case(10, 9)]
+fn the_relay_keeps_one_connection_for_its_claim(#[case] pool: u32, #[case] capacity: usize) {
+    assert_eq!(mail_relay_capacity(pool), capacity);
+    assert_eq!(
+        mail_relay_concurrency_for(DEFAULT_MAIL_RELAY_CONCURRENCY, pool),
+        capacity.min(8)
+    );
+    assert_eq!(mail_relay_concurrency_for(1, pool), 1);
+}
