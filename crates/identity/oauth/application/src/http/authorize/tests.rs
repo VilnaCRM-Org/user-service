@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::header::{CONTENT_TYPE, LOCATION, WWW_AUTHENTICATE};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_TYPE, LOCATION, REFERRER_POLICY, WWW_AUTHENTICATE,
+};
 use axum::http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
@@ -97,6 +99,15 @@ async fn a_signed_in_owner_is_redirected_with_a_code() {
         Some("xyz")
     );
     assert_eq!(answer.body, "");
+}
+
+#[tokio::test]
+async fn the_redirect_with_the_code_is_neither_cached_nor_leaked_through_the_referrer() {
+    let answer = get(working_app(), PATH, None).await;
+
+    assert_eq!(answer.status, StatusCode::FOUND);
+    assert_eq!(answer.headers[CACHE_CONTROL], "no-store");
+    assert_eq!(answer.headers[REFERRER_POLICY], "no-referrer");
 }
 
 #[tokio::test]

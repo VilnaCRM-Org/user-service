@@ -17,6 +17,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use oauth_domain::client::{Client, ClientId};
 use oauth_domain::code::AuthorizationCode;
+use oauth_domain::grant::Grant;
 use oauth_domain::repository::{AuthorizationCodeRepository, ClientRepository};
 use oauth_domain::token::TokenId;
 use shared_domain::{Clock, UuidGenerator};
@@ -113,7 +114,9 @@ impl AuthorizeEndpoint {
         }
     }
 
-    /// The client `id`; one that does not exist is `invalid_client`.
+    /// The client `id`; one that does not exist, is inactive or may not use the authorization code
+    /// grant is `invalid_client`, which is never redirected to the client (RFC 6749 section
+    /// 4.1.2.1): the token endpoint refuses such a client in the same way.
     async fn client(&self, id: &str) -> Result<Client, TokenError> {
         let Ok(id) = ClientId::parse(id) else {
             return Err(OAuthError::invalid_client().into());
@@ -122,6 +125,7 @@ impl AuthorizeEndpoint {
             .clients
             .find(&id)
             .await?
+            .filter(|client| client.active && client.supports_grant(Grant::AuthorizationCode))
             .ok_or_else(|| OAuthError::invalid_client().into())
     }
 

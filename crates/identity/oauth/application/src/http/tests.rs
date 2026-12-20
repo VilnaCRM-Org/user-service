@@ -92,6 +92,27 @@ async fn a_json_request_gets_a_bearer_token() {
 }
 
 #[tokio::test]
+async fn an_error_answer_is_never_cached() {
+    let body = r#"{"grant_type":"client_credentials"}"#;
+
+    let refused = post(working_app(), "application/json", Some(BASIC_WRONG), body).await;
+    let unsupported = post(
+        working_app(),
+        "application/json",
+        Some(BASIC_OK),
+        r#"{"grant_type":"nope"}"#,
+    )
+    .await;
+
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(unsupported.status, StatusCode::BAD_REQUEST);
+    for answer in [refused, unsupported] {
+        assert_eq!(answer.headers[CACHE_CONTROL], "no-store, private");
+        assert_eq!(answer.headers[PRAGMA], "no-cache");
+    }
+}
+
+#[tokio::test]
 async fn the_members_of_a_token_answer_come_in_the_order_of_league() {
     let answer = post(
         working_app(),
