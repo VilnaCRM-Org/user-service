@@ -587,3 +587,36 @@ fn the_errors_say_what_failed() {
         "Authentication required."
     );
 }
+
+#[tokio::test]
+async fn the_racing_store_delegates_what_the_race_does_not_touch() {
+    use user_domain::passkey::PasskeyCredentialStore as _;
+
+    let stored = passkey("row-1", USER_ID, "cred-1");
+    let credentials = Arc::new(MemoryCredentials::default());
+    let racing = nothing_left(Arc::clone(&credentials));
+
+    assert!(racing.save(&stored).await.unwrap());
+    assert!(
+        !racing
+            .record_usage(&stored, stored.record.usage())
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        racing.find_by_credential_id("cred-1").await.unwrap(),
+        Some(stored)
+    );
+    assert!(racing.exists_by_credential_id("cred-1").await.unwrap());
+    assert_eq!(racing.delete_by_user_id(USER_ID).await.unwrap(), 0);
+}
+
+#[test]
+fn a_user_store_that_fails_is_a_failure_of_the_management() {
+    let error = PasskeyManagementError::from(user_domain::user::UserRepositoryError::Unavailable);
+
+    assert!(matches!(
+        error,
+        PasskeyManagementError::Failed(PasskeyManagementFailure::Users(_))
+    ));
+}

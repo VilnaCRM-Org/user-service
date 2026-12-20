@@ -162,7 +162,9 @@ async fn delete_user_mutation(world: &mut AppWorld, id: String) {
     send_user_mutation(world, "deleteUser", &input, "id").await;
 }
 
-#[when(expr = "I execute GraphQL mutation deleteUser for user {string} with the two-factor code {string}")]
+#[when(
+    expr = "I execute GraphQL mutation deleteUser for user {string} with the two-factor code {string}"
+)]
 async fn delete_user_mutation_with_code(world: &mut AppWorld, id: String, code: String) {
     let input = format!(
         "id: {}, twoFactorCode: {}",

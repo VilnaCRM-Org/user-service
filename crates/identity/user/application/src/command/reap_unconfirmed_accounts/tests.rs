@@ -204,6 +204,38 @@ async fn an_unconfirmed_account_past_the_ttl_is_removed_with_every_cleanup_and_i
 }
 
 #[tokio::test]
+async fn the_event_of_a_removed_account_names_the_key_of_its_avatar() {
+    let key = format!("{}.webp", "a".repeat(32));
+    let mut row = record(&id(1), "user1@example.com");
+    row.confirmed = false;
+    row.avatar_key = Some(user_domain::user::AvatarKey::parse(&key).unwrap());
+    let users = Arc::new(InMemoryUsers::new().with(row));
+    let remover = Arc::new(FakeAccountRemover::new(Arc::clone(&users)));
+    let reaper = reaper_over(
+        Arc::new(Accounts {
+            users: Arc::clone(&users),
+            created: vec![(id(1), ago(TTL * 2))],
+            failing: false,
+        }),
+        Arc::<FakeAccountRemover>::clone(&remover),
+        UserDeletionCleanups::new(),
+        now(),
+    );
+
+    assert_eq!(reaper.reap(now(), TTL).await.unwrap(), 1);
+
+    let all = remover.removed();
+    let [done] = all.as_slice() else {
+        panic!("expected one removal, got {all:?}");
+    };
+    let [message] = done.outbox.as_slice() else {
+        panic!("expected one event, got {:?}", done.outbox);
+    };
+    let payload: serde_json::Value = serde_json::from_str(&message.payload).unwrap();
+    assert_eq!(payload["data"]["avatarKey"], key);
+}
+
+#[tokio::test]
 async fn a_young_account_a_confirmed_account_and_an_account_at_the_ttl_stay() {
     let rig = rig(
         &[

@@ -852,3 +852,15 @@ async fn the_lockout_is_asked_about_the_address_of_the_client() {
     );
     assert_eq!(rig.lockout.clients().len(), 6);
 }
+
+#[tokio::test]
+async fn the_recording_hasher_hashes_and_judges_rehashing_as_the_plain_one_does() {
+    use user_domain::credential::PasswordHasher as _;
+
+    let hasher = super::doubles::RecordingHasher::default();
+
+    assert_eq!(hasher.hash("secret").await.unwrap(), "plain:secret");
+    assert!(hasher.needs_rehash("legacy:secret"));
+    assert!(!hasher.needs_rehash("plain:secret"));
+    assert_eq!(hasher.checked(), Vec::<String>::new());
+}

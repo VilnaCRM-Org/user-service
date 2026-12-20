@@ -45,7 +45,7 @@ async fn the_subscribers_are_registered_over_the_real_adapters() {
 
     let registered = handlers(&worker, &pool, Arc::new(PrometheusMetrics::new())).unwrap();
 
-    assert_eq!(registered.len(), 13);
+    assert_eq!(registered.len(), 14);
 }
 
 #[tokio::test]

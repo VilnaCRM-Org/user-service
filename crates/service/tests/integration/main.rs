@@ -27,9 +27,9 @@ mod migrate;
 #[cfg(test)]
 mod migrations;
 #[cfg(test)]
-mod oauth_deletion;
-#[cfg(test)]
 mod oauth_code_replay;
+#[cfg(test)]
+mod oauth_deletion;
 mod oauth_refresh_race;
 #[cfg(test)]
 mod oauth_revocation;

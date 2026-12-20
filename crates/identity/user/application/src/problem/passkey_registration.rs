@@ -10,10 +10,10 @@ use shared_application::http::Problem;
 use user_domain::passkey::PasskeyError;
 
 use super::access_denied;
-use super::update_user::of_step_up;
 use super::passkey_sign_up::{
     CREDENTIAL_TAKEN, INVALID_CHALLENGE, INVALID_CREDENTIAL, PasskeySignUpRejection,
 };
+use super::update_user::of_step_up;
 use crate::command::passkey_registration::{PasskeyRegistrationError, PasskeyRegistrationFailure};
 
 /// The detail of the 401 document of a token that names no account.

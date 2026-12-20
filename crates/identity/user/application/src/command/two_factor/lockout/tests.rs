@@ -3,11 +3,15 @@ use std::time::Duration;
 
 use shared_domain::Uuid;
 
-use super::NOTIFICATION_TYPE;
+use super::{NOTIFICATION_TYPE, SecondFactorLockout};
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
     GuardFails, MemoryGuard, MemoryQueue, USER_ID, lockout_of,
 };
+use crate::subscriber::account_notifications::AccountNotificationSettings;
+use std::time::UNIX_EPOCH;
+use test_support::clock::FakeClock;
+use test_support::id::SequenceUuidGenerator;
 
 fn owner() -> Uuid {
     Uuid::parse(USER_ID).unwrap()
@@ -158,4 +162,26 @@ async fn a_store_that_cannot_answer_fails_the_check_closed() {
 
         assert!(matches!(error, TwoFactorError::Failed(_)));
     }
+}
+
+#[tokio::test]
+async fn a_notice_that_cannot_be_built_is_dropped_and_the_account_stays_locked() {
+    let (guard, queue) = rig(1);
+    let before_the_epoch = UNIX_EPOCH.checked_sub(Duration::from_secs(1)).unwrap();
+    let lockout = SecondFactorLockout::new(
+        Arc::<MemoryGuard>::clone(&guard),
+        Arc::<MemoryQueue>::clone(&queue),
+        AccountNotificationSettings {
+            enabled: true,
+            topic: "notifications".to_owned(),
+        },
+        Arc::new(FakeClock::at(before_the_epoch)),
+        Arc::new(SequenceUuidGenerator::starting_at(5_000)),
+    );
+
+    let error = lockout.refused(owner()).await.unwrap();
+
+    assert!(matches!(error, TwoFactorError::TooManyAttempts { .. }));
+    assert!(guard.is_set());
+    assert!(queue.messages.lock().unwrap().is_empty());
 }

@@ -298,7 +298,7 @@ SELECT identifier, name FROM oauth2_clients WHERE grants IS NULL OR grants = '[]
 UPDATE oauth2_clients SET grants = '["client_credentials"]'::jsonb WHERE identifier = '<client id>';
 ```
 
-A client that is created by SQL, by `service seed-oauth-client` (test, Schemathesis and load environments only) or by a test fixture names its grants in the statement. The list of scopes keeps its meaning: an empty list allows every scope.
+A client that is created by SQL, by the `seed-oauth-client` command of the fixtures image (test, Schemathesis and load environments only) or by a test fixture names its grants in the statement. The list of scopes keeps its meaning: an empty list allows every scope.
 
 When an authorization code is redeemed a second time, the token endpoint answers `invalid_grant` and revokes the refresh tokens that were issued from the code, the tokens rotated from them and their access tokens (RFC 6749 section 4.1.2, RFC 9700 section 4.5). The link is `oauth2_refresh_tokens.authorization_code`; a token that was issued before the column existed has none and is not revoked this way.
 

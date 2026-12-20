@@ -257,10 +257,7 @@ impl PasskeyRegistrationHandler {
     }
 
     /// The account of `caller`.
-    async fn authenticated(
-        &self,
-        principal: &Principal,
-    ) -> Result<User, PasskeyRegistrationError> {
+    async fn authenticated(&self, principal: &Principal) -> Result<User, PasskeyRegistrationError> {
         self.ports
             .users
             .find_by_id(principal.subject())

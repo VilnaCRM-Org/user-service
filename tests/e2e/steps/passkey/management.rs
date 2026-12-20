@@ -4,6 +4,10 @@
     clippy::needless_pass_by_value,
     reason = "cucumber fixes the step signature: the captured arguments arrive by value"
 )]
+#![expect(
+    clippy::needless_pass_by_ref_mut,
+    reason = "cucumber fixes the step signature: the world arrives by mutable reference"
+)]
 
 use cucumber::{given, then, when};
 use serde_json::{Value, json};

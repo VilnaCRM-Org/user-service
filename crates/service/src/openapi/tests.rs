@@ -68,7 +68,7 @@ fn documents_every_operation(
     "post",
     "setup_2fa_http",
     "Authentication",
-    ("Set up two-factor authentication", "Generates a TOTP secret and provisioning URI for the authenticated user.", "200 400 401 403 409 500")
+    ("Set up two-factor authentication", "Generates a TOTP secret and provisioning URI for the authenticated user. Requires a recent sign-in: an older session answers 403, `Re-authentication required.`", "200 400 401 403 409 500")
 )]
 #[case(
     "/api/2fa/confirm",
@@ -128,6 +128,14 @@ fn documents_the_deletion_of_a_user_as_the_snapshot_does() {
     assert_eq!(operation["operationId"], "api_users_id_delete");
     assert_eq!(operation["tags"], json!(["User"]));
     assert_eq!(operation["summary"], "Removes the User resource.");
+    assert_eq!(
+        operation["description"],
+        "Removes the User resource. Requires a recent sign-in (older than the sudo-mode window answers 403, `Re-authentication required.`) and, when two-factor authentication is enabled, a valid `twoFactorCode` in the optional JSON body (a missing code answers 403, a wrong one 401, `Invalid two-factor code.`)."
+    );
+    assert_eq!(
+        operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/StepUpBody"
+    );
     let mut documented: Vec<&str> = operation["responses"]
         .as_object()
         .unwrap()
@@ -135,7 +143,7 @@ fn documents_the_deletion_of_a_user_as_the_snapshot_does() {
         .map(String::as_str)
         .collect();
     documented.sort_unstable();
-    assert_eq!(documented, ["204", "401", "403", "404", "500"]);
+    assert_eq!(documented, ["204", "401", "403", "404", "423", "500"]);
 }
 
 #[test]
@@ -161,12 +169,14 @@ fn documents_exactly_the_implemented_operations() {
             "get /api/health",
             "get /api/oauth/authorize",
             "post /api/oauth/token",
+            "get /api/passkeys",
             "post /api/passkeys/register/complete",
             "post /api/passkeys/register/options",
             "post /api/passkeys/signin/complete",
             "post /api/passkeys/signin/options",
             "post /api/passkeys/signup/complete",
             "post /api/passkeys/signup/options",
+            "delete /api/passkeys/{id}",
             "post /api/reset-password",
             "post /api/reset-password/confirm",
             "post /api/signin",
@@ -291,11 +301,13 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
             "EmptyResponse.SignOutAllDto",
             "EmptyResponse.SignOutDto",
             "OwnUserOutput",
+            "PasskeyOutput",
             "Problem",
             "SocialConflictProblem",
             "SocialLinkProblem",
             "SocialProblem",
             "SocialRejectionProblem",
+            "StepUpBody",
             "User.ConfirmUserDto.jsonMergePatch",
             "User.RetryDto",
             "User.UserPatchDto.jsonMergePatch",
@@ -393,7 +405,7 @@ fn documents_the_start_of_a_social_link_as_the_snapshot_does() {
     assert_eq!(
         documented,
         [
-            "200", "400", "401", "403", "409", "422", "429", "500", "503"
+            "200", "400", "401", "403", "409", "422", "423", "429", "500", "503"
         ]
     );
     let schema = &operation["responses"]["200"]["content"]["application/json"]["schema"];
@@ -561,7 +573,8 @@ const PHP_OPERATIONS: [(&str, &str, &str); 35] = [
 ];
 
 #[test]
-fn documents_the_35_operations_of_the_php_contract_with_their_operation_ids() {
+fn documents_the_35_operations_of_the_php_contract_and_the_hardening_ones_with_their_operation_ids()
+{
     let json = json_document();
 
     for (path, method, operation_id) in PHP_OPERATIONS {
@@ -576,7 +589,55 @@ fn documents_the_35_operations_of_the_php_contract_with_their_operation_ids() {
         .values()
         .map(|item| item.as_object().unwrap().len())
         .sum();
-    assert_eq!(documented, PHP_OPERATIONS.len());
+    assert_eq!(
+        documented,
+        PHP_OPERATIONS.len() + HARDENING_OPERATIONS.len()
+    );
+}
+
+/// The operations the security hardening added to the PHP contract: the path, the method and the
+/// `operationId`.
+const HARDENING_OPERATIONS: [(&str, &str, &str); 2] = [
+    ("/api/passkeys", "get", "passkey_list_http"),
+    ("/api/passkeys/{id}", "delete", "passkey_delete_http"),
+];
+
+#[test]
+fn documents_the_passkey_management_operations_of_the_hardening() {
+    let json = json_document();
+
+    for (path, method, operation_id) in HARDENING_OPERATIONS {
+        let operation = &json["paths"][path][method];
+        assert_eq!(operation["operationId"], operation_id, "{method} {path}");
+        assert_eq!(operation["tags"], json!(["Authentication"]), "{path}");
+    }
+    let statuses = |path: &str, method: &str| {
+        let mut documented: Vec<String> = json["paths"][path][method]["responses"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        documented.sort_unstable();
+        documented
+    };
+    assert_eq!(
+        statuses("/api/passkeys", "get"),
+        ["200", "401", "403", "500"]
+    );
+    assert_eq!(
+        statuses("/api/passkeys/{id}", "delete"),
+        ["204", "401", "403", "404", "409", "423", "500"]
+    );
+    assert_eq!(
+        json["paths"]["/api/passkeys/{id}"]["delete"]["requestBody"]["content"]["application/json"]
+            ["schema"]["$ref"],
+        "#/components/schemas/StepUpBody"
+    );
+    assert_eq!(
+        json["components"]["schemas"]["PasskeyOutput"]["required"],
+        json!(["id", "label", "createdAt"])
+    );
 }
 
 /// The components of the PHP contract that name a request or a response of an operation; the

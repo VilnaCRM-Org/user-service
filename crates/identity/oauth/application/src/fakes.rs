@@ -205,8 +205,7 @@ pub(crate) fn confidential() -> Client {
 
 /// A public client `PublicId`.
 pub(crate) fn public() -> Client {
-    Client::new(client_id("PublicId"), "Browser".to_owned(), None)
-        .with_grants(Grant::ALL.to_vec())
+    Client::new(client_id("PublicId"), "Browser".to_owned(), None).with_grants(Grant::ALL.to_vec())
 }
 
 /// A confidential client restricted to the grant and the scope given.
