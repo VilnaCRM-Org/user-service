@@ -19,7 +19,6 @@ description: Use when running the repository checks or fixing a failing gate bef
   - `make ci-static-analysis`
   - `make ci-tests`
   - `make ci-contracts`
-  - `make ci-mutation`
   - `make ci-delivery`
   - `make ci-cli`
 

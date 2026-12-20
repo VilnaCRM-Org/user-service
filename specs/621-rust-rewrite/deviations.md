@@ -105,3 +105,9 @@ The GraphQL arms and the REST routes of the same operation count the same limite
 | Area | PHP | Rust | Why |
 | --- | --- | --- | --- |
 | `oauthSocialCallback` scenario | `scripts/rest-api/oauthSocialCallback.js` starts a GitHub sign-in and sends the callback with `code=load-user`. | Ported: 56 of 56 scripts. The callback runs against `provider-stub` of `docker-compose.load_test.override.yml`; the app reaches it through the new setting `OAUTH_PROVIDER_BASE_URL`, which `prod` refuses. | The callback calls the provider. The setting and the stand-in let the production image serve the scenario and the Schemathesis callback case (hooks in `tests/schemathesis/hooks.py` send a state the service issued, so the single-use state check is not weakened and 422 `invalid_state` stays). PHP had no such setting. |
+
+## Mutation testing is no pull-request gate (2026-12-20)
+
+| Area | Before | After | Why |
+| --- | --- | --- | --- |
+| Mutation testing of the changed code (NFR-2) | `make ci` ran the stage `ci-mutation` (`mutation-tests-diff`) and the pull-request workflow ran the jobs `mutation-plan`, `mutation-shard` and `mutation-tests`. | `make mutation-tests` and `make mutation-tests-diff` stay as on-demand targets and the scheduled workflow keeps the full run; `make ci` has six stages and the pull-request workflow has no mutation job. | Owner request of 2026-12-20: "Please remove mutation tests from the local and GitHub ci, it's too slow". |

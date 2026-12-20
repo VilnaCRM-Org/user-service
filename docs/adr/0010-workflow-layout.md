@@ -14,6 +14,6 @@ No step reads a secret in a condition. The first step of a job that needs an opt
 
 ## Consequences
 
-Matrix jobs, such as the mutation shards and the Bats groups, have an aggregator job with a fixed name that is the required check. `docs/repository-settings.md` lists the required check names, and the invariants gate fails when a job name is missing from it. A job in which everything was skipped is green and says why.
+Matrix jobs, such as the Bats groups, have an aggregator job with a fixed name that is the required check. `docs/repository-settings.md` lists the required check names, and the invariants gate fails when a job name is missing from it. A job in which everything was skipped is green and says why.
 
 Alternatives rejected: one workflow per gate, one job with many steps, a third-party path filter action, `continue-on-error` for optional steps, and path filters on the workflow itself.

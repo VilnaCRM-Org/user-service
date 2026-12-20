@@ -57,7 +57,6 @@ make:
   ci_static_analysis: ci-static-analysis
   ci_tests: ci-tests
   ci_contracts: ci-contracts
-  ci_mutation: ci-mutation
   ci_delivery: ci-delivery
   ci_cli: ci-cli
   doctor: doctor
@@ -147,7 +146,6 @@ ci:
     - 'Changes (Tests)'
     - 'Tests and coverage'
     - 'End-to-end tests'
-    - 'Mutation tests'
     - 'Makefile tests (Bats)'
     - 'Changes (Contracts)'
     - 'Contract snapshots'

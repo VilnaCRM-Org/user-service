@@ -20,7 +20,7 @@ User Service is the VilnaCRM account service: registration and confirmation, sig
 - A transactional outbox that publishes domain events to Kafka, an idempotent consumer, Valkey for cache and lockout counters, SMTP for mail, Cloudflare R2 for avatars through `object_store` and GO Feature Flag for feature flags
 - Delivery as a Helm chart (`deploy/helm/user-service/`) with Argo Rollouts canaries; images are published to GHCR and signed with cosign
 - An architecture gate (`make architecture`) that keeps domain crates free of frameworks, and a C4 model in `workspace.dsl`
-- Unit, integration, end-to-end, mutation and load tests
+- Unit, integration, end-to-end and load tests, and on-demand mutation tests
 - A Make command surface that runs natively or in containers
 - Workflows for quality, tests, contracts, change control, security and releases
 
@@ -68,7 +68,7 @@ The single list of verification targets is in the "Verification" section of [`AG
 
 ## CI model
 
-Pull requests run the Quality, Tests, Contracts, Change control, Security, Repository and Load tests workflows, including the mutation tests of the changed code and the smoke load profile. A weekly schedule runs the full mutation suite, a clean bootstrap, the security gates and the dev-container build. The average, stress and spike load profiles run on demand (`make load-tests`). A release is cut from `main` when conventional commits call for one. Every workflow calls the same Make targets that run locally, so a green local run predicts a green pull request. [`docs/repository-settings.md`](docs/repository-settings.md) lists the required status checks and repository settings.
+Pull requests run the Quality, Tests, Contracts, Change control, Security, Repository and Load tests workflows, including the smoke load profile. Mutation testing is on demand (`make mutation-tests`, `make mutation-tests-diff`) and is no gate of `make ci` or of a pull request; a weekly schedule runs the full mutation suite, a clean bootstrap, the security gates and the dev-container build. The average, stress and spike load profiles run on demand (`make load-tests`). A release is cut from `main` when conventional commits call for one. Every workflow calls the same Make targets that run locally, so a green local run predicts a green pull request. [`docs/repository-settings.md`](docs/repository-settings.md) lists the required status checks and repository settings.
 
 ## Adding a bounded context
 

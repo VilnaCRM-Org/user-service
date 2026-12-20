@@ -36,11 +36,10 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `check-security` | TOOL | network | yes (G7) | Check advisories, licences, bans and sources of the locked dependencies |
 | `check-security-offline` | TOOL | none | no (hook) | Check licences, bans and sources without network access |
 | `ci` | TOOL + HOST | as the targets it runs (all services) | the aggregate itself | Run every gate in order and print the success line |
-| `ci-cli` | TOOL + HOST | as the targets it runs | yes | Stage 7 of make ci: the Makefile tests |
+| `ci-cli` | TOOL + HOST | as the targets it runs | yes | Stage 6 of make ci: the Makefile tests |
 | `ci-contracts` | TOOL + HOST | as the targets it runs | yes | Stage 4 of make ci: contract snapshots, OpenAPI lint and diff, GraphQL diff |
-| `ci-delivery` | TOOL + HOST | as the targets it runs | yes | Stage 6 of make ci: production image, image scan, Schemathesis, smoke load tests |
+| `ci-delivery` | TOOL + HOST | as the targets it runs | yes | Stage 5 of make ci: production image, image scan, Schemathesis, smoke load tests |
 | `ci-list` | HOST | none | no | Print the ordered gate targets of make ci, one per line |
-| `ci-mutation` | TOOL + HOST | as the targets it runs | yes | Stage 5 of make ci: mutation testing of the changed code |
 | `ci-preflight` | TOOL + HOST | as the targets it runs | yes | Stage 1 of make ci: configuration, invariants, secrets, repository lint, model |
 | `ci-sequential` | TOOL + HOST | as the targets it runs (all services) | the aggregate itself | Alias of ci |
 | `ci-static-analysis` | TOOL + HOST | as the targets it runs | yes | Stage 2 of make ci: formatting, manifest, analysis, complexity, security, docs |
@@ -85,8 +84,8 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `logs` | HOST | none | no | Follow all logs |
 | `migrate` | TOOL | database | no | Apply all pending migrations to the development database |
 | `migrate-rollback` | TOOL | database | no | Revert the most recently applied migration |
-| `mutation-tests` | TOOL | backing services, test database | no (main, schedule) | Run mutation testing over all production code (fails on a surviving or timed-out mutant) |
-| `mutation-tests-diff` | TOOL | backing services, test database | yes (G15) | Run mutation testing over the code changed against base_ref |
+| `mutation-tests` | TOOL | backing services, test database | no (schedule) | Run mutation testing over all production code (fails on a surviving or timed-out mutant) |
+| `mutation-tests-diff` | TOOL | backing services, test database | no (on demand) | Run mutation testing over the code changed against base_ref |
 | `new-context` | TOOL | none | no | Create a bounded context: group=\<group> context=\<context> |
 | `new-logs` | HOST | none | no | Follow only new log lines |
 | `openapi-diff` | HOST | none | yes (G19) | Fail on a breaking OpenAPI change against base_ref |
@@ -162,8 +161,9 @@ All 68 targets of the PHP template are accounted for. "Kept" means the same name
 | `build-k6-docker` | dropped | the stock K6 image is used |
 | `smoke-load-tests`, `average-load-tests`, `stress-load-tests`, `spike-load-tests`, `load-tests` | kept | isolated environment |
 | `execute-load-tests-script` | kept | starts the isolated environment; rejects an empty `scenario` |
-| `ci`, `all`, `ci-sequential` | kept | the seven stages in order |
-| `ci-preflight`, `ci-static-analysis`, `ci-mutation` | kept | contents redefined; no mutating step |
+| `ci`, `all`, `ci-sequential` | kept | the six stages in order |
+| `ci-preflight`, `ci-static-analysis` | kept | contents redefined; no mutating step |
+| `ci-mutation` | dropped | owner decision 2026-12-20: mutation testing is on demand and scheduled, no stage of `make ci` |
 | `ci-deptrac` | merged into `ci-static-analysis` | |
 | `ci-tests-and-openapi` | split into `ci-tests` and `ci-contracts` | |
 
@@ -181,13 +181,13 @@ These steps of the hosted pipeline have no place in `make ci`. Each has a reason
 | Evaluation of the two approval labels | local runs read `CONFIG_CHANGE_APPROVED` and `BREAKING_CHANGE_APPROVED` from the environment and otherwise fail and print the label name; only CI can read the labels |
 | CodeQL analysis and the SARIF upload | publications without a threshold of their own; no local runner exists |
 | The Codecov upload and the artifact uploads | publication, not verification |
-| The full sharded mutation run | `make mutation-tests` exists locally but is not part of `make ci`: it takes up to an hour, so CI runs it on `main` and on a schedule, and `make ci` runs `mutation-tests-diff` for the changed code |
+| The full sharded mutation run | `make mutation-tests` exists locally but is not part of `make ci`: it takes up to an hour, so it runs on a schedule and on demand; since 2026-12-20 neither `make ci` nor a pull request runs `mutation-tests-diff` either |
 | The build of the development container definition and the checks run in it (scheduled workflow) | it needs the devcontainers CLI through npx and builds an image for several minutes; FR95 and FR118 ask for it on a schedule only and no gate of `make ci` covers it. The local commands are those of the workflow: `npx --yes @devcontainers/cli@<version> build --workspace-folder .`, then `up --workspace-folder .` and `exec --workspace-folder .` with `docker info`, `make format-check` and `make start-deps`, with the version `DEVCONTAINER_CLI_VERSION` of `make/tool-versions.mk` |
 | The stop and the timed start of the development stack (scheduled clean-clone job) | the measurement of the `make start` budget of NFR35 (60 s, images and build output present) on a hosted runner; no gate of `make ci` measures it. Locally `make stop` and `make start` |
 
 ## Gate targets: passing run and negative test
 
-A gate target has its negative test in the Bats suite and no second passing run there. The passing run is the stage of `make ci` named below and the CI job of the gate, so the suite does not repeat it. Stage 7 holds the suite itself.
+A gate target has its negative test in the Bats suite and no second passing run there. The passing run is the stage of `make ci` named below and the CI job of the gate, so the suite does not repeat it. Stage 6 holds the suite itself.
 
 | Gate | Target | Passing run | Negative test (Bats file) |
 | --- | --- | --- | --- |
@@ -200,19 +200,19 @@ A gate target has its negative test in the Bats suite and no second passing run 
 | G7 | `check-security` | stage 2 | `make_quality_gates.bats` (one test per policy) |
 | G8 | `unused-dependencies` | stage 2 | `make_quality_gates.bats` (a misplaced dependency) |
 | G9 | `secrets-scan` | stage 1 | `make_security.bats` (a key pair generated at test time; a key that exists only in the history) |
-| G10 | `image-scan` | stage 6 | `make_security.bats` (a vulnerable fixture image) |
+| G10 | `image-scan` | stage 5 | `make_security.bats` (a vulnerable fixture image) |
 | G11 | `doc-tests`, `tests-with-coverage` | stage 3 | `make_tests.bats` (a failing test appended to `xtask`, run by `tests-with-coverage` together with the failing integration test of G12 in the test "G11, G12: a failing unit test and a failing integration test make tests-with-coverage fail and name both", and also by `unit-tests`, which `pre-push` runs; a failing documentation example appended to the test-support crate, run by `doc-tests`) |
 | G12 | `tests-with-coverage` | stage 3 | `make_tests.bats` (a failing integration test appended to `xtask`, run by `tests-with-coverage` together with the failing unit test of G11 in the test "G11, G12: a failing unit test and a failing integration test make tests-with-coverage fail and name both", and also by `integration-tests`) |
 | G13 | `e2e-tests` | stage 3 | `make_tests.bats` (a feature with an undefined step; the same step in a scenario tagged `@allow.skipped`) |
 | G14 | `tests-with-coverage` | stage 3 | `make_tests.bats` (an uncovered function) |
-| G15 | `mutation-tests-diff` | stage 5 | `make_tests.bats` (an uncovered function: a `MISSED` line) |
-| G16 | `bats` | stage 7 | `make_general.bats` (a failing suite fixture) |
+| G15 | `mutation-tests-diff` | on demand, no stage | `make_tests.bats` (an uncovered function: a `MISSED` line; runs with `RUN_MUTATION_TESTS=1`) |
+| G16 | `bats` | stage 6 | `make_general.bats` (a failing suite fixture) |
 | G17 | `validate-contract-snapshots` | stage 4 | `make_contracts.bats` (a changed snapshot per file) |
 | G18 | `validate-openapi-spec` | stage 4 | `make_contracts.bats` (an operation description removed) |
 | G19 | `openapi-diff` | stage 4 | `make_contracts.bats` (a required response property removed) |
 | G20 | `graphql-diff` | stage 4 | `make_contracts.bats` (a field removed; the same change approved with `BREAKING_CHANGE_APPROVED=true`; a base ref that does not exist) |
-| G21 | `schemathesis-validate` | stage 6 | `make_contracts.bats` (an undocumented path added) |
-| G22 | `smoke-load-tests` | stage 6 | `make_load_tests.bats` (a budget that cannot be met; a scenario whose check cannot pass) |
+| G21 | `schemathesis-validate` | stage 5 | `make_contracts.bats` (an undocumented path added) |
+| G22 | `smoke-load-tests` | stage 5 | `make_load_tests.bats` (a budget that cannot be met; a scenario whose check cannot pass) |
 | G23 | `lint-repo` | stage 1 | `make_repository.bats` (one test per linter, each through its `lint-*` target; and the test "G23: make -n lint-repo runs every linter of the repository lint", a dry run that fails when a linter is dropped from the prerequisites of `lint-repo`) |
 | G24 | `lint-load-tests` | stage 1 | `make_load_tests.bats` (a script with `console.log` and `==`, which ESLint rejects; a script that ESLint accepts but that is not formatted, which Prettier rejects) |
 | G25 | `validate-configuration` | stage 1 | `make_quality_gates.bats` (a comment appended to `clippy.toml`) |

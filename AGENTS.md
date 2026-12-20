@@ -59,7 +59,6 @@ make validate-contract-snapshots
 make validate-openapi-spec
 make openapi-diff
 make graphql-diff
-make mutation-tests-diff
 make build-prod-image
 make image-scan
 make schemathesis-validate

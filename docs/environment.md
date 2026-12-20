@@ -263,7 +263,7 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `DEV_IMAGE` | `$(PROJECT_NAME)-app:dev` | exported; image name used by the compose files | none |
 | `BUILD_IMAGE` | `1` | exported; `0`: `start`, `build-prod-image` and the isolated-environment wrapper use images that are already built and pass `--no-build` | none |
 | `DEPS` | `database valkey kafka kafka-init mailpit minio minio-init flags` | compose services that `start-deps` starts | none |
-| `base_ref` | `origin/main` | base of `validate-configuration`, `openapi-diff`, `graphql-diff` and `mutation-tests-diff` | `base_ref` |
+| `base_ref` | `origin/main` | base of `validate-configuration`, `openapi-diff`, `graphql-diff` and `mutation-tests-diff` (on demand) | `base_ref` |
 | `CONFIG_CHANGE_APPROVED` | empty | `true` waives the approval of a protected-configuration change (set by CI from the label) | none |
 | `BREAKING_CHANGE_APPROVED` | empty | `true` waives the approval of a breaking API change (set by CI from the label) | none |
 | `LOAD_TEST_PROJECT` | `$(PROJECT_NAME)-load` | exported; compose project of the isolated production-image environment | none |
@@ -278,8 +278,8 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `name` | empty | parameter of `create-migration` (snake_case description) | none |
 | `group` | empty | parameter of `new-context` | none |
 | `context` | empty | parameter of `new-context` | none |
-| `MUTANTS_SHARD` | empty | `k/n`: adds `--shard k/n` to `mutation-tests` and `mutation-tests-diff` | none |
-| `MUTANTS_IN_PLACE` | empty | set by CI only: exactly `1` adds `--in-place` to `mutation-tests` and `mutation-tests-diff`, so cargo-mutants builds in the checkout and reuses the restored `target/` (NFR40); any other value adds nothing. Leave it unset locally: in place, cargo-mutants rewrites source files of the working tree while it runs | none |
+| `MUTANTS_SHARD` | empty | `k/n`: adds `--shard k/n` to `mutation-tests` and `mutation-tests-diff` (on demand) | none |
+| `MUTANTS_IN_PLACE` | empty | set by the scheduled run only: exactly `1` adds `--in-place` to `mutation-tests` and `mutation-tests-diff`, so cargo-mutants builds in the checkout and reuses the restored `target/` (NFR40); any other value adds nothing. Leave it unset locally: in place, cargo-mutants rewrites source files of the working tree while it runs | none |
 | `ARCH_ARGS` | empty | test hook of the negative Bats tests (`architecture`) | none |
 | `DENY_ARGS` | empty | test hook of the negative Bats tests (`check-security`) | none |
 | `BATS_PATH` | `tests/CLI/bats` | test hook: the suite `bats` runs | none |
@@ -287,7 +287,7 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `DOCKERFILES` | `Dockerfile` | test hook: the files `lint-docker` checks | none |
 | `IMAGE_TO_SCAN` | empty | test hook: the image `image-scan` scans instead of the production image | none |
 | `OPENAPI_DIFF_IMAGE` | the pinned oasdiff image | overrides the image of `openapi-diff`; the PHP variable name is kept | `OPENAPI_DIFF_IMAGE` |
-| `CI_STAGES` | the seven stages of `make ci` | stages run by `ci`; lets Bats test the aggregate without running it | none |
+| `CI_STAGES` | the six stages of `make ci` | stages run by `ci`; lets Bats test the aggregate without running it | none |
 | `HELM_CHART_DIR` | `deploy/helm/user-service` | the Helm chart that `helm-test`, `observability-lint` and `check-gate-lanes` check | none |
 | `BMALPH_PLATFORM` | `claude-code` | parameter of the bmalph targets (`claude-code` or `codex`) | none |
 | `BMALPH_DRY_RUN` | `false` | `true`: the bmalph targets preview without changing files | none |

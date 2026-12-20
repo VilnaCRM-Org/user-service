@@ -79,7 +79,7 @@ Requirement ids: `FR-<n>` and `NFR-<n>` are this PRD's; `UR-FR-*`, `UR-NFR-*` an
 ## Non-Functional Requirements
 
 - **NFR-1 Coverage.** 100 % line and function coverage on the whole workspace through `make.tests_with_coverage`; no exclusion beyond the template's process entry points.
-- **NFR-2 Mutation.** Zero surviving or timed-out mutants on the diff (`make mutation-tests-diff`), with the mutation shard size tuned for the larger code base.
+- **NFR-2 Mutation.** Zero surviving or timed-out mutants on the diff (`make mutation-tests-diff`), with the mutation shard size tuned for the larger code base. Owner decision of 2026-12-20: mutation testing is on demand (`make mutation-tests`, `make mutation-tests-diff`) plus the scheduled run; it is no longer a pull-request or `make ci` gate.
 - **NFR-3 Static gates.** `make.lint_code`, `make.complexity` (cognitive complexity 8, 50 lines, 5 arguments), `make.architecture`, cargo-deny, unused dependencies and crate isolation report zero findings; no `#[allow]`, `#[mutants::skip]` or coverage exclusion is added.
 - **NFR-4 Image.** Multi-stage, distroless, uid 10001, read-only root, no capabilities, ports 8080 and 9090, no shell, compiler, package manager, git, `.env*` or `*.pem`; Trivy finds no high or critical issue; an image-runtime test asserts it for the web and worker roles, healthy and unhealthy. (UR-NFR-01)
 - **NFR-5 Timeouts.** Every external call has an env-driven timeout (PostgreSQL connect and statement, Valkey connect and command, Kafka produce and consume, SMTP, object store, social providers, flag relay 200 ms, request budget); config tests assert each default; a slow broker never blocks a request past its budget. (UR-NFR-02)
@@ -96,7 +96,7 @@ Requirement ids: `FR-<n>` and `NFR-<n>` are this PRD's; `UR-FR-*`, `UR-NFR-*` an
 - **NFR-16 Data isolation.** The `users` database and login are used only by this service; a compose test proves the login cannot open another database. (UR-NFR-11)
 - **NFR-17 Architecture and docs.** Every crate belongs to one layer of `architecture.toml`; `workspace.dsl` passes `make validate-architecture-model`; docs pass `make docs-check`. (UR-NFR-12)
 - **NFR-18 Governance.** Make targets only, hooks never bypassed, protected changes labelled, skill triage recorded per story. (UR-NFR-13)
-- **NFR-19 Test lanes.** Unit, integration, e2e, Schemathesis, load and mutation lanes stay binding; a deployed subset never replaces a full suite. (UR-NFR-14)
+- **NFR-19 Test lanes.** Unit, integration, e2e, Schemathesis and load lanes stay binding, and the mutation lane runs on demand and on a schedule (decision of 2026-12-20); a deployed subset never replaces a full suite. (UR-NFR-14)
 - **NFR-20 Retention.** Dead-letter topics keep messages ≥ 14 days (topic config in compose and in the deploy topic manifests). (UR-NFR-15 in part)
 - **NFR-21 Availability target.** 99.5 % over 30 days for sign-in and registration as the proposed SLO in the alert rules. (UR-NFR-16)
 - **NFR-22 Deterministic e2e.** The cucumber run fails on any skipped step, uses fixed seeds and the fake clock, and is green in three consecutive runs.
