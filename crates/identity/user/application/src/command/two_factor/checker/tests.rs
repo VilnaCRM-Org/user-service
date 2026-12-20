@@ -54,7 +54,8 @@ fn a_code_of_the_window_gives_its_time_step_for_the_setup_without_spending_it() 
 }
 
 #[tokio::test]
-async fn once_the_confirmation_stored_its_step_the_same_code_is_refused_and_the_next_one_accepted() {
+async fn once_the_confirmation_stored_its_step_the_same_code_is_refused_and_the_next_one_accepted()
+{
     let setup = setup(
         MemoryStore {
             last_step: std::sync::Mutex::new(Some(STEP)),

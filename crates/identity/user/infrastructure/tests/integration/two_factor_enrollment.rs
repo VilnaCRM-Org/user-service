@@ -10,7 +10,9 @@ use user_domain::two_factor::{
 };
 use user_domain::user::{EventContext, User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
-use user_infrastructure::persistence::{PgSessionStore, PgTwoFactorEnrollment, PgTwoFactorStore, PgUserRepository};
+use user_infrastructure::persistence::{
+    PgSessionStore, PgTwoFactorEnrollment, PgTwoFactorStore, PgUserRepository,
+};
 
 use crate::sessions::{session, token};
 use crate::support::{at, id, record, valkey_settings};
