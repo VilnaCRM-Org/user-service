@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.detect.outputs.code }}
+      tooling: ${{ steps.tooling.outputs.tooling }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +45,25 @@ jobs:
             script="${RUNNER_TEMP}/detect-changes.sh"
           fi
           bash "$script" >> "$GITHUB_OUTPUT"
+      # Decides only whether the Bats jobs (they test the Makefile, the scripts and the workflows) run: a change of
+      # Rust sources and documentation alone cannot change them. Same rule as above for the base commit's copy; when
+      # the base has no such script yet the output is missing, and the Bats jobs run (`!= 'false'`).
+      - id: tooling
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          script=scripts/ci/detect-tooling-changes.sh
+          if [ -n "$BASE_SHA" ]; then
+            if git show "${BASE_SHA}:${script}" > "${RUNNER_TEMP}/detect-tooling-changes.sh" 2>/dev/null; then
+              script="${RUNNER_TEMP}/detect-tooling-changes.sh"
+            else
+              script=''
+            fi
+          fi
+          if [ -n "$script" ]; then
+            bash "$script" >> "$GITHUB_OUTPUT"
+          fi
 
   tests:
     name: Tests and coverage
@@ -241,7 +261,8 @@ jobs:
     # The groups contracts and load use the images that build-image and build-fixtures-image share; a matrix has no
     # per-entry needs, so every entry waits for both and the entries that do not use them skip the download.
     needs: [changes, build-image, build-fixtures-image]
-    if: needs.changes.outputs.code == 'true'
+    # `!= 'false'`: a missing output of the tooling classifier (an old base commit) runs the jobs.
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tooling != 'false'
     runs-on: ubuntu-24.04
     # The tests slices build the workspace with coverage; a cold cache (a changed Cargo.lock) takes longer than 30 minutes.
     timeout-minutes: 45
