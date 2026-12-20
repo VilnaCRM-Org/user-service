@@ -150,7 +150,9 @@ impl PgPasswordResetTokens {
     async fn current(&self, token_hash: &str) -> Result<bool, sqlx::Error> {
         sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM password_reset_tokens AS token \
-             JOIN users ON users.id::text = token.user_id \
+             JOIN users ON users.id = \
+                 (CASE WHEN token.user_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+                  THEN token.user_id::uuid END) \
              WHERE token.token_hash = $1::bpchar AND token.is_used = FALSE AND token.expires_at >= $2)",
         )
         .bind(token_hash)

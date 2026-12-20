@@ -307,6 +307,35 @@ async fn the_currency_check_accepts_a_live_token_of_an_existing_user_and_refuses
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_token_of_a_user_id_that_is_not_the_canonical_uuid_text_is_not_current_and_does_not_fail(
+    pool: PgPool,
+) {
+    seed_owners(&pool).await;
+    store(&pool).issue(&issue(1, 'a')).await.unwrap();
+    let reference = TokenReference {
+        kind: TokenKind::PasswordReset,
+        hash: hash('a'),
+    };
+    let check = PgPasswordResetTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+    assert!(check.is_current(&reference).await.unwrap());
+
+    for user_id in [
+        "not-a-uuid".to_owned(),
+        String::new(),
+        format!("{{{}}}", id(1)),
+        id(1).to_string().replace('-', ""),
+    ] {
+        sqlx::query("UPDATE password_reset_tokens SET user_id = $1")
+            .bind(&user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(!check.is_current(&reference).await.unwrap(), "{user_id}");
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn deleting_an_account_removes_its_tokens_and_only_its_tokens(pool: PgPool) {
     let valkey = Arc::new(ValkeyStore::new(valkey_settings()).unwrap());
     let users = PgUserRepository::new(pool.clone());

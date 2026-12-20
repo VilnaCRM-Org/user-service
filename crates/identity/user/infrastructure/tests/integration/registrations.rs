@@ -227,6 +227,37 @@ async fn the_currency_check_accepts_a_live_token_and_refuses_an_expired_or_unkno
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_token_of_a_user_id_that_is_not_the_canonical_uuid_text_is_not_current_and_does_not_fail(
+    pool: PgPool,
+) {
+    store(&pool)
+        .register(&registration(1, "ann@example.com"))
+        .await
+        .unwrap();
+    let reference = TokenReference {
+        kind: TokenKind::Confirmation,
+        hash: token_hash(),
+    };
+    let check = PgConfirmationTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+    assert!(check.is_current(&reference).await.unwrap());
+
+    for user_id in [
+        "not-a-uuid".to_owned(),
+        String::new(),
+        format!("{{{}}}", id(1)),
+        id(1).to_string().replace('-', ""),
+    ] {
+        sqlx::query("UPDATE confirmation_tokens SET user_id = $1")
+            .bind(&user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(!check.is_current(&reference).await.unwrap(), "{user_id}");
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn the_currency_check_fails_when_the_store_does(pool: PgPool) {
     let reference = TokenReference {
         kind: TokenKind::Confirmation,

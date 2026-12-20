@@ -134,11 +134,16 @@ pub async fn find_by_user(
 }
 
 const CONFIRM_CURRENT: &str = "SELECT EXISTS (SELECT 1 FROM email_change_requests AS request \
-     JOIN users ON users.id::text = request.user_id \
+     JOIN users ON users.id = \
+         (CASE WHEN request.user_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+          THEN request.user_id::uuid END) \
      WHERE request.confirmation_token_hash = $1::bpchar AND request.expires_at >= $2)";
 
 const CANCEL_CURRENT: &str = "SELECT EXISTS (SELECT 1 FROM email_change_requests AS request \
-     JOIN users ON users.id::text = request.user_id WHERE request.cancellation_token_hash = $1::bpchar)";
+     JOIN users ON users.id = \
+         (CASE WHEN request.user_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+          THEN request.user_id::uuid END) \
+     WHERE request.cancellation_token_hash = $1::bpchar)";
 
 fn request_of(row: &PgRow) -> Result<EmailChangeRequest, sqlx::Error> {
     let user_id: String = row.try_get("user_id")?;

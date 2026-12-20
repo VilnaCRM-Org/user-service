@@ -675,6 +675,40 @@ async fn the_currency_check_follows_the_request_its_expiry_and_its_account(pool:
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_request_of_a_user_id_that_is_not_the_canonical_uuid_text_is_not_current_and_does_not_fail(
+    pool: PgPool,
+) {
+    pending(&pool, 1).await;
+    let check = PgEmailChangeTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+    let confirm = TokenReference {
+        kind: TokenKind::EmailChangeConfirm,
+        hash: hash('a'),
+    };
+    let cancel = TokenReference {
+        kind: TokenKind::EmailChangeCancel,
+        hash: hash('b'),
+    };
+    assert!(check.is_current(&confirm).await.unwrap());
+    assert!(check.is_current(&cancel).await.unwrap());
+
+    for user_id in [
+        "not-a-uuid".to_owned(),
+        String::new(),
+        format!("{{{}}}", id(1)),
+        id(1).to_string().replace('-', ""),
+    ] {
+        sqlx::query("UPDATE email_change_requests SET user_id = $1")
+            .bind(&user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(!check.is_current(&confirm).await.unwrap(), "{user_id}");
+        assert!(!check.is_current(&cancel).await.unwrap(), "{user_id}");
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn the_currency_check_of_a_closed_pool_is_a_store_failure(pool: PgPool) {
     let check = PgEmailChangeTokens::new(pool.clone(), Arc::new(FakeClock::at(at(0))));
     pool.close().await;
