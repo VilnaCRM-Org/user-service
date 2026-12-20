@@ -2,7 +2,8 @@
 //! of the service (story 15.8).
 //!
 //! The document is built from the same route definitions that serve traffic, so the file lists
-//! exactly the operations the router answers. `/metrics` and `/healthz` are never in the document
+//! exactly the operations the router answers, and the `GraphQL` endpoint, which the document does
+//! not describe. `/metrics` and `/healthz` are never in the document
 //! and are dropped even if a route adds them. `make routes-drift` regenerates the file and fails
 //! when `deploy/routes/user-service.json` differs.
 
@@ -43,6 +44,12 @@ const NAVIGATION: [&str; 4] = [
     "/api/health",
     "/api/oauth/authorize",
 ];
+
+/// The `GraphQL` endpoint: it is no operation of the `OpenAPI` document, but the router serves it and
+/// the gateway must route it. Only `POST` is routed (the explorer of `GET` exists in `dev` only). The
+/// sign-in and registration mutations need no token, and the resolvers enforce the rest, so the
+/// gateway lets every request through.
+const GRAPHQL_PATH: &str = "/api/graphql";
 
 /// Largest body of a request without payload, such as a read or a sign-in redirect.
 const SMALL_BODY_BYTES: u64 = 1024;
@@ -189,6 +196,15 @@ fn routes(document: &OpenApi) -> Value {
                 .insert(method);
         }
     }
+    grouped
+        .entry(Attributes {
+            path: GRAPHQL_PATH.to_owned(),
+            anonymous: true,
+            body_limit: JSON_BODY_BYTES,
+            cors: true,
+        })
+        .or_default()
+        .insert("POST");
     let routes: Vec<Value> = grouped
         .iter()
         .map(|(attributes, methods)| route(attributes, methods))

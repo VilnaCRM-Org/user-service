@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -28,6 +28,12 @@ observability-lint: ## Check the alerts (promtool check and test), runbooks, met
 check-gate-lanes: ## Fail when a lane of the post-deploy gate is removed, undeclared, switched off in TEST or its copy of the smoke scripts is stale
 	python3 scripts/service/check-gate-lanes.py
 
+dlq-retention: ## Fail when a dead-letter topic of deploy/kafka/topics.yaml keeps its messages less than 14 days (NFR-20)
+	python3 scripts/service/dlq-retention.py
+
+dlq-retention-selftest: ## Prove that dlq-retention fails on a dead-letter topic below 14 days, without a retention, with a text, without a dead-letter topic and on a creation script override
+	python3 scripts/service/test_dlq_retention.py
+
 ROUTES_FILE := deploy/routes/user-service.json
 ROUTES_EXPORT_CMD = cargo run --locked --quiet -p service -- routes-export
 
@@ -53,12 +59,11 @@ no-emf: ## Fail on an EMF or CloudWatch string anywhere in the repository (the p
 # API, EMF and ECR. `aws-lc-rs`, the TLS crate, is no AWS service and does not match.
 NO_LEGACY_PATTERN := mongo|\baws-(config|sdk|smithy|load-tests|cli)|aws_cli|\bAWS_(SQS|SES|CLI)|localstack|\bsqs\b|\bses(v2)?\b|amazonses|\becr\b|$(NO_EMF_PATTERN)
 # The exception list of the leftovers is empty. What stays out of the scan is not a leftover:
-# the public suffix list (third-party data), the planning folders, the changelog and the PHP feature files (the
-# history and the acceptance wording of the PHP service), this file and the two make-target pages (they name the target no-emf)
-# and the fixture of the
+# the public suffix list (third-party data), the planning folders, the changelog, this file and the two make-target
+# pages (they name the target no-emf) and the fixture of the
 # architecture gate that tests the glob `aws-*` (protected, see xtask/src/arch/config/tests.rs) and the passkeys
 # migration, whose comment names the old TTL index (an applied migration is immutable: its checksum must not change).
-NO_LEGACY_OUT_OF_SCOPE := crates/identity/user/infrastructure/data/public_suffix_list.dat specs _bmad bmalph features CHANGELOG.md make/service.mk xtask/src/arch/config/tests.rs migrations/20271001000000_create_passkeys.up.sql docs/make-targets.md docs/make-targets-service.md
+NO_LEGACY_OUT_OF_SCOPE := crates/identity/user/infrastructure/data/public_suffix_list.dat specs _bmad bmalph CHANGELOG.md make/service.mk xtask/src/arch/config/tests.rs migrations/20271001000000_create_passkeys.up.sql docs/make-targets.md docs/make-targets-service.md
 NO_LEGACY_PHP_FILES := '*.php' 'composer.json' 'composer.lock' 'symfony.lock' 'phpunit.xml*' 'phpstan*.neon' 'deptrac.yaml'
 
 no-legacy: ## Fail on a PHP file or a MongoDB, AWS, LocalStack, SQS, SES, EMF or ECR reference; no exception list
@@ -70,12 +75,26 @@ no-legacy: ## Fail on a PHP file or a MongoDB, AWS, LocalStack, SQS, SES, EMF or
 	fi; \
 	exit $$fail
 
+# Negative test of no-legacy: in a scratch git repository a clean tree must pass, then an untracked file with a word of
+# each kind of legacy reference, and a PHP file, must each fail the same target. The scratch directory is removed on exit.
+no-legacy-selftest: ## Prove that no-legacy fails on a planted legacy reference and on a PHP file
+	@mk="$(abspath make/service.mk)"; scratch="$$(mktemp -d)"; trap 'rm -r "$$scratch"' EXIT; \
+	cd "$$scratch" && git init -q . && printf 'PostgreSQL only\n' > clean.md && git add clean.md; \
+	$(MAKE) --no-print-directory -f "$$mk" no-legacy >/dev/null 2>&1 || { echo 'no-legacy-selftest: no-legacy fails on a clean tree' >&2; exit 1; }; \
+	for word in 'MongoDB' 'localstack' 'aws-sdk-sqs' 'AWS_SES_KEY' 'ecr' 'CloudWatch'; do \
+		printf '%s\n' "$$word" > planted.md; \
+		if $(MAKE) --no-print-directory -f "$$mk" no-legacy >/dev/null 2>&1; then echo "no-legacy-selftest: no-legacy passed on a planted '$$word'" >&2; exit 1; fi; \
+	done; \
+	: > planted.php; \
+	if $(MAKE) --no-print-directory -f "$$mk" no-legacy >/dev/null 2>&1; then echo 'no-legacy-selftest: no-legacy passed on a PHP file' >&2; exit 1; fi; \
+	echo 'no-legacy-selftest: no-legacy rejects every planted legacy reference'
+
 secret-isolation: ## Fail when a pull-request job has a write token, a secret or persisted credentials, or a secret job has no Environment
 	python3 scripts/service/secret-isolation.py
 
 # The gate of the service workflow (story 16.4). helm-test and observability-lint need Docker, routes-drift builds
 # the service. The cheap greps run first.
-SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy secret-isolation flags-lint check-gate-lanes helm-test observability-lint routes-drift
+SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest helm-test observability-lint routes-drift
 
 service-checks: ## Run the checks of this service: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags, gate lanes, chart tests, promtool, route drift
 	@for target in $(SERVICE_CHECKS); do \

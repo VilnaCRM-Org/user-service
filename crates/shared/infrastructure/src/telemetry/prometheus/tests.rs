@@ -245,3 +245,56 @@ fn a_histogram_stops_at_the_series_cap() {
         "user_service_http_request_duration_seconds_count{{endpoint=\"{OVERFLOW_VALUE}\",operation=\"{OVERFLOW_VALUE}\",status=\"{OVERFLOW_VALUE}\"}} 5"
     )));
 }
+
+/// The names an operator can scrape, written out: a metric that is added, renamed or removed
+/// changes this list on purpose, together with the dashboards and alerts that read it.
+#[test]
+fn the_exposed_metric_names_are_this_literal_catalogue() {
+    let text = PrometheusMetrics::new().render();
+
+    let mut exposed: Vec<(String, String)> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("# TYPE "))
+        .filter_map(|rest| rest.split_once(' '))
+        .map(|(name, kind)| (name.to_owned(), kind.to_owned()))
+        .collect();
+    exposed.sort();
+
+    let expected = [
+        ("user_service_account_lockouts_total", "counter"),
+        ("user_service_client_address_fallbacks_total", "counter"),
+        ("user_service_consumer_last_poll_timestamp_seconds", "gauge"),
+        (
+            "user_service_consumer_last_processed_timestamp_seconds",
+            "gauge",
+        ),
+        ("user_service_consumer_messages_consumed_total", "counter"),
+        ("user_service_consumer_messages_failed_total", "counter"),
+        ("user_service_db_pool_idle_connections", "gauge"),
+        ("user_service_db_pool_in_use_connections", "gauge"),
+        ("user_service_db_pool_max_connections", "gauge"),
+        ("user_service_db_pool_open_connections", "gauge"),
+        ("user_service_endpoint_invocations_total", "counter"),
+        ("user_service_endpoint_operations_total", "counter"),
+        ("user_service_event_subscriber_failures_total", "counter"),
+        ("user_service_http_request_duration_seconds", "histogram"),
+        (
+            "user_service_mail_deliveries_failed_unacknowledged",
+            "gauge",
+        ),
+        ("user_service_mail_delivery_backlog", "gauge"),
+        ("user_service_outbox_oldest_age_seconds", "gauge"),
+        ("user_service_outbox_pending", "gauge"),
+        ("user_service_outbox_publish_failures_total", "counter"),
+        ("user_service_password_reset_requests_total", "counter"),
+        ("user_service_rate_limit_rejections_total", "counter"),
+        ("user_service_rate_limit_store_failures_total", "counter"),
+        ("user_service_users_registered_total", "counter"),
+        ("user_service_users_updated_total", "counter"),
+    ];
+    let expected: Vec<(String, String)> = expected
+        .into_iter()
+        .map(|(name, kind)| (name.to_owned(), kind.to_owned()))
+        .collect();
+    assert_eq!(exposed, expected);
+}

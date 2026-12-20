@@ -5,6 +5,7 @@ services:
   app:
     environment:
       OAUTH_AUTHORIZE_IMPLICIT_CONSENT: 'true'
+      CORS_ALLOW_ORIGIN: '^https?://localhost(:[0-9]+)?$'
   seed-oauth-client:
     image: postgres:19-alpine
   provider-stub:

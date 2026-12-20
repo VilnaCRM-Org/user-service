@@ -13,8 +13,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 /// Every variable of a valid production configuration that has no default: the database, the
-/// frontend origin and the four keys.
-pub(crate) const VALID_ENVIRONMENT: [(&str, &str); 6] = [
+/// frontend origin, the four keys and the object-store endpoint.
+pub(crate) const VALID_ENVIRONMENT: [(&str, &str); 7] = [
     (
         "DATABASE_URL",
         "postgres://app:integration-test-password@127.0.0.1:5432/app",
@@ -32,6 +32,10 @@ pub(crate) const VALID_ENVIRONMENT: [(&str, &str); 6] = [
     (
         "MAIL_PAYLOAD_ENCRYPTION_KEY",
         "integration-test-mail-payload-key",
+    ),
+    (
+        "AVATAR_S3_ENDPOINT",
+        "https://account.r2.cloudflarestorage.com",
     ),
 ];
 

@@ -14,13 +14,14 @@ use crate::support::{
 const REQUEST_ID: &str = "serve-test-1";
 
 /// The configuration of a service that starts but whose dependencies do not answer.
-const DEAD_DEPENDENCIES: [(&str, &str); 6] = [
+const DEAD_DEPENDENCIES: [(&str, &str); 7] = [
     ("DATABASE_URL", DEAD_DATABASE_URL),
     VALID_ENVIRONMENT[1],
     VALID_ENVIRONMENT[2],
     VALID_ENVIRONMENT[3],
     VALID_ENVIRONMENT[4],
     VALID_ENVIRONMENT[5],
+    VALID_ENVIRONMENT[6],
 ];
 
 /// Messages written outside a request.

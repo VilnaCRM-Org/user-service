@@ -51,7 +51,7 @@ As a maintainer, I want every protected configuration change of the rewrite in o
 - **Given** the crates of `## Tech Stack`, **When** each is added to the `external` allow-list of the one layer that uses it (domain stays `async-trait`, `thiserror`, `uuid`) and `[contexts]` keeps `health-check = ["shared"]` only (a context may use itself and `shared` without an entry; the check accepts no other target), **Then** `make architecture` passes; the `aws-config` and `aws-sdk-sqs` entries stay until story 16.6, because the protected file changes only in the labelled stories.
 - **Given** webauthn-rs is MPL-2.0, **When** `deny.toml` gets a crate-scoped licence exception for `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto`, `webauthn-attestation-ca` and `crypto-glue` with the reason, **Then** `make check-security` passes and no other MPL crate is allowed.
 - **Given** the PHP tree under `legacy/php/`, **When** the lint ignore files exclude `legacy/`, **Then** `make lint-repo` and `make secrets-scan` no longer scan it.
-- **Given** the larger code base, **When** the mutation shard size and nextest timeouts are set for it, **Then** `make mutation-tests-diff` still fails on any surviving or timed-out mutant (no threshold lowered).
+- **Given** the larger code base, **When** the mutation shard size and nextest timeouts are set for it, **Then** `make mutation-tests-diff` still fails on any surviving or timed-out mutant (no threshold lowered); since 2026-12-20 the target is on demand and scheduled, not a stage of `make ci`.
 - **Given** the commit, **When** `make validate-configuration base_ref=origin/main CONFIG_CHANGE_APPROVED=1` runs with the `approved-config-change` label on the PR, **Then** it passes and every quality bar is equal or tighter.
 
 **Depends on:** none
@@ -738,7 +738,7 @@ As a user with a passkey, I want to sign in with it, so that I skip the password
 
 **Acceptance Criteria:**
 - **Given** an unknown or known e-mail, **When** sign-in options are requested, **Then** the answer has the same shape, so existence is not revealed.
-- **Given** a valid assertion, **When** sign-in completes, **Then** tokens and the cookie are returned, or the 2FA pending session when 2FA is on; an invalid assertion answers 401 "Invalid passkey credential." and counts towards the lockout (423).
+- **Given** a valid assertion, **When** sign-in completes, **Then** tokens and the cookie are returned, or the 2FA pending session when 2FA is on; an invalid assertion answers 401 "Invalid passkey credential." and counts no failure toward the lockout (as in PHP, `deviations.md` story 10.3); a locked account answers 423 before the assertion is looked at.
 - **Given** Valkey is down, **When** passkey sign-in completes, **Then** it answers 503 with `Retry-After`.
 - **Given** the story's change, **When** the DoD gates run, **Then** they pass at 100 % coverage.
 
@@ -1194,7 +1194,7 @@ As a maintainer, I want CI that enforces every gate without AWS, so that the PR 
 
 **Depends on:** 16.2, 15.8
 
-### Story 16.5: Full acceptance run of the 813 scenarios
+### Story 16.5: Full acceptance run of every scenario (813 PHP scenarios; 879 at the head)
 
 As the issue owner, I want all PHP scenarios run together, so that parity is proven in one run.
 
@@ -1202,7 +1202,7 @@ As the issue owner, I want all PHP scenarios run together, so that parity is pro
 
 **Acceptance Criteria:**
 - **Given** the allow-list, **When** it is removed, **Then** the harness runs every file under `features/`.
-- **Given** the 36 PHP files and the rewritten template files, **When** `make.e2e_tests` runs three times in a row, **Then** all 813 PHP scenarios pass every time with 0 failed and 0 skipped steps.
+- **Given** the 36 PHP files and the rewritten template files, **When** `make.e2e_tests` runs three times in a row, **Then** all 813 PHP scenarios pass every time with 0 failed and 0 skipped steps. At the head the harness runs 879 scenarios and 5,069 steps in 42 files (the PHP files plus the added ones); three runs are recorded in `evidence/gate-runs.md`.
 - **Given** the diff of `features/` against `main`, **When** it is compared with the PRD change register, **Then** they match.
 - **Given** the story's change, **When** the DoD gates run, **Then** they pass at 100 % coverage.
 

@@ -15,6 +15,10 @@ mod export;
 #[cfg(test)]
 mod healthcheck;
 #[cfg(test)]
+mod http_password_reset_limit;
+#[cfg(test)]
+mod http_registration_race;
+#[cfg(test)]
 mod in_process;
 #[cfg(test)]
 mod mail_relay;

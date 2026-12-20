@@ -21,6 +21,7 @@ use service::config::Config;
 use service::config::read::Secret;
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueStore;
+use shared_domain::port::rate_limit::TokenBucketStore;
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::JsonLines;
 use test_support::clock::FakeClock;
@@ -158,6 +159,7 @@ pub(crate) struct Stack {
     pub(crate) config: Config,
     pub(crate) clock: Arc<FakeClock>,
     lockout: Arc<dyn KeyValueStore>,
+    rate_limits: Option<Arc<dyn TokenBucketStore>>,
     peer: IpAddr,
 }
 
@@ -184,8 +186,16 @@ impl Stack {
             config: base_config(database_url),
             clock,
             lockout,
+            rate_limits: None,
             peer: IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)),
         }
+    }
+
+    /// The same stack with the rate limiters switched on over `buckets`, as in production; a stack
+    /// has none unless a test asks for them.
+    pub(crate) fn with_rate_limits(mut self, buckets: Arc<dyn TokenBucketStore>) -> Self {
+        self.rate_limits = Some(buckets);
+        self
     }
 
     /// The same stack with another lockout store, as when the cache comes back.
@@ -208,7 +218,7 @@ impl Stack {
             .expect("production wiring")
             .with_clock(&self.config, clock)
             .with_lockout_store(&self.config, Arc::clone(&self.lockout));
-        adapters.rate_limits = None;
+        adapters.rate_limits.clone_from(&self.rate_limits);
         adapters.users = Arc::new(PgUserRepository::new(
             connect_lazy(&self.config.database).expect("a lazy pool"),
         ));

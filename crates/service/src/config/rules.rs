@@ -94,6 +94,7 @@ pub(super) fn check(collector: &mut Collector, config: &mut Config) {
         production_secrets(collector, &required_secrets(config));
         database_password(collector, config.database.url.as_str());
         provider_base_url(collector, config);
+        avatar_endpoint(collector, config);
         fixture_keys(collector, config);
         cors_origin(collector, &config.app.cors_allow_origin);
     }
@@ -345,6 +346,17 @@ fn provider_base_url(collector: &mut Collector, config: &Config) {
         collector.reject(
             "OAUTH_PROVIDER_BASE_URL",
             "must be empty in prod: the providers are the real ones",
+        );
+    }
+}
+
+/// The s3 driver needs an endpoint in prod: without one the object store falls back to the regional
+/// AWS endpoint, and the avatars are stored at a provider this service does not use (R2).
+fn avatar_endpoint(collector: &mut Collector, config: &Config) {
+    if config.avatars.storage_driver == "s3" && config.avatars.s3_endpoint.is_none() {
+        collector.reject(
+            "AVATAR_S3_ENDPOINT",
+            "is required in prod with the s3 storage driver, such as https://<account>.r2.cloudflarestorage.com",
         );
     }
 }

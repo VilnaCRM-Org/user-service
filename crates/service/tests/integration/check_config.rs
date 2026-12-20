@@ -256,6 +256,39 @@ fn production_accepts_an_anchored_cors_pattern() {
 }
 
 #[rstest]
+#[case::empty("")]
+#[case::blank("   ")]
+fn production_refuses_the_s3_driver_without_an_endpoint(#[case] value: &str) {
+    let scratch = Scratch::new();
+    let variables = valid_with(&[("AVATAR_S3_ENDPOINT", value)]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), "");
+    let errors = stderr(&output);
+    assert!(
+        errors.starts_with("AVATAR_S3_ENDPOINT: is required in prod"),
+        "{errors}"
+    );
+    assert_eq!(errors.lines().count(), 1);
+}
+
+#[test]
+fn production_accepts_the_local_driver_without_an_endpoint() {
+    let scratch = Scratch::new();
+    let variables = valid_with(&[
+        ("AVATAR_STORAGE_DRIVER", "local"),
+        ("AVATAR_S3_ENDPOINT", ""),
+    ]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(stdout(&output), "configuration OK\n");
+}
+
+#[rstest]
 #[case::missing("")]
 #[case::http("http://app.example.com")]
 #[case::with_path("https://app.example.com/app")]

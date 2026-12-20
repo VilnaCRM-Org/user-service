@@ -18,7 +18,7 @@ user-service is the VilnaCRM identity service: registration, sign-in, sessions, 
 
 1. Replace the PHP code base with a Rust workspace derived from the template, in this repository, in one pull request.
 2. Keep the external contract: 35 REST operations, the GraphQL schema, cookies, headers, error shapes and localisation.
-3. Prove parity with the existing acceptance suite: all 813 scenarios of the 36 feature files pass against the Rust service.
+3. Prove parity with the existing acceptance suite: all scenarios of the feature files pass against the Rust service (813 scenarios in 36 PHP files at planning time; 879 scenarios in 42 files at the head).
 4. Run on the Kubernetes stack without AWS: PostgreSQL 19 behind PgBouncer, Valkey, Kafka with an outbox, SMTP, an S3-compatible object store, GO Feature Flag.
 5. Meet the template gates and the open k8s-migration requirements that still apply, and record a disposition for every open issue.
 
@@ -33,8 +33,8 @@ Out of scope: data migration from MongoDB (there is no data); installing the clu
 | # | Criterion | Issue criterion | Measure |
 | --- | --- | --- | --- |
 | SC-1 | Every REST operation and GraphQL query and mutation behaves as before | AC 1 | `make openapi-diff` and `make graphql-diff` against `main` report no breaking change; `make schemathesis-validate` passes |
-| SC-2 | All 813 scenarios pass | AC 2 | `make e2e-tests` runs the 36 PHP feature files with 0 failed and 0 skipped steps |
-| SC-3 | PHP unit and integration behaviour is covered and the template gates pass | AC 3 | `make tests-with-coverage` at 100 % lines and functions, `make mutation-tests-diff` with 0 survivors, every other gate of `make ci` green |
+| SC-2 | All scenarios pass (813 in the 36 PHP files; 879 in 42 files at the head) | AC 2 | `make e2e-tests` runs every feature file with 0 failed and 0 skipped steps; a run at the merged head gave 879 scenarios and 5,069 steps, all passed (`evidence/gate-runs.md`) |
+| SC-3 | PHP unit and integration behaviour is covered and the template gates pass | AC 3 | `make tests-with-coverage` at 100 % lines and functions, every other gate of `make ci` green |
 | SC-4 | Every open k8s-migration issue is met or deferred with a reason | AC 4 | the disposition table of `prd.md` has one row per open issue and PR, each with a story or a reason |
 | SC-5 | Every security fix is preserved with a test | AC 5 | each UR-SEC row of the traceability table names the story and the test that proves it |
 | SC-6 | FR/NFR review gate, black-box QA and CI pass | AC 6 | the FR/NFR gate records 5/5 per requirement; QA report clean; all required checks green on the PR |

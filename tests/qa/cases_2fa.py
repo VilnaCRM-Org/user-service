@@ -124,15 +124,19 @@ def _():
     assert int(psql(f"select count(*) from recovery_codes where user_id='{u.id}'")[0]) == 8
 
 
-@case("TFA-023", "The code that confirmed the setup is spent: it cannot sign in, the next step's code can, and neither repeats (deliberate deviation from PHP, RFC 6238 section 5.2)", A, "security", "P1", "Pending setup.", "Confirm with the current code; sign in with the same code; sign in twice with the code of the next step; disable with the confirming code.", "Confirm 200; the sign-in with the confirming code 401; the first sign-in with the next step's code 200, the second with it 401; disable with the confirming code 401.")
+@case("TFA-023", "The code that confirmed the setup is spent: it cannot sign in or disable, the code of the next 30-second step can sign in once (deliberate deviation from PHP, RFC 6238 section 5.2)", A, "security", "P1", "Pending setup.", "Confirm with the current code; wait until the next 30-second step begins; sign in with the confirming code; sign in with the new step's code, then again with the same code; disable with the confirming code.", "Confirm 200; the sign-in with the confirming code 401 (its step is at or below the watermark); the first sign-in with the new step's code 200, the second with it 401; disable with the confirming code 401.")
 def _():
     u = fresh()
     s = post("/api/2fa/setup", {}, token=u.access).json["secret"]
     code = totp(s)
-    nxt = totp(s, 1)
     expect(post("/api/2fa/confirm", {"twoFactorCode": code}, token=u.access), 200)
+    # The service accepts the current and the previous step only, so the next step's code is valid once that step has begun.
+    time.sleep(30 - time.time() % 30 + 0.5)
+    nxt = totp(s)
+    assert nxt != code
     pid = signin_raw(u.email, u.password).json["pending_session_id"]
     expect_problem(post("/api/signin/2fa", {"pendingSessionId": pid, "twoFactorCode": code}), 401)
+    pid = signin_raw(u.email, u.password).json["pending_session_id"]
     expect(post("/api/signin/2fa", {"pendingSessionId": pid, "twoFactorCode": nxt}), 200)
     pid = signin_raw(u.email, u.password).json["pending_session_id"]
     expect_problem(post("/api/signin/2fa", {"pendingSessionId": pid, "twoFactorCode": nxt}), 401)

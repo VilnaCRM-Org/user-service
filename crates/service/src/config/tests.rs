@@ -3,12 +3,16 @@ use rstest::rstest;
 use super::*;
 use crate::config::app::AppArgs;
 use crate::config::auth::AuthArgs;
+use crate::config::avatars::AvatarsArgs;
 use crate::config::catalogue::{GROUPS, Raw as _};
 use crate::config::kafka::KafkaArgs;
 use crate::config::limits::{LIMITER_NAMES, RATE_LIMITS};
 use crate::config::mail::MailArgs;
 use crate::config::rules::{DEVELOPMENT_FRONTEND_BASE_URL, DEVELOPMENT_SECRETS};
 use crate::config::valkey::ValkeyArgs;
+
+/// The object-store endpoint of the smallest production configuration (Cloudflare R2).
+const R2_ENDPOINT: &str = "https://account.r2.cloudflarestorage.com";
 
 /// The smallest configuration that production accepts: the database, the frontend origin and the
 /// four keys.
@@ -31,6 +35,10 @@ fn valid() -> ServeArgs {
         mail: MailArgs {
             payload_encryption_key: some("a-production-mail-payload-key-of-32-bytes"),
             ..MailArgs::default()
+        },
+        avatars: AvatarsArgs {
+            s3_endpoint: some(R2_ENDPOINT),
+            ..AvatarsArgs::default()
         },
         ..ServeArgs::default()
     }
@@ -708,6 +716,7 @@ fn with(extra: &[(&str, &str)]) -> ServeArgs {
         ),
         // The development `.env` configures the local object store; the smallest production
         // configuration has none, whatever the environment of the test run holds.
+        ("AVATAR_S3_ENDPOINT", R2_ENDPOINT),
         ("AVATAR_S3_BUCKET", ""),
         ("AVATAR_S3_ACCESS_KEY_ID", ""),
         ("AVATAR_S3_SECRET_ACCESS_KEY", ""),
@@ -775,7 +784,7 @@ fn the_defaults_of_every_group_are_the_documented_ones() {
     assert_eq!(config.passkey.allowed_origins.len(), 3);
     assert!(!config.passkey.production_traffic_enabled);
     assert_eq!(config.avatars.storage_driver, "s3");
-    assert_eq!(config.avatars.s3_endpoint, None);
+    assert_eq!(config.avatars.s3_endpoint.as_deref(), Some(R2_ENDPOINT));
     assert_eq!(config.avatars.max_bytes, 2_097_152);
     assert_eq!(config.mail.smtp_port, 1025);
     assert_eq!(config.mail.smtp_encryption, "none");
@@ -985,6 +994,44 @@ fn an_integration_that_is_switched_on_needs_its_secret_in_production(
     );
     let accepted = config_with(&[(switch, value), (secret, "a-production-secret-value")]);
     assert_eq!(accepted.app_env, AppEnv::Prod);
+}
+
+#[test]
+fn production_refuses_the_s3_driver_without_an_endpoint() {
+    for endpoint in ["", "   "] {
+        let found = problems_with(&[("AVATAR_S3_ENDPOINT", endpoint)]);
+
+        assert_eq!(
+            found.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+            ["AVATAR_S3_ENDPOINT"],
+            "{endpoint:?}"
+        );
+        assert!(found[0].1.contains("required in prod"), "{found:?}");
+    }
+}
+
+#[test]
+fn production_accepts_the_s3_driver_with_an_endpoint_and_the_local_driver_without_one() {
+    let with_endpoint = config_with(&[]);
+    assert_eq!(
+        with_endpoint.avatars.s3_endpoint.as_deref(),
+        Some(R2_ENDPOINT)
+    );
+
+    let local = config_with(&[
+        ("AVATAR_STORAGE_DRIVER", "local"),
+        ("AVATAR_S3_ENDPOINT", ""),
+    ]);
+    assert_eq!(local.avatars.storage_driver, "local");
+}
+
+#[test]
+fn development_and_test_allow_the_s3_driver_without_an_endpoint() {
+    for app_env in ["dev", "test"] {
+        let config = config_with(&[("APP_ENV", app_env), ("AVATAR_S3_ENDPOINT", "")]);
+
+        assert_eq!(config.avatars.s3_endpoint, None, "{app_env}");
+    }
 }
 
 #[test]

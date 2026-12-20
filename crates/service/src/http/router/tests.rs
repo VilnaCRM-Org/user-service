@@ -62,6 +62,7 @@ fn config(app_env: &str) -> Config {
     args.auth.two_factor_encryption_key =
         Some("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=".to_owned());
     args.mail.payload_encryption_key = Some("a-production-mail-payload-key-of-32-bytes".to_owned());
+    args.avatars.s3_endpoint = Some("https://account.r2.cloudflarestorage.com".to_owned());
     Config::from_args(args).unwrap()
 }
 

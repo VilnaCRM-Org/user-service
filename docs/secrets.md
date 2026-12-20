@@ -46,6 +46,8 @@ kubeseal --raw --cert sealed-secrets-<environment>.pem --namespace <namespace> \
 
 Paste the printed blob under the name of the variable in `sealedSecrets.secret.encryptedData` (or `private.pem` and `public.pem` under `sealedSecrets.keys.<jwt|oauth>.encryptedData`) in `values-test.yaml` or `values-prod.yaml`. Generate a fresh random value (`openssl rand -base64 48`; at least 32 bytes is required in prod) for `APP_SECRET`, `OAUTH_ENCRYPTION_KEY` and `MAIL_PAYLOAD_ENCRYPTION_KEY`, a fresh key of exactly 32 bytes (`openssl rand -base64 32`) for `TWO_FACTOR_ENCRYPTION_KEY` and a fresh RSA pair (`openssl genrsa`) for each key pair; never reuse a value between environments, and never reuse a development value.
 
+The test and production values files carry placeholder blobs for `AVATAR_S3_ACCESS_KEY_ID`, `AVATAR_S3_SECRET_ACCESS_KEY` and `SMTP_PASSWORD` next to the required credentials; the plain settings that go with them (`AVATAR_S3_ENDPOINT` as `https://<account>.r2.cloudflarestorage.com`, `AVATAR_S3_REGION=auto`, `AVATAR_S3_BUCKET`, `KAFKA_BOOTSTRAP_SERVERS`, `SMTP_HOST` and `FEATURE_FLAGS_OFREP_URL`) are in `config` of the same files. Replace `<account>` with the Cloudflare account id before a release: the service refuses to start on the placeholder.
+
 ## Secret register and rotation cadence
 
 Every variable of `docs/environment.md` that holds a credential, with the team that owns it and how often it is rotated. "On compromise" means that the value is rotated at once when it leaks or when a person with access leaves, besides the cadence. `make helm-test` fails when a variable of the chart's credential list is not documented in `docs/environment.md`.
