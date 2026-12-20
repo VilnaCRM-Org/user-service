@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use shared_domain::port::kv::{KeyValueError, KeyValueStore as _};
-use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore as _};
+use shared_domain::port::rate_limit::{BucketSpec, Consumption, Rejection, TokenBucketStore as _};
 use shared_infrastructure::rate_limit::storage_key;
 use shared_infrastructure::valkey::{ValkeySettings, ValkeyStore};
 
@@ -136,4 +136,67 @@ async fn an_unreachable_valkey_is_unavailable_with_the_retry_hint() {
             retry_after: Duration::from_secs(3)
         })
     );
+}
+
+#[tokio::test]
+async fn a_sequence_takes_a_token_from_each_bucket_in_one_call() {
+    let (first, second) = ("it:rate:seq-ok:a", "it:rate:seq-ok:b");
+    let store = store_without(first).await;
+    store.delete(&storage_key(second)).await.unwrap();
+    let buckets = [(first.to_owned(), SPEC), (second.to_owned(), SPEC)];
+
+    for _ in 0..SPEC.max_requests {
+        assert_eq!(store.consume_in_order(&buckets, at(1_000)).await, Ok(None));
+    }
+
+    assert!(matches!(
+        store.consume(first, SPEC, at(1_000)).await,
+        Ok(Consumption::Rejected { .. })
+    ));
+    assert!(matches!(
+        store.consume(second, SPEC, at(1_000)).await,
+        Ok(Consumption::Rejected { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_sequence_stops_at_the_first_empty_bucket_and_leaves_the_later_ones_alone() {
+    let (empty, later) = ("it:rate:seq-stop:a", "it:rate:seq-stop:b");
+    let store = store_without(empty).await;
+    store.delete(&storage_key(later)).await.unwrap();
+    for _ in 0..SPEC.max_requests {
+        store.consume(empty, SPEC, at(1_000)).await.unwrap();
+    }
+    let buckets = [(empty.to_owned(), SPEC), (later.to_owned(), SPEC)];
+
+    let refused = store.consume_in_order(&buckets, at(1_000)).await;
+
+    assert_eq!(
+        refused,
+        Ok(Some(Rejection {
+            index: 0,
+            retry_after: Duration::from_secs(2)
+        }))
+    );
+    for _ in 0..SPEC.max_requests {
+        assert_eq!(
+            store.consume(later, SPEC, at(1_000)).await,
+            Ok(Consumption::Accepted)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_sequence_names_the_empty_bucket_that_is_not_the_first() {
+    let (full, empty) = ("it:rate:seq-second:a", "it:rate:seq-second:b");
+    let store = store_without(full).await;
+    store.delete(&storage_key(empty)).await.unwrap();
+    for _ in 0..SPEC.max_requests {
+        store.consume(empty, SPEC, at(1_000)).await.unwrap();
+    }
+    let buckets = [(full.to_owned(), SPEC), (empty.to_owned(), SPEC)];
+
+    let refused = store.consume_in_order(&buckets, at(1_000)).await;
+
+    assert!(matches!(refused, Ok(Some(Rejection { index: 1, .. }))));
 }

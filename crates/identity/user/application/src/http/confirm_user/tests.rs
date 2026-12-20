@@ -8,11 +8,14 @@ use http_body_util::BodyExt as _;
 use serde_json::Value;
 use shared_domain::{BusError, CommandBus, QueryBus};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
+use test_support::users::record;
 use tower::ServiceExt as _;
 use user_domain::user::UserRepositoryError;
 
 use super::{check, confirm, of_confirm, router};
-use crate::command::confirm_user::{ConfirmUser, ConfirmUserError, ConfirmationTarget};
+use crate::command::confirm_user::{
+    ConfirmUser, ConfirmUserError, ConfirmationFound, ConfirmationTarget,
+};
 use crate::query::get_user::UserView;
 
 #[derive(Clone)]
@@ -46,8 +49,16 @@ fn view() -> UserView {
     }
 }
 
+fn found() -> ConfirmationFound {
+    ConfirmationFound {
+        view: view(),
+        token_hash: "digest-abc".to_owned(),
+        user: record("8be90127-9840-4235-a6da-39b8debfb223", "a@example.com"),
+    }
+}
+
 fn buses(
-    target: Result<UserView, ConfirmUserError>,
+    target: Result<ConfirmationFound, ConfirmUserError>,
     command: Result<(), ConfirmUserError>,
 ) -> (Arc<dyn QueryBus>, Arc<dyn CommandBus>) {
     let queries: Arc<dyn QueryBus> = Arc::new(FakeQueryBus::answering(
@@ -85,7 +96,7 @@ async fn patch(app: Router, body: &str) -> (StatusCode, Value) {
 
 #[tokio::test]
 async fn a_valid_token_answers_200_without_a_body() {
-    let (queries, commands) = buses(Ok(view()), Ok(()));
+    let (queries, commands) = buses(Ok(found()), Ok(()));
     let (status, body) = patch(app(queries, commands), r#"{"token":"abc"}"#).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, Value::Null);
@@ -94,7 +105,7 @@ async fn a_valid_token_answers_200_without_a_body() {
 #[tokio::test]
 async fn a_missing_or_blank_token_answers_422_with_the_not_blank_message() {
     for body in ["{}", r#"{"token":""}"#, "[]"] {
-        let (queries, commands) = buses(Ok(view()), Ok(()));
+        let (queries, commands) = buses(Ok(found()), Ok(()));
         let (status, problem) = patch(app(queries, commands), body).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(problem["violations"][0]["propertyPath"], "token");
@@ -112,7 +123,7 @@ async fn an_unknown_token_answers_404() {
 
 #[tokio::test]
 async fn a_token_used_in_between_answers_404() {
-    let (queries, commands) = buses(Ok(view()), Err(ConfirmUserError::TokenNotFound));
+    let (queries, commands) = buses(Ok(found()), Err(ConfirmUserError::TokenNotFound));
     let (status, _problem) = patch(app(queries, commands), r#"{"token":"abc"}"#).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
@@ -129,7 +140,7 @@ async fn a_failing_store_answers_500() {
 
 #[tokio::test]
 async fn the_confirmed_view_is_returned_to_the_graphql_adapter() {
-    let (queries, commands) = buses(Ok(view()), Ok(()));
+    let (queries, commands) = buses(Ok(found()), Ok(()));
     let confirmed = confirm(&queries, &commands, "abc").await.unwrap();
     assert!(confirmed.confirmed);
     assert_eq!(confirmed.email, "a@example.com");

@@ -166,6 +166,16 @@ fn account(facts: &RequestFacts<'_>, callers: &Callers, field: &str) -> Vec<Targ
         .collect()
 }
 
+/// Whether [`deferred_targets`] can answer anything: a `completeTwoFactorUser` that names a pending
+/// session. When it is false no lookup is needed and none is made.
+#[must_use]
+pub fn has_deferred_targets(invocations: &[Invocation]) -> bool {
+    invocations
+        .iter()
+        .filter(|invocation| invocation.field == COMPLETE_TWO_FACTOR)
+        .any(|invocation| invocation.text("pendingSessionId").is_some())
+}
+
 /// The per-user two-factor targets: one for each `completeTwoFactorUser` of the request whose
 /// pending session belongs to a user, in the order of the fields.
 pub async fn deferred_targets(

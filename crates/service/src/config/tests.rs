@@ -91,6 +91,16 @@ fn the_defaults_are_the_documented_ones() {
         "postgres://app:a-production-password@localhost:5432/app?sslmode=require"
     );
     assert_eq!(config.database.max_connections, 10);
+    assert_eq!(config.database.min_connections, 0);
+    assert!(config.database.test_before_acquire);
+    assert_eq!(config.database.statement_cache_capacity, 100);
+    assert_eq!(config.database.lock_timeout, Duration::from_secs(5));
+    assert_eq!(
+        config.database.idle_in_transaction_timeout,
+        Duration::from_secs(30)
+    );
+    assert_eq!(config.database.idle_timeout, Duration::from_mins(5));
+    assert_eq!(config.database.max_lifetime, Duration::from_mins(30));
     assert_eq!(config.database.acquire_timeout, Duration::from_secs(2));
     assert_eq!(config.database.statement_timeout, Duration::from_secs(5));
     assert_eq!(config.health_probe_timeout, Duration::from_secs(3));
@@ -111,6 +121,13 @@ fn every_variable_accepts_a_valid_value() {
         database: DatabaseArgs {
             url: some("postgresql://u:p@db:5433/name"),
             max_connections: some("25"),
+            min_connections: some("5"),
+            test_before_acquire: some("false"),
+            statement_cache_capacity: some("50"),
+            lock_timeout: some("2s"),
+            idle_in_transaction_timeout: some("10s"),
+            idle_timeout: some("2m"),
+            max_lifetime: some("1h"),
             acquire_timeout: some("1s"),
             statement_timeout: some("750ms"),
         },
@@ -131,6 +148,16 @@ fn every_variable_accepts_a_valid_value() {
     assert_eq!(config.log_level, "service=debug,warn");
     assert_eq!(config.database.url, "postgresql://u:p@db:5433/name");
     assert_eq!(config.database.max_connections, 25);
+    assert_eq!(config.database.min_connections, 5);
+    assert!(!config.database.test_before_acquire);
+    assert_eq!(config.database.statement_cache_capacity, 50);
+    assert_eq!(config.database.lock_timeout, Duration::from_secs(2));
+    assert_eq!(
+        config.database.idle_in_transaction_timeout,
+        Duration::from_secs(10)
+    );
+    assert_eq!(config.database.idle_timeout, Duration::from_mins(2));
+    assert_eq!(config.database.max_lifetime, Duration::from_hours(1));
     assert_eq!(config.database.acquire_timeout, Duration::from_secs(1));
     assert_eq!(
         config.database.statement_timeout,
@@ -341,6 +368,170 @@ fn database_max_connections_rejects_values_outside_the_range(#[case] raw: &str) 
         [(
             "DATABASE_MAX_CONNECTIONS",
             "must be an integer from 1 to 100".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn the_pool_floor_and_the_acquire_ping_are_configurable() {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            max_connections: some("8"),
+            min_connections: some("8"),
+            test_before_acquire: some("false"),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    let config = Config::from_args(args).unwrap();
+
+    assert_eq!(config.database.min_connections, 8);
+    assert!(!config.database.test_before_acquire);
+}
+
+#[test]
+fn a_pool_floor_above_the_maximum_or_out_of_range_is_reported() {
+    let above = ServeArgs {
+        database: DatabaseArgs {
+            max_connections: some("4"),
+            min_connections: some("5"),
+            ..valid().database
+        },
+        ..valid()
+    };
+    let out_of_range = ServeArgs {
+        database: DatabaseArgs {
+            min_connections: some("101"),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(above),
+        [(
+            "DATABASE_MIN_CONNECTIONS",
+            "must not be above DATABASE_MAX_CONNECTIONS".to_owned()
+        )]
+    );
+    assert_eq!(
+        problems(out_of_range),
+        [(
+            "DATABASE_MIN_CONNECTIONS",
+            "must be an integer from 0 to 100".to_owned()
+        )]
+    );
+}
+
+#[rstest]
+#[case("0", 0)]
+#[case("1000", 1000)]
+fn the_statement_cache_capacity_accepts_its_bounds(#[case] raw: &str, #[case] expected: usize) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            statement_cache_capacity: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        Config::from_args(args)
+            .unwrap()
+            .database
+            .statement_cache_capacity,
+        expected
+    );
+}
+
+#[rstest]
+#[case("1001")]
+#[case("-1")]
+#[case("many")]
+fn the_statement_cache_capacity_rejects_values_outside_the_range(#[case] raw: &str) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            statement_cache_capacity: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [(
+            "DATABASE_STATEMENT_CACHE_CAPACITY",
+            "must be an integer from 0 to 1000".to_owned()
+        )]
+    );
+}
+
+#[rstest]
+#[case("0", "1ms", "24d")]
+#[case("25d", "1ms", "24d")]
+fn the_server_side_timeouts_reject_zero_and_more_than_24_days(
+    #[case] raw: &str,
+    #[case] low: &str,
+    #[case] high: &str,
+) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            lock_timeout: some(raw),
+            idle_in_transaction_timeout: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+    let reason = format!("must be a duration from {low} to {high}");
+
+    assert_eq!(
+        problems(args),
+        [
+            ("DATABASE_LOCK_TIMEOUT", reason.clone()),
+            ("DATABASE_IDLE_IN_TRANSACTION_TIMEOUT", reason)
+        ]
+    );
+}
+
+#[rstest]
+#[case("0s")]
+#[case("25h")]
+fn the_connection_lifetimes_reject_zero_and_more_than_a_day(#[case] raw: &str) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            idle_timeout: some(raw),
+            max_lifetime: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+    let reason = "must be a duration from 1s to 24h".to_owned();
+
+    assert_eq!(
+        problems(args),
+        [
+            ("DATABASE_IDLE_TIMEOUT", reason.clone()),
+            ("DATABASE_MAX_LIFETIME", reason)
+        ]
+    );
+}
+
+#[test]
+fn an_unparsable_acquire_ping_flag_names_its_variable() {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            test_before_acquire: some("maybe"),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [(
+            "DATABASE_TEST_BEFORE_ACQUIRE",
+            "must be true or false".to_owned()
         )]
     );
 }
@@ -663,7 +854,7 @@ type Mutator = fn(&mut ServeArgs);
 
 /// One row per variable of `ServeArgs`: the variable, a way to make it the only problem, and the
 /// variable that the problem names.
-const FIELDS: [(&str, Mutator, &str); 14] = [
+const FIELDS: [(&str, Mutator, &str); 21] = [
     ("APP_ENV", |a| a.app_env = some("x"), "APP_ENV"),
     ("APP_HOST", |a| a.app_host = some("x"), "APP_HOST"),
     ("APP_PORT", |a| a.app_port = some("x"), "APP_PORT"),
@@ -678,6 +869,41 @@ const FIELDS: [(&str, Mutator, &str); 14] = [
         "DATABASE_MAX_CONNECTIONS",
         |a| a.database.max_connections = some("x"),
         "DATABASE_MAX_CONNECTIONS",
+    ),
+    (
+        "DATABASE_MIN_CONNECTIONS",
+        |a| a.database.min_connections = some("x"),
+        "DATABASE_MIN_CONNECTIONS",
+    ),
+    (
+        "DATABASE_STATEMENT_CACHE_CAPACITY",
+        |a| a.database.statement_cache_capacity = some("x"),
+        "DATABASE_STATEMENT_CACHE_CAPACITY",
+    ),
+    (
+        "DATABASE_LOCK_TIMEOUT",
+        |a| a.database.lock_timeout = some("x"),
+        "DATABASE_LOCK_TIMEOUT",
+    ),
+    (
+        "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT",
+        |a| a.database.idle_in_transaction_timeout = some("x"),
+        "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT",
+    ),
+    (
+        "DATABASE_IDLE_TIMEOUT",
+        |a| a.database.idle_timeout = some("x"),
+        "DATABASE_IDLE_TIMEOUT",
+    ),
+    (
+        "DATABASE_MAX_LIFETIME",
+        |a| a.database.max_lifetime = some("x"),
+        "DATABASE_MAX_LIFETIME",
+    ),
+    (
+        "DATABASE_TEST_BEFORE_ACQUIRE",
+        |a| a.database.test_before_acquire = some("x"),
+        "DATABASE_TEST_BEFORE_ACQUIRE",
     ),
     (
         "DATABASE_ACQUIRE_TIMEOUT",
@@ -1476,6 +1702,7 @@ fn a_command_that_reads_only_the_database_gets_its_settings_or_the_problems() {
         max_connections: Some("7".to_owned()),
         acquire_timeout: Some("3s".to_owned()),
         statement_timeout: Some("9s".to_owned()),
+        ..DatabaseArgs::default()
     })
     .unwrap();
 

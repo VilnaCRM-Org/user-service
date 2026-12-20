@@ -206,6 +206,21 @@ impl FakeKeyValueStore {
     pub fn delete_now(&self, key: &str) -> Result<bool, KeyValueError> {
         Ok(self.live()?.remove(key).is_some())
     }
+
+    /// Removes every key of `keys`; answers how many live values were removed.
+    ///
+    /// # Errors
+    ///
+    /// [`KeyValueError::Unavailable`] for a failing store.
+    pub fn delete_many_now(&self, keys: &[String]) -> Result<u64, KeyValueError> {
+        let mut entries = self.live()?;
+        let removed = keys
+            .iter()
+            .filter(|key| entries.remove(key.as_str()).is_some())
+            .count();
+        drop(entries);
+        Ok(u64::try_from(removed).unwrap_or(u64::MAX))
+    }
 }
 
 #[async_trait::async_trait]
@@ -250,6 +265,10 @@ impl KeyValueStore for FakeKeyValueStore {
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
         self.delete_now(key)
+    }
+
+    async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError> {
+        self.delete_many_now(keys)
     }
 }
 

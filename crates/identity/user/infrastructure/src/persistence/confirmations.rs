@@ -23,7 +23,7 @@ use super::users;
 use crate::cache::CachedUserRepository;
 
 const BY_HASH: &str = "SELECT token_hash, user_id, email, times_sent, allowed_to_send_after, \
-    expires_at FROM confirmation_tokens WHERE token_hash = $1";
+    expires_at FROM confirmation_tokens WHERE token_hash = $1::bpchar";
 
 const BY_USER: &str = "SELECT token_hash, user_id, email, times_sent, allowed_to_send_after, \
     expires_at FROM confirmation_tokens WHERE user_id = $1";
@@ -72,9 +72,13 @@ impl PgConfirmationStore {
         connection: &mut PgConnection,
         consumption: &Consumption,
     ) -> Result<bool, sqlx::Error> {
+        // `users.id` is compared as a uuid, so the lookup uses its primary key. A user id that is not
+        // a canonical uuid has no account and matches nothing; a bare cast would raise an error on it.
         sqlx::query(
-            "DELETE FROM confirmation_tokens WHERE token_hash = $1 AND expires_at > $2 \
-             AND EXISTS (SELECT 1 FROM users WHERE users.id::text = confirmation_tokens.user_id \
+            "DELETE FROM confirmation_tokens WHERE token_hash = $1::bpchar AND expires_at > $2 \
+             AND EXISTS (SELECT 1 FROM users WHERE users.id = CASE WHEN confirmation_tokens.user_id \
+             ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+             THEN confirmation_tokens.user_id::uuid END \
              AND users.email = confirmation_tokens.email)",
         )
         .bind(&consumption.token_hash)
@@ -118,7 +122,7 @@ impl PgConfirmationStore {
         };
         sqlx::query(
             "UPDATE confirmation_tokens SET token_hash = $1, email = $2, times_sent = $3, \
-             allowed_to_send_after = $4, expires_at = $5 WHERE user_id = $6 AND token_hash = $7",
+             allowed_to_send_after = $4, expires_at = $5 WHERE user_id = $6 AND token_hash = $7::bpchar",
         )
         .bind(&next.token_hash)
         .bind(&next.email)

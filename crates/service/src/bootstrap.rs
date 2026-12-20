@@ -554,9 +554,7 @@ fn register_confirmation_commands(
     config: &Config,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     let confirm = ConfirmUserPorts {
-        users: Arc::clone(&adapters.users),
         confirmations: Arc::clone(&adapters.confirmations),
-        token_hash: Arc::new(Sha256TokenHash::new()),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
     };

@@ -70,6 +70,14 @@ async fn every_operation_reports_a_failed_database_as_the_store_error() {
         Err(SessionStoreError)
     );
     assert_eq!(
+        store.find_refresh_token_with_session(&hash, at(2)).await,
+        Err(SessionStoreError)
+    );
+    assert_eq!(
+        store.rotate_refresh_token(&hash, &token, at(2)).await,
+        Err(SessionStoreError)
+    );
+    assert_eq!(
         store.refresh_tokens_of_session("s").await,
         Err(SessionStoreError)
     );

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use shared_domain::{Clock, Query, QueryHandler};
 use user_domain::confirmation::{ConfirmationStore, ConfirmationToken};
 use user_domain::credential::TokenHash;
-use user_domain::user::{User, UserRepository};
+use user_domain::user::{User, UserRecord, UserRepository};
 
 use super::ConfirmUserError;
 use crate::query::get_user::{AvatarUrls, UserView};
@@ -79,8 +79,20 @@ impl std::fmt::Debug for ConfirmationTarget {
     }
 }
 
+/// What a [`ConfirmationTarget`] found: the account as the REST and GraphQL adapters answer it, and
+/// what [`ConfirmUser`](super::ConfirmUser) needs so that the confirmation does not read it again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfirmationFound {
+    /// The account as it is before the confirmation.
+    pub view: UserView,
+    /// The digest of the token that was found.
+    pub token_hash: String,
+    /// The stored state of the account.
+    pub user: UserRecord,
+}
+
 impl Query for ConfirmationTarget {
-    type Output = UserView;
+    type Output = ConfirmationFound;
     type Error = ConfirmUserError;
     const NAME: &'static str = "ConfirmationTarget";
 }
@@ -102,9 +114,16 @@ impl ConfirmationTargetHandler {
 
 #[async_trait::async_trait]
 impl QueryHandler<ConfirmationTarget> for ConfirmationTargetHandler {
-    async fn handle(&self, query: ConfirmationTarget) -> Result<UserView, ConfirmUserError> {
-        let (_token, user) = self.lookup.find(&query.token).await?;
-        Ok(UserView::of(&user, None, &self.avatars))
+    async fn handle(
+        &self,
+        query: ConfirmationTarget,
+    ) -> Result<ConfirmationFound, ConfirmUserError> {
+        let (token, user) = self.lookup.find(&query.token).await?;
+        Ok(ConfirmationFound {
+            view: UserView::of(&user, None, &self.avatars),
+            token_hash: token.token_hash,
+            user: user.record().clone(),
+        })
     }
 }
 

@@ -63,7 +63,7 @@ Everything: the PR replaces the PHP code base with a Rust workspace in the same 
 | R4 | Contract gates against `main` stay red while routes are missing. | `openapi-diff` and `graphql-diff` are reported, not blocking, until story 16.1, which makes them blocking (Constraints). |
 | R5 | 813 scenarios can only pass once every endpoint exists. | An allow-list of enabled feature files grows story by story (story 1.7); story 16.5 removes it and runs all files. |
 | R6 | Time-dependent scenarios (lockout windows, limiter refill, expiry) cannot travel time against a real Valkey. | The e2e world uses a fake clock with in-memory fakes of the Valkey-backed ports; integration tests prove the real adapters. |
-| R7 | sqlx prepared statements under PgBouncer transaction mode. | Story 2.1 disables the statement cache, adds the pooler-safety check and runs the integration suite through a compose PgBouncer profile. |
+| R7 | sqlx prepared statements under PgBouncer transaction mode. | Story 2.1 disabled the statement cache (re-enabled by the owner decision of 2026-12-20 behind PgBouncer 1.21 or later with `max_prepared_statements`, see the deviations), adds the pooler-safety check and runs the integration suite through a compose PgBouncer profile. |
 | R8 | webauthn-rs is MPL-2.0 and absent from the deny.toml licence list. | One labelled protected change in story 1.3 with a crate-scoped exception and its reason. |
 | R9 | lettre's default features pull native-tls (banned). | `default-features = false` with tokio1-rustls and aws-lc-rs. |
 | R10 | Coverage and mutation cost on a code base several times larger than notification-service. | Small files with sibling `tests.rs`, one fake per port, mutation sharding sized in story 1.3. |

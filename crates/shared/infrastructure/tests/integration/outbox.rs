@@ -201,6 +201,31 @@ async fn a_message_appended_twice_stays_one_row(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn an_empty_batch_writes_nothing_and_a_batch_keeps_the_rows_that_were_already_there(
+    pool: PgPool,
+) {
+    let mut work = UnitOfWork::begin(&pool).await.unwrap();
+    append(work.connection(), &[]).await.unwrap();
+    append(work.connection(), &[message(2, 1)]).await.unwrap();
+
+    append(
+        work.connection(),
+        &[message(3, 2), message(2, 9), message(1, 0)],
+    )
+    .await
+    .unwrap();
+    work.commit().await.unwrap();
+
+    let recorder = Recorder::default();
+    store(&pool).relay_batch(10, &recorder).await.unwrap();
+    assert_eq!(
+        payloads(&recorder),
+        [r#"{"n":2}"#, r#"{"n":3}"#, r#"{"n":1}"#]
+    );
+    assert_eq!(count(&pool, "").await, 3);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn the_relay_publishes_pending_rows_in_order_with_key_and_headers_and_marks_them(
     pool: PgPool,
 ) {

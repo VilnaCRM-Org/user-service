@@ -22,9 +22,27 @@ pub(crate) fn postgres_settings() -> PostgresSettings {
     PostgresSettings {
         url: env("DATABASE_URL"),
         max_connections: 2,
+        min_connections: 0,
+        test_before_acquire: true,
+        statement_cache_capacity: 100,
+        idle_timeout: Duration::from_mins(5),
+        max_lifetime: Duration::from_mins(30),
+        lock_timeout: Duration::from_secs(5),
+        idle_in_transaction_timeout: Duration::from_secs(30),
         acquire_timeout: Duration::from_secs(30),
         statement_timeout: Duration::from_secs(5),
     }
+}
+
+/// Whether `DATABASE_URL` names the `PgBouncer` of the compose stack (`make integration-tests-pooler`)
+/// and not the database itself.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test stack is described by the environment"
+)]
+pub(crate) fn behind_the_pooler() -> bool {
+    let port = std::env::var("POOLER_PORT").unwrap_or_else(|_| "6432".to_owned());
+    env("DATABASE_URL").contains(&format!(":{port}/"))
 }
 
 /// The URL of the Valkey of the test stack.

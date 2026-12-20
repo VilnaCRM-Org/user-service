@@ -18,6 +18,7 @@ use axum::response::{IntoResponse as _, Response};
 use shared_application::http::Problem;
 use shared_domain::Clock;
 use user_application::problem::sign_in::TEMPORARILY_UNAVAILABLE;
+use user_application::query::get_user::RequestUser;
 use user_domain::access_token::{Principal, ROLE_SERVICE};
 use user_domain::session::SessionStore;
 use user_domain::user::UserRepository;
@@ -79,7 +80,7 @@ impl SessionGate {
             .is_usable(token_id, principal.subject())
             .await
         {
-            Ok(true) => Admission::Allowed,
+            Ok(true) => Admission::Allowed(None),
             Ok(false) => Admission::Refused,
             Err(_unavailable) => Admission::Unavailable,
         }
@@ -89,13 +90,17 @@ impl SessionGate {
     /// id, any other subject the address.
     async fn account(&self, principal: &Principal, session_owner: &str) -> Admission {
         let subject = principal.subject();
-        let found = if looks_like_uuid(subject) {
+        let by_id = looks_like_uuid(subject);
+        let found = if by_id {
             self.users.find_by_id(subject).await
         } else {
             self.users.find_by_email(subject).await
         };
         match found {
-            Ok(Some(user)) if user.id().to_string() == session_owner => Admission::Allowed,
+            Ok(Some(user)) if user.id().to_string() == session_owner => {
+                // Only an account read by identifier is what the handlers read again for the subject.
+                Admission::Allowed(by_id.then(|| RequestUser::new(subject, user)))
+            }
             Ok(Some(_other_owner)) => Admission::Refused,
             Ok(None) => Admission::Refused,
             Err(_unavailable) => Admission::Unavailable,
@@ -104,7 +109,8 @@ impl SessionGate {
 }
 
 enum Admission {
-    Allowed,
+    /// Let through, with the account the gate loaded when handlers may reuse it.
+    Allowed(Option<RequestUser>),
     Refused,
     Unavailable,
 }
@@ -118,10 +124,11 @@ pub async fn require_active_session(
 ) -> Response {
     let admission = match request.extensions().get::<Principal>() {
         Some(principal) => gate.admit(principal).await,
-        None => Admission::Allowed,
+        None => Admission::Allowed(None),
     };
     match admission {
-        Admission::Allowed => next.run(request).await,
+        Admission::Allowed(Some(loaded)) => loaded.scope(next.run(request)).await,
+        Admission::Allowed(None) => next.run(request).await,
         Admission::Refused => unauthorized(),
         Admission::Unavailable => Problem::new(StatusCode::SERVICE_UNAVAILABLE)
             .with_detail(TEMPORARILY_UNAVAILABLE)

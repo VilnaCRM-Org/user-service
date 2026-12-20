@@ -10,9 +10,9 @@ use std::time::SystemTime;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row as _};
 use time::OffsetDateTime;
-use user_domain::session::{RefreshToken, RevocationReason};
+use user_domain::session::{RefreshToken, RevocationReason, Session};
 
-use super::sessions::reason_of;
+use super::sessions::{reason_of, session_of_prefixed};
 
 /// The columns of a token, in the order every `SELECT` of this file lists them.
 macro_rules! token_columns {
@@ -66,6 +66,32 @@ pub(super) async fn find(
     .transpose()
 }
 
+/// The token with the hash `token_hash` and its session, in one statement, unless either ended
+/// before `now`. The columns of the token come first and those of the session follow, aliased.
+pub(super) async fn find_with_session(
+    pool: &PgPool,
+    token_hash: &str,
+    now: SystemTime,
+) -> Result<Option<(RefreshToken, Session)>, sqlx::Error> {
+    sqlx::query(
+        "SELECT t.id, t.session_id, t.user_id, t.token_hash, t.rotated_at, t.grace_used, \
+         t.revoked_at, t.revoked_reason, t.expires_at, \
+         s.id AS s_id, s.user_id AS s_user_id, s.ip_address AS s_ip_address, \
+         s.user_agent AS s_user_agent, s.created_at AS s_created_at, \
+         s.expires_at AS s_expires_at, s.revoked_at AS s_revoked_at, \
+         s.revoked_reason AS s_revoked_reason, s.remember_me AS s_remember_me \
+         FROM auth_refresh_tokens t JOIN auth_sessions s ON s.id = t.session_id \
+         WHERE t.token_hash = $1::bpchar AND t.expires_at >= $2 AND s.expires_at >= $2",
+    )
+    .bind(token_hash)
+    .bind(OffsetDateTime::from(now))
+    .fetch_optional(pool)
+    .await?
+    .as_ref()
+    .map(|row| Ok((token_of(row)?, session_of_prefixed(row, "s_")?)))
+    .transpose()
+}
+
 /// Every token of a session.
 pub(super) async fn of_session(
     pool: &PgPool,
@@ -100,6 +126,48 @@ pub(super) async fn mark_rotated(
     .execute(pool)
     .await
     .map(|done| done.rows_affected() > 0)
+}
+
+/// The rotation of a token and the storing of its successor, in one statement.
+///
+/// The CTE `rotated` is the guard of [`mark_rotated`]; the successor is inserted and the other
+/// active tokens of its session superseded only if the guard let this call win (the rotated token
+/// itself is left out of the supersede: all three parts read one snapshot). The answer is whether
+/// this call won; a loser changes nothing.
+const ROTATE: &str = "WITH rotated AS ( \
+        UPDATE auth_refresh_tokens SET rotated_at = $2 \
+        WHERE token_hash = $1::bpchar AND rotated_at IS NULL AND revoked_at IS NULL \
+        AND expires_at > $2 RETURNING id), \
+    stored AS ( \
+        INSERT INTO auth_refresh_tokens (id, session_id, user_id, token_hash, rotated_at, \
+        grace_used, revoked_at, revoked_reason, expires_at) \
+        SELECT $3::varchar, $4::varchar, $5::varchar, $6::bpchar, NULL, false, NULL, NULL, \
+        $7::timestamptz WHERE EXISTS (SELECT 1 FROM rotated) RETURNING id), \
+    superseded AS ( \
+        UPDATE auth_refresh_tokens SET rotated_at = $2, grace_used = true \
+        WHERE session_id = $4::varchar AND rotated_at IS NULL AND revoked_at IS NULL \
+        AND id <> $3::varchar AND token_hash <> $1::bpchar \
+        AND EXISTS (SELECT 1 FROM rotated) RETURNING id) \
+    SELECT EXISTS (SELECT 1 FROM rotated) AS won";
+
+/// Rotates `old_token_hash` and stores `successor`, which is a fresh token (neither rotated nor
+/// revoked), in one round trip; see [`ROTATE`].
+pub(super) async fn rotate(
+    pool: &PgPool,
+    old_token_hash: &str,
+    successor: &RefreshToken,
+    at: SystemTime,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(ROTATE)
+        .bind(old_token_hash)
+        .bind(OffsetDateTime::from(at))
+        .bind(&successor.id)
+        .bind(&successor.session_id)
+        .bind(&successor.user_id)
+        .bind(&successor.token_hash)
+        .bind(OffsetDateTime::from(successor.expires_at))
+        .fetch_one(pool)
+        .await
 }
 
 /// The grace guard: the one reuse of a rotated token inside its window is spent once.

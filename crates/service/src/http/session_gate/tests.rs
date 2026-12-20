@@ -10,6 +10,8 @@ use tower::ServiceExt as _;
 use user_domain::access_token::{Principal, ROLE_SERVICE, ROLE_USER};
 use user_domain::session::{ClientContext, RevocationReason, Session};
 
+use user_application::query::get_user::RequestUser;
+
 use super::*;
 use crate::service_tokens::ServiceTokensUnavailable;
 
@@ -264,4 +266,55 @@ async fn a_user_store_that_fails_refuses_the_request_with_503() {
         status_with(sessions, InMemoryUsers::failing(), Some(user(Some("s1")))).await,
         StatusCode::SERVICE_UNAVAILABLE
     );
+}
+
+async fn sees_the_account(axum::Extension(principal): axum::Extension<Principal>) -> String {
+    RequestUser::loaded_for(principal.subject())
+        .is_some()
+        .to_string()
+}
+
+async fn whether_the_handler_sees_the_account(principal: Principal, session_ids: &[&str]) -> bool {
+    let sessions = session_ids
+        .iter()
+        .fold(InMemorySessions::default(), |sessions, id| {
+            sessions.with(session(id))
+        });
+    let gate = SessionGate::new(
+        Arc::new(sessions),
+        Arc::new(accounts()),
+        Arc::new(Tokens(Ok(true))),
+        Arc::new(FakeClock::at(at(NOW))),
+    );
+    let app = Router::new()
+        .fallback(sees_the_account)
+        .layer(axum::middleware::from_fn_with_state(
+            gate,
+            require_active_session,
+        ));
+    let mut request = Request::builder().uri("/").body(Body::empty()).unwrap();
+    request.extensions_mut().insert(principal);
+    let response = app.oneshot(request).await.unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 64)
+        .await
+        .unwrap();
+    bytes.as_ref() == b"true"
+}
+
+#[tokio::test]
+async fn the_account_the_gate_loaded_by_id_is_handed_to_the_handler() {
+    assert!(whether_the_handler_sees_the_account(user(Some("s1")), &["s1"]).await);
+}
+
+#[tokio::test]
+async fn an_account_found_by_address_or_a_service_token_hands_nothing_to_the_handler() {
+    let by_address = Principal::new(
+        "owner@example.com".to_owned(),
+        Some("s1".to_owned()),
+        vec![ROLE_USER.to_owned()],
+    );
+    let service = Principal::new(OWNER.to_owned(), None, vec![ROLE_SERVICE.to_owned()]);
+
+    assert!(!whether_the_handler_sees_the_account(by_address, &["s1"]).await);
+    assert!(!whether_the_handler_sees_the_account(service, &[]).await);
 }
