@@ -24,7 +24,7 @@ Cases run in two phases: parallel (a thread pool) and serial (mailbox counts, ra
 its own accounts. The unit of execution is one case; a case passes when all its assertions hold. A case that cannot run in the
 environment is `BLOCKED` with the reason; a case that exercises one of the four defects owned by another worker is tagged `KNOWN`.
 
-Case ID prefixes: REG registration, BAT batch, CNF confirmation, RSD resend, SIN sign-in, LCK lockout, TOK access tokens, SES sessions
+Case ID prefixes: REG registration, BAT batch, CNF confirmation, RSD resend, SIN sign-in, LCK lockout, TOK access tokens, SSN sessions
 and refresh, OUT sign-out, TFA two-factor and recovery, USR users, PRF profile and password change, EML e-mail change, RST password
 reset, OA OAuth, SOC social, PK passkeys, AVA avatars, GQL GraphQL, HDR/COR headers, cookies and CORS, ERR error format, HLT health,
 RL rate limits, HTP HTTP edge cases, EVT/MAL events and mails, LOG logs.

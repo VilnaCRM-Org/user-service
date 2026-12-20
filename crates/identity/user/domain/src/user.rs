@@ -361,6 +361,13 @@ impl User {
         });
     }
 
+    /// Sets the replay watermark to `timestep`, the step of the code that confirmed the setup of a
+    /// new secret. It overwrites the old value and never takes the maximum of the two: the old
+    /// value belongs to a secret that is gone.
+    pub const fn restart_totp_watermark(&mut self, timestep: i64) {
+        self.state.last_accepted_totp_timestep = Some(timestep);
+    }
+
     /// The last accepted TOTP time step.
     #[must_use]
     pub const fn last_accepted_totp_timestep(&self) -> Option<i64> {

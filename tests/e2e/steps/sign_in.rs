@@ -39,6 +39,10 @@ pub(crate) const DEFAULT_TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 /// What a sign-in may differ from another in time: the larger of this and 70 % of the first.
 /// Where the secret of a 2FA setup of the scenario is remembered.
 const SETUP_SECRET: &str = super::auth_gate::SECRET;
+/// The key of the time step that the confirmation of the setup spent.
+const CONFIRMED_STEP: &str = super::auth_gate::CONFIRMED_STEP;
+/// The length of a TOTP time step in seconds.
+pub(crate) const TIME_STEP_SECONDS: u64 = 30;
 
 const TIMING_FLOOR_MS: f64 = 250.0;
 
@@ -147,7 +151,55 @@ fn completing_two_factor(world: &mut AppWorld) {
         .get(SETUP_SECRET)
         .cloned()
         .unwrap_or_else(|| DEFAULT_TOTP_SECRET.to_owned());
-    complete_with_secret(world, &secret);
+    match next_unspent_step(world) {
+        Some(step) => complete_at_step(world, &secret, step),
+        None => complete_with_secret(world, &secret),
+    }
+}
+
+#[given("completing 2FA with the stored pending_session_id and the TOTP code that confirmed 2FA")]
+fn completing_with_the_confirming_code(world: &mut AppWorld) {
+    let secret = world
+        .sign_in
+        .texts
+        .get(SETUP_SECRET)
+        .cloned()
+        .expect("the 2FA setup stored a secret");
+    let step = confirmed_step(world).expect("2FA was confirmed in the scenario");
+    complete_at_step(world, &secret, step);
+}
+
+/// The step that the confirmation of the scenario spent or the last code after it did.
+fn confirmed_step(world: &AppWorld) -> Option<u64> {
+    world.sign_in.texts.get(CONFIRMED_STEP)?.parse().ok()
+}
+
+/// After a confirmation in the scenario, the first step that is not spent: the confirmation spends
+/// the step of its code (RFC 6238 section 5.2), so a sign-in needs a code of a later step. The
+/// window accepts the current and the previous step only, so the clock of the scenario moves to
+/// the start of that step. The step is recorded as spent.
+fn next_unspent_step(world: &mut AppWorld) -> Option<u64> {
+    let step = confirmed_step(world)?.saturating_add(1);
+    let target = step.saturating_mul(TIME_STEP_SECONDS);
+    if let Some(wait) = target.checked_sub(world.now()) {
+        world
+            .fakes()
+            .clock
+            .advance(std::time::Duration::from_secs(wait));
+    }
+    world
+        .sign_in
+        .texts
+        .insert(CONFIRMED_STEP.to_owned(), step.to_string());
+    Some(step)
+}
+
+fn complete_at_step(world: &mut AppWorld, secret: &str, step: u64) {
+    let code = totp_code(secret, step.saturating_mul(TIME_STEP_SECONDS));
+    let pending = pending_session_id(world);
+    world.set_request_body(
+        json!({ "pendingSessionId": pending, "twoFactorCode": code }).to_string(),
+    );
 }
 
 #[given(expr = "completing 2FA with stored pending session and secret {string}")]

@@ -14,6 +14,32 @@ fn budget(max_retries: u32) -> HttpBudget {
     }
 }
 
+/// The longest a call of these tests may take. The provider server repeats its last reply for ever, so a
+/// retry rule without a bound would loop until the test runner gave up; this turns it into a failure.
+const CALL_LIMIT: Duration = Duration::from_secs(3);
+
+/// Reads the document at `url`, failing the test when the call is still repeating after
+/// [`CALL_LIMIT`].
+async fn bounded_get(
+    http: &ProviderHttp,
+    url: &str,
+    bearer: Option<&str>,
+) -> Result<serde_json::Value, ProviderHttpError> {
+    tokio::time::timeout(CALL_LIMIT, http.get_json(url, bearer))
+        .await
+        .expect("the call was repeated without a bound")
+}
+
+/// Sends `request`, failing the test when the call is still repeating after [`CALL_LIMIT`].
+async fn bounded_send(
+    http: &ProviderHttp,
+    request: http::Request<Vec<u8>>,
+) -> Result<http::Response<Vec<u8>>, ProviderHttpError> {
+    tokio::time::timeout(CALL_LIMIT, http.send(request))
+        .await
+        .expect("the call was repeated without a bound")
+}
+
 fn client(max_retries: u32) -> ProviderHttp {
     ProviderHttp::new(budget(max_retries)).unwrap()
 }
@@ -42,10 +68,13 @@ async fn a_document_is_read_with_the_token_the_accept_header_and_a_user_agent() 
     let server = ProviderServer::start();
     server.script_userinfo(vec![Reply::json(200, r#"{"id":1}"#)]);
 
-    let document = client(1)
-        .get_json(&format!("{}/userinfo", server.base_url()), Some("tok"))
-        .await
-        .unwrap();
+    let document = bounded_get(
+        &client(1),
+        &format!("{}/userinfo", server.base_url()),
+        Some("tok"),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(document["id"], 1);
     let request = &server.requests_to("/userinfo")[0];
@@ -59,8 +88,7 @@ async fn a_call_without_a_token_sends_no_authorization() {
     let server = ProviderServer::start();
     server.script_userinfo(vec![Reply::json(200, "{}")]);
 
-    client(0)
-        .get_json(&format!("{}/userinfo", server.base_url()), None)
+    bounded_get(&client(0), &format!("{}/userinfo", server.base_url()), None)
         .await
         .unwrap();
 
@@ -81,8 +109,7 @@ async fn a_server_error_is_repeated_up_to_the_retry_budget_and_then_reported() {
         Reply::json(200, r#"{"ok":true}"#),
     ]);
 
-    let error = client(2)
-        .get_json(&format!("{}/userinfo", server.base_url()), None)
+    let error = bounded_get(&client(2), &format!("{}/userinfo", server.base_url()), None)
         .await
         .unwrap_err();
 
@@ -98,8 +125,7 @@ async fn a_server_error_that_clears_is_not_seen() {
         Reply::json(200, r#"{"ok":true}"#),
     ]);
 
-    let document = client(1)
-        .get_json(&format!("{}/userinfo", server.base_url()), None)
+    let document = bounded_get(&client(1), &format!("{}/userinfo", server.base_url()), None)
         .await
         .unwrap();
 
@@ -116,8 +142,7 @@ async fn a_client_error_is_not_repeated() {
         Reply::json(503, "{}"),
     ]);
 
-    let error = client(3)
-        .get_json(&format!("{}/userinfo", server.base_url()), None)
+    let error = bounded_get(&client(3), &format!("{}/userinfo", server.base_url()), None)
         .await
         .unwrap_err();
 
@@ -137,7 +162,7 @@ async fn an_answer_that_is_not_json_or_that_carries_an_error_is_unusable() {
     ] {
         server.script_userinfo(vec![Reply::json(200, body)]);
         assert_eq!(
-            http.get_json(&format!("{}/userinfo", server.base_url()), None)
+            bounded_get(&http, &format!("{}/userinfo", server.base_url()), None)
                 .await
                 .unwrap_err(),
             ProviderHttpError::Document,
@@ -149,8 +174,7 @@ async fn an_answer_that_is_not_json_or_that_carries_an_error_is_unusable() {
 #[tokio::test]
 async fn a_connection_that_cannot_be_made_is_repeated_then_reported_without_the_url() {
     let http = client(1);
-    let error = http
-        .get_json("http://127.0.0.1:1/userinfo?client_id=secret", None)
+    let error = bounded_get(&http, "http://127.0.0.1:1/userinfo?client_id=secret", None)
         .await
         .unwrap_err();
 
@@ -166,8 +190,7 @@ async fn a_slow_provider_hits_the_total_timeout_and_is_not_repeated() {
         Reply::json(200, "{}").after(Duration::from_millis(1500)),
     ]);
 
-    let error = client(3)
-        .get_json(&format!("{}/userinfo", server.base_url()), None)
+    let error = bounded_get(&client(3), &format!("{}/userinfo", server.base_url()), None)
         .await
         .unwrap_err();
 
@@ -186,7 +209,7 @@ async fn a_request_of_the_oauth2_crate_is_sent_and_whatever_the_status_is_return
         .body(b"code=abc".to_vec())
         .unwrap();
 
-    let response = client(0).send(request).await.unwrap();
+    let response = bounded_send(&client(0), request).await.unwrap();
 
     assert_eq!(response.status(), 400);
     assert_eq!(response.body(), br#"{"error":"invalid_grant"}"#);

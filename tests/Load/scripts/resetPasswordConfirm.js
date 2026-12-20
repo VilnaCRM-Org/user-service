@@ -20,21 +20,13 @@ export function setup() {
   // Every confirmation mail of the new accounts must arrive before the mailbox is emptied: a late one
   // would take a place before the reset mails, which the scenario reads by their position.
   const preparedUsers = insertUsersUtils.prepareUsers({ freshEmails: true });
-  mailCatcherUtils.waitForQuietMailbox();
   mailCatcherUtils.clearMessages();
 
   for (let i = 0; i < preparedUsers.length; i++) {
     authFlowUtils.requestPasswordReset(preparedUsers[i].email);
   }
 
-  const expectedEmails = preparedUsers.length;
-  if (!mailCatcherUtils.waitForEmails(expectedEmails, 60)) {
-    throw new Error(
-      `Only ${mailCatcherUtils.getMessageCount()} of ${expectedEmails} password reset emails arrived`
-    );
-  }
-
-  mailCatcherUtils.waitForQuietMailbox();
+  mailCatcherUtils.awaitMails(preparedUsers.length, 'password reset emails');
 
   return { users: preparedUsers };
 }

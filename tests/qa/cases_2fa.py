@@ -124,16 +124,18 @@ def _():
     assert int(psql(f"select count(*) from recovery_codes where user_id='{u.id}'")[0]) == 8
 
 
-@case("TFA-023", "The code that confirmed the setup is valid once for the following sign-in (PHP parity) and cannot be replayed after that", A, "security", "P1", "Pending setup.", "Confirm with the current code; sign in twice with the same code.", "Confirm 200; the first sign-in with the code 200 (the PHP suite does the same in one step); the second sign-in with it 401; disable with it 401.")
+@case("TFA-023", "The code that confirmed the setup is spent: it cannot sign in, the next step's code can, and neither repeats (deliberate deviation from PHP, RFC 6238 section 5.2)", A, "security", "P1", "Pending setup.", "Confirm with the current code; sign in with the same code; sign in twice with the code of the next step; disable with the confirming code.", "Confirm 200; the sign-in with the confirming code 401; the first sign-in with the next step's code 200, the second with it 401; disable with the confirming code 401.")
 def _():
     u = fresh()
     s = post("/api/2fa/setup", {}, token=u.access).json["secret"]
     code = totp(s)
+    nxt = totp(s, 1)
     expect(post("/api/2fa/confirm", {"twoFactorCode": code}, token=u.access), 200)
     pid = signin_raw(u.email, u.password).json["pending_session_id"]
-    expect(post("/api/signin/2fa", {"pendingSessionId": pid, "twoFactorCode": code}), 200)
-    pid = signin_raw(u.email, u.password).json["pending_session_id"]
     expect_problem(post("/api/signin/2fa", {"pendingSessionId": pid, "twoFactorCode": code}), 401)
+    expect(post("/api/signin/2fa", {"pendingSessionId": pid, "twoFactorCode": nxt}), 200)
+    pid = signin_raw(u.email, u.password).json["pending_session_id"]
+    expect_problem(post("/api/signin/2fa", {"pendingSessionId": pid, "twoFactorCode": nxt}), 401)
     expect_problem(post("/api/2fa/disable", {"twoFactorCode": code}, token=u.access), 401)
 
 
