@@ -46,11 +46,18 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 
 ### `tests.yml` (Tests)
 
+The production image and the Schemathesis fixtures image are built once per run (`build-image`, `build-fixtures-image`) and passed to the jobs that run them (`image-scan`, `schemathesis`, `smoke-load-tests` and the Bats groups `contracts` and `load`) as the workflow artifacts `prod-image` and `fixtures-image`, which are loaded with `docker load`. This is why those three jobs live in `tests.yml` and not in `security.yml`, `contracts.yml` and `load-tests.yml`.
+
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
 | `changes` | Changes (Tests) | none | yes |
 | `tests` | Tests and coverage | G11, G12, G14 | yes |
 | `e2e-tests` | End-to-end tests | G13 | yes |
+| `build-image` | Production image build | none (builds the production image once for the jobs below) | yes |
+| `build-fixtures-image` | Fixtures image build | none (builds the Schemathesis seed image once) | yes |
+| `image-scan` | Production-image scan | G10 | yes |
+| `schemathesis` | Schemathesis | G21 | yes |
+| `smoke-load-tests` | Smoke load tests | G22 | yes |
 | `bats-group` | Bats: group | G16 (one group) | no |
 | `bats` | Makefile tests (Bats) | G16 (aggregator) | yes |
 
@@ -61,7 +68,6 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 | `changes` | Changes (Contracts) | none | yes |
 | `contract-snapshots` | Contract snapshots | G17 | yes |
 | `openapi-lint` | OpenAPI lint | G18 | yes |
-| `schemathesis` | Schemathesis | G21 | yes |
 
 ### `change-control.yml` (Change control)
 
@@ -78,7 +84,6 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
 | `changes` | Changes (Load tests) | none | yes |
-| `smoke-load-tests` | Smoke load tests | G22 | yes |
 | `lint-load-tests` | Load-script lint | G24 | yes |
 
 ### `security.yml` (Security)
@@ -87,7 +92,6 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 | --- | --- | --- | --- |
 | `changes` | Changes (Security) | none | yes |
 | `secrets-scan` | Secrets scan | G9 | yes |
-| `image-scan` | Production-image scan | G10 | yes |
 | `codeql` | CodeQL | none (publication) | no |
 
 ### `repository.yml` (Repository)
@@ -116,7 +120,7 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 
 The jobs that are not required have a reason:
 
-- `bats-group` is one of six groups of the Bats suite; its aggregator `bats` fails when any group fails.
+- `bats-group` is one of six groups of the Bats suite (the groups `tests` and `load` run as several parts); its aggregator `bats` fails when any group fails.
 - `clippy-sarif-upload` and `codeql` publish findings to code scanning. They are not gates, and they are skipped where code scanning is not available (see [Code scanning](#code-scanning)).
 
 The jobs of `supply-chain.yml` named `dependency-policy` and `secrets-scan` run only on the daily schedule, and `dependency-review` only on pull requests. `cargo-audit` runs on all three.

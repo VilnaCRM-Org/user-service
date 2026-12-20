@@ -16,6 +16,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
+  # CI needs no debuginfo: panics keep file:line, and caches get smaller and links faster.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 
 jobs:
   changes:
@@ -24,6 +27,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.detect.outputs.code }}
+      tooling: ${{ steps.tooling.outputs.tooling }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +45,25 @@ jobs:
             script="${RUNNER_TEMP}/detect-changes.sh"
           fi
           bash "$script" >> "$GITHUB_OUTPUT"
+      # Decides only whether the Bats jobs (they test the Makefile, the scripts and the workflows) run: a change of
+      # Rust sources and documentation alone cannot change them. Same rule as above for the base commit's copy; when
+      # the base has no such script yet the output is missing, and the Bats jobs run (`!= 'false'`).
+      - id: tooling
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          script=scripts/ci/detect-tooling-changes.sh
+          if [ -n "$BASE_SHA" ]; then
+            if git show "${BASE_SHA}:${script}" > "${RUNNER_TEMP}/detect-tooling-changes.sh" 2>/dev/null; then
+              script="${RUNNER_TEMP}/detect-tooling-changes.sh"
+            else
+              script=''
+            fi
+          fi
+          if [ -n "$script" ]; then
+            bash "$script" >> "$GITHUB_OUTPUT"
+          fi
 
   tests:
     name: Tests and coverage
@@ -55,7 +78,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           cache-shared-key: tests
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-nextest@0.9.151,cargo-llvm-cov@0.9.1
@@ -96,7 +119,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           cache-shared-key: e2e
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: sqlx-cli@0.9.0
@@ -105,10 +128,141 @@ jobs:
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
-  bats-group:
-    name: "Bats: ${{ matrix.group }}${{ matrix.part && format(' {0}', matrix.part) || '' }}"
+  build-image:
+    name: Production image build
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The image is built once per run and shared as an artifact, so the jobs that need it only load it.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: prod
+          tags: service-under-test:prod
+          outputs: type=docker,dest=${{ runner.temp }}/prod-image.tar
+          cache-from: type=gha,scope=prod-image
+          cache-to: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && 'type=gha,scope=prod-image,mode=max' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  build-fixtures-image:
+    name: Fixtures image build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The image is built once per run and shared as an artifact, so the jobs that need it only load it.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: fixtures
+          tags: service-under-test:fixtures
+          outputs: type=docker,dest=${{ runner.temp }}/fixtures-image.tar
+          cache-from: |
+            type=gha,scope=prod-image
+            type=gha,scope=fixtures-image
+          cache-to: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && 'type=gha,scope=fixtures-image,mode=max' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fixtures-image
+          path: ${{ runner.temp }}/fixtures-image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  image-scan:
+    name: Production-image scan
+    needs: [changes, build-image]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      APP_IMAGE: service-under-test:prod
+      BUILD_IMAGE: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image
+      - run: docker load --input "${{ runner.temp }}/prod-image/prod-image.tar"
+      - run: make image-scan
+
+  schemathesis:
+    name: Schemathesis
+    needs: [changes, build-image, build-fixtures-image]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      APP_IMAGE: service-under-test:prod
+      BUILD_IMAGE: '0'
+      FIXTURES_IMAGE: service-under-test:fixtures
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image
+      - run: docker load --input "${{ runner.temp }}/prod-image/prod-image.tar"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fixtures-image
+          path: ${{ runner.temp }}/fixtures-image
+      - run: docker load --input "${{ runner.temp }}/fixtures-image/fixtures-image.tar"
+      - run: make schemathesis-validate
+
+  smoke-load-tests:
+    name: Smoke load tests
+    needs: [changes, build-image]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      APP_IMAGE: service-under-test:prod
+      BUILD_IMAGE: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image
+      - run: docker load --input "${{ runner.temp }}/prod-image/prod-image.tar"
+      - run: make smoke-load-tests
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-test-results
+          path: tests/Load/results/
+          retention-days: 14
+
+  bats-group:
+    name: "Bats: ${{ matrix.group }}${{ matrix.part && format(' {0}', matrix.part) || '' }}"
+    # The groups contracts and load use the images that build-image and build-fixtures-image share; a matrix has no
+    # per-entry needs, so every entry waits for both and the entries that do not use them skip the download.
+    needs: [changes, build-image, build-fixtures-image]
+    # `!= 'false'`: a missing output of the tooling classifier (an old base commit) runs the jobs.
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tooling != 'false'
     runs-on: ubuntu-24.04
     # The tests slices build the workspace with coverage; a cold cache (a changed Cargo.lock) takes longer than 30 minutes.
     timeout-minutes: 45
@@ -118,20 +272,28 @@ jobs:
         include:
           - { group: surface, image: dev }
           - { group: quality, image: none }
-          # The group tests is one file whose tests each build the workspace; three slices keep each job under its
-          # timeout. The slices select tests by name (bats --filter) because the file is protected and carries one tag.
+          # The group tests is one file whose tests each build the workspace (G13 runs the whole end-to-end suite per
+          # test, G14 the whole coverage run); four slices of about eight minutes of tests each keep the jobs short. The
+          # slices select tests by name (bats --filter) because the file is protected and carries one tag; every test
+          # name of the file matches exactly one slice.
           # prettier-ignore
-          - { group: tests, image: none, part: 1/3, filter: '^(setup-test-db|the test targets|G11|G12|a failing randomised)' }
-          - { group: tests, image: none, part: 2/3, filter: '^(G13|G14)' }
-          - { group: tests, image: none, part: 3/3, filter: '^(G15|G30)' }
+          - { group: tests, image: none, part: 1/4, filter: '^(setup-test-db|the test targets|G11|G12|a failing randomised)' }
+          - { group: tests, image: none, part: 2/4, filter: '^G13: a feature' }
+          - { group: tests, image: none, part: 3/4, filter: '^(G13: an undefined|G15)' }
+          - { group: tests, image: none, part: 4/4, filter: '^(G14|G30)' }
           - { group: contracts, image: prod }
-          - { group: load, image: prod }
+          # The group load is split by file, not by name, so that no test can be dropped: part 1 is the load-test
+          # file (18 minutes of tests in all), part 2 every other file (the tag filter selects the load-tagged ones).
+          - { group: load, image: prod, part: 1/2, path: tests/CLI/bats/make_load_tests.bats }
+          - { group: load, image: prod, part: 2/2, path: rest-of-load }
           - { group: repository, image: none }
     env:
       GROUP: ${{ matrix.group }}
       FILTER: ${{ matrix.filter }}
+      BATS_PATH_ENTRY: ${{ matrix.path }}
       APP_IMAGE: service-under-test:prod
       DEV_IMAGE: service-under-test:dev
+      FIXTURES_IMAGE: service-under-test:fixtures
       BUILD_IMAGE: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -141,7 +303,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1 # zizmor: ignore[cache-poisoning] images are loaded locally, never pushed
         with:
           cache-shared-key: ${{ format('bats-{0}', matrix.group) }}
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-nextest@0.9.151,cargo-llvm-cov@0.9.1,cargo-deny@0.20.2,cargo-shear@1.14.0,cargo-hack@0.6.46,taplo@0.10.0,typos@1.52.0,zizmor@1.32.0
@@ -151,17 +313,21 @@ jobs:
           tool: sqlx-cli@0.9.0,clippy-sarif@0.8.0,cocogitto@7.0.0
           fallback: cargo-binstall
       - run: scripts/install-bats.sh
+      # The production and the fixtures image are built once by build-image and build-fixtures-image.
       - if: ${{ matrix.image == 'prod' }}
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - if: ${{ matrix.image == 'prod' }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          context: .
-          target: prod
-          load: true
-          tags: ${{ env.APP_IMAGE }}
-          cache-from: type=gha,scope=prod-image
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=prod-image,mode=max' || '' }}
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image
+      - if: ${{ matrix.image == 'prod' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fixtures-image
+          path: ${{ runner.temp }}/fixtures-image
+      - if: ${{ matrix.image == 'prod' }}
+        run: |
+          docker load --input "${RUNNER_TEMP}/prod-image/prod-image.tar"
+          docker load --input "${RUNNER_TEMP}/fixtures-image/fixtures-image.tar"
       - if: ${{ matrix.image == 'dev' }}
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - if: ${{ matrix.image == 'dev' }}
@@ -172,13 +338,22 @@ jobs:
           load: true
           tags: ${{ env.DEV_IMAGE }}
           cache-from: type=gha,scope=dev-image
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=dev-image,mode=max' || '' }}
+          cache-to: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && 'type=gha,scope=dev-image,mode=max' || '' }}
           secrets: |
             github_token=${{ github.token }}
       - run: |
           args="--filter-tags $GROUP"
           if [ -n "$FILTER" ]; then args="$args --filter '$FILTER'"; fi
-          make bats BATS_ARGS="$args"
+          bats_path=tests/CLI/bats
+          case "$BATS_PATH_ENTRY" in
+            '') ;;
+            rest-of-load)
+              # Every file but the one of part 1, so that a new file lands in a part by default.
+              bats_path=$(find tests/CLI/bats -maxdepth 1 -type f -name '*.bats' ! -name make_load_tests.bats | LC_ALL=C sort | tr '\n' ' ')
+              ;;
+            *) bats_path="$BATS_PATH_ENTRY" ;;
+          esac
+          make bats BATS_ARGS="$args" BATS_PATH="$bats_path"
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 

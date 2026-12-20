@@ -165,6 +165,16 @@ strip = "symbols"
 lto = "fat"
 codegen-units = 1
 
+# Development and test builds keep line tables for the workspace crates (backtraces and panics still name file and
+# line) and no debuginfo for the dependencies: the cold test build, the rebuild after an edit and target/ all shrink
+# (measured in docs/performance/build-and-ci-speed.md). A debugger session that needs variables sets
+# CARGO_PROFILE_DEV_DEBUG=full for that build.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # bcrypt at the production cost is seconds of work unoptimised: the tests that hash at it and the one
 # hash that every start of the service makes stay fast with the hash functions optimised.
 [profile.dev.package.bcrypt]
