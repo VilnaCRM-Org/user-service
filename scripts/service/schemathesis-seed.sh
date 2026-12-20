@@ -7,7 +7,8 @@
 # their image on every run (`--build`, so that it always matches the tree) from the Dockerfile target `fixtures` (the binary
 # with the `test-fixtures` feature). With BUILD_IMAGE=0 and FIXTURES_IMAGE set (CI loads the image that one job built
 # from the Dockerfile target `fixtures`) nothing is built: a temporary compose override names that image for both services
-# and `--no-build` is used. The script then mints a service token (ROLE_SERVICE) from the keys of that project, exports it as
+# and `run` gets no `--build` (compose has no `run --no-build`; without `--build` it uses the named image). The
+# script then mints a service token (ROLE_SERVICE) from the keys of that project, exports it as
 # SCHEMATHESIS_SERVICE_TOKEN and runs the command. The service under test is not touched: it is still the production
 # image, and the fixtures image is used for the seed commands only.
 # Exit status: the command's; 2 for a usage error; 1 when the seed or the token fails.
@@ -21,10 +22,10 @@ shift
 [ -n "${LOAD_TEST_PROJECT-}" ] || { echo "schemathesis-seed.sh: LOAD_TEST_PROJECT is not set; run it through scripts/with-load-test-stack.sh" >&2; exit 2; }
 
 # BUILD_IMAGE=0 with a prebuilt fixtures image: no build, the override names the image. Otherwise: build as before.
-build_flag=--build
+build_args=(--build)
 override_args=()
 if [ "${BUILD_IMAGE-}" = 0 ] && [ -n "${FIXTURES_IMAGE-}" ]; then
-  build_flag=--no-build
+  build_args=()
   override="$(mktemp)"
   trap 'rm -f "$override"' EXIT
   printf 'services:\n  seed-schemathesis:\n    image: %s\n  seed-authorize-client:\n    image: %s\n' \
@@ -34,7 +35,7 @@ fi
 
 for seed in seed-schemathesis seed-authorize-client; do
   docker compose -p "$LOAD_TEST_PROJECT" -f docker-compose.yml -f docker-compose.load_test.override.yml \
-    -f docker-compose.schemathesis.yml "${override_args[@]+"${override_args[@]}"}" run "$build_flag" --rm --no-deps "$seed" || {
+    -f docker-compose.schemathesis.yml "${override_args[@]+"${override_args[@]}"}" run "${build_args[@]+"${build_args[@]}"}" --rm --no-deps "$seed" || {
     echo "schemathesis-seed.sh: ${seed} failed" >&2
     exit 1
   }
