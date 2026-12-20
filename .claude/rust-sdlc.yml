@@ -146,7 +146,6 @@ ci:
     - 'Changes (Tests)'
     - 'Tests and coverage'
     - 'End-to-end tests'
-    - 'Makefile tests (Bats)'
     - 'Changes (Contracts)'
     - 'Contract snapshots'
     - 'OpenAPI lint'

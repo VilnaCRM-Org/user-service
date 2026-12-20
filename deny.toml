@@ -72,6 +72,17 @@ highlight = "all"
 deny = [
     { crate = "openssl-sys", reason = "TLS goes through rustls; no system OpenSSL in the image" },
     { crate = "native-tls", reason = "TLS goes through rustls" },
+    # The service runs on k3s without AWS (issue 621): no AWS SDK may come back through a dependency.
+    { crate = "aws-config", reason = "no AWS in the stack; object storage goes through object_store" },
+    { crate = "aws-types", reason = "no AWS in the stack" },
+    { crate = "aws-sdk-s3", reason = "no AWS in the stack; R2 goes through object_store" },
+    { crate = "aws-sdk-sqs", reason = "no AWS in the stack; messaging goes through Kafka" },
+    { crate = "aws-sdk-sns", reason = "no AWS in the stack" },
+    { crate = "aws-sdk-ses", reason = "no AWS in the stack; mail goes through SMTP" },
+    { crate = "aws-sdk-sesv2", reason = "no AWS in the stack; mail goes through SMTP" },
+    { crate = "aws-sdk-dynamodb", reason = "no AWS in the stack" },
+    { crate = "aws-sdk-secretsmanager", reason = "no AWS in the stack; secrets are sealed secrets" },
+    { crate = "rusoto_core", reason = "no AWS in the stack" },
 ]
 
 [bans.workspace-dependencies]

@@ -3,7 +3,10 @@ FORMAT_CHECK_CMD = cargo fmt --all --check
 LINT_PROD_CMD    = cargo clippy --locked --workspace --lib --bins --all-features -- -D warnings
 LINT_ALL_CMD     = cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -A clippy::cognitive_complexity -A clippy::too_many_lines
 LINT_RUSTDOC_CMD = env RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --document-private-items
-COMPLEXITY_CMD   = cargo clippy --locked --workspace --lib --bins --all-features -- -A warnings -D clippy::cognitive_complexity -D clippy::too_many_lines -D clippy::excessive_nesting -D clippy::too_many_arguments
+# The complexity lints (cognitive_complexity, too_many_lines, excessive_nesting, too_many_arguments, with the thresholds of
+# clippy.toml) are warn-level workspace lints, so the production lint command already denies them: the gate reuses that
+# command line, and cargo replays its cached result after lint-code instead of a second clippy pass.
+COMPLEXITY_CMD   = $(LINT_PROD_CMD)
 ARCH_CMD         = cargo xtask arch $(ARCH_ARGS)
 CONFIG_GUARD_CMD = cargo xtask config-guard --base $(base_ref)
 MANIFEST_CMD     = cargo metadata --locked --format-version 1 > /dev/null

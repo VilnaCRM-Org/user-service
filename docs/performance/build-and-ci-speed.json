@@ -315,23 +315,23 @@
       "reason": "cache mounts are not exported to the gha cache, so they help only a local builder; cargo-chef layers already cache the dependencies (cold 9:20 -> 5:00 after a source change locally)"
     }
   ],
-  "pending_approval": [
-    {
-      "change": "make/gates.mk: COMPLEXITY_CMD = $(LINT_PROD_CMD)",
-      "measured": "complexity 19.5-20.2 s -> 0.4 s cached replay after lint-code",
-      "status": "the edit of the protected file was refused by this session's permission guard; owner to confirm"
-    },
-    {
-      "change": "scripts/check-invariants.sh: read Bats groups from a second job bats-image-group",
-      "effect": "the six non-image Bats shards would not wait for the image builds (9-13 min cold)",
-      "status": "asked the orchestrator; no answer yet"
-    }
-  ],
   "not_measured": [
     {
       "change": "sccache wrapper in make",
       "reason": "the sccache binary download was refused in this container; the switch is a no-op without sccache and on hosted runners"
     }
   ],
-  "scope_note": "Mutation testing left the pull-request pipeline by the owner's decision of 2026-12-20 (commit 60cd9612); it runs on demand and in the scheduled run. No coverage floor, lint level, scenario count, contract snapshot or release profile changed."
+  "scope_note": "Mutation testing left the pull-request pipeline by the owner's decision of 2026-12-20 (commit 60cd9612); it runs on demand and in the scheduled run. No coverage floor, lint level, scenario count, contract snapshot or release profile changed.",
+  "owner_decisions": [
+    {
+      "change": "make/gates.mk: COMPLEXITY_CMD = $(LINT_PROD_CMD)",
+      "measured": "complexity 19.5-20.2 s -> 0.4 s cached replay after lint-code",
+      "status": "approved by the owner on 2026-12-20 and applied"
+    },
+    {
+      "change": "scripts/check-invariants.sh: read Bats groups from a second job bats-image-group",
+      "effect": "the six non-image Bats shards would not wait for the image builds (9-13 min cold)",
+      "status": "moot: the Bats jobs left pull-request CI, and the owner declined a scheduled make bats"
+    }
+  ]
 }

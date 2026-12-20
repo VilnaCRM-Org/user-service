@@ -61,7 +61,7 @@ These are cold `target/` timings in seconds, for the baseline tree, with one row
 | --- | --- | --- | --- |
 | ci-preflight (the gates that ran) | 107 | unchanged | dominated by `secrets-scan` (73 s) |
 | ci-static-analysis | 436 | about 416 with the complexity change | `check-crate-isolation` 181, `static-analysis` 110, `check-requirements` 118 |
-| `complexity` after `lint-code` | 19.5 to 20.2 | 0.4 (cached replay) | pending owner approval, see below |
+| `complexity` after `lint-code` | 19.5 to 20.2 | 0.4 (cached replay) | applied after owner approval: `COMPLEXITY_CMD = $(LINT_PROD_CMD)` |
 | `tests-with-coverage` | 364 | 300 | −18 %, profile change (smaller objects and links) |
 | `e2e-tests` (same tree, back to back) | 552 | 431 | run phase 467 to 418 s, −10 %, template database; 877 of 877 scenarios before and after |
 | `doc-tests` | 87 | unchanged | a separate feature set (see "Rejected") |
@@ -127,10 +127,10 @@ Run 1 (`9e901c8d`, the head with the Bats removal and the review fixes) restored
 - **cargo-hakari (a workspace-hack crate)**: it would add a crate to the layer model (`architecture.toml`, `workspace.dsl`, crate isolation, cargo-shear). The feature-unification rebuilds it would remove run on separate runners in CI. Not built.
 - **BuildKit cache mounts for the cargo registry and target**: they are not exported to the gha cache, so they help only a local builder. The cargo-chef layers already cache the dependencies: locally, a cold build takes 9:20 and a source-only change 5:00.
 
-## Pending approval
+## Owner decisions
 
-- `make/gates.mk`: `COMPLEXITY_CMD = $(LINT_PROD_CMD)`. The complexity lints are warn-level lints that `-D warnings` already denies, so the gate becomes a cached replay after `lint-code` (about 20 s to 0.4 s locally). The gate tightens, because it now fails on any warning. This session's permission guard refused the edit of the protected file, and the owner needs to confirm it.
-- A weekly scheduled `make bats`: it needs `bats` in the CI-only target list of the protected `scripts/check-invariants.sh` (rule (d)) and waits for the owner. The earlier question about splitting the Bats matrix is moot, because the Bats jobs left PR CI.
+- `make/gates.mk`: `COMPLEXITY_CMD = $(LINT_PROD_CMD)`, approved and applied. The complexity lints are warn-level lints that `-D warnings` already denies, so the gate becomes a cached replay after `lint-code` (about 20 s to 0.4 s locally). The gate tightens, because it now fails on any warning.
+- A weekly scheduled `make bats`: declined by the owner. `make bats` stays on demand only.
 
 ## Failures seen that this work did not cause
 

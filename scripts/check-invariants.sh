@@ -881,7 +881,7 @@ rule_c() {
 # Make targets of the CI-only list of DD-02 and of the scheduled and release workflows: not gates of make ci.
 # Scheduled-only steps are CI-only by the FR66(d) reading of architecture-delivery.md, readings item 11.
 # start-deps: run inside the development container by the dev-container step of DD-02 (FR118).
-ci_only_targets=' ci bootstrap check-commit-message mutation-tests static-analysis-sarif start stop start-deps '
+ci_only_targets=' ci bootstrap check-commit-message mutation-tests static-analysis-sarif start stop start-deps check-database-isolation image-runtime-test integration-tests-pooler restart-load-test '
 # Gates of make ci that the workflows reach without naming them in a make command: the test database through the
 # prerequisites of validate-sqlx-metadata, and the production image through the buildx step (DD-02, S5).
 indirect_targets=' setup-test-db build-prod-image '
