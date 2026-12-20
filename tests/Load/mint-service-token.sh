@@ -3,7 +3,7 @@
 #
 # Usage: token="$(mint-service-token.sh)"
 # Reads: serviceToken (printed as it is when set), LOAD_TEST_PROJECT (the isolated environment; required when
-#   serviceToken is not set), API_HOST and API_PORT (default localhost and LOAD_TEST_APP_PORT, else 18081), and
+#   serviceToken is not set), API_PORT (the port of the service on localhost; default LOAD_TEST_APP_PORT, else 18081), and
 #   LOAD_TEST_CLIENT_ID and LOAD_TEST_CLIENT_SECRET (default the confidential client that the seed-oauth-client
 #   service of docker-compose.load_test.override.yml creates).
 # The token is issued by the service itself through the client_credentials grant, so it has the stored record that
@@ -20,17 +20,29 @@ if [[ -z "${LOAD_TEST_PROJECT:-}" ]]; then
   exit 2
 fi
 
-host="${API_HOST:-localhost}"
 port="${API_PORT:-${LOAD_TEST_APP_PORT:-18081}}"
 client_id="${LOAD_TEST_CLIENT_ID:-ID123}"
 client_secret="${LOAD_TEST_CLIENT_SECRET:-Secret1}"
 
-if ! answer="$(curl --silent --show-error --fail-with-body --max-time 30 \
-  --data-urlencode grant_type=client_credentials \
-  --data-urlencode "client_id=${client_id}" \
-  --data-urlencode "client_secret=${client_secret}" \
-  "http://${host}:${port}/api/oauth/token")"; then
-  echo "mint-service-token.sh: the token endpoint of ${host}:${port} refused the client_credentials grant: ${answer:-no answer}" >&2
+# The value of a form field, percent-encoded.
+form_value() {
+  local text=$1 encoded='' character index
+  for ((index = 0; index < ${#text}; index++)); do
+    character="${text:index:1}"
+    case "${character}" in
+      [A-Za-z0-9._~-]) encoded+="${character}" ;;
+      *) printf -v character '%%%02X' "'${character}"; encoded+="${character}" ;;
+    esac
+  done
+  printf '%s' "${encoded}"
+}
+
+# The isolated environment publishes the service on the loopback interface only; the form travels on stdin.
+if ! answer="$(curl --silent --show-error --fail-with-body --max-time 30 --data @- "http://localhost:${port}/api/oauth/token" <<FORM
+grant_type=client_credentials&client_id=$(form_value "${client_id}")&client_secret=$(form_value "${client_secret}")
+FORM
+)"; then
+  echo "mint-service-token.sh: the token endpoint on port ${port} refused the client_credentials grant: ${answer:-no answer}" >&2
   exit 1
 fi
 
