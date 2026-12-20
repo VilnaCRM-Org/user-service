@@ -10,7 +10,7 @@ Issue #621, pull request 622. Scope: the local edit, compile and test loop; the 
   - longest job 24.6 to 12.6 minutes;
   - production image builds per run 6 to 1.
   - With mutation testing (`2f502512`) the run was 51.6 minutes and 517 runner-minutes.
-  - After the owner removed the Bats jobs as well (`81ae2439`, first run): runner-minutes 80 (−64 % against 222), critical path 19.1 minutes (−35 %).
+  - After the owner removed the Bats jobs as well: runner-minutes 80 to 85 (−62 to −64 % against 222), critical path 17.6 to 19.1 minutes (−35 to −40 %) over the two runs `81ae2439` and `9e901c8d`.
 - Local edit, compile and test loop:
   - cold test build 3:45 to 2:29 (−34 %);
   - rebuild after a domain-crate edit 14.2 to 9.7 s (−32 %);
@@ -94,14 +94,16 @@ Run 1 had no pull-request cache: every Rust job and both image builds started co
 
 By the owner's decision of 2026-12-20, the Bats suite left the pull-request pipeline and `make ci` (commit `81ae2439`, made by the orchestrating session). `make bats` stays an on-demand target. The FR-30 negative cases of the flag linter moved into `make flags-lint`, so `service-checks` still runs them on every pull request.
 
-| Metric | Baseline `0384f38b` | After the Bats removal, run 1 `81ae2439` | After the Bats removal, run 2 (cached) |
+| Metric | Baseline `0384f38b` | After the Bats removal, run 1 `81ae2439` | After the Bats removal, run 2 `9e901c8d` (warm caches, with a source change) |
 | --- | --- | --- | --- |
-| Critical path | 29.2 min | 19.1 min (−35 %) | pending |
-| Runner-minutes | 222.2 | 80.0 (−64 %) | pending |
-| Longest job | 24.6 (Bats: load) | 11.9 (Smoke load tests) | pending |
-| Jobs per run | 50 | 43 | pending |
+| Critical path | 29.2 min | 19.1 min (−35 %) | 17.6 min (−40 %) |
+| Runner-minutes | 222.2 | 80.0 (−64 %) | 84.9 (−62 %) |
+| Longest job | 24.6 (Bats: load) | 11.9 (Smoke load tests) | 12.0 (CodeQL, not on the path); 11.6 (Smoke load tests) |
+| Jobs per run | 50 | 43 | 43 |
 
 In run 1 the image caches came from the earlier pull-request runs, and the source change of the security work rebuilt the application layer: prod image 6.5 min, fixtures image 10.1 min. Its critical path is `build-image` followed by `smoke-load-tests` (6.5 + 11.9 min) plus runner queueing.
+
+Run 2 (`9e901c8d`, another worker's push) restored the caches of run 1, but its source change rebuilt the application layer of both images (prod 5.4 min, fixtures 11.1 min); CodeQL took 12.0 minutes off the critical path. Its critical path is `build-image` and `smoke-load-tests` (5.4 + 11.6 min). A run without a source change builds both images from the layer cache in under a minute, as `39e4fa16` showed (0.7 and 0.3 min).
 
 ## What changed, and what each change gained
 
@@ -128,9 +130,10 @@ In run 1 the image caches came from the earlier pull-request runs, and the sourc
 ## Pending approval
 
 - `make/gates.mk`: `COMPLEXITY_CMD = $(LINT_PROD_CMD)`. The complexity lints are warn-level lints that `-D warnings` already denies, so the gate becomes a cached replay after `lint-code` (about 20 s to 0.4 s locally). The gate tightens, because it now fails on any warning. This session's permission guard refused the edit of the protected file, and the owner needs to confirm it.
-- `scripts/check-invariants.sh`: let `bats_groups()` also read a second job `bats-image-group`. Only the `contracts` and `load` shards would then wait for the image builds, and the other six Bats shards would start at once. That takes 9 to 13 minutes off the Bats path on a cold run. The question was sent to the orchestrator.
+- A weekly scheduled `make bats`: it needs `bats` in the CI-only target list of the protected `scripts/check-invariants.sh` (rule (d)) and waits for the owner. The earlier question about splitting the Bats matrix is moot, because the Bats jobs left PR CI.
 
-## Failures seen that predate this work
+## Failures seen that this work did not cause
 
-- `Bats: surface`: 4 tests (the doctor and `make ci CI_STAGES=help`) fail in the baseline run and in run 1 alike.
-- `Repository lint`: typos flags the spelling of a test name in `crates/service/src/http/client_address/tests.rs` (line 155).
+- `Bats: surface`: 4 tests (the doctor and `make ci CI_STAGES=help`) failed in the baseline run and in run 1, because the doctor required cargo-mutants after mutation testing left `make ci`. Fixed in `d1b415a3`: the doctor reports cargo-mutants as optional.
+- `Repository lint`: typos flagged the spelling of a test name in `crates/service/src/http/client_address/tests.rs`; it belongs to the security work.
+- `Repository invariants` at `9e901c8d`: rule (d) reports that `scheduled.yml` runs `make check-database-isolation`, `image-runtime-test`, `integration-tests-pooler` and `restart-load-test`, none of which is a gate of `make ci-list` or a CI-only target. These jobs were added by another session.

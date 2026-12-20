@@ -232,10 +232,31 @@
       },
       "note": "Bats left PR CI and make ci by the owner's decision of 2026-12-20; make bats is on demand"
     },
-    "after_bats_removal_run2_cached": null,
+    "after_bats_removal_run2_cached": {
+      "commit": "9e901c8d",
+      "critical_path": 17.6,
+      "runner_minutes": 84.9,
+      "jobs_per_run": 43,
+      "note": "warm caches, but a source change rebuilt the application layer of both images",
+      "jobs": {
+        "CodeQL (rust)": 12.0,
+        "Smoke load tests": 11.6,
+        "Fixtures image build": 11.1,
+        "End-to-end tests": 9.3,
+        "Secrets scan": 7.0,
+        "Tests and coverage": 5.4,
+        "Production image build": 5.4,
+        "Schemathesis": 1.4,
+        "Production-image scan": 0.5
+      }
+    },
     "change_percent_bats_removal_run1_vs_baseline_0384f38b": {
       "critical_path": -34.6,
       "runner_minutes": -64.0
+    },
+    "change_percent_bats_removal_run2_vs_baseline_0384f38b": {
+      "critical_path": -39.7,
+      "runner_minutes": -61.8
     }
   },
   "rejected": [
