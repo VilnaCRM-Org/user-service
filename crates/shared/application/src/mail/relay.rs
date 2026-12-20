@@ -1,8 +1,17 @@
-//! The relay loop: claims one pending delivery at a time, checks that its token is still current,
-//! sends it and records the outcome against the fencing token of the claim.
+//! The relay loop: claims pending deliveries one after the other and settles several at once.
+//!
+//! Each delivery checks that its token is still current, sends its mail and records the outcome
+//! against the fencing token of its claim; [`MailRelaySettings::concurrency`] bounds how many are
+//! in flight.
 
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::time::Duration;
+
+use futures_util::StreamExt as _;
+use futures_util::future::BoxFuture;
+use futures_util::stream::FuturesUnordered;
+use tokio::time::{Sleep, sleep};
 
 use shared_domain::port::mail::{
     Claim, CurrencyCheck, CurrencyError, DeliveryFailure, FailureReason, LeaseTerms,
@@ -38,6 +47,11 @@ pub struct MailRelaySettings {
     pub retry_cap: Duration,
     /// How many temporary refusals of the recipient end the delivery.
     pub rcpt_limit: u32,
+    /// How many deliveries are settled at once. Sending is network I/O, so one relay that settles
+    /// one mail at a time is bounded by the round trips of that mail (a connection, the exchange
+    /// and four statements), not by the relay or the SMTP server. Every claim holds its own lease,
+    /// so the deliveries of one relay do not touch each other. A value of 0 counts as 1.
+    pub concurrency: usize,
 }
 
 impl Default for MailRelaySettings {
@@ -51,6 +65,7 @@ impl Default for MailRelaySettings {
             retry_base: Duration::from_secs(30),
             retry_cap: Duration::from_secs(3600),
             rcpt_limit: 3,
+            concurrency: 8,
         }
     }
 }
@@ -89,12 +104,27 @@ impl MailRelay {
     /// One round: beats, claims the oldest due delivery and settles it. A failure of the store
     /// is logged and the round counts as idle.
     pub async fn run_once(&self) -> Outcome {
+        match self.claim_next().await {
+            Some(claim) => self.settle_claim(&claim).await,
+            None => Outcome::Idle,
+        }
+    }
+
+    /// Beats and claims the oldest due delivery; a failure of the store is logged and counts as
+    /// nothing due.
+    async fn claim_next(&self) -> Option<Claim> {
         self.ports.heartbeat.beat();
         match self.ports.store.claim(self.settings.terms).await {
-            Ok(Some(claim)) => self.settle(&claim).await.unwrap_or_else(store_failed),
-            Ok(None) => Outcome::Idle,
-            Err(error) => store_failed(error),
+            Ok(claim) => claim,
+            Err(error) => {
+                log_store_failure(error);
+                None
+            }
         }
+    }
+
+    async fn settle_claim(&self, claim: &Claim) -> Outcome {
+        self.settle(claim).await.unwrap_or_else(store_failed)
     }
 
     async fn settle(&self, claim: &Claim) -> Result<Outcome, MailStoreError> {
@@ -193,22 +223,83 @@ impl MailRelay {
             .min(self.settings.retry_cap)
     }
 
-    /// Relays until `stop` completes. After a delivery the next round starts at once; after an
-    /// idle round the relay waits `idle` first.
+    /// Relays until `stop` completes. Claims are taken one after the other (each is one short
+    /// statement, so no two claims race for a row) and up to `concurrency` claimed deliveries are
+    /// settled at once. After a claim the next one is taken at once; when nothing is due the relay
+    /// waits `idle` before it asks again, and meanwhile keeps settling what it holds.
+    ///
+    /// A claim is never abandoned: once `stop` completes no further delivery is claimed, and the
+    /// ones in flight are settled before the relay returns, so a mail that was sent is recorded.
     pub async fn run<S: Future<Output = ()>>(&self, stop: S) {
-        let mut stop = std::pin::pin!(stop);
+        let mut stop = pin!(stop);
+        let mut flight = Flight::new(self.settings.idle);
         loop {
-            let outcome = self.run_once().await;
-            let pause = if outcome == Outcome::Idle {
-                self.settings.idle
+            if flight.may_claim(self.settings.concurrency) {
+                self.claim_into(&mut flight).await;
+            } else if flight.finished() {
+                return;
             } else {
-                Duration::ZERO
-            };
-            tokio::select! {
-                biased;
-                () = &mut stop => return,
-                () = tokio::time::sleep(pause) => {}
+                flight.wait(stop.as_mut()).await;
             }
+        }
+    }
+
+    /// Claims the next delivery into `flight`, or starts the idle wait when none is due.
+    async fn claim_into<'a>(&'a self, flight: &mut Flight<'a>) {
+        if let Some(claim) = self.claim_next().await {
+            flight
+                .working
+                .push(Box::pin(async move { self.settle_claim(&claim).await }));
+        } else {
+            flight.rest();
+        }
+    }
+}
+
+/// What a running relay holds: the deliveries it settles and the state of its pacing.
+struct Flight<'a> {
+    working: FuturesUnordered<BoxFuture<'a, Outcome>>,
+    stopping: bool,
+    nothing_due: bool,
+    idle: Duration,
+    recheck: Pin<Box<Sleep>>,
+}
+
+impl Flight<'_> {
+    fn new(idle: Duration) -> Self {
+        Self {
+            working: FuturesUnordered::new(),
+            stopping: false,
+            nothing_due: false,
+            idle,
+            recheck: Box::pin(sleep(idle)),
+        }
+    }
+
+    /// Whether the next claim is due: not stopping, something may be due and a place is free.
+    fn may_claim(&self, concurrency: usize) -> bool {
+        !self.stopping && !self.nothing_due && self.working.len() < concurrency.max(1)
+    }
+
+    /// Whether the relay was told to stop and has settled everything it held.
+    fn finished(&self) -> bool {
+        self.stopping && self.working.is_empty()
+    }
+
+    /// Nothing is due: no claim before `idle` has passed.
+    fn rest(&mut self) {
+        self.nothing_due = true;
+        self.recheck = Box::pin(sleep(self.idle));
+    }
+
+    /// Waits for the stop, a settled delivery or the end of the idle wait, whichever is first.
+    async fn wait<S: Future<Output = ()>>(&mut self, stop: Pin<&mut S>) {
+        let mut stop = stop;
+        tokio::select! {
+            biased;
+            () = &mut stop, if !self.stopping => self.stopping = true,
+            Some(_settled) = self.working.next(), if !self.working.is_empty() => {}
+            () = &mut self.recheck, if self.nothing_due => self.nothing_due = false,
         }
     }
 }
@@ -241,8 +332,12 @@ const fn settled(recorded: bool, outcome: Outcome) -> Outcome {
     }
 }
 
-fn store_failed(error: MailStoreError) -> Outcome {
+fn log_store_failure(error: MailStoreError) {
     tracing::warn!(%error, "the mail relay could not use the delivery store");
+}
+
+fn store_failed(error: MailStoreError) -> Outcome {
+    log_store_failure(error);
     Outcome::Idle
 }
 

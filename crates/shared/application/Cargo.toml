@@ -12,6 +12,7 @@ repository.workspace = true
 async-graphql.workspace = true
 async-trait.workspace = true
 axum.workspace = true
+futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shared-domain.workspace = true
