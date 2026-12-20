@@ -223,7 +223,12 @@ impl PgPasswordResetConfirmer {
         messages.extend(confirmation.outbox.iter().cloned());
         outbox::append(connection, &messages).await?;
         self.mail
-            .append(connection, &confirmation.mails, confirmation.now)
+            .append(
+                connection,
+                &confirmation.mails,
+                &confirmation.user.id().to_string(),
+                confirmation.now,
+            )
             .await?;
         Ok(())
     }

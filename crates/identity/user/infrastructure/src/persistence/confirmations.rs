@@ -169,7 +169,12 @@ impl PgConfirmationStore {
             return Ok(false);
         }
         self.mail
-            .append(work.connection(), &replacement.mails, self.clock.now())
+            .append(
+                work.connection(),
+                &replacement.mails,
+                &replacement.next.user_id.to_string(),
+                self.clock.now(),
+            )
             .await
             .map_err(|error| unavailable(&error))?;
         work.commit().await.map_err(unavailable_sql)?;

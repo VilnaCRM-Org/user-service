@@ -183,7 +183,8 @@ pub async fn write_on(
                 ..issue.request.clone()
             };
             if replace_on(connection, &request).await? {
-                mail.append(connection, &issue.mails, now).await?;
+                mail.append(connection, &issue.mails, &user.id().to_string(), now)
+                    .await?;
             }
         }
     }
@@ -289,7 +290,7 @@ impl PgEmailChangeRequests {
                 revoked,
             })
             .map_err(EmailChangeError::from)?;
-            self.record(connection, claim, &written)
+            self.record(connection, claim, &locked.user.id().to_string(), &written)
                 .await
                 .map_err(|error| unavailable(error.as_ref()))?;
         }
@@ -361,11 +362,12 @@ impl PgEmailChangeRequests {
         &self,
         connection: &mut PgConnection,
         claim: &Claim<'_>,
+        user_id: &str,
         written: &Writes,
     ) -> Result<(), BoxError> {
         outbox::append(connection, &written.outbox).await?;
         self.mail
-            .append(connection, &written.mails, claim.now)
+            .append(connection, &written.mails, user_id, claim.now)
             .await?;
         Ok(())
     }

@@ -66,7 +66,7 @@ fn store(pool: &PgPool, clock: &Arc<FakeClock>) -> PgMailDeliveryStore {
 async fn write(pool: &PgPool, clock: &FakeClock, intents: &[MailIntent]) {
     let mut work = UnitOfWork::begin(pool).await.unwrap();
     MailOutbox::new(cipher(), "example.com")
-        .append(work.connection(), intents, clock.now())
+        .append(work.connection(), intents, "user-1", clock.now())
         .await
         .unwrap();
     work.commit().await.unwrap();
@@ -109,6 +109,42 @@ async fn an_intent_is_one_row_with_an_encrypted_payload_and_no_raw_token_in_the_
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn every_row_carries_the_record_key_of_the_caller_with_or_without_an_outbox_row(
+    pool: PgPool,
+) {
+    let clock = clock();
+    // No outbox row exists for event 1 (a resent confirmation), and the one of event 2 is written
+    // after the intent (the order of an e-mail change before it was fixed).
+    let mut work = UnitOfWork::begin(&pool).await.unwrap();
+    MailOutbox::new(cipher(), "example.com")
+        .append(
+            work.connection(),
+            &[intent(1, "primary", false), intent(2, "primary", false)],
+            "user-42",
+            clock.now(),
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO outbox_messages (id, topic, record_key, event_type, payload, occurred_at) \
+         VALUES ($1, 'user.events.v1', 'user-42', 'UserRegistered', '{}', now())",
+    )
+    .bind(uuid::Uuid::from_u128(2))
+    .execute(work.connection())
+    .await
+    .unwrap();
+    work.commit().await.unwrap();
+
+    let keys: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT record_key FROM mail_deliveries ORDER BY event_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+    assert_eq!(keys, vec![Some("user-42".to_owned()); 2]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn two_roles_of_one_event_are_two_rows_and_a_rollback_writes_none(pool: PgPool) {
     let clock = clock();
     write(
@@ -125,6 +161,7 @@ async fn two_roles_of_one_event_are_two_rows_and_a_rollback_writes_none(pool: Pg
         .append(
             dropped.connection(),
             &[intent(2, "primary", false)],
+            "user-1",
             clock.now(),
         )
         .await
@@ -331,38 +368,4 @@ async fn a_lease_longer_than_the_calendar_ends_at_the_epoch(pool: PgPool) {
         .unwrap();
 
     assert!(claim.is_some());
-}
-
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn an_intent_takes_the_record_key_of_the_outbox_row_of_its_event_when_that_row_exists(
-    pool: PgPool,
-) {
-    sqlx::query(
-        "INSERT INTO outbox_messages (id, topic, record_key, event_type, payload, occurred_at) \
-         VALUES ($1, 'user.events.v1', 'user-7', 'UserRegistered', '{}', now())",
-    )
-    .bind(uuid::Uuid::from_u128(1))
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    write(
-        &pool,
-        &clock(),
-        &[intent(1, "primary", false), intent(2, "primary", false)],
-    )
-    .await;
-
-    let keys: Vec<(uuid::Uuid, Option<String>)> =
-        sqlx::query_as("SELECT event_id, record_key FROM mail_deliveries ORDER BY event_id")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-    assert_eq!(
-        keys,
-        vec![
-            (uuid::Uuid::from_u128(1), Some("user-7".to_owned())),
-            (uuid::Uuid::from_u128(2), None),
-        ]
-    );
 }

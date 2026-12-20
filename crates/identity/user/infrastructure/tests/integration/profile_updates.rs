@@ -387,6 +387,15 @@ async fn a_new_address_stores_the_request_with_the_bumped_counter_and_queues_bot
         count(&pool, "SELECT COUNT(*) FROM mail_deliveries").await,
         2
     );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT COUNT(*) FROM mail_deliveries WHERE record_key IS NULL"
+        )
+        .await,
+        0,
+        "the mails of an e-mail change carry the key of the user"
+    );
     let found = stored_user_ref(&pool).await;
     assert_eq!(found.pending_email(), Some("new@example.com"));
     assert_eq!(found.email(), "ann@example.com");

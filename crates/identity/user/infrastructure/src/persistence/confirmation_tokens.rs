@@ -129,7 +129,12 @@ impl PgRegistrationStore {
             .await
             .map_err(unavailable)?;
         self.mail
-            .append(connection, &registration.mails, self.clock.now())
+            .append(
+                connection,
+                &registration.mails,
+                &registration.user.id().to_string(),
+                self.clock.now(),
+            )
             .await
             .map_err(unavailable)?;
         Ok(saved)

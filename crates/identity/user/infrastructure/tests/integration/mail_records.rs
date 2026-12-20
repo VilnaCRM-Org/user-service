@@ -110,6 +110,25 @@ async fn keyed_and_unkeyed_records_of_the_user_go_and_the_records_of_others_stay
     );
 }
 
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_failure_of_the_second_statement_removes_nothing(pool: PgPool) {
+    event(&pool, 1, "user.registered", 100).await;
+    keyed_delivery(&pool, 1, 100).await;
+    // The unkeyed statement reads the outbox, so without it that statement fails after the keyed
+    // one has deleted its row.
+    sqlx::query("ALTER TABLE outbox_messages RENAME TO outbox_gone")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let outcome = PgMailRecords::new(pool.clone())
+        .remove_for_user(id(100))
+        .await;
+
+    assert!(outcome.is_err());
+    assert_eq!(remaining(&pool).await, vec![id(1).to_string()]);
+}
+
 async fn plan(pool: &PgPool, statement: &str, user: u128) -> String {
     sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!("EXPLAIN {statement}")))
         .bind(id(user).to_string())
