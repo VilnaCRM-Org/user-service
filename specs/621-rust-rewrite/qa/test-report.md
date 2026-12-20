@@ -200,7 +200,7 @@ Every response of the system cases was validated against the OpenAPI response sc
 
 ## 10. Gate results
 
-Run on the branch with the three fixes (`cd60bad`, `bebf265`, `2efea93`) on top of `07ce8ea`:
+Run on the branch with the three fixes on top of the other worker's commits (the coverage line was run again after rebasing onto `e385041`):
 
 | Gate | Result |
 | --- | --- |
@@ -209,7 +209,5 @@ Run on the branch with the three fixes (`cd60bad`, `bebf265`, `2efea93`) on top 
 | `make architecture` | pass, 0 violations |
 | `make routes-drift` | pass |
 | `make validate-contract-snapshots` | not run: no contract changed (the 406 type is not part of a snapshot) |
-| `make tests-with-coverage` | 5,638 tests pass; **fails the 100 % line gate by one line: 29,694 lines, 1 uncovered, in `crates/shared/infrastructure/src/valkey.rs` (the other worker's retry code of `07ce8ea`); repeated twice with the same result. None of the files of this pass has an uncovered line; functions are at 100 %.** |
-| `make e2e-tests` | pass: 876 scenarios, 5,024 steps |
-
-The coverage gate is red because of code this pass did not touch; it is reported to the owner of `valkey.rs`, not worked around.
+| `make tests-with-coverage` | pass after the rebase: 5,645 tests, 29,721 lines with 0 uncovered, functions 100 %. On the earlier base (`07ce8ea`) it failed by one uncovered line in `valkey.rs`, the other worker's code, which their `7fb64e0` then covered. |
+| `make e2e-tests` | pass: 876 scenarios, 5,024 steps (run before the rebase; the rebase added no change to the handlers of this pass) |
