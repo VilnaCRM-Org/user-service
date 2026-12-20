@@ -14,6 +14,7 @@ fn stored() -> Stored {
         access_token: Some("access".to_owned()),
         client: Some("alpha".to_owned()),
         user_identifier: Some("ann@example.com".to_owned()),
+        authorization_code: Some("code".to_owned()),
     }
 }
 
@@ -54,7 +55,27 @@ fn a_row_the_model_refuses_is_an_error() {
         ..stored()
     };
 
+    let bad_code = Stored {
+        authorization_code: Some("a b".to_owned()),
+        ..stored()
+    };
+
     assert!(bad_identifier.check().is_err());
     assert!(bad_access_token.check().is_err());
     assert!(bad_client.check().is_err());
+    assert!(bad_code.check().is_err());
+}
+
+#[test]
+fn a_row_names_the_code_it_descends_from() {
+    let none = Stored {
+        authorization_code: None,
+        ..stored()
+    };
+
+    assert_eq!(
+        stored().check().unwrap().authorization_code,
+        Some(TokenId::parse("code").unwrap())
+    );
+    assert_eq!(none.check().unwrap().authorization_code, None);
 }

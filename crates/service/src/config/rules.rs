@@ -7,10 +7,15 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use sha2::{Digest as _, Sha256};
 
+use std::str::FromStr as _;
+
+use sqlx::postgres::{PgConnectOptions, PgSslMode};
+
 use super::avatars::AvatarsSettings;
 use super::kafka::KafkaSettings;
 use super::mail::MailSettings;
 use super::read::{Collector, Secret};
+use super::valkey::ValkeySettings;
 use super::{AppEnv, Config};
 
 /// The values that the committed `.env` files and the PHP service carried. No deployment may use
@@ -93,8 +98,16 @@ pub(super) fn check(collector: &mut Collector, config: &mut Config) {
     if config.app_env == AppEnv::Prod {
         production_secrets(collector, &required_secrets(config));
         database_password(collector, config.database.url.as_str());
+        database_transport(collector, config.database.url.as_str());
+        smtp_transport(collector, &config.mail);
+        kafka_transport(collector, &config.kafka);
+        if let Err((variable, reason)) = config.kafka.client() {
+            collector.reject(variable, reason);
+        }
+        valkey_transport(collector, &config.valkey);
         provider_base_url(collector, config);
         avatar_endpoint(collector, config);
+        implicit_consent(collector, config);
         fixture_keys(collector, config);
         cors_origin(collector, &config.app.cors_allow_origin);
     }
@@ -116,6 +129,9 @@ pub(super) fn check_worker(
             .collect();
         production_secrets(collector, &secrets);
         database_password(collector, database_url);
+        database_transport(collector, database_url);
+        kafka_transport(collector, kafka);
+        avatar_scheme(collector, avatars);
     }
 }
 
@@ -136,6 +152,8 @@ pub(super) fn check_mail_worker(
         .collect();
         production_secrets(collector, &secrets);
         database_password(collector, database_url);
+        database_transport(collector, database_url);
+        smtp_transport(collector, mail);
     }
 }
 
@@ -357,6 +375,93 @@ fn avatar_endpoint(collector: &mut Collector, config: &Config) {
         collector.reject(
             "AVATAR_S3_ENDPOINT",
             "is required in prod with the s3 storage driver, such as https://<account>.r2.cloudflarestorage.com",
+        );
+    }
+    avatar_scheme(collector, &config.avatars);
+}
+
+/// The object store is reached over TLS in prod: an `http://` endpoint is refused with the s3
+/// driver (the local driver reaches no endpoint).
+fn avatar_scheme(collector: &mut Collector, avatars: &AvatarsSettings) {
+    let cleartext = avatars.storage_driver == "s3"
+        && avatars
+            .s3_endpoint
+            .as_deref()
+            .is_some_and(|endpoint| has_scheme(endpoint, "http://"));
+    if cleartext {
+        collector.reject(
+            "AVATAR_S3_ENDPOINT",
+            "must be an https:// URL in prod: the credentials and the avatars never cross the network in cleartext",
+        );
+    }
+}
+
+/// Whether `value` starts with `scheme`, whatever the case of the scheme.
+fn has_scheme(value: &str, scheme: &str) -> bool {
+    value
+        .get(..scheme.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+}
+
+/// PostgreSQL is reached over TLS in prod: `sslmode` must be `require`, `verify-ca` or
+/// `verify-full`. The mode is read as the connection reads it (the URL, then `PGSSLMODE`).
+fn database_transport(collector: &mut Collector, url: &str) {
+    let encrypted = PgConnectOptions::from_str(url).is_ok_and(|options| {
+        matches!(
+            options.get_ssl_mode(),
+            PgSslMode::Require | PgSslMode::VerifyCa | PgSslMode::VerifyFull
+        )
+    });
+    if !encrypted {
+        collector.reject(
+            "DATABASE_URL",
+            "must set sslmode=require, verify-ca or verify-full in prod",
+        );
+    }
+}
+
+/// The SMTP relay is reached over TLS in prod: `starttls` or `tls`, never `none`.
+fn smtp_transport(collector: &mut Collector, mail: &MailSettings) {
+    if mail.smtp_encryption == "none" {
+        collector.reject(
+            "SMTP_ENCRYPTION",
+            "must be starttls or tls in prod: the relay is never reached in cleartext",
+        );
+    }
+}
+
+/// Kafka is reached over TLS in prod: `ssl` or `sasl_ssl`, never a plaintext protocol.
+fn kafka_transport(collector: &mut Collector, kafka: &KafkaSettings) {
+    if matches!(
+        kafka.security_protocol.as_str(),
+        "plaintext" | "sasl_plaintext"
+    ) {
+        collector.reject(
+            "KAFKA_SECURITY_PROTOCOL",
+            "must be ssl or sasl_ssl in prod: the brokers are never reached in cleartext",
+        );
+    }
+}
+
+/// Valkey is reached over TLS in prod: `rediss://`, for the cache and for the lockout counters.
+fn valkey_transport(collector: &mut Collector, valkey: &ValkeySettings) {
+    for (variable, url) in [
+        ("VALKEY_URL", valkey.url.as_str()),
+        ("VALKEY_LOCKOUT_URL", valkey.lockout_url.as_str()),
+    ] {
+        if !url.is_empty() && !has_scheme(url, "rediss://") {
+            collector.reject(variable, "must be a rediss:// URL in prod");
+        }
+    }
+}
+
+/// The authorization endpoint of prod always asks the user: a grant of every request of a
+/// signed-in user without a consent screen is for the test and QA stacks.
+fn implicit_consent(collector: &mut Collector, config: &Config) {
+    if config.auth.oauth_authorize_implicit_consent {
+        collector.reject(
+            "OAUTH_AUTHORIZE_IMPLICIT_CONSENT",
+            "must be off in prod: every authorization request is granted without the consent of the user",
         );
     }
 }

@@ -17,9 +17,22 @@ With `sealedSecrets.enabled` the chart renders one `SealedSecret` for each Secre
 
 | Secret (the value that names it) | Keys | Read by |
 | --- | --- | --- |
-| `secret.existingSecret` (`user-service`) | the credentials of the register below, one key for each environment variable | `envFrom` of the web and worker pods |
-| `keys.jwt.existingSecret` (`user-service-jwt-keys`) | `private.pem`, `public.pem` | mounted read-only at `keys.jwt.mountPath` |
-| `keys.oauth.existingSecret` (`user-service-oauth-keys`) | `private.pem`, `public.pem` | mounted read-only at `keys.oauth.mountPath` |
+| `secret.existingSecret` (`user-service`) | the credentials of the register below, one key for each environment variable | one `secretKeyRef` for each credential a role reads (the table below); never the whole Secret |
+| `keys.jwt.existingSecret` (`user-service-jwt-keys`) | `private.pem`, `public.pem` | mounted read-only at `keys.jwt.mountPath` of the web pods only |
+| `keys.oauth.existingSecret` (`user-service-oauth-keys`) | `private.pem`, `public.pem` | mounted read-only at `keys.oauth.mountPath` of the web pods only |
+
+Each role receives only the credentials its command reads (SEC-12). A name that the Secret lacks is skipped (`optional: true`), and the service refuses the missing credential of an integration that is switched on:
+
+| Role | Credentials | Signing keys |
+| --- | --- | --- |
+| web (`serve`) | `DATABASE_URL`, `APP_SECRET`, `VALKEY_URL`, `VALKEY_LOCKOUT_URL`, `OAUTH_PASSPHRASE`, `OAUTH_ENCRYPTION_KEY`, `TWO_FACTOR_ENCRYPTION_KEY`, `MAIL_PAYLOAD_ENCRYPTION_KEY`, `SMTP_PASSWORD`, `KAFKA_SASL_PASSWORD`, the `OAUTH_*_CLIENT_SECRET` keys, `AVATAR_S3_ACCESS_KEY_ID`, `AVATAR_S3_SECRET_ACCESS_KEY` | the JWT and OAuth key pairs |
+| `outbox-relay` | `DATABASE_URL`, `KAFKA_SASL_PASSWORD` | none |
+| `mail-relay` | `DATABASE_URL`, `MAIL_PAYLOAD_ENCRYPTION_KEY`, `SMTP_PASSWORD` | none |
+| `consume` | `DATABASE_URL`, `KAFKA_SASL_PASSWORD`, `AVATAR_S3_ACCESS_KEY_ID`, `AVATAR_S3_SECRET_ACCESS_KEY` | none |
+| `reap` | `DATABASE_URL`, `KAFKA_SASL_PASSWORD` | none |
+| `migrate` Job | `DATABASE_MIGRATION_URL`, built from the `<cluster>-app` Secret of the database cluster | none |
+
+`DATABASE_MIGRATION_URL` is not a key of the Secret of the release: the chart refuses it in `sealedSecrets.secret.encryptedData` and in `config`.
 
 The values files of the test and production environments carry the sealed blobs under `sealedSecrets.*.encryptedData`. The blobs in the repository are placeholders of the right shape (`AgPlaceholderReplaceWithKubesealOutput`): replace each one with the output of `kubeseal` before the first deployment. The render refuses a name that is not a credential of the chart, a missing required credential, a key pair without both halves and a value that is not a `kubeseal` blob (base64 that starts with `Ag`), so a plaintext value cannot be committed by mistake; `make secrets-scan` is the second line of defence. A local cluster sets `sealedSecrets.enabled: false` and creates the Secret named in `values-local.yaml` itself (development values only).
 
@@ -54,14 +67,14 @@ Every variable of `docs/environment.md` that holds a credential, with the team t
 
 | Variable | Purpose | Owner | Rotation | Notes |
 | --- | --- | --- | --- | --- |
-| `DATABASE_URL` | PostgreSQL through the PgBouncer pooler (application login) | Platform | 90 days | The password lives in the CloudNativePG role Secret; rotate there, then reseal the URL |
-| `DATABASE_MIGRATION_URL` | PostgreSQL through the `-rw` service (schema owner, migrate Job only) | Platform | 90 days | Rotate together with `DATABASE_URL` |
+| `DATABASE_URL` | PostgreSQL through the PgBouncer pooler (application login) | Platform | 90 days | The password lives in the CloudNativePG role Secret; rotate there, then reseal the URL. In prod the URL must carry `sslmode=require` (or `verify-ca`, `verify-full`) |
+| `DATABASE_MIGRATION_URL` | PostgreSQL through the `-rw` service (schema owner, migrate Job only) | Platform | 90 days | The chart builds it in the migrate Job from the `<cluster>-app` Secret of CloudNativePG (`sslmode` from `migrate.database.sslMode`, `require` by default); it is never in the Secret of the release and no other pod receives it. Rotate with the cluster credentials |
 | `APP_SECRET` | Application secret (signing of non-token values) | Service team | 180 days | Rotation invalidates what it signed; do it in a quiet window |
 | `OAUTH_ENCRYPTION_KEY` | Encrypts authorization codes and refresh tokens | Service team | 180 days | Rotation signs everyone out; announce it |
 | `TWO_FACTOR_ENCRYPTION_KEY` | Encrypts the two-factor secrets | Service team | 365 days | Re-encrypt the stored secrets first (a data migration); never swap the key alone |
 | `MAIL_PAYLOAD_ENCRYPTION_KEY` | Encrypts the payload of a pending mail | Service team | 180 days | Drain the mail backlog first, or pending mails become unreadable |
 | `OAUTH_PASSPHRASE` | Passphrase of the OAuth private key | Service team | With the OAuth key pair | Empty when the key has none |
-| `VALKEY_URL` | Valkey cache and rate-limit state | Platform | 90 days | The password is in the URL |
+| `VALKEY_URL` | Valkey cache and rate-limit state | Platform | 90 days | The password is in the URL; in prod it must be `rediss://` |
 | `VALKEY_LOCKOUT_URL` | Valkey of the sign-in lockout counters | Platform | 90 days | Omit when it equals `VALKEY_URL` |
 | `SMTP_PASSWORD` | Login at the SMTP relay | Platform | 180 days | Rotate at the provider, then reseal |
 | `KAFKA_SASL_PASSWORD` | SASL login to Kafka | Platform | 90 days | The consumer groups reconnect on the rolling restart |

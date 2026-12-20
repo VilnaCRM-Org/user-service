@@ -189,6 +189,7 @@ fn a_run_against_an_unreachable_database_fails_every_table_with_status_1() {
     let printed = String::from_utf8(stdout).unwrap();
     assert!(printed.contains("auth_sessions: failed"));
     assert!(printed.contains("oauth2_authorization_codes: failed"));
+    assert!(printed.contains("unconfirmed_accounts: failed"));
     assert!(printed.ends_with("reaped 0 row(s)\n"));
     assert!(
         String::from_utf8(stderr)

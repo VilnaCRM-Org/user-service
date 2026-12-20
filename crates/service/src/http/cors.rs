@@ -27,14 +27,15 @@ pub struct Cors {
 }
 
 impl Cors {
-    /// The allow-list for `pattern`, matched case-insensitively anywhere in the origin; a pattern
-    /// that matches nothing, or that does not compile, allows no origin.
+    /// The allow-list for `pattern`, matched case-insensitively against the whole origin (the
+    /// pattern is wrapped as `^(?:pattern)$`, so an unanchored one cannot match a longer origin); a
+    /// pattern that matches nothing, or that does not compile, allows no origin.
     #[must_use]
     pub fn new(pattern: &str) -> Self {
         if pattern == MATCHES_NOTHING {
             return Self { origins: None };
         }
-        let origins = Regex::new(&format!("(?i){pattern}"))
+        let origins = Regex::new(&format!("(?i)^(?:{pattern})$"))
             .inspect_err(|error| tracing::error!(%error, "CORS_ALLOW_ORIGIN is not a valid pattern; no origin is allowed"))
             .ok();
         Self { origins }

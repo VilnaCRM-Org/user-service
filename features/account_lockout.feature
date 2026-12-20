@@ -127,6 +127,46 @@ Feature: Account Lockout
     When POST request is send to "/api/reset-password"
     Then the response status code should not be 423
 
+  # Lockout per client network (SEC-23): the key is the account plus the IPv4 /24 or IPv6 /64 of the client.
+
+  Scenario: A guesser on another network cannot lock the owner out
+    Given user with email "lockout-network-owner@test.com" and password "passWORD1" exists
+    And 20 failed sign-in attempts have been recorded for email "lockout-network-owner@test.com" from IP "198.51.100.9"
+    And signing in with email "lockout-network-owner@test.com" and password "passWORD1"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 200
+
+  Scenario: The network of the guesser is locked, whatever the password
+    Given user with email "lockout-network-guesser@test.com" and password "passWORD1" exists
+    And 20 failed sign-in attempts have been recorded for email "lockout-network-guesser@test.com" from IP "198.51.100.9"
+    And signing in with email "lockout-network-guesser@test.com" and password "passWORD1" from IP "198.51.100.77"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 423
+    And the response should have header "Retry-After"
+
+  Scenario: The lock of a network ends after 15 minutes
+    Given user with email "lockout-network-expiry@test.com" and password "passWORD1" exists
+    And 20 failed sign-in attempts have been recorded for email "lockout-network-expiry@test.com" from IP "198.51.100.9"
+    And 15 minutes have passed since the lockout
+    And signing in with email "lockout-network-expiry@test.com" and password "passWORD1" from IP "198.51.100.9"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 200
+
+  Scenario: Failures from many networks below the account limit lock nobody
+    Given user with email "lockout-account-below@test.com" and password "passWORD1" exists
+    And 99 failed sign-in attempts have been recorded for email "lockout-account-below@test.com" from as many networks
+    And signing in with email "lockout-account-below@test.com" and password "passWORD1"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 200
+
+  Scenario: Failures from many networks lock the account for everyone at 100
+    Given user with email "lockout-account-all@test.com" and password "passWORD1" exists
+    And 100 failed sign-in attempts have been recorded for email "lockout-account-all@test.com" from as many networks
+    And signing in with email "lockout-account-all@test.com" and password "passWORD1"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 423
+    And the "Retry-After" header value should be "900"
+
   # Lockout with non-existent account (NFR-01)
 
   Scenario: Failed sign-in for non-existent account does not reveal account existence

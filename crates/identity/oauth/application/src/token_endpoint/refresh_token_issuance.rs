@@ -26,6 +26,18 @@ struct RefreshPayload<'a> {
     expire_time: u64,
 }
 
+/// Who a refresh token is issued for, and what it descends from.
+#[derive(Debug, Clone, Copy)]
+pub struct Holder<'a> {
+    /// The user the token acts for (the e-mail), if any.
+    pub user: Option<&'a str>,
+    /// The scopes of the token.
+    pub scopes: &'a [Scope],
+    /// The authorization code the token descends from, when it does: a rotated token passes on
+    /// the code of the token it replaces.
+    pub code: Option<&'a TokenId>,
+}
+
 /// Creates, stores and seals refresh tokens.
 #[derive(Debug)]
 pub struct RefreshTokenIssuance {
@@ -55,7 +67,7 @@ impl RefreshTokenIssuance {
         }
     }
 
-    /// The refresh token that goes with `access`, issued to `client` for `user` and `scopes`.
+    /// The refresh token that goes with `access`, issued to `client` for `holder`.
     ///
     /// The record points to the access token only when that one was stored. It is saved last, so a
     /// token that cannot be sealed leaves no record behind.
@@ -67,9 +79,9 @@ impl RefreshTokenIssuance {
         &self,
         client: &Client,
         access: &IssuedAccessToken,
-        user: Option<&str>,
-        scopes: &[Scope],
+        holder: Holder<'_>,
     ) -> Result<String, TokenError> {
+        let Holder { user, scopes, code } = holder;
         let expiry = self
             .clock
             .now()
@@ -99,7 +111,11 @@ impl RefreshTokenIssuance {
             .ok_or(TokenError::Unavailable)?;
         let owner = user.map(str::to_owned);
         self.tokens
-            .save(&RefreshToken::new(id, expiry, linked).with_owner(client.id.clone(), owner))
+            .save(
+                &RefreshToken::new(id, expiry, linked)
+                    .with_owner(client.id.clone(), owner)
+                    .with_authorization_code(code.cloned()),
+            )
             .await?;
         Ok(sealed)
     }

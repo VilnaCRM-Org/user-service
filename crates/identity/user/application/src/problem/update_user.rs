@@ -58,6 +58,9 @@ pub(crate) fn of_step_up(error: &StepUpError) -> Problem {
         StepUpError::CodeInvalid => {
             plain(StatusCode::UNAUTHORIZED, error).with_code(TwoFactorError::CODE_INVALID_CODE)
         }
+        StepUpError::TooManyAttempts { .. } => {
+            plain(StatusCode::LOCKED, error).with_code(TwoFactorError::TOO_MANY_ATTEMPTS_CODE)
+        }
         StepUpError::Failed(_) => Problem::internal(error),
     }
 }

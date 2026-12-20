@@ -17,7 +17,7 @@ function extractState(locationHeader) {
 
 function extractCookie(setCookieHeader) {
   const headerValue = Array.isArray(setCookieHeader) ? setCookieHeader[0] : setCookieHeader;
-  const cookieMatch = `${headerValue}`.match(/oauth_flow_binding=([^;]+)/);
+  const cookieMatch = `${headerValue}`.match(/__Host-oauth_flow_binding=([^;]+)/);
 
   return cookieMatch ? cookieMatch[1] : null;
 }
@@ -36,7 +36,7 @@ export default function oauthSocialCallback() {
     `${utils.getBaseUrl()}/auth/social/github/callback?code=load-user&state=${encodeURIComponent(state)}`,
     {
       headers: {
-        Cookie: `oauth_flow_binding=${flowCookie}`,
+        Cookie: `__Host-oauth_flow_binding=${flowCookie}`,
       },
     }
   );

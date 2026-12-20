@@ -27,8 +27,9 @@ mod migrate;
 #[cfg(test)]
 mod migrations;
 #[cfg(test)]
-mod oauth_deletion;
+mod oauth_code_replay;
 #[cfg(test)]
+mod oauth_deletion;
 mod oauth_refresh_race;
 #[cfg(test)]
 mod oauth_revocation;
@@ -50,6 +51,8 @@ mod social_reset;
 mod support;
 #[cfg(test)]
 mod timeouts;
+#[cfg(test)]
+mod unconfirmed_accounts;
 #[cfg(test)]
 mod user_read;
 

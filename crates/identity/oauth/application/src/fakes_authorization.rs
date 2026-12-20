@@ -4,11 +4,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use oauth_domain::client::Client;
+use oauth_domain::client::{Client, ClientId};
 use oauth_domain::code::AuthorizationCode;
 use oauth_domain::pkce::ChallengeDigest;
 use oauth_domain::repository::{
-    AuthorizationCodeRepository, OAuthStoreError, RefreshTokenRepository,
+    AuthorizationCodeRepository, CredentialsRevoker, OAuthStoreError, RefreshTokenRepository,
 };
 use oauth_domain::token::{RefreshToken, TokenId};
 use shared_application::rate_limit::text::form_pairs;
@@ -17,7 +17,7 @@ use test_support::id::SequenceUuidGenerator;
 
 use crate::authorize_endpoint::consent::{AuthorizationConsent, ImplicitConsent};
 use crate::authorize_endpoint::{AuthorizeEndpoint, AuthorizePorts};
-use crate::fakes::{FakeClients, Fault, Fixture, SETTINGS, fixture, now};
+use crate::fakes::{FakeClients, FakeTokens, Fault, Fixture, SETTINGS, fixture, now};
 use crate::grant::authorization_code::{AuthorizationCodeGrant, AuthorizationCodePorts};
 use crate::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
 use crate::token_endpoint::sealer::{OpenFailed, PayloadSealer, Purpose, SealFailed};
@@ -140,6 +140,79 @@ impl RefreshTokenRepository for FakeRefreshTokens {
     }
 }
 
+/// The revoker of the authorization codes over the fakes of the tokens: it marks a code as
+/// replayed and revokes the refresh tokens that descend from it and their access tokens.
+#[derive(Debug)]
+pub(crate) struct FakeCredentials {
+    refresh_tokens: Arc<FakeRefreshTokens>,
+    access_tokens: Arc<FakeTokens>,
+    /// The codes that were replayed.
+    pub(crate) replayed: Mutex<Vec<TokenId>>,
+    /// Every revocation fails.
+    pub(crate) failing: bool,
+    /// Every code counts as replayed once it is claimed: a second redemption raced the first.
+    pub(crate) racing: bool,
+}
+
+impl FakeCredentials {
+    fn check(&self) -> Result<(), OAuthStoreError> {
+        if self.failing {
+            return Err(OAuthStoreError);
+        }
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl CredentialsRevoker for FakeCredentials {
+    async fn revoke_for_user(&self, _user_identifier: &str) -> Result<(), OAuthStoreError> {
+        Err(OAuthStoreError)
+    }
+
+    async fn revoke_for_client(&self, _client: &ClientId) -> Result<(), OAuthStoreError> {
+        Err(OAuthStoreError)
+    }
+
+    async fn revoke_for_user_and_client(
+        &self,
+        _user_identifier: &str,
+        _client: &ClientId,
+    ) -> Result<(), OAuthStoreError> {
+        Err(OAuthStoreError)
+    }
+
+    async fn family_generation(
+        &self,
+        _user_identifier: &str,
+        _client: &ClientId,
+    ) -> Result<i64, OAuthStoreError> {
+        Ok(0)
+    }
+
+    async fn revoke_for_authorization_code(&self, code: &TokenId) -> Result<(), OAuthStoreError> {
+        self.check()?;
+        self.replayed.lock().unwrap().push(code.clone());
+        let mut linked = Vec::new();
+        for token in self.refresh_tokens.stored.lock().unwrap().iter_mut() {
+            if token.authorization_code.as_ref() == Some(code) {
+                token.revoked = true;
+                linked.extend(token.access_token.clone());
+            }
+        }
+        for access in self.access_tokens.saved.lock().unwrap().iter_mut() {
+            if linked.contains(&access.id) {
+                access.revoked = true;
+            }
+        }
+        Ok(())
+    }
+
+    async fn authorization_code_replayed(&self, code: &TokenId) -> Result<bool, OAuthStoreError> {
+        self.check()?;
+        Ok(self.racing || self.replayed.lock().unwrap().contains(code))
+    }
+}
+
 /// The ports that a test of the authorization flow turns.
 #[derive(Debug, Clone, Copy, Default)]
 #[expect(
@@ -156,6 +229,10 @@ pub(crate) struct Faults {
     pub(crate) signer: bool,
     /// Another request claims every code first.
     pub(crate) lost_claims: bool,
+    /// Every revocation of the tokens of a code fails.
+    pub(crate) code_revocations: bool,
+    /// A second redemption of every code raced the first.
+    pub(crate) racing_replays: bool,
 }
 
 /// An authorization server over in-memory ports.
@@ -164,6 +241,7 @@ pub(crate) struct Server {
     pub(crate) fixture: Fixture,
     pub(crate) codes: Arc<FakeCodes>,
     pub(crate) refresh_tokens: Arc<FakeRefreshTokens>,
+    pub(crate) credentials: Arc<FakeCredentials>,
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) ports: AuthorizePorts,
     pub(crate) endpoint: AuthorizeEndpoint,
@@ -206,6 +284,13 @@ pub(crate) fn server(
         failing: faults.refresh_tokens,
         ..FakeRefreshTokens::default()
     });
+    let credentials = Arc::new(FakeCredentials {
+        refresh_tokens: Arc::clone(&refresh_tokens),
+        access_tokens: Arc::clone(&fixture.tokens),
+        replayed: Mutex::default(),
+        failing: faults.code_revocations,
+        racing: faults.racing_replays,
+    });
     let clock = Arc::new(FakeClock::at(now()));
     let sealer: Arc<dyn PayloadSealer> = Arc::new(FakeSealer {
         failing: faults.sealer,
@@ -223,6 +308,7 @@ pub(crate) fn server(
     let grant = AuthorizationCodeGrant::new(AuthorizationCodePorts {
         clients: Arc::clone(&fixture.authenticator),
         codes: Arc::<FakeCodes>::clone(&codes),
+        credentials: Arc::<FakeCredentials>::clone(&credentials),
         sealer: Arc::clone(&sealer),
         access_tokens: Arc::clone(&fixture.issuance),
         challenges: Arc::new(FakeDigest),
@@ -239,6 +325,7 @@ pub(crate) fn server(
         fixture,
         codes,
         refresh_tokens,
+        credentials,
         clock,
         ports,
         endpoint,

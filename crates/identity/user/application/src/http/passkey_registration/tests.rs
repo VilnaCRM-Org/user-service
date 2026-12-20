@@ -7,7 +7,9 @@ use axum::http::{Method, Request, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use std::time::Duration;
 use tower::ServiceExt as _;
+
 use user_domain::access_token::Principal;
 use user_domain::passkey::PasskeyError;
 
@@ -15,6 +17,8 @@ use super::{PasskeyRegistrationCompleteBody, PasskeyRegistrationState, is_empty_
 use crate::command::passkey_registration::doubles::{
     CHALLENGE_ID, CREDENTIAL_ID, FakeVerifier, Parts, Rig, USER_ID, challenge, service, signed_in,
 };
+use crate::command::two_factor::doubles::MemoryStore;
+use crate::step_up::doubles::step_up;
 
 struct App {
     router: Router,
@@ -87,6 +91,42 @@ async fn the_first_step_answers_the_challenge_and_the_options() {
         assert_eq!(json["public_key"]["challenge"], "Y2hhbGxlbmdl");
     }
     assert_eq!(app.rig.challenges.len(), 4);
+}
+
+#[tokio::test]
+async fn the_first_step_of_a_stale_sign_in_is_a_403_that_asks_to_sign_in_again() {
+    let app = app(
+        Parts {
+            step_up: step_up(
+                Some(Duration::from_secs(301)),
+                MemoryStore::default(),
+                false,
+            ),
+            ..Parts::default()
+        },
+        false,
+    );
+
+    let (response, json) = send(&app, OPTIONS, "", Some(signed_in(USER_ID))).await;
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json["detail"], "Re-authentication required.");
+    assert_eq!(app.rig.challenges.len(), 0);
+}
+
+#[test]
+fn the_first_step_documents_the_403_of_a_stale_sign_in() {
+    let (_router, document) = router::<PasskeyRegistrationState>().split_for_parts();
+    let document = serde_json::to_value(document).unwrap();
+    let operation = &document["paths"]["/passkeys/register/options"]["post"];
+
+    assert!(operation["responses"]["403"].is_object());
+    assert!(
+        operation["description"]
+            .as_str()
+            .unwrap()
+            .contains("recent sign-in")
+    );
 }
 
 #[tokio::test]

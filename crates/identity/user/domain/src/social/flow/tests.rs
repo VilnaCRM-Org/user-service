@@ -7,8 +7,8 @@ use crate::social::SocialProvider;
 
 #[test]
 fn the_constants_are_the_php_ones() {
-    assert_eq!(FLOW_BINDING_COOKIE, "oauth_flow_binding");
-    assert_eq!(FLOW_COOKIE_PATH, "/api/auth/social");
+    assert_eq!(FLOW_BINDING_COOKIE, "__Host-oauth_flow_binding");
+    assert_eq!(FLOW_COOKIE_PATH, "/");
     assert_eq!(STATE_TTL, Duration::from_secs(600));
 }
 

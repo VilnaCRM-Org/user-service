@@ -53,10 +53,11 @@ service:
   port: 8080
   annotations:
 
-# The Secret that holds the credentials, injected as environment variables with envFrom: DATABASE_URL (the pooler of
-# the CloudNativePG cluster), DATABASE_MIGRATION_URL, APP_SECRET, OAUTH_ENCRYPTION_KEY, TWO_FACTOR_ENCRYPTION_KEY,
+# The Secret that holds the credentials, injected as environment variables one secretKeyRef at a time, each role getting only
+# the names its command reads (docs/secrets.md): DATABASE_URL (the pooler of the CloudNativePG cluster), APP_SECRET, OAUTH_ENCRYPTION_KEY, TWO_FACTOR_ENCRYPTION_KEY,
 # MAIL_PAYLOAD_ENCRYPTION_KEY, OAUTH_PASSPHRASE, SMTP_PASSWORD, KAFKA_SASL_PASSWORD, VALKEY_URL, VALKEY_LOCKOUT_URL, the
-# OAUTH_*_CLIENT_SECRET keys and the AVATAR_S3_* keys. In the cluster it is the Secret that a SealedSecret unseals
+# OAUTH_*_CLIENT_SECRET keys and the AVATAR_S3_* keys. DATABASE_MIGRATION_URL is not one of them: the migrate Job builds it.
+# In the cluster it is the Secret that a SealedSecret unseals
 # (story 15.4). The names above are refused in `config`.
 secret:
   existingSecret: ''

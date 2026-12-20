@@ -22,6 +22,7 @@ valid-looking addresses are left alone, so the negative cases still test the val
 import os
 import re
 import struct
+import time
 import uuid
 import zlib
 from urllib.parse import parse_qs, urlparse
@@ -30,7 +31,7 @@ import requests
 import schemathesis
 
 CALLBACK = "/api/auth/social/{provider}/callback"
-COOKIE = "oauth_flow_binding"
+COOKIE = "__Host-oauth_flow_binding"
 TOKEN = "/api/oauth/token"
 REGISTRATIONS = ("/api/users", "/api/users/batch")
 # The client that `seed-oauth-client` of docker-compose.load_test.override.yml stores (see tests/Load/config.json.dist).
@@ -54,6 +55,8 @@ USER_PATHS = (
     "/api/2fa/disable",
     "/api/2fa/recovery-codes",
     "/api/2fa/setup",
+    "/api/passkeys",
+    "/api/passkeys/{id}",
     "/api/passkeys/register/complete",
     "/api/passkeys/register/options",
     "/api/signout",
@@ -151,6 +154,9 @@ def start_flow(case):
 
 
 TOKENS = {}
+# A token older than this signs in again: the step-up operations (recovery codes, 2FA setup, passkey registration and
+# removal, account deletion) need a sign-in of the last 5 minutes, and a run takes longer than that.
+TOKEN_REFRESH_SECONDS = 240
 # What the run has changed in the service: the seeded target account is deleted by its first successful deletion.
 STATE = {"target_deleted": False}
 
@@ -188,8 +194,9 @@ def user_token(email, base):
     """The access token of a seeded account: its sign-in sets it in a cookie; kept until a call ends the session.
 
     Raises when the account cannot sign in, so that the run fails loudly."""
-    if email in TOKENS:
-        return TOKENS[email]
+    cached = TOKENS.get(email)
+    if cached and time.monotonic() - cached[1] < TOKEN_REFRESH_SECONDS:
+        return cached[0]
     try:
         response = requests.post(
             f"{base}/api/signin", json={"email": email, "password": PASSWORD}, timeout=30
@@ -200,7 +207,7 @@ def user_token(email, base):
     if response.status_code != 200 or not match:
         # Without a token the authenticated operations would pass as untested 401s: fail the run instead.
         raise RuntimeError(f"sign-in of the seeded account {email} answered {response.status_code} without a token")
-    TOKENS[email] = match.group(1)
+    TOKENS[email] = (match.group(1), time.monotonic())
     return match.group(1)
 
 
@@ -211,7 +218,8 @@ NEW_PASSWORD = re.compile(r"^(?=[^\x00]*[0-9])(?=[^\x00]*[A-Z])[^\x00]{8,64}$")
 def known_passwords(body):
     """A password that the schema accepts is the seeded one: a current password of the wrong value is a 400 that the
     contract cannot state, and the new one stays the seeded one so that the actor signs in again. A value that the
-    schema rejects stays as it is, because it tests the validation."""
+    schema rejects stays as it is, because it tests the validation. A change of the password or of the address that
+    names no current password gets the seeded one."""
     if not isinstance(body, dict):
         return body
     changed = dict(body)
@@ -221,6 +229,10 @@ def known_passwords(body):
     if isinstance(new, str) and NEW_PASSWORD.match(new):
         changed["newPassword"] = PASSWORD
         # A change of the password names the current one: the schema cannot say that one member needs the other.
+        changed.setdefault("oldPassword", PASSWORD)
+    if isinstance(changed.get("email"), str):
+        # A change of the address of an account with a password and without 2FA names the current password too
+        # (SEC-31); the schema cannot say that either.
         changed.setdefault("oldPassword", PASSWORD)
     return changed
 

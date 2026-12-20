@@ -11,6 +11,9 @@ use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::credential::{CipherError, HashingFailed, RecoveryCodeHasher, SecretCipher};
+use user_domain::lockout::LockoutStoreError;
+use user_domain::lockout::second_factor::{FailureOutcome, SecondFactorGuard, SecondFactorPolicy};
+use user_domain::notification::{NotificationQueue, NotificationQueueError};
 use user_domain::session::{
     PendingTwoFactor, RefreshToken, RevocationReason, RevokedCount, Session, SessionStore,
     SessionStoreError,
@@ -24,12 +27,13 @@ use user_domain::user::{
     SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError,
 };
 
-use super::{CheckerPorts, CodeChecker, RecoveryCodeIssuer};
+use super::{CheckerPorts, CodeChecker, RecoveryCodeIssuer, SecondFactorLockout};
 use crate::command::confirm_two_factor::{ConfirmPorts, ConfirmTwoFactorHandler};
 use crate::command::disable_two_factor::{DisablePorts, DisableTwoFactorHandler};
 use crate::command::regenerate_recovery_codes::{RegeneratePorts, RegenerateRecoveryCodesHandler};
 use crate::command::setup_two_factor::{SetupPorts, SetupTwoFactorHandler};
 use crate::command::sign_in::doubles::RecordedAudit;
+use crate::subscriber::account_notifications::AccountNotificationSettings;
 
 /// The identifier of the user of the tests.
 pub(crate) const USER_ID: &str = "018dd6ba-e901-7a8c-b27d-65d122caca6b";
@@ -547,6 +551,155 @@ impl SessionStore for FoundSession {
     }
 }
 
+/// What a [`MemoryGuard`] refuses to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GuardFails {
+    Never,
+    Reading,
+    Counting,
+    Clearing,
+}
+
+/// A second-factor guard that locks after `limit` wrong codes, with the state a test looks at.
+#[derive(Debug)]
+pub(crate) struct MemoryGuard {
+    pub(crate) limit: u32,
+    pub(crate) failures: Mutex<u32>,
+    pub(crate) lock: Mutex<bool>,
+    pub(crate) notified: Mutex<bool>,
+    pub(crate) clears: Mutex<u32>,
+    pub(crate) fails: GuardFails,
+}
+
+impl MemoryGuard {
+    pub(crate) fn new(limit: u32) -> Self {
+        Self {
+            limit,
+            failures: Mutex::new(0),
+            lock: Mutex::new(false),
+            notified: Mutex::new(false),
+            clears: Mutex::new(0),
+            fails: GuardFails::Never,
+        }
+    }
+
+    fn refuse(&self, operation: GuardFails) -> Result<(), LockoutStoreError> {
+        if self.fails == operation {
+            Err(LockoutStoreError {
+                retry_after: Duration::from_secs(5),
+            })
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(crate) fn failures(&self) -> u32 {
+        *locked(&self.failures)
+    }
+
+    pub(crate) fn is_set(&self) -> bool {
+        *locked(&self.lock)
+    }
+}
+
+#[async_trait]
+impl SecondFactorGuard for MemoryGuard {
+    fn policy(&self) -> SecondFactorPolicy {
+        SecondFactorPolicy {
+            max_failures: self.limit,
+            window: Duration::from_mins(15),
+        }
+    }
+
+    async fn is_locked(&self, _user_id: &str) -> Result<bool, LockoutStoreError> {
+        self.refuse(GuardFails::Reading)?;
+        Ok(self.is_set())
+    }
+
+    async fn record_failure(&self, _user_id: &str) -> Result<FailureOutcome, LockoutStoreError> {
+        self.refuse(GuardFails::Counting)?;
+        if self.is_set() {
+            return Ok(FailureOutcome::Locked { fresh: false });
+        }
+        let reached = {
+            let mut failures = locked(&self.failures);
+            *failures = failures.saturating_add(1);
+            if *failures < self.limit {
+                false
+            } else {
+                *failures = 0;
+                true
+            }
+        };
+        if !reached {
+            return Ok(FailureOutcome::Counted);
+        }
+        *locked(&self.lock) = true;
+        let fresh = {
+            let mut notified = locked(&self.notified);
+            let fresh = !*notified;
+            *notified = true;
+            fresh
+        };
+        Ok(FailureOutcome::Locked { fresh })
+    }
+
+    async fn clear(&self, _user_id: &str) -> Result<(), LockoutStoreError> {
+        self.refuse(GuardFails::Clearing)?;
+        *locked(&self.failures) = 0;
+        {
+            let mut clears = locked(&self.clears);
+            *clears = clears.saturating_add(1);
+        }
+        Ok(())
+    }
+}
+
+/// A notification queue that keeps what it is given, or refuses it.
+#[derive(Debug, Default)]
+pub(crate) struct MemoryQueue {
+    pub(crate) messages: Mutex<Vec<OutboxMessage>>,
+    pub(crate) failing: bool,
+}
+
+#[async_trait]
+impl NotificationQueue for MemoryQueue {
+    async fn queue(&self, message: OutboxMessage) -> Result<(), NotificationQueueError> {
+        if self.failing {
+            return Err(NotificationQueueError);
+        }
+        locked(&self.messages).push(message);
+        Ok(())
+    }
+}
+
+/// The lockout over `guard` and `queue`, telling the owner when `enabled`.
+pub(crate) fn lockout_of(
+    guard: &Arc<MemoryGuard>,
+    queue: &Arc<MemoryQueue>,
+    enabled: bool,
+) -> SecondFactorLockout {
+    SecondFactorLockout::new(
+        Arc::<MemoryGuard>::clone(guard),
+        Arc::<MemoryQueue>::clone(queue),
+        AccountNotificationSettings {
+            enabled,
+            topic: "notifications".to_owned(),
+        },
+        Arc::new(FakeClock::at(now())),
+        Arc::new(SequenceUuidGenerator::starting_at(5_000)),
+    )
+}
+
+/// A lockout that never locks within a test: ten wrong codes are far more than a test makes.
+pub(crate) fn open_lockout() -> SecondFactorLockout {
+    lockout_of(
+        &Arc::new(MemoryGuard::new(10)),
+        &Arc::new(MemoryQueue::default()),
+        true,
+    )
+}
+
 /// The parts of a rig that a test replaces.
 pub(crate) struct Parts {
     pub(crate) users: InMemoryUsers,
@@ -557,6 +710,9 @@ pub(crate) struct Parts {
     pub(crate) cipher: PrefixCipher,
     pub(crate) hasher: PrefixHasher,
     pub(crate) now: SystemTime,
+    pub(crate) guard: MemoryGuard,
+    pub(crate) queue: MemoryQueue,
+    pub(crate) notices_enabled: bool,
 }
 
 impl Parts {
@@ -574,6 +730,9 @@ impl Parts {
             cipher: PrefixCipher::default(),
             hasher: PrefixHasher::default(),
             now: now(),
+            guard: MemoryGuard::new(10),
+            queue: MemoryQueue::default(),
+            notices_enabled: true,
         }
     }
 
@@ -600,12 +759,16 @@ impl Parts {
         let cipher = Arc::new(self.cipher);
         let hasher = Arc::new(self.hasher);
         let ids = Arc::new(SequenceUuidGenerator::starting_at(1));
+        let sessions = Arc::new(self.sessions);
+        let guard = Arc::new(self.guard);
+        let queue = Arc::new(self.queue);
         let checker = CodeChecker::new(CheckerPorts {
             totp: Arc::new(FixedTotp),
             cipher: Arc::<PrefixCipher>::clone(&cipher),
             store: Arc::<MemoryStore>::clone(&store),
             hasher: Arc::<PrefixHasher>::clone(&hasher),
             clock: Arc::<FakeClock>::clone(&clock),
+            lockout: lockout_of(&guard, &queue, self.notices_enabled),
         });
         let issuer = RecoveryCodeIssuer::new(
             Arc::new(CountingCodes::default()),
@@ -617,6 +780,8 @@ impl Parts {
                 users: Arc::<GatedUsers>::clone(&users),
                 totp: Arc::new(FixedTotp),
                 cipher: Arc::<PrefixCipher>::clone(&cipher),
+                sessions: Arc::<FoundSession>::clone(&sessions),
+                clock: Arc::<FakeClock>::clone(&clock),
             }),
             confirm: ConfirmTwoFactorHandler::new(
                 ConfirmPorts {
@@ -643,7 +808,7 @@ impl Parts {
             ),
             regenerate: RegenerateRecoveryCodesHandler::new(RegeneratePorts {
                 users: Arc::<GatedUsers>::clone(&users),
-                sessions: Arc::new(self.sessions),
+                sessions,
                 store: Arc::<MemoryStore>::clone(&store),
                 issuer,
                 clock,
@@ -652,6 +817,8 @@ impl Parts {
             store,
             enrollment,
             audit,
+            guard,
+            queue,
         }
     }
 }
@@ -666,4 +833,6 @@ pub(crate) struct Rig {
     pub(crate) store: Arc<MemoryStore>,
     pub(crate) enrollment: Arc<FakeEnrollment>,
     pub(crate) audit: Arc<RecordedAudit>,
+    pub(crate) guard: Arc<MemoryGuard>,
+    pub(crate) queue: Arc<MemoryQueue>,
 }

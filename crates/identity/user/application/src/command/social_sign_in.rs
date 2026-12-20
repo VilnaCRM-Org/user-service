@@ -25,7 +25,7 @@ use user_domain::lockout::{LockoutStore, LockoutStoreError};
 use user_domain::session::ClientContext;
 use user_domain::social::{
     FlowRequest, SocialFlowError, SocialFlows, SocialIdentityError, SocialIdentityRepository,
-    SocialProviders, SocialUnlinkRepository, StartedFlow,
+    SocialProfile, SocialProviders, SocialUnlinkRepository, StartedFlow,
 };
 use user_domain::user::{User, UserRepository, UserRepositoryError, normalize_email};
 
@@ -45,7 +45,7 @@ pub struct SocialCallback {
     pub code: String,
     /// The state that the flow started with.
     pub state: String,
-    /// The value of the `oauth_flow_binding` cookie.
+    /// The value of the `__Host-oauth_flow_binding` cookie.
     pub flow_binding: String,
     /// The address and the user agent of the client.
     pub client: ClientContext,
@@ -67,7 +67,7 @@ pub struct SocialDenial {
     pub provider: String,
     /// The state that the flow started with.
     pub state: String,
-    /// The value of the `oauth_flow_binding` cookie.
+    /// The value of the `__Host-oauth_flow_binding` cookie.
     pub flow_binding: String,
 }
 
@@ -307,11 +307,20 @@ impl SocialSignInHandler {
                 .await?;
             return Ok(SocialOutcome::Link(result));
         }
+        self.sign_in(callback, &flow.code_verifier).await
+    }
+
+    /// Signs in the user of the provider account of `callback`.
+    async fn sign_in(
+        &self,
+        callback: &SocialCallback,
+        code_verifier: &str,
+    ) -> Result<SocialOutcome, SocialSignInError> {
         let client = self.ports.providers.get(&callback.provider)?;
-        let token = client
-            .exchange_code(&callback.code, &flow.code_verifier)
-            .await?;
+        let token = client.exchange_code(&callback.code, code_verifier).await?;
         let profile = client.fetch_profile(&token).await?;
+        self.assert_address_not_locked(&profile, &callback.client)
+            .await?;
         let resolved = Resolver::new(&self.ports)
             .resolve(client.provider(), &profile)
             .await?;
@@ -319,6 +328,48 @@ impl SocialSignInHandler {
             .await?;
         let signed_in = self.finish(&resolved.user, &callback.client).await?;
         Ok(SocialOutcome::SignedIn(signed_in))
+    }
+
+    /// Refuses a verified address whose account is locked before the account is resolved, so a
+    /// locked account gets no automatic link and no new account. The account of a provider account
+    /// that is linked under another address is checked after the resolution.
+    async fn assert_address_not_locked(
+        &self,
+        profile: &SocialProfile,
+        client: &ClientContext,
+    ) -> Result<(), SocialSignInError> {
+        if !profile.email_verified {
+            return Ok(());
+        }
+        let email = normalize_email(&profile.email);
+        if !self
+            .ports
+            .lockout
+            .is_locked(&email, &client.ip_address)
+            .await?
+        {
+            return Ok(());
+        }
+        let mut owners = self
+            .ports
+            .users
+            .find_by_email_case_insensitive(&email)
+            .await?;
+        let subject = match (owners.pop(), owners.is_empty()) {
+            (Some(owner), true) => AuditSubject::User(owner.id()),
+            _none_or_several => AuditSubject::Anonymous,
+        };
+        self.audit.record(&audit::from_address(
+            AuditEvent::new(AuditKind::Lockout, subject),
+            &client.ip_address,
+        ));
+        Err(self.locked())
+    }
+
+    fn locked(&self) -> SocialSignInError {
+        SocialSignInError::Locked {
+            retry_after: self.ports.lockout.policy().lock_duration,
+        }
     }
 
     /// Refuses a locked account before a session or a pending step is opened, with the event of
@@ -329,15 +380,18 @@ impl SocialSignInHandler {
         client: &ClientContext,
     ) -> Result<(), SocialSignInError> {
         let email = normalize_email(user.email());
-        if !self.ports.lockout.is_locked(&email).await? {
+        if !self
+            .ports
+            .lockout
+            .is_locked(&email, &client.ip_address)
+            .await?
+        {
             return Ok(());
         }
         let event = AuditEvent::new(AuditKind::Lockout, AuditSubject::User(user.id()));
         self.audit
             .record(&audit::from_address(event, &client.ip_address));
-        Err(SocialSignInError::Locked {
-            retry_after: self.ports.lockout.policy().lock_duration,
-        })
+        Err(self.locked())
     }
 
     async fn finish(

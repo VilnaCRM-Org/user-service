@@ -55,7 +55,10 @@ fn config(app_env: &str) -> Config {
         app_env: Some(app_env.to_owned()),
         ..ServeArgs::default()
     };
-    args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
+    args.database.url = Some("postgres://app:unused@127.0.0.1:1/app?sslmode=require".to_owned());
+    args.valkey.url = Some("rediss://127.0.0.1:1/0".to_owned());
+    args.mail.smtp_encryption = Some("starttls".to_owned());
+    args.kafka.security_protocol = Some("ssl".to_owned());
     args.app.secret = Some("a-production-application-secret-of-32-bytes".to_owned());
     args.app.frontend_base_url = Some("https://app.example.com".to_owned());
     args.auth.oauth_encryption_key = Some("a-production-oauth-encryption-key".to_owned());

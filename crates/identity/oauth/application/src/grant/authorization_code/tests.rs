@@ -2,6 +2,7 @@ use std::time::SystemTime;
 
 use oauth_domain::client::RedirectUri;
 use oauth_domain::code::AuthorizationCode;
+use oauth_domain::token::RefreshToken;
 use serde_json::{Value, json};
 use test_support::clock::FakeClock;
 
@@ -183,6 +184,194 @@ async fn a_code_is_redeemed_once() {
         OAuthError::invalid_grant("Authorization code has been revoked")
     );
     assert!(server.codes.stored.lock().unwrap().first().unwrap().revoked);
+}
+
+/// Whether every refresh token and every access token of the server is revoked.
+fn everything_revoked(server: &Server) -> bool {
+    let refresh = server.refresh_tokens.stored.lock().unwrap();
+    let access = server.fixture.tokens.saved.lock().unwrap();
+    !refresh.is_empty()
+        && !access.is_empty()
+        && refresh.iter().all(|token| token.revoked)
+        && access.iter().all(|token| token.revoked)
+}
+
+#[tokio::test]
+async fn the_refresh_token_carries_the_code_it_was_issued_from() {
+    let server = server_of(vec![confidential()]);
+    let code = code(&server, "ClientCredId", "").await;
+
+    server
+        .grant
+        .respond(&redeem(&code, &json!({})))
+        .await
+        .unwrap();
+
+    let id = server
+        .codes
+        .stored
+        .lock()
+        .unwrap()
+        .first()
+        .unwrap()
+        .id
+        .clone();
+    let refresh = server.refresh_tokens.stored.lock().unwrap().clone();
+    assert_eq!(refresh.first().unwrap().authorization_code, Some(id));
+    assert!(!everything_revoked(&server));
+}
+
+#[tokio::test]
+async fn redeeming_a_code_a_second_time_revokes_the_tokens_of_the_first() {
+    let server = server_of(vec![confidential()]);
+    let code = code(&server, "ClientCredId", "").await;
+    server
+        .grant
+        .respond(&redeem(&code, &json!({})))
+        .await
+        .unwrap();
+
+    let error = error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_grant("Authorization code has been revoked")
+    );
+    assert!(everything_revoked(&server));
+}
+
+#[tokio::test]
+async fn the_tokens_rotated_from_the_first_redemption_are_revoked_too() {
+    let server = server_of(vec![confidential()]);
+    let code = code(&server, "ClientCredId", "").await;
+    server
+        .grant
+        .respond(&redeem(&code, &json!({})))
+        .await
+        .unwrap();
+    let id = server
+        .codes
+        .stored
+        .lock()
+        .unwrap()
+        .first()
+        .unwrap()
+        .id
+        .clone();
+    let rotated = RefreshToken::new(TokenId::parse("rotated").unwrap(), now(), None)
+        .with_authorization_code(Some(id));
+    server.refresh_tokens.stored.lock().unwrap().push(rotated);
+
+    error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+    let refresh = server.refresh_tokens.stored.lock().unwrap().clone();
+    assert_eq!(refresh.len(), 2);
+    assert!(refresh.iter().all(|token| token.revoked));
+}
+
+#[tokio::test]
+async fn another_client_that_presents_the_code_revokes_nothing() {
+    let server = server_of(vec![confidential(), other_client()]);
+    let code = code(&server, "ClientCredId", "").await;
+    server
+        .grant
+        .respond(&redeem(&code, &json!({})))
+        .await
+        .unwrap();
+    let other = TokenRequest::parse(
+        Some("application/json"),
+        json!({
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": "https://example.com",
+        })
+        .to_string()
+        .as_bytes(),
+        Some("Basic T3RoZXJJZDpzZWNyZXQ="),
+    );
+
+    let error = error_of(server.grant.respond(&other).await);
+
+    assert_eq!(error.hint(), Some("Authorization code has been revoked"));
+    assert!(server.credentials.replayed.lock().unwrap().is_empty());
+    assert!(!everything_revoked(&server));
+}
+
+#[tokio::test]
+async fn a_replay_that_cannot_revoke_is_unavailable() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            code_revocations: true,
+            ..Faults::default()
+        },
+    );
+    let mut revoked = stored_code("revoked");
+    revoked.revoked = true;
+    let code = crafted(&server, &payload("revoked"), Some(revoked));
+
+    let result = server.grant.respond(&redeem(&code, &json!({}))).await;
+
+    assert_eq!(result, Err(TokenError::Unavailable));
+}
+
+#[tokio::test]
+async fn a_redemption_that_a_replay_overtook_revokes_what_it_stored() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            racing_replays: true,
+            ..Faults::default()
+        },
+    );
+    let code = code(&server, "ClientCredId", "").await;
+
+    let error = error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_grant("Authorization code has been revoked")
+    );
+    assert!(everything_revoked(&server));
+}
+
+#[tokio::test]
+async fn a_replay_that_cannot_be_read_back_is_unavailable() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            code_revocations: true,
+            ..Faults::default()
+        },
+    );
+    let code = code(&server, "ClientCredId", "").await;
+
+    let result = server.grant.respond(&redeem(&code, &json!({}))).await;
+
+    assert_eq!(result, Err(TokenError::Unavailable));
+}
+
+#[tokio::test]
+async fn a_code_that_another_request_claims_first_revokes_what_was_issued() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            lost_claims: true,
+            ..Faults::default()
+        },
+    );
+    let code = crafted(&server, &payload("a"), Some(stored_code("a")));
+
+    error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+    assert_eq!(
+        *server.credentials.replayed.lock().unwrap(),
+        [TokenId::parse("a").unwrap()]
+    );
 }
 
 #[tokio::test]

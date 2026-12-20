@@ -92,7 +92,7 @@ tests:
           value: 6379
       - equal:
           path: spec.egress[2].ports[0].port
-          value: 9092
+          value: 9093
       - equal:
           path: spec.egress[3].ports[0].port
           value: 1031
@@ -153,7 +153,7 @@ tests:
           value: 5432
       - equal:
           path: spec.egress[1].ports[0].port
-          value: 9092
+          value: 9093
       - equal:
           path: spec.egress[3].ports
           value:
@@ -418,7 +418,7 @@ tests:
   - it: names the Secrets that the web pod reads
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name
           value: user-service
         template: web.yaml.txt
       - equal:

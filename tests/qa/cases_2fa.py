@@ -29,6 +29,16 @@ def _():
     assert stored and sec not in stored[0], "secret stored in clear"
 
 
+@case("TFA-061", "Setup needs a recent sign-in (SEC-31)", A, "security", "P1", "Signed-in user whose sign-in is older than 300 s.", "Age the session; POST /api/2fa/setup; sign in again and POST again.", "403 'Re-authentication required.' and no secret stored; after a new sign-in 200.")
+def _():
+    u = fresh()
+    age_session(u)
+    expect_problem(post("/api/2fa/setup", {}, token=u.access), 403)
+    assert not any(psql(f"select two_factor_secret from users where id='{u.id}'"))
+    login(u)
+    expect(post("/api/2fa/setup", {}, token=u.access), 200)
+
+
 @case("TFA-002", "Setup twice replaces the pending secret; the first secret no longer confirms", A, "edge", "P2", "Signed-in user.", "Setup, setup, confirm with the first secret's code.", "Second secret differs; the code of the first is refused (401), the code of the second is accepted.")
 def _():
     u = fresh()
@@ -375,3 +385,21 @@ def _():
         r = post("/api/2fa/disable", {"twoFactorCode": c}, token=u.access)
         assert r.status in (401, 403, 413, 422), (c[:10], r)
     assert get(f"/api/users/{u.id}", token=u.access).json["twoFactorEnabled"] is True
+
+
+@case("TFA-062", "Wrong codes across pending steps lock the second factor of the account (SEC-32)", A, "security", "P1", "User with 2FA.", "Three pending steps; ten wrong codes spread over them (four, four, two); then the right code; then the step-up of disabling.", "Wrong codes 1-9 give 401, the 10th gives 423 with Retry-After: 900 and the code TWO_FACTOR_TOO_MANY_ATTEMPTS; the right code is 423 on any step and opens no session; disabling with the right code is 423 and 2FA stays on.")
+def _():
+    u = fresh(True)
+    pids = [signin_raw(u.email, u.password).json["pending_session_id"] for _ in range(3)]
+    codes = []
+    for pid, count in zip(pids, (4, 4, 2)):
+        for _ in range(count):
+            codes.append(post("/api/signin/2fa", {"pendingSessionId": pid, "twoFactorCode": "000000"}).status)
+    assert codes[:9] == [401] * 9 and codes[9] == 423, codes
+    r = expect_problem(post("/api/signin/2fa", {"pendingSessionId": pids[2], "twoFactorCode": totp(u.secret)}), 423)
+    assert r.h("retry-after") == "900", r.h("retry-after")
+    assert not r.cookie("__Host-auth_token") and "access_token" not in r.text
+    r = expect_problem(post("/api/2fa/disable", {"twoFactorCode": totp(u.secret)}, token=u.access), 423)
+    assert r.h("retry-after") == "900", r.h("retry-after")
+    assert get(f"/api/users/{u.id}", token=u.access).json["twoFactorEnabled"] is True
+

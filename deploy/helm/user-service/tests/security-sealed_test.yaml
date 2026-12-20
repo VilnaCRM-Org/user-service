@@ -30,7 +30,6 @@ tests:
       keys.jwt.existingSecret: rel-jwt-keys
       sealedSecrets.secret.encryptedData:
         DATABASE_URL: AgPlaceholderReplaceWithKubesealOutput
-        DATABASE_MIGRATION_URL: AgPlaceholderReplaceWithKubesealOutput
         APP_SECRET: AgPlaceholderReplaceWithKubesealOutput
         OAUTH_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
         TWO_FACTOR_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput

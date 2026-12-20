@@ -18,6 +18,7 @@ services:
     environment:
       APP_ENV: test
       APP_PORT: '8081'
+      PASSWORD_LEGACY_TIMING_FLOOR_MS: '0'
       LOG_LEVEL: info
       DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
       VALKEY_URL: redis://valkey:6379/0

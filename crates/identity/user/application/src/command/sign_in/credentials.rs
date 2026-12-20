@@ -1,6 +1,9 @@
 //! The credential check of a sign-in (`UserCredentialValidator`).
 
 use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 use shared_domain::{
     AuditEvent, AuditKind, AuditLog, AuditSubject, Counter, Metrics, NoMetrics, Uuid,
@@ -17,6 +20,31 @@ pub const DUMMY_PASSWORD: &str = "user-auth-dummy-password";
 /// The reason the audit channel gives a failed sign-in.
 const REASON_INVALID_CREDENTIALS: &str = "invalid_credentials";
 
+/// The clock and the sleep of the timing floor, which a test replaces.
+#[async_trait::async_trait]
+pub trait Delay: std::fmt::Debug + Send + Sync {
+    /// A monotonic instant.
+    fn now(&self) -> Instant;
+
+    /// Waits `duration` without holding a thread.
+    async fn sleep(&self, duration: Duration);
+}
+
+/// The [`Delay`] of the process: the monotonic clock and the timer of the runtime.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TokioDelay;
+
+#[async_trait::async_trait]
+impl Delay for TokioDelay {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    async fn sleep(&self, duration: Duration) {
+        tokio::time::sleep(duration).await;
+    }
+}
+
 /// What the credential check reads and writes.
 #[derive(Debug, Clone)]
 pub struct CredentialPorts {
@@ -30,6 +58,15 @@ pub struct CredentialPorts {
     /// an account is checked against it, so that it costs as much time as a wrong password of an
     /// existing account at any cost.
     pub dummy_hash: String,
+    /// The least time a refused sign-in takes while hashes of the PHP service may be left
+    /// (security finding SEC-25): about the time of one bcrypt check at their highest cost. A
+    /// refusal that did not check a bcrypt hash itself waits out the rest of it, so the time of a
+    /// refusal does not tell an account with a bcrypt hash from one without. The wait holds no
+    /// permit of the hashing queue and uses no CPU. `None` when the operator has switched it off
+    /// because no bcrypt hash is left.
+    pub timing_floor: Option<Duration>,
+    /// Tells the time and waits.
+    pub delay: Arc<dyn Delay>,
 }
 
 /// Decides whether a request holds the credentials of an account.
@@ -63,7 +100,8 @@ impl Credentials {
     /// in the current form.
     pub(super) async fn authenticate(&self, request: &SignInRequest) -> Result<User, SignInError> {
         let email = normalize_email(&request.email);
-        if self.ports.lockout.is_locked(&email).await? {
+        let network = request.client.ip_address.as_str();
+        if self.ports.lockout.is_locked(&email, network).await? {
             return Err(self.locked(&email, None, request));
         }
         let found = self.find(&email).await?;
@@ -81,13 +119,14 @@ impl Credentials {
         verdict: Verdict,
         request: &SignInRequest,
     ) -> Result<User, SignInError> {
-        if self.ports.lockout.is_locked(email).await? {
+        let network = request.client.ip_address.as_str();
+        if self.ports.lockout.is_locked(email, network).await? {
             return Err(self.locked(email, None, request));
         }
         match verdict {
             Verdict::Accepted(user) => {
                 let user = self.rehashed(*user, &request.password).await?;
-                self.ports.lockout.clear(email).await?;
+                self.ports.lockout.clear(email, network).await?;
                 Ok(user)
             }
             Verdict::Rejected(account) => Err(self.failed(email, account, request).await?),
@@ -109,25 +148,54 @@ impl Credentials {
         Ok(exact.or_else(|| matching.pop()))
     }
 
-    /// Checks `password` against the account; without an account it is checked against the dummy
-    /// hash, which costs the same time, and never matches.
+    /// Checks `password` against the account. A password that is refused ends with what the
+    /// check of the account did not spend (see [`Self::pad`]), so that the time of a refusal is
+    /// the same for an address without an account and for an account of any hash.
     async fn verify(&self, found: Option<User>, password: &str) -> Result<Verdict, SignInError> {
+        let started = self.ports.delay.now();
         let Some(user) = found else {
-            self.ports
-                .passwords
-                .verify(&self.ports.dummy_hash, password)
-                .await?;
+            self.pad(Pad::Both, started, password).await?;
             return Ok(Verdict::Rejected(None));
         };
+        let legacy = is_bcrypt(user.password_hash());
         if self
             .ports
             .passwords
             .verify(user.password_hash(), password)
             .await?
         {
-            Ok(Verdict::Accepted(Box::new(user)))
-        } else {
-            Ok(Verdict::Rejected(Some(user.id())))
+            return Ok(Verdict::Accepted(Box::new(user)));
+        }
+        let pad = if legacy { Pad::Modern } else { Pad::Wait };
+        self.pad(pad, started, password).await?;
+        Ok(Verdict::Rejected(Some(user.id())))
+    }
+
+    /// Spends what `pad` says: the Argon2id dummy check, which goes through the bounded queue of
+    /// the hasher, and the wait for the timing floor, which starts at `started`.
+    async fn pad(&self, pad: Pad, started: Instant, password: &str) -> Result<(), SignInError> {
+        if pad != Pad::Wait {
+            self.ports
+                .passwords
+                .verify(&self.ports.dummy_hash, password)
+                .await?;
+        }
+        if pad != Pad::Modern {
+            self.wait_out_floor(started).await;
+        }
+        Ok(())
+    }
+
+    /// Waits until `started` is the timing floor ago. It runs after the hashing, so it holds no
+    /// permit and uses no CPU.
+    async fn wait_out_floor(&self, started: Instant) {
+        let Some(floor) = self.ports.timing_floor else {
+            return;
+        };
+        let spent = self.ports.delay.now().saturating_duration_since(started);
+        let rest = floor.saturating_sub(spent);
+        if !rest.is_zero() {
+            self.ports.delay.sleep(rest).await;
         }
     }
 
@@ -155,7 +223,11 @@ impl Credentials {
         account: Option<Uuid>,
         request: &SignInRequest,
     ) -> Result<SignInError, SignInError> {
-        let locked = self.ports.lockout.record_failure(email).await?;
+        let locked = self
+            .ports
+            .lockout
+            .record_failure(email, &request.client.ip_address)
+            .await?;
         self.audit.record(&with_client(
             AuditEvent::new(AuditKind::SigninFailure, subject(email, account))
                 .with_reason(REASON_INVALID_CREDENTIALS),
@@ -177,6 +249,22 @@ impl Credentials {
             retry_after: self.ports.lockout.policy().lock_duration,
         }
     }
+}
+
+/// What follows a refused password: what the check of the account spent already decides it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pad {
+    /// The Argon2id dummy check only: the account held a bcrypt hash, which took its time.
+    Modern,
+    /// The wait for the timing floor only: the account held an Argon2id hash.
+    Wait,
+    /// The dummy check and the wait: there was no account.
+    Both,
+}
+
+/// Whether `hash` is a bcrypt hash of the PHP service.
+fn is_bcrypt(hash: &str) -> bool {
+    hash.starts_with("$2")
 }
 
 /// What the check of a password found.

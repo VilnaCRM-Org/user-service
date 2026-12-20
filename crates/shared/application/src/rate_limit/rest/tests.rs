@@ -251,6 +251,44 @@ async fn the_endpoints_of_a_signed_in_user_are_limited_per_subject_and_only_when
     );
 }
 
+#[rstest]
+#[case("GET", "/api/passkeys", "user_collection")]
+#[case("DELETE", "/api/passkeys/row-1", "social_unlink")]
+#[case("delete", "/api/passkeys/row-1", "social_unlink")]
+#[tokio::test]
+async fn the_list_and_the_removal_of_passkeys_are_limited_per_subject(
+    #[case] method: &'static str,
+    #[case] path: &'static str,
+    #[case] limiter: &'static str,
+) {
+    assert_eq!(
+        named(&call(method, path).bearer(), &NoPendingSessions).await,
+        vec![user(limiter, "u-1")]
+    );
+    assert_eq!(
+        named(&call(method, path), &NoPendingSessions).await,
+        vec![ip(limiter)]
+    );
+}
+
+#[rstest]
+#[case("POST", "/api/passkeys")]
+#[case("DELETE", "/api/passkeys")]
+#[case("DELETE", "/api/passkeys/")]
+#[case("DELETE", "/api/passkeys/a/b")]
+#[case("GET", "/api/passkeys/row-1")]
+#[case("PATCH", "/api/passkeys/row-1")]
+#[tokio::test]
+async fn the_other_calls_on_the_passkey_paths_are_not_limited_here(
+    #[case] method: &'static str,
+    #[case] path: &'static str,
+) {
+    assert_eq!(
+        named(&call(method, path).bearer(), &NoPendingSessions).await,
+        vec![]
+    );
+}
+
 const UPPER_PATH: &str = "/api/users/0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D";
 const LOWER_PATH: &str = "/api/users/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const LOWER_ID: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";

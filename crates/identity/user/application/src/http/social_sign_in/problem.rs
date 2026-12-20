@@ -20,7 +20,7 @@ use crate::problem::sign_in::{ACCOUNT_LOCKED, TEMPORARILY_UNAVAILABLE};
 const CONTENT_TYPE_PROBLEM: &str = "application/problem+json";
 
 /// A problem document with its `error_code`.
-fn document(status: u16, detail: &str, error_code: &str) -> Response {
+pub(crate) fn document(status: u16, detail: &str, error_code: &str) -> Response {
     let code = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let body = json!({
         "type": format!("/errors/{status}"),
@@ -55,9 +55,9 @@ pub fn of_flow(error: SocialFlowError) -> Response {
     response
 }
 
-/// A 503 that asks the client to wait `retry_after`.
-fn unavailable(detail: &str, error_code: &str, retry_after: Duration) -> Response {
-    let mut response = document(503, detail, error_code);
+/// A problem that asks the client to wait `retry_after`.
+fn wait(status: u16, detail: &str, error_code: &str, retry_after: Duration) -> Response {
+    let mut response = document(status, detail, error_code);
     response
         .headers_mut()
         .insert(RETRY_AFTER, HeaderValue::from(seconds(retry_after)));
@@ -94,12 +94,11 @@ pub fn of_social(error: SocialSignInError) -> Response {
             "This provider account is already linked to another user.",
             "provider_account_already_linked",
         ),
-        // The operation documents no 423, so a locked account answers with the documented 503 of
-        // the operation and the wait of the lock, whose `error_code` is free text in the contract.
         SocialSignInError::Locked { retry_after } => {
-            unavailable(ACCOUNT_LOCKED, "account_locked", retry_after)
+            wait(423, ACCOUNT_LOCKED, "account_locked", retry_after)
         }
-        SocialSignInError::LockoutUnavailable { retry_after } => unavailable(
+        SocialSignInError::LockoutUnavailable { retry_after } => wait(
+            503,
             TEMPORARILY_UNAVAILABLE,
             "temporarily_unavailable",
             retry_after,

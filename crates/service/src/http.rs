@@ -7,6 +7,7 @@ use shared_domain::{AuditLog, CommandBus, Metrics, QueryBus, Translator, UuidGen
 use std::sync::Arc;
 use user_application::http::complete_two_factor::CompleteTwoFactorState;
 use user_application::http::create_user_batch::BatchState;
+use user_application::http::passkey_management::PasskeyManagementState;
 use user_application::http::passkey_registration::PasskeyRegistrationState;
 use user_application::http::passkey_sign_in::PasskeySignInState;
 use user_application::http::passkey_sign_up::PasskeySignUpState;
@@ -81,4 +82,6 @@ pub struct AppState {
     pub passkey_sign_up: PasskeySignUpState,
     /// The state of the passkey registration routes.
     pub passkey_registration: PasskeyRegistrationState,
+    /// The state of the passkey list and removal routes.
+    pub passkey_management: PasskeyManagementState,
 }

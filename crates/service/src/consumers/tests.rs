@@ -287,7 +287,7 @@ fn every_subscriber_of_the_service_is_registered_under_its_event_type() {
 
     let handlers = registry(&ports);
 
-    assert_eq!(handlers.len(), 13);
+    assert_eq!(handlers.len(), 14);
     for event_type in [
         "user.updated",
         "user.password_reset_confirmed",
@@ -297,6 +297,7 @@ fn every_subscriber_of_the_service_is_registered_under_its_event_type() {
         "oauth.social_identity_linked",
         "oauth.social_identity_unlinked",
         "user.passkey_registered",
+        "user.passkey_removed",
         "user.deleted",
         "user.registered",
         "email.changed",

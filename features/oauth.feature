@@ -30,6 +30,12 @@ Feature: OAuth authorization
     When obtaining access token with "client_credentials" grant-type
     Then invalid credentials error should be returned
 
+  Scenario: Obtaining access token with a client that holds no grant
+    Given client with id "NoGrantsId", secret "NoGrantsSecret" and no grants exists
+    And passing client id "NoGrantsId" and client secret "NoGrantsSecret"
+    When obtaining access token with "client_credentials" grant-type
+    Then invalid credentials error should be returned
+
   Scenario: Obtaining access token with invalid grant
     Given client with id "InvalidGrantId", secret "InvalidGrantSecret" and redirect uri "https://example.com" exists
     And passing client id "InvalidGrantId" and client secret "InvalidGrantSecret"

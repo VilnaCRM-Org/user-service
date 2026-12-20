@@ -1,0 +1,38 @@
+suite: trusted gateway networks
+templates:
+  - configmap.yaml.txt
+values:
+  - ../values-prod.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: sets the networks of the gateway in production
+    asserts:
+      - equal:
+          path: data.GATEWAY_TRUSTED_CIDRS
+          value: 10.42.0.0/16
+
+  - it: refuses to render in production without the networks of the gateway
+    set:
+      config.GATEWAY_TRUSTED_CIDRS: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: config.GATEWAY_TRUSTED_CIDRS is required when appEnv is prod
+
+  - it: refuses to render in test without the networks of the gateway
+    set:
+      appEnv: test
+      config.GATEWAY_TRUSTED_CIDRS: '  '
+    asserts:
+      - failedTemplate:
+          errorPattern: config.GATEWAY_TRUSTED_CIDRS is required when appEnv is test
+
+  - it: leaves the default of the service in development
+    set:
+      appEnv: dev
+      config.GATEWAY_TRUSTED_CIDRS: ''
+    asserts:
+      - equal:
+          path: data.GATEWAY_TRUSTED_CIDRS
+          value: ''

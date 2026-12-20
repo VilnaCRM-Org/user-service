@@ -78,6 +78,12 @@ fn is_social_link(path: &str) -> bool {
         .is_some_and(|provider| !provider.is_empty() && !provider.contains('/'))
 }
 
+/// `^/api/passkeys/[^/]+$`: a passkey of the caller.
+fn is_passkey_item(path: &str) -> bool {
+    path.strip_prefix("/api/passkeys/")
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
 /// `^/api/users/[^/]+/avatar$`.
 fn is_avatar(path: &str) -> bool {
     path.strip_prefix("/api/users/")
@@ -110,6 +116,7 @@ pub async fn endpoint_targets(
     found.extend(user_mutation(&path, &method));
     found.extend(resend(facts, &path, &method));
     found.extend(authenticated_security(facts, callers, &path, &method));
+    found.extend(passkey_management(facts, callers, &path, &method));
     found.extend(sign_in(facts, &path, &method));
     found.extend(sign_in_two_factor(facts, sessions, &path, &method).await);
     found.extend(two_factor_setup(facts, callers, &path, &method));
@@ -191,6 +198,28 @@ fn authenticated_security(
         _ => return None,
     };
     by_subject(facts, callers, method, limiter)
+}
+
+/// The list and the removal of the passkeys of the caller, which PHP did not have. They reuse the
+/// limiters of the collection reads (`user_collection`) and of the removal of a way to sign in
+/// (`social_unlink`), keyed by the subject of the token.
+fn passkey_management(
+    facts: &RequestFacts<'_>,
+    callers: &Callers,
+    path: &str,
+    method: &str,
+) -> Option<Target> {
+    let limiter = match method {
+        "GET" if path == "/api/passkeys" => "user_collection",
+        "DELETE" if is_passkey_item(path) => "social_unlink",
+        _ => return None,
+    };
+    let subject = callers.subject(facts);
+    Some(Target::subject_or_ip(
+        limiter,
+        subject.as_deref(),
+        facts.client_ip,
+    ))
 }
 
 fn by_subject(

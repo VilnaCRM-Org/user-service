@@ -10,7 +10,7 @@ use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
 use user_application::command::sign_in::{
-    CredentialPorts, DUMMY_PASSWORD, SessionPorts, SessionSettings, SignInHandler,
+    CredentialPorts, DUMMY_PASSWORD, SessionPorts, SessionSettings, SignInHandler, TokioDelay,
 };
 use user_application::http::sign_in::SignInState;
 use user_application::http::sign_in::cookie::AuthCookie;
@@ -43,6 +43,8 @@ pub struct SignInPorts {
     pub token_hashes: Arc<dyn TokenHash>,
     /// A hash of the dummy password with the configured parameters, made once at startup.
     pub dummy_hash: String,
+    /// The least time of a refused sign-in (`PASSWORD_LEGACY_TIMING_FLOOR_MS`); `None` when 0.
+    pub timing_floor: Option<std::time::Duration>,
 }
 
 /// A hash of the dummy password with the parameters of the environment, which a sign-in of an unknown
@@ -53,11 +55,17 @@ fn dummy_hash(config: &Config) -> String {
         .unwrap_or_default()
 }
 
+/// The timing floor of a refused sign-in as the configuration sets it; `None` for 0.
+fn timing_floor(config: &Config) -> Option<std::time::Duration> {
+    Some(config.auth.password_legacy_timing_floor).filter(|floor| !floor.is_zero())
+}
+
 /// The numbers of the lockout as the configuration sets them.
 #[must_use]
 pub const fn lockout_policy(config: &Config) -> LockoutPolicy {
     LockoutPolicy {
         max_attempts: config.auth.lockout_max_attempts,
+        account_max_attempts: config.auth.lockout_account_max_attempts,
         attempt_window: config.auth.lockout_attempt_window,
         lock_duration: config.auth.lockout_duration,
     }
@@ -75,6 +83,7 @@ impl SignInPorts {
             lockout: Arc::new(KeyValueLockoutStore::new(store, lockout_policy(config))),
             passwords: super::password_hasher(config),
             dummy_hash: dummy_hash(config),
+            timing_floor: timing_floor(config),
             tokens: Arc::new(RandomTokenGenerator::new()),
             token_hashes: Arc::new(Sha256TokenHash::new()),
         }
@@ -117,6 +126,8 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> SignInState {
             passwords: Arc::clone(&ports.passwords),
             lockout: Arc::clone(&ports.lockout),
             dummy_hash: ports.dummy_hash.clone(),
+            timing_floor: ports.timing_floor,
+            delay: Arc::new(TokioDelay),
         },
         SessionPorts {
             sessions: Arc::clone(&ports.sessions),

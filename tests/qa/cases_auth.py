@@ -171,7 +171,7 @@ def _():
 
 
 # ------------------------------------------------------------------ lockout
-@case("LCK-001", "Account locks on the 20th failed sign-in", A_SIN, "negative", "P1", "Fresh confirmed user.", "20 wrong passwords.", "Failures 1-19 give 401; the 20th gives 423 with Retry-After: 900; the right password is then 423 too.")
+@case("LCK-001", "Account locks on the 20th failed sign-in from one client network", A_SIN, "negative", "P1", "Fresh confirmed user.", "20 wrong passwords from one client network (the IPv4 /24 or IPv6 /64 of the client address; the QA client has one).", "Failures 1-19 give 401; the 20th gives 423 with Retry-After: 900; the right password from that network is then 423 too. Another network is not locked (SEC-23): the unit and Gherkin suites cover it, the QA client cannot choose its address because the address comes from the trusted proxy configuration.")
 def _():
     u = register(confirm=True)
     codes = [signin_raw(u.email, "WrongPass1").status for _ in range(20)]
@@ -223,7 +223,7 @@ def _():
     expect(signin_raw(u.email, u.password), 423)
 
 
-@case("LCK-007", "A locked account still refuses the password-reset takeover? (reset works, sign-in stays locked)", A_SIN, "security", "P3", "Locked user.", "Lock, reset password, sign in with the new one.", "Sign-in stays 423 until the lock expires (lock is by e-mail, not by password).")
+@case("LCK-007", "A locked account still refuses the password-reset takeover? (reset works, sign-in stays locked)", A_SIN, "security", "P3", "Locked user.", "Lock, reset password, sign in with the new one.", "Sign-in stays 423 until the lock expires (lock is by e-mail and network, not by password).")
 def _():
     u = register(confirm=True)
     for _ in range(20):

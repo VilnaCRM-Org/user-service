@@ -47,15 +47,15 @@ impl SetupTwoFactorOutput {
 ///
 /// # Errors
 ///
-/// 400 for a body other than none or `{}`, 401 without a user, 409 when two-factor authentication
-/// is on already.
+/// 400 for a body other than none or `{}`, 401 without a user, 403 for a token without the user
+/// role and for a sign-in that is not recent, 409 when two-factor authentication is on already.
 #[utoipa::path(
     post,
     path = "/2fa/setup",
     operation_id = "setup_2fa_http",
     tag = "Authentication",
     summary = "Set up two-factor authentication",
-    description = "Generates a TOTP secret and provisioning URI for the authenticated user.",
+    description = "Generates a TOTP secret and provisioning URI for the authenticated user. Requires a recent sign-in: an older session answers 403, `Re-authentication required.`",
     request_body(
         content(
             (SetupTwoFactorBody = "application/json"),
@@ -68,7 +68,7 @@ impl SetupTwoFactorOutput {
         (status = 200, description = "2FA setup payload generated"),
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Authentication required"),
-        (status = 403, description = "The token does not hold the user role", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The token does not hold the user role, or the sign-in is not recent", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Two-factor authentication is already enabled"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

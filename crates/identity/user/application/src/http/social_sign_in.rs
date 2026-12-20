@@ -127,7 +127,8 @@ fn redirect(state: &SocialSignInState, location: &str, binding: &str) -> Respons
 ///
 /// 400 for missing parameters and a state of another provider, 422 for a state that is invalid,
 /// expired or replayed and for an address that the provider does not verify, 409 for an
-/// unconfirmed or a duplicate account and for a provider account that was unlinked, 503 while the
+/// unconfirmed or a duplicate account and for a provider account that was unlinked, 423 for a
+/// locked account, 503 while the
 /// provider or the store of the state is unavailable.
 #[utoipa::path(
     get,
@@ -141,7 +142,7 @@ fn redirect(state: &SocialSignInState, location: &str, binding: &str) -> Respons
         ("code" = Option<String>, Query, description = "Authorization code received from the provider. Absent when the user refused the consent screen.", pattern = r"^[^\u0000]+$", example = "provider-code-123"),
         ("error" = Option<String>, Query, description = "Sent by the provider instead of `code` when the user refuses the consent screen (`access_denied`). Any other value is rejected as missing parameters.", pattern = r"^[^\u0000]+$", example = "access_denied"),
         ("state" = String, Query, description = "OAuth state value received from the provider.", pattern = r"^[^\u0000]+$", example = "state-123"),
-        ("oauth_flow_binding" = String, Cookie, description = "The flow-binding cookie that the initiate redirect set; a callback without it is rejected as missing parameters.", example = "binding-123"),
+        ("__Host-oauth_flow_binding" = String, Cookie, description = "The flow-binding cookie that the initiate redirect set; a callback without it is rejected as missing parameters.", example = "binding-123"),
     ),
     responses(
         (status = 200, description = "Direct sign-in or pending 2FA response.", body = inline(SignInAnswer), content_type = "application/json"),
@@ -149,6 +150,7 @@ fn redirect(state: &SocialSignInState, location: &str, binding: &str) -> Respons
         (status = 400, description = "RFC 7807 problem response.", body = SocialProblem, content_type = "application/problem+json"),
         (status = 409, description = "RFC 7807 problem response.", body = SocialConflictProblem, content_type = "application/problem+json"),
         (status = 422, description = "RFC 7807 problem response.", body = SocialRejectionProblem, content_type = "application/problem+json"),
+        (status = 423, description = "Account temporarily locked after failed sign-ins; `Retry-After` carries the wait.", body = SocialProblem, content_type = "application/problem+json"),
         (status = 503, description = "RFC 7807 problem response.", body = SocialProblem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

@@ -21,7 +21,8 @@ use super::{CompletePorts, CompleteTwoFactorHandler, CompleteTwoFactorRequest};
 use crate::command::sign_in::SessionPorts;
 use crate::command::sign_in::doubles::{FixedIssuer, FixedTokens, RecordedAudit, SETTINGS};
 use crate::command::two_factor::doubles::{
-    ENCRYPTED, FixedTotp, MemoryStore, PrefixCipher, PrefixHasher, USER_ID, now, user_record,
+    ENCRYPTED, FixedTotp, MemoryGuard, MemoryQueue, MemoryStore, PrefixCipher, PrefixHasher,
+    USER_ID, lockout_of, now, user_record,
 };
 use crate::command::two_factor::{CheckerPorts, CodeChecker};
 
@@ -265,6 +266,8 @@ pub(crate) struct Rig {
     pub(crate) store: Arc<MemoryStore>,
     pub(crate) audit: Arc<RecordedAudit>,
     pub(crate) clock: Arc<FakeClock>,
+    pub(crate) guard: Arc<MemoryGuard>,
+    pub(crate) queue: Arc<MemoryQueue>,
 }
 
 /// The parts of a rig that a test replaces.
@@ -277,6 +280,8 @@ pub(crate) struct Parts {
     pub(crate) count_fails: bool,
     /// The user store fails.
     pub(crate) users_fail: bool,
+    /// The count of the wrong codes of the account.
+    pub(crate) guard: MemoryGuard,
 }
 
 /// Answers every lookup with an error.
@@ -338,6 +343,7 @@ impl Parts {
             hasher: PrefixHasher::default(),
             count_fails: false,
             users_fail: false,
+            guard: MemoryGuard::new(10),
         }
     }
 
@@ -347,12 +353,15 @@ impl Parts {
         let store = Arc::new(self.store);
         let audit = Arc::new(RecordedAudit::default());
         let clock = Arc::new(FakeClock::at(now()));
+        let guard = Arc::new(self.guard);
+        let queue = Arc::new(MemoryQueue::default());
         let checker = CodeChecker::new(CheckerPorts {
             totp: Arc::new(FixedTotp),
             cipher: Arc::new(PrefixCipher::default()),
             store: Arc::<MemoryStore>::clone(&store),
             hasher: Arc::new(self.hasher),
             clock: Arc::<FakeClock>::clone(&clock),
+            lockout: lockout_of(&guard, &queue, true),
         });
         let users: Arc<dyn UserRepository> = if self.users_fail {
             Arc::new(UnavailableUsers)
@@ -390,6 +399,8 @@ impl Parts {
             store,
             audit,
             clock,
+            guard,
+            queue,
         }
     }
 }

@@ -21,7 +21,8 @@ async fn a_saved_token_is_found_as_it_was_saved(pool: PgPool) {
         .await
         .unwrap();
     let saved = refresh_token("r1", Some("a1"))
-        .with_owner(client_id("alpha"), Some("ann@example.com".to_owned()));
+        .with_owner(client_id("alpha"), Some("ann@example.com".to_owned()))
+        .with_authorization_code(Some(token_id("c1")));
 
     refresh.save(&saved).await.unwrap();
 

@@ -34,6 +34,8 @@ pub const RESULT_CANCELLED: &str = "cancelled";
 const RESULT_SESSION_ENDED: &str = "link_session_ended";
 /// The result code of a provider that failed.
 const RESULT_PROVIDER_UNAVAILABLE: &str = "provider_unavailable";
+/// The result code of a link of an account whose address is not confirmed.
+const RESULT_ACCOUNT_UNCONFIRMED: &str = "account_unconfirmed";
 
 /// Why a link was refused or failed.
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +49,9 @@ pub enum SocialLinkError {
     /// The session that started the link has ended, or its user is gone.
     #[error("the session that started the link has ended")]
     SessionEnded,
+    /// The account is not confirmed, so no provider account is linked to it.
+    #[error("the account is not confirmed")]
+    AccountUnconfirmed,
     /// The step-up check refused the start.
     #[error(transparent)]
     StepUp(#[from] StepUpError),
@@ -74,6 +79,7 @@ impl SocialLinkError {
     pub const fn result_code(&self) -> Option<&'static str> {
         match self {
             Self::SessionEnded => Some(RESULT_SESSION_ENDED),
+            Self::AccountUnconfirmed => Some(RESULT_ACCOUNT_UNCONFIRMED),
             Self::Identity(SocialIdentityError::ProviderAlreadyLinked) => {
                 Some("provider_already_linked")
             }
@@ -135,8 +141,8 @@ impl SocialLinkHandler {
     ///
     /// # Errors
     ///
-    /// [`SocialLinkError::SessionMissing`], [`SocialLinkError::UserNotFound`], the step-up
-    /// refusals, [`SocialFlowError::UnsupportedProvider`] for another provider,
+    /// [`SocialLinkError::SessionMissing`], [`SocialLinkError::UserNotFound`],
+    /// [`SocialLinkError::AccountUnconfirmed`], the step-up refusals, [`SocialFlowError::UnsupportedProvider`] for another provider,
     /// [`SocialIdentityError::ProviderAlreadyLinked`] for a provider that is linked, and the
     /// failures of the stores. Nothing is stored for any of them, and a refusal before the second
     /// factor spends no code.
@@ -155,6 +161,9 @@ impl SocialLinkHandler {
             .await
             .map_err(SocialLinkError::Users)?
             .ok_or(SocialLinkError::UserNotFound)?;
+        if !user.is_confirmed() {
+            return Err(SocialLinkError::AccountUnconfirmed);
+        }
         self.ports.step_up.assert_recent_sign_in(caller).await?;
         let linked = self.ports.providers.get(provider)?.provider();
         if self
@@ -255,15 +264,15 @@ impl SocialLinkHandler {
         provider: SocialProvider,
         provider_id: &str,
     ) -> Result<(), SocialLinkError> {
-        if self
+        let user = self
             .ports
             .users
             .find_by_id(user_id)
             .await
             .map_err(SocialLinkError::Users)?
-            .is_none()
-        {
-            return Err(SocialLinkError::SessionEnded);
+            .ok_or(SocialLinkError::SessionEnded)?;
+        if !user.is_confirmed() {
+            return Err(SocialLinkError::AccountUnconfirmed);
         }
         self.assert_linkable(user_id, provider, provider_id).await?;
         let tombstone = self

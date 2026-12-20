@@ -176,6 +176,25 @@
     },
     {
       "anonymous": false,
+      "bodyLimitBytes": 1024,
+      "cors": {
+        "allowCredentials": true,
+        "headers": ["Accept", "Authorization", "Content-Type", "X-Correlation-Id", "X-Request-Id"],
+        "maxAgeSeconds": 3600,
+        "methods": ["GET"],
+        "origins": ["https://crm.example.test"]
+      },
+      "enforcement": "enforce",
+      "idleTimeoutMs": 60000,
+      "methods": ["GET"],
+      "pathPattern": "/api/passkeys",
+      "requestTimeoutMs": 30000,
+      "retryPolicy": "none",
+      "service": "user-service",
+      "upstreamId": "UPSTREAM"
+    },
+    {
+      "anonymous": false,
       "bodyLimitBytes": 65536,
       "cors": {
         "allowCredentials": true,
@@ -283,6 +302,25 @@
       "idleTimeoutMs": 60000,
       "methods": ["POST"],
       "pathPattern": "/api/passkeys/signup/options",
+      "requestTimeoutMs": 30000,
+      "retryPolicy": "none",
+      "service": "user-service",
+      "upstreamId": "UPSTREAM"
+    },
+    {
+      "anonymous": false,
+      "bodyLimitBytes": 65536,
+      "cors": {
+        "allowCredentials": true,
+        "headers": ["Accept", "Authorization", "Content-Type", "X-Correlation-Id", "X-Request-Id"],
+        "maxAgeSeconds": 3600,
+        "methods": ["DELETE"],
+        "origins": ["https://crm.example.test"]
+      },
+      "enforcement": "enforce",
+      "idleTimeoutMs": 60000,
+      "methods": ["DELETE"],
+      "pathPattern": "/api/passkeys/{id}",
       "requestTimeoutMs": 30000,
       "retryPolicy": "none",
       "service": "user-service",
@@ -523,12 +561,12 @@
         "allowCredentials": true,
         "headers": ["Accept", "Authorization", "Content-Type", "X-Correlation-Id", "X-Request-Id"],
         "maxAgeSeconds": 3600,
-        "methods": ["DELETE", "GET"],
+        "methods": ["GET"],
         "origins": ["https://crm.example.test"]
       },
       "enforcement": "enforce",
       "idleTimeoutMs": 60000,
-      "methods": ["DELETE", "GET"],
+      "methods": ["GET"],
       "pathPattern": "/api/users/{id}",
       "requestTimeoutMs": 30000,
       "retryPolicy": "none",
@@ -542,12 +580,12 @@
         "allowCredentials": true,
         "headers": ["Accept", "Authorization", "Content-Type", "X-Correlation-Id", "X-Request-Id"],
         "maxAgeSeconds": 3600,
-        "methods": ["PATCH", "PUT"],
+        "methods": ["DELETE", "PATCH", "PUT"],
         "origins": ["https://crm.example.test"]
       },
       "enforcement": "enforce",
       "idleTimeoutMs": 60000,
-      "methods": ["PATCH", "PUT"],
+      "methods": ["DELETE", "PATCH", "PUT"],
       "pathPattern": "/api/users/{id}",
       "requestTimeoutMs": 30000,
       "retryPolicy": "none",

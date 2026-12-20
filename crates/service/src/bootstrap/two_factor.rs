@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use shared_domain::port::kv::KeyValueStore;
 use shared_infrastructure::clock::SystemClock;
+use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::persistence::connect_lazy;
 use sqlx::PgPool;
 use user_application::command::confirm_two_factor::{ConfirmPorts, ConfirmTwoFactorHandler};
@@ -13,17 +14,24 @@ use user_application::command::regenerate_recovery_codes::{
     RegeneratePorts, RegenerateRecoveryCodesHandler,
 };
 use user_application::command::setup_two_factor::{SetupPorts, SetupTwoFactorHandler};
-use user_application::command::two_factor::{CheckerPorts, CodeChecker, RecoveryCodeIssuer};
+use user_application::command::two_factor::{
+    CheckerPorts, CodeChecker, RecoveryCodeIssuer, SecondFactorLockout,
+};
 use user_application::http::two_factor::TwoFactorState;
+use user_application::subscriber::account_notifications::AccountNotificationSettings;
 use user_domain::credential::{CipherError, RecoveryCodeHasher, SecretCipher};
 use user_domain::email_change::EmailChangeStore;
+use user_domain::lockout::second_factor::SecondFactorPolicy;
+use user_domain::notification::NotificationQueue;
 use user_domain::profile::ProfileStore;
 use user_domain::two_factor::{TwoFactorEnrollment, TwoFactorStore};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::{AesGcmSecretCipher, Argon2RecoveryCodeHasher};
+use user_infrastructure::lockout::second_factor::KeyValueSecondFactorGuard;
 use user_infrastructure::persistence::users::PgUserRepository;
 use user_infrastructure::persistence::{
-    PgEmailChangeRequests, PgProfileStore, PgTwoFactorEnrollment, PgTwoFactorStore,
+    PgEmailChangeRequests, PgNotificationQueue, PgProfileStore, PgTwoFactorEnrollment,
+    PgTwoFactorStore,
 };
 use user_infrastructure::totp::{RandomRecoveryCodeGenerator, RandomTotpGenerator, TotpRsVerifier};
 
@@ -50,6 +58,36 @@ pub struct TwoFactorPorts {
     /// Settles the tokens of an e-mail change; built from the same repository as `profile`
     /// (story 8.2).
     pub email_changes: Arc<dyn EmailChangeStore>,
+    /// Queues the notification that tells an owner of the lock of the second factor.
+    pub notifications: Arc<dyn NotificationQueue>,
+    /// Counts the wrong second-factor codes of an account and locks its second factor, for every
+    /// check of a code (sign-in, step-up, disabling).
+    pub lockout: SecondFactorLockout,
+}
+
+/// The lockout of the second factor over `store`, which holds the counters, telling the owners
+/// through `notifications`.
+fn second_factor_lockout(
+    store: Arc<dyn KeyValueStore>,
+    notifications: Arc<dyn NotificationQueue>,
+    config: &Config,
+) -> SecondFactorLockout {
+    SecondFactorLockout::new(
+        Arc::new(KeyValueSecondFactorGuard::new(
+            store,
+            SecondFactorPolicy {
+                max_failures: config.auth.two_factor_lockout_max_attempts,
+                window: config.auth.two_factor_lockout_duration,
+            },
+        )),
+        notifications,
+        AccountNotificationSettings {
+            enabled: config.kafka.account_notifications_enabled,
+            topic: config.kafka.notification_topic.clone(),
+        },
+        Arc::new(SystemClock),
+        Arc::new(UuidV7Generator),
+    )
 }
 
 /// The cipher of a service whose key is not usable: every use fails, so that a setup answers 500
@@ -95,7 +133,8 @@ fn unusable(config: &Config, error: CipherError) -> Result<Arc<dyn SecretCipher>
 }
 
 impl TwoFactorPorts {
-    /// The ports over `pool`; `users` is the cached repository whose entry a change drops.
+    /// The ports over `pool`; `users` is the cached repository whose entry a change drops, and
+    /// `lockout_store` holds the counters of the wrong codes.
     ///
     /// # Errors
     ///
@@ -103,8 +142,11 @@ impl TwoFactorPorts {
     pub fn new(
         pool: PgPool,
         users: CachedUserRepository,
+        lockout_store: Arc<dyn KeyValueStore>,
         config: &Config,
     ) -> Result<Self, BootstrapError> {
+        let notifications: Arc<dyn NotificationQueue> =
+            Arc::new(PgNotificationQueue::new(pool.clone()));
         Ok(Self {
             store: Arc::new(PgTwoFactorStore::new(pool.clone())),
             enrollment: Arc::new(PgTwoFactorEnrollment::new(pool.clone(), users.clone())),
@@ -122,7 +164,17 @@ impl TwoFactorPorts {
                     .with_credentials_revocation(account_revocation()),
             ),
             cipher: secret_cipher(config)?,
+            lockout: second_factor_lockout(lockout_store, Arc::clone(&notifications), config),
+            notifications,
         })
+    }
+
+    /// The same ports with the counters of the wrong codes in `store`, which a test replaces by a
+    /// store of its clock.
+    #[must_use]
+    pub fn with_lockout_store(mut self, store: Arc<dyn KeyValueStore>, config: &Config) -> Self {
+        self.lockout = second_factor_lockout(store, Arc::clone(&self.notifications), config);
+        self
     }
 
     /// The ports over a pool that connects on first use and a cache in `store`, for a test that
@@ -137,8 +189,11 @@ impl TwoFactorPorts {
         store: Arc<dyn KeyValueStore>,
     ) -> Result<Self, BootstrapError> {
         let pool = connect_lazy(&config.database)?;
-        let users = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), store);
-        Self::new(pool, users, config)
+        let users = CachedUserRepository::new(
+            Arc::new(PgUserRepository::new(pool.clone())),
+            Arc::clone(&store),
+        );
+        Self::new(pool, users, store, config)
     }
 }
 
@@ -157,6 +212,7 @@ pub(super) fn code_services(adapters: &Adapters) -> (CodeChecker, RecoveryCodeIs
         store: Arc::clone(&ports.store),
         hasher,
         clock: Arc::clone(&adapters.clock),
+        lockout: ports.lockout.clone(),
     });
     (checker, issuer)
 }
@@ -172,6 +228,8 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> TwoFactorState {
             users: Arc::clone(&adapters.users),
             totp: Arc::new(RandomTotpGenerator),
             cipher: Arc::clone(&ports.cipher),
+            sessions: Arc::clone(&adapters.sign_in.sessions),
+            clock: Arc::clone(&adapters.clock),
         })),
         confirm: Arc::new(ConfirmTwoFactorHandler::new(
             ConfirmPorts {

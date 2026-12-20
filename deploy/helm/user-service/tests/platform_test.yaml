@@ -92,10 +92,25 @@ tests:
     asserts:
       - equal:
           path: data.KAFKA_BOOTSTRAP_SERVERS
-          value: kafka.kafka.svc:9092
+          value: kafka.kafka.svc:9093
       - equal:
           path: data.SMTP_HOST
           value: smtp.mail.svc
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: sasl_ssl
+      - equal:
+          path: data.KAFKA_SASL_MECHANISM
+          value: SCRAM-SHA-512
+      - equal:
+          path: data.KAFKA_SASL_USERNAME
+          value: user-service
+      - equal:
+          path: data.SMTP_ENCRYPTION
+          value: starttls
+      - equal:
+          path: data.SMTP_PORT
+          value: '587'
       - equal:
           path: data.FEATURE_FLAGS_OFREP_URL
           value: http://flags.flags.svc:1031

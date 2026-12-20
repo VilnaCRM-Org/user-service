@@ -88,6 +88,7 @@ async fn the_expiry_and_lookup_columns_are_indexed(pool: PgPool) {
             "oauth2_authorization_codes_user_identifier_idx",
             "oauth2_clients_active_idx",
             "oauth2_refresh_tokens_access_token_idx",
+            "oauth2_refresh_tokens_authorization_code_idx",
             "oauth2_refresh_tokens_client_idx",
             "oauth2_refresh_tokens_expiry_idx",
             "oauth2_refresh_tokens_user_identifier_idx",

@@ -89,6 +89,22 @@ fn a_wrong_code_is_a_401_with_the_bearer_challenge() {
 }
 
 #[test]
+fn a_locked_second_factor_is_a_423_with_its_code_and_no_challenge() {
+    let (status, detail, code, challenged) =
+        handler(UpdateUserError::StepUp(StepUpError::TooManyAttempts {
+            retry_after: std::time::Duration::from_mins(15),
+        }));
+
+    assert_eq!(status, 423);
+    assert_eq!(
+        detail.as_deref(),
+        Some("Too many two-factor attempts. Try again later.")
+    );
+    assert_eq!(code, Some("TWO_FACTOR_TOO_MANY_ATTEMPTS"));
+    assert!(!challenged);
+}
+
+#[test]
 fn a_failing_dependency_and_a_missing_handler_are_the_500_problem() {
     let failures = [
         handler(UpdateUserError::StepUp(StepUpError::Failed(

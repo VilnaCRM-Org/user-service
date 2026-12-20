@@ -12,6 +12,7 @@ pub mod delete_user;
 pub mod disable_two_factor;
 pub mod get_user;
 pub mod list_users;
+pub mod passkey_management;
 pub mod passkey_registration;
 pub mod passkey_sign_in;
 pub mod passkey_sign_up;
@@ -29,6 +30,7 @@ pub mod sign_out_all;
 pub mod social_link;
 pub mod social_problem;
 pub mod social_sign_in;
+pub mod step_up_body;
 pub mod two_factor;
 pub mod update_user;
 pub mod upload_avatar;
@@ -118,7 +120,7 @@ where
     optional_bodies(router, &["/signout", "/signout/all"])
 }
 
-/// Marks the request body of the `POST` operations at `paths` as optional.
+/// Marks the request body of the `POST` and `DELETE` operations at `paths` as optional.
 ///
 /// The operations answer a request without a body, so the contract says `required: false`. The
 /// body is documented as the schema alone, without a `null` branch (a literal `null` is a 400);
@@ -133,7 +135,7 @@ where
         .paths
         .iter_mut()
         .filter(|(path, _)| paths.contains(&path.as_str()))
-        .filter_map(|(_, item)| item.post.as_mut())
+        .flat_map(|(_, item)| item.post.as_mut().into_iter().chain(item.delete.as_mut()))
         .filter_map(|operation| operation.request_body.as_mut())
         .for_each(|body| {
             if let utoipa::openapi::RefOr::T(inline) = body {

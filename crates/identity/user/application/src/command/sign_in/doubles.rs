@@ -17,7 +17,7 @@ use user_domain::session::{
 };
 use user_domain::user::UserRecord;
 
-use super::{CredentialPorts, SessionPorts, SessionSettings, SignInHandler, SignInRequest};
+use super::{CredentialPorts, Delay, SessionPorts, SessionSettings, SignInHandler, SignInRequest};
 
 /// The password of every user of the tests.
 pub(crate) const PASSWORD: &str = "Passw0rd!";
@@ -75,6 +75,37 @@ impl PlainHasher {
     }
 }
 
+/// Remembers every hash that was checked, and answers as [`PlainHasher`] does.
+#[derive(Debug, Default)]
+pub(crate) struct RecordingHasher {
+    checked: Mutex<Vec<String>>,
+}
+
+impl RecordingHasher {
+    /// The hashes that were checked, in order.
+    pub(crate) fn checked(&self) -> Vec<String> {
+        locked(&self.checked).clone()
+    }
+}
+
+#[async_trait]
+impl PasswordHasher for RecordingHasher {
+    async fn hash(&self, plain_password: &str) -> Result<String, HashingFailed> {
+        PlainHasher { failing: false }.hash(plain_password).await
+    }
+
+    async fn verify(&self, hash: &str, plain_password: &str) -> Result<bool, HashingFailed> {
+        locked(&self.checked).push(hash.to_owned());
+        PlainHasher { failing: false }
+            .verify(hash, plain_password)
+            .await
+    }
+
+    fn needs_rehash(&self, hash: &str) -> bool {
+        PlainHasher { failing: false }.needs_rehash(hash)
+    }
+}
+
 /// A lockout that locks after `limit` failures and can fail.
 #[derive(Debug)]
 pub(crate) struct CountingLockout {
@@ -85,6 +116,8 @@ pub(crate) struct CountingLockout {
     /// parallel request locks it meanwhile.
     pub(crate) locked_from_read: Option<u32>,
     pub(crate) reads: Mutex<u32>,
+    /// The client address of every call, in order.
+    pub(crate) clients: Mutex<Vec<String>>,
 }
 
 impl CountingLockout {
@@ -95,6 +128,7 @@ impl CountingLockout {
             failing: false,
             locked_from_read: None,
             reads: Mutex::new(0),
+            clients: Mutex::new(Vec::new()),
         }
     }
 
@@ -111,6 +145,15 @@ impl CountingLockout {
     pub(crate) fn count(&self) -> u32 {
         *locked(&self.failures)
     }
+
+    fn seen(&self, client: &str) {
+        locked(&self.clients).push(client.to_owned());
+    }
+
+    /// The client address of every call, in order.
+    pub(crate) fn clients(&self) -> Vec<String> {
+        locked(&self.clients).clone()
+    }
 }
 
 #[async_trait]
@@ -119,8 +162,9 @@ impl LockoutStore for CountingLockout {
         LockoutPolicy::default()
     }
 
-    async fn is_locked(&self, _email: &str) -> Result<bool, LockoutStoreError> {
+    async fn is_locked(&self, _email: &str, client: &str) -> Result<bool, LockoutStoreError> {
         self.check()?;
+        self.seen(client);
         let read = {
             let mut reads = locked(&self.reads);
             *reads = reads.saturating_add(1);
@@ -130,14 +174,22 @@ impl LockoutStore for CountingLockout {
         Ok(raced || *locked(&self.failures) >= self.limit)
     }
 
-    async fn record_failure(&self, _email: &str) -> Result<bool, LockoutStoreError> {
+    async fn record_failure(&self, _email: &str, client: &str) -> Result<bool, LockoutStoreError> {
         self.check()?;
+        self.seen(client);
         let mut failures = locked(&self.failures);
         *failures = failures.saturating_add(1);
         Ok(*failures >= self.limit)
     }
 
-    async fn clear(&self, _email: &str) -> Result<(), LockoutStoreError> {
+    async fn clear(&self, _email: &str, client: &str) -> Result<(), LockoutStoreError> {
+        self.check()?;
+        self.seen(client);
+        *locked(&self.failures) = 0;
+        Ok(())
+    }
+
+    async fn clear_account(&self, _email: &str) -> Result<(), LockoutStoreError> {
         self.check()?;
         *locked(&self.failures) = 0;
         Ok(())
@@ -397,6 +449,49 @@ pub(crate) fn request(email: &str, password: &str, remember_me: bool) -> SignInR
     }
 }
 
+/// A delay whose second reading of the clock is `spent` after the first, and that remembers the
+/// waits it was asked for without waiting.
+#[derive(Debug)]
+pub(crate) struct FakeDelay {
+    base: tokio::time::Instant,
+    spent: Duration,
+    readings: Mutex<u32>,
+    slept: Mutex<Vec<Duration>>,
+}
+
+impl FakeDelay {
+    pub(crate) fn new(spent: Duration) -> Self {
+        Self {
+            base: tokio::time::Instant::now(),
+            spent,
+            readings: Mutex::new(0),
+            slept: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// The waits that were asked for, in order.
+    pub(crate) fn slept(&self) -> Vec<Duration> {
+        locked(&self.slept).clone()
+    }
+}
+
+#[async_trait]
+impl Delay for FakeDelay {
+    fn now(&self) -> tokio::time::Instant {
+        let mut readings = locked(&self.readings);
+        *readings = readings.saturating_add(1);
+        if *readings == 1 {
+            self.base
+        } else {
+            self.base.checked_add(self.spent).unwrap()
+        }
+    }
+
+    async fn sleep(&self, duration: Duration) {
+        locked(&self.slept).push(duration);
+    }
+}
+
 /// Counts what is incremented, by counter.
 #[derive(Debug, Default)]
 pub(crate) struct CountedMetrics {
@@ -432,6 +527,7 @@ pub(crate) struct Rig {
     pub(crate) users: Arc<InMemoryUsers>,
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) metrics: Arc<CountedMetrics>,
+    pub(crate) delay: Arc<FakeDelay>,
 }
 
 /// The parts of a rig that a test replaces.
@@ -443,6 +539,12 @@ pub(crate) struct Parts {
     pub(crate) issuer: FixedIssuer,
     /// The hash that an address without an account is checked against.
     pub(crate) dummy_hash: String,
+    /// The timing floor of a refused sign-in, when there is one.
+    pub(crate) timing_floor: Option<Duration>,
+    /// How long the hashing of a refusal is taken to last, as the fake delay tells it.
+    pub(crate) spent: Duration,
+    /// A hasher that stands in for `hasher`, which a test uses to see what is checked.
+    pub(crate) passwords: Option<Arc<dyn PasswordHasher>>,
 }
 
 impl Default for Parts {
@@ -454,6 +556,9 @@ impl Default for Parts {
             hasher: PlainHasher { failing: false },
             issuer: FixedIssuer { failing: false },
             dummy_hash: "plain:user-auth-dummy-password".to_owned(),
+            timing_floor: None,
+            spent: Duration::ZERO,
+            passwords: None,
         }
     }
 }
@@ -471,12 +576,15 @@ impl Parts {
                 .unwrap(),
         ));
         let metrics = Arc::new(CountedMetrics::default());
+        let delay = Arc::new(FakeDelay::new(self.spent));
         let handler = SignInHandler::new(
             CredentialPorts {
                 users: Arc::<InMemoryUsers>::clone(&users),
-                passwords: Arc::new(self.hasher),
+                passwords: self.passwords.unwrap_or_else(|| Arc::new(self.hasher)),
                 lockout: Arc::<CountingLockout>::clone(&lockout),
                 dummy_hash: self.dummy_hash,
+                timing_floor: self.timing_floor,
+                delay: Arc::<FakeDelay>::clone(&delay),
             },
             SessionPorts {
                 sessions: Arc::<MemorySessions>::clone(&sessions),
@@ -498,6 +606,7 @@ impl Parts {
             users,
             clock,
             metrics,
+            delay,
         }
     }
 }

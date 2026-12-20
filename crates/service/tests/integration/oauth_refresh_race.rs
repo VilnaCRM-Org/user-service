@@ -12,9 +12,10 @@ use oauth_application::token_endpoint::access_token::{
     AccessTokenIssuance, AccessTokenSettings, AccessTokenSigner, SigningFailed,
 };
 use oauth_application::token_endpoint::client::ClientAuthenticator;
-use oauth_application::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
+use oauth_application::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
 use oauth_application::token_endpoint::sealer::{OpenFailed, PayloadSealer, Purpose, SealFailed};
 use oauth_domain::client::{Client, ClientId};
+use oauth_domain::grant::Grant;
 use oauth_domain::repository::ClientRepository as _;
 use oauth_domain::scope::Scope;
 use oauth_domain::secret::ClientSecretHasher as _;
@@ -79,20 +80,21 @@ struct Rig {
     client: Client,
 }
 
-async fn rig(pool: &PgPool) -> Rig {
+async fn rig(pool: &PgPool) -> Result<Rig, Box<dyn std::error::Error>> {
     let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(
         SystemTime::UNIX_EPOCH
             .checked_add(Duration::from_hours(500_000))
-            .unwrap(),
+            .ok_or("the instant of the clock")?,
     ));
     let ids = Arc::new(SequenceUuidGenerator::starting_at(1));
     let client = Client::new(
-        ClientId::parse("ClientCredId").unwrap(),
+        ClientId::parse("ClientCredId")?,
         "Race".to_owned(),
         Some(Sha256ClientSecrets::new().hash("ClientCredSecret")),
-    );
+    )
+    .with_grants(Grant::ALL.to_vec());
     let clients = Arc::new(PgClientRepository::new(pool.clone()));
-    clients.save(&client).await.unwrap();
+    clients.save(&client).await?;
     let access_store = Arc::new(PgAccessTokenRepository::new(
         pool.clone(),
         Arc::clone(&clock),
@@ -133,15 +135,15 @@ async fn rig(pool: &PgPool) -> Rig {
         issuance: Arc::clone(&refresh),
         clock,
     }));
-    Rig {
+    Ok(Rig {
         grant,
         access,
         refresh,
         client,
-    }
+    })
 }
 
-async fn active(pool: &PgPool, refresh: bool) -> i64 {
+async fn active(pool: &PgPool, refresh: bool) -> Result<i64, sqlx::Error> {
     let statement = if refresh {
         "SELECT count(*) FROM oauth2_refresh_tokens WHERE revoked = FALSE \
          AND user_identifier = $1 AND client = 'ClientCredId'"
@@ -153,12 +155,11 @@ async fn active(pool: &PgPool, refresh: bool) -> i64 {
         .bind(USER)
         .fetch_one(pool)
         .await
-        .unwrap()
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn concurrent_presentations_leave_no_active_token_of_the_family(pool: PgPool) {
-    let rig = rig(&pool).await;
+    let rig = rig(&pool).await.unwrap();
     for _ in 0..ROUNDS {
         let scopes = vec![Scope::Email];
         let access = rig
@@ -168,7 +169,15 @@ async fn concurrent_presentations_leave_no_active_token_of_the_family(pool: PgPo
             .unwrap();
         let sealed = rig
             .refresh
-            .issue(&rig.client, &access, Some(USER), &scopes)
+            .issue(
+                &rig.client,
+                &access,
+                Holder {
+                    user: Some(USER),
+                    scopes: &scopes,
+                    code: None,
+                },
+            )
             .await
             .unwrap();
         let body = json!({"grant_type": "refresh_token", "refresh_token": sealed}).to_string();
@@ -194,7 +203,7 @@ async fn concurrent_presentations_leave_no_active_token_of_the_family(pool: PgPo
         }
 
         assert!(served <= 1, "the token was served {served} times");
-        assert_eq!(active(&pool, true).await, 0);
-        assert_eq!(active(&pool, false).await, 0);
+        assert_eq!(active(&pool, true).await.unwrap(), 0);
+        assert_eq!(active(&pool, false).await.unwrap(), 0);
     }
 }

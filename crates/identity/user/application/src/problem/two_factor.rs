@@ -1,11 +1,14 @@
 //! The problem documents of the two-factor use cases, shared by the REST and the GraphQL adapter.
 
-use axum::http::header::WWW_AUTHENTICATE;
+use axum::http::header::{RETRY_AFTER, WWW_AUTHENTICATE};
+use std::time::Duration;
+
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use shared_application::http::Problem;
 
 use crate::command::two_factor::TwoFactorError;
+use crate::problem::sign_in::retry_after_seconds;
 
 /// The challenge of a 401: the access token is a bearer token.
 const BEARER: &str = "Bearer";
@@ -13,7 +16,7 @@ const BEARER: &str = "Bearer";
 /// A failed two-factor use case: its problem, which answers 401 with the `Bearer` challenge where
 /// PHP did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TwoFactorRejection(Problem);
+pub struct TwoFactorRejection(Problem, Option<Duration>);
 
 impl TwoFactorRejection {
     /// The problem document, for the GraphQL adapter, which has no headers.
@@ -26,7 +29,13 @@ impl TwoFactorRejection {
 impl IntoResponse for TwoFactorRejection {
     fn into_response(self) -> Response {
         let challenge = self.0.status == StatusCode::UNAUTHORIZED.as_u16();
+        let wait = self.1;
         let mut response = self.0.into_response();
+        if let Some(wait) = wait {
+            response
+                .headers_mut()
+                .insert(RETRY_AFTER, HeaderValue::from(retry_after_seconds(wait)));
+        }
         if challenge {
             response
                 .headers_mut()
@@ -78,9 +87,19 @@ pub fn of_two_factor(error: &TwoFactorError) -> TwoFactorRejection {
             error,
             TwoFactorError::REAUTHENTICATION_REQUIRED_CODE,
         ),
+        TwoFactorError::TooManyAttempts { .. } => plain(
+            StatusCode::LOCKED,
+            error,
+            TwoFactorError::TOO_MANY_ATTEMPTS_CODE,
+        ),
         TwoFactorError::Failed(_) => Problem::internal(error),
     };
-    TwoFactorRejection(problem)
+    let wait = if let TwoFactorError::TooManyAttempts { retry_after } = error {
+        Some(*retry_after)
+    } else {
+        None
+    };
+    TwoFactorRejection(problem, wait)
 }
 
 #[cfg(test)]

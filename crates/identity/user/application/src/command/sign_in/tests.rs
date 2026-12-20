@@ -1,4 +1,5 @@
 use std::net::IpAddr;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use shared_domain::{AuditKind, AuditSubject, Counter, NormalizedEmail, Uuid};
@@ -705,4 +706,161 @@ async fn an_unknown_address_is_checked_against_the_dummy_hash_of_the_ports() {
         error,
         SignInError::Failed(SignInFailure::Hashing(_))
     ));
+}
+
+const DUMMY: &str = "plain:user-auth-dummy-password";
+const FLOOR: Duration = Duration::from_secs(2);
+
+/// A rig that records the hashes it checks and the waits it is asked for, with an account holding
+/// `account_hash`, the timing floor `floor` and `spent` as the time that the hashing took.
+fn recording_rig(
+    floor: Option<Duration>,
+    spent: Duration,
+    account_hash: &str,
+) -> (super::doubles::Rig, Arc<super::doubles::RecordingHasher>) {
+    let hasher = Arc::new(super::doubles::RecordingHasher::default());
+    let rig = Parts {
+        users: test_support::users::InMemoryUsers::new().with(user(false, account_hash)),
+        passwords: Some(Arc::<super::doubles::RecordingHasher>::clone(&hasher)),
+        timing_floor: floor,
+        spent,
+        ..Parts::default()
+    }
+    .rig();
+    (rig, hasher)
+}
+
+#[tokio::test]
+async fn an_unknown_address_checks_the_dummy_and_waits_out_the_rest_of_the_floor() {
+    let (rig, hasher) = recording_rig(
+        Some(FLOOR),
+        Duration::from_millis(500),
+        &format!("plain:{PASSWORD}"),
+    );
+
+    let error = rig
+        .handler
+        .sign_in(&request("nobody@example.com", PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignInError::InvalidCredentials));
+    assert_eq!(hasher.checked(), [DUMMY]);
+    assert_eq!(rig.delay.slept(), [Duration::from_millis(1_500)]);
+}
+
+#[tokio::test]
+async fn a_wrong_password_of_an_argon_account_only_waits_out_the_rest_of_the_floor() {
+    let account = format!("plain:{PASSWORD}");
+    let (rig, hasher) = recording_rig(Some(FLOOR), Duration::from_millis(26), &account);
+
+    rig.handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+
+    assert_eq!(hasher.checked(), [account.as_str()]);
+    assert_eq!(rig.delay.slept(), [Duration::from_millis(1_974)]);
+}
+
+#[tokio::test]
+async fn a_wrong_password_of_a_bcrypt_account_checks_the_argon_dummy_and_never_waits() {
+    let (rig, hasher) = recording_rig(Some(FLOOR), Duration::ZERO, "$2y$15$stored-by-php");
+
+    rig.handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+
+    assert_eq!(hasher.checked(), ["$2y$15$stored-by-php", DUMMY]);
+    assert_eq!(rig.delay.slept().len(), 0);
+}
+
+#[tokio::test]
+async fn a_refusal_that_already_took_the_floor_does_not_wait() {
+    let (rig, _hasher) = recording_rig(Some(FLOOR), FLOOR, &format!("plain:{PASSWORD}"));
+
+    rig.handler
+        .sign_in(&request("nobody@example.com", PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert_eq!(rig.delay.slept().len(), 0);
+}
+
+#[tokio::test]
+async fn with_the_floor_off_an_unknown_address_costs_the_argon_dummy_only() {
+    let (rig, hasher) = recording_rig(None, Duration::ZERO, &format!("plain:{PASSWORD}"));
+
+    rig.handler
+        .sign_in(&request("nobody@example.com", PASSWORD, false))
+        .await
+        .unwrap_err();
+    rig.handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+
+    assert_eq!(hasher.checked(), [DUMMY, "plain:Passw0rd!"]);
+    assert_eq!(rig.delay.slept().len(), 0);
+}
+
+#[tokio::test]
+async fn a_correct_password_neither_checks_a_dummy_nor_waits() {
+    let account = format!("plain:{PASSWORD}");
+    let (rig, hasher) = recording_rig(Some(FLOOR), Duration::ZERO, &account);
+
+    rig.handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap();
+
+    assert_eq!(hasher.checked(), [account.as_str()]);
+    assert_eq!(rig.delay.slept().len(), 0);
+}
+
+#[tokio::test]
+async fn the_delay_of_the_process_reads_a_monotonic_clock_and_sleeps() {
+    use super::{Delay as _, TokioDelay};
+
+    let delay = TokioDelay;
+    let before = delay.now();
+
+    delay.sleep(Duration::from_millis(2)).await;
+
+    assert!(delay.now().duration_since(before) >= Duration::from_millis(2));
+}
+
+#[tokio::test]
+async fn the_lockout_is_asked_about_the_address_of_the_client() {
+    let rig = Parts::default().rig();
+
+    rig.handler
+        .sign_in(&request(EMAIL, "wrong", false))
+        .await
+        .unwrap_err();
+    rig.handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap();
+
+    assert!(
+        rig.lockout
+            .clients()
+            .iter()
+            .all(|client| client == "203.0.113.7")
+    );
+    assert_eq!(rig.lockout.clients().len(), 6);
+}
+
+#[tokio::test]
+async fn the_recording_hasher_hashes_and_judges_rehashing_as_the_plain_one_does() {
+    use user_domain::credential::PasswordHasher as _;
+
+    let hasher = super::doubles::RecordingHasher::default();
+
+    assert_eq!(hasher.hash("secret").await.unwrap(), "plain:secret");
+    assert!(hasher.needs_rehash("legacy:secret"));
+    assert!(!hasher.needs_rehash("plain:secret"));
+    assert_eq!(hasher.checked(), Vec::<String>::new());
 }

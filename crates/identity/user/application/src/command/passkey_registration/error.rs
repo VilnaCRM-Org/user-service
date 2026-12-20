@@ -3,6 +3,8 @@
 use user_domain::passkey::{PasskeyError, PasskeyEventsFailed, PasskeyStoreError};
 use user_domain::user::UserRepositoryError;
 
+use crate::step_up::StepUpError;
+
 /// A registration could not be started or completed.
 #[derive(Debug, thiserror::Error)]
 pub enum PasskeyRegistrationError {
@@ -12,6 +14,9 @@ pub enum PasskeyRegistrationError {
     /// The token names no account (`resolveAuthenticated`).
     #[error("Authentication required.")]
     Unauthenticated,
+    /// The step-up check refused the start: the sign-in is not recent.
+    #[error(transparent)]
+    StepUp(#[from] StepUpError),
     /// The challenge is unknown, claimed, expired, issued to another user or not of a
     /// registration.
     #[error("Invalid or expired passkey challenge.")]

@@ -109,3 +109,35 @@ fn a_failed_removal_and_a_missing_handler_are_the_500_problem_of_a_deletion() {
         assert_eq!((problem.status, problem.detail), (500, None));
     }
 }
+
+#[test]
+fn a_refused_step_up_is_the_problem_of_the_step_up_for_a_deletion() {
+    use crate::step_up::StepUpError;
+
+    let stale = of_delete(BusError::Handler(UserDeletionError::StepUp(
+        StepUpError::ReauthenticationRequired,
+    )));
+    let missing = of_delete(BusError::Handler(UserDeletionError::StepUp(
+        StepUpError::CodeRequired,
+    )));
+    let wrong = of_delete(BusError::Handler(UserDeletionError::StepUp(
+        StepUpError::CodeInvalid,
+    )));
+
+    assert_eq!(stale.status, 403);
+    assert_eq!(missing.status, 403);
+    assert_eq!(wrong.status, 401);
+}
+
+#[test]
+fn a_locked_second_factor_is_the_423_problem_of_a_deletion() {
+    use crate::step_up::StepUpError;
+
+    let locked = of_delete(BusError::Handler(UserDeletionError::StepUp(
+        StepUpError::TooManyAttempts {
+            retry_after: std::time::Duration::from_secs(60),
+        },
+    )));
+
+    assert_eq!(locked.status, 423);
+}

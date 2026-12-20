@@ -9,6 +9,7 @@
 use async_trait::async_trait;
 use oauth_domain::client::ClientId;
 use oauth_domain::repository::{CredentialsRevoker, OAuthStoreError};
+use oauth_domain::token::TokenId;
 use sqlx::{PgConnection, PgPool};
 
 use super::store_failed;
@@ -65,6 +66,28 @@ impl PgCredentialsRevoker {
         )
         .bind(user_identifier)
         .bind(client.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(found.unwrap_or_default())
+    }
+
+    async fn revoke_code(&self, code: &TokenId) -> Result<(), sqlx::Error> {
+        // The marker commits on its own before the revocation starts: a redemption that reads it
+        // after it stored its tokens either sees it, or the revocation that follows sees its tokens.
+        sqlx::query("UPDATE oauth2_authorization_codes SET replayed = TRUE WHERE identifier = $1")
+            .bind(code.as_str())
+            .execute(&self.pool)
+            .await?;
+        let mut transaction = self.pool.begin().await?;
+        revoke_of_authorization_code(&mut transaction, code).await?;
+        transaction.commit().await
+    }
+
+    async fn replayed(&self, code: &TokenId) -> Result<bool, sqlx::Error> {
+        let found: Option<bool> = sqlx::query_scalar(
+            "SELECT replayed FROM oauth2_authorization_codes WHERE identifier = $1",
+        )
+        .bind(code.as_str())
         .fetch_optional(&self.pool)
         .await?;
         Ok(found.unwrap_or_default())
@@ -148,6 +171,26 @@ async fn revoke_of_user_at_client(
     Ok(())
 }
 
+/// Revokes the refresh tokens that descend from the code `code` and, through them, their access
+/// tokens. A rotated refresh token carries the code of the token it replaced.
+async fn revoke_of_authorization_code(
+    transaction: &mut sqlx::PgTransaction<'_>,
+    code: &TokenId,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE oauth2_access_tokens SET revoked = TRUE WHERE identifier IN \
+         (SELECT access_token FROM oauth2_refresh_tokens WHERE authorization_code = $1)",
+    )
+    .bind(code.as_str())
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query("UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE authorization_code = $1")
+        .bind(code.as_str())
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
 async fn revoke_of_client(
     transaction: &mut sqlx::PgTransaction<'_>,
     client: &ClientId,
@@ -200,6 +243,18 @@ impl CredentialsRevoker for PgCredentialsRevoker {
         client: &ClientId,
     ) -> Result<i64, OAuthStoreError> {
         self.generation(user_identifier, client)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
+    async fn revoke_for_authorization_code(&self, code: &TokenId) -> Result<(), OAuthStoreError> {
+        self.revoke_code(code)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
+    async fn authorization_code_replayed(&self, code: &TokenId) -> Result<bool, OAuthStoreError> {
+        self.replayed(code)
             .await
             .map_err(|error| store_failed(&error))
     }

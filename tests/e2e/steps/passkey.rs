@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::world::AppWorld;
 
+pub(crate) mod management;
 pub(crate) mod registration;
 
 /// The body of the first step of a passkey sign-up with a field the contract does not have

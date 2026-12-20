@@ -2,7 +2,8 @@
 //!
 //! The delete operation is granted to `ROLE_USER` and to the owner of the record only. The record
 //! is read first, so a missing user is a 404 for any signed-in caller and another user's record a
-//! 403, as for the reads. The deletion removes the user, revokes its sessions and refresh tokens,
+//! 403, as for the reads. The owner then owes the step-up of a sensitive change: a recent sign-in
+//! and, when the account has two-factor authentication on, a code. The deletion removes the user, revokes its sessions and refresh tokens,
 //! runs the registered cleanups and writes `UserDeleted` to the outbox, all in one transaction.
 //! The avatar object is removed right after the commit, as the PHP handler does, and the subscribers
 //! of the event remove it again (a repeated delete is harmless) and clear the caches.
@@ -21,14 +22,27 @@ use user_domain::user::{EventContext, User, UserRepository, UserRepositoryError}
 use crate::command::upload_avatar::forget;
 use crate::deletion::UserDeletionCleanups;
 use crate::query::get_user::access::{owns, user_role};
+use crate::step_up::{StepUp, StepUpError};
 
 /// Deletes the user `id` for `caller`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct DeleteUser {
     /// The identifier as the client wrote it.
     pub id: String,
     /// Who asks; `None` is anonymous.
     pub caller: Option<Principal>,
+    /// The second-factor code, when the client sent it.
+    pub two_factor_code: Option<String>,
+}
+
+impl std::fmt::Debug for DeleteUser {
+    /// Prints who is deleted and leaves the code out of the log lines.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DeleteUser")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Command for DeleteUser {
@@ -45,6 +59,9 @@ pub enum UserDeletionError {
     /// The caller may not delete this record: it is anonymous, lacks the role or is not the owner.
     #[error("access denied")]
     Forbidden,
+    /// The step-up check refused the deletion.
+    #[error(transparent)]
+    StepUp(#[from] StepUpError),
     /// The user store could not answer.
     #[error("the user store is unavailable")]
     Unavailable(#[source] UserRepositoryError),
@@ -63,6 +80,8 @@ pub struct DeleteUserPorts {
     pub users: Arc<dyn UserRepository>,
     /// Removes the account in one transaction.
     pub remover: Arc<dyn AccountRemover>,
+    /// The step-up checks of the deletion.
+    pub step_up: StepUp,
     /// The cleanups of the other stories, run in that transaction.
     pub cleanups: UserDeletionCleanups,
     /// Keeps the images; the avatar of the deleted user is removed from it.
@@ -90,7 +109,7 @@ impl DeleteUserHandler {
 
     async fn delete(&self, command: DeleteUser) -> Result<(), UserDeletionError> {
         let caller = command.caller.as_ref();
-        user_role(caller).ok_or(UserDeletionError::Forbidden)?;
+        let principal = user_role(caller).ok_or(UserDeletionError::Forbidden)?;
         let mut user = self
             .ports
             .users
@@ -101,6 +120,10 @@ impl DeleteUserHandler {
         if !owns(caller, &user) {
             return Err(UserDeletionError::Forbidden);
         }
+        self.ports
+            .step_up
+            .assert_step_up(principal, &user, command.two_factor_code.as_deref())
+            .await?;
         let avatar = user.avatar_key().cloned();
         let now = self.ports.clock.now();
         user.delete(EventContext {

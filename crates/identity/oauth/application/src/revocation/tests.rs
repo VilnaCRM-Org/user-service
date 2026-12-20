@@ -57,6 +57,14 @@ impl CredentialsRevoker for Recorder {
     ) -> Result<i64, OAuthStoreError> {
         Ok(0)
     }
+
+    async fn revoke_for_authorization_code(&self, code: &TokenId) -> Result<(), OAuthStoreError> {
+        self.record(&format!("code {code}"), 0).map(drop)
+    }
+
+    async fn authorization_code_replayed(&self, _code: &TokenId) -> Result<bool, OAuthStoreError> {
+        Ok(false)
+    }
 }
 
 #[async_trait::async_trait]

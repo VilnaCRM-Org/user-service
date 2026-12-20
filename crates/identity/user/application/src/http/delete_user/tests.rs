@@ -15,6 +15,7 @@ use user_domain::user::UserRepositoryError;
 
 use super::router;
 use crate::command::delete_user::{DeleteUser, UserDeletionError};
+use crate::step_up::StepUpError;
 
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 
@@ -44,6 +45,16 @@ fn delete(path: &str, signed_in: bool) -> Request<Body> {
         builder = builder.extension(principal());
     }
     builder.body(Body::empty()).unwrap()
+}
+
+fn delete_with_body(body: &str) -> Request<Body> {
+    Request::builder()
+        .method(Method::DELETE)
+        .uri(format!("/users/{OWNER}"))
+        .header("content-type", "application/json")
+        .extension(principal())
+        .body(Body::from(body.to_owned()))
+        .unwrap()
 }
 
 async fn body_of(response: axum::response::Response) -> Vec<u8> {
@@ -166,5 +177,65 @@ fn the_route_documents_the_operation_of_the_contract() {
         .map(String::as_str)
         .collect();
     statuses.sort_unstable();
-    assert_eq!(statuses, ["204", "401", "403", "404", "500"]);
+    assert_eq!(statuses, ["204", "401", "403", "404", "423", "500"]);
+}
+
+#[tokio::test]
+async fn the_code_of_the_body_travels_in_the_command() {
+    let seen = async |body: &'static str, expected: Option<&'static str>| {
+        let bus = Arc::new(FakeCommandBus::handling(move |command: DeleteUser| {
+            assert_eq!(command.two_factor_code.as_deref(), expected);
+            Ok(())
+        }));
+        let response = app(Arc::clone(&bus))
+            .oneshot(delete_with_body(body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_eq!(bus.dispatched(), ["DeleteUser"]);
+    };
+
+    seen(r#"{"twoFactorCode":"123456"}"#, Some("123456")).await;
+    seen("", None).await;
+    seen("not json", None).await;
+}
+
+#[tokio::test]
+async fn a_refused_step_up_is_403_for_a_stale_sign_in_or_a_missing_code_and_401_for_a_wrong_code() {
+    let refusals: [(Outcome, StatusCode); 3] = [
+        (
+            || {
+                Err(UserDeletionError::StepUp(
+                    StepUpError::ReauthenticationRequired,
+                ))
+            },
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            || Err(UserDeletionError::StepUp(StepUpError::CodeRequired)),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            || Err(UserDeletionError::StepUp(StepUpError::CodeInvalid)),
+            StatusCode::UNAUTHORIZED,
+        ),
+    ];
+    for (outcome, status) in refusals {
+        let response = answering(outcome)
+            .oneshot(delete(&format!("/users/{OWNER}"), true))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), status);
+    }
+}
+
+#[test]
+fn the_route_documents_the_optional_second_factor_body() {
+    let (_router, document) = router::<Arc<dyn CommandBus>>().split_for_parts();
+    let document = serde_json::to_value(document).unwrap();
+    let operation = &document["paths"]["/users/{id}"]["delete"];
+
+    assert!(operation["requestBody"]["content"]["application/json"].is_object());
+    assert_ne!(operation["requestBody"]["required"], true);
 }

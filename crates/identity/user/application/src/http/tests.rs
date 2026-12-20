@@ -63,7 +63,7 @@ fn the_item_documents_its_identifier_and_the_statuses() {
 }
 
 #[test]
-fn only_an_inline_body_of_a_named_post_operation_is_made_optional() {
+fn only_an_inline_body_of_a_named_post_or_delete_operation_is_made_optional() {
     use utoipa::openapi::path::{OperationBuilder, PathItem};
     use utoipa::openapi::request_body::RequestBodyBuilder;
     use utoipa::openapi::{Ref, RefOr, Required};
@@ -99,13 +99,22 @@ fn only_an_inline_body_of_a_named_post_operation_is_made_optional() {
         ),
     );
 
-    let document = optional_bodies(router, &["/named", "/referenced", "/read"])
+    paths.insert(
+        "/removal".to_owned(),
+        PathItem::new(
+            utoipa::openapi::HttpMethod::Delete,
+            OperationBuilder::new().request_body(required()).build(),
+        ),
+    );
+
+    let document = optional_bodies(router, &["/named", "/referenced", "/read", "/removal"])
         .get_openapi()
         .clone();
     let document = serde_json::to_value(document).unwrap();
 
     assert!(document["paths"]["/named"]["post"]["requestBody"].is_object());
     assert!(document["paths"]["/named"]["post"]["requestBody"]["required"].is_null());
+    assert!(document["paths"]["/removal"]["delete"]["requestBody"]["required"].is_null());
     assert_eq!(
         document["paths"]["/read"]["get"]["requestBody"]["required"],
         true

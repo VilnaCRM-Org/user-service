@@ -121,6 +121,7 @@ pub(super) fn sign_up_state(
     })
 }
 
+pub(super) mod management;
 pub(super) mod registration;
 
 /// The store of the registered passkeys, over the pool of the adapters.

@@ -84,7 +84,8 @@ impl CompleteTwoFactorRequest {
 /// # Errors
 ///
 /// 415 for a body of another media type, 400 for a body that is not JSON, 422 for a body that breaks
-/// its rules, 401 for a pending session that is invalid or expired and for a wrong code.
+/// its rules, 401 for a pending session that is invalid or expired and for a wrong code, 423 while the second
+/// factor of the account is locked.
 #[utoipa::path(
     post,
     path = "/signin/2fa",
@@ -106,6 +107,7 @@ impl CompleteTwoFactorRequest {
         (status = 401, description = "Invalid or expired 2FA session/code"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
+        (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]

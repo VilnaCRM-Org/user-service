@@ -218,3 +218,40 @@ async fn a_requested_header_list_that_is_no_text_asks_for_nothing_unlisted() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers["access-control-allow-origin"], "http://localhost");
 }
+
+#[rstest]
+#[case("https://app\\.example\\.com", "https://app.example.com.evil.org")]
+#[case(
+    "https://app\\.example\\.com",
+    "https://evil.org/https://app.example.com"
+)]
+#[case(
+    "https://a\\.example\\.com|https://b\\.example\\.com",
+    "https://b.example.com.evil.org"
+)]
+#[tokio::test]
+async fn a_pattern_without_anchors_cannot_match_a_longer_origin(
+    #[case] pattern: &str,
+    #[case] origin: &str,
+) {
+    let (_status, headers) = call(pattern, with_origin(origin)).await;
+
+    assert!(!headers.contains_key("access-control-allow-origin"));
+}
+
+#[rstest]
+#[case("https://app\\.example\\.com", "https://app.example.com")]
+#[case(
+    "https://a\\.example\\.com|https://b\\.example\\.com",
+    "https://b.example.com"
+)]
+#[case("^https://app\\.example\\.com$", "https://app.example.com")]
+#[tokio::test]
+async fn an_unanchored_pattern_still_matches_the_whole_origin(
+    #[case] pattern: &str,
+    #[case] origin: &str,
+) {
+    let (_status, headers) = call(pattern, with_origin(origin)).await;
+
+    assert_eq!(headers["access-control-allow-origin"], origin);
+}

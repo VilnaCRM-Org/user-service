@@ -18,6 +18,12 @@
 {{- range $name, $value := .Values.config -}}
 {{- $_ := set $env $name (toString $value) -}}
 {{- end -}}
+{{- /* Without the networks of the gateway the service reads the address of the gateway as the client, and every rate limit acts on it. */ -}}
+{{- if has .Values.appEnv (list "prod" "test") -}}
+{{- if not (trim (toString (get $env "GATEWAY_TRUSTED_CIDRS"))) -}}
+{{- fail (printf "config.GATEWAY_TRUSTED_CIDRS is required when appEnv is %s: the network of the gateway pods, for example 10.42.0.0/16 on k3s (docs/operations.md)" .Values.appEnv) -}}
+{{- end -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

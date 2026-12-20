@@ -6,6 +6,7 @@ use user_domain::user::User;
 use super::StepUpError;
 use super::doubles::{recent, step_up};
 use crate::command::regenerate_recovery_codes::SUDO_MODE_TTL;
+use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
     CODE, ENCRYPTED, MemoryStore, USER_ID, caller, user_record,
 };
@@ -149,5 +150,40 @@ fn the_errors_carry_the_php_messages() {
     assert_eq!(
         StepUpError::CodeInvalid.to_string(),
         "Invalid two-factor code."
+    );
+}
+
+#[tokio::test]
+async fn ten_wrong_codes_lock_the_second_factor_of_the_account_for_the_step_up_too() {
+    let checks = recent();
+    let user = user(true);
+
+    for _attempt in 0..9 {
+        let result = checks.assert_second_factor(&user, Some("000000")).await;
+        assert!(matches!(result, Err(StepUpError::CodeInvalid)));
+    }
+    let locking = checks.assert_second_factor(&user, Some("000000")).await;
+    let correct = checks.assert_second_factor(&user, Some(CODE)).await;
+
+    assert!(matches!(
+        locking,
+        Err(StepUpError::TooManyAttempts { retry_after }) if retry_after == Duration::from_mins(15)
+    ));
+    assert!(matches!(correct, Err(StepUpError::TooManyAttempts { .. })));
+}
+
+#[test]
+fn a_locked_second_factor_is_a_step_up_error_of_its_own() {
+    let error = StepUpError::from(TwoFactorError::TooManyAttempts {
+        retry_after: Duration::from_secs(5),
+    });
+
+    assert!(matches!(
+        error,
+        StepUpError::TooManyAttempts { retry_after } if retry_after == Duration::from_secs(5)
+    ));
+    assert_eq!(
+        error.to_string(),
+        "Too many two-factor attempts. Try again later."
     );
 }

@@ -54,14 +54,24 @@ impl DeletionTransaction for PgDeletionTransaction {
 #[derive(Debug, Clone)]
 pub struct PgAccountRemover {
     pool: PgPool,
-    cache: CachedUserRepository,
+    cache: Option<CachedUserRepository>,
 }
 
 impl PgAccountRemover {
     /// The remover over `pool`; `cache` forgets the keys of a removed user.
     #[must_use]
     pub const fn new(pool: PgPool, cache: CachedUserRepository) -> Self {
-        Self { pool, cache }
+        Self {
+            pool,
+            cache: Some(cache),
+        }
+    }
+
+    /// The remover of a process that has no cache (the reaper): the entries that the cache holds
+    /// for a removed user are display-only and expire by their time to live.
+    #[must_use]
+    pub const fn uncached(pool: PgPool) -> Self {
+        Self { pool, cache: None }
     }
 
     async fn run(
@@ -83,7 +93,9 @@ impl PgAccountRemover {
             .commit()
             .await
             .map_err(|error| unavailable(&error))?;
-        self.cache.forget(&removal.user, None).await;
+        if let Some(cache) = &self.cache {
+            cache.forget(&removal.user, None).await;
+        }
         Ok(())
     }
 

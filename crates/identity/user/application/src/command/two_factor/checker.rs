@@ -17,6 +17,7 @@ use user_domain::two_factor::{TotpVerifier, TwoFactorStore};
 use user_domain::user::User;
 
 use super::error::TwoFactorError;
+use super::lockout::SecondFactorLockout;
 
 /// What the check reads and writes.
 #[derive(Debug, Clone)]
@@ -31,6 +32,8 @@ pub struct CheckerPorts {
     pub hasher: Arc<dyn RecoveryCodeHasher>,
     /// The time.
     pub clock: Arc<dyn Clock>,
+    /// Counts the wrong codes of the account and locks its second factor.
+    pub lockout: SecondFactorLockout,
 }
 
 /// Which kind of code was spent.
@@ -102,12 +105,29 @@ impl CodeChecker {
     /// Checks `code` and spends a TOTP time step, but not a recovery code: the caller wins the right
     /// to spend that first (the pending step of a sign-in) and calls [`Self::spend`] only then.
     ///
+    /// The wrong codes of the account are counted across every caller (security finding SEC-32):
+    /// the one that reaches the limit locks the second factor of the account, and while it is locked
+    /// no code is looked at. A correct code forgets the count.
+    ///
     /// # Errors
     ///
     /// [`TwoFactorError::CodeInvalid`] for a code of neither shape, a wrong code, a time step
-    /// that was spent and a recovery code that is unknown or used; [`TwoFactorError::Failed`]
-    /// when a store or the hasher fails.
+    /// that was spent and a recovery code that is unknown or used;
+    /// [`TwoFactorError::TooManyAttempts`] while the second factor of the account is locked, and for
+    /// the wrong code that locks it; [`TwoFactorError::Failed`] when a store or the hasher fails.
     pub async fn verify(&self, user: &User, code: &str) -> Result<Accepted, TwoFactorError> {
+        self.ports.lockout.assert_open(user.id()).await?;
+        match self.accept(user, code).await {
+            Ok(accepted) => {
+                self.ports.lockout.forgiven(user.id()).await;
+                Ok(accepted)
+            }
+            Err(TwoFactorError::CodeInvalid) => Err(self.ports.lockout.refused(user.id()).await?),
+            Err(other) => Err(other),
+        }
+    }
+
+    async fn accept(&self, user: &User, code: &str) -> Result<Accepted, TwoFactorError> {
         if is_totp_code(code) {
             self.consume_totp(user, code).await?;
             Ok(Accepted::Totp)

@@ -27,6 +27,12 @@ pub enum StepUpError {
     /// The code is wrong, replayed or used up.
     #[error("Invalid two-factor code.")]
     CodeInvalid,
+    /// Too many wrong codes of the account: its second factor is locked.
+    #[error("Too many two-factor attempts. Try again later.")]
+    TooManyAttempts {
+        /// How long the client should wait.
+        retry_after: std::time::Duration,
+    },
     /// The session store or a two-factor store failed.
     #[error("the step-up check failed")]
     Failed(#[source] TwoFactorError),
@@ -42,6 +48,9 @@ impl From<TwoFactorError> for StepUpError {
     fn from(error: TwoFactorError) -> Self {
         match error {
             TwoFactorError::CodeInvalid => Self::CodeInvalid,
+            TwoFactorError::TooManyAttempts { retry_after } => {
+                Self::TooManyAttempts { retry_after }
+            }
             other @ (TwoFactorError::AuthenticationRequired
             | TwoFactorError::AccessDenied
             | TwoFactorError::AlreadyEnabled

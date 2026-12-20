@@ -26,10 +26,16 @@ group! {
             "Max-Age of the cookie of a remember-me session";
         lockout_max_attempts: u32 = "SIGNIN_LOCKOUT_MAX_ATTEMPTS" "signin-lockout-max-attempts", Fallback::Value("20"), read::int(1..=1_000_000),
             "Failed sign-ins inside the window that lock the account";
+        lockout_account_max_attempts: u32 = "SIGNIN_LOCKOUT_ACCOUNT_MAX_ATTEMPTS" "signin-lockout-account-max-attempts", Fallback::Value("100"), read::int(1..=1_000_000),
+            "Failed sign-ins of one account from every client network together, inside the window, that lock it for everyone";
         lockout_duration: Duration = "SIGNIN_LOCKOUT_SECONDS" "signin-lockout-seconds", Fallback::Value("900"), read::seconds(1..=31_536_000),
             "Seconds a locked account stays locked";
         lockout_attempt_window: Duration = "SIGNIN_LOCKOUT_ATTEMPT_WINDOW_SECONDS" "signin-lockout-attempt-window-seconds", Fallback::Value("3600"), read::seconds(1..=31_536_000),
             "Seconds a failed sign-in counts towards the lockout";
+        two_factor_lockout_max_attempts: u32 = "TWO_FACTOR_LOCKOUT_MAX_ATTEMPTS" "two-factor-lockout-max-attempts", Fallback::Value("10"), read::int(1..=1_000_000),
+            "Wrong second-factor codes of one account, across its pending sign-ins, step-up checks and disabling of the factor, inside the window, that lock its second factor";
+        two_factor_lockout_duration: Duration = "TWO_FACTOR_LOCKOUT_SECONDS" "two-factor-lockout-seconds", Fallback::Value("900"), read::seconds(1..=31_536_000),
+            "Seconds a wrong second-factor code counts from the first one, and seconds the second factor of the account stays locked (423 with Retry-After)";
         password_hash_memory_kib: u32 = "PASSWORD_HASH_MEMORY_KIB" "password-hash-memory-kib", Fallback::Value("19456"), read::int(8..=1_048_576),
             "Argon2id memory cost, in KiB, of every new password hash (OWASP: 19456); a hash of other parameters, such as a bcrypt hash of the PHP service, is replaced at the next sign-in";
         password_hash_iterations: u32 = "PASSWORD_HASH_ITERATIONS" "password-hash-iterations", Fallback::Value("2"), read::int(1..=16),
@@ -38,6 +44,8 @@ group! {
             "Argon2id lanes of every new password hash (OWASP: 1)";
         password_hash_max_waiters: u32 = "PASSWORD_HASH_MAX_WAITERS" "password-hash-max-waiters", Fallback::Value("0"), read::int(0..=1_000_000),
             "Password hashes that may wait for a free CPU before the next one is refused with a 503 and Retry-After; 0 is 64 times the CPUs (about 1.7 s of waiting at the default cost)";
+        password_legacy_timing_floor: Duration = "PASSWORD_LEGACY_TIMING_FLOOR_MS" "password-legacy-timing-floor-ms", Fallback::Value("2500"), read::millis(0..=10_000),
+            "Milliseconds a refused sign-in takes at least, so that an address without an account (or an account with an Argon2id hash) takes as long as an account that still has a bcrypt hash of the PHP service (about 2.3 s at cost 15); the rest is waited out without a CPU; 0 switches it off once no bcrypt hash is left";
         jwt_private_key_file: String = "JWT_PRIVATE_KEY_FILE" "jwt-private-key-file", Fallback::Value("/run/secrets/jwt/private.pem"), read::non_empty,
             "Path of the mounted PEM private key that signs the access tokens";
         jwt_public_key_file: String = "JWT_PUBLIC_KEY_FILE" "jwt-public-key-file", Fallback::Value("/run/secrets/jwt/public.pem"), read::non_empty,

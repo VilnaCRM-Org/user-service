@@ -42,3 +42,28 @@ fn a_failed_dependency_is_a_500_without_a_challenge() {
     assert_eq!(rejection.into_problem().status, 500);
     assert!(!response.headers().contains_key(WWW_AUTHENTICATE));
 }
+
+#[test]
+fn a_locked_second_factor_is_a_423_with_retry_after_and_no_challenge() {
+    let rejection = of_complete(&CompleteTwoFactorError::Locked {
+        retry_after: std::time::Duration::from_mins(15),
+    });
+
+    let response = rejection.clone().into_response();
+    let problem = rejection.into_problem();
+    assert_eq!(problem.status, 423);
+    assert_eq!(
+        problem.detail.as_deref(),
+        Some("Too many two-factor attempts. Try again later.")
+    );
+    assert_eq!(problem.code(), Some("TWO_FACTOR_TOO_MANY_ATTEMPTS"));
+    assert_eq!(response.headers()["retry-after"], "900");
+    assert!(!response.headers().contains_key(WWW_AUTHENTICATE));
+}
+
+#[test]
+fn the_other_refusals_carry_no_retry_after() {
+    let response = of_complete(&CompleteTwoFactorError::CodeInvalid).into_response();
+
+    assert!(!response.headers().contains_key("retry-after"));
+}

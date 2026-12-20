@@ -158,6 +158,37 @@ def _():
     assert r.json["public_key"]["user"]["name"] == u.email or r.json["public_key"]["user"]["id"]
 
 
+def _age_session(u, seconds=400):
+    sid = decode_unverified(u.access)["sid"]
+    psql(f"update auth_sessions set created_at = now() - interval '{seconds} seconds' where id::text='{sid}'")
+
+
+@case("PK-010", "Register options need a recent sign-in (SEC-06)", A, "security", "P1", "Signed-in user whose sign-in is older than 300 s.", "Age the session; POST register/options; sign in again and POST again.", "403 'Re-authentication required.' and no challenge stored; after a new sign-in 200.")
+def _():
+    u = login()
+    _age_session(u)
+    expect_problem(post("/api/passkeys/register/options", {}, token=u.access), 403)
+    assert not psql(f"select 1 from passkey_challenges where user_id='{u.id}'")
+    login(u)
+    expect(post("/api/passkeys/register/options", {}, token=u.access), 200)
+
+
+@case("PK-011", "The list of passkeys is private and never shows a key (SEC-06)", A, "security", "P1", "Two signed-in users.", "GET /api/passkeys without a token and with each token.", "401 without a token; 200 [] for a user without passkeys.")
+def _():
+    expect_problem(get("/api/passkeys"), 401)
+    r = expect(get("/api/passkeys", token=login().access), 200)
+    assert r.json == [], r.json
+
+
+@case("PK-012", "A passkey that does not exist answers 404 after the step-up (SEC-06)", A, "security", "P1", "Signed-in user.", "DELETE /api/passkeys/{id} for an unknown id, with a recent and with a stale sign-in.", "404 problem+json (no oracle) with a recent sign-in, 403 with a stale one.")
+def _():
+    u = login()
+    i = str(uuid.uuid4())
+    expect_problem(call("DELETE", f"/api/passkeys/{i}", token=u.access), 404)
+    _age_session(u)
+    expect_problem(call("DELETE", f"/api/passkeys/{i}", token=u.access), 403)
+
+
 @case("PK-009", "Passkey sign-in does not count toward the lockout and does not bypass it (PHP parity)", A, "security", "P2", "A locked user.", "Lock an account; request sign-in options.", "Options still 200 (no enumeration); completion cannot be exercised without an authenticator.")
 def _():
     u = register(confirm=True)

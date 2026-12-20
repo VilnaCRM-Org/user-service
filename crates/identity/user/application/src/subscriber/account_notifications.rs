@@ -28,7 +28,7 @@ use user_domain::user::{
 pub const SUBSCRIBER: &str = "account_notifications";
 
 /// The event types that can produce a notification.
-pub const EVENT_TYPES: [&str; 10] = [
+pub const EVENT_TYPES: [&str; 11] = [
     PasswordChanged::EVENT_TYPE,
     "user.password_reset_confirmed",
     EmailChanged::EVENT_TYPE,
@@ -39,10 +39,14 @@ pub const EVENT_TYPES: [&str; 10] = [
     "oauth.social_identity_linked",
     "oauth.social_identity_unlinked",
     PASSKEY_REGISTERED,
+    PASSKEY_REMOVED,
 ];
 
 /// The type of the event of a registered passkey.
 const PASSKEY_REGISTERED: &str = "user.passkey_registered";
+
+/// The type of the event of a removed passkey.
+const PASSKEY_REMOVED: &str = "user.passkey_removed";
 
 /// The revocation reason that the password change reports already.
 const PASSWORD_CHANGE_REASON: &str = "password_change";
@@ -100,6 +104,7 @@ fn describe(event_type: &str, data: &Value) -> Option<Notice> {
         "oauth.social_identity_linked" => social(data, "user.account.social_identity_linked"),
         "oauth.social_identity_unlinked" => social(data, "user.account.social_identity_unlinked"),
         PASSKEY_REGISTERED => Some(Notice::plain("user.account.passkey_registered")),
+        PASSKEY_REMOVED => Some(Notice::plain("user.account.passkey_removed")),
         _ => None,
     }
 }

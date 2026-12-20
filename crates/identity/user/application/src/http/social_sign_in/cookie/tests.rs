@@ -15,7 +15,7 @@ fn the_cookie_is_written_as_symfony_writes_it() {
 
     assert_eq!(
         header,
-        "oauth_flow_binding=abc; expires=Wed, 01 Jan 2025 00:10:00 GMT; Max-Age=600; path=/api/auth/social; secure; httponly; samesite=lax"
+        "__Host-oauth_flow_binding=abc; expires=Wed, 01 Jan 2025 00:10:00 GMT; Max-Age=600; path=/; secure; httponly; samesite=lax"
     );
 }
 

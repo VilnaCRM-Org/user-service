@@ -11,15 +11,19 @@
     reason = "cucumber fixes the step signature: the world arrives by mutable reference"
 )]
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use cucumber::{given, then};
 use serde_json::{Value, json};
 use shared_domain::Clock as _;
+use shared_domain::port::kv::KeyValueStore;
 use time::OffsetDateTime;
 use user_domain::credential::RecoveryCodeHasher as _;
+use user_domain::lockout::second_factor::{SecondFactorGuard as _, SecondFactorPolicy};
 use user_domain::user::normalize_email;
 use user_infrastructure::crypto::Argon2RecoveryCodeHasher;
+use user_infrastructure::lockout::second_factor::KeyValueSecondFactorGuard;
 
 use crate::steps::auth_gate::SECRET;
 use crate::steps::sign_in::{DEFAULT_TOTP_SECRET, TIMING_SAMPLES, totp_code};
@@ -243,6 +247,20 @@ fn failed_attempts_recorded(world: &mut AppWorld, attempts: u32, email: String) 
         attempts.to_string(),
     );
     world.sign_in.email = Some(email);
+}
+
+#[given(expr = "{int} wrong second-factor codes have been recorded for email {string}")]
+async fn wrong_second_factor_codes_recorded(world: &mut AppWorld, count: u32, email: String) {
+    let id = id_of(world, &email).await;
+    let kv: Arc<dyn KeyValueStore> =
+        Arc::<test_support::kv::FakeKeyValueStore>::clone(&world.fakes().kv);
+    let guard = KeyValueSecondFactorGuard::new(kv, SecondFactorPolicy::default());
+    for _attempt in 0..count {
+        guard
+            .record_failure(&id)
+            .await
+            .expect("the wrong code is recorded");
+    }
 }
 
 // Disabling and confirming.

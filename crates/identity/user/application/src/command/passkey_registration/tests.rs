@@ -9,6 +9,9 @@ use super::doubles::{
 };
 use super::{PasskeyRegistrationError, PasskeyRegistrationFailure};
 use crate::command::passkey_sign_up::doubles::StartedWith;
+use crate::command::two_factor::doubles::MemoryStore;
+use crate::step_up::StepUpError;
+use crate::step_up::doubles::step_up;
 use test_support::users::InMemoryUsers;
 
 const OTHER_USER: &str = "00000000-0000-0000-0000-000000000009";
@@ -43,6 +46,56 @@ async fn the_first_step_stores_a_registration_challenge_bound_to_the_user() {
     assert_eq!(stored.context.email.as_deref(), Some("ann@example.com"));
     assert_eq!(stored.context.display_name.as_deref(), Some("AB"));
     assert_eq!(stored.context.initials, None);
+}
+
+#[tokio::test]
+async fn the_first_step_needs_a_recent_sign_in_and_stores_nothing_without_it() {
+    for session_age in [Some(Duration::from_secs(301)), None] {
+        let rig = Parts {
+            step_up: step_up(session_age, MemoryStore::default(), false),
+            ..Parts::default()
+        }
+        .rig();
+
+        let error = rig
+            .handler
+            .start(Some(&signed_in(USER_ID)))
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                PasskeyRegistrationError::StepUp(StepUpError::ReauthenticationRequired)
+            ),
+            "{error:?}"
+        );
+        assert_eq!(rig.challenges.len(), 0);
+        assert!(rig.verifier.started.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_failing_session_store_fails_the_first_step() {
+    let rig = Parts {
+        step_up: step_up(Some(Duration::from_secs(10)), MemoryStore::default(), true),
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .start(Some(&signed_in(USER_ID)))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            error,
+            PasskeyRegistrationError::StepUp(StepUpError::Failed(_))
+        ),
+        "{error:?}"
+    );
 }
 
 #[tokio::test]

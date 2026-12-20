@@ -100,6 +100,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           description: Validation error
+        '423':
+          description: The second factor of the account is locked after too many wrong codes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
           content:
@@ -144,7 +150,7 @@ paths:
       tags:
       - Authentication
       summary: Set up two-factor authentication
-      description: Generates a TOTP secret and provisioning URI for the authenticated user.
+      description: 'Generates a TOTP secret and provisioning URI for the authenticated user. Requires a recent sign-in: an older session answers 403, `Re-authentication required.`'
       operationId: setup_2fa_http
       requestBody:
         description: The new EmptyResponse resource
@@ -166,7 +172,7 @@ paths:
         '401':
           description: Authentication required
         '403':
-          description: The token does not hold the user role
+          description: The token does not hold the user role, or the sign-in is not recent
           content:
             application/problem+json:
               schema:
@@ -262,7 +268,7 @@ paths:
           type: string
           pattern: ^[^\u0000]+$
         example: state-123
-      - name: oauth_flow_binding
+      - name: __Host-oauth_flow_binding
         in: cookie
         description: The flow-binding cookie that the initiate redirect set; a callback without it is rejected as missing parameters.
         required: true
@@ -321,6 +327,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/SocialRejectionProblem'
+        '423':
+          description: Account temporarily locked after failed sign-ins; `Retry-After` carries the wait.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SocialProblem'
         '500':
           description: Internal server error
           content:
@@ -636,6 +648,40 @@ paths:
                 $ref: '#/components/schemas/Problem'
       security:
       - {}
+  /api/passkeys:
+    get:
+      tags:
+      - Authentication
+      summary: List the passkeys of the authenticated user
+      description: Returns the id, the label and the dates of the passkeys of the authenticated user, the oldest first. The public key and the counter are never returned.
+      operationId: passkey_list_http
+      responses:
+        '200':
+          description: The passkeys of the user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PasskeyOutput'
+        '401':
+          description: Authentication required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/passkeys/register/complete:
     post:
       tags:
@@ -701,7 +747,7 @@ paths:
       tags:
       - Authentication
       summary: Start authenticated passkey registration
-      description: Creates WebAuthn public key creation options for the authenticated user.
+      description: 'Creates WebAuthn public key creation options for the authenticated user. Requires a recent sign-in: an older session answers 403, `Re-authentication required.`'
       operationId: passkey_register_options_http
       requestBody:
         description: The new EmptyResponse resource
@@ -737,6 +783,12 @@ paths:
           description: Invalid request payload
         '401':
           description: Authentication required
+        '403':
+          description: Re-authentication required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
           content:
@@ -1029,6 +1081,67 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       security: []
+  /api/passkeys/{id}:
+    delete:
+      tags:
+      - Authentication
+      summary: Remove a passkey of the authenticated user
+      description: Removes a passkey of the authenticated user. Requires a recent sign-in (an older session answers 403, `Re-authentication required.`) and, when two-factor authentication is enabled, a valid `twoFactorCode` in the optional JSON body (a missing code answers 403, a wrong one 401, `Invalid two-factor code.`). A passkey that the user does not have, another user's included, answers 404. The last way to sign in of an account without a known password cannot be removed (409).
+      operationId: passkey_delete_http
+      parameters:
+      - name: id
+        in: path
+        description: Passkey identifier, as the list answers it.
+        required: true
+        schema:
+          type: string
+          pattern: ^[^\u0000]+$
+        example: 018dd6ba-e901-7a8c-b27d-65d122caca6d
+      requestBody:
+        description: Second factor, required when two-factor authentication is enabled.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpBody'
+      responses:
+        '204':
+          description: Passkey removed
+        '401':
+          description: Authentication required or invalid two-factor code
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access denied, re-authentication required or two-factor code required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Passkey not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The last way to sign in cannot be removed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '423':
+          description: The second factor of the account is locked after too many wrong codes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/reset-password:
     post:
       tags:
@@ -1195,6 +1308,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           description: Validation error
+        '423':
+          description: The second factor of the account is locked after too many wrong codes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
           content:
@@ -1334,6 +1453,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
+        '423':
+          description: The second factor of the account is locked after too many wrong codes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SocialLinkProblem'
         '429':
           description: RFC 7807 problem response.
           content:
@@ -1771,6 +1896,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
+        '423':
+          description: The second factor of the account is locked after too many wrong codes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '429':
           description: Too many requests
           content:
@@ -1787,7 +1918,7 @@ paths:
       tags:
       - User
       summary: Removes the User resource.
-      description: Removes the User resource.
+      description: Removes the User resource. Requires a recent sign-in (older than the sudo-mode window answers 403, `Re-authentication required.`) and, when two-factor authentication is enabled, a valid `twoFactorCode` in the optional JSON body (a missing code answers 403, a wrong one 401, `Invalid two-factor code.`).
       operationId: api_users_id_delete
       parameters:
       - name: id
@@ -1798,6 +1929,12 @@ paths:
           type: string
           format: uuid
         example: 018dd6ba-e901-7a8c-b27d-65d122caca6d
+      requestBody:
+        description: Second factor, required when two-factor authentication is enabled.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpBody'
       responses:
         '204':
           description: User resource deleted
@@ -1808,13 +1945,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '403':
-          description: Access denied
+          description: Access denied, re-authentication required or two-factor code required
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: User not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '423':
+          description: The second factor of the account is locked after too many wrong codes
           content:
             application/problem+json:
               schema:
@@ -1895,6 +2038,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
+        '423':
+          description: The second factor of the account is locked after too many wrong codes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '429':
           description: Too many requests
           content:
@@ -2343,6 +2492,34 @@ components:
         twoFactorEnabled:
           type: boolean
           description: Whether two-factor authentication is on.
+    PasskeyOutput:
+      type: object
+      description: One passkey of the caller.
+      required:
+      - id
+      - label
+      - createdAt
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+          description: When the passkey was registered.
+          example: 2027-01-01T00:00:00Z
+        id:
+          type: string
+          description: The identifier of the passkey, which the removal takes.
+          example: 018dd6ba-e901-7a8c-b27d-65d122caca6d
+        label:
+          type: string
+          description: The name of the passkey.
+          example: Phone
+        lastUsedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: When the passkey last signed in; absent for a passkey that never did.
+          example: 2027-01-02T00:00:00Z
     Problem:
       type: object
       description: An RFC 9457 problem document in the shape API Platform renders.
@@ -2496,6 +2673,18 @@ components:
         type:
           type: string
           description: '`/errors/422`.'
+    StepUpBody:
+      type: object
+      description: The body of a call that needs a second factor.
+      properties:
+        twoFactorCode:
+          type:
+          - string
+          - 'null'
+          description: |-
+            The current code of the authenticator app, or a recovery code; required when the account
+            has two-factor authentication on.
+          example: '123456'
     User.ConfirmUserDto.jsonMergePatch:
       type: object
       description: The body of a confirmation.

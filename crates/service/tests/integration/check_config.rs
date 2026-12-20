@@ -485,3 +485,112 @@ fn a_failed_write_of_the_help_exits_1() {
 
     assert_eq!(output.status.code(), Some(1));
 }
+
+#[rstest]
+#[case::no_ssl_mode(
+    "DATABASE_URL",
+    "postgres://app:integration-test-password@127.0.0.1:5432/app",
+    "must set sslmode=require, verify-ca or verify-full in prod"
+)]
+#[case::ssl_disabled(
+    "DATABASE_URL",
+    "postgres://app:integration-test-password@127.0.0.1:5432/app?sslmode=disable",
+    "must set sslmode=require, verify-ca or verify-full in prod"
+)]
+#[case::cleartext_valkey(
+    "VALKEY_URL",
+    "redis://127.0.0.1:6379/0",
+    "must be a rediss:// URL in prod"
+)]
+#[case::cleartext_lockout_valkey(
+    "VALKEY_LOCKOUT_URL",
+    "redis://127.0.0.1:6379/1",
+    "must be a rediss:// URL in prod"
+)]
+#[case::cleartext_smtp(
+    "SMTP_ENCRYPTION",
+    "none",
+    "must be starttls or tls in prod: the relay is never reached in cleartext"
+)]
+#[case::plaintext_kafka(
+    "KAFKA_SECURITY_PROTOCOL",
+    "plaintext",
+    "must be ssl or sasl_ssl in prod: the brokers are never reached in cleartext"
+)]
+#[case::http_object_store(
+    "AVATAR_S3_ENDPOINT",
+    "http://minio.example.com:9000",
+    "must be an https:// URL in prod: the credentials and the avatars never cross the network in cleartext"
+)]
+#[case::implicit_consent(
+    "OAUTH_AUTHORIZE_IMPLICIT_CONSENT",
+    "1",
+    "must be off in prod: every authorization request is granted without the consent of the user"
+)]
+fn production_refuses_a_cleartext_connection_and_an_implicit_consent(
+    #[case] variable: &str,
+    #[case] value: &str,
+    #[case] reason: &str,
+) {
+    let scratch = Scratch::new();
+    let variables = valid_with(&[(variable, value)]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), "");
+    assert_eq!(stderr(&output), format!("{variable}: {reason}\n"));
+}
+
+#[test]
+fn production_accepts_the_encrypted_transports_and_sasl_over_tls() {
+    let scratch = Scratch::new();
+    let variables = valid_with(&[
+        (
+            "DATABASE_URL",
+            "postgres://app:integration-test-password@127.0.0.1:5432/app?sslmode=verify-full",
+        ),
+        ("KAFKA_SECURITY_PROTOCOL", "sasl_ssl"),
+        ("KAFKA_SASL_MECHANISM", "SCRAM-SHA-512"),
+        ("KAFKA_SASL_USERNAME", "user-service"),
+        ("KAFKA_SASL_PASSWORD", "integration-test-kafka-password"),
+        ("SMTP_ENCRYPTION", "tls"),
+    ]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(stdout(&output), "configuration OK\n");
+}
+
+#[test]
+fn production_sasl_over_tls_needs_its_mechanism_user_and_password() {
+    let scratch = Scratch::new();
+    let variables = valid_with(&[("KAFKA_SECURITY_PROTOCOL", "sasl_ssl")]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "KAFKA_SASL_MECHANISM: must be PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512 with a SASL protocol\n"
+    );
+}
+
+#[test]
+fn development_keeps_the_cleartext_defaults_and_the_implicit_consent() {
+    let scratch = Scratch::new();
+    let variables = valid_with(&[
+        ("APP_ENV", "dev"),
+        ("DATABASE_URL", "postgres://app:local@127.0.0.1:5432/app"),
+        ("VALKEY_URL", "redis://127.0.0.1:6379/0"),
+        ("SMTP_ENCRYPTION", "none"),
+        ("KAFKA_SECURITY_PROTOCOL", "plaintext"),
+        ("AVATAR_S3_ENDPOINT", "http://127.0.0.1:9000"),
+        ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "1"),
+    ]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(0));
+}

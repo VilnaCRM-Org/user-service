@@ -39,6 +39,7 @@ impl DeleteUserMutation {
         let command = DeleteUser {
             id: id.to_owned(),
             caller: ctx.data_opt::<Principal>().cloned(),
+            two_factor_code: input.two_factor_code,
         };
         commands
             .dispatch(command)

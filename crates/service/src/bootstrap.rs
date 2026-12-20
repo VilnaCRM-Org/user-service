@@ -253,8 +253,8 @@ impl Adapters {
             config,
             config.valkey.lockout_url().to_owned(),
         )?);
-        let sign_in = SignInPorts::new(pool.clone(), lockout_store, config);
-        let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), config)?;
+        let sign_in = SignInPorts::new(pool.clone(), Arc::clone(&lockout_store), config);
+        let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), lockout_store, config)?;
         let social = SocialPorts::new(pool.clone(), Arc::<ValkeyStore>::clone(&valkey), config)?;
         let buckets: Arc<dyn TokenBucketStore> = valkey;
         let kafka = config
@@ -305,6 +305,9 @@ impl Adapters {
     /// Keeps the lockout counters in `store`, which a test replaces by a store of its clock.
     #[must_use]
     pub fn with_lockout_store(mut self, config: &Config, store: Arc<dyn KeyValueStore>) -> Self {
+        self.two_factor = self
+            .two_factor
+            .with_lockout_store(Arc::clone(&store), config);
         self.sign_in = self.sign_in.with_lockout_store(store, config);
         self
     }
@@ -476,18 +479,28 @@ fn create_user_batch_handler(
     )
 }
 
-/// The handler of the deletion of an account. A story that keeps rows of a user registers its
-/// [`user_application::deletion::UserDeletionCleanup`] on the registry it is built with.
+/// The cleanups that run when an account is removed, whoever removes it.
+///
+/// The deletion by its owner and the reaper of unconfirmed accounts share them. A story that keeps
+/// rows of a user registers its
+/// [`user_application::deletion::UserDeletionCleanup`] here.
+#[must_use]
+pub fn deletion_cleanups() -> UserDeletionCleanups {
+    UserDeletionCleanups::new()
+        .with(Arc::new(PasswordResetTokensCleanup))
+        .with(Arc::new(EmailChangeRequestsCleanup))
+        .with(Arc::new(SocialIdentityCleanup))
+        .with(Arc::new(OAuthCredentialsCleanup))
+        .with(Arc::new(PasskeyCredentialsCleanup))
+}
+
+/// The handler of the deletion of an account.
 fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandler {
     DeleteUserHandler::new(DeleteUserPorts {
         users: Arc::clone(&adapters.users),
         remover: Arc::clone(&adapters.account_remover),
-        cleanups: UserDeletionCleanups::new()
-            .with(Arc::new(PasswordResetTokensCleanup))
-            .with(Arc::new(EmailChangeRequestsCleanup))
-            .with(Arc::new(SocialIdentityCleanup))
-            .with(Arc::new(OAuthCredentialsCleanup))
-            .with(Arc::new(PasskeyCredentialsCleanup)),
+        step_up: profile::step_up(adapters),
+        cleanups: deletion_cleanups(),
         store: Arc::clone(&adapters.avatars.store),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
@@ -724,6 +737,7 @@ pub fn router_with_consent(
     let social_sign_in = social::state(&adapters, config);
     let passkey_sign_up = passkey::sign_up_state(&adapters, &metrics, config)?;
     let passkey_registration = passkey::registration::state(&adapters, config)?;
+    let passkey_management = passkey::management::state(&adapters, config)?;
     let passkey_sign_in = passkey::sign_in_state(&adapters, config)?;
     let rate_limit = rate_limit_state(&adapters, config)?;
     let oauth = oauth::state_of(&adapters, config, consent);
@@ -753,6 +767,7 @@ pub fn router_with_consent(
         sign_out_all: sign_out_all_state,
         passkey_sign_up,
         passkey_registration,
+        passkey_management,
         passkey_sign_in,
     };
     let schema = graphql_schema(&state, schema_ports, config);

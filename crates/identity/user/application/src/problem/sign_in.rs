@@ -56,8 +56,9 @@ impl SignInRejection {
     }
 }
 
-/// The whole seconds of `wait`, rounded up and never zero.
-fn seconds(wait: Duration) -> u64 {
+/// The whole seconds of `wait`, rounded up and never zero: the value of a `Retry-After` header.
+#[must_use]
+pub fn retry_after_seconds(wait: Duration) -> u64 {
     wait.as_secs()
         .saturating_add(u64::from(wait.subsec_nanos() > 0))
         .max(1)
@@ -71,7 +72,7 @@ impl IntoResponse for SignInRejection {
         if let Some(wait) = retry_after {
             response
                 .headers_mut()
-                .insert(RETRY_AFTER, HeaderValue::from(seconds(wait)));
+                .insert(RETRY_AFTER, HeaderValue::from(retry_after_seconds(wait)));
         }
         if challenge {
             response

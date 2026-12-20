@@ -97,13 +97,13 @@ fn a_client_with_a_secret_is_confidential() {
 }
 
 #[test]
-fn a_client_without_grants_supports_every_grant() {
+fn a_client_without_grants_supports_no_grant() {
     let client = client();
 
     assert!(
         Grant::ALL
             .into_iter()
-            .all(|grant| client.supports_grant(grant))
+            .all(|grant| !client.supports_grant(grant))
     );
 }
 

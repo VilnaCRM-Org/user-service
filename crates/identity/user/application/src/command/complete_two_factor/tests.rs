@@ -7,7 +7,9 @@ use super::doubles::{Failing, PENDING_ID, Parts, Rig, request, step};
 use super::{CompleteTwoFactorError, CompleteTwoFactorFailure, Completed, warning_for};
 use crate::command::sign_in::SignInFailure;
 use crate::command::two_factor::TwoFactorError;
-use crate::command::two_factor::doubles::{CODE, ENCRYPTED, STEP, USER_ID, now, user_record};
+use crate::command::two_factor::doubles::{
+    CODE, ENCRYPTED, MemoryGuard, STEP, USER_ID, now, user_record,
+};
 
 fn user_id() -> Uuid {
     Uuid::parse(USER_ID).unwrap()
@@ -505,4 +507,94 @@ async fn a_store_that_fails_to_spend_a_recovery_code_fails_the_completion() {
 async fn the_doubles_answer_the_operations_that_the_completion_never_uses() {
     test_support::exercise::session_store(&super::doubles::PendingSessions::default()).await;
     test_support::exercise::user_repository(&super::doubles::UnavailableUsers).await;
+}
+
+/// A rig whose account locks its second factor after `limit` wrong codes, with the pending steps
+/// `pending-1` to `pending-3` of the account.
+fn rig_with_three_steps(limit: u32) -> Rig {
+    let mut parts = Parts::pending(false);
+    parts.guard = MemoryGuard::new(limit);
+    let rig = parts.rig();
+    for id in ["pending-2", "pending-3"] {
+        let mut step = step(false);
+        step.id = id.to_owned();
+        rig.sessions.pending.lock().unwrap().push(step);
+    }
+    rig
+}
+
+async fn complete_step(
+    rig: &Rig,
+    step: &str,
+    code: &str,
+) -> Result<Completed, CompleteTwoFactorError> {
+    rig.handler.complete(&request(step, code)).await
+}
+
+#[tokio::test]
+async fn wrong_codes_across_pending_steps_lock_the_second_factor_of_the_account() {
+    let rig = rig_with_three_steps(3);
+
+    let first = complete_step(&rig, "pending-1", "000000").await;
+    let second = complete_step(&rig, "pending-2", "000000").await;
+    let locking = complete_step(&rig, "pending-3", "000000").await;
+    let correct = complete_step(&rig, "pending-1", CODE).await;
+
+    assert!(matches!(first, Err(CompleteTwoFactorError::CodeInvalid)));
+    assert!(matches!(second, Err(CompleteTwoFactorError::CodeInvalid)));
+    assert!(matches!(
+        locking,
+        Err(CompleteTwoFactorError::Locked { retry_after }) if retry_after == Duration::from_mins(15)
+    ));
+    assert!(matches!(
+        correct,
+        Err(CompleteTwoFactorError::Locked { .. })
+    ));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    assert_eq!(*rig.store.last_step.lock().unwrap(), None);
+    assert_eq!(rig.queue.messages.lock().unwrap().len(), 1);
+    let reasons: Vec<_> = kinds(&rig)
+        .into_iter()
+        .map(|(_kind, reason)| reason)
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            Some("invalid_code"),
+            Some("invalid_code"),
+            Some("locked"),
+            Some("locked")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_correct_code_on_any_step_forgets_the_wrong_codes_of_the_account() {
+    let rig = rig_with_three_steps(3);
+    complete_step(&rig, "pending-1", "000000")
+        .await
+        .unwrap_err();
+    complete_step(&rig, "pending-2", "000000")
+        .await
+        .unwrap_err();
+
+    complete_step(&rig, "pending-3", CODE).await.unwrap();
+
+    assert_eq!(rig.guard.failures(), 0);
+    assert!(!rig.guard.is_set());
+}
+
+#[tokio::test]
+async fn the_error_of_the_lock_has_a_stable_code() {
+    assert_eq!(
+        CompleteTwoFactorError::LOCKED_CODE,
+        "TWO_FACTOR_TOO_MANY_ATTEMPTS"
+    );
+    let error = CompleteTwoFactorError::Locked {
+        retry_after: Duration::from_secs(1),
+    };
+    assert_eq!(
+        error.to_string(),
+        "Too many two-factor attempts. Try again later."
+    );
 }

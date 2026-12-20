@@ -97,9 +97,9 @@ impl RedirectUri {
 
 /// An OAuth client.
 ///
-/// The lists follow League: an empty list of grants allows every enabled grant and an empty list
-/// of scopes allows every scope, while a client with no redirect URI matches none. A client with
-/// no secret is public.
+/// An empty list of grants allows no grant (League allowed every one; an operator now lists the
+/// grants of a client), an empty list of scopes allows every scope, and a client with no redirect
+/// URI matches none. A client with no secret is public.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Client {
     /// The identifier.
@@ -110,7 +110,7 @@ pub struct Client {
     pub secret: Option<ClientSecretHash>,
     /// The registered redirect URIs.
     pub redirect_uris: Vec<RedirectUri>,
-    /// The grants the client may use; empty means all.
+    /// The grants the client may use; empty means none.
     pub grants: Vec<Grant>,
     /// The scopes the client may ask for; empty means all.
     pub scopes: Vec<Scope>,
@@ -166,7 +166,7 @@ impl Client {
     /// Whether the client may use `grant`.
     #[must_use]
     pub fn supports_grant(&self, grant: Grant) -> bool {
-        self.grants.is_empty() || self.grants.contains(&grant)
+        self.grants.contains(&grant)
     }
 
     /// Whether the client may ask for `scope`.

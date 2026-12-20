@@ -206,7 +206,12 @@ impl ConfirmPasswordResetHandler {
     }
 
     async fn forget_failures(&self, email: &str) {
-        if let Err(error) = self.ports.lockout.clear(&normalize_email(email)).await {
+        if let Err(error) = self
+            .ports
+            .lockout
+            .clear_account(&normalize_email(email))
+            .await
+        {
             report_unlocked(&error);
         }
     }

@@ -200,11 +200,12 @@ pub(crate) fn confidential() -> Client {
         Some(ClientSecretHash::parse(DIGEST_OF_SECRET).unwrap()),
     )
     .with_redirect_uris(vec![RedirectUri::parse("https://example.com").unwrap()])
+    .with_grants(Grant::ALL.to_vec())
 }
 
 /// A public client `PublicId`.
 pub(crate) fn public() -> Client {
-    Client::new(client_id("PublicId"), "Browser".to_owned(), None)
+    Client::new(client_id("PublicId"), "Browser".to_owned(), None).with_grants(Grant::ALL.to_vec())
 }
 
 /// A confidential client restricted to the grant and the scope given.

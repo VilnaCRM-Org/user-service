@@ -9,6 +9,8 @@ Runbooks for operating the service and for maintaining the repository that hosts
 - [Dependency loss and timeouts](#dependency-loss-and-timeouts)
 - [Logs and request ids](#logs-and-request-ids)
 - [Shutdown sequence](#shutdown-sequence)
+- [Transport security, Kafka ACLs and the gateway network](#transport-security-kafka-acls-and-the-gateway-network)
+- [OAuth clients: grants](#oauth-clients-grants)
 - [Canary release and post-deploy gate](#canary-release-and-post-deploy-gate)
 - [Toolchain update procedure](#toolchain-update-procedure)
 - [Tool-version review](#tool-version-review)
@@ -172,7 +174,7 @@ The configuration rejects a start in which the request timeout is not above the 
 
 ### Valkey lost
 
-Valkey holds the sign-in lockout counters. A password sign-in or a passkey sign-in that cannot read or write them answers 503 with a `Retry-After` header of one second and opens no session, whatever the credentials: an account is never signed in without its failures being counted, and a wrong password is never counted as nothing. Registration, reads and every other route do not depend on Valkey. When the store is back the counters start from what it holds: after a flush, 19 failures do not lock an account and the 20th does (`SIGNIN_LOCKOUT_MAX_ATTEMPTS`, default 20).
+Valkey holds the sign-in lockout counters. A password sign-in or a passkey sign-in that cannot read or write them answers 503 with a `Retry-After` header of one second and opens no session, whatever the credentials: an account is never signed in without its failures being counted, and a wrong password is never counted as nothing. Registration, reads and every other route do not depend on Valkey. When the store is back the counters start from what it holds: after a flush, 19 failures do not lock an account and the 20th does (`SIGNIN_LOCKOUT_MAX_ATTEMPTS`, default 20). The lock is per account and client network at that count; the account as a whole locks at `SIGNIN_LOCKOUT_ACCOUNT_MAX_ATTEMPTS` (default 100). The check of a second-factor code (the second step of a sign-in, the step-up checks and the disabling of the factor) keeps the count of wrong codes of the account in the same store (`TWO_FACTOR_LOCKOUT_MAX_ATTEMPTS`, default 10 inside `TWO_FACTOR_LOCKOUT_SECONDS`, default 900); when the store cannot answer, that check fails closed with a 500 problem before the code is looked at, and a code is never spent unchecked.
 
 ### Kafka lost
 
@@ -258,9 +260,47 @@ The subscriber `account_notifications` of `service consume` turns the account ev
 | `user.two_factor_enabled`, `user.two_factor_disabled` | `user.account.two_factor_enabled`, `user.account.two_factor_disabled` | always |
 | `user.all_sessions_revoked` | `user.account.all_sessions_revoked`, `params` `reason` and `revokedCount` | at least one session was revoked and the reason is not `password_change` |
 | `oauth.social_identity_linked`, `oauth.social_identity_unlinked` | `user.account.social_identity_linked`, `user.account.social_identity_unlinked`, `params` `provider` | always |
-| `user.passkey_registered` | `user.account.passkey_registered` | always; `data` holds the code only |
+| `user.passkey_registered`, `user.passkey_removed` | `user.account.passkey_registered`, `user.account.passkey_removed` | always; `data` holds the code only |
+| none: the check of a second-factor code queues the record itself | `user.account.two_factor_locked`, `params` `lockSeconds` | the wrong code that locks the second factor of the account (`TWO_FACTOR_LOCKOUT_MAX_ATTEMPTS`); once per lock |
 
-`ACCOUNT_NOTIFICATIONS_ENABLED=false` (the default) is a kill switch: the subscriber still consumes the events and writes nothing. Keep it off until notification-service filters by `userId`. A queue failure is a transient error of the message (retried, then parked in the dead-letter topic); a request never waits for it. The social link and unlink codes and the passkey code are an addition of the rewrite: PHP told the owner of the social changes by e-mail only and wrote nothing for a registered passkey.
+`ACCOUNT_NOTIFICATIONS_ENABLED=false` (the default) is a kill switch: the subscriber still consumes the events and writes nothing. Keep it off until notification-service filters by `userId`. A queue failure is a transient error of the message (retried, then parked in the dead-letter topic); a request never waits for it. The social link and unlink codes and the passkey codes are an addition of the rewrite: PHP told the owner of the social changes by e-mail only and wrote nothing for a registered or removed passkey (PHP had no way to remove one).
+
+## Transport security, Kafka ACLs and the gateway network
+
+**Cleartext is refused in production** (SEC-08, SEC-17). `service serve` and every worker command refuse to start with `APP_ENV=prod` when a connection they use is not encrypted: `DATABASE_URL` without `sslmode=require`, `verify-ca` or `verify-full`; `VALKEY_URL` or `VALKEY_LOCKOUT_URL` with `redis://`; `SMTP_ENCRYPTION=none`; `KAFKA_SECURITY_PROTOCOL` `plaintext` or `sasl_plaintext`; an `http://` `AVATAR_S3_ENDPOINT` with the s3 driver. There is no switch for it. The production values of the chart (`values-prod.yaml`) set `KAFKA_SECURITY_PROTOCOL=sasl_ssl` with `SCRAM-SHA-512` on the TLS listener (9093, also the `networkPolicy.egress.kafka` port), `SMTP_ENCRYPTION=starttls` on port 587; the sealed `DATABASE_URL` and `VALKEY_URL` of the environment must carry `sslmode=require` (or stricter) and `rediss://`. The platform must offer these listeners: the brokers a TLS listener with SASL, Valkey a TLS port, the SMTP relay STARTTLS, PgBouncer and PostgreSQL TLS. Adapt `KAFKA_BOOTSTRAP_SERVERS` and the port of the policy when the platform names them otherwise. `docker-compose.prod.yml` defaults `KAFKA_SECURITY_PROTOCOL` to `ssl` and `SMTP_ENCRYPTION` to `starttls`; its `DATABASE_URL` and `VALKEY_URL` come from the environment file and must follow the same rules. `service migrate` takes no `APP_ENV`; the chart sets `sslmode=require` in the URL of the migrate Job (`migrate.database.sslMode`).
+
+**Kafka ACLs.** The topics are in `deploy/kafka/topics.yaml`; the repository does not create ACLs, and this list is documentation for the platform team (it was not applied or tested here). For the principal of `KAFKA_SASL_USERNAME` (`User:user-service`) grant:
+
+| Resource | Operations | Used by |
+| --- | --- | --- |
+| topic `user.events.v1` | `Write`, `Describe` | `outbox-relay`, `redrive` (back to the original topic) |
+| topic `notifications` | `Write`, `Describe` | `outbox-relay` (the records of `account_notifications`) |
+| topic `user.events.v1` | `Read`, `Describe` | `consume` |
+| topic `user.events.v1.retry` | `Read`, `Write`, `Describe` | `consume` |
+| topic `user.events.v1.dlq` | `Read`, `Write`, `Describe` | `consume` (parks), `redrive` (reads) |
+| group `user-service` and `user-service.redrive` (`KAFKA_CONSUMER_GROUP` and `<group>.redrive`; one prefixed ACL on `user-service`) | `Read` | `consume`, `redrive` |
+| cluster | `Describe` | the readiness probe (the metadata request) |
+
+Topic creation is not an ACL of the service: the topic Job of the chart (`deploy/kafka/topics.yaml`) runs with the platform's own admin credentials.
+
+**The gateway network** (SEC-09). The chart refuses to render with `appEnv` `prod` or `test` unless `config.GATEWAY_TRUSTED_CIDRS` is set, because without it the service reads the address of the gateway as the client address and every rate limit acts on the gateway. `values-prod.yaml` and `values-test.yaml` set `10.42.0.0/16`, the default pod network of k3s, where the gateway pods of the `gateway` namespace run; only they reach the API port (`networkPolicy.ingress.gateway`). It is a placeholder that the deployer must check: replace it with the pod CIDR of the gateway when the cluster uses another network, and narrow it to the gateway pods when the CNI gives them a range of their own (`kubectl -n gateway get pods -o wide`).
+
+**Implicit consent** (SEC-14). `OAUTH_AUTHORIZE_IMPLICIT_CONSENT=1` makes the authorization endpoint grant every request of a signed-in user without a consent screen. Production refuses to start with it; the test environment of the cluster (`appEnv: test`) and the compose QA stack keep it because their end-to-end scenarios have no consent screen to click.
+
+## OAuth clients: grants
+
+A client in `oauth2_clients` may use only the grants in its `grants` column (a JSON list of `authorization_code`, `client_credentials` and `refresh_token`). An empty list, `[]`, or NULL means **no grant at all**: the authorization endpoint and the token endpoint refuse such a client with `invalid_client`. The PHP service (League) treated an empty list as every grant; the Rust service does not, and no migration fills the column in, so nothing is granted implicitly.
+
+Before an upgrade, list the clients that have no grants and set the ones they need:
+
+```sql
+SELECT identifier, name FROM oauth2_clients WHERE grants IS NULL OR grants = '[]'::jsonb;
+UPDATE oauth2_clients SET grants = '["client_credentials"]'::jsonb WHERE identifier = '<client id>';
+```
+
+A client that is created by SQL, by the `seed-oauth-client` command of the fixtures image (test, Schemathesis and load environments only) or by a test fixture names its grants in the statement. The list of scopes keeps its meaning: an empty list allows every scope.
+
+When an authorization code is redeemed a second time, the token endpoint answers `invalid_grant` and revokes the refresh tokens that were issued from the code, the tokens rotated from them and their access tokens (RFC 6749 section 4.1.2, RFC 9700 section 4.5). The link is `oauth2_refresh_tokens.authorization_code`; a token that was issued before the column existed has none and is not revoked this way.
 
 ## Canary release and post-deploy gate
 

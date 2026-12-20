@@ -18,7 +18,7 @@ use body::DisableTwoFactorBody;
 /// # Errors
 ///
 /// 415 for a body of another media type, 401 for a wrong code, 403 when two-factor authentication is
-/// off, 422 for a body that breaks its rules.
+/// off, 422 for a body that breaks its rules, 423 while the second factor of the account is locked.
 #[utoipa::path(
     post,
     path = "/2fa/disable",
@@ -41,6 +41,7 @@ use body::DisableTwoFactorBody;
         (status = 403, description = "2FA is not enabled"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
+        (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]

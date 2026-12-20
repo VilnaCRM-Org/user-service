@@ -6,12 +6,13 @@ use user_domain::social::{
     LinkContext, SocialFlowError, SocialIdentity, SocialIdentityError, SocialProvider,
     UnlinkedSocialIdentity,
 };
+use user_domain::user::UserRecord;
 
 use super::doubles::{PROVIDER_ID, Parts};
 use super::{RESULT_LINKED, SocialLinkError};
 use crate::command::social_sign_in::doubles::FlowFault;
 use crate::command::two_factor::doubles::{
-    FoundSession, MemoryStore, SESSION_ID, USER_ID, caller, now, session_aged,
+    FoundSession, MemoryStore, SESSION_ID, USER_ID, caller, now, session_aged, user_record,
 };
 use crate::step_up::StepUpError;
 use crate::step_up::doubles::step_up;
@@ -133,6 +134,43 @@ async fn start_for_a_user_that_is_gone_is_refused() {
         .unwrap_err();
 
     assert!(matches!(error, SocialLinkError::UserNotFound));
+}
+
+fn unconfirmed(mut parts: Parts) -> Parts {
+    parts.users = InMemoryUsers::new().with(UserRecord {
+        confirmed: false,
+        ..user_record(false, None)
+    });
+    parts
+}
+
+#[tokio::test]
+async fn start_refuses_an_unconfirmed_account_and_stores_no_state() {
+    let rig = unconfirmed(Parts::github()).rig();
+
+    let error = rig
+        .handler
+        .start(&caller(), "github", "uri", None)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SocialLinkError::AccountUnconfirmed));
+    assert!(rig.flows.started.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn complete_refuses_an_account_that_is_not_confirmed() {
+    let rig = unconfirmed(Parts::github()).rig();
+
+    let result = rig
+        .handler
+        .complete(&context(), "github", "c", "v")
+        .await
+        .unwrap();
+
+    assert_eq!(result, "account_unconfirmed");
+    assert!(rig.identities.identities.lock().unwrap().is_empty());
+    assert_eq!(rig.events.types().len(), 0);
 }
 
 #[tokio::test]
@@ -475,6 +513,10 @@ async fn complete_answers_the_other_failures_as_errors() {
 fn only_the_refusals_of_the_flow_have_a_result_code() {
     assert_eq!(SocialLinkError::SessionMissing.result_code(), None);
     assert_eq!(SocialLinkError::UserNotFound.result_code(), None);
+    assert_eq!(
+        SocialLinkError::AccountUnconfirmed.result_code(),
+        Some("account_unconfirmed")
+    );
     assert_eq!(
         SocialLinkError::StepUp(StepUpError::CodeInvalid).result_code(),
         None

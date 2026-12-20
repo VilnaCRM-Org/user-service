@@ -221,6 +221,23 @@ async fn a_client_that_may_not_use_the_authorization_code_grant_is_refused() {
 }
 
 #[tokio::test]
+async fn a_client_without_any_grant_is_refused_at_the_authorization_endpoint() {
+    let client = public_client().with_grants(Vec::new());
+    let server = server_of(vec![client]);
+
+    let error = error_of(
+        server
+            .endpoint
+            .authorize(&request("PublicId", ""), &owner())
+            .await,
+    );
+
+    assert_eq!(error, OAuthError::invalid_client());
+    assert_eq!(error.redirect(), None);
+    assert!(server.codes.stored.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_client_that_lists_the_authorization_code_grant_is_served() {
     let client = confidential().with_grants(vec![Grant::AuthorizationCode]);
     let server = server_of(vec![client]);

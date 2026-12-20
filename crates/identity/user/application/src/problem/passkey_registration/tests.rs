@@ -4,6 +4,7 @@ use user_domain::user::UserRepositoryError;
 
 use super::{body_rejected, of_passkey_registration};
 use crate::command::passkey_registration::{PasskeyRegistrationError, PasskeyRegistrationFailure};
+use crate::step_up::StepUpError;
 
 #[rstest]
 #[case(PasskeyRegistrationError::Forbidden, 403, "Access Denied.")]
@@ -11,6 +12,11 @@ use crate::command::passkey_registration::{PasskeyRegistrationError, PasskeyRegi
     PasskeyRegistrationError::Unauthenticated,
     401,
     "Authentication required."
+)]
+#[case(
+    PasskeyRegistrationError::StepUp(StepUpError::ReauthenticationRequired),
+    403,
+    "Re-authentication required."
 )]
 #[case(
     PasskeyRegistrationError::InvalidChallenge,
