@@ -3,9 +3,10 @@
 //! The token is consumed first with one conditional update, so of several parallel confirmations
 //! exactly one gets the user and the others read the row again to say why they lost. The password
 //! of the user is then replaced with an update by identifier, which never re-creates an account
-//! that was deleted in between. The registered hooks run on the same connection, every session and
-//! refresh token of the user is revoked, and the outbox rows and the mail intents are written
-//! before the commit. The cache keys of the user are forgotten after the commit.
+//! that was deleted in between. The other reset tokens of the user, a pending e-mail change and the
+//! pending second steps of a sign-in are ended in the same transaction. The registered hooks run
+//! on the same connection, every session and refresh token of the user is revoked, and the outbox
+//! rows and the mail intents are written before the commit. The cache keys of the user are forgotten after the commit.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -22,7 +23,8 @@ use user_domain::password_reset::{
     PasswordResetToken, ResetTransaction, TokenRefusal, check,
 };
 
-use super::password_reset_tokens::{consume, find};
+use super::email_change_requests::withdraw_on;
+use super::password_reset_tokens::{consume, find, invalidate_for_user};
 use super::sessions::revoke_on;
 use crate::cache::CachedUserRepository;
 
@@ -141,6 +143,11 @@ impl PgPasswordResetConfirmer {
     ) -> Result<u64, Failure> {
         Self::take_token(transaction.connection(), confirmation).await?;
         Self::replace_password(transaction.connection(), confirmation).await?;
+        Self::end_stale_state(
+            transaction.connection(),
+            &confirmation.user.id().to_string(),
+        )
+        .await?;
         for hook in hooks {
             hook.reset(transaction, &confirmation.user)
                 .await
@@ -178,16 +185,30 @@ impl PgPasswordResetConfirmer {
         connection: &mut PgConnection,
         confirmation: &PasswordResetConfirmation,
     ) -> Result<(), Failure> {
-        let changed =
-            sqlx::query("UPDATE users SET password = $2, has_password = TRUE WHERE id = $1")
-                .bind(confirmation.user.id().as_uuid())
-                .bind(confirmation.user.password_hash())
-                .execute(connection)
-                .await?
-                .rows_affected();
+        let changed = sqlx::query(
+            "UPDATE users SET password = $2, has_password = TRUE, pending_email = NULL \
+                 WHERE id = $1",
+        )
+        .bind(confirmation.user.id().as_uuid())
+        .bind(confirmation.user.password_hash())
+        .execute(connection)
+        .await?
+        .rows_affected();
         if changed == 0 {
             return Err(Failure::UserGone);
         }
+        Ok(())
+    }
+
+    /// Ends what the old password left behind: the other reset tokens of the user, the pending
+    /// e-mail change and the pending second steps of a sign-in started with the old password.
+    async fn end_stale_state(connection: &mut PgConnection, user_id: &str) -> Result<(), Failure> {
+        invalidate_for_user(connection, user_id).await?;
+        withdraw_on(connection, user_id).await?;
+        sqlx::query("DELETE FROM pending_two_factor WHERE user_id = $1")
+            .bind(user_id)
+            .execute(connection)
+            .await?;
         Ok(())
     }
 

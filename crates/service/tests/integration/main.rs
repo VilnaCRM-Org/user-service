@@ -25,6 +25,8 @@ mod migrations;
 #[cfg(test)]
 mod oauth_deletion;
 #[cfg(test)]
+mod oauth_revocation;
+#[cfg(test)]
 mod oauth_token;
 #[cfg(test)]
 mod panic;

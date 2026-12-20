@@ -265,3 +265,110 @@ async fn a_database_without_the_tables_fails_both_revocations(pool: PgPool) {
             .is_err()
     );
 }
+
+/// The user of the first pair of the seed at the second client, with a token, a code and a
+/// refresh token of their own.
+async fn seed_user_at_other_client(store: &Store) {
+    store
+        .access
+        .save(&access_token("t-c", "beta", Some("ann@example.com")))
+        .await
+        .unwrap();
+    store
+        .codes
+        .save(&code("c-c", "beta", Some("ann@example.com")))
+        .await
+        .unwrap();
+    store
+        .refresh
+        .save(
+            &refresh_token("r-c", Some("t-c"))
+                .with_owner(client_id("beta"), Some("ann@example.com".to_owned())),
+        )
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_user_at_a_client_leaves_the_user_at_other_clients_and_other_users(
+    pool: PgPool,
+) {
+    let store = store(&pool);
+    seed(&store).await;
+    seed_user_at_other_client(&store).await;
+    orphan_refresh_tokens(&store, &pool).await;
+    // The access tokens went with the orphaning; the other pair keeps the rows it needs.
+    store
+        .access
+        .save(&access_token("t-c", "beta", Some("ann@example.com")))
+        .await
+        .unwrap();
+
+    store
+        .revoker
+        .revoke_for_user_and_client("ann@example.com", &client_id("alpha"))
+        .await
+        .unwrap();
+
+    assert!(refresh_revoked(&store, "r-a").await);
+    assert!(refresh_revoked(&store, "r-none").await);
+    assert!(!refresh_revoked(&store, "r-b").await);
+    assert!(!refresh_revoked(&store, "r-c").await);
+    assert!(
+        !store
+            .codes
+            .find(&token_id("c-c"))
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked
+    );
+    assert!(
+        store
+            .codes
+            .find(&token_id("c-a"))
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_user_at_a_client_revokes_its_access_tokens_and_only_those(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+    seed_user_at_other_client(&store).await;
+
+    store
+        .revoker
+        .revoke_for_user_and_client("ann@example.com", &client_id("alpha"))
+        .await
+        .unwrap();
+
+    let access = async |id: &'static str| {
+        store
+            .access
+            .find(&token_id(id))
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked
+    };
+    assert!(access("t-a").await);
+    assert!(!access("t-b").await);
+    assert!(!access("t-c").await);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_user_at_a_client_fails_when_the_database_does(pool: PgPool) {
+    let store = store(&pool);
+    pool.close().await;
+
+    let result = store
+        .revoker
+        .revoke_for_user_and_client("ann@example.com", &client_id("alpha"))
+        .await;
+
+    assert!(result.is_err());
+}

@@ -24,6 +24,7 @@ use user_infrastructure::persistence::sign_out::PgSessionSignOut;
 
 use super::{Adapters, BootstrapError, argon2_hasher};
 use crate::config::Config;
+use crate::oauth_revocation::account_revocation;
 
 /// The driven ports of the sign-in.
 #[derive(Debug, Clone)]
@@ -68,7 +69,9 @@ impl SignInPorts {
     pub fn new(pool: PgPool, store: Arc<dyn KeyValueStore>, config: &Config) -> Self {
         Self {
             sessions: Arc::new(PgSessionStore::new(pool.clone())),
-            sign_out: Arc::new(PgSessionSignOut::new(pool)),
+            sign_out: Arc::new(
+                PgSessionSignOut::new(pool).with_credentials_revocation(account_revocation()),
+            ),
             lockout: Arc::new(KeyValueLockoutStore::new(store, lockout_policy(config))),
             passwords: super::password_hasher(config),
             dummy_hash: dummy_hash(config),

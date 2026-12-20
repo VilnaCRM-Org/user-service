@@ -4,10 +4,13 @@ use sqlx::{PgPool, Row as _};
 use user_domain::session::{
     RevocationReason, RevokedCount, SessionSignOut as _, SessionStore as _, SignOutError,
 };
-use user_infrastructure::persistence::{PgSessionSignOut, PgSessionStore};
+use user_domain::user::UserRepository as _;
+use user_infrastructure::persistence::{
+    CredentialsRevocation, PgSessionSignOut, PgSessionStore, PgUserRepository,
+};
 
 use crate::sessions::{session, token};
-use crate::support::{at, id};
+use crate::support::{RecordingRevoker, at, id, record};
 
 fn message(number: u128) -> OutboxMessage {
     OutboxMessage {
@@ -188,4 +191,78 @@ async fn a_database_that_fails_is_a_store_error(pool: PgPool) {
 
     assert!(matches!(one, SignOutError::Store(_)));
     assert!(matches!(all, SignOutError::Store(_)));
+}
+
+async fn stored_ann(pool: &PgPool) {
+    PgUserRepository::new(pool.clone())
+        .save(&user_domain::user::User::restore(record(
+            1,
+            "ann@example.com",
+        )))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn signing_out_everywhere_asks_for_the_credentials_of_the_address_of_the_user(pool: PgPool) {
+    stored_ann(&pool).await;
+    let revoker = RecordingRevoker::new();
+    let sign_out = PgSessionSignOut::new(pool.clone()).with_credentials_revocation(
+        CredentialsRevocation::through(std::sync::Arc::<RecordingRevoker>::clone(&revoker)),
+    );
+
+    sign_out
+        .sign_out_all(
+            &id(1).to_string(),
+            at(20),
+            RevocationReason::UserInitiated,
+            &|_| Ok(vec![message(1)]),
+        )
+        .await
+        .unwrap();
+    sign_out
+        .sign_out_all(
+            &id(2).to_string(),
+            at(20),
+            RevocationReason::UserInitiated,
+            &|_| Ok(Vec::new()),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(revoker.seen(), ["ann@example.com"]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_revoker_that_fails_rolls_the_sign_out_of_every_session_back(pool: PgPool) {
+    stored_ann(&pool).await;
+    let store = PgSessionStore::new(pool.clone());
+    store
+        .insert_session(&session("s1", &id(1).to_string()))
+        .await
+        .unwrap();
+    let sign_out = PgSessionSignOut::new(pool.clone())
+        .with_credentials_revocation(CredentialsRevocation::through(RecordingRevoker::failing()));
+
+    let error = sign_out
+        .sign_out_all(
+            &id(1).to_string(),
+            at(20),
+            RevocationReason::UserInitiated,
+            &|_| Ok(vec![message(1)]),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignOutError::Event(_)));
+    assert!(
+        store
+            .find_session("s1", at(30))
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked_at
+            .is_none()
+    );
+    assert_eq!(outbox_rows(&pool).await, 0);
 }

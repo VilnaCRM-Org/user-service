@@ -20,6 +20,7 @@ use user_domain::email_change::{
     Applied, Claim, EmailChangeError, EmailChangeRequest, EmailChangeStore as _, EventsFailed,
     RequestKind, RequestedChange, Settlement, Writes,
 };
+use user_domain::password_reset::PasswordResetStore as _;
 use user_domain::session::SessionStore as _;
 use user_domain::user::{User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
@@ -175,6 +176,40 @@ async fn the_confirmation_replaces_the_address_confirms_the_account_and_clears_t
         count(&pool, "SELECT COUNT(*) FROM mail_deliveries").await,
         1
     );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_confirmation_spends_the_outstanding_reset_tokens_and_the_cancellation_keeps_them(
+    pool: PgPool,
+) {
+    pending(&pool, 3).await;
+    let resets = crate::password_reset_tokens::store(&pool);
+    resets
+        .issue(&crate::password_reset_tokens::issue(1, 'c'))
+        .await
+        .unwrap();
+    resets
+        .issue(&crate::password_reset_tokens::issue(2, 'd'))
+        .await
+        .unwrap();
+    let unused = "SELECT COUNT(*) FROM password_reset_tokens WHERE is_used = FALSE";
+
+    settle(&pool, &claim(RequestKind::Cancel, 'b', 100))
+        .await
+        .unwrap();
+    assert_eq!(count(&pool, unused).await, 2);
+
+    pending(&pool, 4).await;
+    settle(&pool, &claim(RequestKind::Confirm, 'a', 100))
+        .await
+        .unwrap();
+    assert_eq!(count(&pool, unused).await, 1);
+    let spent: String =
+        sqlx::query_scalar("SELECT user_id FROM password_reset_tokens WHERE is_used = TRUE")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(spent, id(1).to_string());
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -713,6 +748,44 @@ async fn a_write_error_that_is_not_a_taken_address_is_not_retried(pool: PgPool) 
     let settled = settle(&pool, &claim(RequestKind::Confirm, 'a', 100)).await;
 
     assert_eq!(settled, Err(EmailChangeError::Unavailable));
+    assert_eq!(user_of(&pool).await.email(), "ann@example.com");
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM email_change_requests").await,
+        1
+    );
+}
+
+async fn confirm_with(
+    pool: &PgPool,
+    revoker: Arc<crate::support::RecordingRevoker>,
+) -> Result<Settlement, EmailChangeError> {
+    store(pool)
+        .with_credentials_revocation(
+            user_infrastructure::persistence::CredentialsRevocation::through(revoker),
+        )
+        .settle(&claim(RequestKind::Confirm, 'a', 100), &|_| {
+            Ok(Writes::default())
+        })
+        .await
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_confirmation_asks_for_the_credentials_of_the_old_address(pool: PgPool) {
+    pending(&pool, 1).await;
+    let revoker = crate::support::RecordingRevoker::new();
+
+    confirm_with(&pool, Arc::clone(&revoker)).await.unwrap();
+
+    assert_eq!(revoker.seen(), ["ann@example.com"]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_revoker_that_fails_leaves_the_address_and_the_request_as_they_were(pool: PgPool) {
+    pending(&pool, 1).await;
+
+    let error = confirm_with(&pool, crate::support::RecordingRevoker::failing()).await;
+
+    assert!(matches!(error, Err(EmailChangeError::Unavailable)));
     assert_eq!(user_of(&pool).await.email(), "ann@example.com");
     assert_eq!(
         count(&pool, "SELECT COUNT(*) FROM email_change_requests").await,

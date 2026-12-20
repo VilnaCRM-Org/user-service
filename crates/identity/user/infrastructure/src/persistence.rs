@@ -7,6 +7,7 @@
 pub mod account_removal;
 pub mod confirmation_tokens;
 pub mod confirmations;
+pub mod credentials_revocation;
 pub mod email_change_requests;
 pub mod mail_records;
 pub mod notification_queue;
@@ -32,6 +33,7 @@ pub mod users_batch;
 pub use account_removal::{PgAccountRemover, PgDeletionTransaction};
 pub use confirmation_tokens::{PgConfirmationTokens, PgRegistrationStore};
 pub use confirmations::PgConfirmationStore;
+pub use credentials_revocation::{AccountCredentialsRevoker, CredentialsRevocation};
 pub use email_change_requests::{
     EmailChangeRequestsCleanup, PgEmailChangeRequests, PgEmailChangeTokens,
 };

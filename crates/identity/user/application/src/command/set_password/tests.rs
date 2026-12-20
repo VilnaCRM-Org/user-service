@@ -31,7 +31,7 @@ struct Written {
     record: UserRecord,
     keeps: Option<String>,
     revokes: bool,
-    keeps_request: bool,
+    withdraws_request: bool,
     messages: Vec<OutboxMessage>,
 }
 
@@ -79,7 +79,7 @@ impl ProfileStore for FakeStore {
                     .revoke_others
                     .and_then(|others| others.keep_session_id.map(str::to_owned)),
                 revokes: change.revoke_others.is_some(),
-                keeps_request: matches!(change.email_change, EmailChangeWrite::Keep),
+                withdraws_request: matches!(change.email_change, EmailChangeWrite::Withdraw),
                 messages,
             });
         Ok(())
@@ -109,7 +109,10 @@ fn social_record() -> UserRecord {
 fn setup() -> Setup {
     Setup {
         users: InMemoryUsers::new()
-            .with(social_record())
+            .with(UserRecord {
+                pending_email: Some("pending@example.com".to_owned()),
+                ..social_record()
+            })
             .with(record(OTHER, "other@example.com")),
         store: FakeStore::default(),
         hasher: PlainHasher { failing: false },
@@ -176,7 +179,8 @@ async fn the_first_password_is_hashed_stored_and_the_other_sessions_are_revoked(
     assert_eq!(written.record.password_hash, "plain:NewPassw0rd2");
     assert_eq!(written.record.has_password, Some(true));
     assert!(written.revokes);
-    assert!(written.keeps_request);
+    assert!(written.withdraws_request);
+    assert_eq!(written.record.pending_email, None);
     assert_eq!(written.keeps.as_deref(), Some(SESSION_ID));
     let types: Vec<&str> = written
         .messages

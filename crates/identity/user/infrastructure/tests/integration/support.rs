@@ -100,3 +100,46 @@ pub(crate) async fn drop_table(pool: &PgPool, table: &str) {
         .await
         .unwrap();
 }
+
+/// A revoker of the credentials of other contexts that records whom it was asked about, and fails
+/// when it is built to.
+#[derive(Debug, Default)]
+pub(crate) struct RecordingRevoker {
+    seen: std::sync::Mutex<Vec<String>>,
+    fails: bool,
+}
+
+impl RecordingRevoker {
+    /// A revoker that records and succeeds.
+    pub(crate) fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::default()
+    }
+
+    /// A revoker that records and fails.
+    pub(crate) fn failing() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            fails: true,
+            ..Self::default()
+        })
+    }
+
+    /// The identifiers it was asked to revoke, in order.
+    pub(crate) fn seen(&self) -> Vec<String> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl user_infrastructure::persistence::AccountCredentialsRevoker for RecordingRevoker {
+    async fn revoke(
+        &self,
+        _connection: &mut sqlx::PgConnection,
+        user_identifier: &str,
+    ) -> Result<(), shared_domain::BoxError> {
+        self.seen.lock().unwrap().push(user_identifier.to_owned());
+        if self.fails {
+            return Err("the credentials store is down".into());
+        }
+        Ok(())
+    }
+}
