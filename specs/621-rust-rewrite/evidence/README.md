@@ -24,5 +24,5 @@ Status words: READY when the evidence exists and nothing is known to be missing;
 - Run `cargo mutants --shard 7/8` (and 0/8, 1/8) at the final head and update `security-guards.md` (NFR-2, FR-50).
 - Copy the list "To close after merge" of `disposition.md` into the PR description.
 - Run `make ci` at the final head and record the review gate and the CI result on the pull request (FR-52).
-- Run `make soak-load-tests` on a fresh image and record that the thresholds are met (NFR-14); no soak run is recorded in `gate-runs.md`.
+- Explain the memory growth of the app in the avatar and outbox-relay soak flows (the soak run of 2026-12-20 failed on it, `gate-runs.md`), then record one passing `make soak-load-tests` run on a fresh image (NFR-14).
 - Add a test for the per-IP password-reset limit (FR-45) and decide whether the 24 text id columns are converted to `uuid` (FR-10).
