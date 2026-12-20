@@ -29,6 +29,16 @@ export CARGO_BUILD_WARNINGS ?= deny
 endif
 ci: export CARGO_BUILD_WARNINGS ?= deny
 
+# sccache, when it is installed, caches compiled dependencies across target directories, checkouts and branches
+# (cargo's own target/ already caches them within one directory). SCCACHE=0 switches it off; a RUSTC_WRAPPER set by
+# the caller wins. Nothing changes on a machine without sccache, such as the hosted runners.
+SCCACHE ?=
+ifneq ($(SCCACHE),0)
+ifneq ($(shell command -v sccache 2>/dev/null),)
+export RUSTC_WRAPPER ?= sccache
+endif
+endif
+
 EXEC_ENV := TEST_SEED PROPTEST_RNG_SEED CONFIG_CHANGE_APPROVED CARGO_BUILD_WARNINGS DATABASE_STATEMENT_TIMEOUT
 EXEC :=
 ifneq ($(filter 1 true,$(RUN_IN_CONTAINER)),)
