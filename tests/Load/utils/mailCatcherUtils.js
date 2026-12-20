@@ -65,8 +65,11 @@ export default class MailCatcherUtils {
     const arrived = this.waitForEmails(expectedCount, maxWaitSeconds);
     this.waitForQuietMailbox(3, maxWaitSeconds);
     const count = this.getMessageCount();
-    if (!arrived || count < expectedCount) {
-      throw new Error(`Only ${count} of ${expectedCount} ${description} arrived`);
+    const recipients = this.getDistinctMessages().length;
+    if (!arrived || recipients < expectedCount) {
+      throw new Error(
+        `Only ${recipients} of ${expectedCount} ${description} arrived (${count} mails in the mailbox)`
+      );
     }
   }
 
@@ -91,13 +94,9 @@ export default class MailCatcherUtils {
   }
 
   /**
-   * The identifiers of every message, oldest first, read once per virtual user and kept: the scenarios wait for
-   * all their mails before they read one.
+   * Every message that Mailpit holds, oldest first.
    */
-  getMessageIds() {
-    if (this.messageIds.length > 0) {
-      return this.messageIds;
-    }
+  getAllMessages() {
     const messages = [];
     // The next page starts after the messages read so far, so the offset is their count, not a running sum of it.
     for (;;) {
@@ -118,7 +117,37 @@ export default class MailCatcherUtils {
       }
       return a.ID < b.ID ? -1 : a.ID > b.ID ? 1 : 0;
     });
-    this.messageIds = messages.map(message => message.ID);
+
+    return messages;
+  }
+
+  /**
+   * The first mail of every recipient, oldest first. The relay delivers at least once: a delivery whose lease ran
+   * out under load is sent again with the same token, and the second copy would be a token that is already spent.
+   */
+  getDistinctMessages() {
+    const seen = new Set();
+
+    return this.getAllMessages().filter(message => {
+      const recipient = (message.To?.[0]?.Address ?? message.ID).toLowerCase();
+      if (seen.has(recipient)) {
+        return false;
+      }
+      seen.add(recipient);
+
+      return true;
+    });
+  }
+
+  /**
+   * The identifiers of the first mail of every recipient, oldest first, read once per virtual user and kept: the
+   * scenarios wait for all their mails before they read one.
+   */
+  getMessageIds() {
+    if (this.messageIds.length === 0) {
+      this.messageIds = this.getDistinctMessages().map(message => message.ID);
+    }
+
     return this.messageIds;
   }
 
