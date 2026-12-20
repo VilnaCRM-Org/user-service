@@ -16,6 +16,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
+  # CI needs no debuginfo: panics keep file:line, and caches get smaller and links faster.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 
 jobs:
   changes:
@@ -63,7 +66,7 @@ jobs:
           load: true
           tags: ${{ env.APP_IMAGE }}
           cache-from: type=gha,scope=prod-image
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=prod-image,mode=max' || '' }}
+          cache-to: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && 'type=gha,scope=prod-image,mode=max' || '' }}
       - run: make smoke-load-tests
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
