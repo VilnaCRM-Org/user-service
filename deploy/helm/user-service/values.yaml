@@ -106,8 +106,9 @@ probes:
     timeoutSeconds: 3
     failureThreshold: 30
 
-# A request of half a core: a password hash needs a full core for about 20 ms, so a smaller request lets the
-# CPU-based autoscaler scale out on the first sign-ins. The memory limit leaves room for a password hash.
+# A request of half a core: a password hash needs a full core for about 20 ms, so with a smaller request a few
+# sign-ins cross the autoscaler's CPU target and add pods for a burst that is already over; 70 percent of 500m
+# scales on sustained use. The memory limit leaves room for a password hash.
 resources:
   requests:
     cpu: 500m

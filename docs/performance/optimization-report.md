@@ -60,7 +60,7 @@ Idle RSS rose from 26 to about 52 MiB with mimalloc, a fixed cost against a peak
 
 ## Recommendations
 
-- Applied with approval: Helm `resources.requests.cpu` rose from 100m to 500m. A hash needs a full core for about 20 ms, so a CPU-based HPA at 70 percent of a 100m request scaled out on the first sign-ins.
+- Applied: Helm `resources.requests.cpu` rose from 100m to 500m, approved by the PR owner after reading this report. A hash needs a full core for about 20 ms, so with a 100m request the 70 percent target of the HPA is 70m: a few sign-ins crossed it and added pods for a burst that was already over. With 500m the target is 350m of sustained use, and the scheduler reserves the CPU a hash needs. The cost: at `maxReplicas: 6` the reserved CPU rises from 0.6 to 3 cores.
 - Re-run the suite through PgBouncer and with the mail scenarios in the Docker-based stack (`make average-load-tests`) to confirm these numbers on the reference environment.
 
 ## Protected configuration
