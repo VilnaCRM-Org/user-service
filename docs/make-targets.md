@@ -231,7 +231,7 @@ The suite tests the targets that are not gates and the surface behaviour; the pa
 - `mutation-tests`: up to an hour. It is the mutation command without the diff, and the same command line is tested through `mutation-tests-diff`.
 - `coverage-xml` and `coverage-html`: a second and a third instrumented run of the suites. Their report commands are part of the tested `tests-with-coverage` sequence or differ from it in the output format only.
 - `bootstrap`: run by the scheduled workflow.
-- `integration-tests-pooler`, `image-runtime-test`, `check-database-isolation` and `restart-load-test`: run by the jobs `integration-tests-pooler`, `image-runtime-test`, `database-isolation` and `restart-load-test` of the scheduled workflow (weekly, and on dispatch). They need the pooler profile, a production image build, the compose database or the isolated load-test environment, and minutes of runner time, so no pull-request workflow runs them.
+- `integration-tests-pooler`, `image-runtime-test`, `check-database-isolation` and `restart-load-test`: run by hand; no workflow schedules them yet (see `specs/621-rust-rewrite/deviations.md`). They need the pooler profile, a production image build, the compose database or the isolated load-test environment, and minutes of runner time, so no pull-request workflow runs them.
 - `update`: rewrites the lock file.
 - `build`: minutes of image build. Its command line is tested with a Make dry run (`-n`) in `make_execution_mode.bats`, together with the `--build` and `--no-build` forms of `start`.
 - `build-prod-image`: minutes of image build. Stage 5 of `make ci` (`ci-delivery`) runs it, and the hosted jobs build the production image with the cached build action instead.
