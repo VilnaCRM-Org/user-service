@@ -1,7 +1,10 @@
 //! The token buckets of the rate limiters in Valkey.
 //!
-//! A consumption, or a sequence of them, is one Lua script, so it is one round trip and atomic:
-//! concurrent requests of many instances never take the same token. The caller passes the time, so every instance
+//! A consumption is one Lua script, atomic on its own: concurrent requests of many instances never
+//! take the same token from a bucket. A sequence of buckets goes in ordered scripts of at most
+//! [`MAX_BUCKETS_PER_SCRIPT`] keys, one round trip each; each script is atomic, the sequence as a
+//! whole is not. It stops at the first refusal and leaves the later buckets untouched, but the
+//! tokens that earlier scripts took stay taken. The caller passes the time, so every instance
 //! refills by its own clock and a test stands still. The script is the algorithm of
 //! `shared_application::rate_limit::bucket`.
 

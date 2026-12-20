@@ -1,8 +1,9 @@
 //! Token-bucket port of the rate limiters.
 //!
-//! The Valkey adapter implements it with one script, so a consumption is one round trip and
-//! atomic; the clock is passed in so that the bucket refills by the clock of the caller and tests
-//! stand still.
+//! The Valkey adapter takes a token with one script, atomic on its own, and a sequence of buckets
+//! with ordered scripts of at most 16 keys each: every script is atomic and one round trip, the
+//! sequence is not atomic as a whole. The clock is passed in so that the bucket refills by the
+//! clock of the caller and tests stand still.
 
 use std::time::{Duration, SystemTime};
 
@@ -55,7 +56,10 @@ pub trait TokenBucketStore: std::fmt::Debug + Send + Sync {
     /// `None` when every bucket gave a token.
     ///
     /// The result is that of calling [`TokenBucketStore::consume`] for each bucket in turn, which
-    /// is what this default does. A store that can do it in one round trip overrides it.
+    /// is what this default does. A store can override it to take the buckets in batches (the
+    /// Valkey adapter: ordered scripts of at most 16 keys, each atomic on its own). Either way the
+    /// sequence stops at the first refusal and leaves the later buckets untouched, and the tokens
+    /// taken before the refusal stay taken.
     async fn consume_in_order(
         &self,
         buckets: &[(String, BucketSpec)],

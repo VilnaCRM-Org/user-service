@@ -74,8 +74,10 @@ impl RateLimiter {
         })
     }
 
-    /// Takes a token for each target in order, in one round trip, and stops at the first that is
-    /// refused: the targets after it keep their tokens.
+    /// Takes a token for each target in order and stops at the first that is refused: the targets
+    /// after it keep their tokens, the ones before it keep theirs taken. The store takes the
+    /// buckets in ordered scripts of at most 16 keys; each script is atomic on its own, the
+    /// sequence is not, and a request of up to 16 buckets is one round trip.
     async fn consume_all(&self, targets: &[Target]) -> Verdict {
         let mut buckets = Vec::with_capacity(targets.len());
         let mut misconfigured_at = None;
@@ -166,7 +168,7 @@ impl RateLimitGate {
             return self.with_deferred(&immediate, &mutations, &global).await;
         }
         // Nothing waits for a lookup, so the global bucket follows the endpoint buckets in the same
-        // round trip; it is still left alone when an endpoint bucket refuses.
+        // sequence; it is still left alone when an endpoint bucket refuses.
         immediate.push(global);
         self.limiter.consume_all(&immediate).await
     }
