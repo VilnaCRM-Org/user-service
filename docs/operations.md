@@ -332,9 +332,77 @@ Symptoms: requests fail with 503 after `DATABASE_ACQUIRE_TIMEOUT` or `query_wait
 
 ### Table maintenance and retention
 
-<!-- placeholder: this subsection is filled by another change (autovacuum settings per table, partitioning and retention of outbox_messages, mail_deliveries and processed_messages). -->
+Nothing in PostgreSQL deletes a row by itself. The `reap` subcommand does it: the `reap` CronJob of the chart (`reap.schedule` in `values.yaml`, every 5 minutes, `concurrencyPolicy: Forbid`, so two runs never overlap) deletes the rows whose window has passed, in batches of 1000 rows per `DELETE`. Each batch is its own short transaction that locks the rows it picked with `FOR UPDATE SKIP LOCKED`, so it never waits for a row a writer holds, and a batch that deletes fewer rows than its size ends the table. A table that fails does not stop the others, and the run exits with a failure status that names it. Every read rejects an expired row by its own predicate, so the reaper is housekeeping: a late run costs space, never correctness. `--before <RFC 3339 instant>` limits a manual run to the rows that ended before that instant (never in the future).
 
-Not written yet.
+| Table | Rows deleted when | Window and where it is set |
+| --- | --- | --- |
+| `auth_refresh_tokens`, `auth_sessions` | `expires_at` has passed | none after expiry; a revoked row stays until its `expires_at` (up to 30 days with remember-me) |
+| `pending_two_factor`, `passkey_challenges` | `expires_at` plus 1 hour | fixed one hour of grace (`STEP_GRACE`) |
+| `password_reset_tokens`, `email_change_requests`, `confirmation_tokens` | `expires_at` has passed | none after expiry; a used token is deleted at its expiry like an unused one |
+| `recovery_codes` | `used_at` plus 30 days | fixed (`SETTLED_RETENTION`); unspent codes stay |
+| `mail_deliveries` | status `sent`, `skipped` or `failed` and `settled_at` plus 30 days | fixed (`SETTLED_RETENTION`); a `pending` mail is never reaped |
+| `outbox_messages` | `published_at` plus the retention | `OUTBOX_PUBLISHED_RETENTION_DAYS`, default 14, range 1 to 365; an unpublished row is never reaped |
+| `processed_messages` | `expires_at` has passed | `PROCESSED_MESSAGE_TTL_SECONDS`, default 604800 (7 days), range 1 to 31536000, read by `consume`, which stamps the row |
+| `oauth2_access_tokens`, `oauth2_refresh_tokens`, `oauth2_authorization_codes` | `expiry` has passed | none after expiry |
+| `users` (unconfirmed) | unconfirmed for `UNCONFIRMED_ACCOUNT_TTL` | default 2592000 (30 days), range 86400 to 31536000; removed through the account removal, at most 10,000 accounts per run |
+
+Tables that no reaper clears: `oauth2_family_generations` (one row per user and OAuth client pair, never deleted; 200k rows are about 30 MB, so it grows slowly but without bound) and `social_identity_unlinks` (removed with the user). `confirmation_tokens` is bounded by `UNIQUE (user_id)`.
+
+The pace is not a limit: on a seeded copy, 300 batches of 1000 rows of `password_reset_tokens` (five indexes) took 2.0 seconds, about 6.6 ms per 1000 rows, and a backlog of 5M rows is about 35 seconds. A run that cannot finish inside the 5-minute slot is a signal to look at partitioning (below).
+
+#### Storage parameters
+
+Migration `20271221000100_tune_churn_table_storage` sets them (a transaction, `SHARE UPDATE EXCLUSIVE`, no rewrite, reversible). The default `autovacuum_vacuum_scale_factor` of 0.2 waits until a fifth of a table is dead: a million tuples on 5M password-reset tokens. The factors below start vacuum after about two percent.
+
+| Table | `fillfactor` | `autovacuum_vacuum_scale_factor` | `autovacuum_vacuum_threshold` | Other |
+| --- | --- | --- | --- | --- |
+| `mail_deliveries` | 85 | 0.02 | 2000 | `autovacuum_analyze_scale_factor` 0.02 |
+| `auth_refresh_tokens` | 85 | 0.02 | 5000 | |
+| `pending_two_factor` | default | 0.0 | 2000 | a fixed threshold; the rows live about an hour |
+| `users` | default | 0.05 | default | `autovacuum_analyze_scale_factor` 0.02 |
+| `auth_sessions` | default | 0.02 | 5000 | |
+| `password_reset_tokens` | default | 0.02 | 10000 | `autovacuum_vacuum_insert_scale_factor` 0.05 |
+| `outbox_messages` | default | 0.02 | 5000 | `autovacuum_vacuum_insert_scale_factor` 0.02 |
+| `processed_messages` | default | 0.02 | 5000 | |
+| `oauth2_access_tokens`, `oauth2_refresh_tokens`, `oauth2_authorization_codes` | default | 0.02 | 5000 | |
+
+A `fillfactor` of 85 leaves room on a page for the new version of an updated row, so an update that touches no indexed column is a HOT update (no new index entries, and the dead version is pruned in the page). Measured on PostgreSQL 19.0: mail claim and renew 0% to 87% HOT, refresh-token rotation 0% to 78%. It applies to pages filled after the change; existing pages keep their layout until the table is rewritten. These are table storage parameters, not session state, so they are safe behind the pooler. The cluster-wide defaults in [Server parameters](#server-parameters-cloudnativepg-postgresqlparameters) stay as the floor for every other table.
+
+#### Checking bloat and the HOT ratio
+
+Run as a superuser or a member of `pg_monitor`. Dead tuples and the last vacuum, worst first:
+
+```sql
+SELECT relname, n_live_tup, n_dead_tup,
+       round(100.0 * n_dead_tup / greatest(n_live_tup + n_dead_tup, 1), 1) AS dead_pct,
+       last_autovacuum, last_autoanalyze, autovacuum_count
+  FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 15;
+```
+
+The share of updates that were HOT, for the tables that matter:
+
+```sql
+SELECT relname, n_tup_upd, n_tup_hot_upd,
+       round(100.0 * n_tup_hot_upd / greatest(n_tup_upd, 1), 1) AS hot_pct
+  FROM pg_stat_user_tables
+ WHERE relname IN ('mail_deliveries', 'auth_refresh_tokens', 'pending_two_factor', 'users')
+ ORDER BY n_tup_upd DESC;
+```
+
+A table that stays near 0% HOT after the migration has either old pages (fillfactor applies to new pages only) or updates that change an indexed column; compare with the index list before changing anything. The storage parameters that the table carries:
+
+```sql
+SELECT relname, reloptions FROM pg_class
+ WHERE relname IN ('mail_deliveries', 'auth_refresh_tokens', 'password_reset_tokens', 'outbox_messages');
+```
+
+What to do with the numbers: `dead_pct` above 20% on `outbox_messages` or `mail_deliveries` for 15 minutes is the alert of the Monitoring table; read `last_autovacuum` first. A vacuum that never finishes or is always old points to a long transaction that holds the xmin horizon (see the long-transaction query in Monitoring) and not to the settings. The statistics are cumulative since the last `pg_stat_reset()` or crash recovery, so compare two readings a day apart instead of reading the absolute ratio.
+
+#### Partitioning: not warranted
+
+On the seeded volumes the largest churn table, `password_reset_tokens`, holds 5M rows (1.9 GB) and is cleared at 6.6 ms per 1000 rows; the outbox at 100 events per second with 14 days of retention is about 120M rows, which batched deletes plus the settings above handle. A BRIN index on `outbox_messages (occurred_at, published_at)` was tried and rejected: the reaper batch went from 1.3 ms to 71 ms because the `published_at < cutoff LIMIT` pick with `SKIP LOCKED` cannot use it.
+
+Revisit partitioning when a churn table passes about 100M rows, daily churn passes about 20M rows, vacuum cannot keep `n_dead_tup` under about 20% of the table, or the reaper regularly misses its 5-minute slot. The design then is to partition `outbox_messages` and `processed_messages` by day and drop partitions instead of deleting rows; the unique `(id, event_type)` key would have to include the partition key, which is a design change and not a tuning step. The review behind these numbers is `specs/621-rust-rewrite/dba-review.md`.
 
 ## Logs and request ids
 
