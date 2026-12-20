@@ -77,10 +77,16 @@ impl PgSessionSignOut {
         connection: &mut sqlx::PgConnection,
         user_id: &str,
     ) -> Result<(), Failure> {
-        let email = sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id::text = $1")
-            .bind(user_id)
-            .fetch_optional(&mut *connection)
-            .await?;
+        // `id = <uuid>` lets the primary key serve the lookup; a text that is not the canonical
+        // form of a uuid (what `id::text` yielded) names no account, as before, and does not raise.
+        let email = sqlx::query_scalar::<_, String>(
+            "SELECT email FROM users WHERE id = \
+             (CASE WHEN $1 ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+              THEN $1::uuid END)",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut *connection)
+        .await?;
         if let Some(email) = email {
             self.credentials
                 .revoke(connection, &email)

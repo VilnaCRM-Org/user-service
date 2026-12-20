@@ -18,7 +18,7 @@ pub mod processed_messages;
 pub mod sweep;
 pub mod unit_of_work;
 
-pub use migrator::{MIGRATOR, MigrationUrlError, ensure_direct_url};
+pub use migrator::{MIGRATOR, MigrationUrlError, ensure_direct_url, goes_through_pooler};
 pub use pool::{
     DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_LOCK_TIMEOUT,
     DEFAULT_MAX_LIFETIME, DEFAULT_STATEMENT_CACHE_CAPACITY, MAX_STATEMENT_TIMEOUT,

@@ -45,6 +45,53 @@ async fn a_token_reads_back_by_its_hash_with_every_field(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_hash_longer_than_the_stored_one_matches_nothing_even_when_it_starts_with_it(
+    pool: PgPool,
+) {
+    let store = PgSessionStore::new(pool);
+    store
+        .insert_refresh_token(&token("t1", "s1", "u1", 'a'))
+        .await
+        .unwrap();
+    // 65 characters whose first 64 are the stored hash: an explicit `::char(64)` cast would
+    // truncate it and match.
+    let overlong = format!("{}b", hash('a'));
+    let window_started_at = at(0);
+
+    assert!(
+        store
+            .find_refresh_token(&overlong, at(10))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !store
+            .mark_rotated_if_active(&overlong, at(10))
+            .await
+            .unwrap()
+    );
+    assert!(
+        store
+            .mark_rotated_if_active(&hash('a'), at(10))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !store
+            .mark_grace_used_if_eligible(&overlong, window_started_at, at(20))
+            .await
+            .unwrap()
+    );
+    assert!(
+        store
+            .mark_grace_used_if_eligible(&hash('a'), window_started_at, at(20))
+            .await
+            .unwrap()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn an_expired_token_that_the_reaper_has_not_removed_is_rejected_by_the_predicate(
     pool: PgPool,
 ) {

@@ -87,8 +87,9 @@ pub struct PostgresSettings {
 /// prepares a named statement again on whichever server connection serves the next transaction, and
 /// it does so after a server connection was replaced. The statement cache of sqlx is therefore on,
 /// with `settings.statement_cache_capacity` statements per connection, which must not exceed
-/// `max_prepared_statements`; a capacity of 0 turns the cache off and sends every statement through
-/// the unnamed prepared statement.
+/// `max_prepared_statements`. A capacity of 0 turns the cache off and sends every statement through
+/// the unnamed prepared statement, which `PgBouncer` in transaction mode does not track (08P01,
+/// 26000 under a burst); the configuration refuses 0 for a URL that goes through the pooler.
 ///
 /// The connections are named `user-service-web`; [`connect_lazy_as`] names them for another role.
 ///

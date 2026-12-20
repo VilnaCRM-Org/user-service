@@ -1,18 +1,36 @@
 //! The outbox table: rows are appended in the transaction of the change that raised them and
 //! relayed to the broker in order.
 //!
-//! The relay locks its batch with `FOR UPDATE` and no `SKIP LOCKED`: a second relay waits for the
-//! first, then sees the rows published and moves on, so the order of the rows of a key is never
-//! broken. The locks live in one transaction, which a pooler in transaction mode keeps on one
-//! server connection.
+//! The relay works in three steps, and only the first and the last touch the database, each as one
+//! short statement:
+//!
+//! 1. **Claim.** One `UPDATE` takes up to a batch of unpublished rows under a lease: it stamps
+//!    `claim_token` (unique to this claim) and `claimed_until` (`now()` plus the lease). The rows
+//!    are chosen with `FOR UPDATE SKIP LOCKED`, so concurrent relays take disjoint rows, and a row
+//!    whose lease has not run out is skipped.
+//! 2. **Publish.** The broker is written to with no transaction and no pooled connection held, so a
+//!    broker stall holds no row lock and no `xmin` horizon. Each publish is bounded by the
+//!    delivery timeout, which is shorter than the lease; the relay stops a batch when the time
+//!    left on its lease no longer covers one more publish.
+//! 3. **Mark.** One `UPDATE` sets `published_at` on the rows that were acknowledged and clears the
+//!    claim on the rest, but only on rows that still carry this claim's token and expiry. A relay
+//!    whose lease ran out and whose rows another relay claimed marks nothing.
+//!
+//! **Order.** A row is claimable only when no row with a lower position and the same `record_key`
+//! is unpublished, claimed or not, so the rows of a key go out one at a time, in order, however
+//! many relays run. A batch therefore holds at most one row of a key.
+//!
+//! **Delivery** is at least once: a relay that published and lost its lease before it marked leaves
+//! the row to be published again, and the consumers deduplicate by event id.
 
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use shared_domain::Clock;
+use shared_domain::UuidGenerator as _;
 use shared_domain::port::messaging::{
-    HEADER_EVENT_ID, HEADER_EVENT_TYPE, MessagePublisher, OutgoingRecord,
+    HEADER_EVENT_ID, HEADER_EVENT_TYPE, MessagePublisher, MessagingError, OutgoingRecord,
 };
 use shared_domain::port::outbox::{
     OutboxMessage, OutboxStore, OutboxStoreError, RelayReport, ReplayError,
@@ -21,8 +39,9 @@ use shared_domain::value_object::uuid::Uuid;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
+use tokio::time::Instant;
 
-use super::unit_of_work::UnitOfWork;
+use crate::id::UuidV7Generator;
 
 /// How many published rows a replay reads at a time.
 const REPLAY_PAGE: i64 = 500;
@@ -77,11 +96,62 @@ pub async fn append(
     Ok(())
 }
 
+/// Claims a batch under a lease. `position` orders the rows; a row is taken only when it is
+/// unpublished, its lease is free or spent, and no earlier row of its key is unpublished. The
+/// subquery runs once (`= ANY(ARRAY(..))`, as the reaper does), so `SKIP LOCKED` locks exactly the
+/// rows that are updated.
+const CLAIM: &str = "\
+    UPDATE outbox_messages SET claim_token = $1, claimed_until = now() + make_interval(secs => $2) \
+    WHERE position = ANY(ARRAY( \
+        SELECT candidate.position FROM outbox_messages AS candidate \
+        WHERE candidate.published_at IS NULL \
+          AND (candidate.claimed_until IS NULL OR candidate.claimed_until < now()) \
+          AND NOT EXISTS ( \
+              SELECT 1 FROM outbox_messages AS earlier \
+              WHERE earlier.record_key = candidate.record_key \
+                AND earlier.position < candidate.position \
+                AND earlier.published_at IS NULL) \
+        ORDER BY candidate.position LIMIT $3 FOR UPDATE SKIP LOCKED)) \
+    RETURNING position, id, topic, record_key, event_type, payload, occurred_at, claimed_until";
+
+/// Marks the acknowledged rows published and gives back the claim on the others, but only on the
+/// rows that still carry this claim: a relay whose lease ran out and whose rows were claimed again
+/// matches none. The claimed positions drive the statement through the primary key; the token and
+/// the expiry then guard each row. It answers one row per row it matched, `true` for a row that it
+/// marked.
+const SETTLE: &str = "\
+    UPDATE outbox_messages \
+    SET published_at = CASE WHEN position = ANY($3) THEN $1 END, \
+        claim_token = NULL, claimed_until = NULL \
+    WHERE position = ANY($5) AND claim_token = $2 AND claimed_until = $4 \
+      AND published_at IS NULL \
+    RETURNING published_at IS NOT NULL";
+
+/// The terms of the lease that a relay takes on the rows it claims.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutboxLease {
+    /// How long a claim holds its rows before another relay may take them.
+    pub duration: Duration,
+    /// The longest one publish may take: the delivery timeout of the producer. It is shorter than
+    /// `duration`, and a batch stops once the lease left no longer covers one more publish.
+    pub publish_timeout: Duration,
+}
+
+impl OutboxLease {
+    /// 30 s of lease over a publish bounded by 5 s: the defaults of `OUTBOX_LEASE_MS` and
+    /// `KAFKA_DELIVERY_TIMEOUT_MS`.
+    pub const DEFAULT: Self = Self {
+        duration: Duration::from_secs(30),
+        publish_timeout: Duration::from_secs(5),
+    };
+}
+
 /// The outbox over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgOutboxStore {
     pool: PgPool,
     clock: Arc<dyn Clock>,
+    lease: OutboxLease,
 }
 
 /// A row of the outbox with its position.
@@ -90,11 +160,46 @@ struct Row {
     message: OutboxMessage,
 }
 
+/// The rows that one relay holds under a lease.
+struct Claim {
+    token: uuid::Uuid,
+    until: OffsetDateTime,
+    /// When the claim statement was sent, so the lease on the database side ends no earlier than
+    /// `sent_at + duration`.
+    sent_at: Instant,
+    rows: Vec<Row>,
+}
+
+/// What became of one row of a claim.
+enum Step {
+    Published,
+    /// The lease left no longer covers one more publish.
+    LeaseSpent,
+    Failed(MessagingError),
+}
+
+/// What publishing a claim did.
+struct Published {
+    positions: Vec<i64>,
+    failure: Option<MessagingError>,
+}
+
 impl PgOutboxStore {
-    /// The store over `pool`; `clock` stamps `published_at`.
+    /// The store over `pool`; `clock` stamps `published_at`. The lease is the default one.
     #[must_use]
     pub fn new(pool: PgPool, clock: Arc<dyn Clock>) -> Self {
-        Self { pool, clock }
+        Self {
+            pool,
+            clock,
+            lease: OutboxLease::DEFAULT,
+        }
+    }
+
+    /// The same store claiming its rows under `lease`.
+    #[must_use]
+    pub const fn with_lease(mut self, lease: OutboxLease) -> Self {
+        self.lease = lease;
+        self
     }
 
     async fn relay(
@@ -102,38 +207,105 @@ impl PgOutboxStore {
         limit: u32,
         publisher: &dyn MessagePublisher,
     ) -> Result<RelayReport, sqlx::Error> {
-        let mut work = UnitOfWork::begin(&self.pool).await?;
-        let fetched = sqlx::query(
-            "SELECT position, id, topic, record_key, event_type, payload, occurred_at \
-             FROM outbox_messages WHERE published_at IS NULL \
-             ORDER BY position LIMIT $1 FOR UPDATE",
-        )
-        .bind(i64::from(limit))
-        .fetch_all(work.connection())
-        .await?;
-        let rows = fetched.iter().map(row_of).collect::<Result<Vec<_>, _>>()?;
-        let mut done = Vec::with_capacity(rows.len());
+        let Some(claim) = self.claim(limit).await? else {
+            return Ok(RelayReport::IDLE);
+        };
+        let outcome = self.publish(&claim, publisher).await;
+        let marked = self.settle(&claim, &outcome.positions).await?;
+        Ok(RelayReport {
+            published: marked,
+            unmarked: outcome.positions.len().saturating_sub(marked),
+            failure: outcome.failure,
+        })
+    }
+
+    /// Takes up to `limit` rows under a new token, in one statement and so in one short
+    /// transaction. The rows come back in order of position; none, when nothing can be claimed.
+    async fn claim(&self, limit: u32) -> Result<Option<Claim>, sqlx::Error> {
+        let token = UuidV7Generator.generate().as_uuid();
+        let sent_at = Instant::now();
+        let fetched = sqlx::query(CLAIM)
+            .bind(token)
+            .bind(self.lease.duration.as_secs_f64())
+            .bind(i64::from(limit))
+            .fetch_all(&self.pool)
+            .await?;
+        let Some(first) = fetched.first() else {
+            return Ok(None);
+        };
+        let until = first.try_get("claimed_until")?;
+        let mut rows = fetched.iter().map(row_of).collect::<Result<Vec<_>, _>>()?;
+        rows.sort_by_key(|row| row.position);
+        Ok(Some(Claim {
+            token,
+            until,
+            sent_at,
+            rows,
+        }))
+    }
+
+    /// Publishes the rows in order while the lease covers one more publish. It stops at the first
+    /// failure; the rows it did not reach stay unpublished and are given back by [`Self::settle`].
+    async fn publish(&self, claim: &Claim, publisher: &dyn MessagePublisher) -> Published {
+        let mut positions = Vec::with_capacity(claim.rows.len());
         let mut failure = None;
-        for row in rows {
-            match publisher.publish(record_of(row.message)).await {
-                Ok(()) => done.push(row.position),
-                Err(error) => {
+        for row in &claim.rows {
+            match self.publish_row(claim, row, publisher).await {
+                Step::Published => positions.push(row.position),
+                Step::LeaseSpent => break,
+                Step::Failed(error) => {
                     failure = Some(error);
                     break;
                 }
             }
         }
+        Published { positions, failure }
+    }
+
+    async fn publish_row(
+        &self,
+        claim: &Claim,
+        row: &Row,
+        publisher: &dyn MessagePublisher,
+    ) -> Step {
+        if !self.lease_covers_a_publish(claim) {
+            log_lease_nearly_spent();
+            return Step::LeaseSpent;
+        }
+        match publisher.publish(record_of(row.message.clone())).await {
+            Ok(()) => Step::Published,
+            Err(error) => Step::Failed(error),
+        }
+    }
+
+    /// Whether a publish that takes the longest it may still ends before the lease does.
+    fn lease_covers_a_publish(&self, claim: &Claim) -> bool {
+        claim
+            .sent_at
+            .elapsed()
+            .saturating_add(self.lease.publish_timeout)
+            < self.lease.duration
+    }
+
+    /// Marks `positions` published and gives back the rest of the claim. Returns how many rows
+    /// were marked: fewer than `positions` when the lease ran out and another relay took rows.
+    async fn settle(&self, claim: &Claim, positions: &[i64]) -> Result<usize, sqlx::Error> {
         let published_at = OffsetDateTime::from(self.clock.now());
-        sqlx::query("UPDATE outbox_messages SET published_at = $1 WHERE position = ANY($2)")
+        let answers: Vec<bool> = sqlx::query_scalar(SETTLE)
             .bind(published_at)
-            .bind(&done)
-            .execute(work.connection())
+            .bind(claim.token)
+            .bind(positions)
+            .bind(claim.until)
+            .bind(
+                claim
+                    .rows
+                    .iter()
+                    .map(|row| row.position)
+                    .collect::<Vec<_>>(),
+            )
+            .fetch_all(&self.pool)
             .await?;
-        work.commit().await?;
-        Ok(RelayReport {
-            published: done.len(),
-            failure,
-        })
+        Ok(answers.into_iter().filter(|marked| *marked).count())
     }
 
     async fn replay_range(
@@ -216,6 +388,10 @@ fn record_of(message: OutboxMessage) -> OutgoingRecord {
             ),
         ],
     }
+}
+
+fn log_lease_nearly_spent() {
+    tracing::warn!("the outbox lease is nearly spent; the rest of the batch is given back");
 }
 
 fn store_failed(error: &sqlx::Error) -> OutboxStoreError {

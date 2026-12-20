@@ -45,6 +45,8 @@ group! {
             "Outbox rows the relay publishes per round";
         outbox_poll_interval: Duration = "OUTBOX_POLL_INTERVAL_MS" "outbox-poll-interval-ms", Fallback::Value("1000"), read::millis(10..=60_000),
             "Milliseconds the relay waits when a round found nothing to publish or the broker failed";
+        outbox_lease: Duration = "OUTBOX_LEASE_MS" "outbox-lease-ms", Fallback::Value("30000"), read::millis(1..=3_600_000),
+            "Milliseconds the relay holds the outbox rows it claimed; longer than `KAFKA_DELIVERY_TIMEOUT_MS`";
         worker_heartbeat_file: String = "WORKER_HEARTBEAT_FILE" "worker-heartbeat-file", Fallback::Value("/tmp/user-service-worker.heartbeat"), read::non_empty,
             "File that a worker loop touches once per round; `service healthcheck --worker` reads its age";
         worker_heartbeat_max_age: Duration = "WORKER_HEARTBEAT_MAX_AGE_SECONDS" "worker-heartbeat-max-age-seconds", Fallback::Value("60"), read::seconds(1..=3600),

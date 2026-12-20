@@ -13,7 +13,7 @@ use std::time::Duration;
 use shared_infrastructure::persistence::{
     DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_LOCK_TIMEOUT,
     DEFAULT_MAX_LIFETIME, DEFAULT_STATEMENT_CACHE_CAPACITY, MAX_STATEMENT_TIMEOUT,
-    MIN_STATEMENT_TIMEOUT, PostgresSettings, ensure_direct_url,
+    MIN_STATEMENT_TIMEOUT, PostgresSettings, ensure_direct_url, goes_through_pooler,
 };
 use sqlx::postgres::PgConnectOptions;
 use tracing_subscriber::EnvFilter;
@@ -531,6 +531,12 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
             0..=1000,
         ),
     );
+    if let (Some(url), Some(capacity)) = (&url, statement_cache) {
+        collector.collect(
+            "DATABASE_STATEMENT_CACHE_CAPACITY",
+            statement_cache_behind_pooler(url, capacity),
+        );
+    }
     let acquire = collector.collect(
         "DATABASE_ACQUIRE_TIMEOUT",
         duration(args.acquire_timeout.as_deref(), Duration::from_secs(2)),
@@ -557,6 +563,21 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
         idle_in_transaction_timeout,
         statement_timeout: statement?,
     })
+}
+
+/// Refuses a statement cache of 0 behind the pooler: sqlx then sends unnamed prepared statements,
+/// which `PgBouncer` in transaction mode does not track, and a burst of clients meets 08P01 ("bind
+/// message supplies N parameters, but prepared statement requires M") and 26000 ("unnamed prepared
+/// statement does not exist"). A direct connection may turn the cache off.
+fn statement_cache_behind_pooler(url: &str, capacity: usize) -> Parsed<()> {
+    if capacity == 0 && goes_through_pooler(url) == Ok(true) {
+        return Err(
+            "must not be 0 when DATABASE_URL goes through the pooler: unnamed prepared \
+            statements fail in PgBouncer transaction mode (use 1 to 1000)"
+                .to_owned(),
+        );
+    }
+    Ok(())
 }
 
 /// How long a connection may idle in the pool and how long it lives, each from 1 second to 24 hours.

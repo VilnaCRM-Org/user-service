@@ -244,7 +244,7 @@ pub struct DatabaseArgs {
         hide_env_values = true
     )]
     pub test_before_acquire: Option<String>,
-    /// Prepared statements each connection keeps, 0 to 1000; 0 turns the cache off (default 100).
+    /// Prepared statements each connection keeps, 0 to 1000; 0 turns the cache off and is refused when the URL goes through the pooler (default 100).
     #[arg(
         long = "database-statement-cache-capacity",
         env = "DATABASE_STATEMENT_CACHE_CAPACITY",

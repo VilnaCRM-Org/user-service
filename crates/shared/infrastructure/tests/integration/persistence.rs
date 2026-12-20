@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use shared_infrastructure::persistence::sweep::sweep;
 use shared_infrastructure::persistence::{
-    MIGRATOR, PostgresSettings, UnitOfWork, connect_lazy, connect_lazy_as,
+    DEFAULT_STATEMENT_CACHE_CAPACITY, MIGRATOR, PostgresSettings, UnitOfWork, connect_lazy,
+    connect_lazy_as,
 };
 use sqlx::pool::PoolConnection;
 use sqlx::{PgPool, Postgres, Row as _};
@@ -10,9 +11,14 @@ use tokio::time::Instant;
 
 use crate::support;
 
+// The tables of extensions (the views of `pg_stat_statements`, which the template database of the compose
+// stack carries) are no part of what the migrations make.
 const COLUMNS: &str = "SELECT table_name::text, column_name::text, data_type::text, is_nullable::text, \
     ordinal_position::text FROM information_schema.columns \
     WHERE table_schema = current_schema() AND table_name <> '_sqlx_migrations' \
+    AND table_name NOT IN (SELECT relation.relname FROM pg_class AS relation \
+        JOIN pg_depend AS dependency ON dependency.objid = relation.oid AND dependency.deptype = 'e' \
+        WHERE relation.relnamespace = current_schema()::regnamespace) \
     ORDER BY table_name, ordinal_position";
 
 const CONSTRAINTS: &str = "SELECT conrelid::regclass::text, conname::text, contype::text, \
@@ -51,6 +57,41 @@ async fn migrations_apply_revert_and_apply_again_to_the_same_catalog(pool: PgPoo
     assert_eq!(unchanged, first);
     assert_eq!(reverted, Catalog::default());
     assert_eq!(second, first);
+}
+
+const FAILED_MAIL_INDEX: &str = "SELECT pg_get_indexdef(index.indexrelid) FROM pg_index AS index \
+    JOIN pg_class AS relation ON relation.oid = index.indexrelid \
+    WHERE relation.relname = 'mail_deliveries_failed_idx' AND index.indisvalid";
+
+const STORAGE_OPTIONS: &str = "SELECT relname::text, reloptions::text FROM pg_class \
+    WHERE relnamespace = current_schema()::regnamespace AND relkind = 'r' AND reloptions IS NOT NULL \
+    ORDER BY relname";
+
+#[sqlx::test(migrations = false)]
+async fn the_index_and_storage_migrations_apply_and_revert_cleanly(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let index = rows(&pool, FAILED_MAIL_INDEX).await;
+    let options = rows(&pool, STORAGE_OPTIONS).await;
+
+    MIGRATOR.undo(&pool, 20_271_220_000_100).await.unwrap();
+    let index_after_revert = rows(&pool, FAILED_MAIL_INDEX).await;
+    let options_after_revert = rows(&pool, STORAGE_OPTIONS).await;
+
+    assert_eq!(index.len(), 1);
+    assert!(index[0][0].contains("WHERE (status = 'failed'::text)"));
+    let option_of = |table: &str| {
+        options
+            .iter()
+            .find(|row| row[0] == table)
+            .map_or_else(String::new, |row| row[1].clone())
+    };
+    assert!(option_of("mail_deliveries").contains("fillfactor=85"));
+    assert!(option_of("auth_refresh_tokens").contains("fillfactor=85"));
+    assert!(option_of("outbox_messages").contains("fillfactor=85"));
+    assert!(option_of("password_reset_tokens").contains("autovacuum_vacuum_scale_factor=0.02"));
+    assert_eq!(options.len(), 11);
+    assert_eq!(index_after_revert, Catalog::default().0);
+    assert_eq!(options_after_revert, Catalog::default().0);
 }
 
 #[tokio::test]
@@ -338,6 +379,108 @@ async fn a_pool_without_a_statement_cache_still_works() {
             .unwrap();
         assert_eq!(echoed, round);
     }
+}
+
+/// Statements that differ in their number of parameters, the shape that a pooler which does not
+/// track a statement answers with 08P01 ("bind message supplies N parameters, but prepared
+/// statement requires M"), each with its parameter count.
+const BURST_STATEMENTS: [(&str, usize); 4] = [
+    ("SELECT $1::int", 1),
+    ("SELECT $1::int + $2::int", 2),
+    ("SELECT $1::int + $2::int + $3::int", 3),
+    ("SELECT $1::int + $2::int + $3::int + $4::int", 4),
+];
+
+/// Clients of the burst and statements each of them runs.
+const BURST_CLIENTS: usize = 32;
+const BURST_ITERATIONS: usize = 20;
+
+/// Runs one statement of the burst with `parameters` parameters of value 1, once on the pool and
+/// once inside a transaction, and names what went wrong.
+async fn burst_round(
+    pool: &PgPool,
+    statement: &'static str,
+    parameters: usize,
+) -> Result<(), String> {
+    let mut pooled = sqlx::query_scalar::<_, i32>(statement);
+    let mut in_work = sqlx::query_scalar::<_, i32>(statement);
+    for _parameter in 0..parameters {
+        pooled = pooled.bind(1_i32);
+        in_work = in_work.bind(1_i32);
+    }
+    let expected = i32::try_from(parameters).unwrap();
+    let direct = pooled
+        .fetch_one(pool)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut work = UnitOfWork::begin(pool)
+        .await
+        .map_err(|error| error.to_string())?;
+    let inside = in_work
+        .fetch_one(work.connection())
+        .await
+        .map_err(|error| error.to_string())?;
+    work.commit().await.map_err(|error| error.to_string())?;
+    if (direct, inside) == (expected, expected) {
+        return Ok(());
+    }
+    Err(format!(
+        "{parameters} parameters answered {direct} and {inside}"
+    ))
+}
+
+/// One client of the burst: its rounds start at its own statement, so that every statement meets
+/// every other one on the shared server connections.
+async fn burst_client(pool: PgPool, client: usize) -> Vec<String> {
+    let mut errors = Vec::new();
+    let rounds = BURST_STATEMENTS
+        .iter()
+        .cycle()
+        .skip(client)
+        .take(BURST_ITERATIONS);
+    for (statement, parameters) in rounds {
+        if let Err(error) = burst_round(&pool, statement, *parameters).await {
+            errors.push(error);
+        }
+    }
+    errors
+}
+
+/// A burst of clients that run parameterised statements of different parameter counts through the
+/// pool that production builds, with its default statement cache. With `make
+/// integration-tests-pooler` the server connections are shared by every client between two
+/// transactions: a statement cache of 0 (unnamed statements, which `PgBouncer` does not track) makes
+/// this fail with 08P01 or 26000, the cache of the default does not.
+#[tokio::test]
+async fn a_burst_of_clients_with_differing_parameter_counts_meets_no_prepared_statement_error() {
+    let pool = connect_lazy(&PostgresSettings {
+        max_connections: u32::try_from(BURST_CLIENTS).unwrap(),
+        statement_cache_capacity: DEFAULT_STATEMENT_CACHE_CAPACITY,
+        ..support::postgres_settings()
+    })
+    .unwrap();
+    let start = std::sync::Arc::new(tokio::sync::Barrier::new(BURST_CLIENTS));
+    let mut clients = tokio::task::JoinSet::new();
+    for client in 0..BURST_CLIENTS {
+        let pool = pool.clone();
+        let start = std::sync::Arc::clone(&start);
+        clients.spawn(async move {
+            start.wait().await;
+            burst_client(pool, client).await
+        });
+    }
+
+    let mut errors = Vec::new();
+    while let Some(done) = clients.join_next().await {
+        errors.extend(done.unwrap());
+    }
+
+    assert!(
+        errors.is_empty(),
+        "{} errors, first: {:?}",
+        errors.len(),
+        errors.first()
+    );
 }
 
 const SWEEP_STATEMENT: &str = "WITH ran AS (INSERT INTO sweep_runs DEFAULT VALUES) \

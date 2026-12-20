@@ -22,6 +22,7 @@ use service::cli::{Cli, Command};
 use service::config::Config;
 use service::telemetry;
 use shared_domain::NoAudit;
+use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
@@ -71,17 +72,31 @@ fn config() -> Config {
 
 fn social_ports(config: &Config) -> SocialPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    SocialPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    SocialPorts::new(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
+    .unwrap()
 }
 
 fn two_factor_ports(config: &Config) -> TwoFactorPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    TwoFactorPorts::over_pool(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
+    .unwrap()
 }
 
 fn sign_in_ports(config: &Config) -> SignInPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    SignInPorts::new(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
 }
 
 #[tokio::test]
@@ -100,7 +115,7 @@ async fn a_panic_is_one_json_line_with_the_request_id_and_a_500_problem() {
         verifier: Arc::new(UnavailableVerifier),
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new()),
-        pool: None,
+        pool: connect_lazy(&config().database).unwrap(),
         registrations: Arc::new(InMemoryRegistrations::new()),
         confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),

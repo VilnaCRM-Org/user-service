@@ -11,7 +11,7 @@ use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::heartbeat::FileHeartbeat;
 use shared_infrastructure::kafka::KrafkaPublisher;
 use shared_infrastructure::persistence::connect_lazy_as;
-use shared_infrastructure::persistence::outbox::PgOutboxStore;
+use shared_infrastructure::persistence::outbox::{OutboxLease, PgOutboxStore};
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
 
@@ -26,7 +26,12 @@ fn relay(settings: &WorkerSettings, pool: PgPool, metrics: Arc<PrometheusMetrics
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     OutboxRelay::new(
         RelayPorts {
-            store: Arc::new(PgOutboxStore::new(pool, Arc::clone(&clock))),
+            store: Arc::new(
+                PgOutboxStore::new(pool, Arc::clone(&clock)).with_lease(OutboxLease {
+                    duration: settings.kafka.outbox_lease,
+                    publish_timeout: settings.kafka.delivery_timeout,
+                }),
+            ),
             publisher: Arc::new(KrafkaPublisher::new(settings.client.clone())),
             metrics: Arc::new(RegistryRelayMetrics::new(metrics)),
             heartbeat: Arc::new(FileHeartbeat::new(

@@ -210,6 +210,31 @@ async fn a_token_is_consumed_once_and_then_refused(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_hash_longer_than_the_stored_one_matches_nothing_in_any_lookup(pool: PgPool) {
+    seed_owners(&pool).await;
+    store(&pool).issue(&issue(1, 'a')).await.unwrap();
+    let overlong = format!("{}b", hash('a'));
+    let mut connection = pool.acquire().await.unwrap();
+    let live = PgPasswordResetTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+
+    assert!(find(&mut connection, &overlong).await.unwrap().is_none());
+    assert_eq!(
+        consume(&mut connection, &overlong, at(10)).await.unwrap(),
+        None
+    );
+    assert!(
+        !live
+            .is_current(&TokenReference {
+                kind: TokenKind::PasswordReset,
+                hash: overlong,
+            })
+            .await
+            .unwrap()
+    );
+    assert!(find(&mut connection, &hash('a')).await.unwrap().is_some());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn an_unknown_or_expired_token_is_not_consumed_and_the_last_instant_still_counts(
     pool: PgPool,
 ) {
@@ -279,6 +304,35 @@ async fn the_currency_check_accepts_a_live_token_of_an_existing_user_and_refuses
     let mut connection = pool.acquire().await.unwrap();
     consume(&mut connection, &hash('a'), at(61)).await.unwrap();
     assert!(!live.is_current(&reference('a')).await.unwrap());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_token_of_a_user_id_that_is_not_the_canonical_uuid_text_is_not_current_and_does_not_fail(
+    pool: PgPool,
+) {
+    seed_owners(&pool).await;
+    store(&pool).issue(&issue(1, 'a')).await.unwrap();
+    let reference = TokenReference {
+        kind: TokenKind::PasswordReset,
+        hash: hash('a'),
+    };
+    let check = PgPasswordResetTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+    assert!(check.is_current(&reference).await.unwrap());
+
+    for user_id in [
+        "not-a-uuid".to_owned(),
+        String::new(),
+        format!("{{{}}}", id(1)),
+        id(1).to_string().replace('-', ""),
+    ] {
+        sqlx::query("UPDATE password_reset_tokens SET user_id = $1")
+            .bind(&user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(!check.is_current(&reference).await.unwrap(), "{user_id}");
+    }
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

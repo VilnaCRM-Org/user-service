@@ -18,6 +18,9 @@ pub trait RelayMetrics: std::fmt::Debug + Send + Sync {
     fn published(&self, count: u64);
     /// The broker did not take a message: `user_service_outbox_publish_failures_total` grows.
     fn publish_failed(&self);
+    /// `count` messages were published but not marked, because the lease on them ran out and
+    /// another relay claimed them: they will be published again.
+    fn lease_lost(&self, count: u64);
 }
 
 /// The counters of the relay in memory, read by the metrics endpoint.
@@ -25,6 +28,7 @@ pub trait RelayMetrics: std::fmt::Debug + Send + Sync {
 pub struct CountingRelayMetrics {
     published: AtomicU64,
     failures: AtomicU64,
+    lease_losses: AtomicU64,
 }
 
 impl CountingRelayMetrics {
@@ -39,6 +43,12 @@ impl CountingRelayMetrics {
     pub fn failures_total(&self) -> u64 {
         self.failures.load(Ordering::Relaxed)
     }
+
+    /// Messages published but not marked so far, because their lease was lost.
+    #[must_use]
+    pub fn lease_lost_total(&self) -> u64 {
+        self.lease_losses.load(Ordering::Relaxed)
+    }
 }
 
 impl RelayMetrics for CountingRelayMetrics {
@@ -49,11 +59,19 @@ impl RelayMetrics for CountingRelayMetrics {
     fn publish_failed(&self) {
         self.failures.fetch_add(1, Ordering::Relaxed);
     }
+
+    fn lease_lost(&self, count: u64) {
+        self.lease_losses.fetch_add(count, Ordering::Relaxed);
+    }
 }
 
 /// The reason of a publish failure in `user_service_outbox_publish_failures_total`: the broker did
 /// not take the message.
 pub const BROKER_REASON: &str = "broker";
+
+/// The reason of a message that was published but not marked: the lease on it ran out and another
+/// relay claimed it, so it is published again.
+pub const LEASE_LOST_REASON: &str = "lease_lost";
 
 /// The relay reports to the registry of the catalogue, which the metrics endpoint renders.
 #[derive(Debug)]
@@ -80,10 +98,23 @@ impl RelayMetrics for RegistryRelayMetrics {
             &[(Label::Reason, BROKER_REASON)],
         );
     }
+
+    fn lease_lost(&self, count: u64) {
+        for _ in 0..count {
+            self.metrics.increment(
+                Counter::OutboxPublishFailures,
+                &[(Label::Reason, LEASE_LOST_REASON)],
+            );
+        }
+    }
 }
 
 fn log_publish_failed(failure: MessagingError) {
     tracing::warn!(error = %failure, "the outbox relay could not publish a message");
+}
+
+fn log_lease_lost(count: usize) {
+    tracing::warn!(count, "published outbox rows lost their lease");
 }
 
 /// The collaborators of the relay.
@@ -134,10 +165,7 @@ impl OutboxRelay {
         outcome.map_or_else(
             |error| {
                 tracing::warn!(error = %error, "the outbox relay could not read the outbox");
-                RelayReport {
-                    published: 0,
-                    failure: None,
-                }
+                RelayReport::IDLE
             },
             |report| self.account(report),
         )
@@ -148,6 +176,12 @@ impl OutboxRelay {
         self.ports
             .metrics
             .published(u64::try_from(report.published).unwrap_or(u64::MAX));
+        if report.unmarked > 0 {
+            self.ports
+                .metrics
+                .lease_lost(u64::try_from(report.unmarked).unwrap_or(u64::MAX));
+            log_lease_lost(report.unmarked);
+        }
         if let Some(failure) = report.failure {
             self.ports.metrics.publish_failed();
             log_publish_failed(failure);
@@ -155,18 +189,20 @@ impl OutboxRelay {
         report
     }
 
-    /// How long to wait after `report`: not at all after a full batch that went through.
-    fn pause(&self, report: &RelayReport) -> Duration {
-        let full = u32::try_from(report.published).is_ok_and(|count| count >= self.settings.batch);
-        if report.failure.is_none() && full {
+    /// How long to wait after `report`: not at all after a batch that published something and
+    /// failed nowhere. A batch holds one message per key, so a key with several pending messages
+    /// needs one round for each, and the next round must not wait for the poll interval.
+    const fn pause(&self, report: &RelayReport) -> Duration {
+        if report.failure.is_none() && report.published > 0 {
             Duration::ZERO
         } else {
             self.settings.idle
         }
     }
 
-    /// Relays until `stop` completes. A full batch is followed at once by the next one; anything
-    /// else waits `idle` first, so that a broker that is down is asked once per `idle`.
+    /// Relays until `stop` completes. A batch that published something is followed at once by the
+    /// next one; anything else waits `idle` first, so that a broker that is down is asked once
+    /// per `idle`.
     pub async fn run<S: Future<Output = ()>>(&self, stop: S) {
         let mut stop = std::pin::pin!(stop);
         loop {

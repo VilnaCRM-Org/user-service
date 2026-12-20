@@ -16,5 +16,6 @@ These records explain why the structure of the template is what it is. Each one 
 | [0010](0010-workflow-layout.md) | Workflow layout | DD-08, DD-13 |
 | [0011](0011-release-flow.md) | Release flow | DD-11, DD-12 |
 | [0012](0012-container-images.md) | Container images | DD-19, DD-20 |
+| [0013](0013-leased-claim-outbox-relay.md) | Leased-claim outbox relay | US-ADR-9, FR-11, FR-13 |
 
 A downstream service keeps its own records in this directory next to the twelve of the template. To add one, copy the form of an existing record, number it with the next free four-digit prefix and add a row to the table above.

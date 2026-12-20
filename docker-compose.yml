@@ -95,6 +95,49 @@ services:
       # mount at /var/lib/postgresql/data. Naming the old path keeps the data in db_data for every DB_VERSION.
       # A change of the major version still needs a fresh volume or pg_upgrade.
       PGDATA: /var/lib/postgresql/data
+    # Server settings of a development and CI container that mirror the production recommendations (docs/operations.md,
+    # section PostgreSQL). The image entrypoint passes `postgres -c ...` through to the server.
+    command:
+      - postgres
+      # pg_stat_statements needs a restart to load; the extension itself is created by postgres-init.sh.
+      - -c
+      - shared_preload_libraries=pg_stat_statements,auto_explain
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - track_io_timing=on
+      # Slow statements are logged, and explained with timings and buffers for a 10% sample, so that the overhead of
+      # log_analyze stays small. Nested statements show the queries inside functions.
+      - -c
+      - log_min_duration_statement=250ms
+      - -c
+      - auto_explain.log_min_duration=250ms
+      - -c
+      - auto_explain.log_analyze=on
+      - -c
+      - auto_explain.log_buffers=on
+      - -c
+      - auto_explain.log_nested_statements=on
+      - -c
+      - auto_explain.sample_rate=0.1
+      - -c
+      - log_lock_waits=on
+      - -c
+      - deadlock_timeout=1s
+      - -c
+      - log_autovacuum_min_duration=10s
+      - -c
+      - log_temp_files=0
+      # SSD storage.
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      # Server-side backstop for a transaction that a stuck client left open. No worker holds a transaction across I/O:
+      # the outbox relay claims and marks its rows in two short statements (leased claim) and publishes in between with
+      # no transaction; the migrator, mail relay, consumer and reaper hold none either.
+      - -c
+      - idle_in_transaction_session_timeout=60s
     ports:
       - '127.0.0.1:${DB_PORT:-5432}:5432'
     volumes:

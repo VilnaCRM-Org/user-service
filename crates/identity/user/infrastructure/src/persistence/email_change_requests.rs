@@ -44,12 +44,12 @@ const FIND_BY_USER: &str = "SELECT confirmation_token_hash, cancellation_token_h
 const fn take_statement(kind: RequestKind) -> &'static str {
     match kind {
         RequestKind::Confirm => {
-            "DELETE FROM email_change_requests WHERE confirmation_token_hash = $1 \
+            "DELETE FROM email_change_requests WHERE confirmation_token_hash = $1::bpchar \
              RETURNING confirmation_token_hash, cancellation_token_hash, user_id, old_email, \
              new_email, expires_at, created_at, request_seq"
         }
         RequestKind::Cancel => {
-            "DELETE FROM email_change_requests WHERE cancellation_token_hash = $1 \
+            "DELETE FROM email_change_requests WHERE cancellation_token_hash = $1::bpchar \
              RETURNING confirmation_token_hash, cancellation_token_hash, user_id, old_email, \
              new_email, expires_at, created_at, request_seq"
         }
@@ -60,10 +60,10 @@ const fn take_statement(kind: RequestKind) -> &'static str {
 const fn owner_statement(kind: RequestKind) -> &'static str {
     match kind {
         RequestKind::Confirm => {
-            "SELECT user_id FROM email_change_requests WHERE confirmation_token_hash = $1"
+            "SELECT user_id FROM email_change_requests WHERE confirmation_token_hash = $1::bpchar"
         }
         RequestKind::Cancel => {
-            "SELECT user_id FROM email_change_requests WHERE cancellation_token_hash = $1"
+            "SELECT user_id FROM email_change_requests WHERE cancellation_token_hash = $1::bpchar"
         }
     }
 }
@@ -134,11 +134,16 @@ pub async fn find_by_user(
 }
 
 const CONFIRM_CURRENT: &str = "SELECT EXISTS (SELECT 1 FROM email_change_requests AS request \
-     JOIN users ON users.id::text = request.user_id \
-     WHERE request.confirmation_token_hash = $1 AND request.expires_at >= $2)";
+     JOIN users ON users.id = \
+         (CASE WHEN request.user_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+          THEN request.user_id::uuid END) \
+     WHERE request.confirmation_token_hash = $1::bpchar AND request.expires_at >= $2)";
 
 const CANCEL_CURRENT: &str = "SELECT EXISTS (SELECT 1 FROM email_change_requests AS request \
-     JOIN users ON users.id::text = request.user_id WHERE request.cancellation_token_hash = $1)";
+     JOIN users ON users.id = \
+         (CASE WHEN request.user_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+          THEN request.user_id::uuid END) \
+     WHERE request.cancellation_token_hash = $1::bpchar)";
 
 fn request_of(row: &PgRow) -> Result<EmailChangeRequest, sqlx::Error> {
     let user_id: String = row.try_get("user_id")?;

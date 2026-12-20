@@ -97,6 +97,7 @@ const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
     ("OAUTH_TWITTER_CLIENT_SECRET", ""),
     ("OAUTH_TWITTER_REDIRECT_URI", ""),
     ("OUTBOX_BATCH_SIZE", "100"),
+    ("OUTBOX_LEASE_MS", "30000"),
     ("OUTBOX_POLL_INTERVAL_MS", "1000"),
     (
         "WORKER_HEARTBEAT_FILE",

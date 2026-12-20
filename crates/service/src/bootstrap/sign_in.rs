@@ -6,7 +6,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use shared_application::rate_limit::PendingSessions;
 use shared_domain::port::kv::KeyValueStore;
-use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
 use user_application::command::sign_in::{
@@ -22,7 +21,7 @@ use user_infrastructure::lockout::KeyValueLockoutStore;
 use user_infrastructure::persistence::sessions::PgSessionStore;
 use user_infrastructure::persistence::sign_out::PgSessionSignOut;
 
-use super::{Adapters, BootstrapError, argon2_hasher};
+use super::{Adapters, argon2_hasher};
 use crate::config::Config;
 use crate::oauth_revocation::account_revocation;
 
@@ -87,18 +86,6 @@ impl SignInPorts {
             tokens: Arc::new(RandomTokenGenerator::new()),
             token_hashes: Arc::new(Sha256TokenHash::new()),
         }
-    }
-
-    /// The ports over a pool that connects on first use, for a test that never signs in.
-    ///
-    /// # Errors
-    ///
-    /// [`BootstrapError::Database`] when the database settings are unusable.
-    pub fn unconnected(
-        config: &Config,
-        store: Arc<dyn KeyValueStore>,
-    ) -> Result<Self, BootstrapError> {
-        Ok(Self::new(connect_lazy(&config.database)?, store, config))
     }
 
     /// The same ports with the sessions read from `sessions`, which a test replaces.

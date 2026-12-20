@@ -62,7 +62,7 @@ pub(super) fn register_commands(
     let handler = SocialUnlinkHandler::new(SocialUnlinkPorts {
         users: Arc::clone(&adapters.users),
         identities: Arc::clone(&adapters.social.identities),
-        passkeys: super::passkey::credentials(adapters, config)?,
+        passkeys: super::passkey::credentials(adapters),
         step_up: step_up(adapters),
         events: events(adapters, config),
         clock: Arc::clone(&adapters.clock),

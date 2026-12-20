@@ -48,6 +48,8 @@ spec:
                     name: {{ include "user-service.fullname" . }}
               env:
                 {{- include "user-service.secretEnvVars" (dict "root" . "names" (include "user-service.reapSecretEnv" .)) | nindent 16 }}
+                - name: DATABASE_MAX_CONNECTIONS
+                  value: {{ .Values.database.maxConnections.reap | quote }}
                 {{- with .Values.extraEnv }}
                 {{- toYaml . | nindent 16 }}
                 {{- end }}

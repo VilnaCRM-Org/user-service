@@ -467,6 +467,81 @@ fn the_statement_cache_capacity_rejects_values_outside_the_range(#[case] raw: &s
     );
 }
 
+/// A production database URL that goes through the pooler.
+const POOLER_DATABASE_URL: &str =
+    "postgres://app:a-production-password@user-service-pooler:5432/app?sslmode=require";
+
+fn with_cache(url: &str, capacity: &str) -> ServeArgs {
+    ServeArgs {
+        database: DatabaseArgs {
+            url: some(url),
+            statement_cache_capacity: some(capacity),
+            ..valid().database
+        },
+        ..valid()
+    }
+}
+
+#[test]
+fn a_statement_cache_of_zero_is_refused_behind_the_pooler() {
+    let found = problems(with_cache(POOLER_DATABASE_URL, "0"));
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_STATEMENT_CACHE_CAPACITY");
+    assert!(found[0].1.contains("must not be 0"));
+    assert!(found[0].1.contains("pooler"));
+    assert!(found[0].1.contains("unnamed prepared statements"));
+}
+
+#[test]
+fn a_statement_cache_of_zero_is_refused_on_the_pooler_port() {
+    let url = "postgres://app:a-production-password@database:6432/app?sslmode=require";
+
+    assert_eq!(
+        variables(with_cache(url, "0")),
+        ["DATABASE_STATEMENT_CACHE_CAPACITY"]
+    );
+}
+
+#[test]
+fn a_statement_cache_of_zero_is_accepted_on_a_direct_url() {
+    let config = Config::from_args(with_cache(SECURE_DATABASE_URL, "0")).unwrap();
+
+    assert_eq!(config.database.statement_cache_capacity, 0);
+}
+
+#[rstest]
+#[case("1")]
+#[case("100")]
+#[case("1000")]
+fn a_statement_cache_above_zero_is_accepted_behind_the_pooler(#[case] capacity: &str) {
+    let config = Config::from_args(with_cache(POOLER_DATABASE_URL, capacity)).unwrap();
+
+    assert_eq!(
+        config.database.statement_cache_capacity,
+        capacity.parse::<usize>().unwrap()
+    );
+}
+
+#[test]
+fn the_default_statement_cache_is_accepted_behind_the_pooler() {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            url: some(POOLER_DATABASE_URL),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        Config::from_args(args)
+            .unwrap()
+            .database
+            .statement_cache_capacity,
+        100
+    );
+}
+
 #[rstest]
 #[case("0", "1ms", "24d")]
 #[case("25d", "1ms", "24d")]
@@ -676,6 +751,52 @@ fn the_request_timeout_must_exceed_the_probe_timeout() {
         )]
     );
     assert!(Config::from_args(timeouts("2s", "2s", "3s", "3001ms")).is_ok());
+}
+
+fn with_lease(lease: &str, delivery: &str) -> ServeArgs {
+    ServeArgs {
+        kafka: KafkaArgs {
+            outbox_lease: some(lease),
+            delivery_timeout: some(delivery),
+            ..valid().kafka
+        },
+        ..valid()
+    }
+}
+
+#[test]
+fn the_outbox_lease_must_outlast_the_delivery_timeout() {
+    let reported = [(
+        "OUTBOX_LEASE_MS",
+        "must be longer than KAFKA_DELIVERY_TIMEOUT_MS".to_owned(),
+    )];
+
+    assert_eq!(problems(with_lease("5000", "5000")), reported);
+    assert_eq!(problems(with_lease("4999", "5000")), reported);
+    assert!(Config::from_args(with_lease("5001", "5000")).is_ok());
+    assert!(Config::from_args(valid()).is_ok());
+}
+
+#[test]
+fn an_outbox_lease_of_zero_is_refused() {
+    assert_eq!(variables(with_lease("0", "5000")), ["OUTBOX_LEASE_MS"]);
+}
+
+#[test]
+fn a_worker_refuses_an_outbox_lease_that_does_not_outlast_the_delivery_timeout() {
+    let args = WorkerArgs {
+        kafka: KafkaArgs {
+            outbox_lease: some("5000"),
+            ..KafkaArgs::default()
+        },
+        ..worker_with(ManagementArgs::default())
+    };
+
+    let errors = WorkerSettings::from_args(&args).err().unwrap();
+
+    assert_eq!(errors.problems().len(), 1);
+    assert_eq!(errors.problems()[0].variable, "OUTBOX_LEASE_MS");
+    assert!(WorkerSettings::from_args(&worker_with(ManagementArgs::default())).is_ok());
 }
 
 #[rstest]
@@ -1558,6 +1679,16 @@ fn migrate_refuses_a_database_url_whose_host_is_the_pooler() {
 
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].0, "DATABASE_URL");
+}
+
+#[test]
+fn migrate_accepts_a_statement_cache_of_zero_over_the_direct_url() {
+    let mut args = migrate_args(None, Some("postgres://owner:pw@database:5432/app"));
+    args.database.statement_cache_capacity = some("0");
+
+    let settings = MigrateSettings::from_args(&args).unwrap();
+
+    assert_eq!(settings.database.statement_cache_capacity, 0);
 }
 
 #[test]

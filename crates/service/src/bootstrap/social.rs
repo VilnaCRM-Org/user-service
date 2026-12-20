@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use shared_domain::port::kv::KeyValueStore;
-use shared_infrastructure::persistence::connect_lazy;
 use sqlx::PgPool;
 use user_application::command::sign_in::{SessionPorts, SessionSettings};
 use user_application::command::social_sign_in::{SocialSignInHandler, SocialSignInPorts};
@@ -59,19 +58,6 @@ impl SocialPorts {
             unlinks: Arc::new(PgSocialUnlinks::new(pool.clone())),
             events: Arc::new(PgSocialEvents::new(pool)),
         })
-    }
-
-    /// The ports over a pool that connects on first use, for a test that never signs in.
-    ///
-    /// # Errors
-    ///
-    /// [`BootstrapError::Database`] when the database settings are unusable,
-    /// [`BootstrapError::Social`] when a provider cannot be set up.
-    pub fn unconnected(
-        config: &Config,
-        store: Arc<dyn KeyValueStore>,
-    ) -> Result<Self, BootstrapError> {
-        Self::new(connect_lazy(&config.database)?, store, config)
     }
 
     /// The same ports with the states in `store`, which a test replaces by a store of its clock.

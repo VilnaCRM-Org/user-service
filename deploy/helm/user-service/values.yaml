@@ -182,6 +182,23 @@ autoscaling:
           periodSeconds: 60
 
 # Further environment entries (for example a valueFrom of another Secret), volumes and mounts of the web container.
+# The connection budget (docs/operations.md, "PostgreSQL"). Every role opens its own sqlx pool of at most DATABASE_MAX_CONNECTIONS
+# client connections to the PgBouncer pooler, and the chart sets the value per role (it is refused in `config`):
+#   clients = web x (HPA maxReplicas + maxSurge) + outboxRelay x outbox replicas + mailRelay x outbox replicas
+#             + events x events replicas + reap + migrate (the migrate Job runs before the rollout; it uses one connection)
+# The sum must stay below the Pooler's max_client_conn (with room for a canary), and the servers behind it
+# (pooler instances x (default_pool_size + reserve_pool_size)) below the cluster's max_connections minus
+# superuser_reserved_connections and the connections of CloudNativePG and monitoring. With the numbers of values-prod.yaml
+# (web 8 x (6 + 1) = 56, outbox 3 + mail 3 = 6, events 4 x 2 = 8, reap 2, migrate 1) that is 73 clients.
+# The relay and reaper loops are serial, so 2 to 3 connections do not limit them; web needs one per concurrent query.
+database:
+  maxConnections:
+    web: 8
+    outboxRelay: 3
+    mailRelay: 3
+    events: 4
+    reap: 2
+    migrate: 1
 extraEnv: []
 extraVolumes: []
 extraVolumeMounts: []

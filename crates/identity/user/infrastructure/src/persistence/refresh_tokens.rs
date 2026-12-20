@@ -1,7 +1,8 @@
 //! The `auth_refresh_tokens` table.
 //!
-//! The column `token_hash` is `char(64)`: a comparison casts the bound text to `char(64)` so that
-//! the unique index serves the lookup. Each guard is one conditional `UPDATE`; of several parallel
+//! The column `token_hash` is `char(64)`: a comparison casts the bound text to `bpchar` so that
+//! the unique index serves the lookup. The cast is never `char(64)`: that explicit cast truncates a
+//! longer text and so would match it. Each guard is one conditional `UPDATE`; of several parallel
 //! writers PostgreSQL's row lock lets one win and the others see an unchanged predicate.
 
 use std::time::SystemTime;
@@ -30,7 +31,7 @@ pub(super) async fn insert<'e>(
     sqlx::query(
         "INSERT INTO auth_refresh_tokens (id, session_id, user_id, token_hash, rotated_at, \
          grace_used, revoked_at, revoked_reason, expires_at) \
-         VALUES ($1, $2, $3, $4::char(64), $5, $6, $7, $8, $9)",
+         VALUES ($1, $2, $3, $4::bpchar, $5, $6, $7, $8, $9)",
     )
     .bind(&token.id)
     .bind(&token.session_id)
@@ -55,7 +56,7 @@ pub(super) async fn find(
     sqlx::query(concat!(
         "SELECT ",
         token_columns!(),
-        " FROM auth_refresh_tokens WHERE token_hash = $1::char(64) AND expires_at >= $2"
+        " FROM auth_refresh_tokens WHERE token_hash = $1::bpchar AND expires_at >= $2"
     ))
     .bind(token_hash)
     .bind(OffsetDateTime::from(now))
@@ -118,7 +119,7 @@ pub(super) async fn mark_rotated(
 ) -> Result<bool, sqlx::Error> {
     sqlx::query(
         "UPDATE auth_refresh_tokens SET rotated_at = $2 \
-         WHERE token_hash = $1::char(64) AND rotated_at IS NULL AND revoked_at IS NULL \
+         WHERE token_hash = $1::bpchar AND rotated_at IS NULL AND revoked_at IS NULL \
          AND expires_at > $2",
     )
     .bind(token_hash)
@@ -197,7 +198,7 @@ pub(super) async fn mark_grace_used(
 ) -> Result<bool, sqlx::Error> {
     sqlx::query(
         "UPDATE auth_refresh_tokens SET grace_used = true \
-         WHERE token_hash = $1::char(64) AND rotated_at >= $2 AND grace_used = false \
+         WHERE token_hash = $1::bpchar AND rotated_at >= $2 AND grace_used = false \
          AND revoked_at IS NULL AND expires_at > $3",
     )
     .bind(token_hash)

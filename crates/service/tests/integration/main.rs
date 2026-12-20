@@ -46,6 +46,8 @@ mod seed_schemathesis;
 #[cfg(test)]
 mod serve;
 #[cfg(test)]
+mod single_pool;
+#[cfg(test)]
 mod social_reset;
 #[cfg(test)]
 mod support;

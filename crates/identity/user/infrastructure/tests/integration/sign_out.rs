@@ -234,6 +234,42 @@ async fn signing_out_everywhere_asks_for_the_credentials_of_the_address_of_the_u
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_user_id_that_is_not_the_canonical_uuid_text_names_no_account_and_does_not_fail(
+    pool: PgPool,
+) {
+    stored_ann(&pool).await;
+    let revoker = RecordingRevoker::new();
+    let sign_out = PgSessionSignOut::new(pool.clone()).with_credentials_revocation(
+        CredentialsRevocation::through(std::sync::Arc::<RecordingRevoker>::clone(&revoker)),
+    );
+    let canonical = id(1).to_string();
+
+    for user_id in [
+        "not-a-uuid".to_owned(),
+        String::new(),
+        format!("{{{canonical}}}"),
+        canonical.replace('-', ""),
+        format!("{canonical}0"),
+    ] {
+        sign_out
+            .sign_out_all(&user_id, at(20), RevocationReason::UserInitiated, &|_| {
+                Ok(Vec::new())
+            })
+            .await
+            .unwrap();
+    }
+    assert_eq!(revoker.seen(), Vec::<String>::new());
+
+    sign_out
+        .sign_out_all(&canonical, at(20), RevocationReason::UserInitiated, &|_| {
+            Ok(Vec::new())
+        })
+        .await
+        .unwrap();
+    assert_eq!(revoker.seen(), ["ann@example.com"]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_revoker_that_fails_rolls_the_sign_out_of_every_session_back(pool: PgPool) {
     stored_ann(&pool).await;
     let store = PgSessionStore::new(pool.clone());

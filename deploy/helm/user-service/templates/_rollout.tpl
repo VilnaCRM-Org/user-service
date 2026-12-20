@@ -53,6 +53,8 @@ spec:
       # and the object-store keys. The web pod is the only role that mounts the signing keys below.
       env:
         {{- include "user-service.secretEnvVars" (dict "root" . "names" (include "user-service.webSecretEnv" .)) | nindent 8 }}
+        - name: DATABASE_MAX_CONNECTIONS
+          value: {{ .Values.database.maxConnections.web | quote }}
         {{- with .Values.extraEnv }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

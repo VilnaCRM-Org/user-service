@@ -92,7 +92,7 @@ the first two.
 Variables that the chart sets itself from typed values: a config entry of the same name would be a second, conflicting source.
 */}}
 {{- define "user-service.reservedEnv" -}}
-APP_ENV APP_PORT APP_MANAGEMENT_PORT FRONTEND_BASE_URL API_BASE_URL SHUTDOWN_GRACE_PERIOD
+APP_ENV APP_PORT APP_MANAGEMENT_PORT FRONTEND_BASE_URL API_BASE_URL SHUTDOWN_GRACE_PERIOD DATABASE_MAX_CONNECTIONS
 {{- end -}}
 
 {{/*
@@ -184,7 +184,7 @@ loop at the next safe point after SIGTERM. Empty: the drain plus the margin.
 
 {{/*
 One worker container. Call with (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "secrets" (include
-"user-service.outboxRelaySecretEnv" .) "resources" ...). The
+"user-service.outboxRelaySecretEnv" .) "resources" ... "maxConnections" ...). The
 heartbeat file is private to the container (/tmp is shared by the containers of a pod) and `healthcheck --worker` reads
 its age: the liveness probe fails when the loop has not beaten the file for workers.heartbeatMaxAgeSeconds.
 */}}
@@ -209,6 +209,8 @@ its age: the liveness probe fails when the loop has not beaten the file for work
     - name: WORKER_HEARTBEAT_MAX_AGE_SECONDS
       value: {{ $root.Values.workers.heartbeatMaxAgeSeconds | quote }}
     {{- include "user-service.secretEnvVars" (dict "root" $root "names" .secrets) | nindent 4 }}
+    - name: DATABASE_MAX_CONNECTIONS
+      value: {{ .maxConnections | quote }}
     {{- with $root.Values.extraEnv }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
