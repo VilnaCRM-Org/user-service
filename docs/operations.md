@@ -481,7 +481,7 @@ rust-cache saves nothing when the restore was an exact hit (`Cache up-to-date.`)
 | `crate-isolation` | `crate-isolation` | none |
 | `query-metadata` | `query-metadata` | none |
 | `xtask` | `architecture` | `validate-configuration`, `architecture-model` |
-| `tests` | `tests` | `integration-tests-pooler` (scheduled) |
+| `tests` | `tests` | `integration-tests-pooler` (scheduled), `Coverage upload` (`coverage.yml`) |
 | `e2e` | `e2e-tests` | none |
 | `mutation-in-place` | `mutation-shard` with index 1, in `scheduled.yml` (since 2026-12-20 `tests.yml` has no mutation job) | `mutation-plan`, the other shards |
 
