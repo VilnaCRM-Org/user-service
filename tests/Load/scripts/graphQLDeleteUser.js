@@ -33,7 +33,9 @@ export default function deleteUser(data) {
 
   // The step-up of a sensitive change needs a sign-in no older than five minutes, which a token of
   // the setup would not have for long: every iteration signs in first.
-  const signInResult = authFlowUtils.signIn(user.email, user.password);
+  const signInResult = authFlowUtils.signIn(user.email, user.password, false, {
+    name: 'graphQLDeleteUser-signin',
+  });
   utils.checkResponse(
     signInResult.response,
     'sign-in for graphQL delete user is status 200',
@@ -59,7 +61,7 @@ export default function deleteUser(data) {
   const response = http.post(
     utils.getBaseGraphQLUrl(),
     JSON.stringify({ query: mutation }),
-    utils.getJsonHeaderWithAuth(accessToken)
+    utils.withTags(utils.getJsonHeaderWithAuth(accessToken), { name: 'graphQLDeleteUser-action' })
   );
 
   utils.checkResponse(

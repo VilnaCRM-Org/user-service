@@ -30,7 +30,9 @@ export default function graphQLSignoutAll(data) {
   );
   utils.checkUserIsDefined(user);
 
-  const signInResult = graphQLAuthFlowUtils.signIn(user.email, user.password);
+  const signInResult = graphQLAuthFlowUtils.signIn(user.email, user.password, {
+    name: 'graphQLSignoutAll-signin',
+  });
   utils.checkResponse(
     signInResult.response,
     'sign-in for graphQL signout all is status 200',
@@ -47,7 +49,9 @@ export default function graphQLSignoutAll(data) {
     return;
   }
 
-  const signOutAllResult = graphQLAuthFlowUtils.signOutAll(accessToken);
+  const signOutAllResult = graphQLAuthFlowUtils.signOutAll(accessToken, {
+    name: 'graphQLSignoutAll-action',
+  });
   utils.checkResponse(
     signOutAllResult.response,
     'graphQL signout all is status 200',

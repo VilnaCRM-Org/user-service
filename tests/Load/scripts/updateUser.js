@@ -44,7 +44,9 @@ export default function updateUser(data) {
   const response = http.patch(
     `${utils.getBaseUsersUrl()}/${id}`,
     payload,
-    utils.getMergePatchHeaderWithAuth(user.accessToken)
+    utils.withTags(utils.getMergePatchHeaderWithAuth(user.accessToken), {
+      name: 'updateUser-action',
+    })
   );
 
   utils.checkResponse(response, 'is status 200', res => res.status === 200);

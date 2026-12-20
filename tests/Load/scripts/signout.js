@@ -26,7 +26,9 @@ export default function signOutCurrentSession(data) {
   users = data.users;
   const user = insertUsersUtils.pickUser(users, exec.scenario.iterationInTest);
 
-  const signInResult = authFlowUtils.signIn(user.email, user.password);
+  const signInResult = authFlowUtils.signIn(user.email, user.password, false, {
+    name: 'signout-signin',
+  });
   utils.checkResponse(
     signInResult.response,
     'sign-in for signout is status 200',
@@ -43,7 +45,7 @@ export default function signOutCurrentSession(data) {
     return;
   }
 
-  const signOutResult = authFlowUtils.signOut(accessToken);
+  const signOutResult = authFlowUtils.signOut(accessToken, { name: 'signout-action' });
   utils.checkResponse(signOutResult.response, 'signout is status 204', res => res.status === 204);
 }
 

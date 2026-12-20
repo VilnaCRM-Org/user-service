@@ -26,7 +26,9 @@ export default function signOutAllSessions(data) {
   users = data.users;
   const user = insertUsersUtils.pickUser(users, exec.scenario.iterationInTest);
 
-  const signInResult = authFlowUtils.signIn(user.email, user.password);
+  const signInResult = authFlowUtils.signIn(user.email, user.password, false, {
+    name: 'signoutAll-signin',
+  });
   utils.checkResponse(
     signInResult.response,
     'sign-in for signout all is status 200',
@@ -43,7 +45,7 @@ export default function signOutAllSessions(data) {
     return;
   }
 
-  const signOutAllResult = authFlowUtils.signOutAll(accessToken);
+  const signOutAllResult = authFlowUtils.signOutAll(accessToken, { name: 'signoutAll-action' });
   utils.checkResponse(
     signOutAllResult.response,
     'signout all is status 204',

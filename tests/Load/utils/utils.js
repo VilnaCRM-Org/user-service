@@ -64,6 +64,15 @@ export default class Utils {
     return this.graphQLIdPrefix;
   }
 
+  // Returns the params with the request tags merged over the tags they already carry; no tags: the params as they are.
+  withTags(params, tags = {}) {
+    if (Object.keys(tags).length === 0) {
+      return params;
+    }
+
+    return { ...params, tags: { ...(params.tags || {}), ...tags } };
+  }
+
   getJsonHeader() {
     return {
       headers: {

@@ -54,7 +54,9 @@ export default function updateUser(data) {
   const response = http.post(
     utils.getBaseGraphQLUrl(),
     JSON.stringify({ query: mutation }),
-    utils.getJsonHeaderWithAuth(user.accessToken)
+    utils.withTags(utils.getJsonHeaderWithAuth(user.accessToken), {
+      name: 'graphQLUpdateUser-action',
+    })
   );
 
   utils.checkResponse(

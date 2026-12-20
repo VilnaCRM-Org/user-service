@@ -5,14 +5,14 @@ export default class AuthFlowUtils {
     this.utils = utils;
   }
 
-  signIn(email, password, rememberMe = false) {
+  signIn(email, password, rememberMe = false, tags = {}) {
     const payload = JSON.stringify({
       email,
       password,
       rememberMe,
     });
 
-    return this.post('/signin', payload, this.utils.getJsonHeader());
+    return this.post('/signin', payload, this.utils.withTags(this.utils.getJsonHeader(), tags));
   }
 
   refreshToken(refreshToken) {
@@ -64,15 +64,19 @@ export default class AuthFlowUtils {
     return this.post('/signin/2fa', payload, this.utils.getJsonHeader());
   }
 
-  signOut(accessToken) {
-    return this.post('/signout', JSON.stringify({}), this.utils.getJsonHeaderWithAuth(accessToken));
+  signOut(accessToken, tags = {}) {
+    return this.post(
+      '/signout',
+      JSON.stringify({}),
+      this.utils.withTags(this.utils.getJsonHeaderWithAuth(accessToken), tags)
+    );
   }
 
-  signOutAll(accessToken) {
+  signOutAll(accessToken, tags = {}) {
     return this.post(
       '/signout/all',
       JSON.stringify({}),
-      this.utils.getJsonHeaderWithAuth(accessToken)
+      this.utils.withTags(this.utils.getJsonHeaderWithAuth(accessToken), tags)
     );
   }
 

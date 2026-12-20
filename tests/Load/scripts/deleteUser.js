@@ -33,7 +33,9 @@ export default function deleteUser(data) {
 
   // The step-up of a sensitive change needs a sign-in no older than five minutes, which a token of
   // the setup would not have for long: every iteration signs in first.
-  const signInResult = authFlowUtils.signIn(user.email, user.password);
+  const signInResult = authFlowUtils.signIn(user.email, user.password, false, {
+    name: 'deleteUser-signin',
+  });
   utils.checkResponse(
     signInResult.response,
     'sign-in for delete user is status 200',
@@ -49,7 +51,7 @@ export default function deleteUser(data) {
   const response = http.del(
     `${utils.getBaseUsersUrl()}/${id}`,
     null,
-    utils.getJsonHeaderWithAuth(accessToken)
+    utils.withTags(utils.getJsonHeaderWithAuth(accessToken), { name: 'deleteUser-action' })
   );
 
   utils.checkResponse(response, 'is status 204', res => res.status === 204);
