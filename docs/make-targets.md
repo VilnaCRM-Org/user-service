@@ -20,7 +20,7 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `all-tests` | TOOL | none | no | Run unit, integration and end-to-end tests |
 | `architecture` | TOOL | none | yes (G4) | Check layer and bounded-context boundaries |
 | `average-load-tests` | HOST | the isolated environment (the target starts and removes it) | no | Run every load scenario with the average profile |
-| `bats` | HOST | Docker | yes (G16) | Run the Makefile tests |
+| `bats` | HOST | Docker | no (on demand) | Run the Makefile tests (on demand; not a gate of make ci) |
 | `bmalph-claude` | HOST | none | no | Install and verify bmalph for Claude Code |
 | `bmalph-codex` | HOST | none | no | Install and verify bmalph for Codex |
 | `bmalph-init` | HOST | none | no | Initialise bmalph in this project; BMALPH_DRY_RUN=true previews |
@@ -36,7 +36,6 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `check-security` | TOOL | network | yes (G7) | Check advisories, licences, bans and sources of the locked dependencies |
 | `check-security-offline` | TOOL | none | no (hook) | Check licences, bans and sources without network access |
 | `ci` | TOOL + HOST | as the targets it runs (all services) | the aggregate itself | Run every gate in order and print the success line |
-| `ci-cli` | TOOL + HOST | as the targets it runs | yes | Stage 6 of make ci: the Makefile tests |
 | `ci-contracts` | TOOL + HOST | as the targets it runs | yes | Stage 4 of make ci: contract snapshots, OpenAPI lint and diff, GraphQL diff |
 | `ci-delivery` | TOOL + HOST | as the targets it runs | yes | Stage 5 of make ci: production image, image scan, Schemathesis, smoke load tests |
 | `ci-list` | HOST | none | no | Print the ordered gate targets of make ci, one per line |
@@ -161,13 +160,13 @@ All 68 targets of the PHP template are accounted for. "Kept" means the same name
 | `build-k6-docker` | dropped | the stock K6 image is used |
 | `smoke-load-tests`, `average-load-tests`, `stress-load-tests`, `spike-load-tests`, `load-tests` | kept | isolated environment |
 | `execute-load-tests-script` | kept | starts the isolated environment; rejects an empty `scenario` |
-| `ci`, `all`, `ci-sequential` | kept | the six stages in order |
+| `ci`, `all`, `ci-sequential` | kept | the five stages in order |
 | `ci-preflight`, `ci-static-analysis` | kept | contents redefined; no mutating step |
 | `ci-mutation` | dropped | owner decision 2026-12-20: mutation testing is on demand and scheduled, no stage of `make ci` |
 | `ci-deptrac` | merged into `ci-static-analysis` | |
 | `ci-tests-and-openapi` | split into `ci-tests` and `ci-contracts` | |
 
-New targets without a PHP counterpart: `doctor`, `bootstrap`, `start-deps`, `ensure-deps`, `ensure-database`, `check-database-isolation`, `build-prod-image`, `format-repo`, `lint-code`, `lint-rustdoc`, `check-crate-isolation`, `validate-sqlx-metadata`, `doc-tests`, `unused-dependencies`, `unused-dependencies-fix`, `mutation-tests-diff`, `validate-contract-snapshots`, `graphql-diff`, `lint-load-tests`, `migrate-rollback`, `sqlx-prepare`, `check-security-offline`, `secrets-scan`, `image-scan`, `docs-check`, `validate-architecture-model`, the ten `lint-*` and `validate-invariants` targets, `install-hooks`, `pre-commit`, `pre-push`, `check-commit-message`, the five `bmalph-*` targets, `new-context`, `ci-list`, `ci-delivery` and `ci-cli`.
+New targets without a PHP counterpart: `doctor`, `bootstrap`, `start-deps`, `ensure-deps`, `ensure-database`, `check-database-isolation`, `build-prod-image`, `format-repo`, `lint-code`, `lint-rustdoc`, `check-crate-isolation`, `validate-sqlx-metadata`, `doc-tests`, `unused-dependencies`, `unused-dependencies-fix`, `mutation-tests-diff`, `validate-contract-snapshots`, `graphql-diff`, `lint-load-tests`, `migrate-rollback`, `sqlx-prepare`, `check-security-offline`, `secrets-scan`, `image-scan`, `docs-check`, `validate-architecture-model`, the ten `lint-*` and `validate-invariants` targets, `install-hooks`, `pre-commit`, `pre-push`, `check-commit-message`, the five `bmalph-*` targets, `new-context`, `ci-list` and `ci-delivery`.
 
 Removed since the first version because no requirement asks for them: `run` (it ran cargo on the host outside the execution switch; `cargo run -p service -- serve` works without a wrapper) and `migrate-status`.
 
@@ -206,7 +205,7 @@ A gate target has its negative test in the Bats suite and no second passing run 
 | G13 | `e2e-tests` | stage 3 | `make_tests.bats` (a feature with an undefined step; the same step in a scenario tagged `@allow.skipped`) |
 | G14 | `tests-with-coverage` | stage 3 | `make_tests.bats` (an uncovered function) |
 | G15 | `mutation-tests-diff` | on demand, no stage | `make_tests.bats` (an uncovered function: a `MISSED` line; runs with `RUN_MUTATION_TESTS=1`) |
-| G16 | `bats` | stage 6 | `make_general.bats` (a failing suite fixture) |
+| G16 | `bats` | on demand (owner decision 2026-12-20: not a stage of `make ci` and no pull-request job) | `make_general.bats` (a failing suite fixture) |
 | G17 | `validate-contract-snapshots` | stage 4 | `make_contracts.bats` (a changed snapshot per file) |
 | G18 | `validate-openapi-spec` | stage 4 | `make_contracts.bats` (an operation description removed) |
 | G19 | `openapi-diff` | stage 4 | `make_contracts.bats` (a required response property removed) |
@@ -243,7 +242,7 @@ The suite tests the targets that are not gates and the surface behaviour; the pa
 The aliases and helper targets have no test of their own either; the target they point at, or the target that calls them, carries the test:
 
 - Aliases: `up` (alias of `start`), `clean` (alias of `purge`), `test` (alias of `all-tests`), `all` and `ci-sequential` (aliases of `ci`). The five are PHP target names of FR62, so the test "FR62: the 40 PHP target names are targets of make help" of `make_general.bats` checks that they exist: it fails and prints every name of FR62 that is no longer a target of `make help`.
-- Helper targets: `ensure-deps` and `ensure-database` (prerequisites of the tested targets that need services), `setup-load-test-db` (called by the isolated-environment wrapper), `check-security-offline` (a prerequisite of `pre-commit`; the offline subset of the tested `check-security`), `bmalph-claude` and `bmalph-codex` (call `bmalph-install` with a fixed platform), the stage targets `ci-preflight`, `ci-static-analysis`, `ci-tests`, `ci-contracts`, `ci-mutation`, `ci-delivery` and `ci-cli` (each recipe is generated from its `CI_*_TARGETS` variable, one line per gate, so a failing gate stops its stage; a Bats test checks that a dry run of `make ci` runs exactly the sequence that `make ci-list` prints), `static-analysis-sarif` (writes the lint findings in a publication format; the gate is `static-analysis`), `lint-code` and `lint-rustdoc` (the two halves of `static-analysis`), `all-tests`, `unit-tests` and `integration-tests` (compositions of the suites that the gates G11 to G13 run), `install` (downloads tools; run by `bootstrap`), `pre-push` (runs `unit-tests`) and `sh` (opens an interactive shell).
+- Helper targets: `ensure-deps` and `ensure-database` (prerequisites of the tested targets that need services), `setup-load-test-db` (called by the isolated-environment wrapper), `check-security-offline` (a prerequisite of `pre-commit`; the offline subset of the tested `check-security`), `bmalph-claude` and `bmalph-codex` (call `bmalph-install` with a fixed platform), the stage targets `ci-preflight`, `ci-static-analysis`, `ci-tests`, `ci-contracts`, `ci-mutation` and `ci-delivery` (each recipe is generated from its `CI_*_TARGETS` variable, one line per gate, so a failing gate stops its stage; a Bats test checks that a dry run of `make ci` runs exactly the sequence that `make ci-list` prints), `static-analysis-sarif` (writes the lint findings in a publication format; the gate is `static-analysis`), `lint-code` and `lint-rustdoc` (the two halves of `static-analysis`), `all-tests`, `unit-tests` and `integration-tests` (compositions of the suites that the gates G11 to G13 run), `install` (downloads tools; run by `bootstrap`), `pre-push` (runs `unit-tests`) and `sh` (opens an interactive shell).
 
 ## Inputs that only a script reads
 

@@ -21,11 +21,11 @@ A service that adds pull-request workflows of its own lists their jobs in a seco
 
 Every pull-request workflow runs on pull requests to `main` and on pushes to `main`. The tables name every job by its id, with the check name that GitHub shows in brackets. Mark the jobs in the column "Required" as required status checks of the branch protection of `main`.
 
-A job that is skipped counts as passing for a required check. This is intended for a documentation-only change: jobs that depend on the change detection (the "code" jobs) are skipped for a documentation-only change. Every job is a "code" job except the `changes` job itself, the aggregator `bats` (they always run and pass when their matrix was skipped), and `secrets-scan`, `lint-repo`, `invariants`, `docs-check`, `title` and `validate-configuration`, which run for every change. The job `title` is also skipped for Dependabot pull requests and for pull requests labelled `template_sync`. A job that has nothing to do reports why in its log.
+A job that is skipped counts as passing for a required check. This is intended for a documentation-only change: jobs that depend on the change detection (the "code" jobs) are skipped for a documentation-only change. Every job is a "code" job except the `changes` job itself and `secrets-scan`, `lint-repo`, `invariants`, `docs-check`, `title` and `validate-configuration`, which run for every change. The job `title` is also skipped for Dependabot pull requests and for pull requests labelled `template_sync`. A job that has nothing to do reports why in its log.
 
 The `changes` job of each workflow is a required check too, under a name of its own ("Changes (Quality)", "Changes (Tests)" and so on). This is what makes a failure of the change detection block the merge: when `changes` fails or is cancelled, every code job that needs it is skipped, and the skipped jobs would count as passing, so the red `changes` check is the only signal left. The names are unique because a required check is matched by name: seven checks called "Changes" would all be satisfied by any one of them.
 
-The matrix jobs have an aggregator job with a fixed name. The aggregator is the required check, because the names of the matrix jobs depend on the number of shards and groups: mark `bats`, never `bats-group`.
+The matrix jobs have an aggregator job with a fixed name. The aggregator is the required check, because the names of the matrix jobs depend on the number of shards and groups: mark the aggregator, never a matrix job. The Makefile tests (Bats, G16) have no pull-request job since the owner decision of 2026-12-20; `make bats` runs them on demand.
 
 ### `quality.yml` (Quality)
 
@@ -46,7 +46,7 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 
 ### `tests.yml` (Tests)
 
-The production image and the Schemathesis fixtures image are built once per run (`build-image`, `build-fixtures-image`) and passed to the jobs that run them (`image-scan`, `schemathesis`, `smoke-load-tests` and the Bats groups `contracts` and `load`) as the workflow artifacts `prod-image` and `fixtures-image`, which are loaded with `docker load`. This is why those three jobs live in `tests.yml` and not in `security.yml`, `contracts.yml` and `load-tests.yml`.
+The production image and the Schemathesis fixtures image are built once per run (`build-image`, `build-fixtures-image`) and passed to the jobs that run them (`image-scan`, `schemathesis` and `smoke-load-tests`) as the workflow artifacts `prod-image` and `fixtures-image`, which are loaded with `docker load`. This is why those three jobs live in `tests.yml` and not in `security.yml`, `contracts.yml` and `load-tests.yml`.
 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
@@ -58,8 +58,6 @@ The production image and the Schemathesis fixtures image are built once per run 
 | `image-scan` | Production-image scan | G10 | yes |
 | `schemathesis` | Schemathesis | G21 | yes |
 | `smoke-load-tests` | Smoke load tests | G22 | yes |
-| `bats-group` | Bats: group | G16 (one group) | no |
-| `bats` | Makefile tests (Bats) | G16 (aggregator) | yes |
 
 ### `contracts.yml` (Contracts)
 
@@ -120,7 +118,6 @@ The production image and the Schemathesis fixtures image are built once per run 
 
 The jobs that are not required have a reason:
 
-- `bats-group` is one of six groups of the Bats suite (the groups `tests` and `load` run as several parts); its aggregator `bats` fails when any group fails.
 - `clippy-sarif-upload` and `codeql` publish findings to code scanning. They are not gates, and they are skipped where code scanning is not available (see [Code scanning](#code-scanning)).
 
 The jobs of `supply-chain.yml` named `dependency-policy` and `secrets-scan` run only on the daily schedule, and `dependency-review` only on pull requests. `cargo-audit` runs on all three.

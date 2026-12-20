@@ -87,14 +87,13 @@ SCHEMATHESIS_RUN = $(DOCKER) run --rm --network host -v "$(CURDIR)/.github/opena
 PRETTIER_REPO_ARGS = --config /repo/.prettierrc.yml --ignore-path /repo/.gitignore --ignore-path /repo/.prettierignore /repo
 PNPM_INSTALL = corepack pnpm install --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store
 
-# The six stages of `make ci` (DD-02), in order; `ci-list` prints the targets of all of them.
+# The five stages of `make ci` (DD-02), in order; `ci-list` prints the targets of all of them.
 CI_PREFLIGHT_TARGETS := validate-configuration validate-invariants secrets-scan lint-repo lint-load-tests validate-architecture-model
 CI_STATIC_ANALYSIS_TARGETS := format-check validate-manifest check-crate-isolation static-analysis complexity architecture check-security unused-dependencies check-requirements docs-check
 CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests
 CI_CONTRACTS_TARGETS := validate-contract-snapshots validate-openapi-spec openapi-diff graphql-diff
 CI_DELIVERY_TARGETS := build-prod-image image-scan schemathesis-validate smoke-load-tests service-checks
-CI_CLI_TARGETS := bats
-CI_GATES = $(CI_PREFLIGHT_TARGETS) $(CI_STATIC_ANALYSIS_TARGETS) $(CI_TESTS_TARGETS) $(CI_CONTRACTS_TARGETS) $(CI_DELIVERY_TARGETS) $(CI_CLI_TARGETS)
+CI_GATES = $(CI_PREFLIGHT_TARGETS) $(CI_STATIC_ANALYSIS_TARGETS) $(CI_TESTS_TARGETS) $(CI_CONTRACTS_TARGETS) $(CI_DELIVERY_TARGETS)
 
 # A stage of `make ci` has no gate list of its own: its recipe is generated from the CI_*_TARGETS variable that
 # `ci-list`, the invariants check and AGENTS.md read. One recipe line per gate, so the first failing gate stops the stage.
@@ -276,7 +275,7 @@ all-tests: unit-tests integration-tests e2e-tests ## Run unit, integration and e
 
 test: all-tests ## Alias of all-tests
 
-bats: ## Run the Makefile tests
+bats: ## Run the Makefile tests (on demand; not a gate of make ci)
 	$(REQUIRE_DOCKER)
 	BATS_LIB_PATH="$(CURDIR)/.tools/bats/lib:/opt/bats/lib:/usr/lib/bats" $(BATS) $(BATS_ARGS) $(BATS_PATH)
 
@@ -513,7 +512,7 @@ check-commit-message: ## Check the commit message in COMMIT_MSG_FILE or the titl
 # ---------------------------------------------------------------------------------------------------------------
 # bmalph, scaffolding and aggregates
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: bmalph-install bmalph-claude bmalph-codex bmalph-init bmalph-setup new-context ci all ci-sequential ci-list ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery ci-cli
+.PHONY: bmalph-install bmalph-claude bmalph-codex bmalph-init bmalph-setup new-context ci all ci-sequential ci-list ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery
 
 bmalph-install: ## Install and verify bmalph for BMALPH_PLATFORM=claude-code|codex
 	bash scripts/install-bmalph.sh --platform "$(BMALPH_PLATFORM)"
@@ -560,8 +559,5 @@ ci-contracts: ## Stage 4 of make ci: contract snapshots, OpenAPI lint and diff, 
 
 ci-delivery: ## Stage 5 of make ci: production image, image scan, Schemathesis, smoke load tests
 	$(call STAGE_RECIPE,$(CI_DELIVERY_TARGETS))
-
-ci-cli: ## Stage 6 of make ci: the Makefile tests
-	$(call STAGE_RECIPE,$(CI_CLI_TARGETS))
 
 -include make/service.mk
