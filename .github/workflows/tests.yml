@@ -251,18 +251,25 @@ jobs:
         include:
           - { group: surface, image: dev }
           - { group: quality, image: none }
-          # The group tests is one file whose tests each build the workspace; three slices keep each job under its
-          # timeout. The slices select tests by name (bats --filter) because the file is protected and carries one tag.
+          # The group tests is one file whose tests each build the workspace (G13 runs the whole end-to-end suite per
+          # test, G14 the whole coverage run); four slices of about eight minutes of tests each keep the jobs short. The
+          # slices select tests by name (bats --filter) because the file is protected and carries one tag; every test
+          # name of the file matches exactly one slice.
           # prettier-ignore
-          - { group: tests, image: none, part: 1/3, filter: '^(setup-test-db|the test targets|G11|G12|a failing randomised)' }
-          - { group: tests, image: none, part: 2/3, filter: '^(G13|G14)' }
-          - { group: tests, image: none, part: 3/3, filter: '^(G15|G30)' }
+          - { group: tests, image: none, part: 1/4, filter: '^(setup-test-db|the test targets|G11|G12|a failing randomised)' }
+          - { group: tests, image: none, part: 2/4, filter: '^G13: a feature' }
+          - { group: tests, image: none, part: 3/4, filter: '^(G13: an undefined|G15)' }
+          - { group: tests, image: none, part: 4/4, filter: '^(G14|G30)' }
           - { group: contracts, image: prod }
-          - { group: load, image: prod }
+          # The group load is split by file, not by name, so that no test can be dropped: part 1 is the load-test
+          # file (18 minutes of tests in all), part 2 every other file (the tag filter selects the load-tagged ones).
+          - { group: load, image: prod, part: 1/2, path: tests/CLI/bats/make_load_tests.bats }
+          - { group: load, image: prod, part: 2/2, path: rest-of-load }
           - { group: repository, image: none }
     env:
       GROUP: ${{ matrix.group }}
       FILTER: ${{ matrix.filter }}
+      BATS_PATH_ENTRY: ${{ matrix.path }}
       APP_IMAGE: service-under-test:prod
       DEV_IMAGE: service-under-test:dev
       FIXTURES_IMAGE: service-under-test:fixtures
@@ -316,7 +323,16 @@ jobs:
       - run: |
           args="--filter-tags $GROUP"
           if [ -n "$FILTER" ]; then args="$args --filter '$FILTER'"; fi
-          make bats BATS_ARGS="$args"
+          bats_path=tests/CLI/bats
+          case "$BATS_PATH_ENTRY" in
+            '') ;;
+            rest-of-load)
+              # Every file but the one of part 1, so that a new file lands in a part by default.
+              bats_path=$(find tests/CLI/bats -maxdepth 1 -type f -name '*.bats' ! -name make_load_tests.bats | LC_ALL=C sort | tr '\n' ' ')
+              ;;
+            *) bats_path="$BATS_PATH_ENTRY" ;;
+          esac
+          make bats BATS_ARGS="$args" BATS_PATH="$bats_path"
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
