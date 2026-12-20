@@ -160,6 +160,15 @@ impl SessionStore for Steps {
         Ok(false)
     }
 
+    async fn rotate_refresh_token(
+        &self,
+        _old_token_hash: &str,
+        _new_token: &RefreshToken,
+        _at: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        Ok(false)
+    }
+
     async fn mark_grace_used_if_eligible(
         &self,
         _token_hash: &str,
@@ -312,6 +321,7 @@ async fn the_store_double_answers_empty_to_the_rest() {
     assert!(store.find_refresh_token("h", now).await.unwrap().is_none());
     assert_eq!(store.refresh_tokens_of_session("s").await.unwrap().len(), 0);
     assert!(!store.mark_rotated_if_active("h", now).await.unwrap());
+    assert!(!store.rotate_refresh_token("h", &token, now).await.unwrap());
     assert!(
         !store
             .mark_grace_used_if_eligible("h", now, now)

@@ -368,6 +368,19 @@ async fn a_failing_store_or_signer_is_a_failure_and_never_a_token() {
     }
 }
 
+#[tokio::test]
+async fn a_failed_rotation_leaves_the_token_active_with_no_successor() {
+    for operation in [Failing::MarkRotated, Failing::Insert, Failing::Supersede] {
+        let rig = rig_with(&Parts::default().rig(), operation);
+        let before = rig.store.tokens.lock().unwrap().clone();
+
+        let result = refresh(&rig, "secret-0").await;
+
+        assert!(result.is_err(), "{operation:?}");
+        assert_eq!(*rig.store.tokens.lock().unwrap(), before, "{operation:?}");
+    }
+}
+
 /// The rig with the store of `rig` replaced by one that fails `operation`.
 fn rig_with(rig: &Rig, operation: Failing) -> Rig {
     let sessions = rig.store.sessions.lock().unwrap().clone();

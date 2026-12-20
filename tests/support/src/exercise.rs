@@ -61,6 +61,14 @@ async fn revocations(store: &dyn SessionStore) {
     let _answer = store.revoke_session_and_tokens("s", now, reason).await;
     let _answer = store.revoke_by_user("u", None, now, reason).await;
     let _answer = store.mark_rotated_if_active("h", now).await;
+    let successor = RefreshToken::issue(
+        "t2".to_owned(),
+        "s".to_owned(),
+        "u".to_owned(),
+        "h2".to_owned(),
+        now,
+    );
+    let _answer = store.rotate_refresh_token("h", &successor, now).await;
     let _answer = store.mark_grace_used_if_eligible("h", now, now).await;
     let _answer = store.supersede_active("s", "t", now).await;
 }

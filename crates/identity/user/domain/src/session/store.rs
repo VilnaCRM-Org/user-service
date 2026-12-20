@@ -138,8 +138,9 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
     /// [`Self::supersede_active`] does; answers whether this call won. Of several parallel calls for
     /// one token exactly one answers `true` and stores a token.
     ///
-    /// The provided body runs the three writes one after the other; a store may run them as one
-    /// statement.
+    /// The three writes are all-or-nothing: a store must implement them atomically (one statement
+    /// or one transaction), so that a failure after the old token was marked never leaves the
+    /// session without a successor. There is no provided body for that reason.
     ///
     /// # Errors
     ///
@@ -149,15 +150,7 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
         old_token_hash: &str,
         new_token: &RefreshToken,
         at: SystemTime,
-    ) -> Result<bool, SessionStoreError> {
-        if !self.mark_rotated_if_active(old_token_hash, at).await? {
-            return Ok(false);
-        }
-        self.insert_refresh_token(new_token).await?;
-        self.supersede_active(&new_token.session_id, &new_token.id, at)
-            .await?;
-        Ok(true)
-    }
+    ) -> Result<bool, SessionStoreError>;
 
     /// Every refresh token of the session, whatever its state.
     ///

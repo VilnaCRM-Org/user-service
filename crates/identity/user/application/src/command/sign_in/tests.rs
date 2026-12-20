@@ -643,6 +643,22 @@ async fn the_store_double_answers_empty_to_what_a_sign_in_does_not_use() {
     assert!(!store.mark_rotated_if_active("h", now).await.unwrap());
     assert!(
         !store
+            .rotate_refresh_token(
+                "h",
+                &user_domain::session::RefreshToken::issue(
+                    "t".to_owned(),
+                    "s".to_owned(),
+                    "u".to_owned(),
+                    "g".to_owned(),
+                    now
+                ),
+                now,
+            )
+            .await
+            .unwrap()
+    );
+    assert!(
+        !store
             .mark_grace_used_if_eligible("h", now, now)
             .await
             .unwrap()

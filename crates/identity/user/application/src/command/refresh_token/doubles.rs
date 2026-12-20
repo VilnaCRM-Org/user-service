@@ -224,6 +224,26 @@ impl SessionStore for MemoryStore {
             }))
     }
 
+    async fn rotate_refresh_token(
+        &self,
+        old_token_hash: &str,
+        new_token: &RefreshToken,
+        at: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        // All or nothing, as the one statement of the real store: a refusal of any step leaves
+        // every row as it was, so a failed rotation never strands the session without a successor.
+        self.refuse(Failing::MarkRotated)?;
+        self.refuse(Failing::Insert)?;
+        self.refuse(Failing::Supersede)?;
+        if !self.mark_rotated_if_active(old_token_hash, at).await? {
+            return Ok(false);
+        }
+        self.insert_refresh_token(new_token).await?;
+        self.supersede_active(&new_token.session_id, &new_token.id, at)
+            .await?;
+        Ok(true)
+    }
+
     async fn mark_grace_used_if_eligible(
         &self,
         token_hash: &str,
