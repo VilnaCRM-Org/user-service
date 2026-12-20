@@ -2,6 +2,24 @@
 
 Issue #621, pull request 622. Scope: the local edit, compile and test loop; the stages of `make ci`; and the wall time and runner-minutes of the pull-request workflows on GitHub. No quality gate, no coverage floor, lint level, scenario count or contract snapshot changed, and neither did the release profile of the shipped binary (fat LTO, one codegen unit, mimalloc). The same numbers, machine-readable, are in [`build-and-ci-speed.json`](build-and-ci-speed.json).
 
+## Headline
+
+- GitHub, pull-request pipeline, cached run against the baseline after mutation testing left it:
+  - runner-minutes 222 to 137 (−38 %);
+  - critical path 29.2 to 22.7 minutes (−22 %), of which about 13.5 minutes is execution and the rest is waiting for a free runner;
+  - longest job 24.6 to 12.6 minutes;
+  - production image builds per run 6 to 1.
+  - With mutation testing (`2f502512`) the run was 51.6 minutes and 517 runner-minutes.
+- Local edit, compile and test loop:
+  - cold test build 3:45 to 2:29 (−34 %);
+  - rebuild after a domain-crate edit 14.2 to 9.7 s (−32 %);
+  - `target/` 8.5 to 4.1 GB;
+  - peak build memory 2.6 to 1.9 GB.
+- Local `make ci`:
+  - `tests-with-coverage` 364 to 300 s;
+  - `e2e-tests` run phase 467 to 418 s;
+  - `complexity` 20 to 0.4 s once the pending `gates.mk` change is approved.
+
 ## Method
 
 - Local: a 4 vCPU, 15 GiB container, Rust 1.100.1, Docker 29.9.3 and the compose backing services. Wall time, peak RSS and CPU come from `/usr/bin/time -v`. Incremental rebuilds come from `hyperfine` (three runs after one warm-up), each after a `touch` of the named file. Measurements run back to back on an idle host unless noted.
@@ -53,23 +71,23 @@ These are cold `target/` timings in seconds, for the baseline tree, with one row
 
 ## GitHub CI
 
-| Job | Baseline `0384f38b` | After, run 1 `99fcb614` (no PR cache yet) | After, run 2 (cached) |
+| Job | Baseline `0384f38b` | After, run 1 `99fcb614` (no PR cache yet) | After, run 2 `39e4fa16` (cached) |
 | --- | --- | --- | --- |
-| Bats: load | 24.6 | 11.9 (part 1/2) and 6.7 (part 2/2) | see JSON |
-| Bats: contracts | 20.0 | 4.4 | |
-| Bats: tests 2/3 | 19.8 | 14.1 (2/4) and 11.1 (3/4) | |
-| Smoke load tests | 18.0 | 11.9 | |
-| Bats: tests 1/3 | 13.8 | 10.4 (1/4) | |
-| End-to-end tests | 13.2 | 8.6 | |
-| Schemathesis | 11.1 | 1.5 | |
-| Production-image scan | 10.2 | 0.4 | |
-| Tests and coverage | 8.6 | 7.5 | |
-| Production image build | (6 builds of 2 to 9 min inside other jobs) | 9.4 | |
-| Fixtures image build | (built inside Schemathesis and Bats: contracts) | 13.4 | |
-| **Critical path** | **29.2 min** | **28.4 min** | |
-| **Runner-minutes** | **222.2** | **198.9** | |
+| Bats: load | 24.6 | 11.9 (part 1/2) and 6.7 (part 2/2) | 10.7 and 5.2 |
+| Bats: contracts | 20.0 | 4.4 | 3.6 |
+| Bats: tests 2/3 | 19.8 | 14.1 (2/4) and 11.1 (3/4) | 7.8 and 8.0 |
+| Smoke load tests | 18.0 | 11.9 | 12.6 |
+| Bats: tests 1/3 | 13.8 | 10.4 (1/4) | 10.3 |
+| End-to-end tests | 13.2 | 8.6 | 9.5 |
+| Schemathesis | 11.1 | 1.5 | 1.4 |
+| Production-image scan | 10.2 | 0.4 | 0.5 |
+| Tests and coverage | 8.6 | 7.5 | 6.1 |
+| Production image build | (6 builds of 2 to 9 min inside other jobs) | 9.4 | 0.7 |
+| Fixtures image build | (built inside Schemathesis and Bats: contracts) | 13.4 | 0.3 |
+| **Critical path** | **29.2 min** | **28.4 min** | **22.7 min (−22 %); 13.5 min of it is execution, the rest is waiting for a free runner** |
+| **Runner-minutes** | **222.2** | **198.9** | **137.1 (−38 %)** |
 
-Run 1 had no pull-request cache: every Rust job and both image builds started cold, as every PR run did before, because caches were only saved on `main`. The critical path of run 1 is the cold fixtures image build followed by the slowest Bats shard, since every shard waits for both image builds (see "Pending approval"). Run 2 is the first run that restores the caches that run 1 saved. Its numbers are recorded in the JSON file under `after_run2_cached` when it completes.
+Run 1 had no pull-request cache: every Rust job and both image builds started cold, as every PR run did before, because caches were only saved on `main`. Its critical path is the cold fixtures image build followed by the slowest Bats shard, since every shard waits for both image builds (see "Pending approval"). Run 2 restored the caches that run 1 saved: both images came from the layer cache in under a minute, and the Rust jobs compiled only the workspace crates. In run 2 the jobs of the Tests workflow waited 53 runner-minutes in all for a free runner, at most 5.5 minutes at a time, because of the concurrency limit of the account and the pushes of other workers. The execution-only critical path is `changes` (0.2) + `build-image` (0.7) + `smoke-load-tests` (12.6), about 13.5 minutes. The longest job went from 24.6 to 12.6 minutes (−49 %).
 
 ## What changed, and what each change gained
 
