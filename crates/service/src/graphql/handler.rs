@@ -63,7 +63,25 @@ pub async fn execute(
         Some(principal) => request.data(principal),
         None => request,
     };
-    Ok(Json(schema.execute(request).await))
+    let mut response = schema.execute(request).await;
+    for error in &mut response.errors {
+        error.message = one_line(&error.message);
+    }
+    Ok(Json(response))
+}
+
+/// The message of a syntax error without the parser's ASCII-art dump (` --> 1:2`, the quoted line and a `^---` marker):
+/// `Syntax Error: <what was expected>`. Any other message is returned unchanged.
+fn one_line(message: &str) -> String {
+    if !(message.contains(" --> ") && message.contains("^---")) {
+        return message.to_owned();
+    }
+    let expected = message
+        .lines()
+        .rev()
+        .find_map(|line| line.trim().strip_prefix("= "))
+        .unwrap_or("the query is not valid");
+    format!("Syntax Error: {expected}")
 }
 
 /// The 422 problem when a string literal of the document decodes to U+0000, which PostgreSQL

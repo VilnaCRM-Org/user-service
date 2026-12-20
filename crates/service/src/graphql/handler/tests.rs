@@ -46,6 +46,27 @@ fn content_type(response: &Response<Body>) -> &str {
 }
 
 #[tokio::test]
+async fn a_syntax_error_has_a_one_line_message() {
+    let response = send(post_json(r#"{"query":"{"}"#)).await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json_of(response).await;
+    assert_eq!(
+        body["errors"][0]["message"],
+        "Syntax Error: expected selection"
+    );
+}
+
+#[test]
+fn a_dump_without_an_expectation_and_other_messages_are_handled() {
+    assert_eq!(
+        one_line(" --> 1:1\n  |\n1 | {\n  | ^---\n  |"),
+        "Syntax Error: the query is not valid"
+    );
+    assert_eq!(one_line("Unknown field \"x\""), "Unknown field \"x\"");
+}
+
+#[tokio::test]
 async fn a_valid_operation_is_200_json() {
     let response = send(post_json(r#"{"query":"{ __typename }"}"#)).await;
 
