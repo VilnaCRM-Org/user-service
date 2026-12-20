@@ -213,3 +213,81 @@ async fn a_request_that_is_not_a_url_is_refused_before_it_is_sent() {
         Err(ProviderHttpError::Transport(_))
     ));
 }
+
+const CAP: usize = 1024 * 1024;
+
+fn document_of(length: usize) -> String {
+    let filler = length.saturating_sub(r#"{"pad":""}"#.len());
+    format!(r#"{{"pad":"{}"}}"#, "a".repeat(filler))
+}
+
+#[tokio::test]
+async fn a_document_of_exactly_one_mebibyte_is_read() {
+    let server = ProviderServer::start();
+    server.script_userinfo(vec![Reply::json(200, &document_of(CAP))]);
+
+    let document = client(0)
+        .get_json(&format!("{}/userinfo", server.base_url()), None)
+        .await
+        .unwrap();
+
+    assert_eq!(document["pad"].as_str().map(str::len), Some(CAP - 10));
+}
+
+#[tokio::test]
+async fn a_document_over_one_mebibyte_is_refused() {
+    let server = ProviderServer::start();
+    server.script_userinfo(vec![Reply::json(200, &document_of(CAP + 1))]);
+
+    let error = client(0)
+        .get_json(&format!("{}/userinfo", server.base_url()), None)
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, ProviderHttpError::Document);
+}
+
+#[tokio::test]
+async fn an_answer_to_the_oauth2_crate_over_one_mebibyte_is_refused() {
+    let server = ProviderServer::start();
+    server.script_token(vec![Reply::json(200, &document_of(CAP + 1))]);
+    let request = http::Request::builder()
+        .method("POST")
+        .uri(format!("{}/token", server.base_url()))
+        .body(b"code=abc".to_vec())
+        .unwrap();
+
+    let error = client(0).send(request).await.unwrap_err();
+
+    assert_eq!(error, ProviderHttpError::Document);
+}
+
+/// A server that streams a body without a length until the client hangs up.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the server of a test provider is a local socket"
+)]
+fn endless_server() -> String {
+    use std::io::{Read as _, Write as _};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut stream, _peer) = listener.accept().unwrap();
+        let mut head = [0_u8; 1024];
+        drop(stream.read(&mut head));
+        drop(stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"));
+        let chunk = vec![b'a'; 65_536];
+        while stream.write_all(&chunk).is_ok() {}
+    });
+    format!("http://{address}/userinfo")
+}
+
+#[tokio::test]
+async fn a_body_without_a_length_is_cut_off_at_one_mebibyte() {
+    let url = endless_server();
+
+    let error = client(0).get_json(&url, None).await.unwrap_err();
+
+    assert_eq!(error, ProviderHttpError::Document);
+}

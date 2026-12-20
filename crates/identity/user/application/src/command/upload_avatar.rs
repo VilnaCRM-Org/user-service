@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use shared_domain::port::storage::{ObjectStore, StorageError};
 use shared_domain::{Command, CommandHandler, UuidGenerator};
+use tokio::sync::Semaphore;
 use user_domain::access_token::Principal;
 use user_domain::avatar::{AvatarError, AvatarProcessingError, AvatarProcessor, generate_key};
 use user_domain::user::{AvatarKey, UserRepository, UserRepositoryError};
@@ -70,6 +71,10 @@ pub struct UploadAvatarPorts {
     pub store: Arc<dyn ObjectStore>,
     /// Generates the keys.
     pub ids: Arc<dyn UuidGenerator>,
+    /// Bounds the uploads that decode at once, each of which holds a decoded image (up to 16
+    /// megapixels of RGBA) in memory: a permit is held while an upload is decoded and the rest
+    /// wait. The composition root sizes it to the parallelism of the machine.
+    pub decodes: Arc<Semaphore>,
 }
 
 /// Handles [`UploadAvatar`].
@@ -85,16 +90,27 @@ impl UploadAvatarHandler {
         Self { ports }
     }
 
-    /// Re-encodes `contents` off the async executor.
+    /// Re-encodes `contents` off the async executor, once a permit of the decodes is free.
+    ///
+    /// The permit moves into the blocking task, so it is held for as long as the image is in
+    /// memory even when the request is dropped while the task still runs.
     async fn normalise(&self, contents: Vec<u8>) -> Result<Vec<u8>, UploadAvatarError> {
-        let processor = Arc::clone(&self.ports.processor);
-        tokio::task::spawn_blocking(move || processor.process(&contents))
+        let permit = Arc::clone(&self.ports.decodes)
+            .acquire_owned()
             .await
-            .map_err(|_died| UploadAvatarError::EncodingFailed)?
-            .map_err(|error| match error {
-                AvatarProcessingError::Invalid(invalid) => UploadAvatarError::Invalid(invalid),
-                AvatarProcessingError::EncodingFailed => UploadAvatarError::EncodingFailed,
-            })
+            .map_err(|_closed| UploadAvatarError::EncodingFailed)?;
+        let processor = Arc::clone(&self.ports.processor);
+        tokio::task::spawn_blocking(move || {
+            let processed = processor.process(&contents);
+            drop(permit);
+            processed
+        })
+        .await
+        .map_err(|_died| UploadAvatarError::EncodingFailed)?
+        .map_err(|error| match error {
+            AvatarProcessingError::Invalid(invalid) => UploadAvatarError::Invalid(invalid),
+            AvatarProcessingError::EncodingFailed => UploadAvatarError::EncodingFailed,
+        })
     }
 
     async fn upload(&self, command: UploadAvatar) -> Result<(), UploadAvatarError> {

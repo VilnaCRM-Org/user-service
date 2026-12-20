@@ -404,6 +404,14 @@ fn register_commands(
         .register::<ConfirmPasswordReset, _>(confirm_password_reset)?)
 }
 
+/// The permits of the avatar decodes: one per unit of parallelism of the machine, so that the
+/// decodes that run at once never exceed the cores that can run them, and the uploads over that
+/// wait for a permit.
+fn decode_permits() -> Arc<tokio::sync::Semaphore> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    Arc::new(tokio::sync::Semaphore::new(cores))
+}
+
 /// Registers the handlers of the avatar uploads and removals.
 ///
 /// # Errors
@@ -418,6 +426,7 @@ fn register_avatar_commands(
         processor: Arc::clone(&adapters.avatars.processor),
         store: Arc::clone(&adapters.avatars.store),
         ids: Arc::clone(&adapters.uuid_generator),
+        decodes: decode_permits(),
     });
     let remove = RemoveAvatarHandler::new(RemoveAvatarPorts {
         users: Arc::clone(&adapters.users),

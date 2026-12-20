@@ -1,4 +1,6 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use shared_domain::port::storage::{ObjectStore, StorageError, StoredObject};
 use shared_domain::{Command as _, CommandHandler as _};
@@ -6,6 +8,7 @@ use test_support::id::SequenceUuidGenerator;
 use test_support::log::LogRecorder;
 use test_support::object_store::FakeObjectStore;
 use test_support::users::{InMemoryUsers, record};
+use tokio::sync::Semaphore;
 use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::avatar::{AvatarError, AvatarProcessingError, AvatarProcessor};
 use user_domain::user::{AvatarKey, SavedUser, User, UserRepository, UserRepositoryError};
@@ -103,6 +106,7 @@ fn handler(
         processor: Arc::new(Processor(behaviour)),
         store: Arc::<FakeObjectStore>::clone(store),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        decodes: Arc::new(Semaphore::new(1)),
     })
 }
 
@@ -213,6 +217,7 @@ async fn the_old_object_stays_when_it_cannot_be_deleted_after_the_save() {
         processor: Arc::new(Processor(Behaviour::Encode)),
         store,
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        decodes: Arc::new(Semaphore::new(1)),
     });
     let (log, _guard) = LogRecorder::install();
     handler
@@ -316,4 +321,73 @@ async fn a_user_store_that_fails_while_reading_is_unavailable() {
         .handle(command(OWNER, Some(owner()), Ok(image())))
         .await;
     assert!(matches!(outcome, Err(UploadAvatarError::Users(_))));
+}
+
+/// Counts how many images are decoded at once, and holds each for a while.
+#[derive(Debug, Default)]
+struct Overlap {
+    running: AtomicUsize,
+    most: AtomicUsize,
+}
+
+impl AvatarProcessor for Overlap {
+    fn process(&self, contents: &[u8]) -> Result<Vec<u8>, AvatarProcessingError> {
+        let now = self
+            .running
+            .fetch_add(1, Ordering::SeqCst)
+            .saturating_add(1);
+        self.most.fetch_max(now, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(100));
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        Ok(contents.to_vec())
+    }
+}
+
+/// The most images that were decoded at once when four uploads run together over `permits`.
+async fn most_decoded_at_once(permits: usize) -> usize {
+    let processor = Arc::new(Overlap::default());
+    let handler = UploadAvatarHandler::new(UploadAvatarPorts {
+        users: users(),
+        processor: Arc::<Overlap>::clone(&processor),
+        store: store_with_old(),
+        ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        decodes: Arc::new(Semaphore::new(permits)),
+    });
+    let uploads = (0..4).map(|_| handler.handle(command(OWNER, Some(owner()), Ok(image()))));
+
+    for outcome in futures_util::future::join_all(uploads).await {
+        outcome.unwrap();
+    }
+
+    processor.most.load(Ordering::SeqCst)
+}
+
+#[tokio::test]
+async fn with_one_permit_two_uploads_never_decode_at_the_same_time() {
+    assert_eq!(most_decoded_at_once(1).await, 1);
+}
+
+#[tokio::test]
+async fn the_permits_set_how_many_uploads_decode_at_the_same_time() {
+    assert_eq!(most_decoded_at_once(2).await, 2);
+}
+
+#[tokio::test]
+async fn a_closed_semaphore_is_an_encoding_failure() {
+    let store = store_with_old();
+    let decodes = Arc::new(Semaphore::new(1));
+    decodes.close();
+    let handler = UploadAvatarHandler::new(UploadAvatarPorts {
+        users: users(),
+        processor: Arc::new(Processor(Behaviour::Encode)),
+        store: Arc::<FakeObjectStore>::clone(&store),
+        ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        decodes,
+    });
+
+    let outcome = handler
+        .handle(command(OWNER, Some(owner()), Ok(image())))
+        .await;
+
+    assert!(matches!(outcome, Err(UploadAvatarError::EncodingFailed)));
 }

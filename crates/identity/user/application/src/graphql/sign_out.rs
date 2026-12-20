@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Object};
 use shared_application::graphql::problem_to_error;
-use user_domain::access_token::Principal;
+use user_domain::access_token::{Principal, ROLE_USER};
 
 use crate::command::sign_out::{SignOutFailure, SignOutHandler};
+use crate::problem::access_denied;
 use crate::problem::sign_out::of_sign_out;
 pub use input::SignOutUserInput;
 pub use payload::{SignOutUserPayload, SignOutUserPayloadData};
@@ -35,6 +36,9 @@ impl SignOutMutation {
         let caller = ctx
             .data_opt::<Principal>()
             .ok_or_else(|| rejected(SignOutFailure::Unauthenticated))?;
+        if !caller.has_role(ROLE_USER) {
+            return Err(problem_to_error(access_denied()));
+        }
         handler.sign_out(caller).await.map_err(rejected)?;
         Ok(Some(SignOutUserPayload::of(input.client_mutation_id)))
     }

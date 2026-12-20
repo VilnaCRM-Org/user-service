@@ -7,6 +7,11 @@
 //! caller answers 204 in every case, so a client learns nothing but the limit, which counts
 //! unknown addresses too.
 //!
+//! The storing runs after the answer, on a task of its own, so that the time of the answer does
+//! not tell a known address from an unknown one (CWE-208). A store that fails is logged, without
+//! the address, and the request is not retried: the caller has been answered, as for an unknown
+//! address, and asks again.
+//!
 //! The token, its two events and the intent of the mail are stored in one transaction, so a
 //! request that is visible has its mail queued and a failed one leaves nothing behind. The mail
 //! carries the token and a link; the database keeps only the SHA-256 digest of the token.
@@ -125,7 +130,26 @@ impl RequestPasswordResetHandler {
         let Some(user) = user else {
             return Ok(());
         };
-        let issue = self.issue(&user, &secret, digest)?;
+        // The write is the one step that takes visibly longer for a known address, so it runs
+        // after the answer: both cases return after the limiter, the lookup and the token.
+        let handler = self.clone();
+        tokio::spawn(async move {
+            if let Err(error) = handler.store_issue(&user, &secret, digest).await {
+                // The error names the step that failed, never the address or the token.
+                tracing::warn!(%error, "a password-reset request could not be stored");
+            }
+        });
+        Ok(())
+    }
+
+    /// Stores the token with its events and its mail, then counts and audits the request.
+    async fn store_issue(
+        &self,
+        user: &User,
+        secret: &str,
+        digest: String,
+    ) -> Result<(), RequestPasswordResetError> {
+        let issue = self.issue(user, secret, digest)?;
         self.ports.store.issue(&issue).await?;
         self.ports
             .metrics

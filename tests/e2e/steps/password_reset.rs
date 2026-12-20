@@ -44,17 +44,33 @@ pub(crate) struct PasswordResetScenario {
     stored: Option<String>,
 }
 
+/// How long a step waits for the mail of a request: the service stores it after it answered.
+const MAIL_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The newest reset mail that a request queued, waited for until `MAIL_WAIT` has passed.
+async fn newest_reset_mail(world: &mut AppWorld) -> sqlx::postgres::PgRow {
+    let mut connection = world.connect().await;
+    let deadline = tokio::time::Instant::now().checked_add(MAIL_WAIT).unwrap();
+    loop {
+        let row = sqlx::query(
+            "SELECT event_id, event_type, subscriber, role, payload FROM mail_deliveries \
+             WHERE event_type = 'user.password_reset_email_sent' \
+             ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .fetch_optional(&mut connection)
+        .await
+        .expect("the mail deliveries are readable");
+        match row {
+            Some(row) => return row,
+            None if tokio::time::Instant::now() >= deadline => panic!("a reset mail was queued"),
+            None => tokio::time::sleep(std::time::Duration::from_millis(25)).await,
+        }
+    }
+}
+
 /// The plaintext token of the newest reset mail that a request queued.
 async fn mailed_token(world: &mut AppWorld) -> String {
-    let mut connection = world.connect().await;
-    let row = sqlx::query(
-        "SELECT event_id, event_type, subscriber, role, payload FROM mail_deliveries \
-         WHERE event_type = 'user.password_reset_email_sent' \
-         ORDER BY created_at DESC, id DESC LIMIT 1",
-    )
-    .fetch_one(&mut connection)
-    .await
-    .expect("a reset mail was queued");
+    let row = newest_reset_mail(world).await;
     let key = DeliveryKey {
         event_id: Uuid::from_uuid(row.get("event_id")),
         event_type: row.get("event_type"),
