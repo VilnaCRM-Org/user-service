@@ -37,6 +37,7 @@ async fn an_unparsable_url_is_rejected_without_network_access() {
         max_connections: 1,
         min_connections: 0,
         test_before_acquire: true,
+        statement_cache_capacity: 100,
         acquire_timeout: Duration::from_millis(100),
         statement_timeout: Duration::from_secs(1),
     };
@@ -53,6 +54,7 @@ async fn a_valid_url_gives_a_pool_that_has_not_connected() {
         max_connections: 3,
         min_connections: 0,
         test_before_acquire: true,
+        statement_cache_capacity: 100,
         acquire_timeout: Duration::from_millis(100),
         statement_timeout: Duration::from_secs(1),
     };
@@ -67,21 +69,41 @@ async fn a_valid_url_gives_a_pool_that_has_not_connected() {
     );
 }
 
-#[tokio::test]
-async fn the_pool_keeps_no_statement_cache() {
-    let settings = PostgresSettings {
+fn with_cache(statement_cache_capacity: usize) -> PostgresSettings {
+    PostgresSettings {
         url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
         max_connections: 1,
         min_connections: 0,
         test_before_acquire: true,
+        statement_cache_capacity,
         acquire_timeout: Duration::from_millis(100),
         statement_timeout: Duration::from_secs(1),
-    };
+    }
+}
 
-    let pool = connect_lazy(&settings).unwrap();
+#[tokio::test]
+async fn the_pool_keeps_the_configured_statement_cache() {
+    let pool = connect_lazy(&with_cache(DEFAULT_STATEMENT_CACHE_CAPACITY)).unwrap();
+    let url = pool.connect_options().to_url_lossy();
+
+    assert!(
+        url.query()
+            .unwrap()
+            .contains("statement-cache-capacity=100")
+    );
+}
+
+#[tokio::test]
+async fn a_capacity_of_zero_turns_the_statement_cache_off() {
+    let pool = connect_lazy(&with_cache(0)).unwrap();
     let url = pool.connect_options().to_url_lossy();
 
     assert!(url.query().unwrap().contains("statement-cache-capacity=0"));
+}
+
+#[test]
+fn the_default_capacity_is_the_limit_that_the_compose_pooler_sets() {
+    assert_eq!(DEFAULT_STATEMENT_CACHE_CAPACITY, 100);
 }
 
 #[tokio::test]
@@ -91,6 +113,7 @@ async fn a_pool_that_has_not_connected_is_empty_and_reports_its_maximum() {
         max_connections: 7,
         min_connections: 0,
         test_before_acquire: true,
+        statement_cache_capacity: 100,
         acquire_timeout: Duration::from_secs(1),
         statement_timeout: Duration::from_secs(1),
     };
@@ -114,6 +137,7 @@ async fn the_floor_and_the_acquire_ping_follow_the_settings_and_the_floor_never_
         max_connections: 4,
         min_connections,
         test_before_acquire,
+        statement_cache_capacity: 100,
         acquire_timeout: Duration::from_secs(1),
         statement_timeout: Duration::from_secs(1),
     };

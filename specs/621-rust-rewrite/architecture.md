@@ -59,7 +59,7 @@ Each module below is a file plus a sibling `tests.rs` (`foo.rs` + `foo/tests.rs`
 | application | `http` | problem document, domain-error mapping, JSON/JSON-LD negotiation, Hydra helpers, client-address resolver, UUID path rule, query-parameter rules | 2.10 |
 | application | `graphql` | context, error extension (`code`, `status`), IRI ids, Relay connection helpers, `Iterable` scalar, `Node` | 2.11 |
 | application | `rate_limit` | limiter catalogue (29), REST matcher, GraphQL mutation extractor, `RateLimiter` port | 2.12 |
-| infrastructure | `persistence` | pool (statement cache off), `MIGRATOR`, unit of work, outbox repository and relay batch, `processed_messages` | 2.1, 2.2, 2.3 |
+| infrastructure | `persistence` | pool (statement cache on behind PgBouncer 1.21 or later, `max_prepared_statements` at least its capacity), `MIGRATOR`, unit of work, outbox repository and relay batch, `processed_messages` | 2.1, 2.2, 2.3 |
 | infrastructure | `kafka` | krafka producer (idempotent, `acks=all`) and consumer, retry and DLQ topics, redrive | 2.2, 2.3 |
 | infrastructure | `valkey` | `redis` adapter with TLS, ACL, Sentinel, Lua scripts | 2.4 |
 | infrastructure | `i18n` | JSON catalogues (en, uk; messages and validators) and the ICU-subset formatter | 2.5 |

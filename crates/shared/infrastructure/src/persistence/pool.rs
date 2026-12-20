@@ -15,6 +15,12 @@ pub const MIN_STATEMENT_TIMEOUT: Duration = Duration::from_millis(1);
 /// count of milliseconds (about 24.8 days) and refuses a connection that asks for more.
 pub const MAX_STATEMENT_TIMEOUT: Duration = Duration::from_hours(24 * 24);
 
+/// The statement cache of a connection when nothing is configured.
+///
+/// It is the default of sqlx and no more than the `max_prepared_statements = 100` that the compose
+/// `PgBouncer` sets and that the pooler of the platform must set (see `docs/operations.md`).
+pub const DEFAULT_STATEMENT_CACHE_CAPACITY: usize = 100;
+
 /// Settings of the PostgreSQL pool.
 ///
 /// `url` carries the password: never format a value of this type with `{:?}` and never log it.
@@ -30,6 +36,10 @@ pub struct PostgresSettings {
     /// Whether the pool pings a connection that was idle before it hands it out. The ping costs one
     /// round trip per acquisition and finds a connection that the pooler or the server closed.
     pub test_before_acquire: bool,
+    /// How many prepared statements each connection keeps. 0 sends every statement through the
+    /// unnamed prepared statement. Behind `PgBouncer` in transaction mode a value above 0 needs
+    /// `PgBouncer` 1.21 or later with `max_prepared_statements` set to at least this value.
+    pub statement_cache_capacity: usize,
     /// How long a caller waits for a free connection.
     pub acquire_timeout: Duration,
     /// `statement_timeout` set on every connection; [`connect_lazy`] keeps it between
@@ -39,9 +49,13 @@ pub struct PostgresSettings {
 
 /// Builds the pool without opening a connection, so the service starts while the database is down.
 ///
-/// The pool is safe behind `PgBouncer` in transaction mode: the statement cache is off, so sqlx sends
-/// every statement through the unnamed prepared statement and never names one that a later
-/// transaction, served by another server connection, would not find.
+/// The pool is safe behind `PgBouncer` in transaction mode because `PgBouncer` 1.21 and later tracks
+/// the protocol-level prepared statements of each client: with `max_prepared_statements` above 0 it
+/// prepares a named statement again on whichever server connection serves the next transaction, and
+/// it does so after a server connection was replaced. The statement cache of sqlx is therefore on,
+/// with `settings.statement_cache_capacity` statements per connection, which must not exceed
+/// `max_prepared_statements`; a capacity of 0 turns the cache off and sends every statement through
+/// the unnamed prepared statement.
 ///
 /// # Errors
 ///
@@ -49,7 +63,7 @@ pub struct PostgresSettings {
 pub fn connect_lazy(settings: &PostgresSettings) -> Result<PgPool, sqlx::Error> {
     let timeout = statement_timeout_millis(settings.statement_timeout);
     let options = PgConnectOptions::from_str(&settings.url)?
-        .statement_cache_capacity(0)
+        .statement_cache_capacity(settings.statement_cache_capacity)
         .options([("statement_timeout", timeout)]);
     Ok(PgPoolOptions::new()
         .max_connections(settings.max_connections)

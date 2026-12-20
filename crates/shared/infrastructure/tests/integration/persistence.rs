@@ -58,6 +58,7 @@ async fn a_lazy_pool_is_created_and_fails_a_query_within_the_acquire_timeout() {
         max_connections: 1,
         min_connections: 0,
         test_before_acquire: true,
+        statement_cache_capacity: 100,
         acquire_timeout: Duration::from_millis(500),
         statement_timeout: Duration::from_secs(5),
     };
@@ -173,6 +174,7 @@ async fn the_pool_never_holds_more_connections_than_max_connections() {
         max_connections: 1,
         min_connections: 0,
         test_before_acquire: true,
+        statement_cache_capacity: 100,
         acquire_timeout,
         ..support::postgres_settings()
     };
@@ -237,9 +239,85 @@ async fn a_rolled_back_unit_of_work_leaves_nothing_behind(pool: PgPool) {
     assert_eq!(ids, [2]);
 }
 
+fn cached_pool(max_connections: u32) -> PgPool {
+    connect_lazy(&PostgresSettings {
+        max_connections,
+        statement_cache_capacity: 100,
+        ..support::postgres_settings()
+    })
+    .unwrap()
+}
+
+/// Runs the statement of the cache in its own transaction and answers the server process that ran it.
+async fn in_a_transaction(pool: &PgPool, round: i32) -> (i32, i32) {
+    let mut work = UnitOfWork::begin(pool).await.unwrap();
+    let echoed: i32 = sqlx::query_scalar("SELECT $1::int")
+        .bind(round)
+        .fetch_one(work.connection())
+        .await
+        .unwrap();
+    let process: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(work.connection())
+        .await
+        .unwrap();
+    // The transaction stays open long enough for the others of its wave to be open at the same time.
+    sqlx::query("SELECT pg_sleep(0.05)")
+        .execute(work.connection())
+        .await
+        .unwrap();
+    work.commit().await.unwrap();
+    (echoed, process)
+}
+
 #[tokio::test]
-async fn statements_work_on_a_pool_without_a_statement_cache() {
-    let pool = connect_lazy(&support::postgres_settings()).unwrap();
+async fn one_named_statement_is_used_in_many_transactions_and_on_several_server_connections() {
+    let pool = cached_pool(4);
+    let mut processes = std::collections::BTreeSet::new();
+
+    for _wave in 0..5_i32 {
+        let mut wave = tokio::task::JoinSet::new();
+        for round in 0..4_i32 {
+            let pool = pool.clone();
+            wave.spawn(async move { (round, in_a_transaction(&pool, round).await) });
+        }
+        while let Some(done) = wave.join_next().await {
+            let (round, (echoed, process)) = done.unwrap();
+            assert_eq!(echoed, round);
+            processes.insert(process);
+        }
+    }
+
+    // Four connections hold their transactions at the same time, so behind the pooler more than one
+    // server connection ran the statement that the clients prepared once.
+    if support::behind_the_pooler() {
+        assert!(processes.len() > 1, "{processes:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_cached_statement_still_works_after_the_server_connection_was_lost() {
+    let pool = cached_pool(1);
+    in_a_transaction(&pool, 1).await;
+    // Only the backend of this very transaction is ended: behind the pooler a server connection that
+    // was used before may serve another test by now.
+    let mut work = UnitOfWork::begin(&pool).await.unwrap();
+    let _answer = sqlx::query("SELECT pg_terminate_backend(pg_backend_pid())")
+        .execute(work.connection())
+        .await;
+    drop(work);
+
+    let (echoed, _process) = in_a_transaction(&pool, 2).await;
+
+    assert_eq!(echoed, 2);
+}
+
+#[tokio::test]
+async fn a_pool_without_a_statement_cache_still_works() {
+    let pool = connect_lazy(&PostgresSettings {
+        statement_cache_capacity: 0,
+        ..support::postgres_settings()
+    })
+    .unwrap();
 
     for round in 0..5_i32 {
         let echoed: i32 = sqlx::query_scalar("SELECT $1::int")

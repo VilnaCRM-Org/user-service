@@ -24,6 +24,7 @@ pub(crate) fn postgres_settings() -> PostgresSettings {
         max_connections: 2,
         min_connections: 0,
         test_before_acquire: true,
+        statement_cache_capacity: 100,
         acquire_timeout: Duration::from_secs(30),
         statement_timeout: Duration::from_secs(5),
     }

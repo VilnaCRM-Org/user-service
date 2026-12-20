@@ -127,7 +127,7 @@ As an operator, I want a pooler-safe database layer with expand-only migrations,
 **Owns:** `crates/shared/infrastructure/src/persistence/{pool,unit_of_work,migrator}.rs`, `crates/service/src/command/migrate.rs`, `make/service.mk` targets `pooler-safety` and `migration-lint`, `scripts/service/`.
 
 **Acceptance Criteria:**
-- **Given** the pool, **When** it connects, **Then** the statement cache is off and no statement relies on a named prepared statement, and the integration suite passes through the compose PgBouncer profile.
+- **Given** the pool, **When** it connects, **Then** the statement cache has the capacity of `DATABASE_STATEMENT_CACHE_CAPACITY` (0 turns it off), which the pooler's `max_prepared_statements` must cover, and the integration suite passes through the compose PgBouncer profile.
 - **Given** code or a migration containing `SET`, `RESET`, an advisory lock, `LISTEN`, `NOTIFY`, `PREPARE`, `DEALLOCATE`, `DECLARE CURSOR`, a temporary table or a `search_path` change, **When** `make pooler-safety` runs, **Then** it fails naming the file and line.
 - **Given** a migration that drops, renames, narrows a type or adds NOT NULL without a default, **When** `make migration-lint` runs, **Then** it fails.
 - **Given** `DATABASE_MIGRATION_URL`, **When** `service migrate` runs, **Then** it migrates through that URL and refuses a URL whose host is the pooler service.

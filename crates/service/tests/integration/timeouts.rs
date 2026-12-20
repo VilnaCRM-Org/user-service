@@ -192,6 +192,7 @@ async fn a_database_that_does_not_answer_fails_the_acquisition_within_its_timeou
         max_connections: 1,
         min_connections: 0,
         test_before_acquire: true,
+        statement_cache_capacity: 100,
         acquire_timeout: TIMEOUT,
         statement_timeout: Duration::from_secs(5),
     })

@@ -11,7 +11,8 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use shared_infrastructure::persistence::{
-    MAX_STATEMENT_TIMEOUT, MIN_STATEMENT_TIMEOUT, PostgresSettings, ensure_direct_url,
+    DEFAULT_STATEMENT_CACHE_CAPACITY, MAX_STATEMENT_TIMEOUT, MIN_STATEMENT_TIMEOUT,
+    PostgresSettings, ensure_direct_url,
 };
 use sqlx::postgres::PgConnectOptions;
 use tracing_subscriber::EnvFilter;
@@ -512,20 +513,21 @@ fn server(collector: &mut Collector, args: &ServeArgs) -> Option<Server> {
 
 fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSettings> {
     let url = collector.collect("DATABASE_URL", database_url(args.url.as_deref()));
-    let max_connections = collector.collect(
-        "DATABASE_MAX_CONNECTIONS",
-        bounded(args.max_connections.as_deref(), 10, 1..=100),
-    );
-    let min_connections = collector.collect(
-        "DATABASE_MIN_CONNECTIONS",
-        bounded(args.min_connections.as_deref(), 0, 0..=100),
-    );
+    let sizes = pool_sizes(collector, args);
     let test_before_acquire = collector.collect(
         "DATABASE_TEST_BEFORE_ACQUIRE",
         parsed(
             args.test_before_acquire.as_deref(),
             true,
             "must be true or false",
+        ),
+    );
+    let statement_cache = collector.collect(
+        "DATABASE_STATEMENT_CACHE_CAPACITY",
+        bounded(
+            args.statement_cache_capacity.as_deref(),
+            DEFAULT_STATEMENT_CACHE_CAPACITY,
+            0..=1000,
         ),
     );
     let acquire = collector.collect(
@@ -536,23 +538,37 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
         "DATABASE_STATEMENT_TIMEOUT",
         statement_timeout(args.statement_timeout.as_deref()),
     );
-    let max_connections = max_connections?;
-    let min_connections = min_connections?;
-    if min_connections > max_connections {
+    let (max_connections, min_connections) = sizes?;
+    Some(PostgresSettings {
+        url: url?,
+        max_connections,
+        min_connections,
+        test_before_acquire: test_before_acquire?,
+        statement_cache_capacity: statement_cache?,
+        acquire_timeout: acquire?,
+        statement_timeout: statement?,
+    })
+}
+
+/// The most and the fewest connections of the pool; the fewest never exceeds the most.
+fn pool_sizes(collector: &mut Collector, args: &DatabaseArgs) -> Option<(u32, u32)> {
+    let max = collector.collect(
+        "DATABASE_MAX_CONNECTIONS",
+        bounded(args.max_connections.as_deref(), 10, 1..=100),
+    );
+    let min = collector.collect(
+        "DATABASE_MIN_CONNECTIONS",
+        bounded(args.min_connections.as_deref(), 0, 0..=100),
+    );
+    let (max, min) = (max?, min?);
+    if min > max {
         collector.reject(
             "DATABASE_MIN_CONNECTIONS",
             "must not be above DATABASE_MAX_CONNECTIONS",
         );
         return None;
     }
-    Some(PostgresSettings {
-        url: url?,
-        max_connections,
-        min_connections,
-        test_before_acquire: test_before_acquire?,
-        acquire_timeout: acquire?,
-        statement_timeout: statement?,
-    })
+    Some((max, min))
 }
 
 /// The PostgreSQL settings of a command that reads no other variable.

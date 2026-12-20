@@ -213,6 +213,7 @@ fn serve_declares_exactly_the_variables_of_the_configuration_table() {
         "DATABASE_ACQUIRE_TIMEOUT",
         "DATABASE_MAX_CONNECTIONS",
         "DATABASE_MIN_CONNECTIONS",
+        "DATABASE_STATEMENT_CACHE_CAPACITY",
         "DATABASE_STATEMENT_TIMEOUT",
         "DATABASE_TEST_BEFORE_ACQUIRE",
         "DATABASE_URL",

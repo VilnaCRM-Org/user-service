@@ -93,6 +93,7 @@ fn the_defaults_are_the_documented_ones() {
     assert_eq!(config.database.max_connections, 10);
     assert_eq!(config.database.min_connections, 0);
     assert!(config.database.test_before_acquire);
+    assert_eq!(config.database.statement_cache_capacity, 100);
     assert_eq!(config.database.acquire_timeout, Duration::from_secs(2));
     assert_eq!(config.database.statement_timeout, Duration::from_secs(5));
     assert_eq!(config.health_probe_timeout, Duration::from_secs(3));
@@ -115,6 +116,7 @@ fn every_variable_accepts_a_valid_value() {
             max_connections: some("25"),
             min_connections: some("5"),
             test_before_acquire: some("false"),
+            statement_cache_capacity: some("50"),
             acquire_timeout: some("1s"),
             statement_timeout: some("750ms"),
         },
@@ -137,6 +139,7 @@ fn every_variable_accepts_a_valid_value() {
     assert_eq!(config.database.max_connections, 25);
     assert_eq!(config.database.min_connections, 5);
     assert!(!config.database.test_before_acquire);
+    assert_eq!(config.database.statement_cache_capacity, 50);
     assert_eq!(config.database.acquire_timeout, Duration::from_secs(1));
     assert_eq!(
         config.database.statement_timeout,
@@ -399,6 +402,49 @@ fn a_pool_floor_above_the_maximum_or_out_of_range_is_reported() {
         [(
             "DATABASE_MIN_CONNECTIONS",
             "must be an integer from 0 to 100".to_owned()
+        )]
+    );
+}
+
+#[rstest]
+#[case("0", 0)]
+#[case("1000", 1000)]
+fn the_statement_cache_capacity_accepts_its_bounds(#[case] raw: &str, #[case] expected: usize) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            statement_cache_capacity: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        Config::from_args(args)
+            .unwrap()
+            .database
+            .statement_cache_capacity,
+        expected
+    );
+}
+
+#[rstest]
+#[case("1001")]
+#[case("-1")]
+#[case("many")]
+fn the_statement_cache_capacity_rejects_values_outside_the_range(#[case] raw: &str) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            statement_cache_capacity: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [(
+            "DATABASE_STATEMENT_CACHE_CAPACITY",
+            "must be an integer from 0 to 1000".to_owned()
         )]
     );
 }
@@ -694,7 +740,7 @@ type Mutator = fn(&mut ServeArgs);
 
 /// One row per variable of `ServeArgs`: the variable, a way to make it the only problem, and the
 /// variable that the problem names.
-const FIELDS: [(&str, Mutator, &str); 16] = [
+const FIELDS: [(&str, Mutator, &str); 17] = [
     ("APP_ENV", |a| a.app_env = some("x"), "APP_ENV"),
     ("APP_HOST", |a| a.app_host = some("x"), "APP_HOST"),
     ("APP_PORT", |a| a.app_port = some("x"), "APP_PORT"),
@@ -714,6 +760,11 @@ const FIELDS: [(&str, Mutator, &str); 16] = [
         "DATABASE_MIN_CONNECTIONS",
         |a| a.database.min_connections = some("x"),
         "DATABASE_MIN_CONNECTIONS",
+    ),
+    (
+        "DATABASE_STATEMENT_CACHE_CAPACITY",
+        |a| a.database.statement_cache_capacity = some("x"),
+        "DATABASE_STATEMENT_CACHE_CAPACITY",
     ),
     (
         "DATABASE_TEST_BEFORE_ACQUIRE",

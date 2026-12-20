@@ -18,7 +18,7 @@
 
 > Assumption: Contexts `identity/user` and `identity/oauth` with no dependency between them (a resource-owner port bridges them in the composition root), plus `internal/health-check` and the shared crates; the `service` binary carries every subcommand.
 
-> Assumption: PostgreSQL 19 behind PgBouncer in transaction mode with the sqlx statement cache off; pending 2FA, passkey challenges and confirmation tokens in PostgreSQL; Valkey (Sentinel-capable, TLS, ACL) for lockout, limiters, social flow state and the read cache.
+> Assumption: PostgreSQL 19 behind PgBouncer in transaction mode with the sqlx statement cache on behind PgBouncer 1.21 or later with `max_prepared_statements` (off at capacity 0); pending 2FA, passkey challenges and confirmation tokens in PostgreSQL; Valkey (Sentinel-capable, TLS, ACL) for lockout, limiters, social flow state and the read cache.
 
 > Assumption: Kafka through a transactional outbox to `user.events.v1` and `notifications`; idempotent consumers keyed on `(event_id, event_type)`; retry and DLQ topics with `redrive`; SMTP through lettre with a durable `mail_deliveries` intent; no data migration.
 
