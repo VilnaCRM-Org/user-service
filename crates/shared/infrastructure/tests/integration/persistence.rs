@@ -84,6 +84,7 @@ async fn the_index_and_storage_migrations_apply_and_revert_cleanly(pool: PgPool)
     };
     assert!(option_of("mail_deliveries").contains("fillfactor=85"));
     assert!(option_of("auth_refresh_tokens").contains("fillfactor=85"));
+    assert!(option_of("outbox_messages").contains("fillfactor=85"));
     assert!(option_of("password_reset_tokens").contains("autovacuum_vacuum_scale_factor=0.02"));
     assert_eq!(options.len(), 11);
     assert_eq!(index_after_revert, Catalog::default().0);

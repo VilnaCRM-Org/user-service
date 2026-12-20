@@ -4,7 +4,7 @@ ALTER TABLE pending_two_factor RESET (autovacuum_vacuum_scale_factor, autovacuum
 ALTER TABLE users RESET (autovacuum_vacuum_scale_factor, autovacuum_analyze_scale_factor);
 ALTER TABLE auth_sessions RESET (autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold);
 ALTER TABLE password_reset_tokens RESET (autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold, autovacuum_vacuum_insert_scale_factor);
-ALTER TABLE outbox_messages RESET (autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold, autovacuum_vacuum_insert_scale_factor);
+ALTER TABLE outbox_messages RESET (fillfactor, autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold, autovacuum_vacuum_insert_scale_factor);
 ALTER TABLE processed_messages RESET (autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold);
 ALTER TABLE oauth2_access_tokens RESET (autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold);
 ALTER TABLE oauth2_refresh_tokens RESET (autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold);
