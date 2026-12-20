@@ -17,7 +17,7 @@ A service that adds variables for its own adapters adds their rows here. The syn
 | `LOG_LEVEL` | `tracing` filter directives | `info` | no | `service serve` (the other commands write plain text) | none |
 | `DATABASE_URL` | `postgres://` or `postgresql://` URL | none | yes for `serve`, `migrate`, `migrate revert`, `check-config` | `service`; `sqlx-cli`; `#[sqlx::test]`; the end-to-end world | `DB_URL` |
 | `DATABASE_MIGRATION_URL` | `postgres://` or `postgresql://` URL | `DATABASE_URL` | no | `service migrate`, `service migrate revert` (a direct connection: a host named `pooler` or `pgbouncer` is refused) | none |
-| `DATABASE_MAX_CONNECTIONS` | integer 1 to 100 | `10` | no | `service` | none |
+| `DATABASE_MAX_CONNECTIONS` | integer 1 to 100 | `10` | no | `service`; the Helm chart sets it per role (web 8, outbox relay 3, mail relay 3, events 4, reap 2, migrate 1; see [PostgreSQL](operations.md#connection-budget)) | none |
 | `DATABASE_ACQUIRE_TIMEOUT` | duration | `2s` | no | `service` | none |
 | `DATABASE_STATEMENT_TIMEOUT` | duration, `1ms` to `24d` (`0`, a value below `1ms` and a value above `24d` are rejected) | `5s` | no | `service`, including `service migrate` (see [Migrations and rollback](operations.md#migrations-and-rollback)) | none |
 | `DATABASE_WAIT_TIMEOUT` | duration | `30s` | no | `service migrate` (one attempt per second until it elapses) | entrypoint loop, 60 tries |

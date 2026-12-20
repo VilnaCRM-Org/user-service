@@ -7,6 +7,7 @@ Runbooks for operating the service and for maintaining the repository that hosts
 - [Migrations and rollback](#migrations-and-rollback)
 - [Health-probe runbook](#health-probe-runbook)
 - [Dependency loss and timeouts](#dependency-loss-and-timeouts)
+- [PostgreSQL](#postgresql)
 - [Logs and request ids](#logs-and-request-ids)
 - [Shutdown sequence](#shutdown-sequence)
 - [Transport security, Kafka ACLs and the gateway network](#transport-security-kafka-acls-and-the-gateway-network)
@@ -183,6 +184,157 @@ Registrations never wait for Kafka: the event is written to the outbox in the sa
 ### SMTP or the object store lost
 
 A mail that the relay cannot hand over stays in `mail_deliveries` and is retried; the request that queued it is already answered. An avatar upload or read fails with the problem of the storage after the budget above and changes nothing else.
+
+## PostgreSQL
+
+The service talks to PostgreSQL 19 through a PgBouncer pooler in transaction mode (a CloudNativePG `Pooler`), except the migration, which uses the primary directly. The repository ships no `Cluster` or `Pooler` manifest: the platform owns them. This section lists what that manifest must contain, so that the settings below are requirements and not suggestions. The compose stack mirrors them for development and CI (`docker-compose.yml`, `scripts/compose/pgbouncer/pgbouncer.ini`).
+
+### Connection budget
+
+Every role opens its own sqlx pool of at most `DATABASE_MAX_CONNECTIONS` client connections to the pooler. The chart sets the value per role (`database.maxConnections` in `values.yaml`; `config.DATABASE_MAX_CONNECTIONS` is refused), and a role that needs a connection for the length of one statement does not need ten.
+
+```text
+client connections = web x (HPA maxReplicas + maxSurge) + (outboxRelay + mailRelay) x outbox replicas
+                   + events x events replicas + reap + migrate
+server connections = pooler instances x (default_pool_size + reserve_pool_size)      per database and user
+requirement        : client connections       <  max_client_conn x pooler instances
+                     server connections       <= max_connections - superuser_reserved_connections - CNPG and monitoring (about 10)
+```
+
+| Role | Per pod | Pods (prod) | Connections |
+| --- | --- | --- | --- |
+| web | 8 | up to 6 (HPA), 7 during a rollout (`maxSurge` 1) | 48 steady, 56 at the peak |
+| outbox relay | 3 | 1 (2 on surge) | 3, 6 |
+| mail relay | 3 | 1 (2 on surge) | 3, 6 |
+| events consumer | 4 | 2 (3 on surge) | 8, 12 |
+| reaper | 2 | 1 (a CronJob that forbids overlap) | 2 |
+| migrate | 1 | 1, before the rollout, **direct to the primary** | 1 (not through the pooler) |
+
+Through the pooler: 48 + 3 + 3 + 8 + 2 = 64 in steady state at the HPA maximum, and 56 + 6 + 6 + 12 + 2 = 82 while a rollout surges every workload. Required Pooler parameters give room for both:
+
+- `max_client_conn` 400 per pooler instance (three instances: 1200 slots, 82 used). The default of CloudNativePG is 100 per instance and a default pool of ten per role (`DATABASE_MAX_CONNECTIONS` default 10) would reach about 150 clients.
+- `default_pool_size` 20 and `reserve_pool_size` 5 (with `reserve_pool_timeout` 3): the service uses one database user, so one pool per instance, 25 server connections at most, 3 x 25 = 75 for three instances.
+- Postgres: 75 + 3 (`superuser_reserved_connections`) + about 10 (CNPG, exporter, replication) = 88, below the default `max_connections` of 100. Set `max_connections` to 150 so that a restarted pooler instance, which briefly keeps its old server connections, does not hit the limit. Add `max_db_connections` 60 per instance when PgBouncer, not Postgres, should be the one that refuses.
+- A pool smaller than the number of concurrent requests is not an outage: a request waits for a connection for `DATABASE_ACQUIRE_TIMEOUT` (2 s). Raise a pool only after reading `user_service_db_pool_*` (see `docs/metrics.md`) and `SHOW POOLS`.
+
+Compose and CI: the pooler of the compose stack has `max_client_conn` 200, `default_pool_size` 4 and no reserve, and PostgreSQL has the default `max_connections` of 100 (97 usable). Every database and user pair is a pool of its own, and the pooler tests create a database per test, so the limit that matters is the number of pairs that are open at the same time: 97 / 4 = 24. `server_idle_timeout = 2` closes the server connections of a finished test within two seconds, which keeps the count below that; `max_client_conn` 200 is above the client connections of the largest test run. `query_wait_timeout = 5` makes a saturated pooler refuse a client after five seconds. The tests that talk to the database directly (nextest) are bound by `max_connections` alone: keep the sum of the pool sizes of the parallel tests below 97 when raising the test parallelism.
+
+### Pooler parameters
+
+The `Pooler` (`spec.pgbouncer.parameters`) must carry, and the deploy smoke check below must prove:
+
+| Parameter | Value | Why |
+| --- | --- | --- |
+| `pool_mode` | `transaction` (`spec.pgbouncer.poolMode`) | a connection is held for a transaction only |
+| `max_prepared_statements` | 200 | sqlx prepares statements at protocol level; 0 would break them |
+| `track_extra_parameters` | `statement_timeout,lock_timeout,idle_in_transaction_session_timeout` | the pool sends `statement_timeout` as a startup option; PgBouncer refuses an untracked parameter in `options` with `unsupported startup parameter`, and drops one that `ignore_startup_parameters` lists, which leaves the timeout at 0 without an error |
+| `ignore_startup_parameters` | `extra_float_digits` | must not list `options` |
+| `query_wait_timeout` | 5 | below `HTTP_REQUEST_TIMEOUT` (10 s): a saturated pool fails fast and the request does not queue for the default 120 s |
+| `max_client_conn` | 400 | see the budget |
+| `default_pool_size`, `reserve_pool_size`, `reserve_pool_timeout` | 20, 5, 3 | see the budget |
+| `server_lifetime` | 3600 (default) | the sqlx pool recycles connections after 30 minutes, earlier |
+| `idle_transaction_timeout` | 30 | pooler-side twin of the server backstop below |
+
+Deploy smoke check: after every change of the Pooler, and after a deploy of the chart, run
+
+```bash
+PGOPTIONS='-c statement_timeout=1234' psql "$DATABASE_URL" -Atc 'SHOW statement_timeout'
+```
+
+through the pooler. It must print `1234ms`; `0` means the pooler ignores the startup option and the service runs without a statement timeout. Check `lock_timeout` and `idle_in_transaction_session_timeout` the same way. The compose pooler proves the check: `psql "host=127.0.0.1 port=6432 user=app dbname=app options='-c lock_timeout=1s'" -c 'show lock_timeout'` prints `1s`. Read the effective configuration with `SHOW CONFIG` on the pooler admin console.
+
+The `lock_timeout` and `idle_in_transaction_session_timeout` of the pool are not sent yet: the pool code sends `statement_timeout` only. They can be sent once the production Pooler tracks them. Until then the server settings below are the backstop, and `ALTER ROLE app SET lock_timeout = '5s'` (CNPG `bootstrap.initdb.postInitApplicationSQL`) bounds a lock wait of the application login.
+
+### Migrations use the primary
+
+`DATABASE_MIGRATION_URL` must name the read-write service of the cluster (`<cluster>-rw`), never the pooler: the migrator holds an advisory lock for the whole run, which transaction mode cannot keep. The Helm Job builds the URL from the `<cluster>-app` Secret and refuses a host that names a pooler (`migrate.database.host`); the compose `migrate` service uses the database directly. Run it with `DATABASE_STATEMENT_TIMEOUT` of 60 seconds (`migrate.statementTimeout`) and a pool of one connection.
+
+### Server parameters (CloudNativePG `postgresql.parameters`)
+
+Required in production; the numbers assume a pod of 2 CPU and 4 GiB and SSD storage. Size them from the memory limit of the pod, not from the node.
+
+| Parameter | Value | Rule |
+| --- | --- | --- |
+| `shared_buffers` | 1GB | 25 % of the memory limit |
+| `effective_cache_size` | 3GB | 75 % of the memory limit |
+| `work_mem` | 8MB | the budget is `work_mem` x sorts per query x active server connections (at most 75): keep it below memory / 4 / 75 |
+| `maintenance_work_mem` | 256MB | for vacuum and index builds, times `autovacuum_max_workers` |
+| `max_connections` | 150 | see the budget |
+| `wal_compression` | `on` | less WAL for the replica and the archive, for a little CPU |
+| `max_wal_size`, `min_wal_size` | 4GB, 1GB | a checkpoint by time (`checkpoint_timeout` 15min), not by size |
+| `checkpoint_completion_target` | 0.9 | spreads the checkpoint writes |
+| `random_page_cost` | 1.1 | SSD |
+| `effective_io_concurrency` | 200 | SSD |
+| `autovacuum_max_workers`, `autovacuum_naptime`, `autovacuum_vacuum_cost_limit` | 4, 15s, 1000 | the outbox and the mail tables churn: vacuum often and do not throttle it to the default 200 |
+| `autovacuum_vacuum_scale_factor` | 0.05 | the default 0.2 lets a large table hold a fifth of its rows dead |
+| `track_io_timing` | `on` | I/O time in `pg_stat_statements` and `EXPLAIN (BUFFERS)` |
+| `shared_preload_libraries` | `pg_stat_statements`, `auto_explain` | CloudNativePG preloads the first; add the second. `pg_stat_statements.track` = `all` |
+| `auto_explain.log_min_duration` | 1s | `log_analyze` on only with a `sample_rate` below 1 |
+| `log_min_duration_statement` | 500ms | the slow-query log |
+| `log_lock_waits`, `deadlock_timeout` | `on`, 1s | a lock wait longer than the deadlock timeout is logged |
+| `log_autovacuum_min_duration`, `log_temp_files` | 1s, 0 | |
+| `idle_in_transaction_session_timeout` | 60s | the server backstop for a client that opened a transaction and went away. The longest idle transaction of the service is the outbox relay publishing a batch, which stops at the first failed publish (`KAFKA_DELIVERY_TIMEOUT_MS`, 5 s). Leave `idle_session_timeout` at 0: the pooler keeps server connections idle |
+
+The compose `database` service sets the development counterparts (a 250 ms threshold, a 10 % `auto_explain` sample, `idle_in_transaction_session_timeout` 60 s, `shared_preload_libraries`). `CREATE EXTENSION pg_stat_statements` needs a superuser: `scripts/compose/postgres-init.sh` creates it for the development database, and CloudNativePG creates it in the application database from `bootstrap.initdb.postInitApplicationSQL`; a migration never does, the application login has no such right.
+
+### Backups, replicas and failover
+
+These are requirements of the production cluster, not features of the chart:
+
+- At least two instances (`instances: 3` recommended with `minSyncReplicas: 1`): a primary and a replica that CloudNativePG promotes on failure. The service holds one read-write URL, so a failover shows as failed probes for the seconds of the promotion; the pool reconnects by itself. Pod anti-affinity must keep the instances on different nodes.
+- Continuous archiving: `spec.backup` with the barman-cloud plugin (or `barmanObjectStore`) writing base backups and WAL to an S3-compatible bucket, for example Cloudflare R2, with credentials in a Secret and a retention policy (`retentionPolicy: 30d`). A `ScheduledBackup` takes a base backup daily. WAL archiving is what gives point-in-time recovery.
+- A restore drill, at least every quarter and after a change of the backup settings: create a new `Cluster` with `bootstrap.recovery` from the bucket and a `recoveryTarget.targetTime` shortly before the latest backup, wait for it to be ready, run `SELECT count(*)` on `users` and `outbox_messages`, compare the latest `created_at` with the target, then delete the cluster. Record the elapsed time: it is the measured recovery time. Take a backup before a rollback (see Migrations and rollback).
+- Alert when the last successful backup is older than 26 hours or when the WAL archive fails (`cnpg_pg_stat_archiver_failed_count` grows).
+
+### Monitoring
+
+Enable the PodMonitor of the cluster (`monitoring.enablePodMonitor: true`) and of the Pooler. Queries to run by hand, as a superuser or a member of `pg_monitor`:
+
+```sql
+-- Top statements by total time (the cumulative cost) and by mean time (the slow ones).
+SELECT queryid, calls, round(total_exec_time) AS total_ms, round(mean_exec_time::numeric, 2) AS mean_ms, rows,
+       left(query, 80) AS query
+  FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10;
+-- Long and idle-in-transaction sessions.
+SELECT pid, application_name, state, now() - xact_start AS xact_age, wait_event_type, left(query, 80) AS query
+  FROM pg_stat_activity WHERE xact_start IS NOT NULL AND now() - xact_start > interval '5 seconds'
+ ORDER BY xact_age DESC;
+-- Who waits for a lock, and who blocks them.
+SELECT pid, pg_blocking_pids(pid) AS blocked_by, wait_event, left(query, 80) FROM pg_stat_activity
+ WHERE cardinality(pg_blocking_pids(pid)) > 0;
+-- Dead tuples.
+SELECT relname, n_live_tup, n_dead_tup, last_autovacuum FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;
+-- Replication lag, on the primary.
+SELECT application_name, state, replay_lag FROM pg_stat_replication;
+```
+
+Alerts (the metric names are those of the CloudNativePG exporter and the pooler metrics; confirm them against the installed version):
+
+| Alert | Expression | For |
+| --- | --- | --- |
+| Pool saturation | `cnpg_pgbouncer_pools_cl_waiting > 0` | 2m |
+| Connections near the limit | `cnpg_backends_total / cnpg_pg_settings_setting{name="max_connections"} > 0.8` | 5m |
+| Replication lag | `cnpg_pg_replication_lag > 30` | 5m |
+| Long transaction | `cnpg_backends_max_tx_duration_seconds > 60` | 2m |
+| Dead tuples | `cnpg_pg_stat_user_tables_n_dead_tup` of `outbox_messages` or `mail_deliveries` above 20 % of the live rows | 15m |
+| Backup | no successful backup for 26 hours; `cnpg_pg_stat_archiver_failed_count` increasing | 10m |
+
+### Runbook: the pool is saturated
+
+Symptoms: requests fail with 503 after `DATABASE_ACQUIRE_TIMEOUT` or `query_wait_timeout`, `user_service_db_pool_*` shows every connection in use, the pooler shows `cl_waiting` above zero, the probe `Database is not available` reports a timeout.
+
+1. On the pooler admin console run `SHOW POOLS;` and `SHOW CLIENTS;`: `cl_waiting` above 0 with `sv_active` equal to `pool_size` means that the servers are busy; `sv_active` low means the clients are stuck elsewhere.
+2. On the database run the long-transaction and lock queries above. A session `idle in transaction` or a blocked `ALTER TABLE` queues the others: cancel it with `SELECT pg_cancel_backend(pid)`, and use `pg_terminate_backend(pid)` only for a session that stays.
+3. Read the top statements by `total_exec_time`: a new or regressed statement is the usual cause. Fix the statement or the index, not the pool.
+4. Check that the total of the client connections is within the budget (a role with a larger `database.maxConnections` than the table above, an HPA at its maximum with a rollout in progress).
+5. Only when the servers are idle and clients still wait, raise `default_pool_size` within the server budget; never raise `max_connections` of the application pools first, it moves the queue and does not shorten it.
+6. After the incident, check `SHOW statement_timeout` through the pooler again (the smoke check above).
+
+### Table maintenance and retention
+
+<!-- placeholder: this subsection is filled by another change (autovacuum settings per table, partitioning and retention of outbox_messages, mail_deliveries and processed_messages). -->
+
+Not written yet.
 
 ## Logs and request ids
 
