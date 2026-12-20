@@ -8,9 +8,14 @@ use tokio::time::Instant;
 
 use crate::support;
 
+// The tables of extensions (the views of `pg_stat_statements`, which the template database of the compose
+// stack carries) are no part of what the migrations make.
 const COLUMNS: &str = "SELECT table_name::text, column_name::text, data_type::text, is_nullable::text, \
     ordinal_position::text FROM information_schema.columns \
     WHERE table_schema = current_schema() AND table_name <> '_sqlx_migrations' \
+    AND table_name NOT IN (SELECT relation.relname FROM pg_class AS relation \
+        JOIN pg_depend AS dependency ON dependency.objid = relation.oid AND dependency.deptype = 'e' \
+        WHERE relation.relnamespace = current_schema()::regnamespace) \
     ORDER BY table_name, ordinal_position";
 
 const CONSTRAINTS: &str = "SELECT conrelid::regclass::text, conname::text, contype::text, \
@@ -49,6 +54,41 @@ async fn migrations_apply_revert_and_apply_again_to_the_same_catalog(pool: PgPoo
     assert_eq!(unchanged, first);
     assert_eq!(reverted, Catalog::default());
     assert_eq!(second, first);
+}
+
+const FAILED_MAIL_INDEX: &str = "SELECT pg_get_indexdef(index.indexrelid) FROM pg_index AS index \
+    JOIN pg_class AS relation ON relation.oid = index.indexrelid \
+    WHERE relation.relname = 'mail_deliveries_failed_idx' AND index.indisvalid";
+
+const STORAGE_OPTIONS: &str = "SELECT relname::text, reloptions::text FROM pg_class \
+    WHERE relnamespace = current_schema()::regnamespace AND relkind = 'r' AND reloptions IS NOT NULL \
+    ORDER BY relname";
+
+#[sqlx::test(migrations = false)]
+async fn the_index_and_storage_migrations_apply_and_revert_cleanly(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let index = rows(&pool, FAILED_MAIL_INDEX).await;
+    let options = rows(&pool, STORAGE_OPTIONS).await;
+
+    MIGRATOR.undo(&pool, 20_271_220_000_100).await.unwrap();
+    let index_after_revert = rows(&pool, FAILED_MAIL_INDEX).await;
+    let options_after_revert = rows(&pool, STORAGE_OPTIONS).await;
+
+    assert_eq!(index.len(), 1);
+    assert!(index[0][0].contains("WHERE (status = 'failed'::text)"));
+    let option_of = |table: &str| {
+        options
+            .iter()
+            .find(|row| row[0] == table)
+            .map(|row| row[1].clone())
+            .unwrap_or_default()
+    };
+    assert!(option_of("mail_deliveries").contains("fillfactor=85"));
+    assert!(option_of("auth_refresh_tokens").contains("fillfactor=85"));
+    assert!(option_of("password_reset_tokens").contains("autovacuum_vacuum_scale_factor=0.02"));
+    assert_eq!(options.len(), 11);
+    assert!(index_after_revert.is_empty());
+    assert!(options_after_revert.is_empty());
 }
 
 #[tokio::test]
