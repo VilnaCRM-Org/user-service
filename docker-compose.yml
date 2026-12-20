@@ -133,9 +133,9 @@ services:
       - random_page_cost=1.1
       - -c
       - effective_io_concurrency=200
-      # Server-side backstop for a transaction that a stuck client left open. The longest legitimate idle is the outbox
-      # relay publishing a batch inside its transaction: it stops at the first failed publish (KAFKA_DELIVERY_TIMEOUT_MS
-      # 5s), far below 60s. The migrator, mail relay, consumer and reaper hold no transaction across I/O.
+      # Server-side backstop for a transaction that a stuck client left open. No worker holds a transaction across I/O:
+      # the outbox relay claims and marks its rows in two short statements (leased claim) and publishes in between with
+      # no transaction; the migrator, mail relay, consumer and reaper hold none either.
       - -c
       - idle_in_transaction_session_timeout=60s
     ports:

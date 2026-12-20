@@ -123,7 +123,7 @@ Database `users`, login `users`, schema `public`; `timestamptz`, snake_case. Tab
 
 ## 5. Messaging
 
-Outbox rows are written in the aggregate's transaction; `outbox-relay` publishes them to `user.events.v1` (all domain events) and `notifications` (account notifications, written by the subscriber of 13.2 through the outbox). `consume` reads `user.events.v1` with handlers registered per story, records `processed_messages (event_id, event_type)` in the handler transaction, retries through `user.events.v1.retry` and parks in `user.events.v1.dlq` (retention ≥ 14 days). `mail-relay` sends `mail_deliveries` rows under a lease.
+Outbox rows are written in the aggregate's transaction; `outbox-relay` claims them under a lease (`claim_token`, `claimed_until`; two short statements, no transaction or pooled connection held while it publishes, one row of a key at a time so that the order of a key holds; owner decision of 2026-12-20, `docs/adr/0013-leased-claim-outbox-relay.md`) and publishes them to `user.events.v1` (all domain events) and `notifications` (account notifications, written by the subscriber of 13.2 through the outbox). `consume` reads `user.events.v1` with handlers registered per story, records `processed_messages (event_id, event_type)` in the handler transaction, retries through `user.events.v1.retry` and parks in `user.events.v1.dlq` (retention ≥ 14 days). `mail-relay` sends `mail_deliveries` rows under a lease.
 
 ## 6. Request pipeline
 
