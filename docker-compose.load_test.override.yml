@@ -72,6 +72,9 @@ services:
       - load_test_keys:/run/secrets:ro
     environment:
       APP_ENV: test
+      # The pool size of the web role, as the Helm chart sets it (database.maxConnections.web in values.yaml,
+      # docs/environment.md, docs/operations.md "Connection budget"); the default of 10 is not what production runs.
+      DATABASE_MAX_CONNECTIONS: '8'
       # No legacy bcrypt hash exists in this environment: refused sign-ins are not padded (PASSWORD_LEGACY_TIMING_FLOOR_MS).
       PASSWORD_LEGACY_TIMING_FLOOR_MS: '0'
       # The getAvatar scenario measures the avatar-serving path of the service, which only the local driver has
@@ -141,6 +144,9 @@ services:
         condition: service_healthy
     environment: &worker-environment
       APP_ENV: test
+      # Pool sizes per role, as the Helm chart sets them (database.maxConnections: outboxRelay 3, mailRelay 3,
+      # events 4). The anchor carries the 3 of the two relays; the consumer overrides it below.
+      DATABASE_MAX_CONNECTIONS: '3'
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
       VALKEY_URL: redis://valkey:6379/0
@@ -182,6 +188,7 @@ services:
         condition: service_healthy
     environment:
       <<: *worker-environment
+      DATABASE_MAX_CONNECTIONS: '4' # events
       ACCOUNT_NOTIFICATIONS_ENABLED: 'true'
     read_only: true
     cap_drop: [ALL]
