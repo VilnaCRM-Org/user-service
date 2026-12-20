@@ -67,7 +67,7 @@ impl PgProfileStore {
         let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
         let saved = self
             .users
-            .save_on(work.connection(), change.user)
+            .update_on(work.connection(), change.user)
             .await
             .map_err(failed)?;
         let revoked = self.revoke_others(work.connection(), change).await?;
@@ -90,7 +90,7 @@ impl PgProfileStore {
         Ok(())
     }
 
-    /// Revokes the other sessions and, as the password changed, the credentials that other
+    /// Revokes the other sessions and, as the password changed, the pending second steps and the credentials that other
     /// contexts hold by the e-mail of the account: a stolen token must not outlive the password it
     /// was issued under.
     async fn revoke_others(
@@ -113,6 +113,12 @@ impl PgProfileStore {
         .map_err(unavailable)?;
         // A reset mail issued before the password changed must not open the account afterwards.
         password_reset_tokens::invalidate_for_user(connection, &user_id)
+            .await
+            .map_err(unavailable)?;
+        // A second step started with the old password must not finish after the change.
+        sqlx::query("DELETE FROM pending_two_factor WHERE user_id = $1")
+            .bind(&user_id)
+            .execute(&mut *connection)
             .await
             .map_err(unavailable)?;
         self.credentials

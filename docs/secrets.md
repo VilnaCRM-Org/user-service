@@ -44,7 +44,7 @@ kubeseal --raw --cert sealed-secrets-<environment>.pem --namespace <namespace> \
   --name user-service-jwt-keys --scope strict --from-file=private.pem
 ```
 
-Paste the printed blob under the name of the variable in `sealedSecrets.secret.encryptedData` (or `private.pem` and `public.pem` under `sealedSecrets.keys.<jwt|oauth>.encryptedData`) in `values-test.yaml` or `values-prod.yaml`. Generate a fresh random key (`openssl rand -base64 48`) for each encryption key and a fresh RSA pair (`openssl genrsa`) for each key pair; never reuse a value between environments, and never reuse a development value.
+Paste the printed blob under the name of the variable in `sealedSecrets.secret.encryptedData` (or `private.pem` and `public.pem` under `sealedSecrets.keys.<jwt|oauth>.encryptedData`) in `values-test.yaml` or `values-prod.yaml`. Generate a fresh random value (`openssl rand -base64 48`; at least 32 bytes is required in prod) for `APP_SECRET`, `OAUTH_ENCRYPTION_KEY` and `MAIL_PAYLOAD_ENCRYPTION_KEY`, a fresh key of exactly 32 bytes (`openssl rand -base64 32`) for `TWO_FACTOR_ENCRYPTION_KEY` and a fresh RSA pair (`openssl genrsa`) for each key pair; never reuse a value between environments, and never reuse a development value.
 
 ## Secret register and rotation cadence
 

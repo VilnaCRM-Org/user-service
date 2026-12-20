@@ -323,3 +323,23 @@ fn only_a_uuid_of_version_one_to_eight_is_an_id() {
     assert!(!looks_like_uuid("018dd6ba-e901-7a8c-b27d-65d122cacazz"));
     assert!(!looks_like_uuid(EMAIL));
 }
+
+#[tokio::test]
+async fn the_directory_knows_an_account_only_by_its_exact_address() {
+    use oauth_application::authorize_endpoint::owner::{
+        OwnerDirectory as _, OwnerDirectoryUnavailable,
+    };
+
+    let directory = super::UserOwnerDirectory::new(Arc::new(known()));
+    let broken = super::UserOwnerDirectory::new(Arc::new(InMemoryUsers::failing()));
+
+    assert_eq!(directory.has_account(EMAIL).await, Ok(true));
+    assert_eq!(
+        directory.has_account("renamed@example.com").await,
+        Ok(false)
+    );
+    assert_eq!(
+        broken.has_account(EMAIL).await,
+        Err(OwnerDirectoryUnavailable)
+    );
+}

@@ -8,6 +8,26 @@ pub struct HashingFailed {
     pub reason: String,
 }
 
+impl HashingFailed {
+    /// The reason of a hash that was refused because too many hashes were already waiting.
+    const BUSY: &'static str = "too many hashes are waiting";
+
+    /// The failure of a hash that was refused without running, because the queue of waiting hashes
+    /// was full; a retry a moment later can succeed.
+    #[must_use]
+    pub fn busy() -> Self {
+        Self {
+            reason: Self::BUSY.to_owned(),
+        }
+    }
+
+    /// Whether the hash was refused because the queue was full, not because it failed.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        self.reason == Self::BUSY
+    }
+}
+
 /// A secret could not be encrypted or decrypted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum CipherError {

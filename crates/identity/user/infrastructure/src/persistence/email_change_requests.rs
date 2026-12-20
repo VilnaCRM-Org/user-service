@@ -352,7 +352,7 @@ impl PgEmailChangeRequests {
             RevokedCount::default()
         };
         PgUserRepository::new(self.pool.clone())
-            .save_on(connection, &locked.user)
+            .update_on(connection, &locked.user)
             .await?;
         Ok(revoked)
     }

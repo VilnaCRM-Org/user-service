@@ -22,7 +22,7 @@ pub use event::{
 };
 pub use initials::{Initials, InitialsError, InitialsViolation};
 pub use password::{Password, PasswordPolicyError, PasswordViolation};
-pub use repository::{SavedUser, UserRepository, UserRepositoryError};
+pub use repository::{SavedUser, UserColumn, UserRepository, UserRepositoryError};
 
 /// The stored state of a user, as the repository reads it.
 #[derive(Clone, PartialEq, Eq)]

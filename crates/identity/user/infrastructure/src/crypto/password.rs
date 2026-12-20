@@ -1,11 +1,12 @@
 //! Password hashing with Argon2id, and the verification of the bcrypt hashes of the PHP service.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _, generate_salt};
 use argon2::{Algorithm, Argon2, Params, Version};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, TryAcquireError};
 
 use user_domain::credential::{HashingFailed, PasswordHasher};
 
@@ -29,6 +30,8 @@ pub struct Argon2PasswordHasher {
     memory_kib: u32,
     iterations: u32,
     parallelism: u32,
+    /// How many hashes may wait for a permit; `None` is [`QUEUE_PER_PERMIT`] times the permits.
+    max_waiters: Option<usize>,
 }
 
 impl Default for Argon2PasswordHasher {
@@ -51,7 +54,20 @@ impl Argon2PasswordHasher {
             memory_kib,
             iterations,
             parallelism,
+            max_waiters: None,
         }
+    }
+
+    /// Bounds the hashes that wait for a CPU to `max_waiters`; the next one fails at once with a
+    /// busy [`HashingFailed`].
+    #[must_use]
+    pub const fn with_max_waiters(mut self, max_waiters: usize) -> Self {
+        self.max_waiters = Some(max_waiters);
+        self
+    }
+
+    fn queue(&self) -> usize {
+        self.max_waiters.unwrap_or_else(default_max_waiters)
     }
 
     fn params(&self) -> Result<Params, HashingFailed> {
@@ -73,7 +89,9 @@ impl Argon2PasswordHasher {
     async fn hash_blocking(&self, plain_password: &str) -> Result<String, HashingFailed> {
         let plain_password = plain_password.to_owned();
         let hasher = *self;
-        run_blocking(move || hasher.hash_now(&plain_password)).await?
+        // A new hash serves a write of an account (registration, a password change, a reset); it
+        // waits for a CPU. Only the checks of sign-in, which anybody can send, are bounded.
+        run_queued(usize::MAX, move || hasher.hash_now(&plain_password)).await?
     }
 
     async fn verify_blocking(
@@ -83,7 +101,7 @@ impl Argon2PasswordHasher {
     ) -> Result<bool, HashingFailed> {
         let hash = hash.to_owned();
         let plain_password = plain_password.to_owned();
-        run_blocking(move || verify_any(&hash, &plain_password)).await
+        run_queued(self.queue(), move || verify_any(&hash, &plain_password)).await
     }
 }
 
@@ -125,32 +143,100 @@ impl PasswordHasher for Argon2PasswordHasher {
     }
 }
 
+/// How many hashes may wait per permit when the queue is not configured.
+const QUEUE_PER_PERMIT: usize = 64;
+
+/// The CPUs of the machine, which is the number of hashes that run at once.
+fn cpus() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
+}
+
+fn default_max_waiters() -> usize {
+    cpus().saturating_mul(QUEUE_PER_PERMIT)
+}
+
+/// The permits of the running hashes and the count of those that wait for one.
+pub(super) struct Limiter {
+    permits: Semaphore,
+    waiting: AtomicUsize,
+}
+
+/// A place in the queue, given back when the wait ends or is abandoned.
+struct Place<'a>(&'a AtomicUsize);
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Limiter {
+    pub(super) fn new(permits: usize) -> Self {
+        Self {
+            permits: Semaphore::new(permits),
+            waiting: AtomicUsize::new(0),
+        }
+    }
+
+    /// A permit at once when one is free, else after a wait of the queue; a busy failure at once
+    /// when `max_waiters` hashes already wait.
+    async fn acquire(
+        &self,
+        max_waiters: usize,
+    ) -> Result<tokio::sync::SemaphorePermit<'_>, HashingFailed> {
+        match self.permits.try_acquire() {
+            Ok(permit) => return Ok(permit),
+            Err(TryAcquireError::Closed) => return Err(failed(TryAcquireError::Closed)),
+            Err(TryAcquireError::NoPermits) => {}
+        }
+        let before = self.waiting.fetch_add(1, Ordering::SeqCst);
+        let _place = Place(&self.waiting);
+        if before >= max_waiters {
+            return Err(HashingFailed::busy());
+        }
+        self.permits.acquire().await.map_err(failed)
+    }
+}
+
 /// The most memory-hard or bcrypt computations that run at once: one per CPU, so that a burst of sign-ins
 /// queues instead of filling the blocking pool of the runtime (512 threads) with CPU-bound work. The
 /// memory in use is bounded by this many times the memory cost of a hash (19 MiB by default).
-fn permits() -> &'static Semaphore {
-    static PERMITS: OnceLock<Semaphore> = OnceLock::new();
-    PERMITS.get_or_init(|| {
-        Semaphore::new(std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get))
-    })
+fn limiter() -> &'static Limiter {
+    static LIMITER: OnceLock<Limiter> = OnceLock::new();
+    LIMITER.get_or_init(|| Limiter::new(cpus()))
 }
 
-/// Runs `work` on a blocking thread, at most one per CPU at a time.
+/// Runs `work` on a blocking thread, at most one per CPU at a time; it waits for a CPU however many
+/// calls already wait.
 pub(super) async fn run_blocking<T, F>(work: F) -> Result<T, HashingFailed>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
-    run_bounded(permits(), work).await
+    run_queued(usize::MAX, work).await
 }
 
-/// Runs `work` on a blocking thread once `limit` has a permit; the permit is held until it ends.
-pub(super) async fn run_bounded<T, F>(limit: &Semaphore, work: F) -> Result<T, HashingFailed>
+/// Runs `work` like [`run_blocking`], with at most `max_waiters` others waiting for a CPU.
+pub(super) async fn run_queued<T, F>(max_waiters: usize, work: F) -> Result<T, HashingFailed>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
-    let _permit = limit.acquire().await.map_err(failed)?;
+    run_bounded(limiter(), max_waiters, work).await
+}
+
+/// Runs `work` on a blocking thread once `limit` has a permit; the permit is held until it ends.
+/// Fails at once with a busy failure when `max_waiters` calls already wait for a permit.
+pub(super) async fn run_bounded<T, F>(
+    limit: &Limiter,
+    max_waiters: usize,
+    work: F,
+) -> Result<T, HashingFailed>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    let _permit = limit.acquire(max_waiters).await?;
     tokio::task::spawn_blocking(work).await.map_err(failed)
 }
 

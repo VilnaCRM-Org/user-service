@@ -22,6 +22,7 @@ use user_domain::credential::TokenHash as _;
 use user_infrastructure::crypto::Sha256TokenHash;
 
 use crate::steps::profile::RECOVERY_CODE;
+use crate::steps::sign_in::{DEFAULT_TOTP_SECRET, totp_code};
 use crate::steps::users::literal;
 use crate::world::AppWorld;
 
@@ -174,6 +175,12 @@ fn updating_one_member_only(world: &mut AppWorld, member: String, value: String)
 #[given(expr = "updating user with email {string} and a valid two-factor code")]
 fn updating_email_with_code(world: &mut AppWorld, email: String) {
     world.draft.body = Some(json!({"email": email, "twoFactorCode": RECOVERY_CODE}).to_string());
+}
+
+#[given(expr = "updating user with email {string} and the current TOTP code")]
+fn updating_email_with_totp_code(world: &mut AppWorld, email: String) {
+    let code = totp_code(DEFAULT_TOTP_SECRET, world.now());
+    world.draft.body = Some(json!({"email": email, "twoFactorCode": code}).to_string());
 }
 
 // GraphQL updates.

@@ -11,7 +11,9 @@ use test_support::users::{InMemoryUsers, record};
 use tokio::sync::Semaphore;
 use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::avatar::{AvatarError, AvatarProcessingError, AvatarProcessor};
-use user_domain::user::{AvatarKey, SavedUser, User, UserRepository, UserRepositoryError};
+use user_domain::user::{
+    AvatarKey, SavedUser, User, UserColumn, UserRepository, UserRepositoryError,
+};
 
 use super::{
     CONTENT_TYPE, UploadAvatar, UploadAvatarError, UploadAvatarHandler, UploadAvatarPorts,
@@ -56,6 +58,13 @@ struct ReadOnly(InMemoryUsers);
 #[async_trait::async_trait]
 impl UserRepository for ReadOnly {
     async fn save(&self, _user: &User) -> Result<SavedUser, UserRepositoryError> {
+        Err(UserRepositoryError::Unavailable)
+    }
+    async fn update_column(
+        &self,
+        _user: &User,
+        _column: UserColumn<'_>,
+    ) -> Result<(), UserRepositoryError> {
         Err(UserRepositoryError::Unavailable)
     }
     async fn delete(&self, user: &User) -> Result<(), UserRepositoryError> {

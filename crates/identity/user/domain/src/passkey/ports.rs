@@ -2,6 +2,7 @@
 
 use std::time::{Duration, SystemTime};
 
+use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{Classified, ErrorClass};
 
 use super::challenge::{PasskeyChallenge, PasskeyPurpose};
@@ -16,6 +17,22 @@ impl Classified for PasskeyStoreError {
     fn class(&self) -> ErrorClass {
         ErrorClass::Transient
     }
+}
+
+/// The event of a registration could not be built or stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the passkey event could not be stored")]
+pub struct PasskeyEventsFailed;
+
+/// Appends an event of a passkey to the outbox, from where the relay publishes it.
+#[async_trait::async_trait]
+pub trait PasskeyEventSink: std::fmt::Debug + Send + Sync {
+    /// Stores `message` for the relay.
+    ///
+    /// # Errors
+    ///
+    /// [`PasskeyEventsFailed`] when the outbox cannot be written.
+    async fn append(&self, message: OutboxMessage) -> Result<(), PasskeyEventsFailed>;
 }
 
 /// Stores the challenges of the ceremonies.

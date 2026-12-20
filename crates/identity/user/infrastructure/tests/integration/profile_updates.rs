@@ -135,6 +135,55 @@ async fn a_password_change_stores_the_account_and_revokes_the_other_sessions(poo
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_password_change_deletes_the_pending_second_steps_of_the_user_only(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    for (step, owner) in [("mine", id(1).to_string()), ("theirs", id(2).to_string())] {
+        sqlx::query(
+            "INSERT INTO pending_two_factor (id, user_id, created_at, expires_at) \
+             VALUES ($1, $2, now(), now() + interval '1 hour')",
+        )
+        .bind(step)
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    user.set_password_hash("$2y$12$new".to_owned());
+
+    store(&pool)
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: Some(OtherSessions {
+                    keep_session_id: None,
+                    at: at(5),
+                }),
+                email_change: EmailChangeWrite::Withdraw,
+            },
+            &|_revoked| Ok(vec![message("user.all_sessions_revoked")]),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT COUNT(*) FROM pending_two_factor WHERE id = 'mine'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT COUNT(*) FROM pending_two_factor WHERE id = 'theirs'"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn an_update_without_a_password_change_leaves_every_session(pool: PgPool) {
     let user = stored_user(&pool).await;
     let owner = id(1).to_string();
@@ -526,6 +575,7 @@ async fn an_address_is_taken_by_another_user_but_not_by_its_own_owner(pool: PgPo
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_password_change_spends_the_outstanding_reset_tokens_of_the_account_only(pool: PgPool) {
     let mut user = stored_user(&pool).await;
+    crate::password_reset_tokens::seed_owners(&pool).await;
     let resets = crate::password_reset_tokens::store(&pool);
     resets
         .issue(&crate::password_reset_tokens::issue(1, 'a'))

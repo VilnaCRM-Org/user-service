@@ -148,7 +148,7 @@ fn resend(facts: &RequestFacts<'_>, invocation: &Invocation) -> Vec<Target> {
     let path = id.split(['?', '#']).next().unwrap_or_default();
     let last = path.rsplit('/').next().unwrap_or_default();
     if !last.is_empty() {
-        targets.push(Target::user("resend_confirmation_target", last));
+        targets.push(Target::user_path("resend_confirmation_target", last));
     }
     targets
 }
@@ -158,9 +158,9 @@ fn account(facts: &RequestFacts<'_>, callers: &Callers, field: &str) -> Vec<Targ
         return vec![Target::ip(limiter, facts.client_ip)];
     }
     user_limiter(field)
-        .and_then(|limiter| {
-            let subject = callers.subject(facts)?;
-            Some(Target::user(limiter, &subject))
+        .map(|limiter| {
+            let subject = callers.subject(facts);
+            Target::subject_or_ip(limiter, subject.as_deref(), facts.client_ip)
         })
         .into_iter()
         .collect()

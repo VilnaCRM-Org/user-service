@@ -13,7 +13,9 @@ use user_domain::session::{
     SessionStore, SessionStoreError,
 };
 use user_domain::two_factor::TwoFactorStore;
-use user_domain::user::{SavedUser, User, UserRecord, UserRepository, UserRepositoryError};
+use user_domain::user::{
+    SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError,
+};
 
 use super::{CompletePorts, CompleteTwoFactorHandler, CompleteTwoFactorRequest};
 use crate::command::sign_in::SessionPorts;
@@ -284,6 +286,14 @@ pub(crate) struct UnavailableUsers;
 #[async_trait]
 impl UserRepository for UnavailableUsers {
     async fn save(&self, _user: &User) -> Result<SavedUser, UserRepositoryError> {
+        Err(UserRepositoryError::Unavailable)
+    }
+
+    async fn update_column(
+        &self,
+        _user: &User,
+        _column: UserColumn<'_>,
+    ) -> Result<(), UserRepositoryError> {
         Err(UserRepositoryError::Unavailable)
     }
 

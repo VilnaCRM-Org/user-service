@@ -258,8 +258,9 @@ The subscriber `account_notifications` of `service consume` turns the account ev
 | `user.two_factor_enabled`, `user.two_factor_disabled` | `user.account.two_factor_enabled`, `user.account.two_factor_disabled` | always |
 | `user.all_sessions_revoked` | `user.account.all_sessions_revoked`, `params` `reason` and `revokedCount` | at least one session was revoked and the reason is not `password_change` |
 | `oauth.social_identity_linked`, `oauth.social_identity_unlinked` | `user.account.social_identity_linked`, `user.account.social_identity_unlinked`, `params` `provider` | always |
+| `user.passkey_registered` | `user.account.passkey_registered` | always; `data` holds the code only |
 
-`ACCOUNT_NOTIFICATIONS_ENABLED=false` (the default) is a kill switch: the subscriber still consumes the events and writes nothing. Keep it off until notification-service filters by `userId`. A queue failure is a transient error of the message (retried, then parked in the dead-letter topic); a request never waits for it. The social link and unlink codes are an addition of the rewrite: PHP told the owner of these two changes by e-mail only.
+`ACCOUNT_NOTIFICATIONS_ENABLED=false` (the default) is a kill switch: the subscriber still consumes the events and writes nothing. Keep it off until notification-service filters by `userId`. A queue failure is a transient error of the message (retried, then parked in the dead-letter topic); a request never waits for it. The social link and unlink codes and the passkey code are an addition of the rewrite: PHP told the owner of the social changes by e-mail only and wrote nothing for a registered passkey.
 
 ## Canary release and post-deploy gate
 

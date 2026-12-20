@@ -32,5 +32,22 @@ pub enum OwnerError {
     Unavailable,
 }
 
+/// The directory of the accounts could not answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the resource owners could not be looked up")]
+pub struct OwnerDirectoryUnavailable;
+
+/// The accounts of the resource owners, which a refresh token must still match: the user context
+/// answers, so that this context never names its storage.
+#[async_trait::async_trait]
+pub trait OwnerDirectory: std::fmt::Debug + Send + Sync {
+    /// Whether an account with exactly the address `identifier` still exists.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OwnerDirectoryUnavailable`] when the store of the accounts fails.
+    async fn has_account(&self, identifier: &str) -> Result<bool, OwnerDirectoryUnavailable>;
+}
+
 #[cfg(test)]
 mod tests;

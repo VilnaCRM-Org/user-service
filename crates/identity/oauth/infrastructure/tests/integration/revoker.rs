@@ -372,3 +372,49 @@ async fn revoking_a_user_at_a_client_fails_when_the_database_does(pool: PgPool) 
 
     assert!(result.is_err());
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_generation_of_a_family_grows_with_each_revocation_of_that_family_only(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+    let generation = |user: &'static str, client: &'static str| {
+        let revoker = &store.revoker;
+        async move {
+            revoker
+                .family_generation(user, &client_id(client))
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(generation("ann@example.com", "alpha").await, 0);
+
+    for _ in 0..2 {
+        store
+            .revoker
+            .revoke_for_user_and_client("ann@example.com", &client_id("alpha"))
+            .await
+            .unwrap();
+    }
+    store
+        .revoker
+        .revoke_for_user("bob@example.com")
+        .await
+        .unwrap();
+
+    assert_eq!(generation("ann@example.com", "alpha").await, 2);
+    assert_eq!(generation("ann@example.com", "beta").await, 0);
+    assert_eq!(generation("bob@example.com", "beta").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn reading_the_generation_of_a_family_fails_when_the_database_does(pool: PgPool) {
+    let store = store(&pool);
+    pool.close().await;
+
+    let result = store
+        .revoker
+        .family_generation("ann@example.com", &client_id("alpha"))
+        .await;
+
+    assert!(result.is_err());
+}

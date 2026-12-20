@@ -19,17 +19,17 @@ fn valid() -> ServeArgs {
             ..DatabaseArgs::default()
         },
         app: AppArgs {
-            secret: some("a-production-application-secret"),
+            secret: some("a-production-application-secret-of-32-bytes"),
             frontend_base_url: some("https://app.example.com"),
             ..AppArgs::default()
         },
         auth: AuthArgs {
             oauth_encryption_key: some("a-production-oauth-encryption-key"),
-            two_factor_encryption_key: some("a-production-two-factor-key"),
+            two_factor_encryption_key: some("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="),
             ..AuthArgs::default()
         },
         mail: MailArgs {
-            payload_encryption_key: some("a-production-mail-payload-key"),
+            payload_encryption_key: some("a-production-mail-payload-key-of-32-bytes"),
             ..MailArgs::default()
         },
         ..ServeArgs::default()
@@ -699,10 +699,13 @@ fn with(extra: &[(&str, &str)]) -> ServeArgs {
             "DATABASE_URL",
             "postgres://app:a-production-password@localhost:5432/app",
         ),
-        ("APP_SECRET", "a-production-application-secret"),
+        ("APP_SECRET", "a-production-application-secret-of-32-bytes"),
         ("FRONTEND_BASE_URL", "https://app.example.com"),
         ("OAUTH_ENCRYPTION_KEY", "a-production-oauth-encryption-key"),
-        ("TWO_FACTOR_ENCRYPTION_KEY", "a-production-two-factor-key"),
+        (
+            "TWO_FACTOR_ENCRYPTION_KEY",
+            "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+        ),
         // The development `.env` configures the local object store; the smallest production
         // configuration has none, whatever the environment of the test run holds.
         ("AVATAR_S3_BUCKET", ""),
@@ -710,7 +713,7 @@ fn with(extra: &[(&str, &str)]) -> ServeArgs {
         ("AVATAR_S3_SECRET_ACCESS_KEY", ""),
         (
             "MAIL_PAYLOAD_ENCRYPTION_KEY",
-            "a-production-mail-payload-key",
+            "a-production-mail-payload-key-of-32-bytes",
         ),
     ]
     .into_iter()
@@ -753,6 +756,7 @@ fn the_defaults_of_every_group_are_the_documented_ones() {
     assert_eq!(config.auth.password_hash_memory_kib, 19_456);
     assert_eq!(config.auth.password_hash_iterations, 2);
     assert_eq!(config.auth.password_hash_parallelism, 1);
+    assert_eq!(config.auth.password_hash_max_waiters, 0);
     assert!(!config.auth.oauth_enable_implicit_grant);
     assert!(!config.auth.oauth_authorize_implicit_consent);
     assert!(config.auth.oauth_persist_access_token);
@@ -829,6 +833,7 @@ fn every_group_accepts_valid_values() {
         ("PASSWORD_HASH_MEMORY_KIB", "8"),
         ("PASSWORD_HASH_ITERATIONS", "1"),
         ("PASSWORD_HASH_PARALLELISM", "2"),
+        ("PASSWORD_HASH_MAX_WAITERS", "7"),
         ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "1"),
         ("OAUTH_ENABLE_IMPLICIT_GRANT", "1"),
         ("OAUTH_PERSIST_ACCESS_TOKEN", "false"),
@@ -864,6 +869,7 @@ fn every_group_accepts_valid_values() {
     assert_eq!(config.auth.password_hash_memory_kib, 8);
     assert_eq!(config.auth.password_hash_iterations, 1);
     assert_eq!(config.auth.password_hash_parallelism, 2);
+    assert_eq!(config.auth.password_hash_max_waiters, 7);
     assert!(config.auth.oauth_enable_implicit_grant);
     assert!(config.auth.oauth_authorize_implicit_consent);
     assert!(!config.auth.oauth_persist_access_token);
@@ -911,6 +917,7 @@ fn every_limiter_has_a_limit_by_default() {
 #[case("PASSWORD_HASH_MEMORY_KIB", "fast")]
 #[case("PASSWORD_HASH_ITERATIONS", "0")]
 #[case("PASSWORD_HASH_PARALLELISM", "17")]
+#[case("PASSWORD_HASH_MAX_WAITERS", "many")]
 #[case("SMTP_ENCRYPTION", "ssl")]
 #[case("AVATAR_STORAGE_DRIVER", "ftp")]
 #[case("GATEWAY_TRUSTED_CIDRS", "10.0.0.0/33")]
@@ -1069,7 +1076,7 @@ fn the_secrets_never_appear_in_a_debug_rendering() {
 
     let rendered = format!("{config:?}");
 
-    assert!(!rendered.contains("a-production-application-secret"));
+    assert!(!rendered.contains("a-production-application-secret-of-32-bytes"));
     assert!(!rendered.contains("a-production-oauth-encryption-key"));
 }
 
@@ -1092,7 +1099,7 @@ fn every_variable_of_the_catalogue_is_bound_to_a_flag_and_a_field() {
     assert_eq!(args.limits.raw("USER_BATCH_MAX_SIZE"), Some("7"));
     assert_eq!(
         args.app.raw("APP_SECRET"),
-        Some("a-production-application-secret")
+        Some("a-production-application-secret-of-32-bytes")
     );
     for variable in RATE_LIMITS {
         assert_eq!(
@@ -1334,4 +1341,251 @@ fn a_command_that_reads_only_the_database_gets_its_settings_or_the_problems() {
     let errors = database_settings(&DatabaseArgs::default()).unwrap_err();
     assert_eq!(errors.0.len(), 1);
     assert_eq!(errors.0[0].variable, "DATABASE_URL");
+}
+
+#[rstest]
+#[case("APP_SECRET")]
+#[case("OAUTH_ENCRYPTION_KEY")]
+#[case("MAIL_PAYLOAD_ENCRYPTION_KEY")]
+fn production_refuses_a_key_of_fewer_than_32_bytes(#[case] variable: &str) {
+    let short = "x".repeat(31);
+
+    let found = problems_with(&[(variable, &short)]);
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, variable);
+    assert!(found[0].1.contains("at least 32 bytes"));
+    assert!(!found[0].1.contains(&short));
+    config_with(&[(variable, &"x".repeat(32))]);
+}
+
+#[rstest]
+#[case("not base64 at all, but long enough to pass a length rule")]
+#[case("YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh")]
+#[case("YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh")]
+fn production_refuses_a_two_factor_key_that_is_not_32_bytes_in_base64(#[case] value: &str) {
+    let found = problems_with(&[("TWO_FACTOR_ENCRYPTION_KEY", value)]);
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "TWO_FACTOR_ENCRYPTION_KEY");
+    assert!(found[0].1.contains("32 bytes in base64"));
+}
+
+#[test]
+fn development_accepts_short_keys() {
+    let mut args = with(&[
+        ("APP_SECRET", "short"),
+        ("MAIL_PAYLOAD_ENCRYPTION_KEY", "short"),
+    ]);
+    args.app_env = some("dev");
+
+    assert!(Config::from_args(args).is_ok());
+}
+
+fn fixture_path(name: &str) -> String {
+    format!(
+        "{}/../../tests/support/fixtures/jwt/{name}.pem",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+#[test]
+fn the_fingerprints_are_those_of_the_committed_fixture_keys() {
+    for name in ["private", "public", "other-private"] {
+        let pem = std::fs::read(fixture_path(name)).unwrap();
+
+        assert!(
+            rules::FIXTURE_KEY_FINGERPRINTS.contains(&rules::fingerprint(&pem).as_str()),
+            "{name}"
+        );
+    }
+}
+
+#[rstest]
+#[case("JWT_PRIVATE_KEY_FILE", "private")]
+#[case("JWT_PUBLIC_KEY_FILE", "public")]
+#[case("OAUTH_PRIVATE_KEY_FILE", "other-private")]
+#[case("OAUTH_PUBLIC_KEY_FILE", "public")]
+fn production_refuses_a_committed_fixture_key(#[case] variable: &str, #[case] name: &str) {
+    let found = problems_with(&[(variable, &fixture_path(name))]);
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, variable);
+}
+
+#[test]
+fn production_refuses_a_fixture_key_with_other_trailing_white_space() {
+    let mut pem = std::fs::read(fixture_path("private")).unwrap();
+    pem.extend_from_slice(b"\r\n\r\n");
+    let copy = std::env::temp_dir().join(format!("fixture-copy-{}.pem", std::process::id()));
+    std::fs::write(&copy, pem).unwrap();
+
+    let found = problems_with(&[("JWT_PRIVATE_KEY_FILE", copy.to_str().unwrap())]);
+    std::fs::remove_file(&copy).unwrap();
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "JWT_PRIVATE_KEY_FILE");
+}
+
+#[test]
+fn production_accepts_a_key_file_that_is_missing_or_not_a_fixture() {
+    let other = std::env::temp_dir().join(format!("other-key-{}.pem", std::process::id()));
+    std::fs::write(
+        &other,
+        b"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
+    )
+    .unwrap();
+
+    let config = config_with(&[
+        ("JWT_PRIVATE_KEY_FILE", other.to_str().unwrap()),
+        ("JWT_PUBLIC_KEY_FILE", "/nonexistent/public.pem"),
+    ]);
+    std::fs::remove_file(&other).unwrap();
+
+    assert_eq!(config.app_env, AppEnv::Prod);
+}
+
+#[test]
+fn development_accepts_the_fixture_keys() {
+    let mut args = with(&[("JWT_PRIVATE_KEY_FILE", &fixture_path("private"))]);
+    args.app_env = some("dev");
+
+    assert!(Config::from_args(args).is_ok());
+}
+
+#[rstest]
+#[case("https://app.example.com")]
+#[case("^https://app\\.example\\.com")]
+#[case("https://app\\.example\\.com$")]
+#[case("^https://app\\.example\\.com\\$")]
+#[case("^https://a\\.example\\.com$|https://evil\\.example")]
+#[case("^https://a\\.example\\.com|https://b\\.example\\.com$")]
+fn production_refuses_a_cors_pattern_that_is_not_anchored(#[case] pattern: &str) {
+    let found = problems_with(&[("CORS_ALLOW_ORIGIN", pattern)]);
+
+    assert_eq!(found.len(), 1, "{pattern:?}: {found:?}");
+    assert_eq!(found[0].0, "CORS_ALLOW_ORIGIN");
+}
+
+#[rstest]
+#[case("^https://app\\.vilnacrm\\.com$")]
+#[case("^https://(app|admin)\\.vilnacrm\\.com$")]
+#[case("^https://[a|b]\\.vilnacrm\\.com$")]
+#[case("^https://app\\|x\\.vilnacrm\\.com$")]
+#[case("(?!)")]
+fn production_accepts_an_anchored_cors_pattern_and_the_default(#[case] pattern: &str) {
+    assert_eq!(
+        config_with(&[("CORS_ALLOW_ORIGIN", pattern)])
+            .app
+            .cors_allow_origin,
+        pattern
+    );
+}
+
+#[test]
+fn development_accepts_a_cors_pattern_that_is_not_anchored() {
+    let mut args = with(&[("CORS_ALLOW_ORIGIN", "localhost")]);
+    args.app_env = some("dev");
+
+    assert!(Config::from_args(args).is_ok());
+}
+
+fn prod_worker(database_url: &str) -> WorkerArgs {
+    WorkerArgs {
+        app_env: some("prod"),
+        database: DatabaseArgs {
+            url: some(database_url),
+            ..DatabaseArgs::default()
+        },
+        ..WorkerArgs::default()
+    }
+}
+
+fn worker_variables(args: &WorkerArgs) -> Vec<&'static str> {
+    WorkerSettings::from_args(args)
+        .err()
+        .map_or_else(Vec::new, |errors| {
+            errors.problems().iter().map(|p| p.variable).collect()
+        })
+}
+
+#[test]
+fn a_production_worker_refuses_a_development_database_password() {
+    let args = prod_worker("postgres://app:local-dev-only@database:5432/app");
+
+    assert_eq!(worker_variables(&args), ["DATABASE_URL"]);
+}
+
+#[test]
+fn a_production_worker_needs_the_secrets_of_the_integrations_it_switches_on() {
+    let mut args = prod_worker("postgres://app:a-production-password@database:5432/app");
+    args.kafka.sasl_mechanism = some("PLAIN");
+    args.avatars.s3_access_key_id = some("key");
+
+    assert_eq!(
+        worker_variables(&args),
+        ["KAFKA_SASL_PASSWORD", "AVATAR_S3_SECRET_ACCESS_KEY"]
+    );
+    args.kafka.sasl_password = some("a-production-kafka-password");
+    args.avatars.s3_secret_access_key = some("a-production-s3-secret");
+    assert!(WorkerSettings::from_args(&args).is_ok());
+}
+
+#[test]
+fn a_worker_is_in_production_unless_the_environment_says_otherwise() {
+    let mut args = prod_worker("postgres://app:local-dev-only@database:5432/app");
+    args.app_env = None;
+    assert_eq!(worker_variables(&args), ["DATABASE_URL"]);
+
+    for app_env in ["dev", "test"] {
+        args.app_env = some(app_env);
+        assert!(WorkerSettings::from_args(&args).is_ok(), "{app_env}");
+    }
+    args.app_env = some("staging");
+    assert_eq!(worker_variables(&args), ["APP_ENV"]);
+}
+
+fn prod_mail_worker(key: &str) -> MailRelayArgs {
+    MailRelayArgs {
+        app_env: some("prod"),
+        database: DatabaseArgs {
+            url: some("postgres://app:a-production-password@database:5432/app"),
+            ..DatabaseArgs::default()
+        },
+        mail: MailArgs {
+            payload_encryption_key: some(key),
+            ..MailArgs::default()
+        },
+        ..MailRelayArgs::default()
+    }
+}
+
+fn mail_worker_variables(args: &MailRelayArgs) -> Vec<&'static str> {
+    MailWorkerSettings::from_args(args)
+        .err()
+        .map_or_else(Vec::new, |errors| {
+            errors.problems().iter().map(|p| p.variable).collect()
+        })
+}
+
+#[rstest]
+#[case("local-dev-only-mail-payload-encryption-key")]
+#[case("a-short-mail-payload-key")]
+fn the_production_mail_worker_refuses_a_development_or_a_short_payload_key(#[case] key: &str) {
+    assert_eq!(
+        mail_worker_variables(&prod_mail_worker(key)),
+        ["MAIL_PAYLOAD_ENCRYPTION_KEY"]
+    );
+}
+
+#[test]
+fn the_production_mail_worker_needs_its_smtp_password_and_accepts_a_strong_key() {
+    let mut args = prod_mail_worker("a-production-mail-payload-key-of-32-bytes");
+    assert!(MailWorkerSettings::from_args(&args).is_ok());
+
+    args.mail.smtp_username = some("mailer");
+    assert_eq!(mail_worker_variables(&args), ["SMTP_PASSWORD"]);
+    args.app_env = some("dev");
+    args.mail.payload_encryption_key = some("short");
+    assert!(MailWorkerSettings::from_args(&args).is_ok());
 }

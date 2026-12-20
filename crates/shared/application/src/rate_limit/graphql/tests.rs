@@ -100,9 +100,9 @@ fn an_anonymous_mutation_is_limited_per_address(
 #[case("confirmTwoFactorUser", "twofa_confirm")]
 #[case("disableTwoFactorUser", "twofa_disable")]
 #[case("regenerateRecoveryCodesUser", "recovery_codes")]
-fn a_mutation_of_a_signed_in_user_is_limited_per_subject_and_only_when_signed_in(
+fn a_mutation_of_a_signed_in_user_is_limited_per_subject_else_per_address(
     #[case] mutation: &str,
-    #[case] limiter: &str,
+    #[case] limiter: &'static str,
 ) {
     let request = body(&format!("mutation {{ {mutation}(input: {{}}) {{ id }} }}"));
 
@@ -111,7 +111,7 @@ fn a_mutation_of_a_signed_in_user_is_limited_per_subject_and_only_when_signed_in
     assert_eq!(signed_in.len(), 1);
     assert_eq!(signed_in[0].0, limiter);
     assert_eq!(signed_in[0].1, "user:u-1");
-    assert_eq!(named(&request, ""), vec![]);
+    assert_eq!(named(&request, ""), vec![ip(limiter)]);
 }
 
 #[test]

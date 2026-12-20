@@ -8,9 +8,13 @@
 //! conflict) and removes the challenge, which is best effort once the credential is stored.
 //!
 //! The PHP service asks for no recent sign-in, no second factor and no limit on the number of
-//! credentials, and writes no event or audit entry for a registration; neither does this one.
+//! credentials, and writes no event or audit entry for a registration. This one differs: once the
+//! credential is stored it writes the audit line `auth.passkey.registered` and appends the event
+//! `user.passkey_registered`, which the account notifications turn into a record for the owner
+//! (see `deviations.md`, story 13.2).
 
 pub mod error;
+pub mod event;
 
 use std::sync::Arc;
 
@@ -18,13 +22,15 @@ use serde_json::Value;
 use user_domain::access_token::Principal;
 use user_domain::passkey::{
     ChallengeContext, PasskeyChallenge, PasskeyChallengeStore, PasskeyCredential,
-    PasskeyCredentialStore, PasskeyPurpose, PasskeyRecord, PasskeyStoreError, PasskeyVerifier,
+    PasskeyCredentialStore, PasskeyEventSink, PasskeyEventsFailed, PasskeyPurpose, PasskeyRecord,
+    PasskeyStoreError, PasskeyVerifier,
 };
 use user_domain::user::{User, UserRepository, normalize_email};
 
 use crate::query::get_user::access::user_role;
 pub use error::{PasskeyRegistrationError, PasskeyRegistrationFailure};
-use shared_domain::{Clock, UuidGenerator};
+use event::PasskeyRegistered;
+use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Uuid, UuidGenerator};
 
 /// What a signed-in user sends to finish a registration.
 #[derive(Clone, PartialEq, Eq)]
@@ -69,6 +75,12 @@ pub struct PasskeyRegistrationPorts {
     pub clock: Arc<dyn Clock>,
     /// Identifiers of the challenge and the credential.
     pub ids: Arc<dyn UuidGenerator>,
+    /// Where the event of a registration goes.
+    pub events: Arc<dyn PasskeyEventSink>,
+    /// The topic of the events.
+    pub events_topic: String,
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
 }
 
 /// Adds passkeys to the accounts of signed-in users.
@@ -181,7 +193,31 @@ impl PasskeyRegistrationHandler {
         );
         self.store(&credential).await?;
         self.forget(&challenge).await;
+        self.announce(user_id, now).await?;
         Ok(credential.record.credential_id)
+    }
+
+    /// Audits the registration and appends its event; the credential is stored already, so a
+    /// failure of the outbox is reported to the caller, who is told that the registration failed.
+    async fn announce(
+        &self,
+        user_id: &str,
+        now: std::time::SystemTime,
+    ) -> Result<(), PasskeyRegistrationError> {
+        let owner = Uuid::parse(user_id).map_err(|_invalid| PasskeyEventsFailed)?;
+        self.ports.audit.record(&AuditEvent::new(
+            AuditKind::PasskeyRegistered,
+            AuditSubject::User(owner),
+        ));
+        let event = PasskeyRegistered {
+            event_id: self.ports.ids.generate(),
+            occurred_at: now,
+            user_id: owner,
+        };
+        let message = event
+            .message(&self.ports.events_topic)
+            .map_err(|_error| PasskeyEventsFailed)?;
+        Ok(self.ports.events.append(message).await?)
     }
 
     /// The user id of the token of `caller`.

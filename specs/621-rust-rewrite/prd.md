@@ -158,6 +158,7 @@ Feature text may change only where a scenario asserts a PHP-only artefact. Analy
 | `api_docs.feature`, `graphql.feature`, `http_errors.feature` (added) | 2, 3 and 7 | New files, the template's features rewritten against the service routes. | Story 1.7 and 3.4 (the template files are rewritten, not PHP files). |
 | `health_probes.feature` (added) | both | New file: liveness while a dependency is down, unreadable key material. | Story 2.13; moved out of `health_check.feature` for the hash pin above. |
 | `text_input_nul.feature` (added) | all 20 | New file: text that holds U+0000 answers 422. | Bug fix commit dddcd6ab; no PHP counterpart. |
+| `profile_changes_without_password.feature` (added) | A code that served as the step-up of an e-mail change cannot complete a sign-in | New scenario: the TOTP code that confirmed an e-mail change is refused at the sign-in second step with 401. | The replay watermark fix of cfee523; no PHP counterpart. |
 
 ## Traceability: issue mapping requirements
 

@@ -183,6 +183,7 @@ async fn the_confirmation_spends_the_outstanding_reset_tokens_and_the_cancellati
     pool: PgPool,
 ) {
     pending(&pool, 3).await;
+    crate::password_reset_tokens::seed_owners(&pool).await;
     let resets = crate::password_reset_tokens::store(&pool);
     resets
         .issue(&crate::password_reset_tokens::issue(1, 'c'))

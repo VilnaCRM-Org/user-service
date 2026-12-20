@@ -9,7 +9,7 @@ use std::sync::Arc;
 use shared_domain::port::storage::ObjectStore;
 use shared_domain::{Command, CommandHandler};
 use user_domain::access_token::Principal;
-use user_domain::user::{UserRepository, UserRepositoryError};
+use user_domain::user::{UserColumn, UserRepository, UserRepositoryError};
 
 use crate::command::upload_avatar::forget;
 use crate::query::get_user::access::{owns, user_role};
@@ -82,7 +82,7 @@ impl RemoveAvatarHandler {
         };
         self.ports
             .users
-            .save(&user)
+            .update_column(&user, UserColumn::AvatarKey)
             .await
             .map_err(RemoveAvatarError::Users)?;
         forget(self.ports.store.as_ref(), &previous).await;

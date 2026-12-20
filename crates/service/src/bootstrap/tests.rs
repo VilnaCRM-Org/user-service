@@ -489,6 +489,17 @@ async fn the_dummy_hash_of_the_sign_in_is_made_at_the_cost_of_the_environment() 
 }
 
 #[test]
+fn the_hasher_queue_is_the_configured_one_or_four_times_the_cpus() {
+    let mut config = config("test");
+    assert_eq!(config.auth.password_hash_max_waiters, 0);
+    assert!(format!("{:?}", super::argon2_hasher(&config)).contains("max_waiters: None"));
+
+    config.auth.password_hash_max_waiters = 7;
+
+    assert!(format!("{:?}", super::argon2_hasher(&config)).contains("max_waiters: Some(7)"));
+}
+
+#[test]
 fn readiness_requires_the_four_mounted_key_files_in_this_order() {
     let mut config = config("test");
     config.auth.jwt_private_key_file = "/keys/jwt-private.pem".to_owned();

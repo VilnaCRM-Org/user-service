@@ -20,7 +20,9 @@ use user_domain::two_factor::{
     TotpGenerator, TotpSetup, TotpVerifier, TwoFactorEnrollment, TwoFactorStore,
     TwoFactorStoreError,
 };
-use user_domain::user::{SavedUser, User, UserRecord, UserRepository, UserRepositoryError};
+use user_domain::user::{
+    SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError,
+};
 
 use super::{CheckerPorts, CodeChecker, RecoveryCodeIssuer};
 use crate::command::confirm_two_factor::{ConfirmPorts, ConfirmTwoFactorHandler};
@@ -91,6 +93,18 @@ impl UserRepository for GatedUsers {
             Err(UserRepositoryError::Unavailable)
         } else {
             self.inner.save(user).await
+        }
+    }
+
+    async fn update_column(
+        &self,
+        user: &User,
+        column: UserColumn<'_>,
+    ) -> Result<(), UserRepositoryError> {
+        if self.save_fails {
+            Err(UserRepositoryError::Unavailable)
+        } else {
+            self.inner.update_column(user, column).await
         }
     }
 

@@ -37,9 +37,37 @@ impl PgCredentialsRevoker {
         user_identifier: &str,
         client: &ClientId,
     ) -> Result<(), sqlx::Error> {
+        // The bump commits on its own before the revocation starts: a refresh that reads the
+        // generation after it stored its tokens either sees the bump, or the revocation that
+        // follows sees its tokens.
+        sqlx::query(
+            "INSERT INTO oauth2_family_generations (user_identifier, client, generation) \
+             VALUES ($1, $2, 1) ON CONFLICT (user_identifier, client) \
+             DO UPDATE SET generation = oauth2_family_generations.generation + 1",
+        )
+        .bind(user_identifier)
+        .bind(client.as_str())
+        .execute(&self.pool)
+        .await?;
         let mut transaction = self.pool.begin().await?;
         revoke_of_user_at_client(&mut transaction, user_identifier, client).await?;
         transaction.commit().await
+    }
+
+    async fn generation(
+        &self,
+        user_identifier: &str,
+        client: &ClientId,
+    ) -> Result<i64, sqlx::Error> {
+        let found: Option<i64> = sqlx::query_scalar(
+            "SELECT generation FROM oauth2_family_generations \
+             WHERE user_identifier = $1 AND client = $2",
+        )
+        .bind(user_identifier)
+        .bind(client.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(found.unwrap_or_default())
     }
 
     async fn revoke_client(&self, client: &ClientId) -> Result<(), sqlx::Error> {
@@ -163,6 +191,15 @@ impl CredentialsRevoker for PgCredentialsRevoker {
         client: &ClientId,
     ) -> Result<(), OAuthStoreError> {
         self.revoke_user_at_client(user_identifier, client)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+    async fn family_generation(
+        &self,
+        user_identifier: &str,
+        client: &ClientId,
+    ) -> Result<i64, OAuthStoreError> {
+        self.generation(user_identifier, client)
             .await
             .map_err(|error| store_failed(&error))
     }

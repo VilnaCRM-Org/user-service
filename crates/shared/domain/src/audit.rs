@@ -35,6 +35,8 @@ pub enum AuditKind {
     PasswordResetCompleted,
     /// A session was revoked.
     SessionRevoked,
+    /// A passkey was added to an account.
+    PasskeyRegistered,
 }
 
 impl AuditKind {
@@ -53,6 +55,7 @@ impl AuditKind {
             Self::PasswordResetRequested => "auth.password_reset.requested",
             Self::PasswordResetCompleted => "auth.password_reset.completed",
             Self::SessionRevoked => "auth.session.revoked",
+            Self::PasskeyRegistered => "auth.passkey.registered",
         }
     }
 }

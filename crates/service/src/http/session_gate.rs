@@ -2,7 +2,8 @@
 //!
 //! A signed token stays valid for its lifetime, but a user token is only accepted while its
 //! session exists and is neither revoked nor expired: this is what makes a sign-out end the access
-//! of a token that has not expired yet. A service token has no session and is let through.
+//! of a token that has not expired yet. A service token has no session: it is let through only
+//! while its stored record is neither revoked nor expired and its client is active.
 //! A user token also needs its account: PHP `AccessTokenUserResolver` loads the user of the subject
 //! on every request and refuses a token whose user is gone with the 401 "Authentication required.".
 //! Without the session or the account the answer is the 401 of any wrong token; when a store cannot
@@ -23,26 +24,30 @@ use user_domain::user::UserRepository;
 
 use super::auth::unauthorized;
 use crate::oauth_resource_owner::looks_like_uuid;
+use crate::service_tokens::ServiceTokens;
 
 /// Looks the session of a token up.
 #[derive(Debug, Clone)]
 pub struct SessionGate {
     sessions: Arc<dyn SessionStore>,
     users: Arc<dyn UserRepository>,
+    service_tokens: Arc<dyn ServiceTokens>,
     clock: Arc<dyn Clock>,
 }
 
 impl SessionGate {
-    /// The gate over `sessions` and `users`, which judges expiry by `clock`.
+    /// The gate over `sessions`, `users` and `service_tokens`, which judges expiry by `clock`.
     #[must_use]
     pub fn new(
         sessions: Arc<dyn SessionStore>,
         users: Arc<dyn UserRepository>,
+        service_tokens: Arc<dyn ServiceTokens>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             sessions,
             users,
+            service_tokens,
             clock,
         }
     }
@@ -50,22 +55,39 @@ impl SessionGate {
     /// What the session of `principal` allows.
     async fn admit(&self, principal: &Principal) -> Admission {
         if principal.has_role(ROLE_SERVICE) {
-            return Admission::Allowed;
+            return self.service(principal).await;
         }
         let Some(session_id) = principal.session_id() else {
             return Admission::Refused;
         };
         let now = self.clock.now();
         match self.sessions.find_session(session_id, now).await {
-            Ok(Some(session)) if session.is_active(now) => self.account(principal).await,
+            Ok(Some(session)) if session.is_active(now) => {
+                self.account(principal, &session.user_id).await
+            }
             Ok(_) => Admission::Refused,
             Err(_unavailable) => Admission::Unavailable,
         }
     }
 
-    /// Whether the account of the subject still exists: a UUID names the id, any other subject the
-    /// address.
-    async fn account(&self, principal: &Principal) -> Admission {
+    /// Whether the record of a service token is usable: the token id is its `sid`, the subject
+    /// the client.
+    async fn service(&self, principal: &Principal) -> Admission {
+        let token_id = principal.session_id().unwrap_or_default();
+        match self
+            .service_tokens
+            .is_usable(token_id, principal.subject())
+            .await
+        {
+            Ok(true) => Admission::Allowed,
+            Ok(false) => Admission::Refused,
+            Err(_unavailable) => Admission::Unavailable,
+        }
+    }
+
+    /// Whether the account of the subject still exists and owns the session: a UUID names the
+    /// id, any other subject the address.
+    async fn account(&self, principal: &Principal, session_owner: &str) -> Admission {
         let subject = principal.subject();
         let found = if looks_like_uuid(subject) {
             self.users.find_by_id(subject).await
@@ -73,7 +95,8 @@ impl SessionGate {
             self.users.find_by_email(subject).await
         };
         match found {
-            Ok(Some(_user)) => Admission::Allowed,
+            Ok(Some(user)) if user.id().to_string() == session_owner => Admission::Allowed,
+            Ok(Some(_other_owner)) => Admission::Refused,
             Ok(None) => Admission::Refused,
             Err(_unavailable) => Admission::Unavailable,
         }

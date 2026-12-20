@@ -16,7 +16,7 @@ use user_domain::user::UserRepository as _;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::{
     PgAccountRemover, PgSocialEvents, PgSocialIdentities, PgSocialUnlinks, PgUserRepository,
-    SocialIdentityCleanup,
+    SocialIdentityCleanup, unlink_all,
 };
 
 use crate::support::{WRITERS, at, busy_pool, id, user, valkey_settings};
@@ -559,4 +559,61 @@ async fn an_outbox_that_cannot_be_written_fails_the_append(pool: PgPool) {
 
     pool.close().await;
     assert_eq!(events.append(event(2)).await, Err(EventsFailed));
+}
+
+async fn unlink_everything_of_user_1(
+    transaction: &mut sqlx::PgTransaction<'_>,
+) -> Result<Vec<SocialProvider>, sqlx::Error> {
+    let mut numbers = 1..;
+    unlink_all(transaction, "user-1", at(10), || {
+        format!("tombstone-{}", numbers.next().unwrap())
+    })
+    .await
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn unlinking_all_removes_every_link_of_the_user_and_records_each_unlink(pool: PgPool) {
+    let repository = PgSocialIdentities::new(pool.clone());
+    repository
+        .insert(&identity(1, SocialProvider::Github, "gh-1", "user-1"))
+        .await
+        .unwrap();
+    repository
+        .insert(&identity(2, SocialProvider::Google, "g-1", "user-1"))
+        .await
+        .unwrap();
+    repository
+        .insert(&identity(3, SocialProvider::Github, "gh-2", "user-2"))
+        .await
+        .unwrap();
+    let mut transaction = pool.begin().await.unwrap();
+
+    let mut providers = unlink_everything_of_user_1(&mut transaction).await.unwrap();
+    transaction.commit().await.unwrap();
+
+    providers.sort_by_key(|provider| provider.as_str());
+    assert_eq!(providers, [SocialProvider::Github, SocialProvider::Google]);
+    assert_eq!(count(&pool, "social_identities").await, 1);
+    assert_eq!(count(&pool, "social_identity_unlinks").await, 2);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_link_of_a_provider_the_service_does_not_know_fails_the_unlinking_of_all(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO social_identities (id, provider, provider_id, user_id, created_at, last_used_at) \
+         VALUES ('identity-1', 'myspace', 'ms-1', 'user-1', now(), now())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut transaction = pool.begin().await.unwrap();
+
+    let result = unlink_everything_of_user_1(&mut transaction).await;
+
+    assert!(
+        matches!(result, Err(sqlx::Error::ColumnDecode { ref index, .. }) if index == "provider"),
+        "{result:?}"
+    );
+    transaction.rollback().await.unwrap();
+    assert_eq!(count(&pool, "social_identity_unlinks").await, 0);
 }

@@ -117,4 +117,14 @@ pub trait CredentialsRevoker: Debug + Send + Sync {
         user_identifier: &str,
         client: &ClientId,
     ) -> Result<(), OAuthStoreError>;
+
+    /// The generation of the family of `user_identifier` at `client`: it grows before
+    /// [`Self::revoke_for_user_and_client`] revokes anything, so a refresh that reads it before it
+    /// rotates the family and again after it stored the new tokens knows whether a revocation
+    /// ran in between, and then revokes the tokens it just stored.
+    async fn family_generation(
+        &self,
+        user_identifier: &str,
+        client: &ClientId,
+    ) -> Result<i64, OAuthStoreError>;
 }

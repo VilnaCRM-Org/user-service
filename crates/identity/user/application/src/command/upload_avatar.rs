@@ -13,7 +13,7 @@ use shared_domain::{Command, CommandHandler, UuidGenerator};
 use tokio::sync::Semaphore;
 use user_domain::access_token::Principal;
 use user_domain::avatar::{AvatarError, AvatarProcessingError, AvatarProcessor, generate_key};
-use user_domain::user::{AvatarKey, UserRepository, UserRepositoryError};
+use user_domain::user::{AvatarKey, UserColumn, UserRepository, UserRepositoryError};
 
 use crate::query::get_user::access::{owns, user_role};
 
@@ -135,7 +135,12 @@ impl UploadAvatarHandler {
             .await
             .map_err(UploadAvatarError::Storage)?;
         let previous = user.set_avatar(Some(key.clone()));
-        if let Err(error) = self.ports.users.save(&user).await {
+        if let Err(error) = self
+            .ports
+            .users
+            .update_column(&user, UserColumn::AvatarKey)
+            .await
+        {
             forget(self.ports.store.as_ref(), &key).await;
             return Err(UploadAvatarError::Users(error));
         }

@@ -336,6 +336,7 @@ impl WorkerSettings {
     /// Returns every problem found, each naming its environment variable.
     pub fn from_args(args: &WorkerArgs) -> Result<Self, ConfigErrors> {
         let mut collector = Collector::default();
+        let app_env = collector.collect("APP_ENV", app_env(args.app_env.as_deref()));
         let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
         let database = database(&mut collector, &args.database);
         let kafka = KafkaSettings::parse(&mut collector, &args.kafka);
@@ -349,24 +350,38 @@ impl WorkerSettings {
         });
         let avatars = AvatarsSettings::parse(&mut collector, &args.avatars);
         let management = management(&mut collector, &args.management);
-        match (log_level, database, kafka, client, avatars, management) {
-            (
-                Some(log_level),
-                Some(database),
-                Some(kafka),
-                Some(client),
-                Some(avatars),
-                Some(management),
-            ) => Ok(Self {
-                log_level,
-                database,
-                kafka,
-                client,
-                avatars,
-                management,
-            }),
-            _ => Err(ConfigErrors(collector.problems)),
+        if let (Some(app_env), Some(database), Some(kafka), Some(avatars)) =
+            (app_env, &database, &kafka, &avatars)
+        {
+            rules::check_worker(
+                &mut collector,
+                app_env,
+                database.url.as_str(),
+                (kafka, avatars),
+            );
         }
+        let (
+            Some(log_level),
+            Some(database),
+            Some(kafka),
+            Some(client),
+            Some(avatars),
+            Some(management),
+        ) = (log_level, database, kafka, client, avatars, management)
+        else {
+            return Err(ConfigErrors(collector.problems));
+        };
+        if !collector.problems.is_empty() {
+            return Err(ConfigErrors(collector.problems));
+        }
+        Ok(Self {
+            log_level,
+            database,
+            kafka,
+            client,
+            avatars,
+            management,
+        })
     }
 }
 
@@ -394,6 +409,7 @@ impl MailWorkerSettings {
     /// Returns every problem found, each naming its environment variable.
     pub fn from_args(args: &MailRelayArgs) -> Result<Self, ConfigErrors> {
         let mut collector = Collector::default();
+        let app_env = collector.collect("APP_ENV", app_env(args.app_env.as_deref()));
         let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
         let database = database(&mut collector, &args.database);
         let mail = MailSettings::parse(&mut collector, &args.mail);
@@ -412,23 +428,30 @@ impl MailWorkerSettings {
             ),
         );
         let management = management(&mut collector, &args.management);
-        match (log_level, database, mail, key, heartbeat_file, management) {
-            (
-                Some(log_level),
-                Some(database),
-                Some(mail),
-                Some(_key),
-                Some(heartbeat_file),
-                Some(management),
-            ) => Ok(Self {
-                log_level,
-                database,
-                mail,
-                heartbeat_file,
-                management,
-            }),
-            _ => Err(ConfigErrors(collector.problems)),
+        if let (Some(app_env), Some(database), Some(mail)) = (app_env, &database, &mail) {
+            rules::check_mail_worker(&mut collector, app_env, database.url.as_str(), mail);
         }
+        let (
+            Some(log_level),
+            Some(database),
+            Some(mail),
+            Some(_key),
+            Some(heartbeat_file),
+            Some(management),
+        ) = (log_level, database, mail, key, heartbeat_file, management)
+        else {
+            return Err(ConfigErrors(collector.problems));
+        };
+        if !collector.problems.is_empty() {
+            return Err(ConfigErrors(collector.problems));
+        }
+        Ok(Self {
+            log_level,
+            database,
+            mail,
+            heartbeat_file,
+            management,
+        })
     }
 }
 

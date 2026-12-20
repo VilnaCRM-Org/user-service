@@ -241,10 +241,35 @@ async fn the_endpoints_of_a_signed_in_user_are_limited_per_subject_and_only_when
         named(&call("POST", path).bearer(), &NoPendingSessions).await,
         vec![user(limiter, "u-1")]
     );
-    assert_eq!(named(&call("POST", path), &NoPendingSessions).await, vec![]);
+    assert_eq!(
+        named(&call("POST", path), &NoPendingSessions).await,
+        vec![ip(limiter)]
+    );
     assert_eq!(
         named(&call("GET", path).bearer(), &NoPendingSessions).await,
         vec![]
+    );
+}
+
+const UPPER_PATH: &str = "/api/users/0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D";
+const LOWER_PATH: &str = "/api/users/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const LOWER_ID: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const UPPER_RESEND: &str =
+    "/api/users/0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D/resend-confirmation-email";
+const LOWER_RESEND: &str =
+    "/api/users/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/resend-confirmation-email";
+
+#[tokio::test]
+async fn every_spelling_of_a_user_id_keys_the_same_bucket() {
+    for (method, limiter) in [("PATCH", "user_update"), ("DELETE", "user_delete")] {
+        let upper = named(&call(method, UPPER_PATH), &NoPendingSessions).await;
+        let lower = named(&call(method, LOWER_PATH), &NoPendingSessions).await;
+        assert_eq!(upper, lower);
+        assert_eq!(upper, vec![user(limiter, LOWER_ID)]);
+    }
+    assert_eq!(
+        named(&call("POST", UPPER_RESEND), &NoPendingSessions).await,
+        named(&call("POST", LOWER_RESEND), &NoPendingSessions).await
     );
 }
 
@@ -334,7 +359,10 @@ fn an_avatar_write_is_limited_per_subject(#[case] method: &'static str) {
         (target.limiter, target.key.as_str()),
         ("user_avatar", "user:u-1")
     );
-    assert_eq!(avatar(&anonymous.facts(), &callers), None);
+    assert_eq!(
+        avatar(&anonymous.facts(), &callers).unwrap().key,
+        "ip:203.0.113.7"
+    );
     assert_eq!(avatar(&read.facts(), &callers), None);
 }
 

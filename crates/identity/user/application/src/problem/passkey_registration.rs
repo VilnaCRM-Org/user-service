@@ -59,6 +59,7 @@ pub fn of_passkey_registration(error: PasskeyRegistrationError) -> PasskeyRegist
         | PasskeyRegistrationError::Failed(
             PasskeyRegistrationFailure::Users(_)
             | PasskeyRegistrationFailure::Store(_)
+            | PasskeyRegistrationFailure::Events(_)
             | PasskeyRegistrationFailure::Options(_),
         )) => Problem::internal(&failure),
     };

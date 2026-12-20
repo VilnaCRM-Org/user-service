@@ -13,6 +13,7 @@ pub mod mail_records;
 pub mod notification_queue;
 pub mod passkey_challenges;
 pub mod passkey_credentials;
+pub mod passkey_events;
 pub mod passkey_sign_up;
 pub mod password_reset_confirmation;
 pub mod password_reset_tokens;
@@ -43,6 +44,7 @@ pub use passkey_challenges::PgPasskeyChallenges;
 pub use passkey_credentials::{
     PasskeyCredentialsCleanup, PasskeyCredentialsReset, PgPasskeyCredentials,
 };
+pub use passkey_events::PgPasskeyEvents;
 pub use passkey_sign_up::PgPasskeySignUpStore;
 pub use password_reset_confirmation::{PgPasswordResetConfirmer, PgResetTransaction};
 pub use password_reset_tokens::{
@@ -53,7 +55,7 @@ pub use recovery_codes::PgTwoFactorStore;
 pub use sessions::PgSessionStore;
 pub use sign_out::PgSessionSignOut;
 pub use social_events::PgSocialEvents;
-pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup};
+pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup, unlink_all};
 pub use social_identity_unlinks::PgSocialUnlinks;
 pub use two_factor_enrollment::PgTwoFactorEnrollment;
 pub use users::PgUserRepository;

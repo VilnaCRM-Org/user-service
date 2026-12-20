@@ -45,6 +45,7 @@ use test_support::probe::StubProbe;
 use test_support::provider::FakeProvider;
 use tower::ServiceExt as _;
 use user_domain::user::normalize_email;
+use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
@@ -641,7 +642,7 @@ impl AppWorld {
         });
         let url = self.database_url().await;
         if self.authorization.is_some() || self.principal.is_some() {
-            open_session(&url, SESSION_ID, FORGED_TOKENS_USER).await;
+            open_session(&url, SESSION_ID, FORGED_ACCOUNT).await;
             // As the PHP test contexts do, the account of a forged token exists.
             ensure_account(&url, FORGED_ACCOUNT, "forged-token@example.test").await;
         }
@@ -649,6 +650,9 @@ impl AppWorld {
             // The session belongs to the account the token names, as the session of a sign-in does.
             let owner = principal.id.as_deref().unwrap_or(FORGED_TOKENS_USER);
             open_session(&url, &principal.session_id(), owner).await;
+            if principal.role.as_deref() == Some("ROLE_SERVICE") {
+                store_service_token(&url, principal.subject(), &principal.session_id()).await;
+            }
         }
         let mut config = base_config();
         config.database.url = url;
@@ -668,9 +672,17 @@ impl AppWorld {
             .rate_limits
             .clone()
             .map(|buckets| -> Arc<dyn TokenBucketStore> { buckets });
-        adapters.users = Arc::new(PgUserRepository::new(
+        let users = Arc::new(PgUserRepository::new(
             connect_lazy(&config.database).expect("a lazy pool"),
         ));
+        // The cache of the reads sits on a store that is down, so every read reaches the database.
+        adapters.user_cache = CachedUserRepository::new(
+            Arc::<PgUserRepository>::clone(&users),
+            Arc::new(FakeKeyValueStore::failing(Arc::<FakeClock>::clone(
+                &self.fakes.clock,
+            ))),
+        );
+        adapters.users = users;
         // The avatars live in the fake store, which serves them like the local driver.
         config.avatars.storage_driver = "local".to_owned();
         config.avatars.public_base_url = "https://localhost/api/avatars".to_owned();
@@ -808,6 +820,34 @@ async fn open_session(url: &str, session_id: &str, user_id: &str) {
     .execute(&mut connection)
     .await
     .expect("open the session");
+    connection.close().await.expect("close");
+}
+
+/// Stores, once, the OAuth client `client_id` and its access token `token_id`, as the token
+/// endpoint leaves them, so that the token of a service passes the check of its record.
+async fn store_service_token(url: &str, client_id: &str, token_id: &str) {
+    let options = PgConnectOptions::from_str(url).expect("the scenario database url");
+    let mut connection = options
+        .connect()
+        .await
+        .expect("connect to the scenario database");
+    sqlx::query(
+        "INSERT INTO oauth2_clients (identifier, name, active, allow_plain_text_pkce) \
+         VALUES ($1, 'e2e service', TRUE, FALSE) ON CONFLICT DO NOTHING",
+    )
+    .bind(client_id)
+    .execute(&mut connection)
+    .await
+    .expect("store the client of the token");
+    sqlx::query(
+        "INSERT INTO oauth2_access_tokens (identifier, expiry, revoked, client) \
+         VALUES ($1, TIMESTAMPTZ '2100-01-01 00:00:00+00', FALSE, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(token_id)
+    .bind(client_id)
+    .execute(&mut connection)
+    .await
+    .expect("store the access token");
     connection.close().await.expect("close");
 }
 

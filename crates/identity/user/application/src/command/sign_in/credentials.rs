@@ -7,7 +7,7 @@ use shared_domain::{
 };
 use user_domain::credential::PasswordHasher;
 use user_domain::lockout::LockoutStore;
-use user_domain::user::{User, UserRepository, normalize_email};
+use user_domain::user::{User, UserColumn, UserRepository, normalize_email};
 
 use super::{SignInError, SignInRequest, unknown_subject, with_client};
 
@@ -133,8 +133,17 @@ impl Credentials {
 
     async fn rehashed(&self, mut user: User, password: &str) -> Result<User, SignInError> {
         if self.ports.passwords.needs_rehash(user.password_hash()) {
+            let replaced = user.password_hash().to_owned();
             user.upgrade_password_hash(self.ports.passwords.hash(password).await?);
-            self.ports.users.save(&user).await?;
+            self.ports
+                .users
+                .update_column(
+                    &user,
+                    UserColumn::PasswordHash {
+                        replacing: &replaced,
+                    },
+                )
+                .await?;
         }
         Ok(user)
     }

@@ -10,7 +10,8 @@ use shared_domain::Uuid;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row as _};
 use user_domain::user::{
-    AvatarKey, SavedUser, User, UserRecord, UserRepository, UserRepositoryError, normalize_email,
+    AvatarKey, SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError,
+    normalize_email,
 };
 
 /// The unique index that no two users may violate.
@@ -46,6 +47,18 @@ const UPSERT: &str = "WITH previous AS (SELECT email FROM users WHERE id = $1) \
     avatar_key = EXCLUDED.avatar_key \
     RETURNING (SELECT email FROM previous) AS previous_email";
 
+/// The replacement of the row of an existing user: the same columns and the same watermark rule as
+/// [`UPSERT`], but a row that was removed is not stored again.
+const UPDATE: &str = "WITH previous AS (SELECT email FROM users WHERE id = $1) \
+    UPDATE users SET email = $2, normalized_email = $3, initials = $4, password = $5, \
+    confirmed = $6, two_factor_enabled = $7, two_factor_secret = $8, \
+    last_accepted_totp_timestep = CASE \
+    WHEN users.two_factor_secret IS NOT DISTINCT FROM $8 \
+    THEN GREATEST(users.last_accepted_totp_timestep, $9) \
+    ELSE $9 END, \
+    has_password = $10, pending_email = $11, avatar_key = $12 \
+    WHERE id = $1 RETURNING (SELECT email FROM previous) AS previous_email";
+
 /// The users over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgUserRepository {
@@ -71,25 +84,49 @@ impl PgUserRepository {
         connection: &mut PgConnection,
         user: &User,
     ) -> Result<SavedUser, UserRepositoryError> {
-        let record = user.record();
-        sqlx::query(UPSERT)
-            .bind(record.id.as_uuid())
-            .bind(&record.email)
-            .bind(user.normalized_email())
-            .bind(&record.initials)
-            .bind(&record.password_hash)
-            .bind(record.confirmed)
-            .bind(record.two_factor_enabled)
-            .bind(&record.two_factor_secret)
-            .bind(record.last_accepted_totp_timestep)
-            .bind(record.has_password)
-            .bind(&record.pending_email)
-            .bind(record.avatar_key.as_ref().map(AvatarKey::as_str))
-            .fetch_one(connection)
+        write_on(connection, user, UPSERT).await
+    }
+
+    /// Replaces the row of the existing user on `connection`. A user that was removed is not stored
+    /// again: the write fails as an unavailable store.
+    ///
+    /// # Errors
+    ///
+    /// [`UserRepositoryError::DuplicateEmail`] when another user owns the normalised address,
+    /// [`UserRepositoryError::Unavailable`] for any other failure and for a missing row.
+    pub async fn update_on(
+        &self,
+        connection: &mut PgConnection,
+        user: &User,
+    ) -> Result<SavedUser, UserRepositoryError> {
+        write_on(connection, user, UPDATE).await
+    }
+
+    async fn column(&self, user: &User, column: UserColumn<'_>) -> Result<(), UserRepositoryError> {
+        let id = user.id().as_uuid();
+        let query = match column {
+            UserColumn::AvatarKey => sqlx::query("UPDATE users SET avatar_key = $2 WHERE id = $1")
+                .bind(id)
+                .bind(user.avatar_key().map(AvatarKey::as_str)),
+            UserColumn::PasswordHash { replacing } => {
+                sqlx::query("UPDATE users SET password = $2 WHERE id = $1 AND password = $3")
+                    .bind(id)
+                    .bind(user.password_hash())
+                    .bind(replacing)
+            }
+            UserColumn::TwoFactorSecret => sqlx::query(
+                "UPDATE users SET two_factor_secret = $2, last_accepted_totp_timestep = $3 \
+                 WHERE id = $1 AND two_factor_enabled = FALSE",
+            )
+            .bind(id)
+            .bind(user.two_factor_secret())
+            .bind(user.last_accepted_totp_timestep()),
+        };
+        query
+            .execute(&self.pool)
             .await
-            .and_then(|row| row.try_get("previous_email"))
-            .map(|previous_email| SavedUser { previous_email })
-            .map_err(|error| write_failed(&error, &record.email))
+            .map(|_updated| ())
+            .map_err(|error| read_failed(&error))
     }
 
     async fn insert_or_replace(&self, user: &User) -> Result<SavedUser, UserRepositoryError> {
@@ -163,6 +200,33 @@ impl PgUserRepository {
         .and_then(|rows| rows.iter().map(user_of).collect())
         .map_err(|error| read_failed(&error))
     }
+}
+
+/// Runs the write `sql`, which binds the twelve columns of `user`, on `connection`.
+async fn write_on(
+    connection: &mut PgConnection,
+    user: &User,
+    sql: &'static str,
+) -> Result<SavedUser, UserRepositoryError> {
+    let record = user.record();
+    sqlx::query(sql)
+        .bind(record.id.as_uuid())
+        .bind(&record.email)
+        .bind(user.normalized_email())
+        .bind(&record.initials)
+        .bind(&record.password_hash)
+        .bind(record.confirmed)
+        .bind(record.two_factor_enabled)
+        .bind(&record.two_factor_secret)
+        .bind(record.last_accepted_totp_timestep)
+        .bind(record.has_password)
+        .bind(&record.pending_email)
+        .bind(record.avatar_key.as_ref().map(AvatarKey::as_str))
+        .fetch_one(connection)
+        .await
+        .and_then(|row| row.try_get("previous_email"))
+        .map(|previous_email| SavedUser { previous_email })
+        .map_err(|error| write_failed(&error, &record.email))
 }
 
 /// Reads the user `id` on `connection` and locks its row until the end of the transaction, with the
@@ -291,6 +355,14 @@ fn read_failed(error: &sqlx::Error) -> UserRepositoryError {
 impl UserRepository for PgUserRepository {
     async fn save(&self, user: &User) -> Result<SavedUser, UserRepositoryError> {
         self.insert_or_replace(user).await
+    }
+
+    async fn update_column(
+        &self,
+        user: &User,
+        column: UserColumn<'_>,
+    ) -> Result<(), UserRepositoryError> {
+        self.column(user, column).await
     }
 
     async fn delete(&self, user: &User) -> Result<(), UserRepositoryError> {

@@ -27,6 +27,7 @@ use tracing::warn;
 use user_domain::access_token::AccessTokenVerifier;
 
 use crate::config::limits::RateLimitsSettings;
+use crate::http::auth;
 use crate::http::client_address::ClientAddress;
 
 /// The paths whose body decides a limiter.
@@ -39,8 +40,6 @@ const BODY_PATHS: [&str; 5] = [
 ];
 /// The health check, which is served even when the store of the buckets is down.
 const HEALTH_PATH: &str = "/api/health";
-/// The cookie that carries the access token of a browser.
-const AUTH_COOKIE: &str = "__Host-auth_token";
 /// The limiter that `refresh_token` borrows its limit from, as in PHP.
 const REFRESH_TOKEN_LIMIT_FROM: &str = "oauth_token";
 
@@ -127,7 +126,11 @@ pub async fn limit_rate(
     };
     let text = String::from_utf8_lossy(&bytes);
     let address = client_address(&parts);
-    let verdict = state.gate.check(&facts(&parts, &text, &address)).await;
+    let token = auth::cookie(&parts.headers).unwrap_or_default();
+    let verdict = state
+        .gate
+        .check(&facts(&parts, &text, &address, &token))
+        .await;
     match verdict {
         Verdict::Allowed => next.run(Request::from_parts(parts, body)).await,
         Verdict::Limited {
@@ -177,15 +180,6 @@ fn header_text(headers: &HeaderMap, name: header::HeaderName) -> &str {
         .unwrap_or_default()
 }
 
-/// The value of the cookie `name` in a `Cookie` header.
-fn cookie<'a>(header: &'a str, name: &str) -> &'a str {
-    header
-        .split(';')
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(key, value)| (key == name).then_some(value))
-        .unwrap_or_default()
-}
-
 /// The address of the client as text, `0.0.0.0` when it is not known.
 fn client_address(parts: &Parts) -> String {
     parts
@@ -194,14 +188,19 @@ fn client_address(parts: &Parts) -> String {
         .map_or_else(|| "0.0.0.0".to_owned(), |client| client.0.to_string())
 }
 
-fn facts<'a>(parts: &'a Parts, body: &'a str, address: &'a str) -> RequestFacts<'a> {
+fn facts<'a>(
+    parts: &'a Parts,
+    body: &'a str,
+    address: &'a str,
+    auth_cookie: &'a str,
+) -> RequestFacts<'a> {
     RequestFacts {
         method: parts.method.as_str(),
         path: parts.uri.path(),
         query: parts.uri.query().unwrap_or_default(),
         content_type: header_text(&parts.headers, header::CONTENT_TYPE),
         authorization: header_text(&parts.headers, header::AUTHORIZATION),
-        auth_cookie: cookie(header_text(&parts.headers, header::COOKIE), AUTH_COOKIE),
+        auth_cookie,
         body,
         client_ip: address,
     }

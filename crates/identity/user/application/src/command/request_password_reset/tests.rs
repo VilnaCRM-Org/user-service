@@ -226,6 +226,7 @@ struct Setup {
     gate: Option<Arc<Semaphore>>,
     limiter: Result<Admission, LimiterUnavailable>,
     start: SystemTime,
+    max_pending: usize,
 }
 
 impl Setup {
@@ -236,6 +237,7 @@ impl Setup {
             gate: None,
             limiter: Ok(Admission::Allowed),
             start: SystemTime::UNIX_EPOCH.checked_add(NOW).unwrap(),
+            max_pending: 8,
         }
     }
 
@@ -269,6 +271,7 @@ impl Setup {
                 events_topic: "user.events.v1".to_owned(),
                 token_bytes: 32,
                 token_lifetime: Duration::from_hours(1),
+                max_pending_stores: self.max_pending,
             },
         );
         Fixture {
@@ -594,4 +597,38 @@ async fn a_known_address_is_answered_before_its_token_is_stored_and_is_stored_af
         vec![Counter::PasswordResetRequests]
     );
     assert_eq!(lock(&fixture.audit.0).len(), 1);
+}
+
+#[tokio::test]
+async fn a_request_beyond_the_pending_stores_is_answered_the_same_and_dropped() {
+    let gate = Arc::new(Semaphore::new(0));
+    let fixture = Setup {
+        gate: Some(Arc::clone(&gate)),
+        max_pending: 1,
+        ..Setup::new()
+    }
+    .build();
+
+    let first = fixture
+        .handler
+        .handle(RequestPasswordReset::new("owner@example.com"))
+        .await;
+    let second = fixture
+        .handler
+        .handle(RequestPasswordReset::new("owner@example.com"))
+        .await;
+    settle().await;
+    gate.add_permits(2);
+    settle().await;
+
+    assert!(first.is_ok());
+    assert!(second.is_ok());
+    assert_eq!(fixture.store.kept().issues, 1);
+    let third = fixture
+        .handler
+        .handle(RequestPasswordReset::new("owner@example.com"))
+        .await;
+    settle().await;
+    assert!(third.is_ok());
+    assert_eq!(fixture.store.kept().issues, 2);
 }

@@ -253,6 +253,50 @@ impl SocialIdentityRepository for PgSocialIdentities {
     }
 }
 
+/// Removes every link of the user on `connection` and records each one as an unlink.
+///
+/// The records are those of the unlink of the user, so that the provider account does not link
+/// itself again by its address. `next_id` names the records. Returns the providers whose link
+/// went.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn unlink_all<F>(
+    connection: &mut PgConnection,
+    user_id: &str,
+    unlinked_at: SystemTime,
+    mut next_id: F,
+) -> Result<Vec<SocialProvider>, sqlx::Error>
+where
+    F: FnMut() -> String + Send,
+{
+    let removed = sqlx::query(
+        "DELETE FROM social_identities WHERE user_id = $1 RETURNING provider, provider_id",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut providers = Vec::with_capacity(removed.len());
+    for row in &removed {
+        let name: String = row.try_get("provider")?;
+        let provider = SocialProvider::parse(&name).ok_or_else(|| sqlx::Error::ColumnDecode {
+            index: "provider".to_owned(),
+            source: format!("unknown provider {name}").into(),
+        })?;
+        let record = UnlinkedSocialIdentity {
+            id: next_id(),
+            provider,
+            provider_id: row.try_get("provider_id")?,
+            user_id: user_id.to_owned(),
+            unlinked_at,
+        };
+        insert_tombstone(&mut *connection, &record).await?;
+        providers.push(provider);
+    }
+    Ok(providers)
+}
+
 /// Removes the links and the unlink records of a user in the transaction of the deletion.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SocialIdentityCleanup;

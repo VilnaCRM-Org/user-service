@@ -271,6 +271,25 @@ Feature: Social identity linking
     And the response should contain "social_identity_unlinked"
     And user "github-unlink-resignin@oauth.example.test" should not have a linked "github" identity
 
+  Scenario: A password reset unlinks the provider accounts, which do not sign in as the account afterwards
+    Given user with email "github-reset-linked@oauth.example.test" and password "passWORD1" exists
+    And user with email "github-reset-linked@oauth.example.test" is confirmed
+    And the "github" account "reset-linked" is linked to user "github-reset-linked@oauth.example.test"
+    And password reset token exists for user "github-reset-linked@oauth.example.test"
+    And confirming password reset with valid token and password "newPassWORD1"
+    When POST request is send to "/api/reset-password/confirm"
+    Then the response status code should be 204
+    And user "github-reset-linked@oauth.example.test" should not have a linked "github" identity
+    And a social identity unlinked event should have been published for user "github-reset-linked@oauth.example.test" and provider "github"
+    When GET request is send to "/api/auth/social/github"
+    Then I store the OAuth state from the redirect location as "reset_state"
+    And I store the "oauth_flow_binding" cookie from the response as "reset_cookie"
+    When I complete social OAuth for provider "github" with code "reset-linked" using stored state "reset_state" and cookie "reset_cookie"
+    Then the response status code should be 409
+    And the response should contain "social_identity_unlinked"
+    And the response should not carry any token or session cookie
+    And user "github-reset-linked@oauth.example.test" should not have a linked "github" identity
+
   Scenario: A sign-in never links a provider to an unconfirmed account that shares its e-mail
     Given user with email "github-prehijack@oauth.example.test" and password "attackerPASS1" exists
     When GET request is send to "/api/auth/social/github"

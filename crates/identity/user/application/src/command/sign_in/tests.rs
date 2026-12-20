@@ -452,6 +452,16 @@ async fn a_failing_user_store_is_a_failure() {
     ));
 }
 
+#[test]
+fn a_hasher_with_a_full_queue_refuses_the_sign_in_with_a_retry_hint() {
+    let error = SignInError::from(user_domain::credential::HashingFailed::busy());
+
+    assert!(matches!(
+        error,
+        SignInError::Unavailable { retry_after } if retry_after == Duration::from_secs(1)
+    ));
+}
+
 #[tokio::test]
 async fn a_failing_hasher_is_a_failure() {
     let rig = Parts {
