@@ -214,7 +214,7 @@ jobs:
   # over parallel jobs: each shard starts its own stack from the same image and runs its share of the sorted scenario
   # list (tests/Load/run-smoke-load-tests.sh), with the same profile and the same thresholds.
   smoke-load-tests-shard:
-    name: Smoke load tests (shard ${{ matrix.shard }}/4)
+    name: Smoke load tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [changes, build-image]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
@@ -226,7 +226,9 @@ jobs:
     env:
       APP_IMAGE: service-under-test:prod
       BUILD_IMAGE: '0'
-      SMOKE_SHARD_COUNT: '4'
+      # The count is the size of the matrix, so adding or removing a shard cannot leave a scenario unassigned; the
+      # script refuses an index above the count. The shard values must stay 1..n.
+      SMOKE_SHARD_COUNT: ${{ strategy.job-total }}
       SMOKE_SHARD_INDEX: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
