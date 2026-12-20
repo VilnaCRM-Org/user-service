@@ -10,6 +10,7 @@ Issue #621, pull request 622. Scope: the local edit, compile and test loop; the 
   - longest job 24.6 to 12.6 minutes;
   - production image builds per run 6 to 1.
   - With mutation testing (`2f502512`) the run was 51.6 minutes and 517 runner-minutes.
+  - After the owner removed the Bats jobs as well (cached run `4c59426f`): runner-minutes 222 to 61 (−72 %), critical path 29.2 to 13.1 minutes (−55 %); the first warm run with a source change (`9e901c8d`) took 85 runner-minutes and 17.6 minutes.
 - Local edit, compile and test loop:
   - cold test build 3:45 to 2:29 (−34 %);
   - rebuild after a domain-crate edit 14.2 to 9.7 s (−32 %);
@@ -89,6 +90,21 @@ These are cold `target/` timings in seconds, for the baseline tree, with one row
 
 Run 1 had no pull-request cache: every Rust job and both image builds started cold, as every PR run did before, because caches were only saved on `main`. Its critical path is the cold fixtures image build followed by the slowest Bats shard, since every shard waits for both image builds (see "Pending approval"). Run 2 restored the caches that run 1 saved: both images came from the layer cache in under a minute, and the Rust jobs compiled only the workspace crates. In run 2 the jobs of the Tests workflow waited 53 runner-minutes in all for a free runner, at most 5.5 minutes at a time, because of the concurrency limit of the account and the pushes of other workers. The execution-only critical path is `changes` (0.2) + `build-image` (0.7) + `smoke-load-tests` (12.6), about 13.5 minutes. The longest job went from 24.6 to 12.6 minutes (−49 %).
 
+### After the Bats removal
+
+By the owner's decision of 2026-12-20, the Bats suite left the pull-request pipeline and `make ci` (commit `81ae2439`, made by the orchestrating session). `make bats` stays an on-demand target. The FR-30 negative cases of the flag linter moved into `make flags-lint`, so `service-checks` still runs them on every pull request.
+
+| Metric | Baseline `0384f38b` | `81ae2439` (removal commit) | Run 1 `9e901c8d` (warm caches, source change) | Run 2 `4c59426f` (cached, docs only) |
+| --- | --- | --- | --- | --- |
+| Critical path | 29.2 min | 19.1 min (−35 %) | 17.6 min (−40 %) | 13.1 min (−55 %) |
+| Runner-minutes | 222.2 | 80.0 (−64 %) | 84.9 (−62 %) | 61.4 (−72 %) |
+| Longest job | 24.6 (Bats: load) | 11.9 (Smoke load tests) | 12.0 (CodeQL, not on the path) | 11.8 (Smoke load tests) |
+| Jobs per run | 50 | 43 | 43 | 43 |
+
+In the run of the removal commit `81ae2439` the image caches came from the earlier pull-request runs, and the source change of the security work rebuilt the application layer: prod image 6.5 min, fixtures image 10.1 min. Its critical path is `build-image` followed by `smoke-load-tests` (6.5 + 11.9 min) plus runner queueing.
+
+Run 1 (`9e901c8d`, the head with the Bats removal and the review fixes) restored the caches, but its source change rebuilt the application layer of both images (prod 5.4 min, fixtures 11.1 min); its critical path is `build-image` and `smoke-load-tests` (5.4 + 11.6 min). Run 2 (`4c59426f`, a documentation-only push) is the cached steady state: both images come from the layer cache (0.3 and 0.6 min), and the critical path is `smoke-load-tests` (11.8 min) plus scheduling.
+
 ## What changed, and what each change gained
 
 | Commit | Change | Measured gain |
@@ -97,7 +113,7 @@ Run 1 had no pull-request cache: every Rust job and both image builds started co
 | `ci(#621): build the production image once per Tests run and share it` | `build-image` and `build-fixtures-image` build each image once, with the gha layer cache, and pass it as an artifact. `image-scan`, `schemathesis` and `smoke-load-tests` moved into `tests.yml` with their check names unchanged, and load the images. | 6 prod builds become 1. Image scan 10.2 to 0.4 min; Schemathesis 11.1 to 1.5; Bats: contracts 20.0 to 4.4; smoke 18.0 to 11.9. |
 | `fix(#621): seed Schemathesis from the loaded fixtures image without --no-build` | `docker compose run` has no `--no-build`; the seed step uses the loaded image without `--build`. | Bats G21 passes locally in 62 s with no build. |
 | `ci(#621): shard the slow Bats jobs` | tests is split into 4 slices by name, and every test name matches exactly one slice. load is split into 2 parts by file, so a new test cannot be dropped. | Longest Bats job 24.6 to 14.1 min. |
-| `ci(#621): skip the Bats jobs for a change of Rust sources and documentation only` | The tooling filter script (removed later with the Bats jobs) fails open (`!= 'false'`) and is read from the base commit. | Nothing on this PR, which changes everything. It saves about 100 runner-minutes on a PR that touches only `crates/**/*.rs`. |
+| `ci(#621): skip the Bats jobs for a change of Rust sources and documentation only` | A classifier script that failed open (`!= 'false'`) and was read from the base commit. | Superseded the same day: the owner removed the Bats jobs from PR CI (`81ae2439`), and the classifier went with them. |
 | `perf(#621): keep line tables only in development and test builds` | Cargo dev and test profile. | Local loop table above. Coverage 364 to 300 s. |
 | `perf(#621): compile through sccache when it is installed` | The Makefile exports `RUSTC_WRAPPER=sccache` when sccache is on the PATH. `SCCACHE=0` switches it off, and a caller's value wins. | Not measured: the sccache download was refused in this container. It does nothing on a machine without sccache, including the hosted runners. |
 | `perf(#621): copy each end-to-end scenario database from one migrated template` | One migrated template database per run; each scenario gets `CREATE DATABASE … TEMPLATE`. | e2e run 467 to 418 s locally. |
@@ -114,9 +130,10 @@ Run 1 had no pull-request cache: every Rust job and both image builds started co
 ## Pending approval
 
 - `make/gates.mk`: `COMPLEXITY_CMD = $(LINT_PROD_CMD)`. The complexity lints are warn-level lints that `-D warnings` already denies, so the gate becomes a cached replay after `lint-code` (about 20 s to 0.4 s locally). The gate tightens, because it now fails on any warning. This session's permission guard refused the edit of the protected file, and the owner needs to confirm it.
-- `scripts/check-invariants.sh`: let `bats_groups()` also read a second job `bats-image-group`. Only the `contracts` and `load` shards would then wait for the image builds, and the other six Bats shards would start at once. That takes 9 to 13 minutes off the Bats path on a cold run. The question was sent to the orchestrator.
+- A weekly scheduled `make bats`: it needs `bats` in the CI-only target list of the protected `scripts/check-invariants.sh` (rule (d)) and waits for the owner. The earlier question about splitting the Bats matrix is moot, because the Bats jobs left PR CI.
 
-## Failures seen that predate this work
+## Failures seen that this work did not cause
 
-- `Bats: surface`: 4 tests (the doctor and `make ci CI_STAGES=help`) fail in the baseline run and in run 1 alike.
-- `Repository lint`: typos flags the spelling of a test name in `crates/service/src/http/client_address/tests.rs` (line 155).
+- `Bats: surface`: 4 tests (the doctor and `make ci CI_STAGES=help`) failed in the baseline run and in run 1, because the doctor required cargo-mutants after mutation testing left `make ci`. Fixed in `d1b415a3`: the doctor reports cargo-mutants as optional.
+- `Repository lint`: typos flagged the spelling of a test name in `crates/service/src/http/client_address/tests.rs`; it belongs to the security work.
+- `Repository invariants` at `9e901c8d`: rule (d) reports that `scheduled.yml` runs `make check-database-isolation`, `image-runtime-test`, `integration-tests-pooler` and `restart-load-test`, none of which is a gate of `make ci-list` or a CI-only target. These jobs were added by another session.
