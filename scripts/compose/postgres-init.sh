@@ -30,9 +30,8 @@ REVOKE CONNECT ON DATABASE other FROM PUBLIC;
 \connect template1
 GRANT ALL ON SCHEMA public TO :"login", :"tester";
 -- pg_stat_statements needs the administrator, so the extension is created here and never by a migration (the
--- application login is no superuser). In template1 it reaches every database created later (the test databases, the
--- load-test database); the existing ones get it below.
-CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+-- application login is no superuser). Not in template1: a database that the tests create from it must stay empty,
+-- and the schema checks of the tests read the catalogue of `public`.
 \connect :"database"
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 \connect postgres
