@@ -1,0 +1,104 @@
+# Build and CI speed
+
+Issue #621, pull request 622. Scope: the local edit, compile and test loop; the stages of `make ci`; and the wall time and runner-minutes of the pull-request workflows on GitHub. No quality gate, no coverage floor, lint level, scenario count or contract snapshot changed, and neither did the release profile of the shipped binary (fat LTO, one codegen unit, mimalloc). The same numbers, machine-readable, are in [`build-and-ci-speed.json`](build-and-ci-speed.json).
+
+## Method
+
+- Local: a 4 vCPU, 15 GiB container, Rust 1.100.1, Docker 29.9.3 and the compose backing services. Wall time, peak RSS and CPU come from `/usr/bin/time -v`. Incremental rebuilds come from `hyperfine` (three runs after one warm-up), each after a `touch` of the named file. Measurements run back to back on an idle host unless noted.
+- GitHub: job durations, runner-minutes (the sum of all job durations) and the critical path (first job created to last job finished) come from the REST API for every workflow run of one commit.
+  - Baseline: `0384f38b`, the first complete run after mutation testing left the pipeline. The earlier `2f502512`, with mutation testing, took 51.6 minutes and 517 runner-minutes.
+- Gates that download packages inside a container fail in this environment because the proxy CA is not trusted there. These are `lint-yaml`, `lint-prettier`, `lint-load-tests`, `validate-architecture-model`, `validate-openapi-spec`, `openapi-diff` and `graphql-diff`. Their failures are environmental and are not timed here.
+
+## Local development loop
+
+The command is `cargo nextest run --workspace --lib --bins --features service/test-fixtures --no-run`, the build of `make unit-tests`.
+
+| Metric | Before (full debuginfo) | After | Change |
+| --- | --- | --- | --- |
+| Cold build | 3:45 | 2:29 | −34 % |
+| Rebuild after an edit of `shared-domain` | 14.2 s | 9.7 s | −32 % |
+| Rebuild after an edit of `user-domain` | 12.5 s | 8.4 s | −33 % |
+| Rebuild after an edit of `user-application` | 9.6 s | 6.6 s | −31 % |
+| Rebuild after an edit of the `service` binary | 1.55 s | 1.24 s | −20 % |
+| Unit-test run | 30.2 s | 27.8 s | −8 % |
+| Peak RSS of the build | 2.6 GB | 1.9 GB | −27 % |
+| Size of `target/` | 8.5 GB | 4.1 GB | −52 % |
+
+The change is in `Cargo.toml`: `[profile.dev] debug = "line-tables-only"` and `[profile.dev.package."*"] debug = false`. The workspace crates keep line tables, so backtraces and panics still name file and line, and the dependencies carry no debuginfo. A debugger session that needs variables sets `CARGO_PROFILE_DEV_DEBUG=full` for that build. The variants measured on the way:
+
+| Variant | Cold build | `shared-domain` rebuild | `target/` |
+| --- | --- | --- | --- |
+| Full debuginfo (before) | 3:45 | 14.2 s | 8.5 GB |
+| Line tables everywhere | 3:01 | 10.9 s | 5.0 GB |
+| Line tables everywhere, linked with mold | 2:52 | 11.7 s | 5.1 GB |
+| No debuginfo at all | 2:30 | 9.3 s | n/a |
+| **Shipped: line tables for the workspace, none for dependencies** | **2:29** | **9.7 s** | **4.1 GB** |
+
+## Local `make ci`, per stage
+
+These are cold `target/` timings in seconds, for the baseline tree, with one row per gate that changed.
+
+| Stage or gate | Before | After | Note |
+| --- | --- | --- | --- |
+| ci-preflight (the gates that ran) | 107 | unchanged | dominated by `secrets-scan` (73 s) |
+| ci-static-analysis | 436 | about 416 with the complexity change | `check-crate-isolation` 181, `static-analysis` 110, `check-requirements` 118 |
+| `complexity` after `lint-code` | 19.5 to 20.2 | 0.4 (cached replay) | pending owner approval, see below |
+| `tests-with-coverage` | 364 | 300 | −18 %, profile change (smaller objects and links) |
+| `e2e-tests` (same tree, back to back) | 552 | 431 | run phase 467 to 418 s, −10 %, template database; 877 of 877 scenarios before and after |
+| `doc-tests` | 87 | unchanged | a separate feature set (see "Rejected") |
+| `build-prod-image`, cold | 560 | unchanged | release profile untouched |
+| `build-prod-image`, after a source change | 300 | unchanged | cargo-chef already caches the dependency layer locally |
+| `build-prod-image`, nothing changed | 1 | unchanged | |
+| ci-delivery in GitHub, per run | 6 image builds | 1 prod build and 1 fixtures build | see below |
+
+## GitHub CI
+
+| Job | Baseline `0384f38b` | After, run 1 `99fcb614` (no PR cache yet) | After, run 2 (cached) |
+| --- | --- | --- | --- |
+| Bats: load | 24.6 | 11.9 (part 1/2) and 6.7 (part 2/2) | see JSON |
+| Bats: contracts | 20.0 | 4.4 | |
+| Bats: tests 2/3 | 19.8 | 14.1 (2/4) and 11.1 (3/4) | |
+| Smoke load tests | 18.0 | 11.9 | |
+| Bats: tests 1/3 | 13.8 | 10.4 (1/4) | |
+| End-to-end tests | 13.2 | 8.6 | |
+| Schemathesis | 11.1 | 1.5 | |
+| Production-image scan | 10.2 | 0.4 | |
+| Tests and coverage | 8.6 | 7.5 | |
+| Production image build | (6 builds of 2 to 9 min inside other jobs) | 9.4 | |
+| Fixtures image build | (built inside Schemathesis and Bats: contracts) | 13.4 | |
+| **Critical path** | **29.2 min** | **28.4 min** | |
+| **Runner-minutes** | **222.2** | **198.9** | |
+
+Run 1 had no pull-request cache: every Rust job and both image builds started cold, as every PR run did before, because caches were only saved on `main`. The critical path of run 1 is the cold fixtures image build followed by the slowest Bats shard, since every shard waits for both image builds (see "Pending approval"). Run 2 is the first run that restores the caches that run 1 saved. Its numbers are recorded in the JSON file under `after_run2_cached` when it completes.
+
+## What changed, and what each change gained
+
+| Commit | Change | Measured gain |
+| --- | --- | --- |
+| `perf(#621): save build caches on pull requests and drop debuginfo in CI` | `cache-save-if` and the buildx `cache-to` also save on `pull_request`; PR caches are scoped to the PR ref, so `main` cannot be poisoned. The CI env has `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`. | Before, every PR job logged "No cache found" and compiled about 970 crates. Run 2 shows the cached state. |
+| `ci(#621): build the production image once per Tests run and share it` | `build-image` and `build-fixtures-image` build each image once, with the gha layer cache, and pass it as an artifact. `image-scan`, `schemathesis` and `smoke-load-tests` moved into `tests.yml` with their check names unchanged, and load the images. | 6 prod builds become 1. Image scan 10.2 to 0.4 min; Schemathesis 11.1 to 1.5; Bats: contracts 20.0 to 4.4; smoke 18.0 to 11.9. |
+| `fix(#621): seed Schemathesis from the loaded fixtures image without --no-build` | `docker compose run` has no `--no-build`; the seed step uses the loaded image without `--build`. | Bats G21 passes locally in 62 s with no build. |
+| `ci(#621): shard the slow Bats jobs` | tests is split into 4 slices by name, and every test name matches exactly one slice. load is split into 2 parts by file, so a new test cannot be dropped. | Longest Bats job 24.6 to 14.1 min. |
+| `ci(#621): skip the Bats jobs for a change of Rust sources and documentation only` | `scripts/ci/detect-tooling-changes.sh` fails open (`!= 'false'`) and is read from the base commit. | Nothing on this PR, which changes everything. It saves about 100 runner-minutes on a PR that touches only `crates/**/*.rs`. |
+| `perf(#621): keep line tables only in development and test builds` | Cargo dev and test profile. | Local loop table above. Coverage 364 to 300 s. |
+| `perf(#621): compile through sccache when it is installed` | The Makefile exports `RUSTC_WRAPPER=sccache` when sccache is on the PATH. `SCCACHE=0` switches it off, and a caller's value wins. | Not measured: the sccache download was refused in this container. It does nothing on a machine without sccache, including the hosted runners. |
+| `perf(#621): copy each end-to-end scenario database from one migrated template` | One migrated template database per run; each scenario gets `CREATE DATABASE … TEMPLATE`. | e2e run 467 to 418 s locally. |
+
+## Tried and rejected
+
+- **mold linker** (approved, not applied). Rust 1.100 already links with `rust-lld` on x86_64 Linux. With mold, the `shared-domain` rebuild took 11.7 s against 10.9 s, and the cold build 2:52 against 3:01, which is noise. mold would add a system dependency (CI runners, the dev image, macOS) for no gain, so `.cargo/config.toml` is unchanged.
+- **rustdoc with `--all-features`**, so that it shares dependency artifacts with clippy: 14.8 s became 16.7 s. There was no reuse.
+- **Higher e2e concurrency** (8 to 24) and **PostgreSQL with fsync, synchronous commit and full-page writes off**: 417 s and 417 s, both unchanged. The remaining e2e time is spent inside the scenarios, not in the runner or the database.
+- **Skipping `check-crate-isolation` unless a manifest changed**: a source change alone can break an isolated build, through feature unification, so skipping it would weaken the gate. It stays on every run (181 s locally, 3 to 4 min in CI, never on the critical path).
+- **cargo-hakari (a workspace-hack crate)**: it would add a crate to the layer model (`architecture.toml`, `workspace.dsl`, crate isolation, cargo-shear). The feature-unification rebuilds it would remove run on separate runners in CI. Not built.
+- **BuildKit cache mounts for the cargo registry and target**: they are not exported to the gha cache, so they help only a local builder. The cargo-chef layers already cache the dependencies: locally, a cold build takes 9:20 and a source-only change 5:00.
+
+## Pending approval
+
+- `make/gates.mk`: `COMPLEXITY_CMD = $(LINT_PROD_CMD)`. The complexity lints are warn-level lints that `-D warnings` already denies, so the gate becomes a cached replay after `lint-code` (about 20 s to 0.4 s locally). The gate tightens, because it now fails on any warning. This session's permission guard refused the edit of the protected file, and the owner needs to confirm it.
+- `scripts/check-invariants.sh`: let `bats_groups()` also read a second job `bats-image-group`. Only the `contracts` and `load` shards would then wait for the image builds, and the other six Bats shards would start at once. That takes 9 to 13 minutes off the Bats path on a cold run. The question was sent to the orchestrator.
+
+## Failures seen that predate this work
+
+- `Bats: surface`: 4 tests (the doctor and `make ci CI_STAGES=help`) fail in the baseline run and in run 1 alike.
+- `Repository lint`: typos flags the spelling of a test name in `crates/service/src/http/client_address/tests.rs` (line 155).
