@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -26,6 +26,9 @@ observability-lint: ## Check the alerts (promtool check and test), runbooks, met
 
 check-gate-lanes: ## Fail when a lane of the post-deploy gate is removed, undeclared, switched off in TEST or its copy of the smoke scripts is stale
 	python3 scripts/service/check-gate-lanes.py
+
+dlq-retention: ## Fail when a dead-letter topic of deploy/kafka/topics.yaml keeps its messages less than 14 days (NFR-20)
+	python3 scripts/service/dlq-retention.py
 
 ROUTES_FILE := deploy/routes/user-service.json
 ROUTES_EXPORT_CMD = cargo run --locked --quiet -p service -- routes-export
@@ -74,7 +77,7 @@ secret-isolation: ## Fail when a pull-request job has a write token, a secret or
 
 # The gate of the service workflow (story 16.4). helm-test and observability-lint need Docker, routes-drift builds
 # the service. The cheap greps run first.
-SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy secret-isolation flags-lint check-gate-lanes helm-test observability-lint routes-drift
+SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy secret-isolation flags-lint check-gate-lanes dlq-retention helm-test observability-lint routes-drift
 
 service-checks: ## Run the checks of this service: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags, gate lanes, chart tests, promtool, route drift
 	@for target in $(SERVICE_CHECKS); do \

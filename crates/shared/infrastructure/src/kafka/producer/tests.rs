@@ -123,3 +123,21 @@ async fn forgetting_a_producer_that_was_replaced_keeps_the_new_one() {
     ));
     drop((first, second, publisher));
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_producer_is_idempotent_acknowledged_by_all_and_bounded_by_the_request_timeout() {
+    let broker = Broker::start(&[TOPIC]);
+    let kafka = broker.connector().connect().await.unwrap();
+
+    let text = format!("{:?}", configure(kafka.producer(), Duration::from_secs(7)));
+    for setting in [
+        "acks: All",
+        "idempotent: true",
+        "linger: 0ns",
+        "delivery_timeout: 7s",
+        "max_block: 7s",
+        "metrics_push: false",
+    ] {
+        assert!(text.contains(setting), "{setting} is missing from {text}");
+    }
+}

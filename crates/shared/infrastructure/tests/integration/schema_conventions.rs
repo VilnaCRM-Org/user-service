@@ -90,3 +90,83 @@ async fn the_only_foreign_key_is_the_refresh_to_access_token_one_that_sets_null(
     // `n` is SET NULL.
     assert_eq!(keys[0].get::<String, _>("on_delete"), "n");
 }
+
+/// The columns named `id` or `*_id` that are UUIDs. A table that is added with such a column is
+/// listed here, or in [`TEXT_IDS`] with its reason, in the migration that adds it: the test fails
+/// until it is.
+const UUID_IDS: [&str; 5] = [
+    "mail_deliveries.event_id",
+    "mail_deliveries.id",
+    "outbox_messages.id",
+    "processed_messages.event_id",
+    "users.id",
+];
+
+/// The columns named `id` or `*_id` that are text, with the reason of each group: the identifier
+/// is opaque text that the service does not generate as a UUID (a random session, token or
+/// challenge id, a WebAuthn credential id, the id of an account at a social provider, the
+/// `Message-ID` of a mail), or it holds the text of `users.id` and is never joined by the database
+/// (there is no foreign key between user tables).
+const TEXT_IDS: [&str; 24] = [
+    "auth_refresh_tokens.id",
+    "auth_refresh_tokens.session_id",
+    "auth_refresh_tokens.user_id",
+    "auth_sessions.id",
+    "auth_sessions.user_id",
+    "confirmation_tokens.user_id",
+    "email_change_requests.user_id",
+    "mail_deliveries.message_id",
+    "passkey_challenges.id",
+    "passkey_challenges.user_id",
+    "passkey_credentials.credential_id",
+    "passkey_credentials.id",
+    "passkey_credentials.user_id",
+    "password_reset_tokens.user_id",
+    "pending_two_factor.id",
+    "pending_two_factor.user_id",
+    "recovery_codes.id",
+    "recovery_codes.user_id",
+    "social_identities.id",
+    "social_identities.provider_id",
+    "social_identities.user_id",
+    "social_identity_unlinks.id",
+    "social_identity_unlinks.provider_id",
+    "social_identity_unlinks.user_id",
+];
+
+async fn id_columns(pool: &PgPool) -> Vec<(String, String)> {
+    let rows = sqlx::query(
+        "SELECT table_name::text || '.' || column_name::text AS name, data_type::text AS data_type \
+         FROM information_schema.columns \
+         WHERE table_schema = current_schema() AND table_name <> '_sqlx_migrations' \
+         AND (column_name = 'id' OR column_name LIKE '%\\_id')",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut columns: Vec<(String, String)> = rows
+        .iter()
+        .map(|row| (row.get("name"), row.get("data_type")))
+        .collect();
+    columns.sort();
+    columns
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn every_id_column_is_a_uuid_or_a_listed_text_exception(pool: PgPool) {
+    let columns = id_columns(&pool).await;
+
+    let uuids: Vec<&str> = columns
+        .iter()
+        .filter(|(_, data_type)| data_type == "uuid")
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let others: Vec<&str> = columns
+        .iter()
+        .filter(|(_, data_type)| data_type != "uuid")
+        .map(|(name, _)| name.as_str())
+        .collect();
+
+    assert_eq!(uuids, UUID_IDS);
+    assert_eq!(others, TEXT_IDS);
+}

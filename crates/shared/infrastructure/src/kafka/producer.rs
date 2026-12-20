@@ -11,11 +11,24 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use krafka::Record;
-use krafka::producer::{Acks, Producer};
+use krafka::producer::{Acks, Producer, ProducerBuilder};
 use shared_domain::port::messaging::{MessagePublisher, MessagingError, OutgoingRecord};
 use tokio::sync::Mutex;
 
 use super::{Connector, Failure, KafkaSettings, timed_out};
+
+/// The settings of the producer: every record is acknowledged by all in-sync replicas, retries
+/// cannot duplicate or reorder (idempotence), nothing waits for a batch to fill, and the whole
+/// delivery and the wait for metadata or buffer space share the request time-out.
+fn configure(builder: ProducerBuilder, timeout: Duration) -> ProducerBuilder {
+    builder
+        .acks(Acks::All)
+        .idempotent(true)
+        .linger(Duration::ZERO)
+        .delivery_timeout(timeout)
+        .max_block(timeout)
+        .metrics_push(false)
+}
 
 /// Writes records to Kafka.
 pub struct KrafkaPublisher {
@@ -55,15 +68,7 @@ impl KrafkaPublisher {
         }
         let timeout = self.connector.settings.request_timeout;
         let kafka = self.connector.connect().await?;
-        let build = kafka
-            .producer()
-            .acks(Acks::All)
-            .idempotent(true)
-            .linger(Duration::ZERO)
-            .delivery_timeout(timeout)
-            .max_block(timeout)
-            .metrics_push(false)
-            .build();
+        let build = configure(kafka.producer(), timeout).build();
         let producer = Arc::new(build.await?);
         *slot = Some(Arc::clone(&producer));
         drop(slot);
