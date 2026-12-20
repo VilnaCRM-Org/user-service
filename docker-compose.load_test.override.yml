@@ -194,6 +194,13 @@ services:
     restart: 'no'
   kafka:
     ports: !reset []
+    # The probe starts a JVM (kafka-topics.sh) and burned 55-190% CPU of the 4-vCPU host every 10 s during a profile,
+    # which delays the requests that k6 sends. Probe quickly until the broker is healthy, so that `up --wait` stays
+    # fast, then rarely: start_interval applies only during start_period, interval after it.
+    healthcheck:
+      start_period: 180s
+      start_interval: 5s
+      interval: 5m
     restart: 'no'
   mailpit:
     # The mail scenarios of tests/Load read the mails that the mail relay sends through the web API of Mailpit.
