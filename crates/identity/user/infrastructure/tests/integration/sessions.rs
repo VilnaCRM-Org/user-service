@@ -229,3 +229,54 @@ async fn a_stored_revocation_reason_that_the_model_refuses_is_a_store_error(pool
 
     assert!(found.is_err());
 }
+
+/// The tokens that a revocation by user reaches by either of its two keys: the session of the
+/// user (a token whose own `user_id` is gone), or its own `user_id` (a token whose session is gone
+/// or belongs to the spared session). A token of another user stays, and a revoked one keeps its
+/// first reason.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_by_user_reaches_a_token_by_its_session_or_by_its_own_user(pool: PgPool) {
+    let store = PgSessionStore::new(pool.clone());
+    store.insert_session(&session("s1", "u1")).await.unwrap();
+    store.insert_session(&session("s2", "u2")).await.unwrap();
+    for (id, session_id, user, hash) in [
+        ("by-session", "s1", "u1", 'a'),
+        ("by-user", "gone", "u1", 'b'),
+        ("other", "s2", "u2", 'c'),
+        ("done", "s1", "u1", 'd'),
+    ] {
+        store
+            .insert_refresh_token(&token(id, session_id, user, hash))
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE auth_refresh_tokens SET user_id = NULL WHERE id = 'by-session'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE auth_refresh_tokens SET revoked_at = now(), revoked_reason = 'logout' WHERE id = 'done'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let count = store
+        .revoke_by_user("u1", None, at(70), RevocationReason::PasswordReset)
+        .await
+        .unwrap();
+
+    let revoked: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT id, revoked_reason FROM auth_refresh_tokens ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(count.refresh_tokens, 2);
+    assert_eq!(
+        revoked,
+        vec![
+            ("by-session".to_owned(), Some("password_reset".to_owned())),
+            ("by-user".to_owned(), Some("password_reset".to_owned())),
+            ("done".to_owned(), Some("logout".to_owned())),
+            ("other".to_owned(), None),
+        ]
+    );
+}

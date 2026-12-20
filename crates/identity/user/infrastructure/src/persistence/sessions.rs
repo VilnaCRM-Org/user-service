@@ -30,8 +30,11 @@ const REVOKE_BY_USER: &str = "WITH revoked AS ( \
     tokens AS ( \
         UPDATE auth_refresh_tokens SET revoked_at = $3, revoked_reason = $4 \
         WHERE revoked_at IS NULL \
-        AND (session_id IN (SELECT id FROM revoked) \
-             OR (user_id = $1 AND ($2::varchar IS NULL OR session_id <> $2))) \
+        AND id IN (SELECT id FROM auth_refresh_tokens \
+                   WHERE session_id IN (SELECT id FROM revoked) \
+                   UNION \
+                   SELECT id FROM auth_refresh_tokens \
+                   WHERE user_id = $1 AND ($2::varchar IS NULL OR session_id <> $2)) \
         RETURNING id) \
     SELECT (SELECT count(*) FROM revoked) AS sessions, (SELECT count(*) FROM tokens) AS tokens";
 

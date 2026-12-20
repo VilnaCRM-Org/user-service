@@ -129,9 +129,11 @@ pub async fn revoke_user_credentials(
         .execute(&mut *connection)
         .await?;
     sqlx::query(
-        "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE user_identifier = $1 \
-         OR access_token IN \
-         (SELECT identifier FROM oauth2_access_tokens WHERE user_identifier = $1)",
+        "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE identifier IN \
+         (SELECT identifier FROM oauth2_refresh_tokens WHERE user_identifier = $1 \
+          UNION \
+          SELECT identifier FROM oauth2_refresh_tokens WHERE access_token IN \
+          (SELECT identifier FROM oauth2_access_tokens WHERE user_identifier = $1))",
     )
     .bind(user_identifier)
     .execute(&mut *connection)
