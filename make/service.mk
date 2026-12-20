@@ -8,8 +8,9 @@ pooler-safety: ## Fail when SQL in the sources or migrations needs session state
 migration-lint: ## Fail when a migration drops, renames, narrows a type or adds NOT NULL without a default
 	python3 scripts/service/migration-lint.py
 
-flags-lint: ## Fail when a flag file has no default-off, a flag in use is removed or a step above 5 percent has no signed record
+flags-lint: ## Fail when a flag file has no default-off, a flag in use is removed or a step above 5 percent has no signed record, then self-test the linter
 	sh scripts/service/flags-lint.sh
+	python3 scripts/service/flags-lint-selftest.py
 
 image-runtime-test: ## Prove the hardening of the production image: uid 10001, read-only root, no shell, no setuid, ports 8080 and 9090
 	$(REQUIRE_DOCKER)
