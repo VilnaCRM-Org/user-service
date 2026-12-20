@@ -1,6 +1,6 @@
 # Build and CI speed
 
-Issue #621, pull request 622. Scope: the local edit, compile and test loop; the stages of `make ci`; and the wall time and runner-minutes of the pull-request workflows on GitHub. No quality gate, no coverage floor, lint level, scenario count or contract snapshot changed, and neither did the release profile of the shipped binary (fat LTO, one codegen unit, mimalloc). The same numbers, machine-readable, are in [`build-and-ci-speed.json`](build-and-ci-speed.json).
+Issue #621, pull request 622. Scope: the local edit, compile and test loop; the stages of `make ci`; and the wall time and runner-minutes of the pull-request workflows on GitHub. One gate left the pull-request pipeline by the owner's decision of 2026-12-20: mutation testing now runs on demand (`make mutation-tests`, `make mutation-tests-diff`) and in the scheduled run, not on every pull request (commit `60cd9612`, by another worker; its effect is the difference between the two baselines below). This work changed no coverage floor, lint level, scenario count or contract snapshot, and neither did the release profile of the shipped binary (fat LTO, one codegen unit, mimalloc). The same numbers, machine-readable, are in [`build-and-ci-speed.json`](build-and-ci-speed.json).
 
 ## Headline
 
@@ -29,7 +29,7 @@ Issue #621, pull request 622. Scope: the local edit, compile and test loop; the 
 
 ## Local development loop
 
-The command is `cargo nextest run --workspace --lib --bins --features service/test-fixtures --no-run`, the build of `make unit-tests`.
+The command is `cargo nextest run --locked --workspace --lib --bins --features service/test-fixtures --no-run`: the build-only variant of `UNIT_CMD` (the first command of `make unit-tests`), which compiles the same test binaries and runs none of them. The unit-test run row is the full `UNIT_CMD`.
 
 | Metric | Before (full debuginfo) | After | Change |
 | --- | --- | --- | --- |
