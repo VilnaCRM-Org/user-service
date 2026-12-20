@@ -25,7 +25,7 @@ use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
 use shared_domain::{Clock, NoAudit};
-use shared_infrastructure::persistence::MIGRATOR;
+use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
 use test_support::account_removal::FakeAccountRemover;
@@ -71,17 +71,31 @@ fn settings() -> JwtSettings {
 
 fn social_ports(config: &Config) -> SocialPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    SocialPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    SocialPorts::new(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
+    .unwrap()
 }
 
 fn two_factor_ports(config: &Config) -> TwoFactorPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    TwoFactorPorts::over_pool(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
+    .unwrap()
 }
 
 fn sign_in_ports(config: &Config) -> SignInPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    SignInPorts::new(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
 }
 
 fn clock() -> Arc<dyn Clock> {
@@ -112,7 +126,7 @@ fn app(pool: PgPool) -> Router {
         two_factor: two_factor_ports(&config()),
         avatars: AvatarPorts::unconnected(&config(), Arc::new(FakeObjectStore::new())),
         social: social_ports(&config()),
-        pool: Some(pool),
+        pool,
         account_remover: Arc::new(FakeAccountRemover::new(Arc::new(InMemoryUsers::new()))),
         user_cache: CachedUserRepository::new(
             Arc::new(InMemoryUsers::new()),

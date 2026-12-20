@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use shared_domain::Metrics;
-use shared_infrastructure::persistence::connect_lazy;
 use user_application::command::passkey_sign_in::{PasskeySignInHandler, PasskeySignInPorts};
 use user_application::command::passkey_sign_up::{
     PasskeySignUpHandler, PasskeySignUpPorts, PasskeySignUpSettings,
@@ -60,22 +59,17 @@ const fn session_settings(config: &Config) -> SessionSettings {
 
 /// The state of the passkey sign-up routes.
 ///
-/// The stores work over the pool of the adapters; without a pool they work over one that connects
-/// on first use, so that the handler is built for a test that never reaches it.
+/// The stores work over the pool of the adapters.
 ///
 /// # Errors
 ///
-/// [`BootstrapError::Database`] when the database settings are unusable and
 /// [`BootstrapError::Passkey`] when the relying party is misconfigured.
 pub(super) fn sign_up_state(
     adapters: &Adapters,
     metrics: &Arc<dyn Metrics>,
     config: &Config,
 ) -> Result<PasskeySignUpState, BootstrapError> {
-    let pool = match &adapters.pool {
-        Some(pool) => pool.clone(),
-        None => connect_lazy(&config.database)?,
-    };
+    let pool = adapters.pool.clone();
     let verifier = WebauthnPasskeys::new(&configuration(config)?);
     let sessions = &adapters.sign_in;
     let handler = PasskeySignUpHandler::new(
@@ -125,19 +119,8 @@ pub(super) mod management;
 pub(super) mod registration;
 
 /// The store of the registered passkeys, over the pool of the adapters.
-///
-/// # Errors
-///
-/// [`BootstrapError::Database`] when the database settings are unusable.
-pub(super) fn credentials(
-    adapters: &Adapters,
-    config: &Config,
-) -> Result<Arc<dyn PasskeyCredentialStore>, BootstrapError> {
-    let pool = match &adapters.pool {
-        Some(pool) => pool.clone(),
-        None => connect_lazy(&config.database)?,
-    };
-    Ok(Arc::new(PgPasskeyCredentials::new(pool)))
+pub(super) fn credentials(adapters: &Adapters) -> Arc<dyn PasskeyCredentialStore> {
+    Arc::new(PgPasskeyCredentials::new(adapters.pool.clone()))
 }
 /// The state of the passkey sign-in routes.
 ///
@@ -146,16 +129,12 @@ pub(super) fn credentials(
 ///
 /// # Errors
 ///
-/// [`BootstrapError::Database`] when the database settings are unusable and
 /// [`BootstrapError::Passkey`] when the relying party is misconfigured.
 pub(super) fn sign_in_state(
     adapters: &Adapters,
     config: &Config,
 ) -> Result<PasskeySignInState, BootstrapError> {
-    let pool = match &adapters.pool {
-        Some(pool) => pool.clone(),
-        None => connect_lazy(&config.database)?,
-    };
+    let pool = adapters.pool.clone();
     let verifier = WebauthnPasskeys::new(&configuration(config)?);
     let sessions = &adapters.sign_in;
     let handler = PasskeySignInHandler::new(

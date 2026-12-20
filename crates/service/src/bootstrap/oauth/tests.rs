@@ -3,6 +3,7 @@ use std::time::Duration;
 use oauth_domain::client::ClientId;
 use oauth_domain::scope::Scope;
 use oauth_domain::token::TokenId;
+use shared_infrastructure::persistence::connect_lazy;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::keys::{JWT_PRIVATE_PEM, JWT_PUBLIC_PEM, jwt_private_key_file};
@@ -63,20 +64,21 @@ fn ports() -> Ports {
         clock: Arc::clone(&clock),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         users: Arc::new(InMemoryUsers::new()),
-        sessions: SignInPorts::unconnected(
-            &config,
+        sessions: SignInPorts::new(
+            lazy_pool(&config),
             Arc::new(test_support::kv::FakeKeyValueStore::new(clock)),
+            &config,
         )
-        .unwrap()
         .sessions,
     }
 }
 
-fn dependencies<'a>(
-    pool: Option<PgPool>,
-    config: &'a Config,
-    ports: &'a Ports,
-) -> Dependencies<'a> {
+/// A pool that never connects: the address of the test configuration accepts no connection.
+fn lazy_pool(config: &Config) -> PgPool {
+    connect_lazy(&config.database).unwrap()
+}
+
+fn dependencies<'a>(pool: PgPool, config: &'a Config, ports: &'a Ports) -> Dependencies<'a> {
     Dependencies {
         pool,
         config,
@@ -183,25 +185,12 @@ fn a_sealed_text_that_is_not_utf8_cannot_be_opened() {
 }
 
 #[tokio::test]
-async fn without_a_pool_there_are_no_endpoints() {
-    let ports = ports();
-    let config = config();
-
-    let state = state(&dependencies(None, &config, &ports));
-
-    assert!(state.token_endpoint.is_none());
-    assert!(state.authorize_endpoint.is_none());
-}
-
-#[tokio::test]
 async fn with_a_pool_there_are_both_endpoints() {
     let ports = ports();
     let config = config();
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .connect_lazy("postgres://app:unused@127.0.0.1:1/app")
-        .unwrap();
+    let pool = lazy_pool(&config);
 
-    let state = state(&dependencies(Some(pool), &config, &ports));
+    let state = state(&dependencies(pool, &config, &ports));
 
     assert!(state.token_endpoint.is_some());
     assert!(state.authorize_endpoint.is_some());

@@ -78,20 +78,5 @@ impl ServiceTokens for OAuthServiceTokens {
     }
 }
 
-/// The judge of a service without a database: no token can be vouched for.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct UnavailableServiceTokens;
-
-#[async_trait::async_trait]
-impl ServiceTokens for UnavailableServiceTokens {
-    async fn is_usable(
-        &self,
-        _token_id: &str,
-        _client_id: &str,
-    ) -> Result<bool, ServiceTokensUnavailable> {
-        Err(ServiceTokensUnavailable)
-    }
-}
-
 #[cfg(test)]
 mod tests;

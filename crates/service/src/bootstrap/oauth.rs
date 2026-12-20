@@ -46,7 +46,7 @@ use user_domain::user::UserRepository;
 use super::Adapters;
 use crate::config::Config;
 use crate::oauth_resource_owner::{PrincipalResourceOwners, UserOwnerDirectory};
-use crate::service_tokens::{OAuthServiceTokens, ServiceTokens, UnavailableServiceTokens};
+use crate::service_tokens::{OAuthServiceTokens, ServiceTokens};
 
 /// Signs the access tokens of the OAuth server with the access-token issuer of the service, so
 /// that the verifier of the service accepts them as tokens with the role `ROLE_SERVICE`.
@@ -127,7 +127,7 @@ impl PayloadSealer for CipherSealer {
 
 /// What the OAuth routes need from the rest of the service.
 pub(super) struct Dependencies<'a> {
-    pub(super) pool: Option<PgPool>,
+    pub(super) pool: PgPool,
     pub(super) config: &'a Config,
     pub(super) issuer: &'a Arc<dyn AccessTokenIssuer>,
     pub(super) clock: &'a Arc<dyn Clock>,
@@ -138,7 +138,7 @@ pub(super) struct Dependencies<'a> {
     pub(super) consent: Arc<dyn AuthorizationConsent>,
 }
 
-/// The state of the OAuth routes over the adapters; without a pool they answer 503.
+/// The state of the OAuth routes over the adapters.
 pub(super) fn state_of(
     adapters: &Adapters,
     config: &Config,
@@ -156,31 +156,25 @@ pub(super) fn state_of(
     })
 }
 
-/// The judge of the service tokens over the OAuth stores; without a pool no token is vouched for.
+/// The judge of the service tokens over the OAuth stores of the pool of the adapters.
 pub(super) fn service_tokens(adapters: &Adapters) -> Arc<dyn ServiceTokens> {
-    match &adapters.pool {
-        Some(pool) => Arc::new(OAuthServiceTokens::new(
-            Arc::new(PgAccessTokenRepository::new(
-                pool.clone(),
-                Arc::clone(&adapters.clock),
-            )),
-            Arc::new(PgClientRepository::new(pool.clone())),
+    Arc::new(OAuthServiceTokens::new(
+        Arc::new(PgAccessTokenRepository::new(
+            adapters.pool.clone(),
+            Arc::clone(&adapters.clock),
         )),
-        None => Arc::new(UnavailableServiceTokens),
-    }
+        Arc::new(PgClientRepository::new(adapters.pool.clone())),
+    ))
 }
 
-/// The state of the OAuth routes over the pool; without a pool they answer 503.
+/// The state of the OAuth routes over the pool.
 pub(super) fn state(dependencies: &Dependencies<'_>) -> OAuthState {
     let resource_owners = Arc::new(PrincipalResourceOwners::new(
         Arc::clone(dependencies.users),
         Arc::clone(dependencies.sessions),
         Arc::clone(dependencies.clock),
     ));
-    let Some(pool) = dependencies.pool.clone() else {
-        return OAuthState::default();
-    };
-    let server = server(pool, dependencies);
+    let server = server(dependencies.pool.clone(), dependencies);
     OAuthState {
         token_endpoint: Some(server.0),
         authorize_endpoint: Some(server.1),

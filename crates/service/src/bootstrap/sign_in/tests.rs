@@ -4,6 +4,8 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use shared_application::rate_limit::PendingSessions as _;
 use shared_domain::Clock as _;
+use shared_domain::port::kv::KeyValueStore;
+use shared_infrastructure::persistence::connect_lazy;
 use test_support::clock::FakeClock;
 use test_support::kv::FakeKeyValueStore;
 use user_domain::session::{
@@ -14,6 +16,11 @@ use user_domain::session::{
 use super::{SignInPorts, StoredPendingSessions, lockout_policy};
 use crate::cli::ServeArgs;
 use crate::config::Config;
+
+/// The ports over a pool that never connects: the address of the test configuration accepts none.
+fn ports_over(config: &Config, store: Arc<dyn KeyValueStore>) -> SignInPorts {
+    SignInPorts::new(connect_lazy(&config.database).unwrap(), store, config)
+}
 
 fn config() -> Config {
     let mut args = ServeArgs {
@@ -46,8 +53,7 @@ async fn the_lockout_of_the_ports_can_be_moved_to_another_store() {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
     let first = Arc::new(FakeKeyValueStore::new(Arc::<FakeClock>::clone(&clock)));
     let second = Arc::new(FakeKeyValueStore::new(clock));
-    let ports = SignInPorts::unconnected(&config, Arc::<FakeKeyValueStore>::clone(&first))
-        .unwrap()
+    let ports = ports_over(&config, Arc::<FakeKeyValueStore>::clone(&first))
         .with_lockout_store(Arc::<FakeKeyValueStore>::clone(&second), &config);
 
     ports
@@ -340,11 +346,11 @@ fn kv() -> Arc<FakeKeyValueStore> {
 async fn the_timing_floor_is_the_configured_milliseconds_and_zero_switches_it_off() {
     let mut config = config();
     config.auth.password_legacy_timing_floor = Duration::from_millis(1_500);
-    let ports = SignInPorts::unconnected(&config, kv()).unwrap();
+    let ports = ports_over(&config, kv());
 
     assert_eq!(ports.timing_floor, Some(Duration::from_millis(1_500)));
 
     config.auth.password_legacy_timing_floor = Duration::ZERO;
-    let off = SignInPorts::unconnected(&config, kv()).unwrap();
+    let off = ports_over(&config, kv());
     assert_eq!(off.timing_floor, None);
 }

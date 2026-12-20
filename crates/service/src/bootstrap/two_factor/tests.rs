@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use shared_infrastructure::persistence::connect_lazy;
 use test_support::clock::FakeClock;
 use test_support::kv::FakeKeyValueStore;
 use user_domain::credential::CipherError;
@@ -26,7 +27,8 @@ fn config(key: &str) -> Config {
 
 fn ports(config: &Config) -> Result<TwoFactorPorts, BootstrapError> {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock)))
+    let pool = connect_lazy(&config.database).map_err(BootstrapError::Database)?;
+    TwoFactorPorts::over_pool(pool, Arc::new(FakeKeyValueStore::new(clock)), config)
 }
 
 #[tokio::test]
@@ -62,12 +64,4 @@ async fn an_unusable_key_stops_a_production_service() {
         error.to_string(),
         "TWO_FACTOR_ENCRYPTION_KEY is not a base64 key of 32 bytes"
     );
-}
-
-#[tokio::test]
-async fn a_database_url_that_cannot_be_parsed_is_a_database_error() {
-    let mut config = config(KEY);
-    config.database.url = "not a url".to_owned();
-
-    assert!(matches!(ports(&config), Err(BootstrapError::Database(_))));
 }

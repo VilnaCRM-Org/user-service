@@ -9,6 +9,7 @@ use health_check_domain::{Dependency, HealthProbe};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
 use shared_domain::{NoAudit, Uuid};
+use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
@@ -84,20 +85,23 @@ fn jwt_settings() -> JwtSettings {
 
 fn sign_in_ports(config: &Config) -> SignInPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock)))
-        .unwrap()
-        .with_sessions(Arc::new(
-            [
-                ("user-1", SIGNED_IN),
-                (OWNER, OWNER),
-                (OTHER, OTHER),
-                (GHOST, GHOST),
-            ]
-            .into_iter()
-            .fold(InMemorySessions::default(), |sessions, (subject, owner)| {
-                sessions.with(session(&session_id(subject), owner))
-            }),
-        ))
+    SignInPorts::new(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
+    .with_sessions(Arc::new(
+        [
+            ("user-1", SIGNED_IN),
+            (OWNER, OWNER),
+            (OTHER, OTHER),
+            (GHOST, GHOST),
+        ]
+        .into_iter()
+        .fold(InMemorySessions::default(), |sessions, (subject, owner)| {
+            sessions.with(session(&session_id(subject), owner))
+        }),
+    ))
 }
 
 /// The session that the token of `subject` names.
@@ -126,12 +130,22 @@ fn session(id: &str, owner: &str) -> Session {
 
 fn two_factor_ports(config: &Config) -> TwoFactorPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    TwoFactorPorts::over_pool(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
+    .unwrap()
 }
 
 fn social_ports(config: &Config) -> SocialPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    SocialPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    SocialPorts::new(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
+    .unwrap()
 }
 
 fn adapters() -> Adapters {
@@ -154,7 +168,7 @@ fn adapters() -> Adapters {
         ),
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new().with(record(SIGNED_IN, "user-1"))),
-        pool: None,
+        pool: connect_lazy(&config("test").database).unwrap(),
         registrations: Arc::new(InMemoryRegistrations::new()),
         confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),

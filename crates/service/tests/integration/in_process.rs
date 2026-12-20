@@ -22,7 +22,6 @@ use service::config::read::Secret;
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueStore;
 use shared_domain::port::rate_limit::TokenBucketStore;
-use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::JsonLines;
 use test_support::clock::FakeClock;
 use test_support::keys::{jwt_private_key_file, jwt_public_key_file};
@@ -219,9 +218,7 @@ impl Stack {
             .with_clock(&self.config, clock)
             .with_lockout_store(&self.config, Arc::clone(&self.lockout));
         adapters.rate_limits.clone_from(&self.rate_limits);
-        adapters.users = Arc::new(PgUserRepository::new(
-            connect_lazy(&self.config.database).expect("a lazy pool"),
-        ));
+        adapters.users = Arc::new(PgUserRepository::new(adapters.pool.clone()));
         let mut avatars = self.config.clone();
         avatars.avatars.storage_driver = "local".to_owned();
         adapters.avatars = AvatarPorts::unconnected(&avatars, Arc::new(FakeObjectStore::new()));

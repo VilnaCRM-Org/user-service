@@ -5,7 +5,6 @@ use std::sync::Arc;
 use shared_application::rate_limit::MissingLimit;
 use shared_domain::port::rate_limit::{BucketSpec, TokenBucketStore};
 use shared_domain::{Clock, Metrics};
-use shared_infrastructure::persistence::connect_lazy;
 use user_application::command::confirm_password_reset::{
     ConfirmPasswordResetHandler, ConfirmPasswordResetPorts,
 };
@@ -61,22 +60,17 @@ pub(super) fn limiter(
 
 /// The handler of the request for a password reset.
 ///
-/// The token store works over the pool of the adapters; without a pool it works over one that
-/// connects on first use, so that the handler is built for a test that never reaches it.
+/// The token store works over the pool of the adapters.
 ///
 /// # Errors
 ///
-/// [`BootstrapError::Database`] when the database settings are unusable, and
 /// [`BootstrapError::RateLimit`] when the `password_reset` limiter has no limit.
 pub(super) fn handler(
     adapters: &Adapters,
     metrics: &Arc<dyn Metrics>,
     config: &Config,
 ) -> Result<RequestPasswordResetHandler, BootstrapError> {
-    let pool = match &adapters.pool {
-        Some(pool) => pool.clone(),
-        None => connect_lazy(&config.database)?,
-    };
+    let pool = adapters.pool.clone();
     let ports = RequestPasswordResetPorts {
         users: Arc::clone(&adapters.users),
         limiter: limiter(
@@ -109,47 +103,34 @@ pub(super) fn handler(
 
 /// The handler of the confirmation of a password reset.
 ///
-/// The confirmer works over the pool of the adapters; without a pool it works over one that
-/// connects on first use, so that the handler is built for a test that never reaches it. The
+/// The confirmer works over the pool of the adapters. The
 /// registry of the credential-reset hooks holds the hook that removes the passkeys of the user;
 /// a story that keeps other credentials registers its hook here. The OAuth hook revokes the tokens of the user in the same transaction.
-///
-/// # Errors
-///
-/// [`BootstrapError::Database`] when the database settings are unusable.
-pub(super) fn confirm_handler(
-    adapters: &Adapters,
-    config: &Config,
-) -> Result<ConfirmPasswordResetHandler, BootstrapError> {
-    let pool = match &adapters.pool {
-        Some(pool) => pool.clone(),
-        None => connect_lazy(&config.database)?,
-    };
-    Ok(ConfirmPasswordResetHandler::new(
-        ConfirmPasswordResetPorts {
-            users: Arc::clone(&adapters.users),
-            confirmer: Arc::new(PgPasswordResetConfirmer::new(
-                pool,
-                mail_outbox(config),
-                adapters.user_cache.clone(),
-            )),
-            hooks: CredentialResetHooks::new()
-                .with(Arc::new(PasskeyCredentialsReset))
-                .with(Arc::new(OAuthCredentialsReset))
-                .with(Arc::new(SocialIdentitiesReset::new(
-                    config.kafka.events_topic.clone(),
-                    Arc::clone(&adapters.clock),
-                    Arc::clone(&adapters.uuid_generator),
-                ))),
-            hasher: Arc::clone(&adapters.hasher),
-            token_hash: Arc::new(Sha256TokenHash::new()),
-            lockout: Arc::clone(&adapters.sign_in.lockout),
-            clock: Arc::clone(&adapters.clock),
-            ids: Arc::clone(&adapters.uuid_generator),
-            audit: Arc::clone(&adapters.audit),
-            events_topic: config.kafka.events_topic.clone(),
-        },
-    ))
+pub(super) fn confirm_handler(adapters: &Adapters, config: &Config) -> ConfirmPasswordResetHandler {
+    let pool = adapters.pool.clone();
+    ConfirmPasswordResetHandler::new(ConfirmPasswordResetPorts {
+        users: Arc::clone(&adapters.users),
+        confirmer: Arc::new(PgPasswordResetConfirmer::new(
+            pool,
+            mail_outbox(config),
+            adapters.user_cache.clone(),
+        )),
+        hooks: CredentialResetHooks::new()
+            .with(Arc::new(PasskeyCredentialsReset))
+            .with(Arc::new(OAuthCredentialsReset))
+            .with(Arc::new(SocialIdentitiesReset::new(
+                config.kafka.events_topic.clone(),
+                Arc::clone(&adapters.clock),
+                Arc::clone(&adapters.uuid_generator),
+            ))),
+        hasher: Arc::clone(&adapters.hasher),
+        token_hash: Arc::new(Sha256TokenHash::new()),
+        lockout: Arc::clone(&adapters.sign_in.lockout),
+        clock: Arc::clone(&adapters.clock),
+        ids: Arc::clone(&adapters.uuid_generator),
+        audit: Arc::clone(&adapters.audit),
+        events_topic: config.kafka.events_topic.clone(),
+    })
 }
 
 #[cfg(test)]

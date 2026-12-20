@@ -210,10 +210,3 @@ async fn a_failing_store_is_unavailable() {
     assert_eq!(token_failure, Err(ServiceTokensUnavailable));
     assert_eq!(client_failure, Err(ServiceTokensUnavailable));
 }
-
-#[tokio::test]
-async fn without_a_database_nothing_is_usable() {
-    let answer = UnavailableServiceTokens.is_usable(TOKEN, CLIENT).await;
-
-    assert_eq!(answer, Err(ServiceTokensUnavailable));
-}

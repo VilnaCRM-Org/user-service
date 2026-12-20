@@ -9,6 +9,7 @@ use http_body_util::BodyExt as _;
 use serde_json::Value;
 use shared_domain::{Clock, Metrics, NoAudit};
 use shared_infrastructure::bus::{DuplicateHandler, InMemoryCommandBus, InMemoryQueryBus};
+use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
@@ -75,17 +76,31 @@ fn healthy_probes() -> Vec<Arc<dyn HealthProbe>> {
 
 fn sign_in_ports(config: &Config) -> SignInPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    SignInPorts::new(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
 }
 
 fn two_factor_ports(config: &Config) -> TwoFactorPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    TwoFactorPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    TwoFactorPorts::over_pool(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
+    .unwrap()
 }
 
 fn social_ports(config: &Config) -> SocialPorts {
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    SocialPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock))).unwrap()
+    SocialPorts::new(
+        connect_lazy(&config.database).unwrap(),
+        Arc::new(FakeKeyValueStore::new(clock)),
+        config,
+    )
+    .unwrap()
 }
 
 fn adapters() -> Adapters {
@@ -100,7 +115,7 @@ fn adapters() -> Adapters {
         verifier: Arc::new(UnavailableVerifier),
         rate_limits: None,
         users: Arc::new(InMemoryUsers::new()),
-        pool: None,
+        pool: connect_lazy(&config("test").database).unwrap(),
         registrations: Arc::new(InMemoryRegistrations::new()),
         confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),
@@ -301,7 +316,7 @@ async fn the_registration_slots_register_the_handlers_once() {
             create_user_batch_handler(&adapters(), &metrics, &config("test")),
             delete_user_handler(&adapters(), &config("test")),
             super::password_reset::handler(&adapters(), &metrics, &config("test")).unwrap(),
-            super::password_reset::confirm_handler(&adapters(), &config("test")).unwrap(),
+            super::password_reset::confirm_handler(&adapters(), &config("test")),
         )
     };
     let (create, batch, delete, reset, confirm) = handlers();
@@ -415,38 +430,24 @@ async fn the_lockout_counters_move_to_the_store_of_a_test() {
 }
 
 #[tokio::test]
-async fn the_sampler_reads_the_pool_gauges_only_when_there_is_a_pool() {
+async fn the_sampler_reads_the_gauges_of_the_pool_of_the_adapters() {
     let connected = Adapters::connect(&config("test")).unwrap();
-    let unconnected = adapters();
 
     sampler(&connected).sample().await;
-    sampler(&unconnected).sample().await;
 
     let sampled = connected.metrics.render();
     assert!(sampled.contains("\nuser_service_db_pool_max_connections 10\n"));
     assert!(sampled.contains("\nuser_service_db_pool_open_connections 0\n"));
-    let untouched = unconnected.metrics.render();
-    assert!(untouched.contains("\nuser_service_db_pool_max_connections 0\n"));
 }
 
 #[tokio::test]
-async fn the_passkey_routes_are_wired_over_the_pool_of_the_adapters_or_a_lazy_one() {
+async fn the_passkey_routes_are_wired_over_the_pool_of_the_adapters() {
     let config = config("test");
     let connected = Adapters::connect(&config).unwrap();
-    assert!(connected.pool.is_some());
+    assert!(!connected.pool.is_closed());
 
     assert!(router(connected, &config).is_ok());
     assert!(router(adapters(), &config).is_ok());
-}
-
-#[tokio::test]
-async fn an_unusable_database_url_fails_the_passkey_wiring_without_a_pool() {
-    let mut config = config("test");
-    config.database.url = "not a url".to_owned();
-
-    let error = router(adapters(), &config).unwrap_err();
-
-    assert!(matches!(error, BootstrapError::Database(_)), "{error:?}");
 }
 
 #[tokio::test]
@@ -547,4 +548,70 @@ async fn the_passkey_gate_opens_only_in_production_with_traffic_and_monitoring_b
             "traffic {traffic}, monitoring {monitoring}"
         );
     }
+}
+
+/// Every file of the production sources that builds a pool, with the number of pools it builds.
+///
+/// The web process builds its pool in [`Adapters::connect`] and hands clones of it to every
+/// adapter; each worker command builds the one pool of its process. A file that is not listed
+/// here must not call `connect_lazy`, so that a handler can never open a pool of its own and
+/// multiply `DATABASE_MAX_CONNECTIONS` behind the pooler.
+const POOL_BUILDERS: [(&str, usize); 9] = [
+    ("bootstrap.rs", 1),
+    ("command/consume.rs", 1),
+    ("command/mail_relay.rs", 1),
+    ("command/migrate.rs", 1),
+    ("command/outbox_relay.rs", 1),
+    ("command/reap.rs", 1),
+    ("command/replay_outbox.rs", 1),
+    ("command/seed_oauth_client.rs", 1),
+    ("command/seed_schemathesis.rs", 1),
+];
+
+/// The production sources under `dir`: no `tests.rs` and no `tests` directory.
+fn production_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        if path.is_dir() && name != "tests" {
+            production_sources(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "rs") && name != "tests.rs"
+        {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn each_process_role_builds_exactly_one_pool() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources = Vec::new();
+    production_sources(&root, &mut sources);
+
+    let mut builders: Vec<(String, usize)> = sources
+        .iter()
+        .filter_map(|path| {
+            let calls = std::fs::read_to_string(path)
+                .unwrap()
+                .lines()
+                .map(str::trim_start)
+                .filter(|line| !line.starts_with("use ") && !line.starts_with("//"))
+                .filter(|line| line.contains("connect_lazy("))
+                .count();
+            let name = path
+                .strip_prefix(&root)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned();
+            (calls > 0).then_some((name, calls))
+        })
+        .collect();
+    builders.sort();
+
+    let expected: Vec<(String, usize)> = POOL_BUILDERS
+        .iter()
+        .map(|(file, calls)| ((*file).to_owned(), *calls))
+        .collect();
+    assert_eq!(builders, expected);
 }

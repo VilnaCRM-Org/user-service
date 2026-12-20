@@ -195,7 +195,7 @@ The service talks to PostgreSQL 19 through a PgBouncer pooler in transaction mod
 
 ### Connection budget
 
-Every role opens its own sqlx pool of at most `DATABASE_MAX_CONNECTIONS` client connections to the pooler. The chart sets the value per role (`database.maxConnections` in `values.yaml`; `config.DATABASE_MAX_CONNECTIONS` is refused), and a role that needs a connection for the length of one statement does not need ten.
+Every role opens its own sqlx pool of at most `DATABASE_MAX_CONNECTIONS` client connections to the pooler, and a process opens exactly one pool. The web process builds it once at startup (`Adapters::connect`) and every repository, store and probe of the process is built over a clone of that pool; no handler can construct a pool, because the pool is a required argument of its wiring. A test fails when a source file other than the one pool builder of a role calls `connect_lazy`, and another drives the routes of the features with the pool exhausted to prove that none of them finds a connection elsewhere. A pod therefore holds at most `DATABASE_MAX_CONNECTIONS` client connections, not a multiple of it. The chart sets the value per role (`database.maxConnections` in `values.yaml`; `config.DATABASE_MAX_CONNECTIONS` is refused), and a role that needs a connection for the length of one statement does not need ten.
 
 ```text
 client connections = web x (HPA maxReplicas + maxSurge) + (outboxRelay + mailRelay) x outbox replicas

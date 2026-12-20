@@ -16,6 +16,7 @@ use service::bootstrap::{Adapters, event_bus, router};
 use service::cli::{Cli, Command};
 use service::config::Config;
 use shared_domain::{Clock, NoAudit};
+use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use test_support::account_removal::FakeAccountRemover;
 use test_support::clock::FakeClock;
@@ -98,17 +99,29 @@ fn adapters() -> Adapters {
         verifier: Arc::new(JwtVerifier::new(JWT_PUBLIC_PEM, settings(), clock()).unwrap()),
         rate_limits: None,
         users: Arc::<InMemoryUsers>::clone(&users),
-        pool: None,
+        pool: connect_lazy(&config().database).unwrap(),
         registrations: Arc::new(InMemoryRegistrations::new()),
         hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),
-        sign_in: SignInPorts::unconnected(&config(), Arc::<FakeKeyValueStore>::clone(&store))
-            .unwrap()
-            .with_sessions(Arc::new(InMemorySessions::default().with(session()))),
+        sign_in: SignInPorts::new(
+            connect_lazy(&config().database).unwrap(),
+            Arc::<FakeKeyValueStore>::clone(&store),
+            &config(),
+        )
+        .with_sessions(Arc::new(InMemorySessions::default().with(session()))),
         account_remover: Arc::new(FakeAccountRemover::new(users)),
         confirmations: Arc::new(InMemoryConfirmations::new()),
-        social: SocialPorts::unconnected(&config(), Arc::<FakeKeyValueStore>::clone(&store))
-            .unwrap(),
-        two_factor: TwoFactorPorts::unconnected(&config(), store).unwrap(),
+        social: SocialPorts::new(
+            connect_lazy(&config().database).unwrap(),
+            Arc::<FakeKeyValueStore>::clone(&store),
+            &config(),
+        )
+        .unwrap(),
+        two_factor: TwoFactorPorts::over_pool(
+            connect_lazy(&config().database).unwrap(),
+            store,
+            &config(),
+        )
+        .unwrap(),
         avatars: AvatarPorts::unconnected(&config(), Arc::new(FakeObjectStore::new())),
         user_cache: CachedUserRepository::new(
             Arc::new(InMemoryUsers::new()),

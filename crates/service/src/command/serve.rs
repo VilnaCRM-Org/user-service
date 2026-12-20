@@ -186,21 +186,17 @@ async fn drained(
 }
 
 /// The sampler of the gauges that are read, not counted: the database pool, and the backlogs of
-/// the outbox and of the mail deliveries. It reads nothing without a pool.
+/// the outbox and of the mail deliveries, all read from the pool of the adapters.
 pub(crate) fn sampler(adapters: &Adapters) -> Sampler {
-    let sampler = Sampler::new(
+    Sampler::new(
         Arc::<PrometheusMetrics>::clone(&adapters.metrics),
         SAMPLE_INTERVAL,
-    );
-    let Some(pool) = &adapters.pool else {
-        return sampler;
-    };
-    sampler
-        .with_pool(Arc::new(PgPoolProbe::new(pool.clone())))
-        .with_backlog(Arc::new(PgBacklogProbe::new(
-            pool.clone(),
-            Arc::clone(&adapters.clock),
-        )))
+    )
+    .with_pool(Arc::new(PgPoolProbe::new(adapters.pool.clone())))
+    .with_backlog(Arc::new(PgBacklogProbe::new(
+        adapters.pool.clone(),
+        Arc::clone(&adapters.clock),
+    )))
 }
 
 /// Samples until the stop flag is set.

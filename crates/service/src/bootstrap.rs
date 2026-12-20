@@ -131,9 +131,10 @@ pub struct Adapters {
     pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
     /// The users, read from the database and written with the cached keys forgotten.
     pub users: Arc<dyn UserRepository>,
-    /// The connection pool of the repositories; `None` leaves the routes that need the database
-    /// answering 503.
-    pub pool: Option<PgPool>,
+    /// The one connection pool of the process. Every repository, store and probe that reads the
+    /// database is built over a clone of it, so the process opens at most
+    /// `DATABASE_MAX_CONNECTIONS` connections; nothing else in the web process builds a pool.
+    pub pool: PgPool,
     /// Stores a registration: the account, its confirmation token, its event and its mail.
     pub registrations: Arc<dyn RegistrationStore>,
     /// Reads, consumes and replaces the confirmation tokens.
@@ -229,8 +230,8 @@ fn valkey_store(config: &Config, url: String) -> Result<ValkeyStore, InvalidValk
 }
 
 impl Adapters {
-    /// The production wiring: a lazy connection pool, Valkey and Kafka clients that connect on
-    /// their first use, the key files and the in-process event bus.
+    /// The production wiring: the one lazy connection pool of the process, Valkey and Kafka
+    /// clients that connect on their first use, the key files and the in-process event bus.
     ///
     /// Nothing here touches the network; the first connection is made by the first request or
     /// probe that needs it.
@@ -277,7 +278,7 @@ impl Adapters {
             verifier,
             rate_limits: Some(buckets),
             users: Arc::new(users.clone()),
-            pool: Some(pool),
+            pool,
             registrations,
             confirmations,
             hasher: password_hasher(config),
@@ -680,7 +681,7 @@ fn buses(
         create_user_handler(adapters, metrics, config),
         create_user_batch_handler(adapters, metrics, config),
         delete_user_handler(adapters, config),
-        (resets.0?, resets.1?),
+        (resets.0?, resets.1),
     );
     let commands = register_confirmation_commands(registered?, adapters, config)?;
     let commands = profile::register_commands(commands, adapters, config)?;
@@ -737,7 +738,7 @@ pub fn router_with_consent(
     let social_sign_in = social::state(&adapters, config);
     let passkey_sign_up = passkey::sign_up_state(&adapters, &metrics, config)?;
     let passkey_registration = passkey::registration::state(&adapters, config)?;
-    let passkey_management = passkey::management::state(&adapters, config)?;
+    let passkey_management = passkey::management::state(&adapters, config);
     let passkey_sign_in = passkey::sign_in_state(&adapters, config)?;
     let rate_limit = rate_limit_state(&adapters, config)?;
     let oauth = oauth::state_of(&adapters, config, consent);

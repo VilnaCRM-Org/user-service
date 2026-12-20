@@ -6,7 +6,6 @@ use std::sync::Arc;
 use shared_domain::port::kv::KeyValueStore;
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::id::UuidV7Generator;
-use shared_infrastructure::persistence::connect_lazy;
 use sqlx::PgPool;
 use user_application::command::confirm_two_factor::{ConfirmPorts, ConfirmTwoFactorHandler};
 use user_application::command::disable_two_factor::{DisablePorts, DisableTwoFactorHandler};
@@ -169,31 +168,31 @@ impl TwoFactorPorts {
         })
     }
 
+    /// The ports over `pool` with the users read through a cache in `store`: the wiring of
+    /// [`Adapters::connect`](crate::bootstrap::Adapters::connect) without the cache of Valkey, for a
+    /// test that hands in a pool of its own.
+    ///
+    /// # Errors
+    ///
+    /// [`BootstrapError::TwoFactorKey`] in production for an unusable key.
+    pub fn over_pool(
+        pool: PgPool,
+        store: Arc<dyn KeyValueStore>,
+        config: &Config,
+    ) -> Result<Self, BootstrapError> {
+        let users = CachedUserRepository::new(
+            Arc::new(PgUserRepository::new(pool.clone())),
+            Arc::clone(&store),
+        );
+        Self::new(pool, users, store, config)
+    }
+
     /// The same ports with the counters of the wrong codes in `store`, which a test replaces by a
     /// store of its clock.
     #[must_use]
     pub fn with_lockout_store(mut self, store: Arc<dyn KeyValueStore>, config: &Config) -> Self {
         self.lockout = second_factor_lockout(store, Arc::clone(&self.notifications), config);
         self
-    }
-
-    /// The ports over a pool that connects on first use and a cache in `store`, for a test that
-    /// never changes two-factor authentication.
-    ///
-    /// # Errors
-    ///
-    /// [`BootstrapError::Database`] when the database settings are unusable and
-    /// [`BootstrapError::TwoFactorKey`] in production for an unusable key.
-    pub fn unconnected(
-        config: &Config,
-        store: Arc<dyn KeyValueStore>,
-    ) -> Result<Self, BootstrapError> {
-        let pool = connect_lazy(&config.database)?;
-        let users = CachedUserRepository::new(
-            Arc::new(PgUserRepository::new(pool.clone())),
-            Arc::clone(&store),
-        );
-        Self::new(pool, users, store, config)
     }
 }
 
