@@ -5,12 +5,8 @@
 --
 -- The column is NULL for a delivery whose outbox row was not yet written when the intent was queued; the
 -- removal reaches such a row through `mail_deliveries_unkeyed_event_idx`, which holds only those rows.
+--
+-- Expand in four steps, so that no migration holds a lock on a large `mail_deliveries` for long: this one adds the
+-- nullable column (a catalogue change, no rewrite); `20271221010100` backfills it in batches, one commit each;
+-- `20271221010200` and `20271221010300` build the two indexes with CREATE INDEX CONCURRENTLY.
 ALTER TABLE mail_deliveries ADD COLUMN record_key TEXT;
-
-UPDATE mail_deliveries AS delivery
-SET record_key = event.record_key
-FROM outbox_messages AS event
-WHERE event.id = delivery.event_id AND event.event_type = delivery.event_type;
-
-CREATE INDEX mail_deliveries_record_key_idx ON mail_deliveries (record_key) WHERE record_key IS NOT NULL;
-CREATE INDEX mail_deliveries_unkeyed_event_idx ON mail_deliveries (event_id, event_type) WHERE record_key IS NULL;
