@@ -80,7 +80,11 @@ fn every_operation_of_the_document_becomes_a_route_and_unrouted_paths_are_droppe
         .iter()
         .map(|route| route["pathPattern"].as_str().unwrap())
         .collect();
-    assert!(paths.iter().all(|path| *path == "/api/things/{id}"));
+    assert!(
+        paths
+            .iter()
+            .all(|path| ["/api/things/{id}", GRAPHQL_PATH].contains(path))
+    );
     assert_eq!(
         find(&file, "/api/things/{id}", "GET")["methods"],
         json!(["DELETE", "GET", "HEAD"])
@@ -235,7 +239,44 @@ fn navigation_routes_have_no_cors_policy() {
 fn the_output_is_pretty_json_that_ends_with_a_newline() {
     let text = render(&document(vec![]));
 
-    assert_eq!(text, "{\n  \"routes\": []\n}\n");
+    assert!(text.starts_with("{\n  \"routes\": [\n    {\n"), "{text}");
+    assert!(text.ends_with("    }\n  ]\n}\n"), "{text}");
+}
+
+#[test]
+fn the_graphql_endpoint_is_routed_for_post_only_and_for_every_client() {
+    let file = value(&document(vec![]));
+
+    assert_eq!(
+        find(&file, "/api/graphql", "POST"),
+        &json!({
+            "methods": ["POST"],
+            "pathPattern": "/api/graphql",
+            "service": "user-service",
+            "upstreamId": "UPSTREAM",
+            "anonymous": true,
+            "enforcement": "enforce",
+            "bodyLimitBytes": 65_536,
+            "requestTimeoutMs": 30_000,
+            "idleTimeoutMs": 60_000,
+            "retryPolicy": "none",
+            "cors": {
+                "origins": ["https://crm.example.test"],
+                "methods": ["POST"],
+                "headers": ["Accept", "Authorization", "Content-Type", "X-Correlation-Id", "X-Request-Id"],
+                "allowCredentials": true,
+                "maxAgeSeconds": 3_600,
+            },
+        })
+    );
+    assert_eq!(file["routes"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn the_real_router_routes_the_graphql_endpoint() {
+    let file: Value = serde_json::from_str(&json()).unwrap();
+
+    assert_eq!(find(&file, "/api/graphql", "POST")["anonymous"], true);
 }
 
 #[test]

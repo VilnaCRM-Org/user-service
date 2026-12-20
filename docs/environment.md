@@ -26,7 +26,7 @@ A service that adds variables for its own adapters adds their rows here. The syn
 | `HTTP_MAX_BODY_BYTES` | integer 1 024 to 10 485 760 | `65536` | no | `service` | none |
 | `SHUTDOWN_GRACE_PERIOD` | duration | `10s` | no | `service` | none |
 
-Cross-field rules checked at start-up: `HEALTH_PROBE_TIMEOUT >= DATABASE_ACQUIRE_TIMEOUT`; `HEALTH_PROBE_TIMEOUT >= VALKEY_COMMAND_TIMEOUT`; `HTTP_REQUEST_TIMEOUT > HEALTH_PROBE_TIMEOUT`. In `prod`, `APP_SECRET`, `OAUTH_ENCRYPTION_KEY`, `TWO_FACTOR_ENCRYPTION_KEY` and `MAIL_PAYLOAD_ENCRYPTION_KEY` must be set to a non-development value, so must the secret of every integration that is switched on (`SMTP_PASSWORD` with `SMTP_USERNAME`, `KAFKA_SASL_PASSWORD` with `KAFKA_SASL_MECHANISM`, `AVATAR_S3_SECRET_ACCESS_KEY` with `AVATAR_S3_ACCESS_KEY_ID` and the client secret of each social provider with its client id), the password of `DATABASE_URL` must not be a development value and `FRONTEND_BASE_URL` must be an `https` origin without a path. `OAUTH_PROVIDER_BASE_URL` must be empty in `prod`. In `dev` and `test` an empty `FRONTEND_BASE_URL` falls back to `http://localhost:3000`. A configuration problem names its variable and never prints the value of one.
+Cross-field rules checked at start-up: `HEALTH_PROBE_TIMEOUT >= DATABASE_ACQUIRE_TIMEOUT`; `HEALTH_PROBE_TIMEOUT >= VALKEY_COMMAND_TIMEOUT`; `HTTP_REQUEST_TIMEOUT > HEALTH_PROBE_TIMEOUT`. In `prod`, `APP_SECRET`, `OAUTH_ENCRYPTION_KEY`, `TWO_FACTOR_ENCRYPTION_KEY` and `MAIL_PAYLOAD_ENCRYPTION_KEY` must be set to a non-development value, so must the secret of every integration that is switched on (`SMTP_PASSWORD` with `SMTP_USERNAME`, `KAFKA_SASL_PASSWORD` with `KAFKA_SASL_MECHANISM`, `AVATAR_S3_SECRET_ACCESS_KEY` with `AVATAR_S3_ACCESS_KEY_ID` and the client secret of each social provider with its client id), the password of `DATABASE_URL` must not be a development value and `FRONTEND_BASE_URL` must be an `https` origin without a path. `OAUTH_PROVIDER_BASE_URL` must be empty in `prod`. With `AVATAR_STORAGE_DRIVER=s3` (the default), `AVATAR_S3_ENDPOINT` must be set in `prod`, so that the object store never falls back to the AWS regional endpoint. In `dev` and `test` an empty `FRONTEND_BASE_URL` falls back to `http://localhost:3000`. A configuration problem names its variable and never prints the value of one.
 
 ## Application settings
 
@@ -104,8 +104,8 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `PASSKEY_PRODUCTION_MONITORING_READY` | `false` | Whether the passkey monitoring is in place, which production traffic requires |
 | `AVATAR_STORAGE_DRIVER` | `s3` | Where avatars are stored: s3 (an S3-compatible object store) or local (a directory) |
 | `AVATAR_S3_BUCKET` | empty | Bucket of the object store |
-| `AVATAR_S3_REGION` | `eu-central-1` | Region of the object store |
-| `AVATAR_S3_ENDPOINT` | empty | Endpoint of the object store; the regional endpoint when empty |
+| `AVATAR_S3_REGION` | `eu-central-1` | Region of the object store (`auto` for Cloudflare R2) |
+| `AVATAR_S3_ENDPOINT` | empty | Endpoint of the object store (in test and production the Cloudflare R2 endpoint `https://<account>.r2.cloudflarestorage.com`); the regional endpoint when empty, which `prod` refuses with the `s3` driver |
 | `AVATAR_S3_USE_PATH_STYLE` | `false` | Whether bucket names go in the path instead of the host |
 | `AVATAR_S3_PREFIX` | `avatars/` | Key prefix of every avatar |
 | `AVATAR_S3_ACCESS_KEY_ID` | empty | Access key id of the object store |
