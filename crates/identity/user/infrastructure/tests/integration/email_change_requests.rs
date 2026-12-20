@@ -573,6 +573,46 @@ async fn the_owner_of_a_token_is_read_without_using_it_up(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_hash_longer_than_the_stored_one_matches_nothing_in_any_lookup(pool: PgPool) {
+    pending(&pool, 1).await;
+    let store = store(&pool);
+    let check = PgEmailChangeTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+    for (kind, token_kind, character) in [
+        (RequestKind::Confirm, TokenKind::EmailChangeConfirm, 'a'),
+        (RequestKind::Cancel, TokenKind::EmailChangeCancel, 'b'),
+    ] {
+        let overlong = format!("{}z", hash(character));
+
+        assert_eq!(store.owner(kind, &overlong).await.unwrap(), None);
+        assert!(
+            !check
+                .is_current(&TokenReference {
+                    kind: token_kind,
+                    hash: overlong.clone(),
+                })
+                .await
+                .unwrap()
+        );
+        let settled = settle(
+            &pool,
+            &Claim {
+                kind,
+                token_hash: &overlong,
+                now: at(60),
+                context: context(1),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(settled, Settlement::NotFound, "{kind:?}");
+    }
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM email_change_requests").await,
+        1
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn the_request_of_a_user_reads_back_with_every_field(pool: PgPool) {
     pending(&pool, 4).await;
     let mut connection = pool.acquire().await.unwrap();

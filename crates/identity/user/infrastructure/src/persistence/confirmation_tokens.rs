@@ -66,7 +66,7 @@ impl PgConfirmationTokens {
         sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM confirmation_tokens AS token \
              JOIN users ON users.id::text = token.user_id AND users.email = token.email \
-             WHERE token.token_hash = $1 AND token.expires_at > $2)",
+             WHERE token.token_hash = $1::bpchar AND token.expires_at > $2)",
         )
         .bind(token_hash)
         .bind(OffsetDateTime::from(self.clock.now()))

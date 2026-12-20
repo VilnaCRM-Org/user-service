@@ -60,7 +60,7 @@ pub async fn find(
 ) -> Result<Option<PasswordResetToken>, sqlx::Error> {
     sqlx::query(
         "SELECT token_hash, user_id, expires_at, created_at, is_used \
-         FROM password_reset_tokens WHERE token_hash = $1",
+         FROM password_reset_tokens WHERE token_hash = $1::bpchar",
     )
     .bind(token_hash)
     .fetch_optional(connection)
@@ -99,7 +99,7 @@ pub async fn consume(
 ) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar::<_, String>(
         "UPDATE password_reset_tokens SET is_used = TRUE \
-         WHERE token_hash = $1 AND is_used = FALSE AND expires_at >= $2 RETURNING user_id",
+         WHERE token_hash = $1::bpchar AND is_used = FALSE AND expires_at >= $2 RETURNING user_id",
     )
     .bind(token_hash)
     .bind(OffsetDateTime::from(now))
@@ -151,7 +151,7 @@ impl PgPasswordResetTokens {
         sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM password_reset_tokens AS token \
              JOIN users ON users.id::text = token.user_id \
-             WHERE token.token_hash = $1 AND token.is_used = FALSE AND token.expires_at >= $2)",
+             WHERE token.token_hash = $1::bpchar AND token.is_used = FALSE AND token.expires_at >= $2)",
         )
         .bind(token_hash)
         .bind(OffsetDateTime::from(self.clock.now()))

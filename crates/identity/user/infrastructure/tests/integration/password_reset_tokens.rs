@@ -210,6 +210,31 @@ async fn a_token_is_consumed_once_and_then_refused(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_hash_longer_than_the_stored_one_matches_nothing_in_any_lookup(pool: PgPool) {
+    seed_owners(&pool).await;
+    store(&pool).issue(&issue(1, 'a')).await.unwrap();
+    let overlong = format!("{}b", hash('a'));
+    let mut connection = pool.acquire().await.unwrap();
+    let live = PgPasswordResetTokens::new(pool.clone(), Arc::new(FakeClock::at(at(60))));
+
+    assert!(find(&mut connection, &overlong).await.unwrap().is_none());
+    assert_eq!(
+        consume(&mut connection, &overlong, at(10)).await.unwrap(),
+        None
+    );
+    assert!(
+        !live
+            .is_current(&TokenReference {
+                kind: TokenKind::PasswordReset,
+                hash: overlong,
+            })
+            .await
+            .unwrap()
+    );
+    assert!(find(&mut connection, &hash('a')).await.unwrap().is_some());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn an_unknown_or_expired_token_is_not_consumed_and_the_last_instant_still_counts(
     pool: PgPool,
 ) {
