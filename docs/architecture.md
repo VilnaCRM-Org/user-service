@@ -72,7 +72,7 @@ The service is one image with several roles, started through subcommands of the 
 
 | Dependency | Kind | Used for |
 | --- | --- | --- |
-| PostgreSQL (CloudNativePG) through PgBouncer | required | the only source of truth; the pool keeps a statement cache (`DATABASE_STATEMENT_CACHE_CAPACITY`, default 100) that is safe in transaction mode because PgBouncer 1.21 or later tracks prepared statements (`max_prepared_statements` at least the capacity; `0` turns the cache off) |
+| PostgreSQL (CloudNativePG) through PgBouncer | required | the only source of truth; the pool keeps a statement cache (`DATABASE_STATEMENT_CACHE_CAPACITY`, default 100) that is safe in transaction mode because PgBouncer 1.21 or later tracks prepared statements (`max_prepared_statements` at least the capacity; `0` is refused behind the pooler, where unnamed statements fail with 08P01 and 26000) |
 | Valkey | optional at runtime | cache, sign-in lockout counters and rate-limit fallbacks; the API gateway owns rate limiting |
 | Kafka | required by the relay and the consumer | `user.events.v1`, its retry and dead-letter topics and the notifications topic, fed from the outbox |
 | SMTP | required by `mail-relay` | confirmation, password-reset and e-mail-change messages |
