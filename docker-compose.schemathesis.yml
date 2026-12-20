@@ -18,6 +18,9 @@ services:
     environment:
       APP_ENV: schemathesis
       DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
+      # The key of the service under test (docker-compose.load_test.override.yml), so that the secret of the two-factor
+      # account is encrypted as the service reads it. Test-only key: 32 bytes in base64 (the letter a 32 times).
+      TWO_FACTOR_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
