@@ -224,7 +224,7 @@ export default class InsertUsersUtils {
    * Creates the users that the scenario needs, in the setup stage, and returns them.
    *
    * @param {{withTokens?: boolean, freshEmails?: boolean}} options `withTokens` signs every user in and keeps
-   *   the tokens; `freshEmails` empties the mailbox first and waits until every confirmation mail arrived.
+   *   the tokens; `freshEmails` empties the mailbox first and waits until every confirmation mail arrived and the mailbox is quiet.
    */
   prepareUsers({ withTokens = false, freshEmails = false } = {}) {
     const mails = new MailCatcherUtils(this.utils);
@@ -236,7 +236,7 @@ export default class InsertUsersUtils {
       this.signInUsers(users);
     }
     if (freshEmails) {
-      mails.waitForEmails(users.length, 60);
+      mails.awaitMails(users.length, 'confirmation emails');
     }
 
     return users;
