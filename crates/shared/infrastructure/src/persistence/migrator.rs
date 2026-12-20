@@ -3,6 +3,9 @@
 //! The migrator of sqlx takes an advisory lock for the whole run, and a lock is session state: a
 //! pooler in transaction mode would hand the unlock to another server connection. Migrations
 //! therefore never go through the pooler (`DATABASE_MIGRATION_URL`).
+//!
+//! The detection of a pooler URL lives here and is shared: the migrator refuses it, and the
+//! configuration refuses a statement cache of 0 behind it ([`goes_through_pooler`]).
 
 use sqlx::postgres::PgConnectOptions;
 use std::str::FromStr as _;
@@ -10,9 +13,12 @@ use std::str::FromStr as _;
 /// Every migration of the `migrations/` directory at the workspace root, embedded at compile time.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
-/// The first DNS label of the host names that stand for the pooler: the compose service `pooler`
-/// and the usual `pgbouncer`.
-const POOLER_LABELS: [&str; 2] = ["pooler", "pgbouncer"];
+/// What a DNS label of the host contains when it stands for the pooler: the compose service
+/// `pooler`, the CloudNativePG `<cluster>-pooler-rw` services and the usual `pgbouncer`.
+const POOLER_MARKERS: [&str; 2] = ["pooler", "pgbouncer"];
+
+/// The port PgBouncer listens on by default.
+const POOLER_PORT: u16 = 6432;
 
 /// Why a URL cannot be used to migrate.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -25,17 +31,29 @@ pub enum MigrationUrlError {
     Pooler,
 }
 
-/// Accepts `url` for a migration run when its host is not the pooler.
+/// Whether `url` goes through the pooler: a DNS label of its host contains `pooler` or
+/// `pgbouncer` (in any letter case), or its port is 6432, the port of PgBouncer.
 ///
 /// # Errors
 ///
-/// [`MigrationUrlError::Invalid`] when `url` does not parse, [`MigrationUrlError::Pooler`] when its
-/// host (or the first DNS label of it) is `pooler` or `pgbouncer`, in any letter case.
-pub fn ensure_direct_url(url: &str) -> Result<(), MigrationUrlError> {
+/// [`MigrationUrlError::Invalid`] when `url` does not parse.
+pub fn goes_through_pooler(url: &str) -> Result<bool, MigrationUrlError> {
     let options = PgConnectOptions::from_str(url).map_err(|_error| MigrationUrlError::Invalid)?;
     let host = options.get_host().to_ascii_lowercase();
-    let label = host.split('.').next().unwrap_or_default();
-    if POOLER_LABELS.contains(&label) {
+    let names_pooler = host
+        .split('.')
+        .any(|label| POOLER_MARKERS.iter().any(|marker| label.contains(marker)));
+    Ok(names_pooler || options.get_port() == POOLER_PORT)
+}
+
+/// Accepts `url` for a migration run when it does not go through the pooler.
+///
+/// # Errors
+///
+/// [`MigrationUrlError::Invalid`] when `url` does not parse, [`MigrationUrlError::Pooler`] when
+/// [`goes_through_pooler`] holds for it.
+pub fn ensure_direct_url(url: &str) -> Result<(), MigrationUrlError> {
+    if goes_through_pooler(url)? {
         return Err(MigrationUrlError::Pooler);
     }
     Ok(())
