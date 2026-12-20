@@ -34,7 +34,7 @@ spec:
       terminationGracePeriodSeconds: {{ include "user-service.workerTerminationGracePeriodSeconds" . }}
       containers:
         # The consumer of the domain events: the subscribers run for each message of the events topic.
-        {{- include "user-service.workerContainer" (dict "root" . "name" "consume" "args" (list "consume") "secrets" (include "user-service.consumeSecretEnv" .) "resources" .Values.workers.events.resources "maxConnections" .Values.database.maxConnections.events) | nindent 8 }}
+        {{- include "user-service.workerContainer" (dict "root" . "name" "consume" "args" (list "consume") "secrets" (include "user-service.consumeSecretEnv" .) "resources" .Values.workers.events.resources "maxConnections" .Values.database.maxConnections.events "managementPort" (int .Values.managementPort) "portName" "events-metrics") | nindent 8 }}
       volumes:
         {{- include "user-service.tmpVolume" . | nindent 8 }}
         {{- with .Values.extraVolumes }}

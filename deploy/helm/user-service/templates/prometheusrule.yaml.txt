@@ -3,6 +3,8 @@
 {{- $ns := .Release.Namespace }}
 {{- $svc := include "user-service.metricsName" . }}
 {{- $sel := printf "namespace=%q, service=%q" $ns $svc }}
+{{- /* The background gauges and counters are exported by the workers (PodMonitor), which carry no `service` label. */}}
+{{- $bgSel := printf "namespace=%q" $ns }}
 {{- $web := printf "%s-.*" (include "user-service.webName" .) }}
 {{- $workers := printf "%s-worker-(outbox|events)" (include "user-service.fullname" .) }}
 {{- $budget := $o.slo.errorBudget }}
@@ -119,7 +121,7 @@ spec:
     - name: user-service.background
       rules:
         - alert: UserServiceOutboxBacklog
-          expr: max(user_service_outbox_pending{ {{ $sel }} }) > {{ $o.thresholds.outboxPending }}
+          expr: max(user_service_outbox_pending{ {{ $bgSel }} }) > {{ $o.thresholds.outboxPending }}
           for: 10m
           labels:
             severity: warning
@@ -128,7 +130,7 @@ spec:
             description: "More than {{ $o.thresholds.outboxPending }} outbox messages wait for the relay for 10 minutes."
             runbook_url: {{ $base }}/UserServiceOutboxBacklog.md
         - alert: UserServiceOutboxOldestMessageAge
-          expr: max(user_service_outbox_oldest_age_seconds{ {{ $sel }} }) > {{ $o.thresholds.outboxOldestAgeSeconds }}
+          expr: max(user_service_outbox_oldest_age_seconds{ {{ $bgSel }} }) > {{ $o.thresholds.outboxOldestAgeSeconds }}
           for: 5m
           labels:
             severity: critical
@@ -137,7 +139,7 @@ spec:
             description: "The oldest outbox message has waited more than {{ $o.thresholds.outboxOldestAgeSeconds }} seconds: events reach the other services late."
             runbook_url: {{ $base }}/UserServiceOutboxOldestMessageAge.md
         - alert: UserServiceOutboxPublishFailures
-          expr: sum(increase(user_service_outbox_publish_failures_total{ {{ $sel }} }[10m])) > 0
+          expr: sum(increase(user_service_outbox_publish_failures_total{ {{ $bgSel }} }[10m])) > 0
           for: 10m
           labels:
             severity: warning
@@ -146,7 +148,7 @@ spec:
             description: "Outbox messages failed to publish during the last 10 minutes."
             runbook_url: {{ $base }}/UserServiceOutboxPublishFailures.md
         - alert: UserServiceMailBacklog
-          expr: max(user_service_mail_delivery_backlog{ {{ $sel }} }) > {{ $o.thresholds.mailBacklog }}
+          expr: max(user_service_mail_delivery_backlog{ {{ $bgSel }} }) > {{ $o.thresholds.mailBacklog }}
           for: 15m
           labels:
             severity: warning
@@ -155,7 +157,7 @@ spec:
             description: "More than {{ $o.thresholds.mailBacklog }} mail deliveries wait for the mail relay for 15 minutes."
             runbook_url: {{ $base }}/UserServiceMailBacklog.md
         - alert: UserServiceMailDeliveriesFailed
-          expr: max(user_service_mail_deliveries_failed_unacknowledged{ {{ $sel }} }) > 0
+          expr: max(user_service_mail_deliveries_failed_unacknowledged{ {{ $bgSel }} }) > 0
           for: 15m
           labels:
             severity: warning
@@ -164,7 +166,7 @@ spec:
             description: "Mail deliveries that exhausted their attempts (the dead letters) have not been acknowledged for 15 minutes."
             runbook_url: {{ $base }}/UserServiceMailDeliveriesFailed.md
         - alert: UserServiceEventSubscriberFailures
-          expr: sum by (subscriber) (increase(user_service_event_subscriber_failures_total{ {{ $sel }} }[15m])) > 0
+          expr: sum by (subscriber) (increase(user_service_event_subscriber_failures_total{ {{ $bgSel }} }[15m])) > 0
           for: 15m
           labels:
             severity: warning
