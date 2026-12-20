@@ -122,8 +122,10 @@ export default class MailCatcherUtils {
   }
 
   /**
-   * The first mail of every recipient, oldest first. The relay delivers at least once: a delivery whose lease ran
-   * out under load is sent again with the same token, and the second copy would be a token that is already spent.
+   * The first mail of every recipient, oldest first. A scenario that confirms a password reset makes the service
+   * send a second mail ("Password Reset Confirmed") to the same recipient while other virtual users still read their
+   * list: a list that holds those mails numbers the reset mails differently, and two users then take one token. The
+   * first mail of a recipient is the one that the setup waited for.
    */
   getDistinctMessages() {
     const seen = new Set();
