@@ -55,10 +55,7 @@ impl OutboxStore for ScriptedStore {
             .lock()
             .unwrap()
             .pop()
-            .unwrap_or(Ok(RelayReport {
-                published: 0,
-                failure: None,
-            }))
+            .unwrap_or(Ok(RelayReport::IDLE))
     }
 
     async fn replay(
@@ -103,7 +100,11 @@ fn relay(
 }
 
 fn report(published: usize, failure: Option<MessagingError>) -> RelayReport {
-    RelayReport { published, failure }
+    RelayReport {
+        published,
+        unmarked: 0,
+        failure,
+    }
 }
 
 #[tokio::test]
@@ -152,11 +153,12 @@ async fn a_failed_publication_grows_the_failure_counter_and_keeps_what_was_publi
 #[rstest]
 #[case(2, false, Duration::ZERO)]
 #[case(3, false, Duration::ZERO)]
-#[case(1, false, Duration::from_secs(5))]
+#[case(1, false, Duration::ZERO)]
 #[case(0, false, Duration::from_secs(5))]
 #[case(2, true, Duration::from_secs(5))]
 #[case(1, true, Duration::from_secs(5))]
-fn only_a_full_batch_without_a_failure_is_followed_at_once(
+#[case(0, true, Duration::from_secs(5))]
+fn a_batch_that_published_something_without_a_failure_is_followed_at_once(
     #[case] published: usize,
     #[case] failed: bool,
     #[case] pause: Duration,
@@ -189,7 +191,7 @@ async fn a_store_failure_is_a_round_with_nothing_published() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_full_batch_is_followed_at_once_and_an_empty_one_waits() {
+async fn a_batch_that_published_is_followed_at_once_and_an_empty_one_waits() {
     let store = ScriptedStore::answering(vec![
         Ok(report(2, None)),
         Ok(report(2, None)),
@@ -216,8 +218,8 @@ async fn a_full_batch_is_followed_at_once_and_an_empty_one_waits() {
     drop(stop);
     task.await.unwrap();
 
-    assert_eq!(before_idle, 3);
-    assert_eq!(after_idle, 4);
+    assert_eq!(before_idle, 4);
+    assert_eq!(after_idle, 5);
     assert_eq!(metrics.published_total(), 5);
 }
 
@@ -277,6 +279,67 @@ impl Metrics for Seen {
         _value: f64,
     ) {
     }
+}
+
+#[tokio::test]
+async fn messages_published_but_not_marked_are_counted_and_logged() {
+    let (recorder, _guard) = LogRecorder::install();
+    let store = ScriptedStore::answering(vec![Ok(RelayReport {
+        published: 1,
+        unmarked: 2,
+        failure: None,
+    })]);
+    let (metrics, beats) = (
+        Arc::new(CountingRelayMetrics::default()),
+        Arc::new(Beats::default()),
+    );
+
+    let outcome = relay(&store, &metrics, &beats).run_once().await;
+
+    assert_eq!(outcome.unmarked, 2);
+    assert_eq!(metrics.published_total(), 1);
+    assert_eq!(metrics.lease_lost_total(), 2);
+    assert_eq!(metrics.failures_total(), 0);
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(lines[0].message, "published outbox rows lost their lease");
+    assert_eq!(lines[0].field("count"), Some("2"));
+}
+
+#[test]
+fn a_batch_that_marked_everything_reports_no_lost_lease() {
+    let store = ScriptedStore::answering(Vec::new());
+    let (metrics, beats) = (
+        Arc::new(CountingRelayMetrics::default()),
+        Arc::new(Beats::default()),
+    );
+
+    relay(&store, &metrics, &beats).account(report(2, None));
+
+    assert_eq!(metrics.lease_lost_total(), 0);
+}
+
+#[test]
+fn the_registry_reporter_counts_lost_leases_one_by_one_under_their_own_reason() {
+    let seen = Arc::new(Seen::default());
+    let reporter = RegistryRelayMetrics::new(Arc::<Seen>::clone(&seen));
+
+    reporter.lease_lost(2);
+
+    assert_eq!(
+        *seen.0.lock().unwrap(),
+        [
+            (
+                Counter::OutboxPublishFailures,
+                vec![(Label::Reason, LEASE_LOST_REASON.to_owned())]
+            ),
+            (
+                Counter::OutboxPublishFailures,
+                vec![(Label::Reason, LEASE_LOST_REASON.to_owned())]
+            )
+        ]
+    );
 }
 
 #[test]

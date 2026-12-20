@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -6,10 +7,12 @@ use shared_domain::Clock;
 use shared_domain::port::messaging::{MessagePublisher, MessagingError, OutgoingRecord};
 use shared_domain::port::outbox::{OutboxMessage, OutboxStore as _};
 use shared_domain::value_object::uuid::Uuid;
-use shared_infrastructure::persistence::outbox::{PgOutboxStore, append};
+use shared_infrastructure::persistence::outbox::{OutboxLease, PgOutboxStore, append};
 use shared_infrastructure::persistence::{MIGRATOR, UnitOfWork};
 use sqlx::PgPool;
 use test_support::clock::FakeClock;
+use time::OffsetDateTime;
+use tokio::sync::{Notify, Semaphore};
 
 fn at(seconds: u64) -> std::time::SystemTime {
     UNIX_EPOCH
@@ -62,8 +65,97 @@ fn payloads(recorder: &Recorder) -> Vec<String> {
 }
 
 fn store(pool: &PgPool) -> PgOutboxStore {
-    let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(at(1000)));
+    store_at(pool, 1000)
+}
+
+/// A store whose `published_at` is `seconds`, so that a test can tell which relay marked a row.
+fn store_at(pool: &PgPool, seconds: u64) -> PgOutboxStore {
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(at(seconds)));
     PgOutboxStore::new(pool.clone(), clock)
+}
+
+/// Holds every publish until the test opens the gate, and tells the test when the first one starts.
+#[derive(Debug)]
+struct Gate {
+    entered: Notify,
+    open: Semaphore,
+    records: Mutex<Vec<OutgoingRecord>>,
+}
+
+impl Gate {
+    fn closed() -> Arc<Self> {
+        Arc::new(Self {
+            entered: Notify::new(),
+            open: Semaphore::new(0),
+            records: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn open(&self) {
+        self.open.add_permits(1_000_000);
+    }
+}
+
+#[async_trait]
+impl MessagePublisher for Gate {
+    async fn publish(&self, record: OutgoingRecord) -> Result<(), MessagingError> {
+        self.entered.notify_one();
+        self.open.acquire().await.unwrap().forget();
+        self.records.lock().unwrap().push(record);
+        Ok(())
+    }
+}
+
+/// Publishes after a pause, so that a batch outlasts a short lease.
+#[derive(Debug)]
+struct Slow(Duration, Recorder);
+
+#[async_trait]
+impl MessagePublisher for Slow {
+    async fn publish(&self, record: OutgoingRecord) -> Result<(), MessagingError> {
+        tokio::time::sleep(self.0).await;
+        self.1.publish(record).await
+    }
+}
+
+async fn seed(pool: &PgPool, messages: &[OutboxMessage]) {
+    let mut work = UnitOfWork::begin(pool).await.unwrap();
+    append(work.connection(), messages).await.unwrap();
+    work.commit().await.unwrap();
+}
+
+/// Ends the lease of every claimed row, as a clock that ran past it would.
+async fn let_every_lease_run_out(pool: &PgPool) {
+    sqlx::query(
+        "UPDATE outbox_messages SET claimed_until = now() - interval '1 second' \
+         WHERE claim_token IS NOT NULL",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn claimed(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox_messages WHERE claim_token IS NOT NULL OR claimed_until IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn published_at(pool: &PgPool) -> Vec<Option<OffsetDateTime>> {
+    sqlx::query_scalar("SELECT published_at FROM outbox_messages ORDER BY position")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+fn keyed(number: u128, key: &str) -> OutboxMessage {
+    OutboxMessage {
+        key: key.to_owned(),
+        ..message(number, u64::try_from(number).unwrap())
+    }
 }
 
 async fn count(pool: &PgPool, filter: &str) -> i64 {
@@ -238,4 +330,338 @@ async fn a_replay_without_the_table_reports_a_store_failure(pool: PgPool) {
         .await;
 
     assert!(outcome.is_err());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_failing_broker_gives_back_the_claim_on_the_rows_it_did_not_reach(pool: PgPool) {
+    seed(&pool, &[message(1, 0), message(2, 1), message(3, 2)]).await;
+    let down = Recorder {
+        fail_on: Some(r#"{"n":2}"#.to_owned()),
+        ..Recorder::default()
+    };
+
+    let report = store(&pool).relay_batch(10, &down).await.unwrap();
+
+    assert_eq!(report.published, 1);
+    assert_eq!(report.unmarked, 0);
+    assert_eq!(claimed(&pool).await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_claimed_row_is_not_taken_by_another_relay_until_its_lease_runs_out(pool: PgPool) {
+    seed(&pool, &[message(1, 0), message(2, 1)]).await;
+    let stalled = Gate::closed();
+    let first = {
+        let (store, gate) = (store(&pool), Arc::clone(&stalled));
+        tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
+    };
+    stalled.entered.notified().await;
+    let second = Recorder::default();
+
+    let during = store(&pool).relay_batch(10, &second).await.unwrap();
+    let_every_lease_run_out(&pool).await;
+    let after = store(&pool).relay_batch(10, &second).await.unwrap();
+    first.abort();
+
+    assert_eq!(during.published, 0);
+    assert_eq!(payloads(&second), [r#"{"n":1}"#, r#"{"n":2}"#]);
+    assert_eq!(after.published, 2);
+    assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_relay_that_lost_its_lease_cannot_mark_the_rows_another_relay_claimed(pool: PgPool) {
+    seed(&pool, &[message(1, 0), message(2, 1), message(3, 2)]).await;
+    let stalled = Gate::closed();
+    let slow = {
+        let (store, gate) = (store_at(&pool, 1000), Arc::clone(&stalled));
+        tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
+    };
+    stalled.entered.notified().await;
+    let_every_lease_run_out(&pool).await;
+    let takeover = Recorder::default();
+    let second = store_at(&pool, 2000)
+        .relay_batch(10, &takeover)
+        .await
+        .unwrap();
+
+    stalled.open();
+    let first = slow.await.unwrap().unwrap();
+
+    assert_eq!(second.published, 3);
+    assert_eq!(first.published, 0);
+    assert_eq!(first.unmarked, 3);
+    assert_eq!(first.failure, None);
+    assert_eq!(stalled.records.lock().unwrap().len(), 3);
+    let marked_by_second = Some(OffsetDateTime::from(at(2000)));
+    assert_eq!(published_at(&pool).await, vec![marked_by_second; 3]);
+    assert_eq!(claimed(&pool).await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_relay_whose_lease_ran_out_but_whose_rows_nobody_took_still_marks_them(pool: PgPool) {
+    seed(&pool, &[message(1, 0)]).await;
+    let stalled = Gate::closed();
+    let slow = {
+        let short = store(&pool).with_lease(OutboxLease {
+            duration: Duration::from_millis(300),
+            publish_timeout: Duration::from_millis(100),
+        });
+        let gate = Arc::clone(&stalled);
+        tokio::spawn(async move { short.relay_batch(10, gate.as_ref()).await })
+    };
+    stalled.entered.notified().await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let expired: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox_messages WHERE claimed_until < now() AND published_at IS NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    stalled.open();
+    let report = slow.await.unwrap().unwrap();
+
+    assert_eq!(expired, 1);
+    assert_eq!(report.published, 1);
+    assert_eq!(report.unmarked, 0);
+    assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_claim_whose_expiry_changed_is_not_marked(pool: PgPool) {
+    seed(&pool, &[message(1, 0)]).await;
+    let stalled = Gate::closed();
+    let slow = {
+        let (store, gate) = (store(&pool), Arc::clone(&stalled));
+        tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
+    };
+    stalled.entered.notified().await;
+    sqlx::query("UPDATE outbox_messages SET claimed_until = claimed_until + interval '1 hour'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    stalled.open();
+    let report = slow.await.unwrap().unwrap();
+
+    assert_eq!(report.published, 0);
+    assert_eq!(report.unmarked, 1);
+    assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_rows_of_one_key_go_out_one_per_batch_in_order_while_other_keys_go_with_them(
+    pool: PgPool,
+) {
+    seed(
+        &pool,
+        &[
+            keyed(1, "a"),
+            keyed(2, "a"),
+            keyed(3, "b"),
+            keyed(4, "a"),
+            keyed(5, "b"),
+        ],
+    )
+    .await;
+    let recorder = Recorder::default();
+    let relay = store(&pool);
+
+    let first = relay.relay_batch(10, &recorder).await.unwrap();
+    let second = relay.relay_batch(10, &recorder).await.unwrap();
+    let third = relay.relay_batch(10, &recorder).await.unwrap();
+    let fourth = relay.relay_batch(10, &recorder).await.unwrap();
+
+    assert_eq!(
+        [
+            first.published,
+            second.published,
+            third.published,
+            fourth.published
+        ],
+        [2, 2, 1, 0]
+    );
+    let order: Vec<String> = payloads(&recorder);
+    assert_eq!(
+        order,
+        [
+            r#"{"n":1}"#,
+            r#"{"n":3}"#,
+            r#"{"n":2}"#,
+            r#"{"n":5}"#,
+            r#"{"n":4}"#
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_row_is_not_claimed_while_an_earlier_row_of_its_key_is_claimed_and_unpublished(
+    pool: PgPool,
+) {
+    seed(&pool, &[keyed(1, "a"), keyed(2, "a"), keyed(3, "b")]).await;
+    let stalled = Gate::closed();
+    let holder = {
+        let (store, gate) = (store(&pool), Arc::clone(&stalled));
+        tokio::spawn(async move { store.relay_batch(1, gate.as_ref()).await })
+    };
+    stalled.entered.notified().await;
+    let other = Recorder::default();
+
+    let while_leased = store(&pool).relay_batch(10, &other).await.unwrap();
+    let_every_lease_run_out(&pool).await;
+    let after_expiry = store(&pool).relay_batch(10, &other).await.unwrap();
+    holder.abort();
+
+    assert_eq!(while_leased.published, 1);
+    assert_eq!(payloads(&other)[0], r#"{"n":3}"#);
+    assert_eq!(after_expiry.published, 1);
+    assert_eq!(payloads(&other)[1], r#"{"n":1}"#);
+    assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn concurrent_relays_never_publish_a_row_twice_within_a_lease(pool: PgPool) {
+    let messages: Vec<OutboxMessage> = (1..=120).map(|number| message(number, 0)).collect();
+    seed(&pool, &messages).await;
+    let recorder = Arc::new(Recorder::default());
+    let relays: Vec<_> = (0..4)
+        .map(|_| {
+            let (store, recorder) = (store(&pool), Arc::clone(&recorder));
+            tokio::spawn(async move {
+                loop {
+                    let report = store.relay_batch(7, recorder.as_ref()).await.unwrap();
+                    if report.published == 0 {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+        })
+        .collect();
+    for relay in relays {
+        relay.await.unwrap();
+    }
+
+    let published = payloads(&recorder);
+    let distinct: BTreeSet<&String> = published.iter().collect();
+    assert_eq!(published.len(), 120);
+    assert_eq!(distinct.len(), 120);
+    assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_batch_stops_when_the_lease_left_no_longer_covers_a_publish_and_gives_the_rest_back(
+    pool: PgPool,
+) {
+    seed(
+        &pool,
+        &[message(1, 0), message(2, 1), message(3, 2), message(4, 3)],
+    )
+    .await;
+    let short = store(&pool).with_lease(OutboxLease {
+        duration: Duration::from_millis(900),
+        publish_timeout: Duration::from_millis(300),
+    });
+    let slow = Slow(Duration::from_millis(350), Recorder::default());
+
+    let report = short.relay_batch(10, &slow).await.unwrap();
+
+    assert_eq!(report.published, 2);
+    assert_eq!(report.unmarked, 0);
+    assert_eq!(report.failure, None);
+    assert_eq!(payloads(&slow.1), [r#"{"n":1}"#, r#"{"n":2}"#]);
+    assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 2);
+    assert_eq!(claimed(&pool).await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_claim_leaves_no_transaction_open_while_the_broker_is_stalled(pool: PgPool) {
+    seed(&pool, &[message(1, 0)]).await;
+    let stalled = Gate::closed();
+    let holder = {
+        let (store, gate) = (store(&pool), Arc::clone(&stalled));
+        tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
+    };
+    stalled.entered.notified().await;
+
+    let idle_in_transaction: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity \
+         WHERE datname = current_database() AND state LIKE 'idle in transaction%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let holding_the_horizon: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity \
+         WHERE datname = current_database() AND pid <> pg_backend_pid() \
+         AND (backend_xid IS NOT NULL OR backend_xmin IS NOT NULL)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    stalled.open();
+    holder.await.unwrap().unwrap();
+
+    assert_eq!(idle_in_transaction, 0);
+    assert_eq!(holding_the_horizon, 0);
+}
+
+const CLAIM_COLUMNS: &str = "SELECT column_name::text, data_type::text, is_nullable::text \
+    FROM information_schema.columns \
+    WHERE table_schema = current_schema() AND table_name = 'outbox_messages' \
+    AND column_name IN ('claim_token', 'claimed_until') ORDER BY column_name";
+
+const UNSENT_KEY_INDEX: &str = "SELECT pg_get_indexdef(index.indexrelid) FROM pg_index AS index \
+    JOIN pg_class AS relation ON relation.oid = index.indexrelid \
+    WHERE relation.relname = 'outbox_messages_unsent_key_idx' AND index.indisvalid";
+
+#[sqlx::test(migrations = false)]
+async fn the_claim_migrations_apply_and_revert_cleanly(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let columns: Vec<(String, String, String)> = sqlx::query_as(CLAIM_COLUMNS)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let index: Vec<String> = sqlx::query_scalar(UNSENT_KEY_INDEX)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+    MIGRATOR.undo(&pool, 20_271_221_000_100).await.unwrap();
+    let columns_after_revert: Vec<(String, String, String)> = sqlx::query_as(CLAIM_COLUMNS)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let index_after_revert: Vec<String> = sqlx::query_scalar(UNSENT_KEY_INDEX)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    MIGRATOR.run(&pool).await.unwrap();
+    let index_again: Vec<String> = sqlx::query_scalar(UNSENT_KEY_INDEX)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        columns,
+        [
+            (
+                "claim_token".to_owned(),
+                "uuid".to_owned(),
+                "YES".to_owned()
+            ),
+            (
+                "claimed_until".to_owned(),
+                "timestamp with time zone".to_owned(),
+                "YES".to_owned()
+            )
+        ]
+    );
+    assert_eq!(index.len(), 1);
+    assert!(index[0].contains("(record_key, \"position\")"));
+    assert!(index[0].contains("WHERE (published_at IS NULL)"));
+    assert_eq!(columns_after_revert, Vec::<(String, String, String)>::new());
+    assert_eq!(index_after_revert, Vec::<String>::new());
+    assert_eq!(index_again, index);
 }

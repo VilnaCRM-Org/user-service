@@ -112,6 +112,7 @@ pub(super) fn check(collector: &mut Collector, config: &mut Config) {
         cors_origin(collector, &config.app.cors_allow_origin);
     }
     timeouts(collector, config);
+    outbox_lease(collector, &config.kafka);
 }
 
 /// What `outbox-relay`, `consume`, `reap`, `redrive` and `replay-outbox` hold: the same rules as
@@ -122,6 +123,7 @@ pub(super) fn check_worker(
     database_url: &str,
     (kafka, avatars): (&KafkaSettings, &AvatarsSettings),
 ) {
+    outbox_lease(collector, kafka);
     if app_env == AppEnv::Prod {
         let secrets: Vec<_> = kafka_secret(kafka)
             .into_iter()
@@ -483,6 +485,17 @@ fn timeouts(collector: &mut Collector, config: &Config) {
         collector.reject(
             "HTTP_REQUEST_TIMEOUT",
             "must be longer than HEALTH_PROBE_TIMEOUT",
+        );
+    }
+}
+
+/// The lease on claimed outbox rows must outlast a publish: a publish that the delivery timeout
+/// still allows must end before the lease does, or another relay could claim the row meanwhile.
+fn outbox_lease(collector: &mut Collector, kafka: &KafkaSettings) {
+    if kafka.outbox_lease <= kafka.delivery_timeout {
+        collector.reject(
+            "OUTBOX_LEASE_MS",
+            "must be longer than KAFKA_DELIVERY_TIMEOUT_MS",
         );
     }
 }

@@ -1,0 +1,11 @@
+-- no-transaction
+-- The per-key guard of the claim: a row is claimable only when no row of the same `record_key` with a lower position
+-- is unpublished (`NOT EXISTS (SELECT 1 FROM outbox_messages e WHERE e.record_key = o.record_key AND e.position <
+-- o.position AND e.published_at IS NULL)`). The partial index holds only the unpublished rows, in the order of the
+-- probe, so each guard is one index probe over a handful of entries and the index stays as small as the backlog; the
+-- claim itself reads the rows in order of position through `outbox_messages_pending_idx`.
+-- The marker on the first line makes sqlx run the file outside a transaction, which CREATE INDEX CONCURRENTLY needs
+-- (it takes SHARE UPDATE EXCLUSIVE and blocks neither reads nor the inserts of the registrations). One statement per
+-- file: sqlx sends a no-transaction file as one simple query, and several statements would make it an implicit
+-- transaction. A build that fails leaves an INVALID index, which IF NOT EXISTS would then skip: drop it before a retry.
+CREATE INDEX CONCURRENTLY IF NOT EXISTS outbox_messages_unsent_key_idx ON outbox_messages (record_key, position) WHERE published_at IS NULL;

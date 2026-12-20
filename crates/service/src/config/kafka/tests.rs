@@ -38,6 +38,14 @@ fn the_outbox_variables_default_to_a_hundred_rows_and_a_second() {
 }
 
 #[test]
+fn the_outbox_lease_defaults_to_thirty_seconds_and_outlasts_the_delivery_timeout() {
+    let parsed = settings(&[]);
+
+    assert_eq!(parsed.outbox_lease, Duration::from_secs(30));
+    assert!(parsed.outbox_lease > parsed.delivery_timeout);
+}
+
+#[test]
 fn ssl_needs_no_credentials() {
     let client = settings(&[("KAFKA_SECURITY_PROTOCOL", "ssl")])
         .client()

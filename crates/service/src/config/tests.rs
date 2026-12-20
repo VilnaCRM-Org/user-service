@@ -487,6 +487,52 @@ fn the_request_timeout_must_exceed_the_probe_timeout() {
     assert!(Config::from_args(timeouts("2s", "2s", "3s", "3001ms")).is_ok());
 }
 
+fn with_lease(lease: &str, delivery: &str) -> ServeArgs {
+    ServeArgs {
+        kafka: KafkaArgs {
+            outbox_lease: some(lease),
+            delivery_timeout: some(delivery),
+            ..valid().kafka
+        },
+        ..valid()
+    }
+}
+
+#[test]
+fn the_outbox_lease_must_outlast_the_delivery_timeout() {
+    let reported = [(
+        "OUTBOX_LEASE_MS",
+        "must be longer than KAFKA_DELIVERY_TIMEOUT_MS".to_owned(),
+    )];
+
+    assert_eq!(problems(with_lease("5000", "5000")), reported);
+    assert_eq!(problems(with_lease("4999", "5000")), reported);
+    assert!(Config::from_args(with_lease("5001", "5000")).is_ok());
+    assert!(Config::from_args(valid()).is_ok());
+}
+
+#[test]
+fn an_outbox_lease_of_zero_is_refused() {
+    assert_eq!(variables(with_lease("0", "5000")), ["OUTBOX_LEASE_MS"]);
+}
+
+#[test]
+fn a_worker_refuses_an_outbox_lease_that_does_not_outlast_the_delivery_timeout() {
+    let args = WorkerArgs {
+        kafka: KafkaArgs {
+            outbox_lease: some("5000"),
+            ..KafkaArgs::default()
+        },
+        ..worker_with(ManagementArgs::default())
+    };
+
+    let errors = WorkerSettings::from_args(&args).err().unwrap();
+
+    assert_eq!(errors.problems().len(), 1);
+    assert_eq!(errors.problems()[0].variable, "OUTBOX_LEASE_MS");
+    assert!(WorkerSettings::from_args(&worker_with(ManagementArgs::default())).is_ok());
+}
+
 #[rstest]
 #[case::zero("0s")]
 #[case::bare_zero("0")]
