@@ -12,7 +12,7 @@ Related documents: [`test-plan.md`](test-plan.md), [`test-cases.md`](test-cases.
 
 1. Show that the running service (the production image or binary, with real PostgreSQL, Valkey, Kafka, SMTP, an object
    store and the flag service) behaves as the contract and the PHP parity features say.
-2. Find behaviour that the repository's own suites (unit, integration, the 876 Gherkin scenarios, Schemathesis, k6)
+2. Find behaviour that the repository's own suites (unit, integration, the 877 Gherkin scenarios, Schemathesis, k6)
    do not detect: inconsistent answers between similar endpoints and between REST and GraphQL, leaking error bodies,
    wrong headers or cookie attributes, timing differences, races, replays, odd-input 5xx, duplicated or missing events
    and mails.
@@ -54,7 +54,7 @@ Related documents: [`test-plan.md`](test-plan.md), [`test-cases.md`](test-cases.
 | --- | --- | --- |
 | Unit | Repository (`make unit-tests`, 100 % line and function coverage) | New failing unit test for every fix, written before the fix. |
 | Integration (real PostgreSQL, Valkey) | Repository | New integration test where a fix touches persistence. |
-| Acceptance (Gherkin, 876 scenarios) | Repository (`make e2e-tests`) | Must stay green; used as the PHP parity oracle. |
+| Acceptance (Gherkin, 877 scenarios) | Repository (`make e2e-tests`) | Must stay green; used as the PHP parity oracle. |
 | System (black box, running stack) | This pass | A scripted Python harness (`tests/qa/`) drives the real stack through HTTP: functional, negative, security, concurrency and resilience cases. |
 | Contract | Repository (Schemathesis, `oasdiff`, GraphQL diff) | Every response of the system level is also validated against the OpenAPI response schema of its operation. |
 
@@ -119,7 +119,7 @@ equivalence and contract cases; areas below 9 get the equivalence and contract c
   recorded in `test-report.md`.
 - No open defect of severity S1 or S2 that is not either fixed or explicitly reported (with the reason it was not fixed).
 - Every fix has a test that failed before the fix and passes after it.
-- Before each push: `make lint-code`, `make lint-rustdoc`, `make architecture`, `make routes-drift`, `make validate-contract-snapshots` (when the contract changed), `make tests-with-coverage` (100 % lines and functions) and `make e2e-tests` (all 876 scenarios) pass.
+- Before each push: `make lint-code`, `make lint-rustdoc`, `make architecture`, `make routes-drift`, `make validate-contract-snapshots` (when the contract changed), `make tests-with-coverage` (100 % lines and functions) and `make e2e-tests` (all 877 scenarios) pass.
 - Gaps (what was not tested and why) are listed in the report.
 - This QA pass is one of the exit criteria of the pull request, not all of them: the requirements still open in the
   requirement matrix (FR-7, FR-50, FR-52, NFR-2) and the mutation run of the final head are tracked in
