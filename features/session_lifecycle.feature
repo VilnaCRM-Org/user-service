@@ -238,6 +238,7 @@ Feature: Session Lifecycle and Observability
     And I store the access token from the response
     And I am authenticated with the stored access token
     And user "lifecycle-recovery@test.com" has completed high-trust re-auth within 5 minutes
+    And sending empty body
     When POST request is send to "/api/2fa/recovery-codes"
     Then the response status code should be 200
     And the response should contain 8 recovery codes
