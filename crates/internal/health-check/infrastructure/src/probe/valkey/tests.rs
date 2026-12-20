@@ -70,6 +70,10 @@ impl KeyValueStore for Reading {
     async fn delete(&self, _key: &str) -> Result<bool, KeyValueError> {
         unavailable()
     }
+
+    async fn delete_many(&self, _keys: &[String]) -> Result<u64, KeyValueError> {
+        unavailable()
+    }
 }
 
 #[tokio::test]

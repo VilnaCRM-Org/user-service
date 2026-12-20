@@ -131,6 +131,11 @@ impl MailRenderer for Renderer {
 struct Transport {
     answer: Result<(), DeliveryFailure>,
     sent: Mutex<Vec<String>>,
+    /// How long one send takes.
+    delay: Duration,
+    active: AtomicUsize,
+    /// The most sends that were under way at once.
+    peak: AtomicUsize,
 }
 
 impl Transport {
@@ -138,6 +143,9 @@ impl Transport {
         Self {
             answer,
             sent: Mutex::default(),
+            delay: Duration::ZERO,
+            active: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
         }
     }
 }
@@ -145,6 +153,10 @@ impl Transport {
 #[async_trait::async_trait]
 impl MailTransport for Transport {
     async fn send(&self, mail: &RenderedMail) -> Result<(), DeliveryFailure> {
+        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(active, Ordering::SeqCst);
+        tokio::time::sleep(self.delay).await;
+        self.active.fetch_sub(1, Ordering::SeqCst);
         self.sent
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -207,8 +219,24 @@ fn rig(
     renders: bool,
     answer: Result<(), DeliveryFailure>,
 ) -> Rig {
+    rig_with(
+        store,
+        currency,
+        renders,
+        Transport::answering(answer),
+        MailRelaySettings::default(),
+    )
+}
+
+fn rig_with(
+    store: Store,
+    currency: Result<bool, CurrencyError>,
+    renders: bool,
+    transport: Transport,
+    settings: MailRelaySettings,
+) -> Rig {
     let store = Arc::new(store);
-    let transport = Arc::new(Transport::answering(answer));
+    let transport = Arc::new(transport);
     let beats = Arc::new(Beats::default());
     let relay = MailRelay::new(
         MailRelayPorts {
@@ -218,7 +246,7 @@ fn rig(
             transport: Arc::<Transport>::clone(&transport),
             heartbeat: Arc::<Beats>::clone(&beats),
         },
-        MailRelaySettings::default(),
+        settings,
     );
     Rig {
         store,
@@ -467,4 +495,118 @@ async fn the_loop_works_until_told_to_stop_and_waits_only_when_idle() {
     // One delivery, then idle rounds 5 s apart: at 0 s, 5 s and 10 s.
     assert_eq!(sent(&rig), 1);
     assert_eq!(rig.beats.0.load(Ordering::Relaxed), 4);
+}
+
+/// A store that holds `count` due deliveries.
+fn due(count: usize) -> Store {
+    Store {
+        claims: Mutex::new((0..count).map(|_| Ok(Some(claim(1, 0, true)))).collect()),
+        ..Store::default()
+    }
+}
+
+fn slow_rig(count: usize, concurrency: usize, delay: Duration) -> Rig {
+    rig_with(
+        due(count),
+        Ok(true),
+        true,
+        Transport {
+            delay,
+            ..Transport::answering(Ok(()))
+        },
+        MailRelaySettings {
+            concurrency,
+            ..MailRelaySettings::default()
+        },
+    )
+}
+
+fn peak(rig: &Rig) -> usize {
+    rig.transport.peak.load(Ordering::SeqCst)
+}
+
+#[rstest]
+#[case(4, 4, 4)]
+#[case(4, 2, 2)]
+#[case(4, 1, 1)]
+#[case(4, 0, 1)]
+#[tokio::test(start_paused = true)]
+async fn deliveries_are_settled_together_up_to_the_concurrency(
+    #[case] count: usize,
+    #[case] concurrency: usize,
+    #[case] expected_peak: usize,
+) {
+    let rig = slow_rig(count, concurrency, Duration::from_secs(1));
+
+    rig.relay
+        .run(tokio::time::sleep(Duration::from_secs(30)))
+        .await;
+
+    assert_eq!(sent(&rig), count);
+    assert_eq!(peak(&rig), expected_peak);
+    assert_eq!(
+        rig.store
+            .calls()
+            .iter()
+            .filter(|call| *call == "sent")
+            .count(),
+        count
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_relay_that_settles_together_takes_the_time_of_one_mail_per_batch() {
+    let rig = slow_rig(8, 8, Duration::from_secs(1));
+    let started = tokio::time::Instant::now();
+    let done = Arc::new(Mutex::new(None));
+    let marker = Arc::clone(&done);
+
+    rig.relay
+        .run(async move {
+            // Stop as soon as the eight mails are recorded: one second of sending, not eight.
+            tokio::time::sleep(Duration::from_millis(1_500)).await;
+            *marker.lock().unwrap_or_else(PoisonError::into_inner) = Some(started.elapsed());
+        })
+        .await;
+
+    assert_eq!(sent(&rig), 8);
+    assert!(
+        done.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_waits_for_the_deliveries_in_flight_and_claims_no_more() {
+    let rig = slow_rig(3, 1, Duration::from_secs(10));
+
+    rig.relay
+        .run(tokio::time::sleep(Duration::from_secs(1)))
+        .await;
+
+    // The first mail was under way at the stop: it is sent and recorded, the others stay due.
+    assert_eq!(sent(&rig), 1);
+    assert_eq!(
+        rig.store.calls(),
+        vec!["renew".to_owned(), "sent".to_owned()]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failing_claim_waits_the_idle_time_and_asks_again() {
+    let store = Store {
+        claims: Mutex::new(VecDeque::from([
+            Err(MailStoreError),
+            Ok(Some(claim(1, 0, true))),
+        ])),
+        ..Store::default()
+    };
+    let rig = rig(store, Ok(true), true, Ok(()));
+
+    rig.relay
+        .run(tokio::time::sleep(Duration::from_secs(6)))
+        .await;
+
+    assert_eq!(sent(&rig), 1);
 }

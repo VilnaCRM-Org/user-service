@@ -3,7 +3,8 @@
 //! Spending a code is one conditional `UPDATE` of `used_at`, and advancing the time step is one
 //! conditional `UPDATE` of `last_accepted_totp_timestep`: of several parallel attempts with the
 //! same code, the affected-row count is 1 for exactly one of them. Replacing a batch is one
-//! transaction, which `PgBouncer` in transaction mode keeps on one server connection.
+//! statement (a data-modifying CTE that deletes the old rows and inserts the new ones from arrays),
+//! so it is atomic on its own and costs one round trip through `PgBouncer`.
 
 use std::time::SystemTime;
 
@@ -27,9 +28,8 @@ impl PgTwoFactorStore {
     }
 
     async fn replace(&self, user_id: &str, codes: &[RecoveryCode]) -> Result<(), sqlx::Error> {
-        let mut transaction = self.pool.begin().await?;
-        replace_on(&mut transaction, user_id, codes).await?;
-        transaction.commit().await
+        let mut connection = self.pool.acquire().await?;
+        replace_on(&mut connection, user_id, codes).await
     }
 
     async fn find(&self, user_id: &str) -> Result<Vec<RecoveryCode>, sqlx::Error> {
@@ -88,8 +88,10 @@ impl PgTwoFactorStore {
     }
 }
 
-/// Replaces the codes of `user_id` by `codes` on `connection`, so that the replacement can share
-/// the transaction of the change that asks for it.
+/// Replaces the codes of `user_id` by `codes` on `connection`, in one statement.
+///
+/// The old rows are deleted and every new row is inserted from arrays in the same snapshot, so the
+/// replacement can share the transaction of the change that asks for it.
 ///
 /// # Errors
 ///
@@ -99,20 +101,25 @@ pub async fn replace_on(
     user_id: &str,
     codes: &[RecoveryCode],
 ) -> Result<(), sqlx::Error> {
-    delete_on(connection, user_id).await?;
-    for code in codes {
-        sqlx::query(
-            "INSERT INTO recovery_codes (id, user_id, code_hash, used_at) \
-             VALUES ($1, $2, $3, $4)",
-        )
-        .bind(&code.id)
-        .bind(user_id)
-        .bind(&code.code_hash)
-        .bind(code.used_at.map(OffsetDateTime::from))
-        .execute(&mut *connection)
-        .await?;
-    }
-    Ok(())
+    let ids: Vec<&str> = codes.iter().map(|code| code.id.as_str()).collect();
+    let hashes: Vec<&str> = codes.iter().map(|code| code.code_hash.as_str()).collect();
+    let used: Vec<Option<OffsetDateTime>> = codes
+        .iter()
+        .map(|code| code.used_at.map(OffsetDateTime::from))
+        .collect();
+    sqlx::query(
+        "WITH removed AS (DELETE FROM recovery_codes WHERE user_id = $1) \
+         INSERT INTO recovery_codes (id, user_id, code_hash, used_at) \
+         SELECT id, $1::varchar, code_hash, used_at \
+         FROM unnest($2::varchar[], $3::text[], $4::timestamptz[]) AS new(id, code_hash, used_at)",
+    )
+    .bind(user_id)
+    .bind(&ids)
+    .bind(&hashes)
+    .bind(&used)
+    .execute(connection)
+    .await
+    .map(|_replaced| ())
 }
 
 /// Deletes the codes of `user_id` on `connection` and answers how many there were.

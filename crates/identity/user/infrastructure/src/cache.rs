@@ -59,10 +59,8 @@ impl CachedUserRepository {
         }
         keys.sort();
         keys.dedup();
-        for key in keys {
-            let removed = self.store.delete(&key).await;
-            open(removed, false);
-        }
+        let removed = self.store.delete_many(&keys).await;
+        open(removed, 0);
     }
 
     async fn write(&self, user: &User) -> Result<SavedUser, UserRepositoryError> {

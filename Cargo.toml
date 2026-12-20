@@ -72,6 +72,7 @@ kamadak-exif = "0.6.2"
 # SMTP over rustls with aws-lc-rs, never native-tls or openssl; the message is composed in `shared-infrastructure` (the `builder` feature needs the 0BSD `quoted_printable`).
 lettre = { version = "0.11.26", default-features = false, features = [
     "builder",
+    "pool",
     "smtp-transport",
     "tokio1",
     "tokio1-rustls",

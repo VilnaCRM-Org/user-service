@@ -12,18 +12,15 @@ const scenarioUtils = new ScenarioUtils(utils, scenarioName);
 const insertUsersUtils = new InsertUsersUtils(utils, scenarioName);
 const mailCatcherUtils = new MailCatcherUtils(utils);
 
-let users = [];
-
 export const options = scenarioUtils.getOptions();
 
 export function setup() {
-  return { users: insertUsersUtils.prepareUsers({ withTokens: true }) };
+  return { users: insertUsersUtils.prepareCompactUsers() };
 }
 
 export default function getCurrentUser(data) {
-  users = data.users;
-  const user = insertUsersUtils.pickUserForProfile(
-    users,
+  const user = insertUsersUtils.pickCompactUserForProfile(
+    data.users,
     exec.scenario.name,
     exec.scenario.iterationInTest
   );

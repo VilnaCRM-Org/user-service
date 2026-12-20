@@ -6,6 +6,7 @@ use user_domain::access_token::Principal;
 use user_domain::user::UserRepository;
 
 use super::access::{owns, user_role};
+use super::request_user::RequestUser;
 use super::view::{AvatarUrls, UserView};
 use crate::error::UserReadError;
 
@@ -51,12 +52,18 @@ impl UserReader {
 
     /// The record of the caller, or `None` when the account no longer exists.
     ///
+    /// An authenticated request has the account that its session gate loaded; it is used instead
+    /// of a second read of the same row.
+    ///
     /// # Errors
     ///
     /// [`UserReadError::Forbidden`] for a caller without `ROLE_USER`;
     /// [`UserReadError::Unavailable`] when the store fails.
     pub async fn own(&self, caller: Option<&Principal>) -> Result<Option<UserView>, UserReadError> {
         let principal = user_role(caller).ok_or(UserReadError::Forbidden)?;
+        if let Some(user) = RequestUser::loaded_for(principal.subject()) {
+            return Ok(Some(UserView::of(&user, caller, &self.avatars)));
+        }
         let found = self
             .users
             .find_by_id(principal.subject())

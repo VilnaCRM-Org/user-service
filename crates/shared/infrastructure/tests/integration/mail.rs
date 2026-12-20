@@ -332,3 +332,37 @@ async fn a_lease_longer_than_the_calendar_ends_at_the_epoch(pool: PgPool) {
 
     assert!(claim.is_some());
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_intent_takes_the_record_key_of_the_outbox_row_of_its_event_when_that_row_exists(
+    pool: PgPool,
+) {
+    sqlx::query(
+        "INSERT INTO outbox_messages (id, topic, record_key, event_type, payload, occurred_at) \
+         VALUES ($1, 'user.events.v1', 'user-7', 'UserRegistered', '{}', now())",
+    )
+    .bind(uuid::Uuid::from_u128(1))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    write(
+        &pool,
+        &clock(),
+        &[intent(1, "primary", false), intent(2, "primary", false)],
+    )
+    .await;
+
+    let keys: Vec<(uuid::Uuid, Option<String>)> =
+        sqlx::query_as("SELECT event_id, record_key FROM mail_deliveries ORDER BY event_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        keys,
+        vec![
+            (uuid::Uuid::from_u128(1), Some("user-7".to_owned())),
+            (uuid::Uuid::from_u128(2), None),
+        ]
+    );
+}

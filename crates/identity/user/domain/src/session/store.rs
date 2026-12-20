@@ -111,6 +111,54 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
         now: SystemTime,
     ) -> Result<Option<RefreshToken>, SessionStoreError>;
 
+    /// The refresh token whose secret has the SHA-256 `token_hash`, unless it ended before `now`,
+    /// together with its session, unless that ended before `now` too; `None` when either is
+    /// missing. A rotated, revoked or revoked-session pair is returned: the caller judges it.
+    ///
+    /// The provided body reads the two rows one after the other; a store may answer in one
+    /// round trip.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionStoreError`] when the store fails.
+    async fn find_refresh_token_with_session(
+        &self,
+        token_hash: &str,
+        now: SystemTime,
+    ) -> Result<Option<(RefreshToken, Session)>, SessionStoreError> {
+        let Some(token) = self.find_refresh_token(token_hash, now).await? else {
+            return Ok(None);
+        };
+        let session = self.find_session(&token.session_id, now).await?;
+        Ok(session.map(|session| (token, session)))
+    }
+
+    /// Rotates the token `old_token_hash` as [`Self::mark_rotated_if_active`] does and, only if this
+    /// call won, stores `new_token` and supersedes every other active token of its session as
+    /// [`Self::supersede_active`] does; answers whether this call won. Of several parallel calls for
+    /// one token exactly one answers `true` and stores a token.
+    ///
+    /// The provided body runs the three writes one after the other; a store may run them as one
+    /// statement.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionStoreError`] when the store fails.
+    async fn rotate_refresh_token(
+        &self,
+        old_token_hash: &str,
+        new_token: &RefreshToken,
+        at: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        if !self.mark_rotated_if_active(old_token_hash, at).await? {
+            return Ok(false);
+        }
+        self.insert_refresh_token(new_token).await?;
+        self.supersede_active(&new_token.session_id, &new_token.id, at)
+            .await?;
+        Ok(true)
+    }
+
     /// Every refresh token of the session, whatever its state.
     ///
     /// # Errors

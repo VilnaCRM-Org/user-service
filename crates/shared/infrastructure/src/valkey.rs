@@ -235,14 +235,17 @@ impl ValkeyStore {
         })))
     }
 
-    /// Runs `script` over the key `key` with `arguments`, in one round trip.
+    /// Runs `script` over `keys` with `arguments`, in one round trip.
     pub(crate) async fn run_script<T: FromRedisValue>(
         &self,
         script: &Script,
-        key: &str,
+        keys: &[String],
         arguments: &[String],
     ) -> Result<T, KeyValueError> {
-        let mut invocation = script.key(key);
+        let mut invocation = script.prepare_invoke();
+        for key in keys {
+            invocation.key(key.as_str());
+        }
         for argument in arguments {
             invocation.arg(argument.as_str());
         }
@@ -316,10 +319,17 @@ impl ValkeyStore {
     }
 
     async fn remove(&self, key: &str) -> Result<bool, KeyValueError> {
+        self.remove_all(&[key.to_owned()])
+            .await
+            .map(|removed| removed > 0)
+    }
+
+    async fn remove_all(&self, keys: &[String]) -> Result<u64, KeyValueError> {
         let mut command = redis::cmd("DEL");
-        command.arg(key);
-        let removed: u64 = self.query(Repeat::Never, command).await?;
-        Ok(removed > 0)
+        for key in keys {
+            command.arg(key.as_str());
+        }
+        self.query(Repeat::Never, command).await
     }
 }
 
@@ -381,6 +391,13 @@ impl KeyValueStore for ValkeyStore {
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
         self.remove(key).await
+    }
+
+    async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        self.remove_all(keys).await
     }
 }
 

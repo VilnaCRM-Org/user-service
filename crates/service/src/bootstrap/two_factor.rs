@@ -40,7 +40,7 @@ use crate::oauth_revocation::account_revocation;
 
 /// The identifier of the key that encrypts the secrets. The payloads of the PHP service have no
 /// identifier; they are migrated by re-encrypting them under this one.
-const KEY_ID: &str = "v1";
+pub const KEY_ID: &str = "v1";
 
 /// The driven ports of the two-factor use cases.
 #[derive(Debug, Clone)]

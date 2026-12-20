@@ -20,7 +20,7 @@ use oauth_domain::secret::ClientSecretHasher;
 use oauth_infrastructure::persistence::client::PgClientRepository;
 use oauth_infrastructure::secret::Sha256ClientSecrets;
 use shared_domain::BoxError;
-use shared_infrastructure::persistence::connect_lazy;
+use shared_infrastructure::persistence::connect_lazy_as;
 
 use crate::cli::DatabaseArgs;
 use crate::command::{self, REJECTED, serve};
@@ -109,7 +109,7 @@ fn execute(settings: &PostgresSettings) -> Result<ClientId, BoxError> {
         .enable_all()
         .build()?;
     let _entered = runtime.enter();
-    let clients = PgClientRepository::new(connect_lazy(settings)?);
+    let clients = PgClientRepository::new(connect_lazy_as(settings, "seed-oauth-client")?);
     runtime.block_on(seed(&clients, &Sha256ClientSecrets::new()))
 }
 

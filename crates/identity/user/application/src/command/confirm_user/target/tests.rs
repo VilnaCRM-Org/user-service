@@ -141,7 +141,7 @@ async fn a_failing_store_is_reported() {
 }
 
 #[tokio::test]
-async fn the_handler_answers_the_view_of_the_account() {
+async fn the_handler_answers_the_view_and_what_the_confirmation_needs() {
     let handler = ConfirmationTargetHandler::new(
         lookup(
             InMemoryUsers::new().with(unconfirmed()),
@@ -150,10 +150,12 @@ async fn the_handler_answers_the_view_of_the_account() {
         AvatarUrls::new("https://cdn.example.com", ""),
     );
 
-    let view = handler.handle(target()).await.unwrap();
+    let found = handler.handle(target()).await.unwrap();
 
-    assert_eq!(view.email, "a@b.co");
-    assert!(!view.confirmed);
+    assert_eq!(found.view.email, "a@b.co");
+    assert!(!found.view.confirmed);
+    assert_eq!(found.token_hash, "digest-secret");
+    assert_eq!(found.user, unconfirmed());
 }
 
 #[test]

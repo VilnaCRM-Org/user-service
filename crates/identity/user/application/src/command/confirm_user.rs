@@ -16,17 +16,22 @@ use shared_application::outbox::user_event_message;
 use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{AggregateRoot as _, Clock, Command, CommandHandler, UuidGenerator};
 use user_domain::confirmation::{ConfirmationStore, Consumption};
-use user_domain::credential::TokenHash;
-use user_domain::user::{EventContext, User, UserRepository, UserUpdated};
+use user_domain::user::{EventContext, User, UserRecord, UserUpdated};
 
 pub use error::ConfirmUserError;
-pub use target::{ConfirmationTarget, ConfirmationTargetHandler, TokenLookup};
+pub use target::{ConfirmationFound, ConfirmationTarget, ConfirmationTargetHandler, TokenLookup};
 
-/// Confirms the account that `token` belongs to.
+/// Confirms the account that a [`ConfirmationTarget`] found.
+///
+/// The command carries what the query read, so the request reads the token and the account once.
+/// The conditional delete of the token in the transaction stays the race guard: it finds nothing
+/// when the token was used, expired or issued for another address in the meantime.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConfirmUser {
-    /// The token as the mail carried it.
-    pub token: String,
+    /// The digest of the token, as stored.
+    pub token_hash: String,
+    /// The account as the query read it.
+    pub user: UserRecord,
 }
 
 impl std::fmt::Debug for ConfirmUser {
@@ -43,12 +48,8 @@ impl Command for ConfirmUser {
 /// What the handler needs from the outside.
 #[derive(Debug, Clone)]
 pub struct ConfirmUserPorts {
-    /// The users.
-    pub users: Arc<dyn UserRepository>,
     /// The confirmation tokens.
     pub confirmations: Arc<dyn ConfirmationStore>,
-    /// Digests the token of the request.
-    pub token_hash: Arc<dyn TokenHash>,
     /// The current time.
     pub clock: Arc<dyn Clock>,
     /// Identifiers of the events.
@@ -59,40 +60,32 @@ pub struct ConfirmUserPorts {
 #[derive(Debug, Clone)]
 pub struct ConfirmUserHandler {
     ports: ConfirmUserPorts,
-    lookup: TokenLookup,
     events_topic: String,
 }
 
 impl ConfirmUserHandler {
     /// The handler over `ports`; the events go to `events_topic`.
     #[must_use]
-    pub fn new(ports: ConfirmUserPorts, events_topic: String) -> Self {
-        let lookup = TokenLookup::new(
-            Arc::clone(&ports.users),
-            Arc::clone(&ports.confirmations),
-            Arc::clone(&ports.token_hash),
-            Arc::clone(&ports.clock),
-        );
+    pub const fn new(ports: ConfirmUserPorts, events_topic: String) -> Self {
         Self {
             ports,
-            lookup,
             events_topic,
         }
     }
 
     async fn confirm(&self, command: ConfirmUser) -> Result<(), ConfirmUserError> {
-        let (token, mut user) = self.lookup.find(&command.token).await?;
+        let mut user = User::restore(command.user);
         let now = self.ports.clock.now();
         let context = EventContext {
             event_id: self.ports.ids.generate(),
             occurred_at: now,
         };
-        user.confirm(&token.token_hash, context);
+        user.confirm(&command.token_hash, context);
         user.record_user_updated(None, false, context);
         let consumption = Consumption {
             outbox: self.outbox(&mut user)?,
             user,
-            token_hash: token.token_hash,
+            token_hash: command.token_hash,
             now,
         };
         if self.ports.confirmations.consume(&consumption).await? {

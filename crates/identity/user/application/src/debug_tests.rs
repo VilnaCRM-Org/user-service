@@ -1,6 +1,7 @@
 //! The `Debug` output of the types that carry a secret: the type name is there, the secret is not.
 
 use shared_application::graphql::Iterable;
+use test_support::users::record;
 use user_domain::session::ClientContext;
 
 use crate::command::complete_two_factor::CompleteTwoFactorRequest;
@@ -55,7 +56,8 @@ fn a_confirm_password_reset_hides_the_token_and_the_password() {
 #[test]
 fn a_confirm_user_hides_the_token() {
     let command = ConfirmUser {
-        token: SECRET.to_owned(),
+        token_hash: SECRET.to_owned(),
+        user: record("8be90127-9840-4235-a6da-39b8debfb223", "a@example.com"),
     };
 
     assert_eq!(format!("{command:?}"), "ConfirmUser { .. }");

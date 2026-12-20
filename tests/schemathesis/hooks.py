@@ -13,12 +13,24 @@ the hook remembers it and sends the later deletions with the token of the actor,
 act on itself only, so the service answers 403 or 404 (both documented), and the session of the actor is not ended.
 A sign-in that fails for an account that was not deleted still raises, so that the run fails loudly.
 
+`POST /api/2fa/recovery-codes` needs an account with two-factor authentication and a sign-in of the last 5 minutes, so it
+acts as a third seeded account (`TWO_FACTOR_EMAIL`, with the well-known TOTP secret `TWO_FACTOR_SECRET`) and no other
+operation uses it. Its sign-in has two steps (`POST /api/signin`, then `POST /api/signin/2fa` with a code computed here with
+the standard library, RFC 6238: HMAC-SHA1, 30 s steps, six digits). The service spends the time step of an accepted code
+(replay protection): a later code must belong to a strictly later step, and it accepts the current step and the previous
+one. So the hook remembers the last step it spent and picks the oldest acceptable step after it (the previous step first,
+then the current one, which gives two sign-ins in the same 30 s without waiting); when both are spent it waits for the
+next step. A refused code (the step moved on while the request was in flight) is retried with a fresh choice.
+
 Two more hooks keep schema-valid requests acceptable without any test code in the service: a token request
 without client credentials gets the seeded OAuth client, and the e-mail address of a registration (REST single
 and batch) gets a unique prefix, because the example address can be registered once. Values that are not
 valid-looking addresses are left alone, so the negative cases still test the validation.
 """
 
+import base64
+import hashlib
+import hmac
 import os
 import re
 import struct
@@ -44,6 +56,16 @@ ACTOR_EMAIL = "schemathesis.actor@example.com"
 TARGET_ID = "0190f3a0-0000-7000-8000-000000000002"
 TARGET_EMAIL = "schemathesis.target@example.com"
 PASSWORD = "Schemathesis1Pass"
+# The confirmed account with two-factor authentication (same command): its TOTP secret is encrypted with the key of the stack
+# (TWO_FACTOR_ENCRYPTION_KEY of docker-compose.schemathesis.yml) and stored as `v1:<base64>`; base32, SHA-1, 6 digits, 30 s.
+TWO_FACTOR_ID = "0190f3a0-0000-7000-8000-000000000003"
+TWO_FACTOR_EMAIL = "schemathesis.twofactor@example.com"
+TWO_FACTOR_SECRET = "SCHEMATHESISTWOFACTORSECRET23456"
+TOTP_PERIOD = 30
+TOTP_DIGITS = 6
+TWO_FACTOR_PATH = "/api/2fa/recovery-codes"
+# The attempts of the second step of a sign-in: a code can be refused when the step moves on while it is sent.
+TWO_FACTOR_ATTEMPTS = 3
 SERVICE_TOKEN = os.environ.get("SCHEMATHESIS_SERVICE_TOKEN")
 AUTH_COOKIE = "__Host-auth_token"
 # The operations that answer 401 to a caller without a token (the access list of crates/service/src/http/auth.rs).
@@ -177,10 +199,13 @@ def authenticate(case, path):
     elif path in USER_PATHS:
         deleting = case.method == "DELETE" and path == "/api/users/{id}"
         subject = TARGET_EMAIL if deleting and not STATE["target_deleted"] else ACTOR_EMAIL
+        if path == TWO_FACTOR_PATH:
+            subject = TWO_FACTOR_EMAIL
         token = user_token(subject, case.operation.schema.get_base_url())
         parameters = case.path_parameters or {}
         if isinstance(parameters.get("id"), str) and UUID.match(parameters["id"]):
             seeded = TARGET_ID if deleting else ACTOR_ID
+            seeded = TWO_FACTOR_ID if subject == TWO_FACTOR_EMAIL else seeded
             case.path_parameters = {**parameters, "id": seeded}
     if path == "/api/users/{id}" and case.method in ("PUT", "PATCH"):
         case.body = known_passwords(unique_emails(case.body))
@@ -197,18 +222,65 @@ def user_token(email, base):
     cached = TOKENS.get(email)
     if cached and time.monotonic() - cached[1] < TOKEN_REFRESH_SECONDS:
         return cached[0]
-    try:
-        response = requests.post(
-            f"{base}/api/signin", json={"email": email, "password": PASSWORD}, timeout=30
-        )
-    except requests.RequestException as error:
-        raise RuntimeError(f"sign-in of the seeded account {email} failed: {error}") from error
+    response = post_json(f"{base}/api/signin", {"email": email, "password": PASSWORD}, email)
+    if email == TWO_FACTOR_EMAIL:
+        response = complete_two_factor(base, response, email)
     match = re.search(rf"{re.escape(AUTH_COOKIE)}=([^;]+)", response.headers.get("set-cookie", ""))
     if response.status_code != 200 or not match:
         # Without a token the authenticated operations would pass as untested 401s: fail the run instead.
         raise RuntimeError(f"sign-in of the seeded account {email} answered {response.status_code} without a token")
     TOKENS[email] = (match.group(1), time.monotonic())
     return match.group(1)
+
+
+def post_json(url, body, email):
+    try:
+        return requests.post(url, json=body, timeout=30)
+    except requests.RequestException as error:
+        raise RuntimeError(f"sign-in of the seeded account {email} failed: {error}") from error
+
+
+def complete_two_factor(base, first, email):
+    """The second step of the sign-in of the two-factor account: the pending session and a code that is not spent."""
+    pending = first.json().get("pending_session_id") if first.status_code == 200 else None
+    if not pending:
+        raise RuntimeError(f"sign-in of the seeded account {email} answered {first.status_code} without a pending session")
+    response = first
+    for _ in range(TWO_FACTOR_ATTEMPTS):
+        code = next_totp_code(time.time())
+        response = post_json(
+            f"{base}/api/signin/2fa", {"pendingSessionId": pending, "twoFactorCode": code}, email
+        )
+        if response.status_code != 401:
+            return response
+    return response
+
+
+def totp_code(secret, step):
+    """The code of `step` (RFC 6238 over RFC 4226): HMAC-SHA1 of the 8-byte counter, dynamic truncation, six digits."""
+    key = base64.b32decode(secret)
+    digest = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    value = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return str(value % 10**TOTP_DIGITS).zfill(TOTP_DIGITS)
+
+
+# The last time step whose code the hook sent: the service spends it, so the next code must be of a later step.
+SPENT = {"step": -1}
+
+
+def next_totp_code(now):
+    """A code of a step that is neither spent nor out of the window of the service (the current and the previous step).
+
+    The previous step is used first when it is unspent, then the current one; with both spent it waits for the next step,
+    so that no code is ever sent twice in its step."""
+    step = int(now // TOTP_PERIOD)
+    chosen = next((candidate for candidate in (step - 1, step) if candidate > SPENT["step"]), None)
+    if chosen is None:
+        time.sleep((step + 1) * TOTP_PERIOD - now + 0.5)
+        chosen = step + 1
+    SPENT["step"] = chosen
+    return totp_code(TWO_FACTOR_SECRET, chosen)
 
 
 OLD_PASSWORD = re.compile(r"^[^\x00]*\S[^\x00]*$")

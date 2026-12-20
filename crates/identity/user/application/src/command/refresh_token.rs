@@ -149,14 +149,14 @@ impl RefreshTokenHandler {
     }
 
     /// The token of `secret`, its session and its owner, each of which must still be usable.
+    /// The token and its session are read in one round trip.
     async fn resolve(&self, secret: &str, now: SystemTime) -> Result<Context, RefreshError> {
-        let token = self.live_token(secret, now).await?;
-        let session = self
+        let (token, session) = self
             .ports
             .sessions
-            .find_session(&token.session_id, now)
+            .find_refresh_token_with_session(&self.ports.hashes.digest(secret), now)
             .await?
-            .filter(|session| session.is_active(now))
+            .filter(|(token, session)| !token.is_revoked() && session.is_active(now))
             .ok_or(RefreshError::Invalid)?;
         let user = self
             .users
@@ -170,34 +170,22 @@ impl RefreshTokenHandler {
         })
     }
 
-    /// The stored token of `secret` unless it is unknown, expired or revoked.
-    async fn live_token(
-        &self,
-        secret: &str,
-        now: SystemTime,
-    ) -> Result<RefreshToken, RefreshError> {
-        self.ports
-            .sessions
-            .find_refresh_token(&self.ports.hashes.digest(secret), now)
-            .await?
-            .filter(|token| !token.is_revoked())
-            .ok_or(RefreshError::Invalid)
-    }
-
-    /// A token that was not rotated: the guard `mark_rotated_if_active` lets exactly one of
-    /// several parallel refreshes win; the others are judged as the rotated token it now is.
+    /// A token that was not rotated: the guard of `rotate_refresh_token` lets exactly one of
+    /// several parallel refreshes win, and the winner stores its successor in the same statement;
+    /// the others are judged as the rotated token it now is.
     async fn settle_active(
         &self,
         context: Context,
         now: SystemTime,
     ) -> Result<IssuedTokens, RefreshError> {
+        let (secret, successor) = self.successor(&context.user, &context.session, now);
         let rotated = self
             .ports
             .sessions
-            .mark_rotated_if_active(&context.token.token_hash, now)
+            .rotate_refresh_token(&context.token.token_hash, &successor, now)
             .await?;
         if rotated {
-            return self.issue(&context.user, &context.session, now).await;
+            return self.answer(&context.user, &context.session, secret);
         }
         let token = self.reload(&context.token.token_hash, now).await?;
         self.settle_rotated(&Context { token, ..context }, now)
@@ -302,6 +290,17 @@ impl RefreshTokenHandler {
         session: &Session,
         now: SystemTime,
     ) -> Result<IssuedTokens, RefreshError> {
+        let (secret, token) = self.successor(user, session, now);
+        self.ports.sessions.insert_refresh_token(&token).await?;
+        self.ports
+            .sessions
+            .supersede_active(&session.id, &token.id, now)
+            .await?;
+        self.answer(user, session, secret)
+    }
+
+    /// A new secret for the session and the token that stores its digest.
+    fn successor(&self, user: &User, session: &Session, now: SystemTime) -> (String, RefreshToken) {
         let secret = self.ports.tokens.generate(REFRESH_SECRET_BYTES);
         let token = RefreshToken::issue(
             self.ports.ids.generate().to_string(),
@@ -311,11 +310,16 @@ impl RefreshTokenHandler {
             now.checked_add(self.settings.refresh_token_lifetime)
                 .unwrap_or(now),
         );
-        self.ports.sessions.insert_refresh_token(&token).await?;
-        self.ports
-            .sessions
-            .supersede_active(&session.id, &token.id, now)
-            .await?;
+        (secret, token)
+    }
+
+    /// Signs the access token for the stored successor and records the refresh.
+    fn answer(
+        &self,
+        user: &User,
+        session: &Session,
+        secret: String,
+    ) -> Result<IssuedTokens, RefreshError> {
         let access_token = self
             .ports
             .access_tokens

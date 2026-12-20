@@ -6,12 +6,14 @@
 
 pub mod access;
 pub mod reader;
+pub mod request_user;
 pub mod view;
 
 use shared_domain::{Query, QueryHandler};
 use user_domain::access_token::Principal;
 
 pub use reader::UserReader;
+pub use request_user::RequestUser;
 pub use view::{AvatarUrls, UserView};
 
 use crate::error::UserReadError;

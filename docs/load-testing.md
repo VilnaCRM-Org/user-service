@@ -79,6 +79,10 @@ One row per measurement. Add a row for every new measurement; do not overwrite o
 | `health` | `average` | local, 4 vCPU and 15 GB Linux virtual machine shared with other work, production image, `BUILD_IMAGE=0`, `make load-tests` | 2026-11-11 | 35.63 | not derived; the rule uses the hosted-runner value | 200 |
 | `health` | `stress` | local, 4 vCPU and 15 GB Linux virtual machine shared with other work, production image, `BUILD_IMAGE=0`, `make load-tests` | 2026-11-11 | 399.22 | not derived; the rule uses the hosted-runner value | 1000 |
 | `health` | `spike` | local, 4 vCPU and 15 GB Linux virtual machine shared with other work, production image, `BUILD_IMAGE=0`, `make load-tests` | 2026-11-11 | 394.73 | not derived; the rule uses the hosted-runner value | 5000 |
+| `createUserBatch` | `smoke` | local, 4 vCPU and 15 GB Linux virtual machine, production image, `BUILD_IMAGE=0`, `make load-tests` (all four profiles in one run, 544 of 544 checks, 0 failed requests) | 2026-12-20 | 872 | not derived; the rule uses the hosted-runner value | 6000 |
+| `createUserBatch` | `average` | local, 4 vCPU and 15 GB Linux virtual machine, production image, `BUILD_IMAGE=0`, `make load-tests` (all four profiles in one run, 544 of 544 checks, 0 failed requests) | 2026-12-20 | 407 | not derived; the rule uses the hosted-runner value | 10000 |
+| `createUserBatch` | `stress` | local, 4 vCPU and 15 GB Linux virtual machine, production image, `BUILD_IMAGE=0`, `make load-tests` (all four profiles in one run, 544 of 544 checks, 0 failed requests) | 2026-12-20 | 1510 | not derived; the rule uses the hosted-runner value | 50000 |
+| `createUserBatch` | `spike` | local, 4 vCPU and 15 GB Linux virtual machine, production image, `BUILD_IMAGE=0`, `make load-tests` (all four profiles in one run, 544 of 544 checks, 0 failed requests) | 2026-12-20 | 1950 | not derived; the rule uses the hosted-runner value | 60000 |
 
 ## Running the tests
 
@@ -119,11 +123,45 @@ The assistant skill `load-testing` shows the same steps with the example resourc
 
 The scenarios that need accounts create them in `setup()` through `POST /api/users/batch` with a service token (`serviceToken`; `execute-load-test.sh` and `run-soak-flow.sh` both get it from `mint-service-token.sh`, which asks the service of the isolated environment for one through the `client_credentials` grant of the seeded client `ID123`, because the service accepts only service tokens it issued and stored; a `serviceToken` already set is used as it is), sign them in when the scenario needs tokens, and hand them to the iterations as setup data; nothing is written to disk, so the stock K6 image is enough. The scenarios that read mails (`confirmUser`, `resetPasswordConfirm`, the GraphQL equivalents) read them from the web API of Mailpit, published on `LOAD_TEST_MAILPIT_PORT` (default `18025`) of the isolated environment, after `setup()` has waited for a quiet mailbox, so that the mails of an earlier step cannot be taken for their own. The isolated environment runs the `outbox-relay`, `mail-relay` and `consumer` workers for them (the consumer with `ACCOUNT_NOTIFICATIONS_ENABLED=true`).
 
+### `createUserBatch`: the offered rate
+
+`POST /api/users/batch` hashes the password of every member of a batch with Argon2id, at the OWASP minimum (19,456 KiB of memory, 2 passes, 1 lane). One hash costs about 20 to 25 ms of CPU. The hashing runs on the blocking pool, at most one hash per CPU, so a 4-vCPU pod hashes roughly 160 to 200 passwords per second in theory. Measured with K6, with the service and its dependencies on the same 4-vCPU virtual machine, the app used 200 to 300% CPU and sustained about 10 to 11 batches of ten per second (100 to 110 hashes per second).
+
+The profiles of the PHP template offered 10, 50, 100 and 200 batches per second (100 to 2000 hashes per second). On the 4-vCPU and 15 GB virtual machine, in two runs, `smoke` and `average` passed (average p50 4.6 to 5.2 s, p99 5.8 to 6.4 s), and `stress` and `spike` failed the checks threshold, because their requests reached the 10 s request budget of the service:
+
+| Run | `stress` checks passing | `spike` checks passing | Failed requests overall |
+| --- | --- | --- | --- |
+| A | 79.32% | 43.06% | 26.8% |
+| B | 60.15% | 31.92% | 37.4% |
+
+The p50 of `stress` and `spike` was 8.6 to 10 s in both runs.
+
+A probe of the `stress` profile alone (local 4-vCPU and 15 GB virtual machine, production image, `BUILD_IMAGE=0`, 2026-12-20) found the single-pod maximum:
+
+| Offered batches per second | p95 | p99 | Errors | Dropped iterations | Served batches per second |
+| --- | --- | --- | --- | --- | --- |
+| 8 | 724 ms | 798 ms | 0 | 0 | 8 |
+| 12 | 1.46 s | 1.53 s | 0 | 50 | about 10 |
+| 16 | 1.98 s | 2.07 s | 0 | 131 | about 11 |
+
+The owner decided on 2026-12-20 to size the profile to one pod. The rule: `stress` is 70 to 80% of the measured single-pod maximum (8 per second), `spike` is at most 1.5 times `stress` (12 per second), `average` is below `stress` (5 per second), and `smoke` stays at 10 per second, which passes because its burst lasts 10 seconds. The virtual users are twice the rate, so that K6 does not drop iterations while a batch takes about one second:
+
+| Profile | Batches per second (before, now) | Virtual users (before, now) |
+| --- | --- | --- |
+| `smoke` | 10, 10 | 10, 10 |
+| `average` | 50, 5 | 50, 10 |
+| `stress` | 100, 8 | 100, 16 |
+| `spike` | 200, 12 | 200, 24 |
+
+The thresholds and the `batchSize` did not change. All four profiles then ran in one run on the same machine (2026-12-20): 544 of 544 checks passed with no failed request, and the p99 values were 872 ms (`smoke`), 407 ms (`average`), 1.51 s (`stress`) and 1.95 s (`spike`), within the budgets of 6000, 10000, 50000 and 60000 ms, which did not change.
+
+The capacity grows horizontally: each pod added to the deployment adds about 10 batches per second at this hashing cost. The batch endpoint is a service-to-service seeding path, so a higher rate is met by adding replicas, and not by lowering the Argon2id cost. The decision is recorded in `specs/621-rust-rewrite/deviations.md`.
+
 ### `oauthSocialCallback` and the provider stand-in
 
 The scenario starts a GitHub sign-in and sends the callback with `code=load-user`, as the PHP scenario does. The callback exchanges the code and reads the account at the provider, which a load run must not do on the internet. The override file therefore starts `provider-stub` (`tests/schemathesis/provider_stub.py`, run by the pinned `PYTHON_IMAGE`), which answers `/<provider>/token`, `/<provider>/userinfo` and `/github/emails` for any code with a verified address, and sets `OAUTH_PROVIDER_BASE_URL=http://provider-stub:8080` for the app (`ProviderUrls::sandbox`). Production configuration refuses `OAUTH_PROVIDER_BASE_URL` (the service does not start in `prod` with it set), so the stand-in cannot reach a real deployment. The e2e suite still stands in for the provider in process (`FakeProvider`).
 
-The same stack serves `make schemathesis-validate`: its hooks file `tests/schemathesis/hooks.py` starts a real flow (`GET /api/auth/social/{provider}`) before each callback request and sends the state and the flow cookie of that flow, because the state of the OpenAPI example is rightly refused (422 `invalid_state`). The hooks also add the seeded OAuth client to a token request that names none and make the e-mail address of a registration unique, so that a schema-valid request is not rejected for a reason the contract cannot state. The target runs `scripts/service/schemathesis-seed.sh` inside the stack: it runs two seed commands through `docker-compose.schemathesis.yml`, in an image that compose builds from the Dockerfile target `fixtures` (the binary with the `test-fixtures` feature, never shipped): `seed-schemathesis` (a confirmed actor and a confirmed target with well-known identifiers; it refuses to run unless `APP_ENV` is `schemathesis` or `test`) and `seed-oauth-client`, and mints a service token for the run. The service under test stays the production image, which contains no seed command. The hooks sign in as the actor to send `Authorization: Bearer <token>` on the operations that need one, use the service token for the batch, put the seeded identifier in a valid `{id}` and give an update the seeded password as the current one.
+The same stack serves `make schemathesis-validate`: its hooks file `tests/schemathesis/hooks.py` starts a real flow (`GET /api/auth/social/{provider}`) before each callback request and sends the state and the flow cookie of that flow, because the state of the OpenAPI example is rightly refused (422 `invalid_state`). The hooks also add the seeded OAuth client to a token request that names none and make the e-mail address of a registration unique, so that a schema-valid request is not rejected for a reason the contract cannot state. The target runs `scripts/service/schemathesis-seed.sh` inside the stack: it runs two seed commands through `docker-compose.schemathesis.yml`, in an image that compose builds from the Dockerfile target `fixtures` (the binary with the `test-fixtures` feature, never shipped): `seed-schemathesis` (a confirmed actor, a confirmed target and a confirmed account with two-factor authentication, all with well-known identifiers; the secret of the last one is a well-known TOTP secret that the command encrypts with `TWO_FACTOR_ENCRYPTION_KEY`, the key of the service under test; it refuses to run unless `APP_ENV` is `schemathesis` or `test`) and `seed-oauth-client`, and mints a service token for the run. The service under test stays the production image, which contains no seed command. The hooks sign in as the actor to send `Authorization: Bearer <token>` on the operations that need one, use the service token for the batch, put the seeded identifier in a valid `{id}` and give an update the seeded password as the current one. `POST /api/2fa/recovery-codes` acts as the two-factor account only: the hooks sign in with the password, then complete `POST /api/signin/2fa` with a TOTP code computed with the Python standard library; the service spends the time step of an accepted code, so the hooks remember the last step they sent and use only a later one (the previous step first, then the current one, otherwise they wait for the next step).
 
 ## Soak and restart
 

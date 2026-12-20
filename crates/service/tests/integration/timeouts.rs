@@ -190,6 +190,13 @@ async fn a_database_that_does_not_answer_fails_the_acquisition_within_its_timeou
     let pool = connect_lazy(&PostgresSettings {
         url: format!("postgres://app:unused@{address}/app"),
         max_connections: 1,
+        min_connections: 0,
+        test_before_acquire: true,
+        statement_cache_capacity: 100,
+        idle_timeout: Duration::from_mins(5),
+        max_lifetime: Duration::from_mins(30),
+        lock_timeout: Duration::from_secs(5),
+        idle_in_transaction_timeout: Duration::from_secs(30),
         acquire_timeout: TIMEOUT,
         statement_timeout: Duration::from_secs(5),
     })

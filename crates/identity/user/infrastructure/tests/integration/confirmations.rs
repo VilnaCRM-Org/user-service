@@ -305,6 +305,36 @@ async fn a_token_issued_for_an_address_the_account_left_confirms_nobody(pool: Pg
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_token_whose_user_id_is_not_a_canonical_uuid_matches_nobody_and_raises_no_error(
+    pool: PgPool,
+) {
+    for user_id in ["not-a-uuid", "", "8BE90127-9840-4235-A6DA-39B8DEBFB223"] {
+        sqlx::query("DELETE FROM confirmation_tokens")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let user = register(&pool, 1, "ann@example.com", &digest("a")).await;
+        sqlx::query("UPDATE confirmation_tokens SET user_id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let store = store(&pool, 60);
+
+        let confirmed = store
+            .consume(&consumption(user, &digest("a"), 60))
+            .await
+            .unwrap();
+
+        assert!(!confirmed, "{user_id}");
+        sqlx::query("DELETE FROM users")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn racing_confirmations_confirm_once(pool: PgPool) {
     let user = register(&pool, 1, "ann@example.com", &digest("a")).await;
     let store = Arc::new(store(&pool, 60));

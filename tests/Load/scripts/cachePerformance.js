@@ -48,8 +48,9 @@ export function setup() {
     throw new Error('Cache warmup failed - no successful responses. Check if API is running.');
   }
 
+  // Only the warmed-up users are read by the iterations; every VU parses what setup returns, so return just those.
   return {
-    users,
+    users: users.slice(0, warmupCount).map(({ id, accessToken }) => ({ id, accessToken })),
     warmupCount,
   };
 }

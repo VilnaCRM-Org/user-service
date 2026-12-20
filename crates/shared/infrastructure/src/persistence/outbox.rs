@@ -58,20 +58,41 @@ pub async fn append(
     connection: &mut PgConnection,
     messages: &[OutboxMessage],
 ) -> Result<(), sqlx::Error> {
-    for message in messages {
-        sqlx::query(
-            "INSERT INTO outbox_messages (id, topic, record_key, event_type, payload, occurred_at) \
-             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id, event_type) DO NOTHING",
-        )
-        .bind(message.id.as_uuid())
-        .bind(&message.topic)
-        .bind(&message.key)
-        .bind(&message.event_type)
-        .bind(&message.payload)
-        .bind(OffsetDateTime::from(message.occurred_at))
-        .execute(&mut *connection)
-        .await?;
+    if messages.is_empty() {
+        return Ok(());
     }
+    // One statement for the whole batch: the rows are read from the arrays in the order of the
+    // slice, so the positions (which the relay publishes in) follow the order of the events.
+    sqlx::query(
+        "INSERT INTO outbox_messages (id, topic, record_key, event_type, payload, occurred_at) \
+         SELECT id, topic, record_key, event_type, payload, occurred_at \
+         FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) \
+         WITH ORDINALITY AS batch(id, topic, record_key, event_type, payload, occurred_at, ordinal) \
+         ORDER BY ordinal ON CONFLICT (id, event_type) DO NOTHING",
+    )
+    .bind(
+        messages
+            .iter()
+            .map(|message| message.id.as_uuid())
+            .collect::<Vec<_>>(),
+    )
+    .bind(messages.iter().map(|message| &message.topic).collect::<Vec<_>>())
+    .bind(messages.iter().map(|message| &message.key).collect::<Vec<_>>())
+    .bind(
+        messages
+            .iter()
+            .map(|message| &message.event_type)
+            .collect::<Vec<_>>(),
+    )
+    .bind(messages.iter().map(|message| &message.payload).collect::<Vec<_>>())
+    .bind(
+        messages
+            .iter()
+            .map(|message| OffsetDateTime::from(message.occurred_at))
+            .collect::<Vec<_>>(),
+    )
+    .execute(connection)
+    .await?;
     Ok(())
 }
 

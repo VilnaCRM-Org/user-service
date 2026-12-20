@@ -4,9 +4,12 @@ use async_graphql::{EmptySubscription, Request, Schema, Variables};
 use serde_json::json;
 use shared_domain::{CommandBus, QueryBus};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
+use test_support::users::record;
 use user_domain::user::UserRepositoryError;
 
-use crate::command::confirm_user::{ConfirmUser, ConfirmUserError, ConfirmationTarget};
+use crate::command::confirm_user::{
+    ConfirmUser, ConfirmUserError, ConfirmationFound, ConfirmationTarget,
+};
 use crate::graphql::{UsersMutation, UsersQuery};
 use crate::query::get_user::UserView;
 
@@ -26,8 +29,16 @@ fn view() -> UserView {
     }
 }
 
+fn found() -> ConfirmationFound {
+    ConfirmationFound {
+        view: view(),
+        token_hash: "digest-abc".to_owned(),
+        user: record("8be90127-9840-4235-a6da-39b8debfb223", "a@example.com"),
+    }
+}
+
 async fn run(
-    target: Result<UserView, ConfirmUserError>,
+    target: Result<ConfirmationFound, ConfirmUserError>,
     input: serde_json::Value,
 ) -> async_graphql::Response {
     let queries: Arc<dyn QueryBus> = Arc::new(FakeQueryBus::answering(
@@ -62,7 +73,7 @@ fn code(response: &async_graphql::Response) -> String {
 #[tokio::test]
 async fn a_valid_token_returns_the_confirmed_user_and_echoes_the_mutation_id() {
     let response = run(
-        Ok(view()),
+        Ok(found()),
         json!({"clientMutationId": "m1", "token": "abc"}),
     )
     .await;
@@ -100,7 +111,7 @@ async fn an_unknown_token_is_the_token_not_found_error() {
 
 #[tokio::test]
 async fn a_blank_token_is_a_validation_error() {
-    let response = run(Ok(view()), json!({"token": ""})).await;
+    let response = run(Ok(found()), json!({"token": ""})).await;
     assert_eq!(code(&response), "VALIDATION_FAILED");
 }
 

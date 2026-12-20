@@ -251,3 +251,17 @@ fn the_port_counts_failures() {
         Ok(false)
     );
 }
+
+#[test]
+fn the_port_deletes_many_keys_and_counts_the_live_ones() {
+    let (_clock, store) = store();
+    let ttl = Duration::from_secs(60);
+    store.set_now("a", "1", ttl).unwrap();
+    store.set_now("b", "2", ttl).unwrap();
+    let keys = ["a", "b", "missing"].map(str::to_owned);
+
+    assert_eq!(block_on(store.delete_many(&keys)), Ok(2));
+    assert_eq!(store.get_now("a"), Ok(None));
+    assert_eq!(store.get_now("b"), Ok(None));
+    assert_eq!(block_on(store.delete_many(&keys)), Ok(0));
+}

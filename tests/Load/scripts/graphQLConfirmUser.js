@@ -17,10 +17,13 @@ let users = [];
 export const options = scenarioUtils.getOptions();
 
 export function setup() {
-  return { users: insertUsersUtils.prepareUsers({ withTokens: true, freshEmails: true }) };
+  const users = insertUsersUtils.prepareUsers({ withTokens: true, freshEmails: true });
+
+  // The tokens are read here, once: the measured iterations send the request under test only.
+  return { users, tokens: mailCatcherUtils.getConfirmationTokens(users.length) };
 }
 
-export default async function confirmUser(data) {
+export default function confirmUser(data) {
   users = data.users;
   const messageNumber = insertUsersUtils.getMessageNumberForProfile(
     exec.scenario.name,
@@ -30,7 +33,7 @@ export default async function confirmUser(data) {
   utils.checkUserIsDefined(user);
   const mutationName = 'confirmUser';
 
-  const token = await mailCatcherUtils.getConfirmationToken(messageNumber);
+  const token = data.tokens[messageNumber - 1];
 
   const mutation = `
      mutation {

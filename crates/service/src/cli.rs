@@ -229,6 +229,28 @@ pub struct DatabaseArgs {
         hide_env_values = true
     )]
     pub max_connections: Option<String>,
+    /// Connections the pool keeps open when idle, 0 to the maximum (default 0).
+    #[arg(
+        long = "database-min-connections",
+        env = "DATABASE_MIN_CONNECTIONS",
+        hide_env_values = true
+    )]
+    pub min_connections: Option<String>,
+    /// Whether the pool pings an idle connection before it hands it out, `true` or `false`
+    /// (default `true`).
+    #[arg(
+        long = "database-test-before-acquire",
+        env = "DATABASE_TEST_BEFORE_ACQUIRE",
+        hide_env_values = true
+    )]
+    pub test_before_acquire: Option<String>,
+    /// Prepared statements each connection keeps, 0 to 1000; 0 turns the cache off (default 100).
+    #[arg(
+        long = "database-statement-cache-capacity",
+        env = "DATABASE_STATEMENT_CACHE_CAPACITY",
+        hide_env_values = true
+    )]
+    pub statement_cache_capacity: Option<String>,
     /// How long a caller waits for a free connection (default 2s).
     #[arg(
         long = "database-acquire-timeout",
@@ -236,6 +258,34 @@ pub struct DatabaseArgs {
         hide_env_values = true
     )]
     pub acquire_timeout: Option<String>,
+    /// `lock_timeout` of every connection, 1ms to 24d (default 5s).
+    #[arg(
+        long = "database-lock-timeout",
+        env = "DATABASE_LOCK_TIMEOUT",
+        hide_env_values = true
+    )]
+    pub lock_timeout: Option<String>,
+    /// `idle_in_transaction_session_timeout` of every connection, 1ms to 24d (default 30s).
+    #[arg(
+        long = "database-idle-in-transaction-timeout",
+        env = "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT",
+        hide_env_values = true
+    )]
+    pub idle_in_transaction_timeout: Option<String>,
+    /// How long an idle connection stays in the pool, 1s to 24h (default 5m).
+    #[arg(
+        long = "database-idle-timeout",
+        env = "DATABASE_IDLE_TIMEOUT",
+        hide_env_values = true
+    )]
+    pub idle_timeout: Option<String>,
+    /// How long a connection lives before the pool replaces it, 1s to 24h (default 30m).
+    #[arg(
+        long = "database-max-lifetime",
+        env = "DATABASE_MAX_LIFETIME",
+        hide_env_values = true
+    )]
+    pub max_lifetime: Option<String>,
     /// `statement_timeout` of every connection (default 5s).
     #[arg(
         long = "database-statement-timeout",
