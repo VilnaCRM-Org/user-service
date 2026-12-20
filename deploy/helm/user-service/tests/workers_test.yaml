@@ -205,8 +205,15 @@ tests:
   - it: has no HTTP port and no HPA target
     template: worker-outbox.yaml.txt
     asserts:
-      - notExists:
+      - lengthEqual:
           path: spec.template.spec.containers[0].ports
+          count: 1
+      - notEqual:
+          path: spec.template.spec.containers[0].ports[0].name
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].name
+          value: outbox-metrics
 
   - it: renders nothing when a worker is disabled
     template: worker-events.yaml.txt
