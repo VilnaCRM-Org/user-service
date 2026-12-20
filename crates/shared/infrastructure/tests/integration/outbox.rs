@@ -421,10 +421,7 @@ async fn a_row_published_again_after_its_lease_ran_out_carries_the_identical_env
     stalled.entered.notified().await;
     let_every_lease_run_out(&pool).await;
     let again = Recorder::default();
-    store_at(&pool, 2000)
-        .relay_batch(10, &again)
-        .await
-        .unwrap();
+    store_at(&pool, 2000).relay_batch(10, &again).await.unwrap();
     stalled.open();
     let lost = first.await.unwrap().unwrap();
 
