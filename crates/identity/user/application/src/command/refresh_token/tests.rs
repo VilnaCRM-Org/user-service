@@ -279,7 +279,17 @@ async fn a_refresh_that_loses_the_race_to_rotate_is_a_reuse_of_the_rotated_token
 
     let issued = refresh(&rig, "secret-0").await.unwrap();
 
-    assert_eq!(issued.refresh_token, "secret-1");
+    // `secret-1` was generated for the successor of the rotation that lost; it is never stored.
+    assert_eq!(issued.refresh_token, "secret-2");
+    assert!(
+        rig.store
+            .tokens
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|token| token.token_hash != "digest:secret-1"),
+        "the successor of the lost rotation is not stored"
+    );
     assert!(rig.store.token("digest:secret-0").grace_used);
     assert!(rig.store.token("digest:parallel").is_rotated());
     assert_eq!(rig.store.active_tokens(), 1);

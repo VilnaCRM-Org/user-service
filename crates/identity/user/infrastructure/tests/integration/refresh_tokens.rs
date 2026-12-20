@@ -332,3 +332,144 @@ async fn a_superseded_token_that_is_presented_revokes_the_session_and_every_toke
             .all(RefreshToken::is_revoked)
     );
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_token_reads_back_with_its_session_in_one_statement(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    let stored_session = session("s1", "u1");
+    let stored_token = token("t1", "s1", "u1", 'a');
+    store.insert_session(&stored_session).await.unwrap();
+    store.insert_refresh_token(&stored_token).await.unwrap();
+    store
+        .insert_refresh_token(&token("t2", "gone", "u1", 'b'))
+        .await
+        .unwrap();
+
+    let found = store
+        .find_refresh_token_with_session(&hash('a'), at(10))
+        .await
+        .unwrap();
+    let orphan = store
+        .find_refresh_token_with_session(&hash('b'), at(10))
+        .await
+        .unwrap();
+    let unknown = store
+        .find_refresh_token_with_session(&hash('c'), at(10))
+        .await
+        .unwrap();
+    let late = store
+        .find_refresh_token_with_session(&hash('a'), at(1_001))
+        .await
+        .unwrap();
+
+    assert_eq!(found, Some((stored_token, stored_session)));
+    assert!(orphan.is_none(), "a token without a session is not found");
+    assert!(unknown.is_none());
+    assert!(late.is_none(), "an expired token is not found");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_rotation_stores_the_successor_and_supersedes_the_other_tokens(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    store
+        .insert_refresh_token(&token("t1", "s1", "u1", 'a'))
+        .await
+        .unwrap();
+    store
+        .insert_refresh_token(&token("t2", "s1", "u1", 'b'))
+        .await
+        .unwrap();
+    store
+        .insert_refresh_token(&token("t9", "other", "u2", 'z'))
+        .await
+        .unwrap();
+    let successor = token("t3", "s1", "u1", 'c');
+
+    let won = store
+        .rotate_refresh_token(&hash('a'), &successor, at(100))
+        .await
+        .unwrap();
+
+    assert!(won);
+    let old = store
+        .find_refresh_token(&hash('a'), at(100))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(old.rotated_at, Some(at(100)));
+    assert!(!old.grace_used, "the presented token keeps its one reuse");
+    let sibling = store
+        .find_refresh_token(&hash('b'), at(100))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sibling.rotated_at, Some(at(100)));
+    assert!(sibling.grace_used, "a sibling is superseded");
+    assert_eq!(
+        store.find_refresh_token(&hash('c'), at(100)).await.unwrap(),
+        Some(successor)
+    );
+    let unrelated = store
+        .find_refresh_token(&hash('z'), at(100))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(unrelated.rotated_at, None);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_rotation_that_loses_stores_nothing(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    store
+        .insert_refresh_token(&token("t1", "s1", "u1", 'a'))
+        .await
+        .unwrap();
+    store
+        .mark_rotated_if_active(&hash('a'), at(50))
+        .await
+        .unwrap();
+
+    let won = store
+        .rotate_refresh_token(&hash('a'), &token("t3", "s1", "u1", 'c'), at(100))
+        .await
+        .unwrap();
+
+    assert!(!won);
+    assert!(
+        store
+            .find_refresh_token(&hash('c'), at(100))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn of_eight_parallel_rotations_of_one_token_exactly_one_stores_a_successor(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let store = PgSessionStore::new(busy_pool(options, connect).await);
+    store
+        .insert_refresh_token(&token("t1", "s1", "u1", 'a'))
+        .await
+        .unwrap();
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for index in 0..WRITERS {
+        let store = store.clone();
+        let id = format!("n{index}");
+        let digit = char::from_digit(u32::try_from(index).unwrap() % 10, 10).unwrap();
+        let successor = token(&id, "s1", "u1", digit);
+        tasks.spawn(async move {
+            store
+                .rotate_refresh_token(&hash('a'), &successor, at(100))
+                .await
+        });
+    }
+    let results = tasks.join_all().await;
+
+    assert_eq!(winners(results), 1);
+    let stored = store.refresh_tokens_of_session("s1").await.unwrap();
+    assert_eq!(stored.len(), 2, "the old token and the one successor");
+}

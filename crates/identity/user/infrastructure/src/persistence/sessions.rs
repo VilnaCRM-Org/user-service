@@ -181,19 +181,25 @@ pub(super) fn reason_of(
 }
 
 fn session_of(row: &PgRow) -> Result<Session, sqlx::Error> {
-    let created_at: OffsetDateTime = row.try_get("created_at")?;
-    let expires_at: OffsetDateTime = row.try_get("expires_at")?;
-    let revoked_at: Option<OffsetDateTime> = row.try_get("revoked_at")?;
+    session_of_prefixed(row, "")
+}
+
+/// The session of a row whose session columns carry `prefix`, as a join aliases them.
+pub(super) fn session_of_prefixed(row: &PgRow, prefix: &str) -> Result<Session, sqlx::Error> {
+    let column = |name: &str| format!("{prefix}{name}");
+    let created_at: OffsetDateTime = row.try_get(column("created_at").as_str())?;
+    let expires_at: OffsetDateTime = row.try_get(column("expires_at").as_str())?;
+    let revoked_at: Option<OffsetDateTime> = row.try_get(column("revoked_at").as_str())?;
     Ok(Session {
-        id: row.try_get("id")?,
-        user_id: row.try_get("user_id")?,
-        ip_address: row.try_get("ip_address")?,
-        user_agent: row.try_get("user_agent")?,
+        id: row.try_get(column("id").as_str())?,
+        user_id: row.try_get(column("user_id").as_str())?,
+        ip_address: row.try_get(column("ip_address").as_str())?,
+        user_agent: row.try_get(column("user_agent").as_str())?,
         created_at: SystemTime::from(created_at),
         expires_at: SystemTime::from(expires_at),
         revoked_at: revoked_at.map(SystemTime::from),
-        revoked_reason: reason_of(row, "revoked_reason")?,
-        remember_me: row.try_get("remember_me")?,
+        revoked_reason: reason_of(row, &column("revoked_reason"))?,
+        remember_me: row.try_get(column("remember_me").as_str())?,
     })
 }
 
@@ -257,6 +263,27 @@ impl SessionStore for PgSessionStore {
 
     async fn insert_refresh_token(&self, token: &RefreshToken) -> Result<(), SessionStoreError> {
         refresh_tokens::insert(&self.pool, token)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
+    async fn find_refresh_token_with_session(
+        &self,
+        token_hash: &str,
+        now: SystemTime,
+    ) -> Result<Option<(RefreshToken, Session)>, SessionStoreError> {
+        refresh_tokens::find_with_session(&self.pool, token_hash, now)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
+    async fn rotate_refresh_token(
+        &self,
+        old_token_hash: &str,
+        new_token: &RefreshToken,
+        at: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        refresh_tokens::rotate(&self.pool, old_token_hash, new_token, at)
             .await
             .map_err(|error| store_failed(&error))
     }
