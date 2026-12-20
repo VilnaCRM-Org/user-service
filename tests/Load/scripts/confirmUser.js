@@ -15,22 +15,25 @@ const insertUsersUtils = new InsertUsersUtils(utils, scenarioName);
 export const options = scenarioUtils.getOptions();
 
 export function setup() {
-  return { users: insertUsersUtils.prepareUsers({ freshEmails: true }) };
+  const users = insertUsersUtils.prepareUsers({ freshEmails: true });
+
+  // The tokens are read here, once: the measured iterations send the request under test only.
+  return { users, tokens: mailCatcherUtils.getConfirmationTokens(users.length) };
 }
 
-export default async function confirmUser() {
+export default function confirmUser(data) {
   const messageNumber = insertUsersUtils.getMessageNumberForProfile(
     exec.scenario.name,
     exec.scenario.iterationInTest
   );
 
-  const token = await mailCatcherUtils.getConfirmationToken(messageNumber);
+  const token = data.tokens[messageNumber - 1];
 
   const payload = JSON.stringify({
     token,
   });
 
-  const response = await http.patch(
+  const response = http.patch(
     `${utils.getBaseUsersUrl()}/confirm`,
     payload,
     utils.getMergePatchHeader()
