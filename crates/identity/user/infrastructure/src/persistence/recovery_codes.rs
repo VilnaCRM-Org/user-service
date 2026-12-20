@@ -2,13 +2,14 @@
 //!
 //! Spending a code is one conditional `UPDATE` of `used_at`, and advancing the time step is one
 //! conditional `UPDATE` of `last_accepted_totp_timestep`: of several parallel attempts with the
-//! same code, the affected-row count is 1 for exactly one of them. Replacing a batch is one
-//! statement (a data-modifying CTE that deletes the old rows and inserts the new ones from arrays),
-//! so it is atomic on its own and costs one round trip through `PgBouncer`.
+//! same code, the affected-row count is 1 for exactly one of them. Replacing a batch is a delete and
+//! one insert from arrays, in a transaction: [`replace_on`] runs on the connection of the caller's
+//! transaction, and the store opens its own for the port method.
 
 use std::time::SystemTime;
 
 use shared_domain::Uuid;
+use shared_infrastructure::persistence::UnitOfWork;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
@@ -28,8 +29,10 @@ impl PgTwoFactorStore {
     }
 
     async fn replace(&self, user_id: &str, codes: &[RecoveryCode]) -> Result<(), sqlx::Error> {
-        let mut connection = self.pool.acquire().await?;
-        replace_on(&mut connection, user_id, codes).await
+        // Two statements: the delete and the insert are atomic only inside a transaction.
+        let mut work = UnitOfWork::begin(&self.pool).await?;
+        replace_on(work.connection(), user_id, codes).await?;
+        work.commit().await
     }
 
     async fn find(&self, user_id: &str) -> Result<Vec<RecoveryCode>, sqlx::Error> {
@@ -88,10 +91,12 @@ impl PgTwoFactorStore {
     }
 }
 
-/// Replaces the codes of `user_id` by `codes` on `connection`, in one statement.
+/// Replaces the codes of `user_id` by `codes` on `connection`, which must be that of a transaction.
 ///
-/// The old rows are deleted and every new row is inserted from arrays in the same snapshot, so the
-/// replacement can share the transaction of the change that asks for it.
+/// The old rows are deleted, then every new row is inserted from arrays in a second statement.
+/// The two are not one statement on purpose: the order in which the parts of a statement with
+/// data-modifying CTEs run is not defined, and all of them see one snapshot, so a replacement
+/// that reuses the id of an old code would meet the old row. The second statement sees the delete.
 ///
 /// # Errors
 ///
@@ -107,9 +112,9 @@ pub async fn replace_on(
         .iter()
         .map(|code| code.used_at.map(OffsetDateTime::from))
         .collect();
+    delete_on(connection, user_id).await?;
     sqlx::query(
-        "WITH removed AS (DELETE FROM recovery_codes WHERE user_id = $1) \
-         INSERT INTO recovery_codes (id, user_id, code_hash, used_at) \
+        "INSERT INTO recovery_codes (id, user_id, code_hash, used_at) \
          SELECT id, $1::varchar, code_hash, used_at \
          FROM unnest($2::varchar[], $3::text[], $4::timestamptz[]) AS new(id, code_hash, used_at)",
     )
