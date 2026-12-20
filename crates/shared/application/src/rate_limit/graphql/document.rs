@@ -10,8 +10,9 @@ use async_graphql::parser::types::{
 };
 use async_graphql::{Name, Value};
 
-/// How deep selection sets may nest before the document is left alone: the parser recurses on
-/// them, and a document deeper than this is refused by the schema limits anyway.
+/// How deep braces may nest before the document is not handed to the parser: it recurses on
+/// them. The brace count ignores comments and string literals, so the guard cannot be reached
+/// with text that is not part of the document.
 const MAX_NESTING: usize = 64;
 
 /// One root mutation field and its resolved `input`.
@@ -40,6 +41,11 @@ impl Invocation {
 
 /// The mutations of `query`, the operation `operation_name` (or the only one) with `variables`;
 /// nothing when the document does not parse, selects no operation or selects a query.
+///
+/// A document nested deeper than the guard is not parsed; it fails closed: the throttled mutations
+/// whose names appear in it are counted, with no input. A document that the schema rejects (it
+/// does not parse, or its selections are deeper than the schema limit) may be counted too, which
+/// only costs the caller a token, while a document that the schema runs is never skipped.
 #[must_use]
 pub fn invocations(
     query: &str,
@@ -47,7 +53,7 @@ pub fn invocations(
     variables: &BTreeMap<String, Value>,
 ) -> Vec<Invocation> {
     if nesting(query) > MAX_NESTING {
-        return Vec::new();
+        return named(query);
     }
     let Ok(document) = parse_query(query) else {
         return Vec::new();
@@ -65,11 +71,11 @@ pub fn invocations(
         .collect()
 }
 
-/// The deepest nesting of `{` in the text.
+/// The deepest nesting of `{` in the text, leaving comments and string literals out.
 fn nesting(query: &str) -> usize {
     let mut depth = 0_usize;
     let mut deepest = 0_usize;
-    for character in query.chars() {
+    for character in skeleton(query).chars() {
         match character {
             '{' => {
                 depth = depth.saturating_add(1);
@@ -80,6 +86,81 @@ fn nesting(query: &str) -> usize {
         }
     }
     deepest
+}
+
+/// The throttled mutations whose names stand in the document outside comments and strings, one
+/// for every occurrence (each alias of a field is its own call), in order, with a null input.
+fn named(query: &str) -> Vec<Invocation> {
+    skeleton(query)
+        .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
+        .filter(|word| super::THROTTLED_MUTATIONS.contains(word))
+        .map(|word| Invocation {
+            field: word.to_owned(),
+            input: Value::Null,
+        })
+        .collect()
+}
+
+/// The text with every comment, string and block string replaced by one space, so that what is
+/// left is the structure of the document.
+fn skeleton(query: &str) -> String {
+    let mut kept = String::with_capacity(query.len());
+    let mut rest = query;
+    while let Some(character) = rest.chars().next() {
+        let skipped = if rest.starts_with("\"\"\"") {
+            block_string(rest)
+        } else if character == '"' {
+            string(rest)
+        } else if character == '#' {
+            rest.find(['\n', '\r']).unwrap_or(rest.len())
+        } else {
+            kept.push(character);
+            character.len_utf8()
+        };
+        if matches!(character, '"' | '#') {
+            kept.push(' ');
+        }
+        rest = rest.get(skipped..).unwrap_or_default();
+    }
+    kept
+}
+
+/// The length of the block string at the head of `text`, up to its closing quotes (`\"""` escapes
+/// them) or the end of the text.
+fn block_string(text: &str) -> usize {
+    let mut index = 3_usize;
+    while let Some(tail) = text.get(index..).filter(|tail| !tail.is_empty()) {
+        if tail.starts_with("\\\"\"\"") {
+            index = index.saturating_add(4);
+        } else if tail.starts_with("\"\"\"") {
+            return index.saturating_add(3);
+        } else {
+            index = index.saturating_add(tail.chars().next().map_or(1, char::len_utf8));
+        }
+    }
+    text.len()
+}
+
+/// The length of the string at the head of `text`, up to its closing quote, its line end (a
+/// string cannot span lines) or the end of the text.
+fn string(text: &str) -> usize {
+    let mut index = 1_usize;
+    while let Some(character) = text.get(index..).and_then(|tail| tail.chars().next()) {
+        match character {
+            '"' => return index.saturating_add(1),
+            '\n' | '\r' => return index,
+            '\\' => {
+                index = index.saturating_add(1);
+                let escaped = text
+                    .get(index..)
+                    .and_then(|tail| tail.chars().next())
+                    .filter(|escaped| !matches!(escaped, '\n' | '\r'));
+                index = index.saturating_add(escaped.map_or(0, char::len_utf8));
+            }
+            _ => index = index.saturating_add(character.len_utf8()),
+        }
+    }
+    text.len()
 }
 
 fn select<'d>(

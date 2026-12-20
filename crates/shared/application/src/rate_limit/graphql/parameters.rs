@@ -28,14 +28,15 @@ pub(super) fn resolve(facts: &RequestFacts<'_>) -> Option<Parameters> {
     if facts.method() != "POST" {
         return Some(from_url);
     }
-    match media_type(facts.content_type).as_str() {
+    let media_type = media_type(facts.content_type);
+    if is_json(&media_type) {
+        return Some(apply(from_url, &json_object(facts.body)?));
+    }
+    match media_type.as_str() {
         "application/graphql" => Some(Parameters {
             query: Some(facts.body.to_owned()),
             ..from_url
         }),
-        "application/json" | "application/x-json" => {
-            Some(apply(from_url, &json_object(facts.body)?))
-        }
         "application/x-www-form-urlencoded" => Some(apply(
             from_url,
             &json_object(&form_value(facts.body, "operations")?)?,
@@ -52,6 +53,17 @@ fn media_type(content_type: &str) -> String {
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase()
+}
+
+/// Whether the handler reads the body as JSON: the rule of axum's `Json` extractor, type
+/// `application` and subtype `json` or a `+json` suffix (`application/vnd.api+json`), plus the
+/// legacy `application/x-json`.
+fn is_json(media_type: &str) -> bool {
+    media_type
+        .strip_prefix("application/")
+        .is_some_and(|subtype| {
+            subtype == "json" || subtype == "x-json" || subtype.ends_with("+json")
+        })
 }
 
 fn from_url(query: &str) -> Parameters {

@@ -4,8 +4,7 @@
 //! doc which PHP pattern it is.
 
 use super::request::{
-    Callers, PendingSessions, RequestFacts, client_id, pending_session_id, sign_in_email,
-    top_level_email,
+    Callers, PendingSessions, RequestFacts, client_id, pending_session_id, top_level_email,
 };
 use super::target::Target;
 
@@ -212,12 +211,10 @@ fn sign_in(facts: &RequestFacts<'_>, path: &str, method: &str) -> Vec<Target> {
     if method != "POST" || !(with_email || path == PASSKEY_SIGNIN_COMPLETE) {
         return Vec::new();
     }
-    let email = if !with_email {
-        None
-    } else if path == PASSKEY_SIGNIN_OPTIONS {
+    let email = if with_email {
         top_level_email(facts)
     } else {
-        sign_in_email(facts)
+        None
     };
     let mut targets = vec![Target::ip("signin_ip", facts.client_ip)];
     targets.extend(email.map(|email| Target::email("signin_email", &email)));

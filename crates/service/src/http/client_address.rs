@@ -36,8 +36,15 @@ impl ClientAddressPolicy {
         self.trusted.iter().any(|network| contains(network, peer))
     }
 
-    /// The client behind `peer`: the first valid address of the header when the peer is trusted,
-    /// otherwise the peer itself, counting the forwarded header of an untrusted peer.
+    /// The client behind `peer` when the peer is trusted, otherwise the peer itself, counting the
+    /// forwarded header of an untrusted peer.
+    ///
+    /// The header is read as PHP `TRUSTED_PROXIES` does: from the right, where the trusted
+    /// gateways appended their entries, skipping the addresses of trusted networks; the first
+    /// that is not trusted is the client. The entries on its left are written by the client and
+    /// never read. When every entry is trusted the leftmost is the client. An entry that is not
+    /// an address stops the walk and leaves the peer, the conservative choice: nothing to its
+    /// left can be believed.
     fn resolve(&self, peer: IpAddr, forwarded: Option<&str>) -> IpAddr {
         let Some(forwarded) = forwarded else {
             return peer;
@@ -46,10 +53,17 @@ impl ClientAddressPolicy {
             self.metrics.increment(Counter::ClientAddressFallbacks, &[]);
             return peer;
         }
-        forwarded
-            .split(',')
-            .find_map(|part| part.trim().parse::<IpAddr>().ok())
-            .unwrap_or(peer)
+        let mut leftmost = None;
+        for part in forwarded.rsplit(',') {
+            let Ok(address) = part.trim().parse::<IpAddr>() else {
+                return peer;
+            };
+            if !self.trusts(address) {
+                return address;
+            }
+            leftmost = Some(address);
+        }
+        leftmost.unwrap_or(peer)
     }
 }
 

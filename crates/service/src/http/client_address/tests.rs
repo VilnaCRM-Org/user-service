@@ -116,10 +116,46 @@ async fn a_trusted_gateway_names_the_client() {
 }
 
 #[tokio::test]
-async fn the_first_valid_address_of_the_header_is_used() {
+async fn the_rightmost_untrusted_address_of_the_header_is_the_client() {
     assert_eq!(
         resolved(Some("10.0.0.5"), Some("garbage, 203.0.113.8")).await,
         ("203.0.113.8".to_owned(), 0)
+    );
+}
+
+#[tokio::test]
+async fn an_entry_that_the_client_prepended_is_ignored() {
+    assert_eq!(
+        resolved(Some("10.0.0.5"), Some("1.2.3.4, 203.0.113.7")).await,
+        ("203.0.113.7".to_owned(), 0)
+    );
+}
+
+#[tokio::test]
+async fn a_chain_of_trusted_proxies_is_skipped() {
+    assert_eq!(
+        resolved(
+            Some("10.0.0.5"),
+            Some("1.2.3.4, 203.0.113.7, 10.0.0.9, 10.0.0.8")
+        )
+        .await,
+        ("203.0.113.7".to_owned(), 0)
+    );
+}
+
+#[tokio::test]
+async fn when_every_entry_is_trusted_the_leftmost_is_the_client() {
+    assert_eq!(
+        resolved(Some("10.0.0.5"), Some("10.0.0.1, 10.0.0.2")).await,
+        ("10.0.0.1".to_owned(), 0)
+    );
+}
+
+#[tokio::test]
+async fn an_unparseable_entry_stops_the_walk_and_leaves_the_peer() {
+    assert_eq!(
+        resolved(Some("10.0.0.5"), Some("203.0.113.7, garbage, 10.0.0.9")).await,
+        ("10.0.0.5".to_owned(), 0)
     );
 }
 

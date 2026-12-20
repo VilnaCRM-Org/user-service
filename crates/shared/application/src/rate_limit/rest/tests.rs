@@ -249,6 +249,25 @@ async fn the_endpoints_of_a_signed_in_user_are_limited_per_subject_and_only_when
 }
 
 #[tokio::test]
+async fn a_sign_in_counts_the_top_level_email_that_the_handler_authenticates() {
+    let spoofed = call("POST", "/api/signin")
+        .body(r#"{"a":{"email":"other@x.io"},"email":"Victim@x.io","password":"p"}"#);
+    let nested_only = call("POST", "/api/signin").body(r#"{"a":{"email":"other@x.io"}}"#);
+
+    assert_eq!(
+        named(&spoofed, &NoPendingSessions).await,
+        vec![
+            ip("signin_ip"),
+            ("signin_email", "email:victim@x.io".to_owned())
+        ]
+    );
+    assert_eq!(
+        named(&nested_only, &NoPendingSessions).await,
+        vec![ip("signin_ip")]
+    );
+}
+
+#[tokio::test]
 async fn a_sign_in_is_limited_per_address_and_per_email() {
     let sign_in = call("POST", "/api/signin").body(r#"{"email":" Ada@Example.com "}"#);
 

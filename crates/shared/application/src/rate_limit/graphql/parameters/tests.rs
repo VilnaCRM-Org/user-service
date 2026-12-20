@@ -171,3 +171,37 @@ fn another_content_type_reads_the_url() {
 
     assert_eq!(found.query.as_deref(), Some("fromurl"));
 }
+
+#[rstest]
+#[case("application/vnd.api+json")]
+#[case("Application/LD+JSON; charset=utf-8")]
+#[case("application/x-json")]
+#[case(" APPLICATION/JSON ")]
+fn every_json_media_type_of_the_handler_is_read_as_json(#[case] content_type: &str) {
+    let found = resolve(&facts(
+        "POST",
+        content_type,
+        "",
+        r#"{"query":"mutation { a }"}"#,
+    ))
+    .unwrap();
+
+    assert_eq!(found.query.as_deref(), Some("mutation { a }"));
+}
+
+#[rstest]
+#[case("text/json")]
+#[case("application/jsonx")]
+#[case("application/json+x")]
+#[case("application/xml")]
+fn a_media_type_that_is_not_json_reads_the_url(#[case] content_type: &str) {
+    let found = resolve(&facts(
+        "POST",
+        content_type,
+        "query=fromurl",
+        r#"{"query":"mutation { a }"}"#,
+    ))
+    .unwrap();
+
+    assert_eq!(found.query.as_deref(), Some("fromurl"));
+}

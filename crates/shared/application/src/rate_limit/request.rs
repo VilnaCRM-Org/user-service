@@ -115,29 +115,32 @@ fn bearer_token(header: &str) -> Option<&str> {
     rest.split_whitespace().next()
 }
 
-/// The OAuth client of the request: `client_id` of the body, else the user of the `Basic`
-/// credentials, else `anonymous`.
+/// The OAuth client of the request, as the token endpoint reads it.
+///
+/// It is the trimmed top-level `client_id` of the body, else the user of the `Basic` credentials,
+/// else `anonymous`. A `client_id` nested in the body is not the one the endpoint authenticates,
+/// so it is not read.
 #[must_use]
 pub fn client_id(facts: &RequestFacts<'_>) -> String {
-    payload::resolve(facts.body, &["client_id"])
+    payload::resolve_top_level(facts.body, &["client_id"])
+        .map(|client| client.trim().to_owned())
+        .filter(|client| !client.is_empty())
         .or_else(|| basic_user(facts.authorization))
         .unwrap_or_else(|| "anonymous".to_owned())
 }
 
 fn basic_user(header: &str) -> Option<String> {
-    let encoded = header.strip_prefix("Basic ")?;
-    let decoded = String::from_utf8(base64_decode(encoded)?).ok()?;
-    let user = decoded.split(':').next().unwrap_or_default();
+    let scheme = header.get(..6)?;
+    if !scheme.eq_ignore_ascii_case("basic ") {
+        return None;
+    }
+    let decoded = String::from_utf8_lossy(&base64_decode(header.get(6..)?)?).into_owned();
+    let (user, _password) = decoded.split_once(':')?;
     (!user.is_empty()).then(|| user.to_owned())
 }
 
-/// The sign-in e-mail anywhere in the body, trimmed and lower-cased.
-#[must_use]
-pub fn sign_in_email(facts: &RequestFacts<'_>) -> Option<String> {
-    payload::resolve(facts.body, &["email"]).map(|email| normalised(&email))
-}
-
-/// The sign-in e-mail at the top level of the body, trimmed and lower-cased.
+/// The sign-in e-mail at the top level of the body, trimmed and lower-cased: the one the sign-in
+/// handlers read, so the limiter counts the address that is authenticated.
 #[must_use]
 pub fn top_level_email(facts: &RequestFacts<'_>) -> Option<String> {
     payload::resolve_top_level(facts.body, &["email"]).map(|email| normalised(&email))
