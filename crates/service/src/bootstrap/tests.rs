@@ -596,7 +596,7 @@ fn each_process_role_builds_exactly_one_pool() {
                 .lines()
                 .map(str::trim_start)
                 .filter(|line| !line.starts_with("use ") && !line.starts_with("//"))
-                .filter(|line| line.contains("connect_lazy("))
+                .filter(|line| line.contains("connect_lazy(") || line.contains("connect_lazy_as("))
                 .count();
             let name = path
                 .strip_prefix(&root)
