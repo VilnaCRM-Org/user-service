@@ -2412,3 +2412,43 @@ fn production_refuses_the_test_two_factor_key_of_the_compose_stacks() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].0, "TWO_FACTOR_ENCRYPTION_KEY");
 }
+
+#[test]
+fn migrate_refuses_a_development_password_in_prod() {
+    let mut args = migrate_args(
+        None,
+        Some("postgres://owner:local-dev-only@database:5432/app?sslmode=require"),
+    );
+    args.app_env = some("prod");
+
+    let found = migrate_problems(&args);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_MIGRATION_URL");
+    assert!(found[0].1.contains("development password"));
+}
+
+#[test]
+fn an_invalid_database_pooled_is_reported_once_by_migrate() {
+    let mut args = migrate_args(None, Some("postgres://owner:pw@database:5432/app"));
+    args.database.pooled = some("maybe");
+
+    let found = migrate_problems(&args);
+
+    assert_eq!(
+        found,
+        [("DATABASE_POOLED", "must be true or false".to_owned())]
+    );
+}
+
+#[rstest]
+#[case("")]
+#[case("  ")]
+fn an_empty_database_pooled_is_not_declared(#[case] raw: &str) {
+    let mut args = valid();
+    args.database.pooled = some(raw);
+
+    let config = Config::from_args(args).unwrap();
+
+    assert_eq!(config.database_pooling.declared, None);
+}

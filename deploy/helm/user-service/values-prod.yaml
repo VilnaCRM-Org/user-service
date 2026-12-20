@@ -39,7 +39,8 @@ config:
   SMTP_HOST: smtp.mail.svc
   SMTP_PORT: 587
   SMTP_ENCRYPTION: starttls
-  # Plain http on purpose: the GO Feature Flag relay is an in-cluster service (the `flags` namespace) and the only path the
+  # The one exception to the rule that production refuses every cleartext connection (SEC-08), and a deliberate one. Plain
+  # http on purpose: the GO Feature Flag relay is an in-cluster service (the `flags` namespace) and the only path the
   # network policy opens for it is egress to that namespace on port 1031 (networkPolicy.egress.flagRelay, web only). The
   # request carries no credential, the cluster network does not leave the node mesh, and the relay serves no TLS. If the
   # relay moves out of the cluster, change this to https:// and replace networkPolicy.egress.flagRelay with a rule for

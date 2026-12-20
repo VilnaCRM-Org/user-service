@@ -327,11 +327,9 @@ impl MigrateSettings {
         );
         // The migrator holds an advisory lock that a pooler in transaction mode cannot keep, so a
         // host that names the pooler is refused whichever variable supplied it.
-        let declared = collector
-            .collect(
-                "DATABASE_POOLED",
-                declared_pooled(args.database.pooled.as_deref()),
-            )
+        // `database` above has already reported an invalid DATABASE_POOLED.
+        let declared = declared_pooled(args.database.pooled.as_deref())
+            .ok()
             .flatten();
         let direct = database.as_ref().and_then(|settings| {
             collector.collect(
@@ -339,9 +337,10 @@ impl MigrateSettings {
                 ensure_direct(&settings.url, declared).map_err(|error| error.to_string()),
             )
         });
-        // Migrations carry the schema and the owner's credentials: prod refuses a weak `sslmode`
-        // here as it does for the services.
+        // Migrations carry the schema and the owner's credentials: prod refuses a development
+        // password and a weak `sslmode` here as it does for the services.
         if let (Some(AppEnv::Prod), Some(settings)) = (app_env, &database) {
+            rules::database_password(&mut collector, url_variable, &settings.url);
             rules::database_transport(&mut collector, url_variable, &settings.url);
         }
         match (database, wait, direct) {
@@ -698,9 +697,10 @@ fn statement_cache(
 }
 
 /// `DATABASE_POOLED`: whether `DATABASE_URL` goes through the pooler, when the deployment says so.
-/// Absent, the guess from the host name and the port decides ([`is_pooled`]).
+/// Absent or empty, the guess from the host name and the port decides ([`is_pooled`]).
 fn declared_pooled(raw: Option<&str>) -> Parsed<Option<bool>> {
-    raw.map(|value| parsed(Some(value), false, "must be true or false"))
+    raw.filter(|value| !value.trim().is_empty())
+        .map(|value| parsed(Some(value), false, "must be true or false"))
         .transpose()
 }
 

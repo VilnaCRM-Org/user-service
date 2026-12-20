@@ -13,8 +13,6 @@ x-service-environment: &service-environment
   APP_PORT: '8081'
   LOG_LEVEL: ${LOG_LEVEL:-info}
   DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
-  # The URL above reaches the database directly (the `pooler` profile is a separate service), and the service is told so.
-  DATABASE_POOLED: 'false'
   VALKEY_URL: redis://valkey:6379/0
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   SMTP_HOST: mailpit
