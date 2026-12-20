@@ -66,6 +66,8 @@ spec:
             # The direct URL to the read-write service of the cluster (never the pooler).
             - name: DATABASE_MIGRATION_URL
               value: {{ printf "postgres://$(MIGRATE_DB_USER):$(MIGRATE_DB_PASSWORD)@%s:%d/%s?sslmode=%s" $host (int $db.port) $db.name $db.sslMode | quote }}
+            - name: DATABASE_MAX_CONNECTIONS
+              value: {{ .Values.database.maxConnections.migrate | quote }}
             - name: DATABASE_WAIT_TIMEOUT
               value: {{ .Values.migrate.waitTimeout | quote }}
             - name: DATABASE_STATEMENT_TIMEOUT

@@ -1,0 +1,83 @@
+suite: connection budget per role
+templates:
+  - rollout.yaml.txt
+  - worker-outbox.yaml.txt
+  - worker-events.yaml.txt
+  - reap-cronjob.yaml.txt
+  - migrate-job.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-prod.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: gives web 8 connections
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_MAX_CONNECTIONS
+            value: "8"
+
+  - it: gives each worker container its own pool size
+    template: worker-outbox.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_MAX_CONNECTIONS
+            value: "3"
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: DATABASE_MAX_CONNECTIONS
+            value: "3"
+
+  - it: gives the consumer 4 connections
+    template: worker-events.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_MAX_CONNECTIONS
+            value: "4"
+
+  - it: gives the reaper 2 and the migration 1 connection
+    template: reap-cronjob.yaml.txt
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_MAX_CONNECTIONS
+            value: "2"
+
+  - it: gives the migration job one connection
+    template: migrate-job.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_MAX_CONNECTIONS
+            value: "1"
+
+  - it: takes an override per role
+    template: worker-events.yaml.txt
+    set:
+      database.maxConnections.events: 6
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_MAX_CONNECTIONS
+            value: "6"
+
+  - it: refuses DATABASE_MAX_CONNECTIONS in config, which the chart sets per role
+    template: worker-outbox.yaml.txt
+    set:
+      config.DATABASE_MAX_CONNECTIONS: 20
+    asserts:
+      - failedTemplate:
+          errorPattern: DATABASE_MAX_CONNECTIONS is set by the chart

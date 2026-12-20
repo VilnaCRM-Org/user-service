@@ -184,6 +184,24 @@
         "behavior": { "type": ["object", "null"] }
       }
     },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxConnections": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "web": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "outboxRelay": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "mailRelay": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "events": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "reap": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "migrate": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        }
+      }
+    },
     "extraEnv": { "type": "array" },
     "extraVolumes": { "type": "array" },
     "extraVolumeMounts": { "type": "array" },
