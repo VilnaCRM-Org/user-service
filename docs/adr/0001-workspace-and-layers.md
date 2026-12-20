@@ -2,13 +2,15 @@
 
 Planning decisions: AD-01 (workspace and crate granularity), AD-02 (meaning of the three layers and allowed dependency directions).
 
+Amended 2026-12-20: the crate count (sixteen: twelve layer crates in four contexts) and the `test-fixtures` feature.
+
 ## Context
 
 The PHP template arranges code as `src/<Context>/<Module>/<Layer>` with the layers Domain, Application and Infrastructure. A Rust template needs the same shape, and it needs the boundaries to be more than a convention. Cargo forbids dependency cycles, so Application and Infrastructure cannot use each other if they are separate crates. A single crate with modules would leave the boundaries syntactic only: the best module-level checker evaluated missed two of seven planted violations.
 
 ## Decision
 
-One virtual Cargo workspace with thirteen crates: nine layer crates (three bounded contexts times three layers), the composition root `service`, `test-support`, `e2e-tests` and `xtask`. Layer crates are named `<context>-<layer>` and live at `crates/<group>/<context>/<layer>`; the shared kernel lives at `crates/shared/<layer>`. Workspace members are listed explicitly, because cargo fails on a glob when a matching directory has no manifest. No crate declares cargo features.
+One virtual Cargo workspace with sixteen crates: twelve layer crates (the bounded contexts `identity/user`, `identity/oauth` and `internal/health-check` and the shared kernel `shared`, three layers each), the composition root `service`, `test-support`, `e2e-tests` and `xtask`. Layer crates are named `<context>-<layer>` and live at `crates/<group>/<context>/<layer>`; the shared kernel lives at `crates/shared/<layer>`. Workspace members are listed explicitly, because cargo fails on a glob when a matching directory has no manifest. The only cargo feature is `test-fixtures` of `service`, which adds the subcommands that seed fixtures for the Schemathesis, load and end-to-end runs and is never built into the production image.
 
 The layers keep their PHP names and these directions. Domain depends on Domain crates only. Application and Infrastructure each depend on Domain and never on each other. Only `service` depends on all three. Two refinements are recorded:
 

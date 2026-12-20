@@ -184,8 +184,10 @@ loop at the next safe point after SIGTERM. Empty: the drain plus the margin.
 
 {{/*
 One worker container. Call with (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "secrets" (include
-"user-service.outboxRelaySecretEnv" .) "resources" ... "maxConnections" ...). The
-heartbeat file is private to the container (/tmp is shared by the containers of a pod) and `healthcheck --worker` reads
+"user-service.outboxRelaySecretEnv" .) "resources" ... "maxConnections" ... "managementPort" ...). The
+management listener (the Prometheus metrics) of each container takes its own port, because the containers of a pod share
+one network namespace: APP_MANAGEMENT_PORT of the container env overrides the one of the configmap (envFrom), and the
+container port is named after the container. The heartbeat file is private to the container (/tmp is shared by the containers of a pod) and `healthcheck --worker` reads
 its age: the liveness probe fails when the loop has not beaten the file for workers.heartbeatMaxAgeSeconds.
 */}}
 {{- define "user-service.workerContainer" -}}
@@ -200,6 +202,10 @@ its age: the liveness probe fails when the loop has not beaten the file for work
     {{- end }}
   securityContext:
     {{- toYaml $root.Values.containerSecurityContext | nindent 4 }}
+  ports:
+    - name: {{ .portName }}
+      containerPort: {{ .managementPort }}
+      protocol: TCP
   envFrom:
     - configMapRef:
         name: {{ include "user-service.fullname" $root }}
@@ -213,6 +219,9 @@ its age: the liveness probe fails when the loop has not beaten the file for work
       value: {{ .maxConnections | quote }}
     - name: DATABASE_POOLED
       value: {{ $root.Values.database.pooled | quote }}
+    # After the credentials: the port of this container wins over the APP_MANAGEMENT_PORT of the configmap.
+    - name: APP_MANAGEMENT_PORT
+      value: {{ .managementPort | quote }}
     {{- with $root.Values.extraEnv }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

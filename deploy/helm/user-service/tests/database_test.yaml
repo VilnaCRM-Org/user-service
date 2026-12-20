@@ -119,7 +119,7 @@ tests:
     template: reap-cronjob.yaml.txt
     asserts:
       - contains:
-          path: spec.template.spec.jobTemplate.spec.template.spec.containers[0].env
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
             name: DATABASE_POOLED
             value: 'true'

@@ -16,4 +16,20 @@ spec:
   selector:
     matchLabels:
       {{- include "user-service.selectorLabels" . | nindent 6 }}
+{{- if .Values.workers.events.enabled }}
+---
+# worker-events: a node drain takes one consumer replica at a time, so the group keeps consuming while a replica moves.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "user-service.roleName" (dict "root" . "component" "worker-events") }}
+  labels:
+    {{- include "user-service.roleLabels" (dict "root" . "component" "worker-events") | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- include "user-service.roleSelectorLabels" (dict "root" . "component" "worker-events") | nindent 6 }}
+{{- end }}
 {{- end }}
