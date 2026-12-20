@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-user-service moves from PHP (Symfony 7.2, API Platform 4.1, MongoDB ODM, AWS SQS/SES/S3/EMF) to a Rust workspace derived from `rust-service-template`, in place in this repository and in one pull request. The Rust service keeps the public contract exactly (35 REST operations, the GraphQL schema, cookies, headers, problem documents, localisation), proves parity with the 813 scenarios of the 36 existing feature files, and runs on the new platform: PostgreSQL 19 on CloudNativePG behind PgBouncer in transaction mode, Valkey, Kafka through a transactional outbox, SMTP, an S3-compatible object store (Cloudflare R2) and GO Feature Flag. The pull request ends with the PHP code base removed, the template gates green (100 % line and function coverage, zero surviving mutants on the diff, clippy, architecture, cargo-deny, contracts, Schemathesis, smoke load tests, image scan), deploy assets in `deploy/`, and a recorded disposition for every open issue. There is no data migration: the old environments hold no data.
+user-service moves from PHP (Symfony 7.2, API Platform 4.1, MongoDB ODM, AWS SQS/SES/S3/EMF) to a Rust workspace derived from `rust-service-template`, in place in this repository and in one pull request. The Rust service keeps the public contract exactly (35 REST operations, the GraphQL schema, cookies, headers, problem documents, localisation), proves parity with the 813 scenarios of the 36 existing feature files (the suite now holds 877 scenarios in 42 files), and runs on the new platform: PostgreSQL 19 on CloudNativePG behind PgBouncer in transaction mode, Valkey, Kafka through a transactional outbox, SMTP, an S3-compatible object store (Cloudflare R2) and GO Feature Flag. The pull request ends with the PHP code base removed, the template gates green (100 % line and function coverage, clippy, architecture, cargo-deny, contracts, Schemathesis, smoke load tests, image scan), deploy assets in `deploy/`, and a recorded disposition for every open issue. There is no data migration: the old environments hold no data.
 
 Requirement ids: `FR-<n>` and `NFR-<n>` are this PRD's; `UR-FR-*`, `UR-NFR-*` and `UR-SEC-*` are the consolidated requirements of the issue mapping, traced in the tables after `## Product Scope`. Every requirement names the gate or the observable behaviour that proves it.
 
@@ -12,7 +12,7 @@ Requirement ids: `FR-<n>` and `NFR-<n>` are this PRD's; `UR-FR-*`, `UR-NFR-*` an
 
 - **FR-1 REST parity.** Every operation of `.github/openapi-spec/spec.yaml` on `main` (35 operations) answers with the same path, method, status codes, body shape (JSON, JSON-LD with Hydra fields, `application/problem+json`), cookies and headers. Proof: `make.openapi_diff` against `main` reports no breaking change; `make.schemathesis_validate` passes; the owning feature files pass. (Issue AC 1)
 - **FR-2 GraphQL parity.** The schema exported by `service graphql-export` is semantically identical to `.github/graphql-spec/spec` on `main`, including `node`, the `Iterable` scalar, the `emptyResponse`, `healthCheck` and `authPayload` artefacts, `<verb>User` mutation names, IRI ids (`/api/users/{uuid}`), Relay connections with base64 offset cursors and `clientMutationId` echo. Proof: `make.graphql_diff` against `main` reports no change. (Issue AC 1)
-- **FR-3 Acceptance suite parity.** The 813 scenarios of the 36 files under `features/` pass in `make.e2e_tests` with Rust step definitions in the PHP step wording, 0 failed and 0 skipped steps; the feature text changes only where the change register below lists a reason. (Issue AC 2, UR-FR-31)
+- **FR-3 Acceptance suite parity.** The 813 scenarios of the 36 PHP files under `features/`, and the scenarios of the files added since (42 files, 877 scenarios and 5,039 steps at the head), pass in `make.e2e_tests` with Rust step definitions in the PHP step wording, 0 failed and 0 skipped steps; the feature text changes only where the change register below lists a reason. (Issue AC 2, UR-FR-31)
 
 ### Accounts and identity
 
@@ -145,11 +145,11 @@ Out of scope, with the reason:
 | 14.6 | user_localization (34), user_graphql_localization (12) |
 | 14.7 | graphql_authentication (25) |
 
-36 files, 813 scenarios, each file owned by exactly one story; story 16.5 runs them all.
+The 36 PHP files hold 813 scenarios, each file owned by exactly one story; story 16.5 runs them all. The tree at the head holds 42 files, 877 scenarios and 5,039 steps (`make e2e-tests`, `evidence/gate-runs.md`): the 36 PHP files, the 6 files added below and the scenarios added to existing files.
 
 ### Feature change register
 
-Feature text may change only where a scenario asserts a PHP-only artefact. Analysis of the 36 files found none that must change: the two password-grant scenarios already assert `unsupported_grant_type` (#472 is closed on `main`); the scenarios that assert the absence of "MongoDB", "Symfony", "kernel", "container", "/var/www", ".php" and "ObjectId" pass as written against a Rust service. The register therefore starts empty. A story that needs a change adds a row here (file, scenario, old text, new text, reason) in the same commit, and story 16.5 checks that the diff of `features/` against `main` equals the register.
+Feature text may change only where a scenario asserts a PHP-only artefact. Analysis of the 36 files found none that must change at planning time: the two password-grant scenarios already assert `unsupported_grant_type` (#472 is closed on `main`); the scenarios that assert the absence of "MongoDB", "Symfony", "kernel", "container", "/var/www", ".php" and "ObjectId" pass as written against a Rust service. The register started empty; the rows below were added as stories needed them, and the register lists every file that differs from `main` (checked with `git diff --stat origin/main HEAD -- features`). A story that needs a change adds a row here (file, scenario, old text, new text, reason) in the same commit, and story 16.5 checks that the diff of `features/` against `main` equals the register.
 
 | File | Scenario | Change | Reason |
 | --- | --- | --- | --- |
@@ -158,6 +158,10 @@ Feature text may change only where a scenario asserts a PHP-only artefact. Analy
 | `api_docs.feature`, `graphql.feature`, `http_errors.feature` (added) | 2, 3 and 7 | New files, the template's features rewritten against the service routes. | Story 1.7 and 3.4 (the template files are rewritten, not PHP files). |
 | `health_probes.feature` (added) | both | New file: liveness while a dependency is down, unreadable key material. | Story 2.13; moved out of `health_check.feature` for the hash pin above. |
 | `text_input_nul.feature` (added) | all 20 | New file: text that holds U+0000 answers 422. | Bug fix commit dddcd6ab; no PHP counterpart. |
+| `session_lifecycle.feature` (scenario added) | The code that confirmed 2FA is refused at sign-in as a replay | One scenario added; the PHP scenarios keep their text. | Commit c24cff49: the code of `POST /api/2fa/confirm` spends its time step (RFC 6238 section 5.2); a deliberate deviation recorded in `deviations.md`. |
+| `data_protection.feature` | User response does not expose a database internal ID | The title, the user and the comment named MongoDB and now say "database". | The no-legacy gate scans `features/` (commit a5b8bf02); there is no MongoDB. |
+| `error_format.feature` | Error responses do not contain database details | The title and the user say "database", and the absent text is "PostgreSQL" instead of "MongoDB". | The same gate; the scenario still asserts that no storage name leaks. |
+| `token_refresh.feature` | Concurrent token refresh; the error text check | A comment says "database operations" instead of "MongoDB operations", and the absent text is "PostgreSQL". | The same gate. |
 
 ## Traceability: issue mapping requirements
 
@@ -243,7 +247,7 @@ Requirements of this PRD that come from the issue and the inventory rather than 
 | Issue criterion | PRD ids | Stories |
 | --- | --- | --- |
 | AC 1 REST and GraphQL behave as before; only intended change the password grant | FR-1, FR-2, FR-31 | 2.10, 2.11, 5.2, 16.1 |
-| AC 2 all 813 scenarios pass | FR-3, NFR-22 | owners in the ownership table, 16.5 |
+| AC 2 all scenarios pass (813 PHP scenarios; 877 at the head) | FR-3, NFR-22 | owners in the ownership table, 16.5 |
 | AC 3 PHP unit and integration behaviour covered; template gates pass | FR-51, NFR-1, NFR-2, NFR-3 | every story, 16.8 |
 | AC 4 open k8s issues met or deferred | FR-49 | 16.8 |
 | AC 5 every security fix preserved with a test | FR-50 | owners in the UR-SEC rows, 16.8 |

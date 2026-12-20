@@ -83,7 +83,7 @@ Each module below is a file plus a sibling `tests.rs` (`foo.rs` + `foo/tests.rs`
 | domain | `email_change` | `EmailChangeRequest` with sequence | 8.2 |
 | domain | `password_reset` | reset token | 9.1 |
 | domain | `passkey` | challenge, credential, ports | 10.1 |
-| domain | `social` | identity, tombstone, provider, ports | 11.1 |
+| domain | `social` | `SocialIdentity` and the unlink tombstone, flow state, profile, provider and the provider list, events, error; the ports `SocialIdentityRepository`, `SocialUnlinkRepository`, `SocialProviderClient`, `SocialEventSink`, `FlowStateStore` and `SocialFlows` | 11.1 |
 | domain | `avatar` | image rules and messages, `AvatarProcessor` port | 12.1 |
 | application | `command/*`, `query/*`, `http/*`, `graphql/*` | one module per operation, named after the PHP operation (`sign_in`, `refresh_token`, `create_user`, ...) | owning story |
 | application | `deletion` | `UserDeletionCleanup` registry run in the delete transaction | 6.5 |

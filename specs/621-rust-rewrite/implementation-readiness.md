@@ -7,9 +7,9 @@ Cross-check of `product-brief.md`, `prd.md`, `architecture.md` and `epics.md` fo
 | Brief item | PRD | Result |
 | --- | --- | --- |
 | SC-1 contract parity | FR-1, FR-2, NFR-11 | covered |
-| SC-2 813 scenarios | FR-3, NFR-22 | covered |
+| SC-2 813 scenarios (877 at the head) | FR-3, NFR-22 | covered |
 | SC-3 PHP tests ported, template gates | FR-51, NFR-1, NFR-2, NFR-3 | covered |
-| SC-4 open issues dispositioned | FR-49 and the disposition table (57 rows) | covered |
+| SC-4 open issues dispositioned | FR-49 and the disposition table (58 rows) | covered |
 | SC-5 security fixes with tests | FR-50 and the UR-SEC rows (21) | covered |
 | SC-6 review gate, QA, CI | FR-52 | covered |
 | SC-7 no AWS or legacy stack | NFR-8 | covered |
@@ -99,7 +99,7 @@ All 53 FRs and 22 NFRs have at least one story; every story traces to at least o
 
 ## 3. Feature-file ownership
 
-36 PHP feature files with 813 scenarios; each file is named in the Owns line of exactly one story (checked by script against the `features/` tree of `main`); story 16.5 runs all of them together three times. The feature change register in `prd.md` starts empty, with the reason recorded.
+36 PHP feature files with 813 scenarios; each file is named in the Owns line of exactly one story (checked by script against the `features/` tree of `main`); story 16.5 runs all of them together three times. At the head the tree holds 42 files, 877 scenarios and 5,039 steps. The feature change register in `prd.md` started empty and now lists the added files, the added scenario of `session_lifecycle.feature` and the three files edited for the no-legacy scan (`git diff --stat origin/main HEAD -- features` lists exactly these 11 files).
 
 ## 4. Dependency order
 

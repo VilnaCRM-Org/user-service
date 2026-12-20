@@ -8,7 +8,7 @@ Bundle: `specs/621-rust-rewrite/`. Issue: VilnaCRM-Org/user-service#621, "feat: 
 
 - PHP 8.3, Symfony 7.2, API Platform 4.1, MongoDB through Doctrine ODM, hexagonal layers with CQRS. 954 PHP files and about 52,400 lines under `src/`, in four contexts: `User`, `OAuth`, `Internal/HealthCheck` and `Shared`.
 - Contract snapshots: `.github/openapi-spec/spec.yaml` (35 operations) and `.github/graphql-spec/spec` (5 queries plus the API Platform artefacts, 33 mutations).
-- Acceptance suite: 36 Behat feature files under `features/` with 813 scenarios (the issue says 37 files; a count of the tree gives 36 files and 813 `Scenario`/`Scenario Outline` headers, so the scenario total matches).
+- Acceptance suite (at planning time; the head holds 42 files, 877 scenarios and 5,039 steps): 36 Behat feature files under `features/` with 813 scenarios (the issue says 37 files; a count of the tree gives 36 files and 813 `Scenario`/`Scenario Outline` headers, so the scenario total matches).
 - PHPUnit: about 3,770 unit tests (100 % line coverage gate), 229 integration tests, 77 memory tests; Infection mutation testing.
 - k6 load scripts for 36 REST and 20 GraphQL scenarios under `tests/Load/`; Schemathesis through `scripts/schemathesis-validate.sh`.
 - AWS-bound runtime: SQS (Symfony Messenger), SES through `MAILER_DSN`, S3 avatars, CloudWatch EMF metrics, LocalStack in compose. The AWS test and prod accounts were emptied on 2026-12-11, so there is no data to migrate.

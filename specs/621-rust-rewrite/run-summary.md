@@ -4,7 +4,7 @@
 - Issue: VilnaCRM-Org/user-service#621, "feat: rewrite user-service in Rust for the Kubernetes platform" (open).
 - Branch: `claude/optimistic-lamport-kogqc1` (harness-required name; the issue number comes from the orchestrator's handle, not the branch grammar).
 - Artifacts: `research.md`, `product-brief.md`, `prd.md`, `architecture.md`, `epics.md`, `implementation-readiness.md`, `run-summary.md`.
-- Size of the plan: 16 epics, 82 stories, 53 FRs, 22 NFRs; 36 feature files with 813 scenarios, each file owned by one story; 57 open issues and PRs dispositioned.
+- Size of the plan: 16 epics, 82 stories, 53 FRs, 22 NFRs; 36 PHP feature files with 813 scenarios (42 files, 877 scenarios and 5,039 steps at the head of the implementation), each PHP file owned by one story; 58 open issues and PRs dispositioned (`evidence/disposition.md`).
 
 ## Assumptions
 

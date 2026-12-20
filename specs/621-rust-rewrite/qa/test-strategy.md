@@ -121,8 +121,8 @@ equivalence and contract cases; areas below 9 get the equivalence and contract c
 - Every fix has a test that failed before the fix and passes after it.
 - Before each push: `make lint-code`, `make lint-rustdoc`, `make architecture`, `make routes-drift`, `make validate-contract-snapshots` (when the contract changed), `make tests-with-coverage` (100 % lines and functions) and `make e2e-tests` (all 877 scenarios) pass.
 - Gaps (what was not tested and why) are listed in the report.
-- This QA pass is one of the exit criteria of the pull request, not all of them: the requirements still open in the
-  requirement matrix (FR-7, FR-50, FR-52, NFR-2) and the mutation run of the final head are tracked in
+- This QA pass is one of the exit criteria of the pull request, not all of them: the requirements still PARTIAL in the
+  requirement matrix (FR-9, FR-10, FR-28, FR-45, FR-50, FR-52, NFR-2, NFR-14) and the mutation run of the final head are tracked in
   `specs/621-rust-rewrite/evidence/` and the pull request description.
 
 ## 7. Environments

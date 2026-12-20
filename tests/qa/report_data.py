@@ -62,7 +62,7 @@ NOTES = {
         "Secrets in logs of dependencies (PostgreSQL, Kafka): only the four application containers are scanned (`LOG-001`).",
     ],
     "gates": [
-        "Run on the branch with the three fixes on top of the other worker's commits (the coverage line was run again after rebasing onto `e385041`):",
+        "Gate results. The lines for `make lint-code`, `make lint-rustdoc`, `make architecture`, `make routes-drift` and `make validate-contract-snapshots` are from the earlier pass of the branch with the three fixes and were not run again at the head; the lines for `make tests-with-coverage` and `make e2e-tests` were run at the commits named in them. The recorded runs of the head are in `specs/621-rust-rewrite/evidence/gate-runs.md`:",
         "",
         "| Gate | Result |",
         "| --- | --- |",
@@ -71,7 +71,7 @@ NOTES = {
         "| `make architecture` | pass, 0 violations |",
         "| `make routes-drift` | pass |",
         "| `make validate-contract-snapshots` | not run: no contract changed (the 406 type is not part of a snapshot) |",
-        "| `make tests-with-coverage` | pass at the re-run: 5,666 tests, 29,763 lines with 0 uncovered, functions 100 % |",
-        "| `make e2e-tests` | pass: 877 scenarios, 5,039 steps (run at the head of the re-run) |",
+        "| `make tests-with-coverage` | pass at `82a77a94`: 5,666 tests (2 skipped), 29,763 lines with 0 uncovered, 5,139 functions with 0 uncovered |",
+        "| `make e2e-tests` | pass at `82a77a94`, three consecutive runs: 42 features, 877 scenarios, 5,039 steps, all passed each time |",
     ],
 }
