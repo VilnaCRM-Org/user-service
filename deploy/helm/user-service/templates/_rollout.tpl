@@ -55,6 +55,8 @@ spec:
         {{- include "user-service.secretEnvVars" (dict "root" . "names" (include "user-service.webSecretEnv" .)) | nindent 8 }}
         - name: DATABASE_MAX_CONNECTIONS
           value: {{ .Values.database.maxConnections.web | quote }}
+        - name: DATABASE_POOLED
+          value: {{ .Values.database.pooled | quote }}
         {{- with .Values.extraEnv }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

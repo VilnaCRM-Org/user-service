@@ -47,7 +47,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                         }
                     }
                     group "Internal/HealthCheck/Infrastructure" {
-                        healthCheckInfrastructure = component "health-check-infrastructure" "PostgreSQL and cache probes." "Rust crate" {
+                        healthCheckInfrastructure = component "health-check-infrastructure" "PostgreSQL, cache, Kafka and key-material probes." "Rust crate" {
                             tags "Infrastructure"
                         }
                     }

@@ -99,6 +99,8 @@ fn user(limiter: &'static str, id: &str) -> (&'static str, String) {
 #[case("PATCH", "/api/users/confirm", "email_confirmation")]
 #[case("GET", "/api/users", "user_collection")]
 #[case("GET", "/api/users.jsonld", "user_collection")]
+#[case("HEAD", "/api/users", "user_collection")]
+#[case("head", "/api/users.jsonld", "user_collection")]
 #[case("POST", "/api/reset-password", "password_reset_ip")]
 #[case("POST", "/api/reset-password/confirm", "password_reset_confirm")]
 #[case("GET", "/api/auth/social/github", "oauth_social_initiate")]
@@ -253,6 +255,7 @@ async fn the_endpoints_of_a_signed_in_user_are_limited_per_subject_and_only_when
 
 #[rstest]
 #[case("GET", "/api/passkeys", "user_collection")]
+#[case("HEAD", "/api/passkeys", "user_collection")]
 #[case("DELETE", "/api/passkeys/row-1", "social_unlink")]
 #[case("delete", "/api/passkeys/row-1", "social_unlink")]
 #[tokio::test]

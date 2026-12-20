@@ -75,6 +75,10 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
+      # The same environment as the app: prod refuses an unencrypted database connection, migrations included.
+      APP_ENV: ${APP_ENV:-prod}
+      # The migrations run over a direct connection.
+      DATABASE_POOLED: 'false'
     restart: 'no'
 
   database:

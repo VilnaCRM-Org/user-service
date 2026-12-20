@@ -262,6 +262,14 @@ pub struct DatabaseArgs {
         hide_env_values = true
     )]
     pub statement_cache_capacity: Option<String>,
+    /// Whether `DATABASE_URL` goes through the pooler, `true` or `false`; it overrides the guess
+    /// from the host name and the port. In `prod` a statement cache of 0 needs `false`.
+    #[arg(
+        long = "database-pooled",
+        env = "DATABASE_POOLED",
+        hide_env_values = true
+    )]
+    pub pooled: Option<String>,
     /// How long a caller waits for a free connection (default 2s).
     #[arg(
         long = "database-acquire-timeout",
@@ -412,6 +420,10 @@ pub struct ServeArgs {
 /// Settings of `migrate` and `migrate revert`.
 #[derive(Debug, Clone, Args)]
 pub struct MigrateArgs {
+    /// Deployment environment: `dev`, `test` or `prod` (default `prod`); in `prod` the database
+    /// connection must be encrypted.
+    #[arg(long = "app-env", env = "APP_ENV", hide_env_values = true)]
+    pub app_env: Option<String>,
     /// Settings of the PostgreSQL pool.
     #[command(flatten)]
     pub database: DatabaseArgs,

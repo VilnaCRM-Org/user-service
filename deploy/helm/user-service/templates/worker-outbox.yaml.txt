@@ -33,9 +33,9 @@ spec:
       {{- include "user-service.podCommon" (dict "root" .) | nindent 6 }}
       terminationGracePeriodSeconds: {{ include "user-service.workerTerminationGracePeriodSeconds" . }}
       containers:
-        # Two loops of one role: the outbox rows go to Kafka, the pending mails go over SMTP.
-        {{- include "user-service.workerContainer" (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "secrets" (include "user-service.outboxRelaySecretEnv" .) "resources" .Values.workers.outbox.resources "maxConnections" .Values.database.maxConnections.outboxRelay) | nindent 8 }}
-        {{- include "user-service.workerContainer" (dict "root" . "name" "mail-relay" "args" (list "mail-relay") "secrets" (include "user-service.mailRelaySecretEnv" .) "resources" .Values.workers.outbox.mailResources "maxConnections" .Values.database.maxConnections.mailRelay) | nindent 8 }}
+        # Two loops of one role, each with its own management port (managementPort, managementPort + 1): the outbox rows go to Kafka, the pending mails go over SMTP.
+        {{- include "user-service.workerContainer" (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "secrets" (include "user-service.outboxRelaySecretEnv" .) "resources" .Values.workers.outbox.resources "maxConnections" .Values.database.maxConnections.outboxRelay "managementPort" (int .Values.managementPort) "portName" "outbox-metrics") | nindent 8 }}
+        {{- include "user-service.workerContainer" (dict "root" . "name" "mail-relay" "args" (list "mail-relay") "secrets" (include "user-service.mailRelaySecretEnv" .) "resources" .Values.workers.outbox.mailResources "maxConnections" .Values.database.maxConnections.mailRelay "managementPort" (add (int .Values.managementPort) 1) "portName" "mail-metrics") | nindent 8 }}
       volumes:
         {{- include "user-service.tmpVolume" . | nindent 8 }}
         {{- with .Values.extraVolumes }}

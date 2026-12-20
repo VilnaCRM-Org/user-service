@@ -203,6 +203,10 @@ database:
     events: 4
     reap: 2
     migrate: 1
+  # Whether DATABASE_URL of the web, worker and reap roles goes through the PgBouncer pooler (DATABASE_POOLED). The chart
+  # sets it explicitly so the service never has to guess it from the host name. The migrate Job always declares false:
+  # its URL is the direct read-write service.
+  pooled: true
 extraEnv: []
 extraVolumes: []
 extraVolumeMounts: []
@@ -365,8 +369,8 @@ analysis:
     window: 5m
     interval: 30s
     count: 4
-    # More metrics, for example the error ratio of the gateway, which the service itself does not export (it has no
-    # status-code metric). Each entry: name, query, successCondition (an Argo Rollouts expression over `result`).
+    # More metrics, for example the error ratio of the gateway. canary-health already checks the 5xx ratio of the
+    # canary pods and the saturation of their connection pool. Each entry: name, query, successCondition (an Argo Rollouts expression over `result`).
     # `{{args.rollout}}`, `{{args.namespace}}` and `{{args.canary-hash}}` are arguments of the step.
     extraMetrics: []
 

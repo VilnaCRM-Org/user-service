@@ -69,7 +69,7 @@ spec:
     {{- toYaml . | nindent 4 }}
     {{- end }}
 ---
-# The workers (worker-outbox, worker-events): Prometheus in; the pooler, Kafka, SMTP and DNS out.
+# The workers (worker-outbox, worker-events): Prometheus in (the management ports of their containers); the pooler, Kafka, SMTP and DNS out.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -96,6 +96,9 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $mgmtPort }}
+        # The mail relay of worker-outbox listens on the next port.
+        - protocol: TCP
+          port: {{ add $mgmtPort 1 }}
   {{- end }}
   egress:
     {{- include "user-service.np.egressRule" (dict "name" "egress.pooler" "target" $egress.pooler) | nindent 4 }}

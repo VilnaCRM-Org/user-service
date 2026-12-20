@@ -36,8 +36,8 @@ async fn migrate_applies_every_migration_once_and_nothing_the_second_time(pool: 
     let url = direct_database_url(&pool).await;
     let scratch = Scratch::new();
 
-    let first = scratch.run(&["migrate"], &[("DATABASE_URL", &url)]);
-    let second = scratch.run(&["migrate"], &[("DATABASE_URL", &url)]);
+    let first = scratch.run(&["migrate"], &[("APP_ENV", "test"), ("DATABASE_URL", &url)]);
+    let second = scratch.run(&["migrate"], &[("APP_ENV", "test"), ("DATABASE_URL", &url)]);
 
     assert!(first.status.success());
     assert_eq!(
@@ -55,7 +55,7 @@ async fn migrate_applies_every_migration_once_and_nothing_the_second_time(pool: 
 async fn revert_walks_back_every_applied_migration_and_then_has_nothing_to_revert(pool: PgPool) {
     let url = direct_database_url(&pool).await;
     let scratch = Scratch::new();
-    let variables = [("DATABASE_URL", url.as_str())];
+    let variables = [("APP_ENV", "test"), ("DATABASE_URL", url.as_str())];
     assert!(scratch.run(&["migrate"], &variables).status.success());
 
     for _ in 0..embedded() {
@@ -75,7 +75,10 @@ async fn revert_walks_back_every_applied_migration_and_then_has_nothing_to_rever
 async fn revert_on_a_database_that_was_never_migrated_has_nothing_to_revert(pool: PgPool) {
     let url = direct_database_url(&pool).await;
 
-    let output = Scratch::new().run(&["migrate", "revert"], &[("DATABASE_URL", &url)]);
+    let output = Scratch::new().run(
+        &["migrate", "revert"],
+        &[("APP_ENV", "test"), ("DATABASE_URL", &url)],
+    );
 
     assert!(output.status.success());
     assert_eq!(stdout(&output), "nothing to revert\n");
@@ -89,6 +92,7 @@ fn an_unreachable_database_is_retried_once_per_second_and_then_fails() {
     let output = scratch.run(
         &["migrate"],
         &[
+            ("APP_ENV", "test"),
             ("DATABASE_URL", DEAD_DATABASE_URL),
             ("DATABASE_WAIT_TIMEOUT", "2s"),
         ],
@@ -122,6 +126,7 @@ fn a_wait_shorter_than_a_second_still_makes_one_attempt() {
     let output = Scratch::new().run(
         &["migrate", "revert"],
         &[
+            ("APP_ENV", "test"),
             ("DATABASE_URL", DEAD_DATABASE_URL),
             ("DATABASE_WAIT_TIMEOUT", "100ms"),
         ],
@@ -165,6 +170,7 @@ fn migrate_against_a_silent_database(wait: &str, acquire: &str) -> (String, Opti
     let output = Scratch::new().run(
         &["migrate"],
         &[
+            ("APP_ENV", "test"),
             ("DATABASE_URL", &url),
             ("DATABASE_WAIT_TIMEOUT", wait),
             ("DATABASE_ACQUIRE_TIMEOUT", acquire),
@@ -234,6 +240,7 @@ fn an_invalid_wait_timeout_is_named_and_rejected() {
     let output = Scratch::new().run(
         &["migrate", "revert"],
         &[
+            ("APP_ENV", "test"),
             ("DATABASE_URL", DEAD_DATABASE_URL),
             ("DATABASE_WAIT_TIMEOUT", "soon"),
         ],
@@ -256,4 +263,16 @@ fn a_report_that_cannot_be_written_fails_with_status_1() {
     let status = command.status().unwrap();
 
     assert_eq!(status.code(), Some(1));
+}
+
+#[test]
+fn production_refuses_an_unencrypted_migration_connection() {
+    let output = Scratch::new().run(
+        &["migrate"],
+        &[("DATABASE_URL", "postgres://app:unused@127.0.0.1:5432/app")],
+    );
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), "");
+    assert!(stderr(&output).starts_with("DATABASE_URL: must set sslmode="));
 }

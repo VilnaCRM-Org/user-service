@@ -5,8 +5,9 @@
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
 
-migration-lint: ## Fail when a migration drops, renames, narrows a type or adds NOT NULL without a default
+migration-lint: ## Fail when a migration drops, renames, narrows a type, adds NOT NULL without a default or builds a plain index on an existing table, then self-test the linter
 	python3 scripts/service/migration-lint.py
+	python3 scripts/service/test_migration_lint.py
 
 flags-lint: ## Fail when a flag file has no default-off, a flag in use is removed or a step above 5 percent has no signed record, then self-test the linter
 	sh scripts/service/flags-lint.sh

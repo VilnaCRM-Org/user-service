@@ -8,6 +8,10 @@ services:
     environment:
       APP_ENV: prod
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      # Declare whether DATABASE_URL goes through a pooler (`true`, PgBouncer) or is direct (`false`) by setting
+      # DATABASE_POOLED in the environment file. Left empty, the service guesses from the host name and the port, and a
+      # pooler under another name is not recognised: declare it.
+      DATABASE_POOLED: ${DATABASE_POOLED:-}
       # The platform services of the production environment, which this reference file expects from the environment
       # and not from the local stack.
       VALKEY_URL: ${VALKEY_URL:?VALKEY_URL is required}
@@ -41,7 +45,13 @@ services:
   migrate:
     depends_on: !reset null
     environment:
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      # The migration connection is direct (never the pooler: the migrator holds an advisory lock) and encrypted
+      # (sslmode=require or stronger), so it has its own URL, as the migrate Job of the chart has. DATABASE_URL, which may
+      # name the pooler, is not used here.
+      APP_ENV: prod
+      DATABASE_URL: !reset null
+      DATABASE_MIGRATION_URL: ${DATABASE_MIGRATION_URL:?DATABASE_MIGRATION_URL is required}
+      DATABASE_POOLED: 'false'
     deploy:
       resources:
         limits:

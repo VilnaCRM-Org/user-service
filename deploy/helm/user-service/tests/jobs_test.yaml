@@ -190,3 +190,41 @@ tests:
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
           value: true
+
+  - it: declares its connection direct and passes the environment to the migration
+    template: migrate-job.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_POOLED
+            value: 'false'
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_ENV
+            value: prod
+
+  - it: refuses a weak sslMode of the migration connection in prod
+    template: migrate-job.yaml.txt
+    set:
+      migrate.database.sslMode: prefer
+    asserts:
+      - failedTemplate:
+          errorPattern: sslMode
+
+  - it: keeps the weak sslModes available outside prod
+    template: migrate-job.yaml.txt
+    values:
+      - ../values-local.yaml
+    set:
+      migrate.database.sslMode: disable
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_ENV
+            value: dev
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[2].value
+          pattern: sslmode=disable$

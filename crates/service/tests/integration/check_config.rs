@@ -42,8 +42,28 @@ fn a_valid_environment_exits_0_and_prints_configuration_ok() {
     let output = scratch.run(&["check-config"], &VALID_ENVIRONMENT);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout(&output), "configuration OK\n");
+    assert!(stdout(&output).starts_with("configuration OK\n"));
     assert_eq!(stderr(&output), "");
+}
+
+#[test]
+fn the_report_names_how_the_pooler_setting_was_decided() {
+    let scratch = Scratch::new();
+
+    let guessed = scratch.run(&["check-config"], &VALID_ENVIRONMENT);
+    let declared = scratch.run(
+        &["check-config"],
+        &valid_with(&[("DATABASE_POOLED", "false")]),
+    );
+
+    assert_eq!(
+        stdout(&guessed),
+        "configuration OK\nDATABASE_POOLED: false (guessed from DATABASE_URL)\n"
+    );
+    assert_eq!(
+        stdout(&declared),
+        "configuration OK\nDATABASE_POOLED: false (declared)\n"
+    );
 }
 
 #[test]
@@ -53,7 +73,7 @@ fn every_variable_of_the_table_is_accepted_together() {
     let output = scratch.run(&["check-config"], &FULL_ENVIRONMENT);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout(&output), "configuration OK\n");
+    assert!(stdout(&output).starts_with("configuration OK\n"));
 }
 
 #[test]
@@ -285,7 +305,7 @@ fn production_accepts_the_local_driver_without_an_endpoint() {
     let output = scratch.run(&["check-config"], &variables);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout(&output), "configuration OK\n");
+    assert!(stdout(&output).starts_with("configuration OK\n"));
 }
 
 #[rstest]
@@ -313,7 +333,7 @@ fn a_development_environment_needs_no_secret_and_falls_back_to_the_local_fronten
     let output = scratch.run(&["check-config"], &variables);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout(&output), "configuration OK\n");
+    assert!(stdout(&output).starts_with("configuration OK\n"));
 }
 
 #[test]
@@ -413,7 +433,7 @@ fn the_env_file_of_the_working_directory_is_loaded() {
     let output = scratch.run(&["check-config"], &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout(&output), "configuration OK\n");
+    assert!(stdout(&output).starts_with("configuration OK\n"));
 }
 
 #[test]
@@ -560,7 +580,7 @@ fn production_accepts_the_encrypted_transports_and_sasl_over_tls() {
     let output = scratch.run(&["check-config"], &variables);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout(&output), "configuration OK\n");
+    assert!(stdout(&output).starts_with("configuration OK\n"));
 }
 
 #[test]

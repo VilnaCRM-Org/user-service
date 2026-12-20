@@ -3,6 +3,8 @@ templates:
   - worker-outbox.yaml.txt
   - worker-events.yaml.txt
   - configmap.yaml.txt
+  - pdb.yaml.txt
+  - networkpolicy.yaml.txt
 values:
   - ../values-prod.yaml
 release:
@@ -221,3 +223,82 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: image.digest is required
+
+  - it: gives every container of worker-outbox its own management port (9090 and 9091, unique within the pod), which overrides the configmap
+    template: worker-outbox.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: outbox-metrics
+              containerPort: 9090
+              protocol: TCP
+      - equal:
+          path: spec.template.spec.containers[1].ports
+          value:
+            - name: mail-metrics
+              containerPort: 9091
+              protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_MANAGEMENT_PORT
+            value: '9090'
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: APP_MANAGEMENT_PORT
+            value: '9091'
+
+  - it: gives the consumer the management port of the release
+    template: worker-events.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0]
+          value:
+            name: events-metrics
+            containerPort: 9090
+            protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_MANAGEMENT_PORT
+            value: '9090'
+
+  - it: follows managementPort for every container
+    template: worker-outbox.yaml.txt
+    set:
+      managementPort: 9100
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 9100
+      - equal:
+          path: spec.template.spec.containers[1].ports[0].containerPort
+          value: 9101
+
+  - it: keeps a replica of the consumer through a node drain
+    template: pdb.yaml.txt
+    documentIndex: 1
+    asserts:
+      - isKind:
+          of: PodDisruptionBudget
+      - equal:
+          path: metadata.name
+          value: rel-user-service-worker-events
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: worker-events
+
+  - it: lets Prometheus reach both management ports of the workers
+    template: networkpolicy.yaml.txt
+    documentIndex: 2
+    asserts:
+      - contains:
+          path: spec.ingress[0].ports
+          content:
+            protocol: TCP
+            port: 9091

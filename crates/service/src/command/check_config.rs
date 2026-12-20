@@ -18,12 +18,27 @@ pub fn run(args: ServeArgs, stdout: &mut dyn Write, stderr: &mut dyn Write) -> E
 }
 
 fn report(args: ServeArgs, stdout: &mut dyn Write, stderr: &mut dyn Write) -> io::Result<ExitCode> {
-    let Err(errors) = Config::from_args(args) else {
-        writeln!(stdout, "configuration OK")?;
-        return Ok(ExitCode::SUCCESS);
+    let config = match Config::from_args(args) {
+        Ok(config) => config,
+        Err(errors) => {
+            for problem in errors.problems() {
+                writeln!(stderr, "{}: {}", problem.variable, problem.reason)?;
+            }
+            return Ok(ExitCode::from(REJECTED));
+        }
     };
-    for problem in errors.problems() {
-        writeln!(stderr, "{}: {}", problem.variable, problem.reason)?;
-    }
-    Ok(ExitCode::from(REJECTED))
+    writeln!(stdout, "configuration OK")?;
+    writeln!(stdout, "DATABASE_POOLED: {}", pooling(&config))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// How the pooler setting was decided: the value that the deployment declared, or the guess from
+/// the host name and the port of `DATABASE_URL`.
+fn pooling(config: &Config) -> String {
+    let source = if config.database_pooling.declared.is_some() {
+        "declared"
+    } else {
+        "guessed from DATABASE_URL"
+    };
+    format!("{} ({source})", config.database_pooling.effective)
 }

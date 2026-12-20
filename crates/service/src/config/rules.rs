@@ -31,6 +31,7 @@ pub const DEVELOPMENT_SECRETS: &[&str] = &[
     "test",
     "fake",
     "changeme",
+    "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
 ];
 
 /// The origin the dev and test environments use when `FRONTEND_BASE_URL` is empty.
@@ -97,8 +98,8 @@ pub(super) fn check(collector: &mut Collector, config: &mut Config) {
     frontend(collector, config);
     if config.app_env == AppEnv::Prod {
         production_secrets(collector, &required_secrets(config));
-        database_password(collector, config.database.url.as_str());
-        database_transport(collector, config.database.url.as_str());
+        database_password(collector, "DATABASE_URL", config.database.url.as_str());
+        database_transport(collector, "DATABASE_URL", config.database.url.as_str());
         smtp_transport(collector, &config.mail);
         kafka_transport(collector, &config.kafka);
         if let Err((variable, reason)) = config.kafka.client() {
@@ -130,8 +131,8 @@ pub(super) fn check_worker(
             .chain(avatar_secret(avatars))
             .collect();
         production_secrets(collector, &secrets);
-        database_password(collector, database_url);
-        database_transport(collector, database_url);
+        database_password(collector, "DATABASE_URL", database_url);
+        database_transport(collector, "DATABASE_URL", database_url);
         kafka_transport(collector, kafka);
         avatar_scheme(collector, avatars);
     }
@@ -153,8 +154,8 @@ pub(super) fn check_mail_worker(
         .chain(smtp_secret(mail))
         .collect();
         production_secrets(collector, &secrets);
-        database_password(collector, database_url);
-        database_transport(collector, database_url);
+        database_password(collector, "DATABASE_URL", database_url);
+        database_transport(collector, "DATABASE_URL", database_url);
         smtp_transport(collector, mail);
     }
 }
@@ -279,15 +280,12 @@ fn avatar_secret(avatars: &AvatarsSettings) -> Option<Required<'_>> {
 }
 
 /// The password of the database URL must not be a development value either.
-fn database_password(collector: &mut Collector, url: &str) {
+pub(super) fn database_password(collector: &mut Collector, variable: &'static str, url: &str) {
     if DEVELOPMENT_SECRETS
         .iter()
         .any(|development| url.contains(&format!(":{development}@")))
     {
-        collector.reject(
-            "DATABASE_URL",
-            "must not use a development password in prod",
-        );
+        collector.reject(variable, "must not use a development password in prod");
     }
 }
 
@@ -407,7 +405,7 @@ fn has_scheme(value: &str, scheme: &str) -> bool {
 
 /// PostgreSQL is reached over TLS in prod: `sslmode` must be `require`, `verify-ca` or
 /// `verify-full`. The mode is read as the connection reads it (the URL, then `PGSSLMODE`).
-fn database_transport(collector: &mut Collector, url: &str) {
+pub(super) fn database_transport(collector: &mut Collector, variable: &'static str, url: &str) {
     let encrypted = PgConnectOptions::from_str(url).is_ok_and(|options| {
         matches!(
             options.get_ssl_mode(),
@@ -416,7 +414,7 @@ fn database_transport(collector: &mut Collector, url: &str) {
     });
     if !encrypted {
         collector.reject(
-            "DATABASE_URL",
+            variable,
             "must set sslmode=require, verify-ca or verify-full in prod",
         );
     }

@@ -79,12 +79,43 @@ tests:
           path: spec.groups[1].rules[3].expr
           value: user_service:endpoint_error_ratio:rate6h{endpoint="/api/users"} > (6 * 0.005) and user_service:endpoint_error_ratio:rate30m{endpoint="/api/users"} > (6 * 0.005)
 
-  - it: scopes the series to this release
+  - it: scopes the web series to this release and the worker series to its namespace
     template: prometheusrule.yaml.txt
     asserts:
       - matchRegex:
-          path: spec.groups[3].rules[0].expr
+          path: spec.groups[2].rules[0].expr
           pattern: namespace="users", service="rel-user-service-metrics"
+      - matchRegex:
+          path: spec.groups[3].rules[0].expr
+          pattern: user_service_outbox_pending\{namespace="users"\}
+      - notMatchRegex:
+          path: spec.groups[3].rules[0].expr
+          pattern: service=
+
+  - it: scrapes the management port of every worker container with a PodMonitor
+    template: servicemonitor.yaml.txt
+    documentIndex: 2
+    asserts:
+      - isKind:
+          of: PodMonitor
+      - equal:
+          path: metadata.name
+          value: rel-user-service-workers
+      - equal:
+          path: spec.podMetricsEndpoints[0].port
+          value: outbox-metrics
+      - equal:
+          path: spec.podMetricsEndpoints[1].port
+          value: mail-metrics
+      - equal:
+          path: spec.podMetricsEndpoints[2].port
+          value: events-metrics
+      - equal:
+          path: spec.selector.matchExpressions[0].values
+          value: [worker-outbox, worker-events]
+      - equal:
+          path: spec.namespaceSelector.matchNames
+          value: [users]
 
   - it: follows the budget and the thresholds of the values
     template: prometheusrule.yaml.txt
