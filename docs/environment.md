@@ -59,7 +59,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `PASSWORD_HASH_MEMORY_KIB` | `19456` | Argon2id memory cost in KiB of every new password hash, 8 to 1048576 (OWASP Password Storage Cheat Sheet: 19 MiB with 2 passes). The service computes at most one hash per CPU at a time, so its memory for hashing is bounded by that many times this value. A hash of other parameters, and every bcrypt hash of the PHP service, is replaced at the next successful sign-in. `.env.test` sets `8` to keep the tests fast |
 | `PASSWORD_HASH_ITERATIONS` | `2` | Argon2id passes of every new password hash, 1 to 16 |
 | `PASSWORD_HASH_PARALLELISM` | `1` | Argon2id lanes of every new password hash, 1 to 16 |
-| `PASSWORD_HASH_MAX_WAITERS` | `0` | Password hashes and checks that may wait for a free CPU, 0 to 1000000; `0` means four times the CPUs. The next one is refused at once, and a sign-in answers `503` with `Retry-After: 1` |
+| `PASSWORD_HASH_MAX_WAITERS` | `0` | Password checks that may wait for a free CPU, 0 to 1000000; `0` means 64 times the CPUs (about 1.7 s of waiting at the default cost). The next check is refused at once, and a sign-in answers `503` with `Retry-After: 1`; a new hash for an account write always waits |
 | `JWT_PRIVATE_KEY_FILE` | `/run/secrets/jwt/private.pem` | Path of the mounted PEM private key that signs the access tokens |
 | `JWT_PUBLIC_KEY_FILE` | `/run/secrets/jwt/public.pem` | Path of the mounted PEM public key that verifies the access tokens |
 | `OAUTH_PRIVATE_KEY_FILE` | `/run/secrets/oauth/private.pem` | Path of the mounted PEM private key of the OAuth authorization server (PHP OAUTH_PRIVATE_KEY) |

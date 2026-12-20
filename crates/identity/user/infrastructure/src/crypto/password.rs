@@ -144,7 +144,7 @@ impl PasswordHasher for Argon2PasswordHasher {
 }
 
 /// How many hashes may wait per permit when the queue is not configured.
-const QUEUE_PER_PERMIT: usize = 4;
+const QUEUE_PER_PERMIT: usize = 64;
 
 /// The CPUs of the machine, which is the number of hashes that run at once.
 fn cpus() -> usize {

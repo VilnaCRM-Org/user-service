@@ -299,8 +299,8 @@ async fn a_new_hash_waits_for_a_cpu_however_full_the_queue_is() {
 }
 
 #[test]
-fn the_default_queue_is_four_times_the_permits() {
-    assert_eq!(QUEUE_PER_PERMIT, 4);
+fn the_default_queue_is_sixty_four_times_the_permits() {
+    assert_eq!(QUEUE_PER_PERMIT, 64);
 }
 
 /// Time of one hash per algorithm and setting, on this machine:
