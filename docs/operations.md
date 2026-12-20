@@ -243,7 +243,7 @@ The `Pooler` (`spec.pgbouncer.parameters`) must carry, and the deploy smoke chec
 | --- | --- | --- |
 | `pool_mode` | `transaction` (`spec.pgbouncer.poolMode`) | a connection is held for a transaction only |
 | `max_prepared_statements` | 200 | sqlx prepares statements at protocol level; 0 would break them |
-| `track_extra_parameters` | `statement_timeout,lock_timeout,idle_in_transaction_session_timeout,plan_cache_mode` | the pool sends all three timeouts as startup options; PgBouncer refuses an untracked parameter in `options` with `unsupported startup parameter`, and drops one that `ignore_startup_parameters` lists, which leaves the timeout at 0 without an error |
+| `track_extra_parameters` | `statement_timeout,lock_timeout,idle_in_transaction_session_timeout,plan_cache_mode` | the pool sends all three timeouts as startup options; PgBouncer refuses an untracked parameter in `options` with `unsupported startup parameter`, and drops one that `ignore_startup_parameters` lists, which leaves the timeout at 0 without an error; `plan_cache_mode` is reserved: the pool does not send it today, it is listed so that a later change can send it without a PgBouncer change |
 | `ignore_startup_parameters` | `extra_float_digits` | must not list `options` |
 | `query_wait_timeout` | 5 | below `HTTP_REQUEST_TIMEOUT` (10 s): a saturated pool fails fast and the request does not queue for the default 120 s |
 | `max_client_conn` | 400 | see the budget |
