@@ -225,3 +225,6 @@ tests:
           content:
             name: APP_ENV
             value: dev
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[2].value
+          pattern: sslmode=disable$

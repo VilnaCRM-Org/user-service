@@ -210,8 +210,6 @@ its age: the liveness probe fails when the loop has not beaten the file for work
     - configMapRef:
         name: {{ include "user-service.fullname" $root }}
   env:
-    - name: APP_MANAGEMENT_PORT
-      value: {{ .managementPort | quote }}
     - name: WORKER_HEARTBEAT_FILE
       value: {{ $file }}
     - name: WORKER_HEARTBEAT_MAX_AGE_SECONDS
@@ -221,6 +219,9 @@ its age: the liveness probe fails when the loop has not beaten the file for work
       value: {{ .maxConnections | quote }}
     - name: DATABASE_POOLED
       value: {{ $root.Values.database.pooled | quote }}
+    # After the credentials: the port of this container wins over the APP_MANAGEMENT_PORT of the configmap.
+    - name: APP_MANAGEMENT_PORT
+      value: {{ .managementPort | quote }}
     {{- with $root.Values.extraEnv }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
