@@ -7,10 +7,9 @@
 -- `replayed` marks a code that was redeemed again. The marker is written before anything is revoked;
 -- a redemption that stored its tokens reads it afterwards and revokes them when it is set, so a
 -- redemption that raced the replay cannot leave valid tokens behind.
+-- The index of the link is built concurrently by 20271220000002.
 ALTER TABLE oauth2_refresh_tokens
     ADD COLUMN authorization_code VARCHAR(80);
-
-CREATE INDEX oauth2_refresh_tokens_authorization_code_idx ON oauth2_refresh_tokens (authorization_code);
 
 ALTER TABLE oauth2_authorization_codes
     ADD COLUMN replayed BOOLEAN NOT NULL DEFAULT FALSE;
