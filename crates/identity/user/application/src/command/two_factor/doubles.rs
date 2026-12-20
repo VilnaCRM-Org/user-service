@@ -133,12 +133,9 @@ impl TotpGenerator for FixedTotp {
 
 impl TotpVerifier for FixedTotp {
     fn resolve_accepted_timestep(&self, secret: &str, code: &str, _now: SystemTime) -> Option<i64> {
-        if secret != SECRET {
-            return None;
-        }
-        match code {
-            CODE => Some(STEP),
-            NEXT_CODE => Some(STEP + 1),
+        match (secret, code) {
+            (SECRET, CODE) => Some(STEP),
+            (SECRET, NEXT_CODE) => Some(STEP + 1),
             _ => None,
         }
     }

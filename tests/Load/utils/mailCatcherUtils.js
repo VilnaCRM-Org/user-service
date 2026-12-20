@@ -49,6 +49,31 @@ export default class MailCatcherUtils {
   }
 
   /**
+   * How long the relay may need for `count` mails: the relay sends one mail at a time, about 35 mails a second at
+   * the least, and the floor covers a small count and a slow start.
+   */
+  secondsToDeliver(count) {
+    return Math.max(60, Math.ceil(count / 20) + 30);
+  }
+
+  /**
+   * Waits for `expectedCount` mails, then for a quiet mailbox, and throws when fewer arrived: a scenario that
+   * starts with mails missing reads a token that is not there and reports a 400 that is not the service's.
+   */
+  awaitMails(expectedCount, description = 'mails') {
+    const maxWaitSeconds = this.secondsToDeliver(expectedCount);
+    const arrived = this.waitForEmails(expectedCount, maxWaitSeconds);
+    this.waitForQuietMailbox(3, maxWaitSeconds);
+    const count = this.getMessageCount();
+    const recipients = this.getDistinctMessages().length;
+    if (!arrived || recipients < expectedCount) {
+      throw new Error(
+        `Only ${recipients} of ${expectedCount} ${description} arrived (${count} mails in the mailbox)`
+      );
+    }
+  }
+
+  /**
    * Waits until no mail has arrived for `quietSeconds`, so that the mails of an earlier step cannot be taken for
    * those of the next one.
    */
@@ -69,16 +94,13 @@ export default class MailCatcherUtils {
   }
 
   /**
-   * The identifiers of every message, oldest first, read once per virtual user and kept: the scenarios wait for
-   * all their mails before they read one.
+   * Every message that Mailpit holds, oldest first.
    */
-  getMessageIds() {
-    if (this.messageIds.length > 0) {
-      return this.messageIds;
-    }
+  getAllMessages() {
     const messages = [];
-    for (let start = 0; ; start += messages.length) {
-      const response = http.get(`${this.mailUrl}/messages?start=${start}&limit=500`);
+    // The next page starts after the messages read so far, so the offset is their count, not a running sum of it.
+    for (;;) {
+      const response = http.get(`${this.mailUrl}/messages?start=${messages.length}&limit=500`);
       const page = response.status === 200 ? JSON.parse(response.body) : { messages: [], total: 0 };
       if (page.messages.length === 0) {
         break;
@@ -88,8 +110,46 @@ export default class MailCatcherUtils {
         break;
       }
     }
-    messages.sort((a, b) => (a.Created < b.Created ? -1 : a.Created > b.Created ? 1 : 0));
-    this.messageIds = messages.map(message => message.ID);
+    // The identifier breaks a tie of the creation time, so that every virtual user numbers the mails alike.
+    messages.sort((a, b) => {
+      if (a.Created !== b.Created) {
+        return a.Created < b.Created ? -1 : 1;
+      }
+      return a.ID < b.ID ? -1 : a.ID > b.ID ? 1 : 0;
+    });
+
+    return messages;
+  }
+
+  /**
+   * The first mail of every recipient, oldest first. A scenario that confirms a password reset makes the service
+   * send a second mail ("Password Reset Confirmed") to the same recipient while other virtual users still read their
+   * list: a list that holds those mails numbers the reset mails differently, and two users then take one token. The
+   * first mail of a recipient is the one that the setup waited for.
+   */
+  getDistinctMessages() {
+    const seen = new Set();
+
+    return this.getAllMessages().filter(message => {
+      const recipient = (message.To?.[0]?.Address ?? message.ID).toLowerCase();
+      if (seen.has(recipient)) {
+        return false;
+      }
+      seen.add(recipient);
+
+      return true;
+    });
+  }
+
+  /**
+   * The identifiers of the first mail of every recipient, oldest first, read once per virtual user and kept: the
+   * scenarios wait for all their mails before they read one.
+   */
+  getMessageIds() {
+    if (this.messageIds.length === 0) {
+      this.messageIds = this.getDistinctMessages().map(message => message.ID);
+    }
+
     return this.messageIds;
   }
 
