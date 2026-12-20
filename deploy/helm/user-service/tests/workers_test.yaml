@@ -243,12 +243,12 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: APP_MANAGEMENT_PORT
-            value: "9090"
+            value: '9090'
       - contains:
           path: spec.template.spec.containers[1].env
           content:
             name: APP_MANAGEMENT_PORT
-            value: "9091"
+            value: '9091'
 
   - it: gives the consumer the management port of the release
     template: worker-events.yaml.txt
@@ -263,7 +263,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: APP_MANAGEMENT_PORT
-            value: "9090"
+            value: '9090'
 
   - it: follows managementPort for every container
     template: worker-outbox.yaml.txt
