@@ -3,6 +3,7 @@
 pub mod body;
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
@@ -10,6 +11,7 @@ use shared_application::http::Problem;
 
 use super::caller::Caller;
 use super::confirm_two_factor::RecoveryCodesOutput;
+use super::setup_two_factor::body::assert_empty_body;
 use super::two_factor::TwoFactorState;
 use crate::problem::two_factor::of_two_factor;
 use body::RegenerateRecoveryCodesBody;
@@ -19,7 +21,7 @@ use body::RegenerateRecoveryCodesBody;
 ///
 /// # Errors
 ///
-/// 401 without a user, 403 when two-factor authentication is off or the sign-in is too old.
+/// 400 for a body with content, 401 without a user, 403 when two-factor authentication is off or the sign-in is too old.
 #[utoipa::path(
     post,
     path = "/2fa/recovery-codes",
@@ -37,6 +39,7 @@ use body::RegenerateRecoveryCodesBody;
     ),
     responses(
         (status = 200, description = "Recovery codes regenerated"),
+        (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Authentication required"),
         (status = 403, description = "2FA not enabled or re-authentication required"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
@@ -45,7 +48,11 @@ use body::RegenerateRecoveryCodesBody;
 pub async fn regenerate_recovery_codes_http(
     State(state): State<TwoFactorState>,
     Caller(principal): Caller,
+    request_body: Bytes,
 ) -> Response {
+    if let Err(problem) = assert_empty_body(&request_body) {
+        return problem.into_response();
+    }
     match state.regenerate.regenerate(&principal).await {
         Ok(recovery_codes) => {
             (StatusCode::OK, Json(RecoveryCodesOutput { recovery_codes })).into_response()

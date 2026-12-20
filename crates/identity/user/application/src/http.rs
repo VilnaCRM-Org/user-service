@@ -103,7 +103,7 @@ where
         .routes(routes!(
             regenerate_recovery_codes::regenerate_recovery_codes_http
         ));
-    optional_bodies(router, &["/2fa/setup"])
+    optional_bodies(router, &["/2fa/setup", "/2fa/recovery-codes"])
 }
 
 /// The routes of the sign-out of one session and of every session; `S` is the application state
