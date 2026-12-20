@@ -214,6 +214,28 @@
       "critical_path": -22.3,
       "runner_minutes": -38.3,
       "longest_job": -48.8
+    },
+    "after_bats_removal_run1_81ae2439": {
+      "critical_path": 19.1,
+      "runner_minutes": 80.0,
+      "jobs_per_run": 43,
+      "jobs": {
+        "Smoke load tests": 11.9,
+        "Fixtures image build": 10.1,
+        "CodeQL (rust)": 8.7,
+        "End-to-end tests": 7.1,
+        "Tests and coverage": 6.7,
+        "Production image build": 6.5,
+        "Secrets scan": 5.3,
+        "Static analysis": 1.8,
+        "Schemathesis": 1.5
+      },
+      "note": "Bats left PR CI and make ci by the owner's decision of 2026-12-20; make bats is on demand"
+    },
+    "after_bats_removal_run2_cached": null,
+    "change_percent_bats_removal_run1_vs_baseline_0384f38b": {
+      "critical_path": -34.6,
+      "runner_minutes": -64.0
     }
   },
   "rejected": [

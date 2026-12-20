@@ -466,7 +466,7 @@ Every job that compiles Rust code or builds an image restores a cache that a run
 
 ### Bats jobs
 
-The Makefile tests (Bats) are no pull-request job and no stage of `make ci` since the owner decision of 2026-12-20 ("remove bats ci checks from GitHub and local ci"); `make bats` runs them on demand. `scripts/ci/detect-tooling-changes.sh` and the jobs `bats-group` and `bats` were removed with them. The measurements below that name Bats jobs describe the runs before that decision.
+The Makefile tests (Bats) are no pull-request job and no stage of `make ci` since the owner decision of 2026-12-20 ("remove bats ci checks from GitHub and local ci"); `make bats` runs them on demand. The jobs `bats-group` and `bats` and the Bats skip classifier of `tests.yml` were removed with them. The measurements below that name Bats jobs describe the runs before that decision.
 
 ### Rust caches
 
