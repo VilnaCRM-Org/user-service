@@ -84,8 +84,9 @@ impl MailOutbox {
             .seal(&payload::encode(intent), &associated_data(&intent.key))?;
         sqlx::query(
             "INSERT INTO mail_deliveries (id, event_id, event_type, subscriber, role, message_id, \
-             token_kind, token_hash, payload, next_attempt_at, created_at, updated_at) \
-             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9) \
+             token_kind, token_hash, payload, next_attempt_at, created_at, updated_at, record_key) \
+             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9, \
+             (SELECT record_key FROM outbox_messages WHERE id = $1 AND event_type = $2)) \
              ON CONFLICT (event_id, event_type, subscriber, role) DO NOTHING",
         )
         .bind(intent.key.event_id.as_uuid())
