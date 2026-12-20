@@ -156,11 +156,11 @@ Feature: Error Response Format
 
   # Error responses do not reveal implementation details
 
-  Scenario: Error responses do not contain MongoDB details
-    Given signing in with email "no-mongo@test.com" and password "passWORD1"
+  Scenario: Error responses do not contain database details
+    Given signing in with email "no-db@test.com" and password "passWORD1"
     When POST request is send to "/api/signin"
     Then the response status code should be 401
-    And the response should not contain "MongoDB"
+    And the response should not contain "PostgreSQL"
     And the response should not contain "collection"
     And the response should not contain "doctrine"
 
