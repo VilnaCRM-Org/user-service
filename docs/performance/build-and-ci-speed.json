@@ -99,7 +99,9 @@
         "doc-tests": 87.2,
         "e2e-tests": 600.6
       },
-      "ci-contracts": { "validate-contract-snapshots": 6.3 },
+      "ci-contracts": {
+        "validate-contract-snapshots": 6.3
+      },
       "ci-delivery": {
         "build-prod-image_cold": 559.6,
         "build-prod-image_after_source_change": 300.4,
@@ -123,7 +125,10 @@
   },
   "github_ci": {
     "unit": "minutes",
-    "baseline_with_mutation_2f502512": { "critical_path": 51.6, "runner_minutes": 517.3 },
+    "baseline_with_mutation_2f502512": {
+      "critical_path": 51.6,
+      "runner_minutes": 517.3
+    },
     "baseline_without_mutation_0384f38b": {
       "critical_path": 29.2,
       "runner_minutes": 222.2,
@@ -172,7 +177,43 @@
       },
       "prod_image_builds_per_run": 1
     },
-    "after_run2_cached": null
+    "after_run2_cached": {
+      "commit": "39e4fa16",
+      "critical_path": 22.7,
+      "critical_path_execution_only": 13.5,
+      "queue_minutes_total_tests_workflow": 53.3,
+      "longest_queue_wait": 5.5,
+      "runner_minutes": 137.1,
+      "jobs": {
+        "Smoke load tests": 12.6,
+        "Bats: load 1/2": 10.7,
+        "Bats: tests 1/4": 10.3,
+        "End-to-end tests": 9.5,
+        "Bats: surface": 8.8,
+        "Bats: tests 4/4": 8.1,
+        "Bats: tests 3/4": 8.0,
+        "Bats: tests 2/4": 7.8,
+        "CodeQL (rust)": 7.5,
+        "Tests and coverage": 6.1,
+        "Bats: quality": 6.0,
+        "Bats: load 2/2": 5.2,
+        "Bats: repository": 4.8,
+        "Secrets scan": 4.7,
+        "Bats: contracts": 3.6,
+        "Static analysis": 1.4,
+        "Schemathesis": 1.4,
+        "Crate isolation": 0.9,
+        "Production image build": 0.7,
+        "Production-image scan": 0.5,
+        "Fixtures image build": 0.3
+      },
+      "prod_image_builds_per_run": 1
+    },
+    "change_percent_cached_vs_baseline_0384f38b": {
+      "critical_path": -22.3,
+      "runner_minutes": -38.3,
+      "longest_job": -48.8
+    }
   },
   "rejected": [
     {
