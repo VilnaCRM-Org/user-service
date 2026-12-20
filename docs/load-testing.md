@@ -46,7 +46,7 @@ Ceilings: smoke 500 ms, average 200 ms, stress 1000 ms, spike 5000 ms (the PHP t
 
 Procedure:
 
-1. After the first run of the smoke profile on a hosted runner, read the p99 of the `smoke` profile from the job log or from the `load-test-results` artifact.
+1. After the first run of the smoke profile on a hosted runner, read the p99 of the `smoke` profile from the job log or from the `load-test-results-<shard>` artifact.
 2. Compute the budget with the rule and record the measurement, its date and the budget in the table below.
 3. Change `threshold` of the smoke profile in `tests/Load/config.json.dist` in a pull request with the label `approved-config-change`.
 4. The average, stress and spike profiles run in no pipeline. They stay at their ceilings until a maintainer measures them on comparable hardware and applies the same rule.
@@ -98,7 +98,7 @@ One row per measurement. Add a row for every new measurement; do not overwrite o
 | `make restart-load-test` | restarts the app under load and fails when an accepted request is lost |
 | `make lint-load-tests` | ESLint and Prettier on the load-test JavaScript |
 
-Every run writes one self-contained HTML dashboard to `tests/Load/results/<prefix><scenario>.html` and prints K6's end-of-run summary with the statistics `avg,min,med,max,p(95),p(99)`. The prefixes are `smoke-`, `average-`, `stress-`, `spike-` and `all-`; a run of `make execute-load-tests-script` has none. The directory is git-ignored apart from its `.gitignore`. CI uploads it as the artifact `load-test-results` (14 days).
+Every run writes one self-contained HTML dashboard to `tests/Load/results/<prefix><scenario>.html` and prints K6's end-of-run summary with the statistics `avg,min,med,max,p(95),p(99)`. The prefixes are `smoke-`, `average-`, `stress-`, `spike-` and `all-`; a run of `make execute-load-tests-script` has none. The directory is git-ignored apart from its `.gitignore`. CI runs the smoke profile in four parallel shards (`SMOKE_SHARD_COUNT=4`, `SMOKE_SHARD_INDEX=1..4`: the scenario at position p of the sorted list belongs to the shard whose index is p modulo 4, 4 standing for 0), each against its own stack, and uploads each shard's directory as the artifact `load-test-results-<shard>` (14 days); the check `Smoke load tests` aggregates the shards and keeps its name. Without the two variables `make smoke-load-tests` runs every scenario.
 
 The scenario script `execute-load-test.sh` in `tests/Load` is the single entry point of every runner. It exits with status 2 and prints its usage when the scenario is empty or unknown.
 

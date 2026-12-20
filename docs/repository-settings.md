@@ -46,7 +46,7 @@ The matrix jobs have an aggregator job with a fixed name. The aggregator is the 
 
 ### `tests.yml` (Tests)
 
-The production image and the Schemathesis fixtures image are built once per run (`build-image`, `build-fixtures-image`) and passed to the jobs that run them (`image-scan`, `schemathesis` and `smoke-load-tests`) as the workflow artifacts `prod-image` and `fixtures-image`, which are loaded with `docker load`. This is why those three jobs live in `tests.yml` and not in `security.yml`, `contracts.yml` and `load-tests.yml`.
+The production image and the Schemathesis fixtures image are built once per run (`build-image`, `build-fixtures-image`) and passed to the jobs that run them (`image-scan`, `schemathesis` and the four `smoke-load-tests-shard` jobs, which `smoke-load-tests` aggregates) as the workflow artifacts `prod-image` and `fixtures-image`, which are loaded with `docker load`. This is why those three jobs live in `tests.yml` and not in `security.yml`, `contracts.yml` and `load-tests.yml`.
 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
@@ -57,7 +57,8 @@ The production image and the Schemathesis fixtures image are built once per run 
 | `build-fixtures-image` | Fixtures image build | none (builds the Schemathesis seed image once) | yes |
 | `image-scan` | Production-image scan | G10 | yes |
 | `schemathesis` | Schemathesis | G21 | yes |
-| `smoke-load-tests` | Smoke load tests | G22 | yes |
+| `smoke-load-tests-shard` | Smoke load tests (shard 1/4) to (shard 4/4) | G22 | no (its result is required through the next row) |
+| `smoke-load-tests` | Smoke load tests | G22 | yes (passes when the four shards pass) |
 
 ### `contracts.yml` (Contracts)
 
