@@ -7,18 +7,56 @@
 #   - the image runs as uid 10001 and exposes 8080 and 9090;
 #   - the file system holds no shell, package manager, git, .env* file, *.pem file, setuid or setgid bit,
 #     and no file capability;
+#   - the file system holds no compiler or toolchain binary (cc, gcc, g++, clang, rustc, cargo, ld, as, make);
 #   - starting a shell fails;
 #   - with a read-only root a write to / fails as uid 10001 (`graphql-export --output /x`), and a write to the
 #     in-memory /tmp works, so the failure is the root and not the command;
 #   - the web check reports unhealthy when nothing listens, and the worker check follows its heartbeat file:
-#     healthy when fresh, unhealthy when stale or missing.
-# Environment: DOCKER (default docker).
+#     healthy when fresh, unhealthy when stale or missing;
+#   - the web case that holds: in the isolated compose project of the load-test environment (the one that
+#     scripts/with-load-test-stack.sh starts, on the image under test and with the backing services it needs) the
+#     container reports healthy, its `healthcheck` subcommand exits 0 and `GET /ping` on the published port
+#     answers 200 `pong`. It starts containers and publishes $LOAD_TEST_APP_PORT (default 18081) on the host.
+# Environment: DOCKER (default docker); IMAGE_RUNTIME_WEB_STACK=0 skips the web case that needs the compose
+#   project (an offline or port-constrained host); every other variable is read by with-load-test-stack.sh.
 # Exit status: 0 every check holds; 1 a check failed; 2 usage error, image not found or docker missing.
 set -euo pipefail
 
 usage() {
   echo "usage: scripts/service/image-runtime-test.sh [image]" >&2
 }
+
+# --- the probe that runs inside the isolated environment ---------------------------------------------------------
+# Internal mode: `with-load-test-stack.sh -- image-runtime-test.sh --probe-web` starts this script again, with the
+# project running and API_HOST and API_PORT exported. Only this block runs then.
+if [[ "${1:-}" == "--probe-web" ]]; then
+  probe_failures=0
+  project="${LOAD_TEST_PROJECT:?LOAD_TEST_PROJECT is not set}"
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  compose() {
+    docker compose -p "${project}" -f "${root}/docker-compose.yml" -f "${root}/docker-compose.load_test.override.yml" "$@"
+  }
+  if compose exec -T app /app/service healthcheck > /dev/null 2>&1; then
+    echo "ok   the healthcheck subcommand exits 0 in the running web container"
+  else
+    echo "FAIL the healthcheck subcommand does not exit 0 in the running web container" >&2
+    probe_failures=$((probe_failures + 1))
+  fi
+  # A plain TCP request: the host has no promise of curl.
+  reply=""
+  if exec 3<> "/dev/tcp/${API_HOST:-localhost}/${API_PORT:?API_PORT is not set}"; then
+    printf 'GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+    reply="$(cat <&3 || true)"
+    exec 3<&-
+  fi
+  if [[ "${reply}" == "HTTP/1.1 200"* && "${reply}" == *pong* ]]; then
+    echo "ok   GET /ping on the published web port answers 200 pong"
+  else
+    echo "FAIL GET /ping on the published web port did not answer 200 pong (got '${reply%%$'\r'*}')" >&2
+    probe_failures=$((probe_failures + 1))
+  fi
+  exit "$((probe_failures > 0 ? 1 : 0))"
+fi
 
 if [[ $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]]; then
   usage
@@ -29,6 +67,7 @@ if [[ $# -gt 1 ]]; then
   exit 2
 fi
 
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 image="${1:-${APP_IMAGE:-user-service-app:prod}}"
 docker_cmd="${DOCKER:-docker}"
 uid=10001
@@ -91,6 +130,12 @@ check "the export holds the binary app/service" grep -q -x -F 'app/service' "${w
 forbidden_tools='sh|bash|dash|ash|zsh|ksh|csh|busybox|apt|apt-get|apt-cache|dpkg|apk|yum|dnf|rpm|pip|pip3|npm|git|curl|wget'
 found="$(awk -F/ -v re="^(${forbidden_tools})$" '$NF ~ re { print }' "${work}/names" | head -n 5 | paste -sd ' ' -)"
 check "no shell, package manager, git, curl or wget (found '${found}')" test -z "${found}"
+# Compilers, linkers and the toolchain stay in the builder stage: a regular file with one of these names is a leak.
+compiler_tools='cc|c[+][+]|cpp|gcc|g[+][+]|clang|clang[+][+]|rustc|cargo|rustup|ld|ld[.]bfd|ld[.]gold|ld[.]lld|lld|mold|as|make|cc1|cc1plus|collect2|lto-wrapper'
+found="$(awk -F/ -v re="^(${compiler_tools}|(gcc|g[+][+]|clang)-[0-9][0-9.]*|.*-(gcc|g[+][+]|ld|as))$" '$NF ~ re { print }' "${work}/names" | head -n 5 | paste -sd ' ' -)"
+check "no compiler or toolchain binary: cc, gcc, g++, clang, rustc, cargo, ld, as, make (found '${found}')" test -z "${found}"
+found="$(awk '$0 ~ /(^|\/)(\.cargo|\.rustup|rustlib)(\/|$)/ { print }' "${work}/names" | head -n 5 | paste -sd ' ' -)"
+check "no cargo or rustup directory (found '${found}')" test -z "${found}"
 found="$(awk -F/ '$NF ~ /^\.env($|\.)/ { print }' "${work}/names" | head -n 5 | paste -sd ' ' -)"
 check "no .env file (found '${found}')" test -z "${found}"
 found="$(awk -F/ '$NF ~ /\.pem$/ { print }' "${work}/names" | head -n 5 | paste -sd ' ' -)"
@@ -139,6 +184,16 @@ check "the worker check is healthy when the heartbeat is fresh" worker_check
 touch -d '10 minutes ago' "${heartbeat}"
 check_fails "the worker check is unhealthy when the heartbeat is stale" worker_check
 check_fails "the worker check is unhealthy when the heartbeat file is missing" worker_check_missing
+
+# The web case that holds: the image runs with the backing services it needs and its web listener answers healthy.
+web_stack() {
+  APP_IMAGE="${image}" BUILD_IMAGE=0 "${self_dir}/../with-load-test-stack.sh" -- "${self_dir}/image-runtime-test.sh" --probe-web
+}
+if [[ "${IMAGE_RUNTIME_WEB_STACK:-1}" == "0" ]]; then
+  echo "skip the healthy web case (IMAGE_RUNTIME_WEB_STACK=0)"
+else
+  check "the web listener answers healthy in the isolated environment" web_stack
+fi
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "image-runtime-test: ${failures} check(s) failed for ${image}" >&2
