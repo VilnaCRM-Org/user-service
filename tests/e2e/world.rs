@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
+use tokio::sync::OnceCell;
 use tokio::time::Instant;
 
 use axum::body::Body;
@@ -343,6 +344,42 @@ pub(crate) async fn drop_leftover_databases() {
     }
 }
 
+/// The name of the template database of this process, migrated once.
+static TEMPLATE: OnceCell<String> = OnceCell::const_new();
+
+/// The name of the migrated template database, which the first caller creates and migrates.
+///
+/// Creating a database from a template needs no other session on the template, so the connection
+/// that migrates it is closed before the name is returned. The role of the run owns the template,
+/// which is all `CREATE DATABASE ... TEMPLATE` asks of a role that may create databases.
+async fn migrated_template() -> &'static str {
+    TEMPLATE
+        .get_or_init(async || {
+            let name = format!("e2e_{}_template", std::process::id());
+            let statement = format!("CREATE DATABASE \"{name}\"");
+            sqlx::query(AssertSqlSafe(statement))
+                .execute(&mut admin().await)
+                .await
+                .expect("create the template database");
+            let mut connection = server_options()
+                .database(&name)
+                .connect()
+                .await
+                .expect("connect to the template database");
+            MIGRATOR.run(&mut connection).await.expect("migrate");
+            connection.close().await.expect("close");
+            name
+        })
+        .await
+}
+
+/// Drops the template database, if this process made one.
+pub(crate) async fn drop_template_database() {
+    if let Some(name) = TEMPLATE.get() {
+        drop_named(&mut admin().await, name).await;
+    }
+}
+
 /// The error code of a refusal for lack of privilege.
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
@@ -504,22 +541,22 @@ impl AppWorld {
     }
 
     /// Creates the scenario database on first use and returns its URL.
+    ///
+    /// The database is a copy of the migrated template, so it is as fresh and as migrated as one
+    /// that the migrations ran on, and no scenario shares it with another.
     pub(crate) async fn database_url(&mut self) -> String {
-        let options = server_options();
         if self.database.is_none() {
+            let template = migrated_template().await;
             let name = format!(
                 "e2e_{}_{}",
                 std::process::id(),
                 DATABASES.fetch_add(1, Ordering::SeqCst)
             );
-            let statement = format!("CREATE DATABASE \"{name}\"");
+            let statement = format!("CREATE DATABASE \"{name}\" TEMPLATE \"{template}\"");
             sqlx::query(AssertSqlSafe(statement))
                 .execute(&mut admin().await)
                 .await
-                .expect("create the scenario database");
-            let mut connection = options.clone().database(&name).connect().await.unwrap();
-            MIGRATOR.run(&mut connection).await.expect("migrate");
-            connection.close().await.expect("close");
+                .expect("create the scenario database from the template");
             self.database = Some(name);
         }
         url_with_database(self.database.as_deref().expect("created above"))
