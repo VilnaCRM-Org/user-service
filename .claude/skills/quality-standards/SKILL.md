@@ -30,7 +30,7 @@ Every gate target below is a Make target, run as `make <target>`; `make ci-list`
 | G13 | all scenarios pass, 0 undefined or pending steps | `e2e-tests` | `make/gates.mk` |
 | G14 | 100% lines and 100% functions | `tests-with-coverage` | `make/gates.mk` |
 | G15 | 0 surviving or timed-out mutants (on demand, no gate of `make ci`) | `mutation-tests-diff` | `.cargo/mutants.toml` |
-| G16 | all Bats tests pass | `bats` | `tests/CLI/bats/` |
+| G16 | all Bats tests pass (on demand, not in `make ci` or pull-request CI) | `bats` | `tests/CLI/bats/` |
 | G17 | 0 bytes of snapshot difference | `validate-contract-snapshots` | `make/gates.mk` |
 | G18 | 0 OpenAPI lint findings at any severity | `validate-openapi-spec` | `.spectral.yaml` |
 | G19 | 0 unapproved OpenAPI breaking changes | `openapi-diff` | `make/gates.mk` |

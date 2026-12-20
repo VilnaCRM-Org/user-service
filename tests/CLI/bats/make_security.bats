@@ -351,15 +351,24 @@ LISTING
 @test "the production image becomes healthy through its own healthcheck with a read-only root and no capabilities" {
   require_docker
   require_command openssl
-  local image status key
+  local image status key keys
   image="$(production_image)"
   key="$(openssl rand -base64 32)"
+  # Production refuses the key pairs committed for the tests, so the test makes a throwaway pair and a second private
+  # key for OAuth. The directory sits outside BATS_TEST_TMPDIR, whose parents may be closed to the uid of the image
+  # (10001), and the directory and the files are readable by that uid.
+  keys="$(mktemp -d /tmp/user-service-keys.XXXXXX)"
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "${keys}/private.pem" 2>/dev/null
+  openssl pkey -in "${keys}/private.pem" -pubout -out "${keys}/public.pem"
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "${keys}/other-private.pem" 2>/dev/null
+  chmod 0755 "${keys}"
+  chmod 0644 "${keys}"/*.pem
   # The liveness probe does not need the platform services: the connections are opened lazily. The service refuses to
   # start in prod without the production settings (docs/environment.md): the secrets must not be development values,
-  # FRONTEND_BASE_URL must be an https origin, and the four key files must be mounted; the test key pair of the
-  # checkout is mounted read-only at /keys and holds no secret.
+  # FRONTEND_BASE_URL must be an https origin, and the four key files must be mounted and must not be the committed
+  # test keys; the throwaway pair is mounted read-only at /keys.
   container="$(docker run --detach --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-    --volume "${REPO_ROOT}/tests/support/fixtures/jwt:/keys:ro" \
+    --volume "${keys}:/keys:ro" \
     -e APP_ENV=prod -e DATABASE_URL=postgres://app:unused-pass-word@127.0.0.1:1/app \
     -e VALKEY_URL=redis://127.0.0.1:1/0 -e KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:1 -e SMTP_HOST=127.0.0.1 \
     -e AVATAR_S3_ENDPOINT=http://127.0.0.1:1 -e AVATAR_S3_ACCESS_KEY_ID=unused-access-key \

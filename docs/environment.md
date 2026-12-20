@@ -289,7 +289,7 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `DOCKERFILES` | `Dockerfile` | test hook: the files `lint-docker` checks | none |
 | `IMAGE_TO_SCAN` | empty | test hook: the image `image-scan` scans instead of the production image | none |
 | `OPENAPI_DIFF_IMAGE` | the pinned oasdiff image | overrides the image of `openapi-diff`; the PHP variable name is kept | `OPENAPI_DIFF_IMAGE` |
-| `CI_STAGES` | the six stages of `make ci` | stages run by `ci`; lets Bats test the aggregate without running it | none |
+| `CI_STAGES` | the five stages of `make ci` | stages run by `ci`; lets Bats test the aggregate without running it | none |
 | `HELM_CHART_DIR` | `deploy/helm/user-service` | the Helm chart that `helm-test`, `observability-lint` and `check-gate-lanes` check | none |
 | `BMALPH_PLATFORM` | `claude-code` | parameter of the bmalph targets (`claude-code` or `codex`) | none |
 | `BMALPH_DRY_RUN` | `false` | `true`: the bmalph targets preview without changing files | none |

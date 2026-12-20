@@ -134,13 +134,13 @@ run_hook() {
   assert_equal "${listed}" "${block}"
 }
 
-@test "make -n ci shows the six stages in order" {
+@test "make -n ci shows the five stages in order" {
   run make -n ci
   assert_success
   # shellcheck disable=SC2016 # the dollar sign belongs to the recipe text
-  assert_line 'for stage in ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery ci-cli; do make --no-print-directory $stage; done'
+  assert_line 'for stage in ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery; do make --no-print-directory $stage; done'
   # The first gate of every stage, in the order of the stages.
-  local gates=(validate-configuration format-check setup-test-db validate-contract-snapshots build-prod-image bats)
+  local gates=(validate-configuration format-check setup-test-db validate-contract-snapshots build-prod-image)
   local previous=0 gate line
   for gate in "${gates[@]}"; do
     line="$(awk -v gate="make --no-print-directory ${gate}" '$0 == gate {print NR; exit}' <<<"${output}")"
@@ -164,8 +164,8 @@ run_hook() {
 }
 
 @test "a gate added to a stage variable is run by that stage and one removed from it is not" {
-  printf 'CI_CLI_TARGETS := bats added-gate\nCI_PREFLIGHT_TARGETS := lint-repo\n' >"${tmp}/stages.mk"
-  run make -n -f Makefile -f "${tmp}/stages.mk" ci-cli
+  printf 'CI_DELIVERY_TARGETS := service-checks added-gate\nCI_PREFLIGHT_TARGETS := lint-repo\n' >"${tmp}/stages.mk"
+  run make -n -f Makefile -f "${tmp}/stages.mk" ci-delivery
   assert_success
   assert_output --partial 'make --no-print-directory added-gate'
   run make -n -f Makefile -f "${tmp}/stages.mk" ci-preflight
@@ -178,14 +178,14 @@ run_hook() {
   mkdir -p "${tmp}/make"
   cp Makefile "${tmp}/"
   cp make/gates.mk make/tool-versions.mk "${tmp}/make/"
-  printf 'CI_CLI_TARGETS := first second\nfirst:\n\t@echo first-ran; exit 1\nsecond:\n\t@echo second-ran\n' >"${tmp}/make/service.mk"
-  run make -C "${tmp}" --no-print-directory ci-cli
+  printf 'CI_DELIVERY_TARGETS := first second\nfirst:\n\t@echo first-ran; exit 1\nsecond:\n\t@echo second-ran\n' >"${tmp}/make/service.mk"
+  run make -C "${tmp}" --no-print-directory ci-delivery
   assert_failure
   assert_output --partial 'first-ran'
   refute_output --partial 'second-ran'
   # The same stage with a passing first gate runs both.
-  printf 'CI_CLI_TARGETS := first second\nfirst:\n\t@echo first-ran\nsecond:\n\t@echo second-ran\n' >"${tmp}/make/service.mk"
-  run make -C "${tmp}" --no-print-directory ci-cli
+  printf 'CI_DELIVERY_TARGETS := first second\nfirst:\n\t@echo first-ran\nsecond:\n\t@echo second-ran\n' >"${tmp}/make/service.mk"
+  run make -C "${tmp}" --no-print-directory ci-delivery
   assert_success
   assert_output --partial 'second-ran'
 }
@@ -580,7 +580,7 @@ PROBE
     bash -c "source tests/CLI/bats/test_helper.bash && isolate_make_environment && make --no-print-directory -f Makefile -f \"\$1\" probe" \
     _ "${tmp}/probe.mk"
   assert_success
-  assert_line 'outer: BATS_ARGS=[] BATS_PATH=[tests/CLI/bats] CI_STAGES=[ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery ci-cli] DEPS=[database valkey kafka kafka-init mailpit minio minio-init flags] base_ref=[origin/main]'
+  assert_line 'outer: BATS_ARGS=[] BATS_PATH=[tests/CLI/bats] CI_STAGES=[ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery] DEPS=[database valkey kafka kafka-init mailpit minio minio-init flags] base_ref=[origin/main]'
   assert_line 'kept: BUILD_IMAGE=[0] DOCKER=[/nonexistent/docker] DOCKER_COMPOSE=[nonexistent compose] APP_IMAGE=[a:b] DEV_IMAGE=[c:d] LOAD_TEST_PROJECT=[lp]'
   assert_line 'kept: COMPOSE_PROJECT_NAME=[cpn] RUN_IN_CONTAINER=[1] DB_PORT=[1111] VALKEY_PORT=[2222]'
   assert_line 'flags: [] level=[0]'
