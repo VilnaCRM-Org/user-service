@@ -108,9 +108,139 @@ jobs:
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
+  build-image:
+    name: Production image build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The image is built once per run and shared as an artifact, so the jobs that need it only load it.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: prod
+          tags: service-under-test:prod
+          outputs: type=docker,dest=${{ runner.temp }}/prod-image.tar
+          cache-from: type=gha,scope=prod-image
+          cache-to: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && 'type=gha,scope=prod-image,mode=max' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  build-fixtures-image:
+    name: Fixtures image build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The image is built once per run and shared as an artifact, so the jobs that need it only load it.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: fixtures
+          tags: service-under-test:fixtures
+          outputs: type=docker,dest=${{ runner.temp }}/fixtures-image.tar
+          cache-from: |
+            type=gha,scope=prod-image
+            type=gha,scope=fixtures-image
+          cache-to: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && 'type=gha,scope=fixtures-image,mode=max' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fixtures-image
+          path: ${{ runner.temp }}/fixtures-image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  image-scan:
+    name: Production-image scan
+    needs: [changes, build-image]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      APP_IMAGE: service-under-test:prod
+      BUILD_IMAGE: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image
+      - run: docker load --input "${{ runner.temp }}/prod-image/prod-image.tar"
+      - run: make image-scan
+
+  schemathesis:
+    name: Schemathesis
+    needs: [changes, build-image, build-fixtures-image]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      APP_IMAGE: service-under-test:prod
+      BUILD_IMAGE: '0'
+      FIXTURES_IMAGE: service-under-test:fixtures
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image
+      - run: docker load --input "${{ runner.temp }}/prod-image/prod-image.tar"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fixtures-image
+          path: ${{ runner.temp }}/fixtures-image
+      - run: docker load --input "${{ runner.temp }}/fixtures-image/fixtures-image.tar"
+      - run: make schemathesis-validate
+
+  smoke-load-tests:
+    name: Smoke load tests
+    needs: [changes, build-image]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      APP_IMAGE: service-under-test:prod
+      BUILD_IMAGE: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image
+      - run: docker load --input "${{ runner.temp }}/prod-image/prod-image.tar"
+      - run: make smoke-load-tests
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-test-results
+          path: tests/Load/results/
+          retention-days: 14
+
   bats-group:
     name: "Bats: ${{ matrix.group }}${{ matrix.part && format(' {0}', matrix.part) || '' }}"
-    needs: changes
+    # The groups contracts and load use the images that build-image and build-fixtures-image share; a matrix has no
+    # per-entry needs, so every entry waits for both and the entries that do not use them skip the download.
+    needs: [changes, build-image, build-fixtures-image]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     # The tests slices build the workspace with coverage; a cold cache (a changed Cargo.lock) takes longer than 30 minutes.
@@ -135,6 +265,7 @@ jobs:
       FILTER: ${{ matrix.filter }}
       APP_IMAGE: service-under-test:prod
       DEV_IMAGE: service-under-test:dev
+      FIXTURES_IMAGE: service-under-test:fixtures
       BUILD_IMAGE: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,17 +285,21 @@ jobs:
           tool: sqlx-cli@0.9.0,clippy-sarif@0.8.0,cocogitto@7.0.0
           fallback: cargo-binstall
       - run: scripts/install-bats.sh
+      # The production and the fixtures image are built once by build-image and build-fixtures-image.
       - if: ${{ matrix.image == 'prod' }}
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - if: ${{ matrix.image == 'prod' }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          context: .
-          target: prod
-          load: true
-          tags: ${{ env.APP_IMAGE }}
-          cache-from: type=gha,scope=prod-image
-          cache-to: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && 'type=gha,scope=prod-image,mode=max' || '' }}
+          name: prod-image
+          path: ${{ runner.temp }}/prod-image
+      - if: ${{ matrix.image == 'prod' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fixtures-image
+          path: ${{ runner.temp }}/fixtures-image
+      - if: ${{ matrix.image == 'prod' }}
+        run: |
+          docker load --input "${RUNNER_TEMP}/prod-image/prod-image.tar"
+          docker load --input "${RUNNER_TEMP}/fixtures-image/fixtures-image.tar"
       - if: ${{ matrix.image == 'dev' }}
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - if: ${{ matrix.image == 'dev' }}

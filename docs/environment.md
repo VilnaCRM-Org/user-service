@@ -271,6 +271,7 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `LOAD_TEST_APP_PORT` | `18081` | exported; host port of the service in that environment | none |
 | `LOAD_TEST_MAILPIT_PORT` | `18025` | exported; host port of the web API of Mailpit in that environment, read by the mail scenarios of `tests/Load` | none |
 | `SCHEMATHESIS_URL` | `http://localhost:$(LOAD_TEST_APP_PORT)` | target of Schemathesis; when the caller sets it nothing is started | `SCHEMATHESIS_URL` |
+| `FIXTURES_IMAGE` | empty | read by `scripts/service/schemathesis-seed.sh`: with `BUILD_IMAGE=0`, the already built Dockerfile target `fixtures` image that runs the seed commands (CI loads `service-under-test:fixtures`); empty builds it | none |
 | `scenario` | empty | parameter of `execute-load-tests-script` | `scenario` |
 | `runSmoke` | `true` | parameter of `execute-load-tests-script` | `runSmoke` |
 | `runAverage` | `true` | parameter of `execute-load-tests-script` | `runAverage` |
