@@ -22,3 +22,7 @@ workspace.json
 _bmad/
 _bmad-output/
 bmalph/state/
+
+# Python bytecode of the QA harness
+__pycache__/
+*.pyc
