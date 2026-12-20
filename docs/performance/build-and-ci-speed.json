@@ -215,7 +215,7 @@
       "runner_minutes": -38.3,
       "longest_job": -48.8
     },
-    "after_bats_removal_run1_81ae2439": {
+    "after_bats_removal_commit_81ae2439": {
       "critical_path": 19.1,
       "runner_minutes": 80.0,
       "jobs_per_run": 43,
@@ -232,7 +232,7 @@
       },
       "note": "Bats left PR CI and make ci by the owner's decision of 2026-12-20; make bats is on demand"
     },
-    "after_bats_removal_run2_cached": {
+    "after_bats_removal_run1_9e901c8d": {
       "commit": "9e901c8d",
       "critical_path": 17.6,
       "runner_minutes": 84.9,
@@ -250,13 +250,32 @@
         "Production-image scan": 0.5
       }
     },
-    "change_percent_bats_removal_run1_vs_baseline_0384f38b": {
-      "critical_path": -34.6,
-      "runner_minutes": -64.0
+    "after_bats_removal_run2_cached_4c59426f": {
+      "commit": "4c59426f",
+      "critical_path": 13.1,
+      "runner_minutes": 61.4,
+      "jobs_per_run": 43,
+      "note": "documentation-only push: both images from the layer cache",
+      "jobs": {
+        "Smoke load tests": 11.8,
+        "CodeQL (rust)": 9.5,
+        "End-to-end tests": 7.1,
+        "Secrets scan": 4.7,
+        "Tests and coverage": 4.7,
+        "Schemathesis": 1.4,
+        "Static analysis": 1.4,
+        "Fixtures image build": 0.6,
+        "Production-image scan": 0.5,
+        "Production image build": 0.3
+      }
     },
-    "change_percent_bats_removal_run2_vs_baseline_0384f38b": {
-      "critical_path": -39.7,
-      "runner_minutes": -61.8
+    "change_percent_final_cached_vs_baseline_0384f38b": {
+      "critical_path": -55.1,
+      "runner_minutes": -72.4
+    },
+    "change_percent_final_cached_vs_mutation_baseline_2f502512": {
+      "critical_path": -74.6,
+      "runner_minutes": -88.1
     }
   },
   "rejected": [

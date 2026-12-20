@@ -10,7 +10,7 @@ Issue #621, pull request 622. Scope: the local edit, compile and test loop; the 
   - longest job 24.6 to 12.6 minutes;
   - production image builds per run 6 to 1.
   - With mutation testing (`2f502512`) the run was 51.6 minutes and 517 runner-minutes.
-  - After the owner removed the Bats jobs as well: runner-minutes 80 to 85 (−62 to −64 % against 222), critical path 17.6 to 19.1 minutes (−35 to −40 %) over the two runs `81ae2439` and `9e901c8d`.
+  - After the owner removed the Bats jobs as well (cached run `4c59426f`): runner-minutes 222 to 61 (−72 %), critical path 29.2 to 13.1 minutes (−55 %); the first warm run with a source change (`9e901c8d`) took 85 runner-minutes and 17.6 minutes.
 - Local edit, compile and test loop:
   - cold test build 3:45 to 2:29 (−34 %);
   - rebuild after a domain-crate edit 14.2 to 9.7 s (−32 %);
@@ -94,16 +94,16 @@ Run 1 had no pull-request cache: every Rust job and both image builds started co
 
 By the owner's decision of 2026-12-20, the Bats suite left the pull-request pipeline and `make ci` (commit `81ae2439`, made by the orchestrating session). `make bats` stays an on-demand target. The FR-30 negative cases of the flag linter moved into `make flags-lint`, so `service-checks` still runs them on every pull request.
 
-| Metric | Baseline `0384f38b` | After the Bats removal, run 1 `81ae2439` | After the Bats removal, run 2 `9e901c8d` (warm caches, with a source change) |
-| --- | --- | --- | --- |
-| Critical path | 29.2 min | 19.1 min (−35 %) | 17.6 min (−40 %) |
-| Runner-minutes | 222.2 | 80.0 (−64 %) | 84.9 (−62 %) |
-| Longest job | 24.6 (Bats: load) | 11.9 (Smoke load tests) | 12.0 (CodeQL, not on the path); 11.6 (Smoke load tests) |
-| Jobs per run | 50 | 43 | 43 |
+| Metric | Baseline `0384f38b` | `81ae2439` (removal commit) | Run 1 `9e901c8d` (warm caches, source change) | Run 2 `4c59426f` (cached, docs only) |
+| --- | --- | --- | --- | --- |
+| Critical path | 29.2 min | 19.1 min (−35 %) | 17.6 min (−40 %) | 13.1 min (−55 %) |
+| Runner-minutes | 222.2 | 80.0 (−64 %) | 84.9 (−62 %) | 61.4 (−72 %) |
+| Longest job | 24.6 (Bats: load) | 11.9 (Smoke load tests) | 12.0 (CodeQL, not on the path) | 11.8 (Smoke load tests) |
+| Jobs per run | 50 | 43 | 43 | 43 |
 
-In run 1 the image caches came from the earlier pull-request runs, and the source change of the security work rebuilt the application layer: prod image 6.5 min, fixtures image 10.1 min. Its critical path is `build-image` followed by `smoke-load-tests` (6.5 + 11.9 min) plus runner queueing.
+In the run of the removal commit `81ae2439` the image caches came from the earlier pull-request runs, and the source change of the security work rebuilt the application layer: prod image 6.5 min, fixtures image 10.1 min. Its critical path is `build-image` followed by `smoke-load-tests` (6.5 + 11.9 min) plus runner queueing.
 
-Run 2 (`9e901c8d`, another worker's push) restored the caches of run 1, but its source change rebuilt the application layer of both images (prod 5.4 min, fixtures 11.1 min); CodeQL took 12.0 minutes off the critical path. Its critical path is `build-image` and `smoke-load-tests` (5.4 + 11.6 min). A run without a source change builds both images from the layer cache in under a minute, as `39e4fa16` showed (0.7 and 0.3 min).
+Run 1 (`9e901c8d`, the head with the Bats removal and the review fixes) restored the caches, but its source change rebuilt the application layer of both images (prod 5.4 min, fixtures 11.1 min); its critical path is `build-image` and `smoke-load-tests` (5.4 + 11.6 min). Run 2 (`4c59426f`, a documentation-only push) is the cached steady state: both images come from the layer cache (0.3 and 0.6 min), and the critical path is `smoke-load-tests` (11.8 min) plus scheduling.
 
 ## What changed, and what each change gained
 
