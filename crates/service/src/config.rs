@@ -102,6 +102,8 @@ pub struct Config {
     pub health_probe_timeout: Duration,
     /// Budget of one HTTP request.
     pub request_timeout: Duration,
+    /// Time a client gets to send the head of a request before its connection is closed.
+    pub header_read_timeout: Duration,
     /// Largest accepted request body in bytes.
     pub max_body_bytes: usize,
     /// Time the in-flight requests get to finish after a termination signal.
@@ -231,6 +233,7 @@ impl Config {
             database,
             health_probe_timeout: http.health_probe_timeout,
             request_timeout: http.request_timeout,
+            header_read_timeout: http.header_read_timeout,
             max_body_bytes: http.max_body_bytes,
             shutdown_grace_period: http.shutdown_grace_period,
             app: groups.app,
@@ -461,6 +464,7 @@ struct Server {
 struct HttpLimits {
     health_probe_timeout: Duration,
     request_timeout: Duration,
+    header_read_timeout: Duration,
     max_body_bytes: usize,
     shutdown_grace_period: Duration,
 }
@@ -524,6 +528,13 @@ fn http_limits(collector: &mut Collector, args: &ServeArgs) -> Option<HttpLimits
             Duration::from_secs(10),
         ),
     );
+    let header_read = collector.collect(
+        "HTTP_HEADER_READ_TIMEOUT",
+        duration(
+            args.http_header_read_timeout.as_deref(),
+            Duration::from_secs(10),
+        ),
+    );
     let body = collector.collect(
         "HTTP_MAX_BODY_BYTES",
         bounded(
@@ -542,6 +553,7 @@ fn http_limits(collector: &mut Collector, args: &ServeArgs) -> Option<HttpLimits
     Some(HttpLimits {
         health_probe_timeout: probe?,
         request_timeout: request?,
+        header_read_timeout: header_read?,
         max_body_bytes: body?,
         shutdown_grace_period: grace?,
     })

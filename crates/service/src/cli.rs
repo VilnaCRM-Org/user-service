@@ -277,6 +277,14 @@ pub struct ServeArgs {
         hide_env_values = true
     )]
     pub http_request_timeout: Option<String>,
+    /// Time a client gets to send the head of a request before the connection is closed
+    /// (default 10s).
+    #[arg(
+        long = "http-header-read-timeout",
+        env = "HTTP_HEADER_READ_TIMEOUT",
+        hide_env_values = true
+    )]
+    pub http_header_read_timeout: Option<String>,
     /// Largest accepted request body in bytes, 1024 to 10485760 (default 65536).
     #[arg(
         long = "http-max-body-bytes",

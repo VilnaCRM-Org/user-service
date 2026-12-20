@@ -74,6 +74,7 @@ fn the_defaults_are_the_documented_ones() {
     assert_eq!(config.database.statement_timeout, Duration::from_secs(5));
     assert_eq!(config.health_probe_timeout, Duration::from_secs(3));
     assert_eq!(config.request_timeout, Duration::from_secs(10));
+    assert_eq!(config.header_read_timeout, Duration::from_secs(10));
     assert_eq!(config.max_body_bytes, 65_536);
     assert_eq!(config.shutdown_grace_period, Duration::from_secs(10));
 }
@@ -94,6 +95,7 @@ fn every_variable_accepts_a_valid_value() {
         },
         health_probe_timeout: some("4s"),
         http_request_timeout: some("1m"),
+        http_header_read_timeout: some("3s"),
         http_max_body_bytes: some("2048"),
         shutdown_grace_period: some("15s"),
         ..ServeArgs::default()
@@ -115,6 +117,7 @@ fn every_variable_accepts_a_valid_value() {
     );
     assert_eq!(config.health_probe_timeout, Duration::from_secs(4));
     assert_eq!(config.request_timeout, Duration::from_secs(60));
+    assert_eq!(config.header_read_timeout, Duration::from_secs(3));
     assert_eq!(config.max_body_bytes, 2048);
     assert_eq!(config.shutdown_grace_period, Duration::from_secs(15));
 }
@@ -331,6 +334,7 @@ fn an_unparsable_duration_names_its_variable() {
         },
         health_probe_timeout: some("fast"),
         http_request_timeout: some("1 fortnight"),
+        http_header_read_timeout: some("1 fortnight"),
         shutdown_grace_period: some("later"),
         ..valid()
     };
@@ -347,6 +351,7 @@ fn an_unparsable_duration_names_its_variable() {
             "DATABASE_STATEMENT_TIMEOUT",
             "HEALTH_PROBE_TIMEOUT",
             "HTTP_REQUEST_TIMEOUT",
+            "HTTP_HEADER_READ_TIMEOUT",
             "SHUTDOWN_GRACE_PERIOD",
         ]
     );
@@ -591,7 +596,7 @@ type Mutator = fn(&mut ServeArgs);
 
 /// One row per variable of `ServeArgs`: the variable, a way to make it the only problem, and the
 /// variable that the problem names.
-const FIELDS: [(&str, Mutator, &str); 13] = [
+const FIELDS: [(&str, Mutator, &str); 14] = [
     ("APP_ENV", |a| a.app_env = some("x"), "APP_ENV"),
     ("APP_HOST", |a| a.app_host = some("x"), "APP_HOST"),
     ("APP_PORT", |a| a.app_port = some("x"), "APP_PORT"),
@@ -626,6 +631,11 @@ const FIELDS: [(&str, Mutator, &str); 13] = [
         "HTTP_REQUEST_TIMEOUT",
         |a| a.http_request_timeout = some("x"),
         "HTTP_REQUEST_TIMEOUT",
+    ),
+    (
+        "HTTP_HEADER_READ_TIMEOUT",
+        |a| a.http_header_read_timeout = some("x"),
+        "HTTP_HEADER_READ_TIMEOUT",
     ),
     (
         "HTTP_MAX_BODY_BYTES",

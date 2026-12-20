@@ -58,7 +58,12 @@ where
     let listener = serve::bind(management.host, management.port).await?;
     log_metrics_listening(listener.local_addr()?);
     let (stop, stopping) = watch::channel(false);
-    let server = serve::spawn_server(listener, telemetry::management_router(registry), stopping);
+    let server = serve::spawn_server(
+        listener,
+        telemetry::management_router(registry),
+        serve::MANAGEMENT_HEADER_READ_TIMEOUT,
+        stopping,
+    );
     let outcome = work.await;
     stop.send_replace(true);
     drop(tokio::time::timeout(MANAGEMENT_GRACE, server).await);

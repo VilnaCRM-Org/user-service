@@ -7,6 +7,15 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::extract::ConnectInfo;
+use axum::middleware::AddExtension;
+use axum::serve::Listener;
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::server::conn::auto::Builder;
+use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::service::TowerToHyperService;
+use tower::Layer as _;
+
 use shared_application::metrics::sampler::{SAMPLE_INTERVAL, Sampler};
 use shared_domain::BoxError;
 use shared_infrastructure::persistence::backlog::PgBacklogProbe;
@@ -106,18 +115,63 @@ pub(crate) async fn bind(host: IpAddr, port: u16) -> std::io::Result<TcpListener
     TcpListener::bind((host, port)).await
 }
 
-/// Serves `router` on `listener` until the stop flag is set.
+/// Time a client gets to send the head of a request to the management listener.
+pub(crate) const MANAGEMENT_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Serves `router` on `listener` until the stop flag is set, then lets the open connections
+/// finish. A connection that has not sent a complete request head within `header_read_timeout` is
+/// closed, so a client that trickles header lines cannot hold it open.
 pub(crate) fn spawn_server(
     listener: TcpListener,
     router: axum::Router,
+    header_read_timeout: Duration,
     stopping: watch::Receiver<bool>,
 ) -> JoinHandle<std::io::Result<()>> {
-    let server = axum::serve(
+    tokio::spawn(accept_until_stopped(
         listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(stopped(stopping));
-    tokio::spawn(async move { server.await })
+        router,
+        header_read_timeout,
+        stopping,
+    ))
+}
+
+async fn accept_until_stopped(
+    mut listener: TcpListener,
+    router: axum::Router,
+    header_read_timeout: Duration,
+    stopping: watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    // HTTP/1 only: the gateway speaks HTTP/1.1 to the service, and sniffing for the HTTP/2 preface
+    // would wait on a client that sends part of it without the header-read timer.
+    let mut builder = Builder::new(TokioExecutor::new()).http1_only();
+    builder
+        .http1()
+        .timer(TokioTimer::new())
+        .header_read_timeout(header_read_timeout);
+    let graceful = GracefulShutdown::new();
+    let stop = stopped(stopping);
+    tokio::pin!(stop);
+    loop {
+        tokio::select! {
+            (stream, peer) = Listener::accept(&mut listener) => {
+                let service = TowerToHyperService::new(with_peer(router.clone(), peer));
+                let connection = builder.serve_connection_with_upgrades(TokioIo::new(stream), service);
+                drop(tokio::spawn(graceful.watch(connection.into_owned())));
+            }
+            () = &mut stop => break,
+        }
+    }
+    drop(listener);
+    graceful.shutdown().await;
+    Ok(())
+}
+
+/// The router of one connection: it knows the address of its peer for `ConnectInfo`.
+fn with_peer(
+    router: axum::Router,
+    peer: SocketAddr,
+) -> AddExtension<axum::Router, ConnectInfo<SocketAddr>> {
+    axum::Extension(ConnectInfo(peer)).layer(router)
 }
 
 /// Waits for both servers to finish.
@@ -171,8 +225,18 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     );
     let (stop, stopping) = watch::channel(false);
     drop(tokio::spawn(sample_until(sampler, stopping.clone())));
-    let api = spawn_server(listener, router, stopping.clone());
-    let managed = spawn_server(management, telemetry::management_router(registry), stopping);
+    let api = spawn_server(
+        listener,
+        router,
+        config.header_read_timeout,
+        stopping.clone(),
+    );
+    let managed = spawn_server(
+        management,
+        telemetry::management_router(registry),
+        MANAGEMENT_HEADER_READ_TIMEOUT,
+        stopping,
+    );
     log_signal(signals.received().await);
     stop.send_replace(true);
     match tokio::time::timeout(config.shutdown_grace_period, drained(api, managed)).await {

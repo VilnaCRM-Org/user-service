@@ -165,6 +165,7 @@ Every call to a dependency has a timeout, and a lost dependency has a defined be
 | Social provider, connection | `OAUTH_PROVIDER_HTTP_CONNECT_TIMEOUT_MS` | 1500 milliseconds | The call fails; it is repeated `OAUTH_PROVIDER_HTTP_MAX_RETRIES` times (default 1). | `timeouts.rs` |
 | Social provider, whole call | `OAUTH_PROVIDER_HTTP_TIMEOUT_MS` | 5000 milliseconds | The call fails; the sign-in answers with the provider problem. | `timeouts.rs` |
 | Feature-flag relay | `FEATURE_FLAGS_TIMEOUT` | 200 milliseconds | The flag takes its default. | `timeouts.rs` |
+| HTTP request head | `HTTP_HEADER_READ_TIMEOUT` | 10 seconds | The connection is closed without an answer; a client that trickles header lines cannot hold it open. | `serve.rs` unit tests |
 | Shutdown | `SHUTDOWN_GRACE_PERIOD` | 10 seconds | Requests still running are cut off and the process exits with status 1. | `timeouts.rs` |
 
 The configuration rejects a start in which the request timeout is not above the probe timeout, or the probe timeout below the database or Valkey timeouts, so that an outer limit never hides the real cause of an inner one.

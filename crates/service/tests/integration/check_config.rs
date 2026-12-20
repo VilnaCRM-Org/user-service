@@ -236,6 +236,7 @@ fn the_help_lists_every_flag_and_never_a_value() {
         "--gateway-trusted-cidrs",
         "--health-probe-timeout",
         "--http-request-timeout",
+        "--http-header-read-timeout",
         "--http-max-body-bytes",
         "--shutdown-grace-period",
     ] {

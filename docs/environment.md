@@ -23,6 +23,7 @@ A service that adds variables for its own adapters adds their rows here. The syn
 | `DATABASE_WAIT_TIMEOUT` | duration | `30s` | no | `service migrate` (one attempt per second until it elapses) | entrypoint loop, 60 tries |
 | `HEALTH_PROBE_TIMEOUT` | duration | `3s` | no | `service` | none |
 | `HTTP_REQUEST_TIMEOUT` | duration | `10s` | no | `service` | none |
+| `HTTP_HEADER_READ_TIMEOUT` | duration | `10s` | no | `service serve` (a connection that has not sent a complete request head within it is closed, which ends slow-header clients) | none |
 | `HTTP_MAX_BODY_BYTES` | integer 1 024 to 10 485 760 | `65536` | no | `service` | none |
 | `SHUTDOWN_GRACE_PERIOD` | duration | `10s` | no | `service` | none |
 
