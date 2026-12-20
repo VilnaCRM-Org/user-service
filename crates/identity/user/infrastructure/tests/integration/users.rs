@@ -275,3 +275,54 @@ async fn saving_with_a_database_that_is_not_there_is_unavailable() {
         Err(UserRepositoryError::Unavailable)
     );
 }
+
+/// The record of `n` with the secret `secret` and the replay watermark `step`.
+fn with_watermark(n: u128, secret: Option<&str>, step: Option<i64>) -> User {
+    User::restore(UserRecord {
+        two_factor_secret: secret.map(str::to_owned),
+        last_accepted_totp_timestep: step,
+        ..record(n, "watermark@example.com")
+    })
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_save_of_a_stale_copy_never_moves_the_watermark_of_the_same_secret_back(pool: PgPool) {
+    let users = PgUserRepository::new(pool);
+    users
+        .save(&with_watermark(1, Some("sealed-secret"), Some(100)))
+        .await
+        .unwrap();
+    // A second factor was accepted meanwhile: the watermark moved on in the database only.
+    users
+        .save(&with_watermark(1, Some("sealed-secret"), Some(105)))
+        .await
+        .unwrap();
+
+    users
+        .save(&with_watermark(1, Some("sealed-secret"), Some(100)))
+        .await
+        .unwrap();
+
+    let found = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    assert_eq!(found.last_accepted_totp_timestep(), Some(105));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_new_or_removed_secret_takes_the_watermark_that_is_saved_with_it(pool: PgPool) {
+    let users = PgUserRepository::new(pool);
+    users
+        .save(&with_watermark(1, Some("old-secret"), Some(105)))
+        .await
+        .unwrap();
+
+    users
+        .save(&with_watermark(1, Some("new-secret"), None))
+        .await
+        .unwrap();
+    let renewed = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    users.save(&with_watermark(1, None, None)).await.unwrap();
+    let removed = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+
+    assert_eq!(renewed.last_accepted_totp_timestep(), None);
+    assert_eq!(removed.last_accepted_totp_timestep(), None);
+}

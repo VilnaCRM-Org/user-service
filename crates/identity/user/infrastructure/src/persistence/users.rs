@@ -24,6 +24,10 @@ macro_rules! user_columns {
     };
 }
 
+/// The insert or replacement of a user. The replay watermark of the TOTP codes never moves back
+/// while the secret stays the same: a copy of the user that was read before a code was accepted
+/// (the read cache, or a step-up earlier in the same request) must not reopen that code. A new or
+/// removed secret takes the watermark that is saved with it.
 const UPSERT: &str = "WITH previous AS (SELECT email FROM users WHERE id = $1) \
     INSERT INTO users (id, email, normalized_email, initials, password, confirmed, \
     two_factor_enabled, two_factor_secret, last_accepted_totp_timestep, has_password, \
@@ -34,7 +38,10 @@ const UPSERT: &str = "WITH previous AS (SELECT email FROM users WHERE id = $1) \
     password = EXCLUDED.password, confirmed = EXCLUDED.confirmed, \
     two_factor_enabled = EXCLUDED.two_factor_enabled, \
     two_factor_secret = EXCLUDED.two_factor_secret, \
-    last_accepted_totp_timestep = EXCLUDED.last_accepted_totp_timestep, \
+    last_accepted_totp_timestep = CASE \
+    WHEN users.two_factor_secret IS NOT DISTINCT FROM EXCLUDED.two_factor_secret \
+    THEN GREATEST(users.last_accepted_totp_timestep, EXCLUDED.last_accepted_totp_timestep) \
+    ELSE EXCLUDED.last_accepted_totp_timestep END, \
     has_password = EXCLUDED.has_password, pending_email = EXCLUDED.pending_email, \
     avatar_key = EXCLUDED.avatar_key \
     RETURNING (SELECT email FROM previous) AS previous_email";
