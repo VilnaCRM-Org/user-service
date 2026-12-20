@@ -24,8 +24,10 @@ port="${API_PORT:-${LOAD_TEST_APP_PORT:-18081}}"
 client_id="${LOAD_TEST_CLIENT_ID:-ID123}"
 client_secret="${LOAD_TEST_CLIENT_SECRET:-Secret1}"
 
-# The value of a form field, percent-encoded.
+# The value of a form field, percent-encoded byte by byte (the C locale makes each character one byte of the UTF-8
+# text).
 form_value() {
+  local LC_ALL=C
   local text=$1 encoded='' character index
   for ((index = 0; index < ${#text}; index++)); do
     character="${text:index:1}"
