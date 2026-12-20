@@ -15,7 +15,7 @@ use oauth_infrastructure::persistence::reaper::PgOAuthReaper;
 use shared_domain::{BoxError, Clock};
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::id::UuidV7Generator;
-use shared_infrastructure::persistence::connect_lazy;
+use shared_infrastructure::persistence::connect_lazy_as;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -168,7 +168,7 @@ async fn execute(
     settings: &WorkerSettings,
     before: OffsetDateTime,
 ) -> Result<Vec<Outcome>, BoxError> {
-    let pool = connect_lazy(&settings.database)?;
+    let pool = connect_lazy_as(&settings.database, "reaper")?;
     let user = PgReaper::new(pool.clone(), retention(settings), BATCH)
         .reap(before)
         .await;

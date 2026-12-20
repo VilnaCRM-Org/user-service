@@ -94,6 +94,13 @@ fn the_defaults_are_the_documented_ones() {
     assert_eq!(config.database.min_connections, 0);
     assert!(config.database.test_before_acquire);
     assert_eq!(config.database.statement_cache_capacity, 100);
+    assert_eq!(config.database.lock_timeout, Duration::from_secs(5));
+    assert_eq!(
+        config.database.idle_in_transaction_timeout,
+        Duration::from_secs(30)
+    );
+    assert_eq!(config.database.idle_timeout, Duration::from_mins(5));
+    assert_eq!(config.database.max_lifetime, Duration::from_mins(30));
     assert_eq!(config.database.acquire_timeout, Duration::from_secs(2));
     assert_eq!(config.database.statement_timeout, Duration::from_secs(5));
     assert_eq!(config.health_probe_timeout, Duration::from_secs(3));
@@ -117,6 +124,10 @@ fn every_variable_accepts_a_valid_value() {
             min_connections: some("5"),
             test_before_acquire: some("false"),
             statement_cache_capacity: some("50"),
+            lock_timeout: some("2s"),
+            idle_in_transaction_timeout: some("10s"),
+            idle_timeout: some("2m"),
+            max_lifetime: some("1h"),
             acquire_timeout: some("1s"),
             statement_timeout: some("750ms"),
         },
@@ -140,6 +151,13 @@ fn every_variable_accepts_a_valid_value() {
     assert_eq!(config.database.min_connections, 5);
     assert!(!config.database.test_before_acquire);
     assert_eq!(config.database.statement_cache_capacity, 50);
+    assert_eq!(config.database.lock_timeout, Duration::from_secs(2));
+    assert_eq!(
+        config.database.idle_in_transaction_timeout,
+        Duration::from_secs(10)
+    );
+    assert_eq!(config.database.idle_timeout, Duration::from_mins(2));
+    assert_eq!(config.database.max_lifetime, Duration::from_hours(1));
     assert_eq!(config.database.acquire_timeout, Duration::from_secs(1));
     assert_eq!(
         config.database.statement_timeout,
@@ -449,6 +467,56 @@ fn the_statement_cache_capacity_rejects_values_outside_the_range(#[case] raw: &s
     );
 }
 
+#[rstest]
+#[case("0", "1ms", "24d")]
+#[case("25d", "1ms", "24d")]
+fn the_server_side_timeouts_reject_zero_and_more_than_24_days(
+    #[case] raw: &str,
+    #[case] low: &str,
+    #[case] high: &str,
+) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            lock_timeout: some(raw),
+            idle_in_transaction_timeout: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+    let reason = format!("must be a duration from {low} to {high}");
+
+    assert_eq!(
+        problems(args),
+        [
+            ("DATABASE_LOCK_TIMEOUT", reason.clone()),
+            ("DATABASE_IDLE_IN_TRANSACTION_TIMEOUT", reason)
+        ]
+    );
+}
+
+#[rstest]
+#[case("0s")]
+#[case("25h")]
+fn the_connection_lifetimes_reject_zero_and_more_than_a_day(#[case] raw: &str) {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            idle_timeout: some(raw),
+            max_lifetime: some(raw),
+            ..valid().database
+        },
+        ..valid()
+    };
+    let reason = "must be a duration from 1s to 24h".to_owned();
+
+    assert_eq!(
+        problems(args),
+        [
+            ("DATABASE_IDLE_TIMEOUT", reason.clone()),
+            ("DATABASE_MAX_LIFETIME", reason)
+        ]
+    );
+}
+
 #[test]
 fn an_unparsable_acquire_ping_flag_names_its_variable() {
     let args = ServeArgs {
@@ -740,7 +808,7 @@ type Mutator = fn(&mut ServeArgs);
 
 /// One row per variable of `ServeArgs`: the variable, a way to make it the only problem, and the
 /// variable that the problem names.
-const FIELDS: [(&str, Mutator, &str); 17] = [
+const FIELDS: [(&str, Mutator, &str); 21] = [
     ("APP_ENV", |a| a.app_env = some("x"), "APP_ENV"),
     ("APP_HOST", |a| a.app_host = some("x"), "APP_HOST"),
     ("APP_PORT", |a| a.app_port = some("x"), "APP_PORT"),
@@ -765,6 +833,26 @@ const FIELDS: [(&str, Mutator, &str); 17] = [
         "DATABASE_STATEMENT_CACHE_CAPACITY",
         |a| a.database.statement_cache_capacity = some("x"),
         "DATABASE_STATEMENT_CACHE_CAPACITY",
+    ),
+    (
+        "DATABASE_LOCK_TIMEOUT",
+        |a| a.database.lock_timeout = some("x"),
+        "DATABASE_LOCK_TIMEOUT",
+    ),
+    (
+        "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT",
+        |a| a.database.idle_in_transaction_timeout = some("x"),
+        "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT",
+    ),
+    (
+        "DATABASE_IDLE_TIMEOUT",
+        |a| a.database.idle_timeout = some("x"),
+        "DATABASE_IDLE_TIMEOUT",
+    ),
+    (
+        "DATABASE_MAX_LIFETIME",
+        |a| a.database.max_lifetime = some("x"),
+        "DATABASE_MAX_LIFETIME",
     ),
     (
         "DATABASE_TEST_BEFORE_ACQUIRE",

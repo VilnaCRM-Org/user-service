@@ -9,7 +9,7 @@ use shared_domain::port::outbox::OutboxStore as _;
 use shared_domain::{BoxError, Clock};
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::kafka::KrafkaPublisher;
-use shared_infrastructure::persistence::connect_lazy;
+use shared_infrastructure::persistence::connect_lazy_as;
 use shared_infrastructure::persistence::outbox::PgOutboxStore;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -60,7 +60,7 @@ async fn replay(
     to: SystemTime,
 ) -> Result<u64, BoxError> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let store = PgOutboxStore::new(connect_lazy(&settings.database)?, clock);
+    let store = PgOutboxStore::new(connect_lazy_as(&settings.database, "replay-outbox")?, clock);
     let publisher = KrafkaPublisher::new(settings.client.clone());
     Ok(store.replay(from, to, &publisher).await?)
 }

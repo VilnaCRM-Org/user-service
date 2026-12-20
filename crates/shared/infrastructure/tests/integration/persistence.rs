@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use shared_infrastructure::persistence::sweep::sweep;
-use shared_infrastructure::persistence::{MIGRATOR, PostgresSettings, UnitOfWork, connect_lazy};
+use shared_infrastructure::persistence::{
+    MIGRATOR, PostgresSettings, UnitOfWork, connect_lazy, connect_lazy_as,
+};
 use sqlx::pool::PoolConnection;
 use sqlx::{PgPool, Postgres, Row as _};
 use tokio::time::Instant;
@@ -59,6 +61,10 @@ async fn a_lazy_pool_is_created_and_fails_a_query_within_the_acquire_timeout() {
         min_connections: 0,
         test_before_acquire: true,
         statement_cache_capacity: 100,
+        idle_timeout: Duration::from_mins(5),
+        max_lifetime: Duration::from_mins(30),
+        lock_timeout: Duration::from_secs(5),
+        idle_in_transaction_timeout: Duration::from_secs(30),
         acquire_timeout: Duration::from_millis(500),
         statement_timeout: Duration::from_secs(5),
     };
@@ -175,6 +181,10 @@ async fn the_pool_never_holds_more_connections_than_max_connections() {
         min_connections: 0,
         test_before_acquire: true,
         statement_cache_capacity: 100,
+        idle_timeout: Duration::from_mins(5),
+        max_lifetime: Duration::from_mins(30),
+        lock_timeout: Duration::from_secs(5),
+        idle_in_transaction_timeout: Duration::from_secs(30),
         acquire_timeout,
         ..support::postgres_settings()
     };
@@ -449,4 +459,30 @@ async fn a_rollback_that_the_database_cannot_do_is_an_error(pool: PgPool) {
     }
 
     assert!(work.rollback().await.is_err());
+}
+
+async fn setting(pool: &PgPool, name: &'static str) -> String {
+    sqlx::query_scalar("SELECT current_setting($1)")
+        .bind(name)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// With `make integration-tests-pooler` this is the startup through the real `PgBouncer`: it refuses
+/// a startup option that `track_extra_parameters` does not list.
+#[tokio::test]
+async fn the_startup_options_and_the_application_name_reach_the_server() {
+    let pool = connect_lazy_as(&support::postgres_settings(), "outbox-relay").unwrap();
+
+    assert_eq!(setting(&pool, "statement_timeout").await, "5s");
+    assert_eq!(setting(&pool, "lock_timeout").await, "5s");
+    assert_eq!(
+        setting(&pool, "idle_in_transaction_session_timeout").await,
+        "30s"
+    );
+    assert_eq!(
+        setting(&pool, "application_name").await,
+        "user-service-outbox-relay"
+    );
 }

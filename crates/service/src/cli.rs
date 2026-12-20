@@ -258,6 +258,34 @@ pub struct DatabaseArgs {
         hide_env_values = true
     )]
     pub acquire_timeout: Option<String>,
+    /// `lock_timeout` of every connection, 1ms to 24d (default 5s).
+    #[arg(
+        long = "database-lock-timeout",
+        env = "DATABASE_LOCK_TIMEOUT",
+        hide_env_values = true
+    )]
+    pub lock_timeout: Option<String>,
+    /// `idle_in_transaction_session_timeout` of every connection, 1ms to 24d (default 30s).
+    #[arg(
+        long = "database-idle-in-transaction-timeout",
+        env = "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT",
+        hide_env_values = true
+    )]
+    pub idle_in_transaction_timeout: Option<String>,
+    /// How long an idle connection stays in the pool, 1s to 24h (default 5m).
+    #[arg(
+        long = "database-idle-timeout",
+        env = "DATABASE_IDLE_TIMEOUT",
+        hide_env_values = true
+    )]
+    pub idle_timeout: Option<String>,
+    /// How long a connection lives before the pool replaces it, 1s to 24h (default 30m).
+    #[arg(
+        long = "database-max-lifetime",
+        env = "DATABASE_MAX_LIFETIME",
+        hide_env_values = true
+    )]
+    pub max_lifetime: Option<String>,
     /// `statement_timeout` of every connection (default 5s).
     #[arg(
         long = "database-statement-timeout",

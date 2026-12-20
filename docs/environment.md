@@ -21,6 +21,10 @@ A service that adds variables for its own adapters adds their rows here. The syn
 | `DATABASE_MIN_CONNECTIONS` | integer 0 to 100, not above `DATABASE_MAX_CONNECTIONS` | `0` | no | `service` (connections the pool keeps open while idle; 0 opens them on demand) | none |
 | `DATABASE_TEST_BEFORE_ACQUIRE` | `true` or `false` | `true` | no | `service` (the pool pings an idle connection before it hands it out; `false` saves one round trip per acquisition and leaves a connection that the pooler or the server closed to fail its first statement) | none |
 | `DATABASE_STATEMENT_CACHE_CAPACITY` | integer 0 to 1000 | `100` | no | `service` (prepared statements each connection keeps; `0` turns the cache off; a value above 0 needs PgBouncer 1.21 or later with `max_prepared_statements` at least as high, see [The database pool and the pooler](operations.md#the-database-pool-and-the-pooler)) | none |
+| `DATABASE_LOCK_TIMEOUT` | duration, `1ms` to `24d` | `5s` | no | `service`, including `service migrate` (sent to PostgreSQL as `lock_timeout`; a statement that waits longer for a lock is cancelled; raise it for a migration that has to wait for a busy table) | none |
+| `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT` | duration, `1ms` to `24d` | `30s` | no | `service` (sent as `idle_in_transaction_session_timeout`; a session that holds a transaction open and sends nothing for this long is ended) | none |
+| `DATABASE_IDLE_TIMEOUT` | duration, `1s` to `24h` | `5m` | no | `service` (an idle pool connection is closed after it) | none |
+| `DATABASE_MAX_LIFETIME` | duration, `1s` to `24h` | `30m` | no | `service` (the pool replaces a connection after it) | none |
 | `DATABASE_ACQUIRE_TIMEOUT` | duration | `2s` | no | `service` | none |
 | `DATABASE_STATEMENT_TIMEOUT` | duration, `1ms` to `24d` (`0`, a value below `1ms` and a value above `24d` are rejected) | `5s` | no | `service`, including `service migrate` (see [Migrations and rollback](operations.md#migrations-and-rollback)) | none |
 | `DATABASE_WAIT_TIMEOUT` | duration | `30s` | no | `service migrate` (one attempt per second until it elapses) | entrypoint loop, 60 tries |

@@ -21,7 +21,7 @@ use shared_infrastructure::mail::{
     PayloadCipher, PgMailDeliveryStore, SmtpEncryption, SmtpSettings, SmtpTransport,
     TemplateRenderer,
 };
-use shared_infrastructure::persistence::connect_lazy;
+use shared_infrastructure::persistence::connect_lazy_as;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
 
@@ -99,7 +99,7 @@ async fn execute(
     stop: Stop,
     metrics: &Arc<PrometheusMetrics>,
 ) -> Result<(), BoxError> {
-    let pool = connect_lazy(&settings.database)?;
+    let pool = connect_lazy_as(&settings.database, "mail-relay")?;
     let relay = relay(settings, pool.clone())?;
     let sampling = worker::sample_pool(metrics, &pool);
     relay.run(stop).await;

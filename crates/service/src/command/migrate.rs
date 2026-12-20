@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
+use shared_infrastructure::persistence::{MIGRATOR, connect_lazy_as};
 use sqlx::migrate::{Migrate as _, Migrator};
 use sqlx::{ConnectOptions as _, PgPool};
 use tokio::runtime::Runtime;
@@ -66,7 +66,7 @@ fn execute(
         .enable_all()
         .build()?;
     let _entered = runtime.enter();
-    let pool = connect_lazy(&settings.database)?;
+    let pool = connect_lazy_as(&settings.database, "migrate")?;
     let wait = Wait {
         attempts: settings.wait_timeout.as_secs().max(1),
         timeout: settings.wait_timeout,

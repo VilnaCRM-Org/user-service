@@ -11,8 +11,9 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use shared_infrastructure::persistence::{
-    DEFAULT_STATEMENT_CACHE_CAPACITY, MAX_STATEMENT_TIMEOUT, MIN_STATEMENT_TIMEOUT,
-    PostgresSettings, ensure_direct_url,
+    DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_LOCK_TIMEOUT,
+    DEFAULT_MAX_LIFETIME, DEFAULT_STATEMENT_CACHE_CAPACITY, MAX_STATEMENT_TIMEOUT,
+    MIN_STATEMENT_TIMEOUT, PostgresSettings, ensure_direct_url,
 };
 use sqlx::postgres::PgConnectOptions;
 use tracing_subscriber::EnvFilter;
@@ -538,7 +539,11 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
         "DATABASE_STATEMENT_TIMEOUT",
         statement_timeout(args.statement_timeout.as_deref()),
     );
+    let lifetimes = connection_lifetimes(collector, args);
+    let server_timeouts = server_timeouts(collector, args);
     let (max_connections, min_connections) = sizes?;
+    let (idle_timeout, max_lifetime) = lifetimes?;
+    let (lock_timeout, idle_in_transaction_timeout) = server_timeouts?;
     Some(PostgresSettings {
         url: url?,
         max_connections,
@@ -546,8 +551,64 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
         test_before_acquire: test_before_acquire?,
         statement_cache_capacity: statement_cache?,
         acquire_timeout: acquire?,
+        idle_timeout,
+        max_lifetime,
+        lock_timeout,
+        idle_in_transaction_timeout,
         statement_timeout: statement?,
     })
+}
+
+/// How long a connection may idle in the pool and how long it lives, each from 1 second to 24 hours.
+fn connection_lifetimes(
+    collector: &mut Collector,
+    args: &DatabaseArgs,
+) -> Option<(Duration, Duration)> {
+    let range = Duration::from_secs(1)..=Duration::from_hours(24);
+    let idle = collector.collect(
+        "DATABASE_IDLE_TIMEOUT",
+        duration_between(
+            args.idle_timeout.as_deref(),
+            DEFAULT_IDLE_TIMEOUT,
+            &range,
+            "must be a duration from 1s to 24h",
+        ),
+    );
+    let lifetime = collector.collect(
+        "DATABASE_MAX_LIFETIME",
+        duration_between(
+            args.max_lifetime.as_deref(),
+            DEFAULT_MAX_LIFETIME,
+            &range,
+            "must be a duration from 1s to 24h",
+        ),
+    );
+    Some((idle?, lifetime?))
+}
+
+/// `lock_timeout` and `idle_in_transaction_session_timeout`: like the statement timeout, PostgreSQL
+/// reads 0 as "no timeout" and refuses more than about 24.8 days.
+fn server_timeouts(collector: &mut Collector, args: &DatabaseArgs) -> Option<(Duration, Duration)> {
+    let range = MIN_STATEMENT_TIMEOUT..=MAX_STATEMENT_TIMEOUT;
+    let lock = collector.collect(
+        "DATABASE_LOCK_TIMEOUT",
+        duration_between(
+            args.lock_timeout.as_deref(),
+            DEFAULT_LOCK_TIMEOUT,
+            &range,
+            "must be a duration from 1ms to 24d",
+        ),
+    );
+    let idle_in_transaction = collector.collect(
+        "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT",
+        duration_between(
+            args.idle_in_transaction_timeout.as_deref(),
+            DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT,
+            &range,
+            "must be a duration from 1ms to 24d",
+        ),
+    );
+    Some((lock?, idle_in_transaction?))
 }
 
 /// The most and the fewest connections of the pool; the fewest never exceeds the most.
@@ -681,11 +742,25 @@ fn duration(raw: Option<&str>, default: Duration) -> Parsed<Duration> {
 /// `DATABASE_STATEMENT_TIMEOUT`: PostgreSQL reads 0 as "no timeout" and refuses more than about
 /// 24.8 days, so the value must lie between 1 millisecond and 24 days.
 fn statement_timeout(raw: Option<&str>) -> Parsed<Duration> {
-    let value = duration(raw, Duration::from_secs(5))?;
-    if (MIN_STATEMENT_TIMEOUT..=MAX_STATEMENT_TIMEOUT).contains(&value) {
+    duration_between(
+        raw,
+        Duration::from_secs(5),
+        &(MIN_STATEMENT_TIMEOUT..=MAX_STATEMENT_TIMEOUT),
+        "must be a duration from 1ms to 24d",
+    )
+}
+
+fn duration_between(
+    raw: Option<&str>,
+    default: Duration,
+    range: &RangeInclusive<Duration>,
+    reason: &str,
+) -> Parsed<Duration> {
+    let value = duration(raw, default)?;
+    if range.contains(&value) {
         Ok(value)
     } else {
-        Err("must be a duration from 1ms to 24d".to_owned())
+        Err(reason.to_owned())
     }
 }
 

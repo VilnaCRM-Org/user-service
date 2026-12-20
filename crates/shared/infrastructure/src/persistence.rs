@@ -15,7 +15,8 @@ pub mod unit_of_work;
 
 pub use migrator::{MIGRATOR, MigrationUrlError, ensure_direct_url};
 pub use pool::{
-    DEFAULT_STATEMENT_CACHE_CAPACITY, MAX_STATEMENT_TIMEOUT, MIN_STATEMENT_TIMEOUT,
-    PostgresSettings, connect_lazy,
+    DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_LOCK_TIMEOUT,
+    DEFAULT_MAX_LIFETIME, DEFAULT_STATEMENT_CACHE_CAPACITY, MAX_STATEMENT_TIMEOUT,
+    MIN_STATEMENT_TIMEOUT, PostgresSettings, WEB_ROLE, connect_lazy, connect_lazy_as,
 };
 pub use unit_of_work::UnitOfWork;

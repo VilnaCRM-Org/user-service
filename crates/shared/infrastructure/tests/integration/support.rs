@@ -25,6 +25,10 @@ pub(crate) fn postgres_settings() -> PostgresSettings {
         min_connections: 0,
         test_before_acquire: true,
         statement_cache_capacity: 100,
+        idle_timeout: Duration::from_mins(5),
+        max_lifetime: Duration::from_mins(30),
+        lock_timeout: Duration::from_secs(5),
+        idle_in_transaction_timeout: Duration::from_secs(30),
         acquire_timeout: Duration::from_secs(30),
         statement_timeout: Duration::from_secs(5),
     }

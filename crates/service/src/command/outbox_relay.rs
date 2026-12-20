@@ -10,7 +10,7 @@ use shared_domain::{BoxError, Clock};
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::heartbeat::FileHeartbeat;
 use shared_infrastructure::kafka::KrafkaPublisher;
-use shared_infrastructure::persistence::connect_lazy;
+use shared_infrastructure::persistence::connect_lazy_as;
 use shared_infrastructure::persistence::outbox::PgOutboxStore;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
@@ -46,7 +46,7 @@ async fn execute(
     stop: Stop,
     metrics: Arc<PrometheusMetrics>,
 ) -> Result<(), BoxError> {
-    let pool = connect_lazy(&settings.database)?;
+    let pool = connect_lazy_as(&settings.database, "outbox-relay")?;
     let sampling = worker::sample_pool(&metrics, &pool);
     relay(settings, pool, metrics).run(stop).await;
     sampling.abort();
