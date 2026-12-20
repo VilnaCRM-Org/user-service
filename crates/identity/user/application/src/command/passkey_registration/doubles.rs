@@ -227,8 +227,13 @@ impl PasskeyCredentialStore for MemoryCredentials {
         Ok(removed)
     }
 
-    async fn delete_by_user_id(&self, _user_id: &str) -> Result<u64, PasskeyStoreError> {
-        Ok(0)
+    async fn delete_by_user_id(&self, user_id: &str) -> Result<u64, PasskeyStoreError> {
+        let mut rows = locked(&self.rows);
+        let before = rows.len();
+        rows.retain(|row| row.user_id != user_id);
+        let removed = before.saturating_sub(rows.len());
+        drop(rows);
+        Ok(u64::try_from(removed).unwrap_or(u64::MAX))
     }
 
     async fn find_by_credential_id(

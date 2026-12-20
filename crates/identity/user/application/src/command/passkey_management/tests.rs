@@ -608,7 +608,8 @@ async fn the_racing_store_delegates_what_the_race_does_not_touch() {
         Some(stored)
     );
     assert!(racing.exists_by_credential_id("cred-1").await.unwrap());
-    assert_eq!(racing.delete_by_user_id(USER_ID).await.unwrap(), 0);
+    assert_eq!(racing.delete_by_user_id(USER_ID).await.unwrap(), 1);
+    assert!(!racing.exists_by_credential_id("cred-1").await.unwrap());
 }
 
 #[test]
