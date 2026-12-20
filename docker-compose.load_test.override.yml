@@ -197,6 +197,10 @@ services:
     restart: 'no'
   mailpit:
     # The mail scenarios of tests/Load read the mails that the mail relay sends through the web API of Mailpit.
+    # Mailpit keeps 500 messages by default and prunes the oldest: the average profile needs about 1,400 mails, so
+    # the tokens of the early mails would vanish while the scenario reads them. 0 is unlimited.
+    environment:
+      MP_MAX_MESSAGES: '0'
     ports: !override
       - '127.0.0.1:${LOAD_TEST_MAILPIT_PORT:-18025}:8025'
     restart: 'no'
