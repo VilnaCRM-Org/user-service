@@ -62,8 +62,9 @@ NO_LEGACY_PATTERN := mongo|\baws-(config|sdk|smithy|load-tests|cli)|aws_cli|\bAW
 # the public suffix list (third-party data), the planning folders, the changelog, this file and the two make-target
 # pages (they name the target no-emf) and the fixture of the
 # architecture gate that tests the glob `aws-*` (protected, see xtask/src/arch/config/tests.rs) and the passkeys
-# migration, whose comment names the old TTL index (an applied migration is immutable: its checksum must not change).
-NO_LEGACY_OUT_OF_SCOPE := crates/identity/user/infrastructure/data/public_suffix_list.dat specs _bmad bmalph CHANGELOG.md make/service.mk xtask/src/arch/config/tests.rs migrations/20271001000000_create_passkeys.up.sql docs/make-targets.md docs/make-targets-service.md
+# migration, whose comment names the old TTL index (an applied migration is immutable: its checksum must not change),
+# and deny.toml, whose ban list names the AWS SDK crates to keep them out.
+NO_LEGACY_OUT_OF_SCOPE := crates/identity/user/infrastructure/data/public_suffix_list.dat specs _bmad bmalph CHANGELOG.md make/service.mk xtask/src/arch/config/tests.rs migrations/20271001000000_create_passkeys.up.sql docs/make-targets.md docs/make-targets-service.md deny.toml
 NO_LEGACY_PHP_FILES := '*.php' 'composer.json' 'composer.lock' 'symfony.lock' 'phpunit.xml*' 'phpstan*.neon' 'deptrac.yaml'
 
 no-legacy: ## Fail on a PHP file or a MongoDB, AWS, LocalStack, SQS, SES, EMF or ECR reference; no exception list
