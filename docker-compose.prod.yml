@@ -8,6 +8,8 @@ services:
     environment:
       APP_ENV: prod
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      # Whether DATABASE_URL goes through a pooler (true) or is a direct connection (false). Set true behind PgBouncer.
+      DATABASE_POOLED: ${DATABASE_POOLED:-false}
       # The platform services of the production environment, which this reference file expects from the environment
       # and not from the local stack.
       VALKEY_URL: ${VALKEY_URL:?VALKEY_URL is required}
@@ -41,7 +43,10 @@ services:
   migrate:
     depends_on: !reset null
     environment:
+      # The migration connection is direct (never the pooler) and encrypted: sslmode=require or stronger.
+      APP_ENV: prod
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      DATABASE_POOLED: 'false'
     deploy:
       resources:
         limits:

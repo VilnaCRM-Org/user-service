@@ -3,6 +3,26 @@
   "type": "object",
   "required": ["frontendBaseUrl", "secret", "image"],
   "additionalProperties": false,
+  "if": {
+    "required": ["appEnv"],
+    "properties": { "appEnv": { "const": "prod" } }
+  },
+  "then": {
+    "properties": {
+      "migrate": {
+        "properties": {
+          "database": {
+            "properties": {
+              "sslMode": {
+                "enum": ["require", "verify-ca", "verify-full"],
+                "description": "Prod refuses disable, allow and prefer: the owner's credentials never cross the network in cleartext."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "properties": {
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
@@ -188,6 +208,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "pooled": { "type": "boolean" },
         "maxConnections": {
           "type": "object",
           "additionalProperties": false,

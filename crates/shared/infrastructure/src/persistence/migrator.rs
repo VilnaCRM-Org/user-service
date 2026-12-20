@@ -5,7 +5,9 @@
 //! therefore never go through the pooler (`DATABASE_MIGRATION_URL`).
 //!
 //! The detection of a pooler URL lives here and is shared: the migrator refuses it, and the
-//! configuration refuses a statement cache of 0 behind it ([`goes_through_pooler`]).
+//! configuration refuses a statement cache of 0 behind it ([`goes_through_pooler`]). A deployment
+//! states the fact with `DATABASE_POOLED`, which overrides the guess from the host and the port
+//! ([`is_pooled`]).
 
 use sqlx::postgres::PgConnectOptions;
 use std::str::FromStr as _;
@@ -46,6 +48,17 @@ pub fn goes_through_pooler(url: &str) -> Result<bool, MigrationUrlError> {
     Ok(names_pooler || options.get_port() == POOLER_PORT)
 }
 
+/// Whether `url` goes through the pooler: `declared` (`DATABASE_POOLED`) when the deployment states
+/// it, the guess of [`goes_through_pooler`] otherwise.
+///
+/// # Errors
+///
+/// [`MigrationUrlError::Invalid`] when `url` does not parse.
+pub fn is_pooled(url: &str, declared: Option<bool>) -> Result<bool, MigrationUrlError> {
+    let guessed = goes_through_pooler(url)?;
+    Ok(declared.unwrap_or(guessed))
+}
+
 /// Accepts `url` for a migration run when it does not go through the pooler.
 ///
 /// # Errors
@@ -53,7 +66,18 @@ pub fn goes_through_pooler(url: &str) -> Result<bool, MigrationUrlError> {
 /// [`MigrationUrlError::Invalid`] when `url` does not parse, [`MigrationUrlError::Pooler`] when
 /// [`goes_through_pooler`] holds for it.
 pub fn ensure_direct_url(url: &str) -> Result<(), MigrationUrlError> {
-    if goes_through_pooler(url)? {
+    ensure_direct(url, None)
+}
+
+/// Accepts `url` for a migration run when it does not go through the pooler, as [`is_pooled`]
+/// decides with `declared`.
+///
+/// # Errors
+///
+/// [`MigrationUrlError::Invalid`] when `url` does not parse, [`MigrationUrlError::Pooler`] when
+/// the URL goes through the pooler.
+pub fn ensure_direct(url: &str, declared: Option<bool>) -> Result<(), MigrationUrlError> {
+    if is_pooled(url, declared)? {
         return Err(MigrationUrlError::Pooler);
     }
     Ok(())

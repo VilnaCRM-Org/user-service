@@ -124,6 +124,7 @@ fn every_variable_accepts_a_valid_value() {
             min_connections: some("5"),
             test_before_acquire: some("false"),
             statement_cache_capacity: some("50"),
+            pooled: some("true"),
             lock_timeout: some("2s"),
             idle_in_transaction_timeout: some("10s"),
             idle_timeout: some("2m"),
@@ -148,6 +149,7 @@ fn every_variable_accepts_a_valid_value() {
     assert_eq!(config.log_level, "service=debug,warn");
     assert_eq!(config.database.url, "postgresql://u:p@db:5433/name");
     assert_eq!(config.database.max_connections, 25);
+    assert_eq!(config.database_pooling.declared, Some(true));
     assert_eq!(config.database.min_connections, 5);
     assert!(!config.database.test_before_acquire);
     assert_eq!(config.database.statement_cache_capacity, 50);
@@ -431,6 +433,7 @@ fn the_statement_cache_capacity_accepts_its_bounds(#[case] raw: &str, #[case] ex
     let args = ServeArgs {
         database: DatabaseArgs {
             statement_cache_capacity: some(raw),
+            pooled: some("false"),
             ..valid().database
         },
         ..valid()
@@ -504,10 +507,85 @@ fn a_statement_cache_of_zero_is_refused_on_the_pooler_port() {
 }
 
 #[test]
-fn a_statement_cache_of_zero_is_accepted_on_a_direct_url() {
-    let config = Config::from_args(with_cache(SECURE_DATABASE_URL, "0")).unwrap();
+fn a_statement_cache_of_zero_is_accepted_on_a_direct_url_that_declares_it() {
+    let mut args = with_cache(SECURE_DATABASE_URL, "0");
+    args.database.pooled = some("false");
+
+    let config = Config::from_args(args).unwrap();
 
     assert_eq!(config.database.statement_cache_capacity, 0);
+}
+
+#[test]
+fn prod_refuses_a_statement_cache_of_zero_unless_the_url_is_declared_direct() {
+    let found = problems(with_cache(SECURE_DATABASE_URL, "0"));
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_STATEMENT_CACHE_CAPACITY");
+    assert!(found[0].1.contains("DATABASE_POOLED=false"));
+}
+
+#[test]
+fn outside_prod_a_statement_cache_of_zero_needs_no_declaration() {
+    let mut args = with_cache(SECURE_DATABASE_URL, "0");
+    args.app_env = some("dev");
+
+    let config = Config::from_args(args).unwrap();
+
+    assert_eq!(config.database.statement_cache_capacity, 0);
+    assert_eq!(config.database_pooling.declared, None);
+    assert!(!config.database_pooling.effective);
+}
+
+#[test]
+fn a_declared_pooler_refuses_a_statement_cache_of_zero_whatever_the_host_is_called() {
+    let mut args = with_cache(SECURE_DATABASE_URL, "0");
+    args.app_env = some("dev");
+    args.database.pooled = some("true");
+
+    assert_eq!(variables(args), ["DATABASE_STATEMENT_CACHE_CAPACITY"]);
+}
+
+#[test]
+fn a_declared_direct_connection_overrides_the_pooler_guess() {
+    let mut args = with_cache(POOLER_DATABASE_URL, "0");
+    args.database.pooled = some("false");
+
+    let config = Config::from_args(args).unwrap();
+
+    assert_eq!(
+        config.database_pooling,
+        DatabasePooling {
+            declared: Some(false),
+            effective: false
+        }
+    );
+}
+
+#[test]
+fn the_pooling_is_guessed_when_nothing_is_declared() {
+    let guessed = Config::from_args(with_cache(POOLER_DATABASE_URL, "100")).unwrap();
+
+    assert_eq!(
+        guessed.database_pooling,
+        DatabasePooling {
+            declared: None,
+            effective: true
+        }
+    );
+}
+
+#[test]
+fn database_pooled_must_be_true_or_false() {
+    let mut args = valid();
+    args.database.pooled = some("maybe");
+
+    let found = problems(args);
+
+    assert_eq!(
+        found,
+        [("DATABASE_POOLED", "must be true or false".to_owned())]
+    );
 }
 
 #[rstest]
@@ -652,6 +730,7 @@ fn an_unparsable_duration_names_its_variable() {
 #[test]
 fn the_migrate_wait_timeout_defaults_to_thirty_seconds() {
     let args = MigrateArgs {
+        app_env: None,
         database: valid().database,
         migration_url: None,
         wait_timeout: None,
@@ -929,7 +1008,7 @@ type Mutator = fn(&mut ServeArgs);
 
 /// One row per variable of `ServeArgs`: the variable, a way to make it the only problem, and the
 /// variable that the problem names.
-const FIELDS: [(&str, Mutator, &str); 21] = [
+const FIELDS: [(&str, Mutator, &str); 22] = [
     ("APP_ENV", |a| a.app_env = some("x"), "APP_ENV"),
     ("APP_HOST", |a| a.app_host = some("x"), "APP_HOST"),
     ("APP_PORT", |a| a.app_port = some("x"), "APP_PORT"),
@@ -954,6 +1033,11 @@ const FIELDS: [(&str, Mutator, &str); 21] = [
         "DATABASE_STATEMENT_CACHE_CAPACITY",
         |a| a.database.statement_cache_capacity = some("x"),
         "DATABASE_STATEMENT_CACHE_CAPACITY",
+    ),
+    (
+        "DATABASE_POOLED",
+        |a| a.database.pooled = some("x"),
+        "DATABASE_POOLED",
     ),
     (
         "DATABASE_LOCK_TIMEOUT",
@@ -1614,6 +1698,7 @@ fn the_catalogue_names_are_in_the_environment_files_only_with_development_secret
 
 fn migrate_args(url: Option<&str>, migration_url: Option<&str>) -> MigrateArgs {
     MigrateArgs {
+        app_env: some("dev"),
         database: DatabaseArgs {
             url: url.map(str::to_owned),
             ..DatabaseArgs::default()
@@ -2259,4 +2344,71 @@ fn the_relay_keeps_one_connection_for_its_claim(#[case] pool: u32, #[case] capac
         capacity.min(8)
     );
     assert_eq!(mail_relay_concurrency_for(1, pool), 1);
+}
+
+#[test]
+fn migrate_applies_the_production_tls_rule() {
+    let mut args = migrate_args(None, Some("postgres://owner:pw@database:5432/app"));
+    args.app_env = None;
+
+    let found = migrate_problems(&args);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "DATABASE_MIGRATION_URL");
+    assert!(found[0].1.contains("sslmode"));
+}
+
+#[test]
+fn migrate_names_the_database_url_when_that_is_the_weak_one_in_prod() {
+    let mut args = migrate_args(
+        Some("postgres://owner:pw@database:5432/app?sslmode=prefer"),
+        None,
+    );
+    args.app_env = some("prod");
+
+    assert_eq!(migrate_problems(&args)[0].0, "DATABASE_URL");
+}
+
+#[test]
+fn migrate_accepts_an_encrypted_connection_in_prod() {
+    let mut args = migrate_args(
+        None,
+        Some("postgres://owner:pw@database:5432/app?sslmode=verify-full"),
+    );
+    args.app_env = some("prod");
+
+    assert!(MigrateSettings::from_args(&args).is_ok());
+}
+
+#[test]
+fn migrate_rejects_an_unknown_environment() {
+    let mut args = migrate_args(None, Some("postgres://owner:pw@database:5432/app"));
+    args.app_env = some("staging");
+
+    assert_eq!(migrate_problems(&args)[0].0, "APP_ENV");
+}
+
+#[test]
+fn migrate_follows_the_declared_pooling() {
+    let mut direct_named_pooler = migrate_args(None, Some("postgres://owner:pw@pooler:6432/app"));
+    direct_named_pooler.database.pooled = some("false");
+    let mut pooled_named_direct = migrate_args(None, Some("postgres://owner:pw@database:5432/app"));
+    pooled_named_direct.database.pooled = some("true");
+
+    assert!(MigrateSettings::from_args(&direct_named_pooler).is_ok());
+    assert_eq!(
+        migrate_problems(&pooled_named_direct)[0].0,
+        "DATABASE_MIGRATION_URL"
+    );
+}
+
+#[test]
+fn production_refuses_the_test_two_factor_key_of_the_compose_stacks() {
+    let found = problems_with(&[(
+        "TWO_FACTOR_ENCRYPTION_KEY",
+        "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
+    )]);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "TWO_FACTOR_ENCRYPTION_KEY");
 }

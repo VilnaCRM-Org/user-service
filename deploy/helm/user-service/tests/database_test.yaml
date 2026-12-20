@@ -81,3 +81,53 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: DATABASE_MAX_CONNECTIONS is set by the chart
+
+  - it: declares the pooled connection of every app role
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_POOLED
+            value: 'true'
+
+  - it: declares the pooled connection of the workers and the reaper
+    template: worker-outbox.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_POOLED
+            value: 'true'
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: DATABASE_POOLED
+            value: 'true'
+
+  - it: declares the pooled connection of the consumer
+    template: worker-events.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_POOLED
+            value: 'true'
+
+  - it: declares the pooled connection of the reaper
+    template: reap-cronjob.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_POOLED
+            value: 'true'
+
+  - it: refuses DATABASE_POOLED in config, which the chart sets per role
+    template: worker-outbox.yaml.txt
+    set:
+      config.DATABASE_POOLED: 'false'
+    asserts:
+      - failedTemplate:
+          errorPattern: DATABASE_POOLED is set by the chart
