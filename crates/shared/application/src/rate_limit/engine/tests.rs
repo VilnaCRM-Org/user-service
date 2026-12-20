@@ -515,6 +515,47 @@ async fn a_deferred_refusal_spares_the_global_bucket() {
         "mutation { b: completeTwoFactorUser(input: {pendingSessionId: \"s1\"}) { id } }" })
     .to_string();
     let request = facts("POST", "/api/graphql", &body, "");
+    // Another address, so that its immediate bucket is full and only the bucket of the user, which
+    // the first request emptied, refuses.
+    let elsewhere = RequestFacts {
+        client_ip: "203.0.113.8",
+        ..facts("POST", "/api/graphql", &body, "")
+    };
+
+    assert_eq!(gate.check(&request).await, Verdict::Allowed);
+    let second = gate.check(&elsewhere).await;
+
+    assert!(matches!(
+        second,
+        Verdict::Limited {
+            limiter: "twofa_verification_user",
+            ..
+        }
+    ));
+    let calls = store.calls();
+    assert_eq!(
+        calls.len(),
+        5,
+        "no call for the global bucket of the second request"
+    );
+    assert_eq!(calls[3], ["twofa_verification_ip:ip:203.0.113.8"]);
+    assert_eq!(calls[4], ["twofa_verification_user:user:u-9"]);
+    assert_eq!(
+        gate.check(&facts_from("GET", "/api/anything", "203.0.113.8"))
+            .await,
+        Verdict::Allowed,
+        "the global bucket of the refused address still holds its token"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_immediate_bucket_spares_the_deferred_and_global_buckets() {
+    let store = Arc::new(OneCall::default());
+    let gate = gate(Arc::<OneCall>::clone(&store), &clock(), 1);
+    let body = serde_json::json!({ "query":
+        "mutation { b: completeTwoFactorUser(input: {pendingSessionId: \"s1\"}) { id } }" })
+    .to_string();
+    let request = facts("POST", "/api/graphql", &body, "");
 
     assert_eq!(gate.check(&request).await, Verdict::Allowed);
     let second = gate.check(&request).await;
@@ -527,6 +568,13 @@ async fn a_deferred_refusal_spares_the_global_bucket() {
         }
     ));
     assert_eq!(store.calls().len(), 4);
+}
+
+fn facts_from<'a>(method: &'a str, path: &'a str, client_ip: &'a str) -> RequestFacts<'a> {
+    RequestFacts {
+        client_ip,
+        ..facts(method, path, "", "")
+    }
 }
 
 #[tokio::test]

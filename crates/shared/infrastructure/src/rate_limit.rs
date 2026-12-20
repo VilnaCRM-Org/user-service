@@ -5,6 +5,7 @@
 //! refills by its own clock and a test stands still. The script is the algorithm of
 //! `shared_application::rate_limit::bucket`.
 
+use std::future::Future;
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -55,30 +56,65 @@ impl TokenBucketStore for ValkeyStore {
     }
 }
 
-/// Takes a token from each bucket in order with one script call; the script stops at the first
-/// empty bucket.
+/// The most buckets that one script call handles.
+///
+/// A script blocks Valkey while it runs, and the
+/// buckets of a request are as many as its body can hold mutations (the GraphQL gate runs before
+/// the depth and complexity limits of the schema), so a longer sequence is cut into scripts of
+/// this size that run one after the other.
+pub const MAX_BUCKETS_PER_SCRIPT: usize = 16;
+
+/// Takes a token from each bucket in order, `MAX_BUCKETS_PER_SCRIPT` at a time, one script call
+/// each; a script stops at the first empty bucket and so does the sequence: the chunks after the
+/// refusal are not sent.
 async fn consume_sequence(
     store: &ValkeyStore,
     buckets: &[(String, BucketSpec)],
     now: SystemTime,
 ) -> Result<Option<Rejection>, KeyValueError> {
     let now = seconds(now).to_string();
-    let keys: Vec<String> = buckets
-        .iter()
-        .map(|(key, _spec)| storage_key(key))
-        .collect();
-    let arguments: Vec<String> = buckets
-        .iter()
-        .flat_map(|(_key, spec)| {
-            [
-                spec.max_requests.to_string(),
-                spec.interval.as_secs_f64().to_string(),
-                now.clone(),
-            ]
-        })
-        .collect();
-    let (refused, retry_ms): (i64, i64) = store.run_script(&CONSUME, &keys, &arguments).await?;
-    Ok(answer(refused, retry_ms))
+    consume_chunks(buckets, MAX_BUCKETS_PER_SCRIPT, |chunk| {
+        let now = now.clone();
+        async move {
+            let keys: Vec<String> = chunk.iter().map(|(key, _spec)| storage_key(key)).collect();
+            let arguments: Vec<String> = chunk
+                .iter()
+                .flat_map(|(_key, spec)| {
+                    [
+                        spec.max_requests.to_string(),
+                        spec.interval.as_secs_f64().to_string(),
+                        now.clone(),
+                    ]
+                })
+                .collect();
+            let (refused, retry_ms): (i64, i64) =
+                store.run_script(&CONSUME, &keys, &arguments).await?;
+            Ok(answer(refused, retry_ms))
+        }
+    })
+    .await
+}
+
+/// Runs `script` for each chunk of `size` buckets in order and stops at the first refusal, whose
+/// index is moved from the chunk to the whole sequence.
+async fn consume_chunks<F, Fut>(
+    buckets: &[(String, BucketSpec)],
+    size: usize,
+    mut script: F,
+) -> Result<Option<Rejection>, KeyValueError>
+where
+    F: FnMut(Vec<(String, BucketSpec)>) -> Fut,
+    Fut: Future<Output = Result<Option<Rejection>, KeyValueError>>,
+{
+    for (number, chunk) in buckets.chunks(size.max(1)).enumerate() {
+        if let Some(Rejection { index, retry_after }) = script(chunk.to_vec()).await? {
+            return Ok(Some(Rejection {
+                index: number.saturating_mul(size.max(1)).saturating_add(index),
+                retry_after,
+            }));
+        }
+    }
+    Ok(None)
 }
 
 /// `time` in seconds since the epoch; a time before the epoch is the epoch.

@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use shared_domain::port::kv::{KeyValueError, KeyValueStore as _};
 use shared_domain::port::rate_limit::{BucketSpec, Consumption, Rejection, TokenBucketStore as _};
-use shared_infrastructure::rate_limit::storage_key;
+use shared_infrastructure::rate_limit::{MAX_BUCKETS_PER_SCRIPT, storage_key};
 use shared_infrastructure::valkey::{ValkeySettings, ValkeyStore};
 
 use super::support::valkey_settings;
@@ -199,4 +199,54 @@ async fn a_sequence_names_the_empty_bucket_that_is_not_the_first() {
     let refused = store.consume_in_order(&buckets, at(1_000)).await;
 
     assert!(matches!(refused, Ok(Some(Rejection { index: 1, .. }))));
+}
+
+#[tokio::test]
+async fn a_sequence_longer_than_one_script_stops_at_the_empty_bucket_of_a_later_script() {
+    let name = |number: usize| format!("it:rate:seq-chunks:{number}");
+    let length = MAX_BUCKETS_PER_SCRIPT * 2 + 4;
+    let empty = MAX_BUCKETS_PER_SCRIPT + 3;
+    let store = store_without(&name(0)).await;
+    for number in 0..length {
+        store.delete(&storage_key(&name(number))).await.unwrap();
+    }
+    for _ in 0..SPEC.max_requests {
+        store.consume(&name(empty), SPEC, at(1_000)).await.unwrap();
+    }
+    let buckets: Vec<_> = (0..length).map(|number| (name(number), SPEC)).collect();
+
+    let refused = store.consume_in_order(&buckets, at(1_000)).await;
+
+    assert_eq!(
+        refused,
+        Ok(Some(Rejection {
+            index: empty,
+            retry_after: Duration::from_secs(2)
+        }))
+    );
+    for number in [0, MAX_BUCKETS_PER_SCRIPT, empty - 1] {
+        let taken = SPEC.max_requests - 1;
+        for _ in 0..taken {
+            assert_eq!(
+                store.consume(&name(number), SPEC, at(1_000)).await,
+                Ok(Consumption::Accepted)
+            );
+        }
+        assert!(
+            matches!(
+                store.consume(&name(number), SPEC, at(1_000)).await,
+                Ok(Consumption::Rejected { .. })
+            ),
+            "bucket {number} lost its token to the sequence"
+        );
+    }
+    for number in [empty + 1, length - 1] {
+        for _ in 0..SPEC.max_requests {
+            assert_eq!(
+                store.consume(&name(number), SPEC, at(1_000)).await,
+                Ok(Consumption::Accepted),
+                "bucket {number} after the refusal was touched"
+            );
+        }
+    }
 }
