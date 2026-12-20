@@ -391,7 +391,7 @@ def refresh(tok, **kw):
     return post("/api/token", {"refreshToken": tok}, **kw)
 
 
-@case("SES-001", "Refresh rotates the token pair", A_SES, "positive", "P1", "Signed-in user.", "POST /api/token {refreshToken}", "200 new access and refresh tokens; the new access token works; no Set-Cookie (PHP parity); same session id.")
+@case("SSN-001", "Refresh rotates the token pair", A_SES, "positive", "P1", "Signed-in user.", "POST /api/token {refreshToken}", "200 new access and refresh tokens; the new access token works; no Set-Cookie (PHP parity); same session id.")
 def _():
     u = login()
     r = expect(refresh(u.refresh), 200)
@@ -402,14 +402,14 @@ def _():
     assert "no-store" in r.h("cache-control")
 
 
-@case("SES-002", "The old access token stays valid after a refresh until it expires", A_SES, "positive", "P3", "Signed-in user.", "Refresh, then use the old access token.", "200 (session is the same and still active).")
+@case("SSN-002", "The old access token stays valid after a refresh until it expires", A_SES, "positive", "P3", "Signed-in user.", "Refresh, then use the old access token.", "200 (session is the same and still active).")
 def _():
     u = login()
     expect(refresh(u.refresh), 200)
     expect(get("/api/users", token=u.access), 200)
 
 
-@case("SES-003", "Grace reuse of the rotated token inside 60 s answers 200 once", A_SES, "positive", "P1", "Signed-in user.", "Refresh twice with the same token.", "Both 200 (grace); a third use is refused (401).")
+@case("SSN-003", "Grace reuse of the rotated token inside 60 s answers 200 once", A_SES, "positive", "P1", "Signed-in user.", "Refresh twice with the same token.", "Both 200 (grace); a third use is refused (401).")
 def _():
     u = login()
     expect(refresh(u.refresh), 200)
@@ -417,7 +417,7 @@ def _():
     expect_problem(refresh(u.refresh), 401)
 
 
-@case("SES-004", "Reuse of a superseded token after the grace window revokes the session", A_SES, "security", "P1", "Signed-in user; takes 65 s.", "Refresh, wait 65 s, present the old token, then the new token and the access token.", "Old token 401; the whole session is revoked: new refresh token 401 and the access token 401.")
+@case("SSN-004", "Reuse of a superseded token after the grace window revokes the session", A_SES, "security", "P1", "Signed-in user; takes 65 s.", "Refresh, wait 65 s, present the old token, then the new token and the access token.", "Old token 401; the whole session is revoked: new refresh token 401 and the access token 401.")
 def _():
     u = login()
     r1 = expect(refresh(u.refresh), 200)
@@ -427,7 +427,7 @@ def _():
     expect_problem(get("/api/users", token=r1.json["access_token"]), 401)
 
 
-@case("SES-005", "10 parallel refreshes with one token never produce a 5xx and leave one active refresh token", A_SES, "concurrency", "P1", "Signed-in user.", "10 parallel POST /api/token with the same token.", "Only 200 or 401; at least one 200; at most one non-rotated refresh token remains for the session.")
+@case("SSN-005", "10 parallel refreshes with one token never produce a 5xx and leave one active refresh token", A_SES, "concurrency", "P1", "Signed-in user.", "10 parallel POST /api/token with the same token.", "Only 200 or 401; at least one 200; at most one non-rotated refresh token remains for the session.")
 def _():
     u = login()
     rs = parallel([lambda: refresh(u.refresh) for _ in range(10)])
@@ -437,14 +437,14 @@ def _():
     assert int(rows[0]) <= 1, f"{rows[0]} active refresh tokens after a race"
 
 
-@case("SES-006", "Refresh with a token of a signed-out session", A_SES, "negative", "P1", "Signed-in user.", "Sign out, then refresh.", "401.")
+@case("SSN-006", "Refresh with a token of a signed-out session", A_SES, "negative", "P1", "Signed-in user.", "Sign out, then refresh.", "401.")
 def _():
     u = login()
     expect(post("/api/signout", {}, token=u.access), 204)
     expect_problem(refresh(u.refresh), 401)
 
 
-@case("SES-007", "Refresh token of one user cannot be used with another account's access", A_SES, "security", "P2", "Two users.", "Refresh with B's token while presenting A's bearer.", "The answer is for B's session only (tokens of B), or 401; never A's tokens.")
+@case("SSN-007", "Refresh token of one user cannot be used with another account's access", A_SES, "security", "P2", "Two users.", "Refresh with B's token while presenting A's bearer.", "The answer is for B's session only (tokens of B), or 401; never A's tokens.")
 def _():
     a, b = login(), login()
     r = post("/api/token", {"refreshToken": b.refresh}, token=a.access)
@@ -479,38 +479,38 @@ def _refresh_row(body, statuses):
     return fn
 
 
-matrix("SES-F", A_SES, REFRESH_ROWS, lambda b, s: ("POST /api/token with the body in the title", f"Status {s}, problem+json", _refresh_row(b, s)), "negative", "P2")
+matrix("SSN-F", A_SES, REFRESH_ROWS, lambda b, s: ("POST /api/token with the body in the title", f"Status {s}, problem+json", _refresh_row(b, s)), "negative", "P2")
 
 
-@case("SES-020", "Refresh content types and methods", A_SES, "negative", "P3", "None.", "POST /api/token as form, text, none; GET /api/token.", "415 for the bodies, 405 for GET.")
+@case("SSN-020", "Refresh content types and methods", A_SES, "negative", "P3", "None.", "POST /api/token as form, text, none; GET /api/token.", "415 for the bodies, 405 for GET.")
 def _():
     for ct, body in (("application/x-www-form-urlencoded", b"refreshToken=a"), ("text/plain", b"a"), ("", b"{}")):
         expect_problem(call("POST", "/api/token", raw_body=body, ctype=ct), 415)
     assert get("/api/token").status in (401, 404, 405)
 
 
-@case("SES-021", "Refresh-token expiry rows are honoured (expired row is rejected without the reaper)", A_SES, "negative", "P2", "Signed-in user.", "Set expires_at of the refresh token into the past in the database; refresh.", "401.")
+@case("SSN-021", "Refresh-token expiry rows are honoured (expired row is rejected without the reaper)", A_SES, "negative", "P2", "Signed-in user.", "Set expires_at of the refresh token into the past in the database; refresh.", "401.")
 def _():
     u = login()
     psql(f"update auth_refresh_tokens set expires_at = now() - interval '1 minute' where session_id::text='{sid_of(u)}'")
     expect_problem(refresh(u.refresh), 401)
 
 
-@case("SES-022", "Expired session rejects the access token", A_SES, "negative", "P2", "Signed-in user.", "Set the session expires_at into the past; use the access token.", "401.")
+@case("SSN-022", "Expired session rejects the access token", A_SES, "negative", "P2", "Signed-in user.", "Set the session expires_at into the past; use the access token.", "401.")
 def _():
     u = login()
     psql(f"update auth_sessions set expires_at = now() - interval '1 minute' where id::text='{sid_of(u)}'")
     expect_problem(get("/api/users", token=u.access), 401)
 
 
-@case("SES-023", "Refresh tokens are stored hashed", A_SES, "security", "P1", "Signed-in user.", "Read auth_refresh_tokens for the session.", "token_hash is a 64-hex SHA-256 that differs from the refresh token; the raw token is not stored anywhere in the row.")
+@case("SSN-023", "Refresh tokens are stored hashed", A_SES, "security", "P1", "Signed-in user.", "Read auth_refresh_tokens for the session.", "token_hash is a 64-hex SHA-256 that differs from the refresh token; the raw token is not stored anywhere in the row.")
 def _():
     u = login()
     rows = psql(f"select token_hash from auth_refresh_tokens where session_id::text='{sid_of(u)}'")
     assert rows and re.fullmatch(r"[0-9a-f]{64}", rows[0]) and rows[0] != u.refresh
 
 
-@case("SES-024", "Refresh token entropy and format", A_SES, "security", "P2", "20 sign-ins.", "Collect refresh tokens.", "All distinct, at least 128 bits (>= 32 URL-safe or hex characters).")
+@case("SSN-024", "Refresh token entropy and format", A_SES, "security", "P2", "20 sign-ins.", "Collect refresh tokens.", "All distinct, at least 128 bits (>= 32 URL-safe or hex characters).")
 def _():
     u = register(confirm=True)
     toks = [signin_raw(u.email, u.password).json["refresh_token"] for _ in range(10)]

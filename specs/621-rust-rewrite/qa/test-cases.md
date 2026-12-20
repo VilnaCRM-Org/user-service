@@ -191,30 +191,30 @@ Total: 965 cases in 28 areas.
 
 | ID | Title | Type | Prio | Preconditions | Steps (HTTP) | Expected result |
 | --- | --- | --- | --- | --- | --- | --- |
-| SES-001 | Refresh rotates the token pair | positive | P1 | Signed-in user. | POST /api/token {refreshToken} | 200 new access and refresh tokens; the new access token works; no Set-Cookie (PHP parity); same session id. |
-| SES-002 | The old access token stays valid after a refresh until it expires | positive | P3 | Signed-in user. | Refresh, then use the old access token. | 200 (session is the same and still active). |
-| SES-003 | Grace reuse of the rotated token inside 60 s answers 200 once | positive | P1 | Signed-in user. | Refresh twice with the same token. | Both 200 (grace); a third use is refused (401). |
-| SES-004 | Reuse of a superseded token after the grace window revokes the session | security | P1 | Signed-in user; takes 65 s. | Refresh, wait 65 s, present the old token, then the new token and the access token. | Old token 401; the whole session is revoked: new refresh token 401 and the access token 401. |
-| SES-005 | 10 parallel refreshes with one token never produce a 5xx and leave one active refresh token | concurrency | P1 | Signed-in user. | 10 parallel POST /api/token with the same token. | Only 200 or 401; at least one 200; at most one non-rotated refresh token remains for the session. |
-| SES-006 | Refresh with a token of a signed-out session | negative | P1 | Signed-in user. | Sign out, then refresh. | 401. |
-| SES-007 | Refresh token of one user cannot be used with another account's access | security | P2 | Two users. | Refresh with B's token while presenting A's bearer. | The answer is for B's session only (tokens of B), or 401; never A's tokens. |
-| SES-F-001 | token missing | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
-| SES-F-002 | token null | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
-| SES-F-003 | token empty | negative | P2 | None. | POST /api/token with the body in the title | Status (401, 422), problem+json |
-| SES-F-004 | token number | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
-| SES-F-005 | token array | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
-| SES-F-006 | token garbage | negative | P2 | None. | POST /api/token with the body in the title | Status 401, problem+json |
-| SES-F-007 | token NUL | negative | P2 | None. | POST /api/token with the body in the title | Status (401, 422), problem+json |
-| SES-F-008 | token 1 MB | negative | P2 | None. | POST /api/token with the body in the title | Status (401, 413, 422), problem+json |
-| SES-F-009 | token is an access token | negative | P2 | None. | POST /api/token with the body in the title | Status 401, problem+json |
-| SES-F-010 | token with Unicode | negative | P2 | None. | POST /api/token with the body in the title | Status 401, problem+json |
-| SES-F-011 | snake_case member instead of camelCase | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
-| SES-F-012 | token is its own SHA-256 (stored hash) | negative | P2 | None. | POST /api/token with the body in the title | Status 401, problem+json |
-| SES-020 | Refresh content types and methods | negative | P3 | None. | POST /api/token as form, text, none; GET /api/token. | 415 for the bodies, 405 for GET. |
-| SES-021 | Refresh-token expiry rows are honoured (expired row is rejected without the reaper) | negative | P2 | Signed-in user. | Set expires_at of the refresh token into the past in the database; refresh. | 401. |
-| SES-022 | Expired session rejects the access token | negative | P2 | Signed-in user. | Set the session expires_at into the past; use the access token. | 401. |
-| SES-023 | Refresh tokens are stored hashed | security | P1 | Signed-in user. | Read auth_refresh_tokens for the session. | token_hash is a 64-hex SHA-256 that differs from the refresh token; the raw token is not stored anywhere in the row. |
-| SES-024 | Refresh token entropy and format | security | P2 | 20 sign-ins. | Collect refresh tokens. | All distinct, at least 128 bits (>= 32 URL-safe or hex characters). |
+| SSN-001 | Refresh rotates the token pair | positive | P1 | Signed-in user. | POST /api/token {refreshToken} | 200 new access and refresh tokens; the new access token works; no Set-Cookie (PHP parity); same session id. |
+| SSN-002 | The old access token stays valid after a refresh until it expires | positive | P3 | Signed-in user. | Refresh, then use the old access token. | 200 (session is the same and still active). |
+| SSN-003 | Grace reuse of the rotated token inside 60 s answers 200 once | positive | P1 | Signed-in user. | Refresh twice with the same token. | Both 200 (grace); a third use is refused (401). |
+| SSN-004 | Reuse of a superseded token after the grace window revokes the session | security | P1 | Signed-in user; takes 65 s. | Refresh, wait 65 s, present the old token, then the new token and the access token. | Old token 401; the whole session is revoked: new refresh token 401 and the access token 401. |
+| SSN-005 | 10 parallel refreshes with one token never produce a 5xx and leave one active refresh token | concurrency | P1 | Signed-in user. | 10 parallel POST /api/token with the same token. | Only 200 or 401; at least one 200; at most one non-rotated refresh token remains for the session. |
+| SSN-006 | Refresh with a token of a signed-out session | negative | P1 | Signed-in user. | Sign out, then refresh. | 401. |
+| SSN-007 | Refresh token of one user cannot be used with another account's access | security | P2 | Two users. | Refresh with B's token while presenting A's bearer. | The answer is for B's session only (tokens of B), or 401; never A's tokens. |
+| SSN-F-001 | token missing | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
+| SSN-F-002 | token null | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
+| SSN-F-003 | token empty | negative | P2 | None. | POST /api/token with the body in the title | Status (401, 422), problem+json |
+| SSN-F-004 | token number | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
+| SSN-F-005 | token array | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
+| SSN-F-006 | token garbage | negative | P2 | None. | POST /api/token with the body in the title | Status 401, problem+json |
+| SSN-F-007 | token NUL | negative | P2 | None. | POST /api/token with the body in the title | Status (401, 422), problem+json |
+| SSN-F-008 | token 1 MB | negative | P2 | None. | POST /api/token with the body in the title | Status (401, 413, 422), problem+json |
+| SSN-F-009 | token is an access token | negative | P2 | None. | POST /api/token with the body in the title | Status 401, problem+json |
+| SSN-F-010 | token with Unicode | negative | P2 | None. | POST /api/token with the body in the title | Status 401, problem+json |
+| SSN-F-011 | snake_case member instead of camelCase | negative | P2 | None. | POST /api/token with the body in the title | Status (400, 422), problem+json |
+| SSN-F-012 | token is its own SHA-256 (stored hash) | negative | P2 | None. | POST /api/token with the body in the title | Status 401, problem+json |
+| SSN-020 | Refresh content types and methods | negative | P3 | None. | POST /api/token as form, text, none; GET /api/token. | 415 for the bodies, 405 for GET. |
+| SSN-021 | Refresh-token expiry rows are honoured (expired row is rejected without the reaper) | negative | P2 | Signed-in user. | Set expires_at of the refresh token into the past in the database; refresh. | 401. |
+| SSN-022 | Expired session rejects the access token | negative | P2 | Signed-in user. | Set the session expires_at into the past; use the access token. | 401. |
+| SSN-023 | Refresh tokens are stored hashed | security | P1 | Signed-in user. | Read auth_refresh_tokens for the session. | token_hash is a 64-hex SHA-256 that differs from the refresh token; the raw token is not stored anywhere in the row. |
+| SSN-024 | Refresh token entropy and format | security | P2 | 20 sign-ins. | Collect refresh tokens. | All distinct, at least 128 bits (>= 32 URL-safe or hex characters). |
 
 ## Sign-out
 

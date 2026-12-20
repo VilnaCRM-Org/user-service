@@ -50,10 +50,10 @@ def main():
     load()
     sel = [c for c in CASES if not a.only or any(c.id.startswith(p) for p in a.only.split(","))]
     par = [c for c in sel if not c.serial]
-    ser = [c for c in sel if c.serial]
+    serial_cases = [c for c in sel if c.serial]
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
         list(ex.map(run_one, par))
-    for c in ser:
+    for c in serial_cases:
         run_one(c)
     out = {c.id: {"result": c.result, "detail": c.detail, "seconds": c.seconds} for c in sel}
     json.dump({"run": qa_lib.RUN, "results": out, "contract": qa_lib.CONTRACT_FINDINGS, "observed": sorted(qa_lib.OBSERVED)}, open(a.out, "w"), indent=1)

@@ -55,7 +55,7 @@ For each area: objective, techniques (see the strategy for the definitions) and 
 
 - Objectives: RS256 claims, issuer and audience validation, tamper resistance, session revocation, rotation with a 60 s grace window, reuse detection, hashed storage.
 - Techniques: token forging (expired, `nbf`, wrong key, `alg=none`, HS256 confusion, missing and altered claims, deleted user, unknown session), state transition of the refresh token, parallel refresh, a 65 s wait for reuse detection, expiry by database edit.
-- Cases: `TOK-*`, `SES-*`.
+- Cases: `TOK-*`, `SSN-*`.
 
 ### 3.5 Sign-out (P2)
 

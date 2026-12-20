@@ -77,7 +77,7 @@ def _():
     iri = f"/api/users/{b.id}"
     r = gql("query($id:ID!){ user(id:$id){ id email } }", {"id": iri}, token=a.access)
     assert first_msg(r) == "Access Denied." and b.email not in r.text, r.text[:300]
-    r = gql("mutation($i:updateUserInput!){ updateUser(input:$i){ user{ id } } }", {"i": {"id": iri, "initials": "Hax"}}, token=a.access)
+    r = gql("mutation($i:updateUserInput!){ updateUser(input:$i){ user{ id } } }", {"i": {"id": iri, "initials": "Hix"}}, token=a.access)
     assert first_msg(r) == "Access Denied.", r.text[:300]
     r = gql("mutation($i:deleteUserInput!){ deleteUser(input:$i){ user{ id } } }", {"i": {"id": iri}}, token=a.access)
     assert first_msg(r) == "Access Denied.", r.text[:300]
