@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use shared_infrastructure::persistence::UnitOfWork;
 use shared_infrastructure::persistence::outbox;
-use sqlx::{PgConnection, Row as _};
+use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::confirmation::Registration;
 use user_domain::user::{AvatarKey, SavedUser, UserRepositoryError};
@@ -74,7 +74,8 @@ pub(super) async fn store_all(
         Err(error) if is_duplicate_email(&error) => {
             // The transaction is rolled back when `work` is dropped.
             drop(work);
-            return Err(duplicate(store, registrations).await);
+            let entries: Vec<_> = registrations.iter().map(Entry::of).collect();
+            return Err(duplicate(store.pool(), &entries).await);
         }
         Err(error) => return Err(unavailable(error)),
     };
@@ -261,50 +262,59 @@ async fn insert_tokens(
         .map(|_inserted| ())
 }
 
+/// What the refusal of a batch needs of a registration: its id and its two forms of the address.
+struct Entry<'a> {
+    id: uuid::Uuid,
+    normalized: &'a str,
+    email: &'a str,
+}
+
+impl<'a> Entry<'a> {
+    fn of(registration: &'a Registration) -> Self {
+        Self {
+            id: registration.user.id().as_uuid(),
+            normalized: registration.user.normalized_email(),
+            email: &registration.user.record().email,
+        }
+    }
+}
+
 /// The error of a batch that met an address that another account owns: the address of the first
 /// registration, in the order of the batch, that the row-by-row write would have refused.
-async fn duplicate(
-    store: &PgRegistrationStore,
-    registrations: &[Registration],
-) -> UserRepositoryError {
-    let normalized: Vec<&str> = registrations
-        .iter()
-        .map(|registration| registration.user.normalized_email())
-        .filter(|email| !email.is_empty())
-        .collect();
-    let ids: Vec<uuid::Uuid> = registrations
-        .iter()
-        .map(|registration| registration.user.id().as_uuid())
-        .collect();
+async fn duplicate(pool: &PgPool, entries: &[Entry<'_>]) -> UserRepositoryError {
+    let normalized: Vec<&str> = entries.iter().map(|entry| entry.normalized).collect();
+    let ids: Vec<uuid::Uuid> = entries.iter().map(|entry| entry.id).collect();
     let owned: Result<Vec<String>, sqlx::Error> = sqlx::query_scalar(
         "SELECT normalized_email FROM users WHERE normalized_email = ANY($1::text[]) \
          AND id <> ALL($2::uuid[])",
     )
     .bind(&normalized)
     .bind(&ids)
-    .fetch_all(store.pool())
+    .fetch_all(pool)
     .await;
-    let Ok(owned) = owned else {
-        return UserRepositoryError::Unavailable;
-    };
-    let owned: HashSet<&str> = owned.iter().map(String::as_str).collect();
-    first_refused(registrations, &owned).map_or(UserRepositoryError::Unavailable, |email| {
-        UserRepositoryError::DuplicateEmail {
-            email: email.to_owned(),
+    match owned {
+        Ok(owned) => {
+            let owned: HashSet<&str> = owned.iter().map(String::as_str).collect();
+            first_refused(entries, &owned).map_or(UserRepositoryError::Unavailable, |email| {
+                UserRepositoryError::DuplicateEmail {
+                    email: email.to_owned(),
+                }
+            })
         }
+        Err(error) => unavailable(error),
+    }
+}
+
+/// The address of the first entry whose normalised address another account owns (`owned`) or an
+/// earlier entry of the batch already holds. An address is never empty: the registration of a user
+/// refuses it, so the unique index (which skips empty addresses) covers every address here.
+fn first_refused<'a>(entries: &[Entry<'a>], owned: &HashSet<&str>) -> Option<&'a str> {
+    let mut seen = HashSet::new();
+    entries.iter().find_map(|entry| {
+        let refused = owned.contains(entry.normalized) || !seen.insert(entry.normalized);
+        refused.then_some(entry.email)
     })
 }
 
-/// The address of the first registration whose normalised address another account owns (`owned`)
-/// or an earlier registration of the batch already holds.
-fn first_refused<'a>(registrations: &'a [Registration], owned: &HashSet<&str>) -> Option<&'a str> {
-    let mut seen = HashSet::new();
-    registrations.iter().find_map(|registration| {
-        let normalized = registration.user.normalized_email();
-        if normalized.is_empty() {
-            return None;
-        }
-        let refused = owned.contains(normalized) || !seen.insert(normalized);
-        refused.then(|| registration.user.record().email.as_str())
-    })
-}
+#[cfg(test)]
+mod tests;
