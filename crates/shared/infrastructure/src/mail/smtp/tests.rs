@@ -54,8 +54,8 @@ fn a_reply_of_the_relay_decides_what_the_failure_means(
     assert_eq!(classify(status, permanent), expected);
 }
 
-#[test]
-fn a_transport_is_built_for_every_kind_of_encryption_without_contacting_the_relay() {
+#[tokio::test]
+async fn a_transport_is_built_for_every_kind_of_encryption_without_contacting_the_relay() {
     for encryption in [
         SmtpEncryption::None,
         SmtpEncryption::StartTls,
@@ -65,8 +65,8 @@ fn a_transport_is_built_for_every_kind_of_encryption_without_contacting_the_rela
     }
 }
 
-#[test]
-fn a_transport_without_credentials_is_built() {
+#[tokio::test]
+async fn a_transport_without_credentials_is_built() {
     let mut anonymous = settings(SmtpEncryption::None);
     anonymous.username.clear();
 

@@ -295,6 +295,56 @@ export default class InsertUsersUtils {
     return this.countPreparedUsersBeforeProfile(profileName) + iterationInTest + 1;
   }
 
+  /**
+   * Keeps only the id and the access token of every user, as two parallel arrays of strings.
+   *
+   * k6 hands the return value of setup() to every VU as JSON, and every VU decodes it before its first iteration.
+   * Fourteen thousand user objects with five fields each cost every VU a second of CPU, which, summed over 300 VUs at
+   * the start of a profile, starves the host and queues requests. Two arrays of strings decode in a fraction of that.
+   * One big string per field is not an alternative: k6 scans the whole string each time an iteration reads it.
+   */
+  compactUsers(users) {
+    return {
+      count: users.length,
+      ids: users.map(user => `${user.id}`),
+      accessTokens: users.map(user => user.accessToken ?? ''),
+    };
+  }
+
+  /** Creates the users, signs them in and returns them in the compact form of `compactUsers`. */
+  prepareCompactUsers() {
+    return this.compactUsers(this.prepareUsers({ withTokens: true }));
+  }
+
+  readCompactUser(compact, userIndex) {
+    const position = userIndex % compact.count;
+    const accessToken = compact.accessTokens[position];
+
+    return { id: compact.ids[position], accessToken: accessToken === '' ? undefined : accessToken };
+  }
+
+  pickCompactUser(compact, userIndex) {
+    if (compact.count === 0) {
+      throw new Error(`No inserted users are available for "${this.scenarioName}"`);
+    }
+
+    const user = this.readCompactUser(compact, userIndex);
+    this.utils.checkUserIsDefined(user);
+
+    return user;
+  }
+
+  pickRandomCompactUser(compact) {
+    return this.pickCompactUser(compact, this.utils.getRandomNumber(0, compact.count - 1));
+  }
+
+  pickCompactUserForProfile(compact, profileName, iterationInTest) {
+    return this.pickCompactUser(
+      compact,
+      this.getMessageNumberForProfile(profileName, iterationInTest) - 1
+    );
+  }
+
   pickUser(users, userIndex) {
     if (users.length === 0) {
       throw new Error(`No inserted users are available for "${this.scenarioName}"`);

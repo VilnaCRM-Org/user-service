@@ -13,18 +13,15 @@ const insertUsersUtils = new InsertUsersUtils(utils, scenarioName);
 const mailCatcherUtils = new MailCatcherUtils(utils);
 
 const usersToGetInOneRequest = utils.getConfig().endpoints[scenarioName].usersToGetInOneRequest;
-let users = [];
 
 export const options = scenarioUtils.getOptions();
 
 export function setup() {
-  return { users: insertUsersUtils.prepareUsers({ withTokens: true }) };
+  return { users: insertUsersUtils.prepareCompactUsers() };
 }
 
 export default function getUsers(data) {
-  users = data.users;
-  const user = users[utils.getRandomNumber(0, users.length - 1)];
-  utils.checkUserIsDefined(user);
+  const user = insertUsersUtils.pickRandomCompactUser(data.users);
 
   const query = `
         query{

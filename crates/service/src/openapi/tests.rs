@@ -89,7 +89,7 @@ fn documents_every_operation(
     "post",
     "regenerate_recovery_codes_http",
     "Authentication",
-    ("Regenerate recovery codes", "Invalidates all existing recovery codes and generates 8 new ones. Requires recent authentication (sudo mode).", "200 401 403 500")
+    ("Regenerate recovery codes", "Invalidates all existing recovery codes and generates 8 new ones. Requires recent authentication (sudo mode).", "200 400 401 403 500")
 )]
 fn documents_the_two_factor_operations(
     #[case] path: &str,
@@ -848,6 +848,7 @@ fn documents_the_statuses_the_doc_comments_of_the_handlers_name(
 }
 
 #[rstest]
+#[case("/api/2fa/recovery-codes")]
 #[case("/api/2fa/setup")]
 #[case("/api/passkeys/register/options")]
 #[case("/api/signout")]

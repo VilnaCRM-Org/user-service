@@ -131,10 +131,11 @@ paths:
           application/ld+json:
             schema:
               $ref: '#/components/schemas/EmptyResponse.RegenerateRecoveryCodesDto'
-        required: true
       responses:
         '200':
           description: Recovery codes regenerated
+        '400':
+          description: Invalid request payload
         '401':
           description: Authentication required
         '403':
