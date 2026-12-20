@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use shared_infrastructure::persistence::sweep::sweep;
 use shared_infrastructure::persistence::{
-    MIGRATOR, PostgresSettings, UnitOfWork, connect_lazy, connect_lazy_as,
+    DEFAULT_STATEMENT_CACHE_CAPACITY, MIGRATOR, PostgresSettings, UnitOfWork, connect_lazy,
+    connect_lazy_as,
 };
 use sqlx::pool::PoolConnection;
 use sqlx::{PgPool, Postgres, Row as _};
@@ -377,6 +378,88 @@ async fn a_pool_without_a_statement_cache_still_works() {
             .unwrap();
         assert_eq!(echoed, round);
     }
+}
+
+/// Statements that differ in their number of parameters, the shape that a pooler which does not
+/// track a statement answers with 08P01 ("bind message supplies N parameters, but prepared
+/// statement requires M").
+const BURST_STATEMENTS: [&str; 4] = [
+    "SELECT $1::int",
+    "SELECT $1::int + $2::int",
+    "SELECT $1::int + $2::int + $3::int",
+    "SELECT $1::int + $2::int + $3::int + $4::int",
+];
+
+/// Clients of the burst and statements each of them runs.
+const BURST_CLIENTS: usize = 32;
+const BURST_ITERATIONS: usize = 20;
+
+/// Runs one statement of the burst with `parameters` parameters of value 1, once on the pool and
+/// once inside a transaction, and answers both sums.
+async fn burst_round(pool: &PgPool, parameters: usize) -> Result<(i32, i32), sqlx::Error> {
+    let statement = BURST_STATEMENTS[parameters - 1];
+    let mut pooled = sqlx::query_scalar::<_, i32>(statement);
+    let mut in_work = sqlx::query_scalar::<_, i32>(statement);
+    for _parameter in 0..parameters {
+        pooled = pooled.bind(1_i32);
+        in_work = in_work.bind(1_i32);
+    }
+    let direct = pooled.fetch_one(pool).await?;
+    let mut work = UnitOfWork::begin(pool).await?;
+    let inside = in_work.fetch_one(work.connection()).await?;
+    work.commit().await?;
+    Ok((direct, inside))
+}
+
+/// A burst of clients that run parameterised statements of different parameter counts through the
+/// pool that production builds, with its default statement cache. With `make
+/// integration-tests-pooler` the server connections are shared by every client between two
+/// transactions: a statement cache of 0 (unnamed statements, which `PgBouncer` does not track) makes
+/// this fail with 08P01 or 26000, the cache of the default does not.
+#[tokio::test]
+async fn a_burst_of_clients_with_differing_parameter_counts_meets_no_prepared_statement_error() {
+    let pool = connect_lazy(&PostgresSettings {
+        max_connections: u32::try_from(BURST_CLIENTS).unwrap(),
+        statement_cache_capacity: DEFAULT_STATEMENT_CACHE_CAPACITY,
+        ..support::postgres_settings()
+    })
+    .unwrap();
+    let start = std::sync::Arc::new(tokio::sync::Barrier::new(BURST_CLIENTS));
+    let mut clients = tokio::task::JoinSet::new();
+    for client in 0..BURST_CLIENTS {
+        let pool = pool.clone();
+        let start = std::sync::Arc::clone(&start);
+        clients.spawn(async move {
+            start.wait().await;
+            let mut errors = Vec::new();
+            for iteration in 0..BURST_ITERATIONS {
+                let parameters = (client + iteration) % BURST_STATEMENTS.len() + 1;
+                match burst_round(&pool, parameters).await {
+                    Ok(sums)
+                        if sums
+                            == (
+                                i32::try_from(parameters).unwrap(),
+                                i32::try_from(parameters).unwrap(),
+                            ) => {}
+                    Ok(sums) => errors.push(format!("{parameters} parameters answered {sums:?}")),
+                    Err(error) => errors.push(error.to_string()),
+                }
+            }
+            errors
+        });
+    }
+
+    let mut errors = Vec::new();
+    while let Some(done) = clients.join_next().await {
+        errors.extend(done.unwrap());
+    }
+
+    assert!(
+        errors.is_empty(),
+        "{} errors, first: {:?}",
+        errors.len(),
+        errors.first()
+    );
 }
 
 const SWEEP_STATEMENT: &str = "WITH ran AS (INSERT INTO sweep_runs DEFAULT VALUES) \
