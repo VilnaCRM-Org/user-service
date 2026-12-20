@@ -15,17 +15,17 @@ const READINESS_POLL: Duration = Duration::from_millis(100);
 
 /// Runs the probe until it passes or `READINESS` is over, and returns the last answer.
 ///
-/// Through PgBouncer in transaction mode the first statements of a run that starts every test at
+/// Through `PgBouncer` in transaction mode the first statements of a run that starts every test at
 /// once can lose the unnamed prepared statement of the probe: the pooler hands the server
 /// connection to another client between the parse and the bind of `SELECT 1`, and PostgreSQL
 /// answers `26000 unnamed prepared statement does not exist`. The condition is transient, the
 /// probe of a pod is repeated by the kubelet, and the probe has to report it as a failure, so the
 /// test waits for the pooler to settle instead of changing the probe.
 async fn check_when_ready(probe: &PostgresProbe) -> Result<(), shared_domain::BoxError> {
-    let deadline = Instant::now() + READINESS;
+    let started = Instant::now();
     loop {
         let result = probe.check().await;
-        if result.is_ok() || Instant::now() >= deadline {
+        if result.is_ok() || started.elapsed() >= READINESS {
             return result;
         }
         tokio::time::sleep(READINESS_POLL).await;
