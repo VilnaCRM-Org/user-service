@@ -129,7 +129,8 @@ fn singles(facts: &RequestFacts<'_>, path: &str, method: &str) -> Vec<Target> {
         registration(path, method).map(ip),
         token_exchange(facts, path, method),
         (method == "PATCH" && path == "/api/users/confirm").then(|| ip("email_confirmation")),
-        (method == "GET" && is_users_collection(path)).then(|| ip("user_collection")),
+        (matches!(method, "GET" | "HEAD") && is_users_collection(path))
+            .then(|| ip("user_collection")),
         (method == "POST" && path == "/api/reset-password").then(|| ip("password_reset_ip")),
         (method == "POST" && path == "/api/reset-password/confirm")
             .then(|| ip("password_reset_confirm")),
@@ -210,7 +211,7 @@ fn passkey_management(
     method: &str,
 ) -> Option<Target> {
     let limiter = match method {
-        "GET" if path == "/api/passkeys" => "user_collection",
+        "GET" | "HEAD" if path == "/api/passkeys" => "user_collection",
         "DELETE" if is_passkey_item(path) => "social_unlink",
         _ => return None,
     };

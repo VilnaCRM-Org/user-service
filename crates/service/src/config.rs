@@ -13,7 +13,7 @@ use std::time::Duration;
 use shared_infrastructure::persistence::{
     DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_LOCK_TIMEOUT,
     DEFAULT_MAX_LIFETIME, DEFAULT_STATEMENT_CACHE_CAPACITY, MAX_STATEMENT_TIMEOUT,
-    MIN_STATEMENT_TIMEOUT, PostgresSettings, ensure_direct_url, goes_through_pooler,
+    MIN_STATEMENT_TIMEOUT, PostgresSettings, ensure_direct, is_pooled,
 };
 use sqlx::postgres::PgConnectOptions;
 use tracing_subscriber::EnvFilter;
@@ -85,6 +85,25 @@ impl ConfigErrors {
     }
 }
 
+/// How the service reaches PostgreSQL: through the pooler or directly, and whether the deployment
+/// said so (`DATABASE_POOLED`) or the host name and the port were guessed from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DatabasePooling {
+    /// The value of `DATABASE_POOLED`; absent when the guess decides.
+    pub declared: Option<bool>,
+    /// Whether the connection goes through the pooler, as the service treats it.
+    pub effective: bool,
+}
+
+impl DatabasePooling {
+    fn resolve(url: &str, declared: Option<bool>) -> Self {
+        Self {
+            declared,
+            effective: is_pooled(url, declared) == Ok(true),
+        }
+    }
+}
+
 /// The validated configuration of `serve` and `check-config`.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -100,6 +119,8 @@ pub struct Config {
     pub log_level: String,
     /// PostgreSQL pool settings.
     pub database: PostgresSettings,
+    /// Whether the database connection goes through the pooler, and how that was decided.
+    pub database_pooling: DatabasePooling,
     /// Timeout of one health probe.
     pub health_probe_timeout: Duration,
     /// Budget of one HTTP request.
@@ -203,7 +224,11 @@ impl Config {
     pub fn from_args(args: ServeArgs) -> Result<Self, ConfigErrors> {
         let mut collector = Collector::default();
         let server = server(&mut collector, &args);
-        let database = database(&mut collector, &args.database);
+        let database = database(
+            &mut collector,
+            &args.database,
+            server.as_ref().map(|server| server.app_env),
+        );
         let http = http_limits(&mut collector, &args);
         let groups = Groups::parse(&mut collector, &args);
         let (Some(server), Some(database), Some(http), Some(groups)) =
@@ -211,7 +236,11 @@ impl Config {
         else {
             return Err(ConfigErrors(collector.problems));
         };
-        let mut config = Self::assemble(server, database, &http, groups);
+        let declared = declared_pooled(args.database.pooled.as_deref())
+            .ok()
+            .flatten();
+        let pooling = DatabasePooling::resolve(&database.url, declared);
+        let mut config = Self::assemble(server, (database, pooling), &http, groups);
         rules::check(&mut collector, &mut config);
         if collector.problems.is_empty() {
             Ok(config)
@@ -222,7 +251,7 @@ impl Config {
 
     fn assemble(
         server: Server,
-        database: PostgresSettings,
+        (database, database_pooling): (PostgresSettings, DatabasePooling),
         http: &HttpLimits,
         groups: Groups,
     ) -> Self {
@@ -233,6 +262,7 @@ impl Config {
             management_port: server.management_port,
             log_level: server.log_level,
             database,
+            database_pooling,
             health_probe_timeout: http.health_probe_timeout,
             request_timeout: http.request_timeout,
             header_read_timeout: http.header_read_timeout,
@@ -272,6 +302,7 @@ impl MigrateSettings {
     /// Returns every problem found, each naming its environment variable.
     pub fn from_args(args: &MigrateArgs) -> Result<Self, ConfigErrors> {
         let mut collector = Collector::default();
+        let app_env = collector.collect("APP_ENV", app_env(args.app_env.as_deref()));
         let url_variable = if args.migration_url.is_some() {
             "DATABASE_MIGRATION_URL"
         } else {
@@ -284,7 +315,7 @@ impl MigrateSettings {
                 .or_else(|| args.database.url.clone()),
             ..args.database.clone()
         };
-        let database = database(&mut collector, &effective);
+        let database = database(&mut collector, &effective, app_env);
         for problem in &mut collector.problems {
             if problem.variable == "DATABASE_URL" {
                 problem.variable = url_variable;
@@ -296,17 +327,30 @@ impl MigrateSettings {
         );
         // The migrator holds an advisory lock that a pooler in transaction mode cannot keep, so a
         // host that names the pooler is refused whichever variable supplied it.
+        let declared = collector
+            .collect(
+                "DATABASE_POOLED",
+                declared_pooled(args.database.pooled.as_deref()),
+            )
+            .flatten();
         let direct = database.as_ref().and_then(|settings| {
             collector.collect(
                 url_variable,
-                ensure_direct_url(&settings.url).map_err(|error| error.to_string()),
+                ensure_direct(&settings.url, declared).map_err(|error| error.to_string()),
             )
         });
+        // Migrations carry the schema and the owner's credentials: prod refuses a weak `sslmode`
+        // here as it does for the services.
+        if let (Some(AppEnv::Prod), Some(settings)) = (app_env, &database) {
+            rules::database_transport(&mut collector, url_variable, &settings.url);
+        }
         match (database, wait, direct) {
-            (Some(database), Some(wait_timeout), Some(())) => Ok(Self {
-                database,
-                wait_timeout,
-            }),
+            (Some(database), Some(wait_timeout), Some(())) if collector.problems.is_empty() => {
+                Ok(Self {
+                    database,
+                    wait_timeout,
+                })
+            }
             _ => Err(ConfigErrors(collector.problems)),
         }
     }
@@ -340,7 +384,7 @@ impl WorkerSettings {
         let mut collector = Collector::default();
         let app_env = collector.collect("APP_ENV", app_env(args.app_env.as_deref()));
         let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
-        let database = database(&mut collector, &args.database);
+        let database = database(&mut collector, &args.database, app_env);
         let kafka = KafkaSettings::parse(&mut collector, &args.kafka);
         let client = kafka.as_ref().and_then(|kafka| {
             kafka
@@ -442,7 +486,7 @@ impl MailWorkerSettings {
         let mut collector = Collector::default();
         let app_env = collector.collect("APP_ENV", app_env(args.app_env.as_deref()));
         let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
-        let database = database(&mut collector, &args.database);
+        let database = database(&mut collector, &args.database, app_env);
         let mail = MailSettings::parse(&mut collector, &args.mail);
         let key = mail.as_ref().and_then(|mail| {
             collector.collect(
@@ -584,7 +628,11 @@ fn server(collector: &mut Collector, args: &ServeArgs) -> Option<Server> {
     })
 }
 
-fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSettings> {
+fn database(
+    collector: &mut Collector,
+    args: &DatabaseArgs,
+    app_env: Option<AppEnv>,
+) -> Option<PostgresSettings> {
     let url = collector.collect("DATABASE_URL", database_url(args.url.as_deref()));
     let sizes = pool_sizes(collector, args);
     let test_before_acquire = collector.collect(
@@ -595,20 +643,7 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
             "must be true or false",
         ),
     );
-    let statement_cache = collector.collect(
-        "DATABASE_STATEMENT_CACHE_CAPACITY",
-        bounded(
-            args.statement_cache_capacity.as_deref(),
-            DEFAULT_STATEMENT_CACHE_CAPACITY,
-            0..=1000,
-        ),
-    );
-    if let (Some(url), Some(capacity)) = (&url, statement_cache) {
-        collector.collect(
-            "DATABASE_STATEMENT_CACHE_CAPACITY",
-            statement_cache_behind_pooler(url, capacity),
-        );
-    }
+    let statement_cache = statement_cache(collector, args, url.as_deref(), app_env);
     let acquire = collector.collect(
         "DATABASE_ACQUIRE_TIMEOUT",
         duration(args.acquire_timeout.as_deref(), Duration::from_secs(2)),
@@ -637,15 +672,64 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
     })
 }
 
+/// `DATABASE_STATEMENT_CACHE_CAPACITY`, checked against `DATABASE_POOLED` and the pooler guess.
+fn statement_cache(
+    collector: &mut Collector,
+    args: &DatabaseArgs,
+    url: Option<&str>,
+    app_env: Option<AppEnv>,
+) -> Option<usize> {
+    let capacity = collector.collect(
+        "DATABASE_STATEMENT_CACHE_CAPACITY",
+        bounded(
+            args.statement_cache_capacity.as_deref(),
+            DEFAULT_STATEMENT_CACHE_CAPACITY,
+            0..=1000,
+        ),
+    );
+    let pooled = collector.collect("DATABASE_POOLED", declared_pooled(args.pooled.as_deref()));
+    if let (Some(url), Some(capacity), Some(pooled)) = (url, capacity, pooled) {
+        collector.collect(
+            "DATABASE_STATEMENT_CACHE_CAPACITY",
+            statement_cache_behind_pooler(url, capacity, pooled, app_env == Some(AppEnv::Prod)),
+        );
+    }
+    capacity
+}
+
+/// `DATABASE_POOLED`: whether `DATABASE_URL` goes through the pooler, when the deployment says so.
+/// Absent, the guess from the host name and the port decides ([`is_pooled`]).
+fn declared_pooled(raw: Option<&str>) -> Parsed<Option<bool>> {
+    raw.map(|value| parsed(Some(value), false, "must be true or false"))
+        .transpose()
+}
+
 /// Refuses a statement cache of 0 behind the pooler: sqlx then sends unnamed prepared statements,
 /// which `PgBouncer` in transaction mode does not track, and a burst of clients meets 08P01 ("bind
 /// message supplies N parameters, but prepared statement requires M") and 26000 ("unnamed prepared
-/// statement does not exist"). A direct connection may turn the cache off.
-fn statement_cache_behind_pooler(url: &str, capacity: usize) -> Parsed<()> {
-    if capacity == 0 && goes_through_pooler(url) == Ok(true) {
+/// statement does not exist"). A direct connection may turn the cache off. In prod the cache may be
+/// off only when the deployment declares `DATABASE_POOLED=false`: the guess from the host name must
+/// not be what keeps a pooled connection safe.
+fn statement_cache_behind_pooler(
+    url: &str,
+    capacity: usize,
+    declared: Option<bool>,
+    prod: bool,
+) -> Parsed<()> {
+    if capacity != 0 {
+        return Ok(());
+    }
+    if is_pooled(url, declared) == Ok(true) {
         return Err(
             "must not be 0 when DATABASE_URL goes through the pooler: unnamed prepared \
             statements fail in PgBouncer transaction mode (use 1 to 1000)"
+                .to_owned(),
+        );
+    }
+    if prod && declared != Some(false) {
+        return Err(
+            "must not be 0 in prod unless DATABASE_POOLED=false declares a direct connection: \
+            unnamed prepared statements fail in PgBouncer transaction mode"
                 .to_owned(),
         );
     }
@@ -729,7 +813,7 @@ fn pool_sizes(collector: &mut Collector, args: &DatabaseArgs) -> Option<(u32, u3
 #[cfg(any(test, feature = "test-fixtures"))]
 pub(crate) fn database_settings(args: &DatabaseArgs) -> Result<PostgresSettings, ConfigErrors> {
     let mut collector = Collector::default();
-    database(&mut collector, args).ok_or(ConfigErrors(collector.problems))
+    database(&mut collector, args, Some(AppEnv::Dev)).ok_or(ConfigErrors(collector.problems))
 }
 
 fn http_limits(collector: &mut Collector, args: &ServeArgs) -> Option<HttpLimits> {

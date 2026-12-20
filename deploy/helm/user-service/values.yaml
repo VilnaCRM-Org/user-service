@@ -203,6 +203,10 @@ database:
     events: 4
     reap: 2
     migrate: 1
+  # Whether DATABASE_URL of the web, worker and reap roles goes through the PgBouncer pooler (DATABASE_POOLED). The chart
+  # sets it explicitly so the service never has to guess it from the host name. The migrate Job always declares false:
+  # its URL is the direct read-write service.
+  pooled: true
 extraEnv: []
 extraVolumes: []
 extraVolumeMounts: []

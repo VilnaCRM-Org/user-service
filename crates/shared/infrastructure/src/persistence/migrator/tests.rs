@@ -51,3 +51,40 @@ fn the_refusals_name_no_part_of_the_url() {
             .contains("not a valid")
     );
 }
+
+#[rstest]
+#[case("postgres://app:pw@pooler:6432/app", Some(false), false)]
+#[case("postgres://app:pw@database:5432/app", Some(true), true)]
+#[case("postgres://app:pw@pooler:6432/app", None, true)]
+#[case("postgres://app:pw@database:5432/app", None, false)]
+fn a_declared_value_overrides_the_guess(
+    #[case] url: &str,
+    #[case] declared: Option<bool>,
+    #[case] expected: bool,
+) {
+    assert_eq!(is_pooled(url, declared), Ok(expected));
+}
+
+#[test]
+fn a_declaration_does_not_excuse_an_unparsable_url() {
+    assert_eq!(
+        is_pooled("not a url", Some(false)),
+        Err(MigrationUrlError::Invalid)
+    );
+}
+
+#[test]
+fn migrate_follows_the_declaration_over_the_host_name() {
+    let pooled_name = "postgres://app:pw@pooler:6432/app";
+    let direct_name = "postgres://app:pw@database:5432/app";
+
+    assert_eq!(ensure_direct(pooled_name, Some(false)), Ok(()));
+    assert_eq!(
+        ensure_direct(direct_name, Some(true)),
+        Err(MigrationUrlError::Pooler)
+    );
+    assert_eq!(
+        ensure_direct(pooled_name, None),
+        Err(MigrationUrlError::Pooler)
+    );
+}

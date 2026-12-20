@@ -66,6 +66,12 @@ spec:
             # The direct URL to the read-write service of the cluster (never the pooler).
             - name: DATABASE_MIGRATION_URL
               value: {{ printf "postgres://$(MIGRATE_DB_USER):$(MIGRATE_DB_PASSWORD)@%s:%d/%s?sslmode=%s" $host (int $db.port) $db.name $db.sslMode | quote }}
+            # The URL above is direct: DATABASE_POOLED=false states it, whatever the host is called.
+            - name: DATABASE_POOLED
+              value: "false"
+            # The environment decides whether the database connection must be encrypted (prod refuses a weak sslmode).
+            - name: APP_ENV
+              value: {{ .Values.appEnv | quote }}
             - name: DATABASE_MAX_CONNECTIONS
               value: {{ .Values.database.maxConnections.migrate | quote }}
             - name: DATABASE_WAIT_TIMEOUT

@@ -181,7 +181,9 @@ jobs:
         with:
           name: prod-image
           path: ${{ runner.temp }}/prod-image
-      - run: docker load --input "${{ runner.temp }}/prod-image/prod-image.tar"
+      - env:
+          IMAGE_DIRECTORY: ${{ runner.temp }}/prod-image
+        run: docker load --input "${IMAGE_DIRECTORY}/prod-image.tar"
       - run: make image-scan
 
   schemathesis:
@@ -202,12 +204,16 @@ jobs:
         with:
           name: prod-image
           path: ${{ runner.temp }}/prod-image
-      - run: docker load --input "${{ runner.temp }}/prod-image/prod-image.tar"
+      - env:
+          IMAGE_DIRECTORY: ${{ runner.temp }}/prod-image
+        run: docker load --input "${IMAGE_DIRECTORY}/prod-image.tar"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: fixtures-image
           path: ${{ runner.temp }}/fixtures-image
-      - run: docker load --input "${{ runner.temp }}/fixtures-image/fixtures-image.tar"
+      - env:
+          IMAGE_DIRECTORY: ${{ runner.temp }}/fixtures-image
+        run: docker load --input "${IMAGE_DIRECTORY}/fixtures-image.tar"
       - run: make schemathesis-validate
 
   # The smoke profile runs every scenario one after another, which is the longest stretch of the pipeline. It is split
@@ -238,7 +244,9 @@ jobs:
         with:
           name: prod-image
           path: ${{ runner.temp }}/prod-image
-      - run: docker load --input "${{ runner.temp }}/prod-image/prod-image.tar"
+      - env:
+          IMAGE_DIRECTORY: ${{ runner.temp }}/prod-image
+        run: docker load --input "${IMAGE_DIRECTORY}/prod-image.tar"
       - run: make smoke-load-tests
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -246,18 +254,28 @@ jobs:
           name: load-test-results-${{ matrix.shard }}
           path: tests/Load/results/
           retention-days: 14
+          overwrite: true
 
-  # The required check keeps its name: it passes only when every shard passed, and it is skipped, as before, when
-  # the change touches no code.
+  # The required check keeps its name and always runs, so that it can never end as skipped (a skipped required check
+  # reads as passed). It fails when the change detection did not succeed; when the change touches no code it passes
+  # explicitly; otherwise it passes only when every shard passed.
   smoke-load-tests:
     name: Smoke load tests
     needs: [changes, smoke-load-tests-shard]
-    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
           SHARDS_RESULT: ${{ needs.smoke-load-tests-shard.result }}
         run: |
+          echo "Change detection: ${CHANGES_RESULT}; code changed: ${CODE_CHANGED}"
+          test "${CHANGES_RESULT}" = success
+          if [ "${CODE_CHANGED}" != "true" ]; then
+            echo "No code changed: the smoke load tests have nothing to run."
+            exit 0
+          fi
           echo "Smoke load test shards: ${SHARDS_RESULT}"
           test "${SHARDS_RESULT}" = success

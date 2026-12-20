@@ -92,7 +92,7 @@ the first two.
 Variables that the chart sets itself from typed values: a config entry of the same name would be a second, conflicting source.
 */}}
 {{- define "user-service.reservedEnv" -}}
-APP_ENV APP_PORT APP_MANAGEMENT_PORT FRONTEND_BASE_URL API_BASE_URL SHUTDOWN_GRACE_PERIOD DATABASE_MAX_CONNECTIONS
+APP_ENV APP_PORT APP_MANAGEMENT_PORT FRONTEND_BASE_URL API_BASE_URL SHUTDOWN_GRACE_PERIOD DATABASE_MAX_CONNECTIONS DATABASE_POOLED
 {{- end -}}
 
 {{/*
@@ -219,6 +219,8 @@ its age: the liveness probe fails when the loop has not beaten the file for work
     {{- include "user-service.secretEnvVars" (dict "root" $root "names" .secrets) | nindent 4 }}
     - name: DATABASE_MAX_CONNECTIONS
       value: {{ .maxConnections | quote }}
+    - name: DATABASE_POOLED
+      value: {{ $root.Values.database.pooled | quote }}
     {{- with $root.Values.extraEnv }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
