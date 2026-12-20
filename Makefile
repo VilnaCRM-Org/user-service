@@ -31,7 +31,8 @@ ci: export CARGO_BUILD_WARNINGS ?= deny
 
 # sccache, when it is installed, caches compiled dependencies across target directories, checkouts and branches
 # (cargo's own target/ already caches them within one directory). SCCACHE=0 switches it off; a RUSTC_WRAPPER set by
-# the caller wins. Nothing changes on a machine without sccache, such as the hosted runners.
+# the caller wins. Nothing changes on a machine without sccache, such as the hosted runners. Native runs only: with
+# RUN_IN_CONTAINER=1 cargo runs in the development container, which does not install sccache and gets no RUSTC_WRAPPER.
 SCCACHE ?=
 ifneq ($(SCCACHE),0)
 ifneq ($(shell command -v sccache 2>/dev/null),)

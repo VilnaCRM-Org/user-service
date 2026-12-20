@@ -167,7 +167,6 @@ check_cargo_tool() {
 check_cargo_tools() {
   check_cargo_tool cargo-nextest CARGO_NEXTEST_VERSION "unit-tests, integration-tests, coverage" cargo nextest --version
   check_cargo_tool cargo-llvm-cov CARGO_LLVM_COV_VERSION "tests-with-coverage, coverage-html, coverage-xml" cargo llvm-cov --version
-  check_cargo_tool cargo-mutants CARGO_MUTANTS_VERSION "mutation-tests, mutation-tests-diff" cargo mutants --version
   check_cargo_tool cargo-deny CARGO_DENY_VERSION "check-security, check-security-offline" cargo deny --version
   check_cargo_tool cargo-shear CARGO_SHEAR_VERSION "unused-dependencies" cargo shear --version
   check_cargo_tool cargo-hack CARGO_HACK_VERSION "check-crate-isolation" cargo hack --version
@@ -196,6 +195,17 @@ check_optional() {
     ok "node $node_v (optional)"
   else
     optional "node: found ${node_v}, the bmalph targets need Node.js 20 or newer with npm"
+  fi
+  # Mutation testing left make ci (2026-12-20): it runs on demand and in the scheduled workflow, so its tool is optional.
+  local mutants_v mutants_pin
+  mutants_pin=$(pinned CARGO_MUTANTS_VERSION)
+  mutants_v=$(have cargo && cd "$root" && version_of cargo mutants --version || true)
+  if [ -n "$mutants_v" ] && [ "$mutants_v" = "$mutants_pin" ]; then
+    ok "cargo-mutants $mutants_v (optional)"
+  elif [ -n "$mutants_v" ]; then
+    optional "cargo-mutants: found ${mutants_v}, need ${mutants_pin}; needed by the on-demand mutation-tests and mutation-tests-diff only; run: make install"
+  else
+    optional "cargo-mutants: needed by the on-demand mutation-tests and mutation-tests-diff only; run: make install"
   fi
   if have jq; then
     ok "jq (optional)"

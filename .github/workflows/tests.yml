@@ -359,13 +359,16 @@ jobs:
 
   bats:
     name: Makefile tests (Bats)
-    needs: [changes, bats-group]
+    # The image builds are named too: a failed build skips every Bats group, and a skip alone would read as a pass.
+    needs: [changes, build-image, build-fixtures-image, bats-group]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:
-          RESULTS: ${{ needs.changes.result }} ${{ needs.bats-group.result }}
+          RESULTS: >-
+            ${{ needs.changes.result }} ${{ needs.build-image.result }} ${{ needs.build-fixtures-image.result }}
+            ${{ needs.bats-group.result }}
         run: |
           for result in $RESULTS; do
             case "$result" in

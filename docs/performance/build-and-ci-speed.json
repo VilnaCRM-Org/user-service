@@ -66,7 +66,8 @@
       "incremental_leaf_service_main": -20.0,
       "peak_rss": -27.2,
       "target_dir": -51.8
-    }
+    },
+    "command_note": "build-only variant of UNIT_CMD (make unit-tests); unit_tests_run is the full UNIT_CMD"
   },
   "local_make_ci": {
     "unit": "seconds, cold target/",
@@ -269,5 +270,6 @@
       "change": "sccache wrapper in make",
       "reason": "the sccache binary download was refused in this container; the switch is a no-op without sccache and on hosted runners"
     }
-  ]
+  ],
+  "scope_note": "Mutation testing left the pull-request pipeline by the owner's decision of 2026-12-20 (commit 60cd9612); it runs on demand and in the scheduled run. No coverage floor, lint level, scenario count, contract snapshot or release profile changed."
 }
