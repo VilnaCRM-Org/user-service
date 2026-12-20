@@ -56,6 +56,8 @@ async fn a_lazy_pool_is_created_and_fails_a_query_within_the_acquire_timeout() {
     let settings = PostgresSettings {
         url: support::DEAD_DATABASE_URL.to_owned(),
         max_connections: 1,
+        min_connections: 0,
+        test_before_acquire: true,
         acquire_timeout: Duration::from_millis(500),
         statement_timeout: Duration::from_secs(5),
     };
@@ -169,6 +171,8 @@ async fn the_pool_never_holds_more_connections_than_max_connections() {
     let acquire_timeout = Duration::from_millis(300);
     let settings = PostgresSettings {
         max_connections: 1,
+        min_connections: 0,
+        test_before_acquire: true,
         acquire_timeout,
         ..support::postgres_settings()
     };

@@ -35,6 +35,8 @@ async fn an_unparsable_url_is_rejected_without_network_access() {
     let settings = PostgresSettings {
         url: "not a url".to_owned(),
         max_connections: 1,
+        min_connections: 0,
+        test_before_acquire: true,
         acquire_timeout: Duration::from_millis(100),
         statement_timeout: Duration::from_secs(1),
     };
@@ -49,6 +51,8 @@ async fn a_valid_url_gives_a_pool_that_has_not_connected() {
     let settings = PostgresSettings {
         url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
         max_connections: 3,
+        min_connections: 0,
+        test_before_acquire: true,
         acquire_timeout: Duration::from_millis(100),
         statement_timeout: Duration::from_secs(1),
     };
@@ -68,6 +72,8 @@ async fn the_pool_keeps_no_statement_cache() {
     let settings = PostgresSettings {
         url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
         max_connections: 1,
+        min_connections: 0,
+        test_before_acquire: true,
         acquire_timeout: Duration::from_millis(100),
         statement_timeout: Duration::from_secs(1),
     };
@@ -83,6 +89,8 @@ async fn a_pool_that_has_not_connected_is_empty_and_reports_its_maximum() {
     let settings = PostgresSettings {
         url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
         max_connections: 7,
+        min_connections: 0,
+        test_before_acquire: true,
         acquire_timeout: Duration::from_secs(1),
         statement_timeout: Duration::from_secs(1),
     };
@@ -96,4 +104,25 @@ async fn a_pool_that_has_not_connected_is_empty_and_reports_its_maximum() {
             idle: 0
         }
     );
+}
+
+#[tokio::test]
+async fn the_floor_and_the_acquire_ping_follow_the_settings_and_the_floor_never_passes_the_maximum()
+{
+    let settings = |min_connections, test_before_acquire| PostgresSettings {
+        url: "postgres://app:unused@127.0.0.1:1/app".to_owned(),
+        max_connections: 4,
+        min_connections,
+        test_before_acquire,
+        acquire_timeout: Duration::from_secs(1),
+        statement_timeout: Duration::from_secs(1),
+    };
+
+    let tuned = connect_lazy(&settings(2, false)).unwrap();
+    let capped = connect_lazy(&settings(9, true)).unwrap();
+
+    assert_eq!(tuned.options().get_min_connections(), 2);
+    assert!(!tuned.options().get_test_before_acquire());
+    assert_eq!(capped.options().get_min_connections(), 4);
+    assert!(capped.options().get_test_before_acquire());
 }

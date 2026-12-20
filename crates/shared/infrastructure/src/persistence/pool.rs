@@ -24,6 +24,12 @@ pub struct PostgresSettings {
     pub url: String,
     /// Upper bound of open connections.
     pub max_connections: u32,
+    /// Connections the pool keeps open while it is idle; 0 opens them on demand only. Never above
+    /// `max_connections`.
+    pub min_connections: u32,
+    /// Whether the pool pings a connection that was idle before it hands it out. The ping costs one
+    /// round trip per acquisition and finds a connection that the pooler or the server closed.
+    pub test_before_acquire: bool,
     /// How long a caller waits for a free connection.
     pub acquire_timeout: Duration,
     /// `statement_timeout` set on every connection; [`connect_lazy`] keeps it between
@@ -47,6 +53,8 @@ pub fn connect_lazy(settings: &PostgresSettings) -> Result<PgPool, sqlx::Error> 
         .options([("statement_timeout", timeout)]);
     Ok(PgPoolOptions::new()
         .max_connections(settings.max_connections)
+        .min_connections(settings.min_connections.min(settings.max_connections))
+        .test_before_acquire(settings.test_before_acquire)
         .acquire_timeout(settings.acquire_timeout)
         .connect_lazy_with(options))
 }

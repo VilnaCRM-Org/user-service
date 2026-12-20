@@ -88,6 +88,17 @@ async fn every_operation_of_an_unreachable_store_is_unavailable_with_the_retry_h
     );
     assert_eq!(store.get_and_delete("k").await, Err(unavailable));
     assert_eq!(store.delete("k").await, Err(unavailable));
+    assert_eq!(
+        store.delete_many(&["k".to_owned(), "l".to_owned()]).await,
+        Err(unavailable)
+    );
+}
+
+#[tokio::test]
+async fn deleting_no_keys_needs_no_round_trip() {
+    let store = ValkeyStore::new(settings("redis://127.0.0.1:1/0")).unwrap();
+
+    assert_eq!(store.delete_many(&[]).await, Ok(0));
 }
 
 #[tokio::test]

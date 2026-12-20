@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueError;
-use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore};
+use shared_domain::port::rate_limit::{BucketSpec, Rejection, TokenBucketStore};
 
 use super::catalogue::LIMITERS;
 use super::graphql;
@@ -74,26 +74,33 @@ impl RateLimiter {
         })
     }
 
-    /// Takes a token for each target in turn and stops at the first that is refused.
+    /// Takes a token for each target in order, in one round trip, and stops at the first that is
+    /// refused: the targets after it keep their tokens.
     async fn consume_all(&self, targets: &[Target]) -> Verdict {
+        let mut buckets = Vec::with_capacity(targets.len());
+        let mut misconfigured_at = None;
         for target in targets {
-            let verdict = self.consume(target).await;
+            let Some(spec) = self.limits.get(target.limiter) else {
+                misconfigured_at = Some(target.limiter);
+                break;
+            };
+            buckets.push((storage_key(target), *spec));
+        }
+        if !buckets.is_empty() {
+            let answer = self
+                .store
+                .consume_in_order(&buckets, self.clock.now())
+                .await;
+            let verdict = verdict_of(targets, answer);
             if verdict != Verdict::Allowed {
                 return verdict;
             }
         }
-        Verdict::Allowed
+        misconfigured_at.map_or(Verdict::Allowed, misconfigured)
     }
 
     async fn consume(&self, target: &Target) -> Verdict {
-        let Some(spec) = self.limits.get(target.limiter) else {
-            return misconfigured(target.limiter);
-        };
-        let answer = self
-            .store
-            .consume(&storage_key(target), *spec, self.clock.now())
-            .await;
-        verdict_of(target.limiter, answer)
+        self.consume_all(std::slice::from_ref(target)).await
     }
 }
 
@@ -105,12 +112,12 @@ fn misconfigured(limiter: &str) -> Verdict {
     }
 }
 
-/// What the answer of the store means for a request of `limiter`.
-const fn verdict_of(limiter: &'static str, answer: Result<Consumption, KeyValueError>) -> Verdict {
+/// What the answer of the store means for the `targets` that were asked, in order.
+fn verdict_of(targets: &[Target], answer: Result<Option<Rejection>, KeyValueError>) -> Verdict {
     match answer {
-        Ok(Consumption::Accepted) => Verdict::Allowed,
-        Ok(Consumption::Rejected { retry_after }) => Verdict::Limited {
-            limiter,
+        Ok(None) => Verdict::Allowed,
+        Ok(Some(Rejection { index, retry_after })) => Verdict::Limited {
+            limiter: targets.get(index).map_or("", |target| target.limiter),
             retry_after,
         },
         Err(KeyValueError::Unavailable { retry_after }) => Verdict::Unavailable { retry_after },
@@ -150,20 +157,39 @@ impl RateLimitGate {
             return Verdict::Allowed;
         }
         let mutations = graphql::mutations(facts);
-        let immediate = self.endpoint_targets(facts, &mutations).await;
-        let verdict = self.limiter.consume_all(&immediate).await;
+        let mut immediate = self.endpoint_targets(facts, &mutations).await;
+        let global = Target::ip(
+            rest::global_limiter(self.callers.is_authenticated(facts)),
+            facts.client_ip,
+        );
+        if graphql::has_deferred_targets(&mutations) {
+            return self.with_deferred(&immediate, &mutations, &global).await;
+        }
+        // Nothing waits for a lookup, so the global bucket follows the endpoint buckets in the same
+        // round trip; it is still left alone when an endpoint bucket refuses.
+        immediate.push(global);
+        self.limiter.consume_all(&immediate).await
+    }
+
+    /// The buckets of a request whose per-user targets wait for a lookup: the endpoint buckets,
+    /// then the user buckets once the lookup is done, then the global bucket, each only when the
+    /// ones before it gave a token.
+    async fn with_deferred(
+        &self,
+        immediate: &[Target],
+        mutations: &[graphql::Invocation],
+        global: &Target,
+    ) -> Verdict {
+        let verdict = self.limiter.consume_all(immediate).await;
         if verdict != Verdict::Allowed {
             return verdict;
         }
-        let deferred = graphql::deferred_targets(self.sessions.as_ref(), &mutations).await;
+        let deferred = graphql::deferred_targets(self.sessions.as_ref(), mutations).await;
         let verdict = self.limiter.consume_all(&deferred).await;
         if verdict != Verdict::Allowed {
             return verdict;
         }
-        let global = rest::global_limiter(self.callers.is_authenticated(facts));
-        self.limiter
-            .consume(&Target::ip(global, facts.client_ip))
-            .await
+        self.limiter.consume(global).await
     }
 
     async fn endpoint_targets(

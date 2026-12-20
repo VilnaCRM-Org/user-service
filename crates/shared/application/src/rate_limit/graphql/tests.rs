@@ -3,7 +3,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rstest::rstest;
 
-use super::{THROTTLED_MUTATIONS, deferred_targets, ip_limiter, mutations, targets, user_limiter};
+use super::{
+    THROTTLED_MUTATIONS, deferred_targets, has_deferred_targets, ip_limiter, mutations, targets,
+    user_limiter,
+};
 use crate::rate_limit::request::{BearerIdentity, Callers, PendingSessions, RequestFacts};
 
 #[derive(Debug)]
@@ -254,4 +257,23 @@ async fn the_deferred_targets_follow_the_pending_sessions_of_the_two_factor_muta
         ]
     );
     assert_eq!(sessions.lookups.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn only_a_two_factor_mutation_with_a_pending_session_waits_for_a_lookup() {
+    let waits = |query: &str| {
+        let request = body(query);
+        has_deferred_targets(&mutations(&facts(&request, "")))
+    };
+
+    assert!(waits(
+        "mutation { a: completeTwoFactorUser(input: {pendingSessionId: \"s1\"}) { id } }"
+    ));
+    assert!(!waits(
+        "mutation { a: completeTwoFactorUser(input: {}) { id } }"
+    ));
+    assert!(!waits(
+        "mutation { f: signInUser(input: {pendingSessionId: \"s1\"}) { id } }"
+    ));
+    assert!(!waits("query { me { id } }"));
 }

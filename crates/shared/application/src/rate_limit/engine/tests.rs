@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueError;
-use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore};
+use shared_domain::port::rate_limit::{BucketSpec, Consumption, Rejection, TokenBucketStore};
 use test_support::clock::FakeClock;
 
 use super::{MissingLimit, RateLimitGate, RateLimiter, Verdict, storage_key};
@@ -62,6 +62,53 @@ impl TokenBucketStore for Recorder {
             .unwrap_or_else(PoisonError::into_inner)
             .push(key.to_owned());
         self.inner.consume(key, spec, now).await
+    }
+}
+
+/// Answers a whole sequence in one call, as the Valkey store does, and counts the calls.
+#[derive(Debug, Default)]
+struct OneCall {
+    calls: Mutex<Vec<Vec<String>>>,
+    inner: InMemoryBuckets,
+}
+
+impl OneCall {
+    fn calls(&self) -> Vec<Vec<String>> {
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl TokenBucketStore for OneCall {
+    async fn consume(
+        &self,
+        key: &str,
+        spec: BucketSpec,
+        now: SystemTime,
+    ) -> Result<Consumption, KeyValueError> {
+        self.inner.consume(key, spec, now).await
+    }
+
+    async fn consume_in_order(
+        &self,
+        buckets: &[(String, BucketSpec)],
+        now: SystemTime,
+    ) -> Result<Option<Rejection>, KeyValueError> {
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(buckets.iter().map(|(key, _spec)| key.clone()).collect());
+        for (index, (key, spec)) in buckets.iter().enumerate() {
+            if let Consumption::Rejected { retry_after } =
+                self.inner.consume(key, *spec, now).await?
+            {
+                return Ok(Some(Rejection { index, retry_after }));
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -383,4 +430,130 @@ async fn a_two_factor_user_whose_bucket_is_empty_is_limited_after_the_immediate_
             ..
         }
     ));
+}
+
+#[tokio::test]
+async fn the_endpoint_and_the_global_buckets_are_taken_in_one_round_trip_in_that_order() {
+    let store = Arc::new(OneCall::default());
+    let gate = gate(Arc::<OneCall>::clone(&store), &clock(), 5);
+
+    let verdict = gate
+        .check(&facts("POST", "/api/reset-password", "", ""))
+        .await;
+
+    assert_eq!(verdict, Verdict::Allowed);
+    assert_eq!(
+        store.calls(),
+        vec![vec![
+            "password_reset_ip:ip:203.0.113.7".to_owned(),
+            "global_api_anonymous:ip:203.0.113.7".to_owned(),
+        ]]
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_of_the_endpoint_bucket_leaves_the_global_bucket_untouched_in_the_batch() {
+    let mut sized = limits(1);
+    sized.insert(
+        "global_api_anonymous",
+        BucketSpec {
+            max_requests: 2,
+            interval: Duration::from_secs(60),
+        },
+    );
+    let clock: Arc<dyn Clock> = clock();
+    let gate = RateLimitGate::new(
+        RateLimiter::new(Arc::new(OneCall::default()), clock, sized).unwrap(),
+        Callers::new(Arc::new(Identity)),
+        Arc::new(Sessions),
+    );
+    let reset = facts("POST", "/api/reset-password", "", "");
+    let other = facts("GET", "/api/anything", "", "");
+
+    assert_eq!(gate.check(&reset).await, Verdict::Allowed);
+    assert!(matches!(
+        gate.check(&reset).await,
+        Verdict::Limited {
+            limiter: "password_reset_ip",
+            ..
+        }
+    ));
+    // The global bucket held two tokens and the refused request must not have taken one.
+    assert_eq!(gate.check(&other).await, Verdict::Allowed);
+    assert!(matches!(
+        gate.check(&other).await,
+        Verdict::Limited {
+            limiter: "global_api_anonymous",
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
+async fn a_request_that_waits_for_a_lookup_takes_the_global_bucket_after_it_in_a_second_call() {
+    let store = Arc::new(OneCall::default());
+    let gate = gate(Arc::<OneCall>::clone(&store), &clock(), 5);
+    let body = serde_json::json!({ "query":
+        "mutation { b: completeTwoFactorUser(input: {pendingSessionId: \"s1\"}) { id } }" })
+    .to_string();
+
+    let verdict = gate.check(&facts("POST", "/api/graphql", &body, "")).await;
+
+    assert_eq!(verdict, Verdict::Allowed);
+    let calls = store.calls();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0], ["twofa_verification_ip:ip:203.0.113.7"]);
+    assert_eq!(calls[1], ["twofa_verification_user:user:u-9"]);
+    assert_eq!(calls[2], ["global_api_anonymous:ip:203.0.113.7"]);
+}
+
+#[tokio::test]
+async fn a_deferred_refusal_spares_the_global_bucket() {
+    let store = Arc::new(OneCall::default());
+    let gate = gate(Arc::<OneCall>::clone(&store), &clock(), 1);
+    let body = serde_json::json!({ "query":
+        "mutation { b: completeTwoFactorUser(input: {pendingSessionId: \"s1\"}) { id } }" })
+    .to_string();
+    let request = facts("POST", "/api/graphql", &body, "");
+
+    assert_eq!(gate.check(&request).await, Verdict::Allowed);
+    let second = gate.check(&request).await;
+
+    assert!(matches!(
+        second,
+        Verdict::Limited {
+            limiter: "twofa_verification_ip",
+            ..
+        }
+    ));
+    assert_eq!(store.calls().len(), 4);
+}
+
+#[tokio::test]
+async fn buckets_before_a_limiter_without_a_limit_are_charged_and_a_refusal_comes_first() {
+    let store = Arc::new(OneCall::default());
+    let clock: Arc<dyn Clock> = clock();
+    let limiter = RateLimiter::new(Arc::<OneCall>::clone(&store), clock, limits(1)).unwrap();
+    let targets = [
+        Target::ip("signin_ip", "1.2.3.4"),
+        Target::ip("nope", "1.2.3.4"),
+    ];
+
+    let first = limiter.consume_all(&targets).await;
+    let second = limiter.consume_all(&targets).await;
+
+    assert_eq!(
+        first,
+        Verdict::Unavailable {
+            retry_after: Duration::from_secs(1)
+        }
+    );
+    assert!(matches!(
+        second,
+        Verdict::Limited {
+            limiter: "signin_ip",
+            ..
+        }
+    ));
+    assert_eq!(store.calls().len(), 2);
 }

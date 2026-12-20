@@ -172,6 +172,12 @@ Every call to a dependency has a timeout, and a lost dependency has a defined be
 
 The configuration rejects a start in which the request timeout is not above the probe timeout, or the probe timeout below the database or Valkey timeouts, so that an outer limit never hides the real cause of an inner one.
 
+### The database pool and the pooler
+
+The pool opens connections on demand (`DATABASE_MIN_CONNECTIONS`, default 0, keeps that many open while idle) and pings an idle connection before it hands it out (`DATABASE_TEST_BEFORE_ACQUIRE`, default `true`). The ping costs one round trip on every acquisition after an idle period and finds a connection that PgBouncer or the server closed; with `false` such a connection fails its first statement instead, so switch it off only after a measurement.
+
+The waits nest from the inside out: a caller waits at most `DATABASE_ACQUIRE_TIMEOUT` (2 seconds) for a connection of the pool, PgBouncer lets a client wait at most `query_wait_timeout` (5 seconds in the compose pooler) for a server connection, and the whole request is cut off after `HTTP_REQUEST_TIMEOUT` (10 seconds). Keep `DATABASE_ACQUIRE_TIMEOUT` below `query_wait_timeout`, which stays below `HTTP_REQUEST_TIMEOUT`, so that the pool gives up first and the request is never cut off while it still waits for a connection.
+
 ### Valkey lost
 
 Valkey holds the sign-in lockout counters. A password sign-in or a passkey sign-in that cannot read or write them answers 503 with a `Retry-After` header of one second and opens no session, whatever the credentials: an account is never signed in without its failures being counted, and a wrong password is never counted as nothing. Registration, reads and every other route do not depend on Valkey. When the store is back the counters start from what it holds: after a flush, 19 failures do not lock an account and the 20th does (`SIGNIN_LOCKOUT_MAX_ATTEMPTS`, default 20). The lock is per account and client network at that count; the account as a whole locks at `SIGNIN_LOCKOUT_ACCOUNT_MAX_ATTEMPTS` (default 100). The check of a second-factor code (the second step of a sign-in, the step-up checks and the disabling of the factor) keeps the count of wrong codes of the account in the same store (`TWO_FACTOR_LOCKOUT_MAX_ATTEMPTS`, default 10 inside `TWO_FACTOR_LOCKOUT_SECONDS`, default 900); when the store cannot answer, that check fails closed with a 500 problem before the code is looked at, and a code is never spent unchecked.

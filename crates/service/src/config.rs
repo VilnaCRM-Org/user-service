@@ -516,6 +516,18 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
         "DATABASE_MAX_CONNECTIONS",
         bounded(args.max_connections.as_deref(), 10, 1..=100),
     );
+    let min_connections = collector.collect(
+        "DATABASE_MIN_CONNECTIONS",
+        bounded(args.min_connections.as_deref(), 0, 0..=100),
+    );
+    let test_before_acquire = collector.collect(
+        "DATABASE_TEST_BEFORE_ACQUIRE",
+        parsed(
+            args.test_before_acquire.as_deref(),
+            true,
+            "must be true or false",
+        ),
+    );
     let acquire = collector.collect(
         "DATABASE_ACQUIRE_TIMEOUT",
         duration(args.acquire_timeout.as_deref(), Duration::from_secs(2)),
@@ -524,9 +536,20 @@ fn database(collector: &mut Collector, args: &DatabaseArgs) -> Option<PostgresSe
         "DATABASE_STATEMENT_TIMEOUT",
         statement_timeout(args.statement_timeout.as_deref()),
     );
+    let max_connections = max_connections?;
+    let min_connections = min_connections?;
+    if min_connections > max_connections {
+        collector.reject(
+            "DATABASE_MIN_CONNECTIONS",
+            "must not be above DATABASE_MAX_CONNECTIONS",
+        );
+        return None;
+    }
     Some(PostgresSettings {
         url: url?,
-        max_connections: max_connections?,
+        max_connections,
+        min_connections,
+        test_before_acquire: test_before_acquire?,
         acquire_timeout: acquire?,
         statement_timeout: statement?,
     })

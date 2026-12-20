@@ -315,3 +315,17 @@ async fn a_failed_command_drops_the_connection_so_that_the_next_call_opens_a_new
     assert_eq!(store.get("k").await, unavailable);
     assert_eq!(accepted.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn several_keys_are_deleted_in_one_call_and_the_live_ones_are_counted() {
+    let store = ValkeyStore::new(valkey_settings()).unwrap();
+    let keys = ["it:kv:many:a", "it:kv:many:b", "it:kv:many:missing"].map(str::to_owned);
+    let ttl = Duration::from_secs(60);
+    store.set(&keys[0], "1", ttl).await.unwrap();
+    store.set(&keys[1], "2", ttl).await.unwrap();
+
+    assert_eq!(store.delete_many(&keys).await, Ok(2));
+    assert_eq!(store.get(&keys[0]).await, Ok(None));
+    assert_eq!(store.get(&keys[1]).await, Ok(None));
+    assert_eq!(store.delete_many(&keys).await, Ok(0));
+}

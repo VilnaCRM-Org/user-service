@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use test_support::users::{InMemoryUsers, record};
 use user_domain::access_token::{Principal, ROLE_SERVICE, ROLE_USER};
-use user_domain::user::UserRepositoryError;
+use user_domain::user::{UserRepository as _, UserRepositoryError};
 
 use super::UserReader;
 use crate::error::UserReadError;
-use crate::query::get_user::AvatarUrls;
+use crate::query::get_user::{AvatarUrls, RequestUser};
 
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 const OTHER: &str = "8be90127-9840-4235-a6da-39b8debfb221";
@@ -125,4 +125,62 @@ async fn the_own_record_of_a_deleted_account_is_none() {
     let ghost = caller(MISSING, ROLE_USER);
 
     assert_eq!(stocked().own(Some(&ghost)).await.unwrap(), None);
+}
+
+async fn loaded_by_the_gate(subject: &str) -> RequestUser {
+    let user = stocked_users().find_by_id(subject).await.unwrap().unwrap();
+    RequestUser::new(subject, user)
+}
+
+fn stocked_users() -> InMemoryUsers {
+    InMemoryUsers::new()
+        .with(record(OWNER, "owner@example.com"))
+        .with(record(OTHER, "other@example.com"))
+}
+
+#[tokio::test]
+async fn the_own_record_is_the_one_the_gate_loaded_without_a_second_read() {
+    let owner = caller(OWNER, ROLE_USER);
+    let failing = reader(InMemoryUsers::failing());
+
+    let view = loaded_by_the_gate(OWNER)
+        .await
+        .scope(async { failing.own(Some(&owner)).await })
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(view.id, OWNER);
+    assert_eq!(view.email, "owner@example.com");
+}
+
+#[tokio::test]
+async fn an_account_the_gate_loaded_for_another_subject_is_not_used() {
+    let owner = caller(OWNER, ROLE_USER);
+
+    let view = loaded_by_the_gate(OTHER)
+        .await
+        .scope(async { stocked().own(Some(&owner)).await })
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(view.id, OWNER);
+}
+
+#[tokio::test]
+async fn the_item_read_always_goes_to_the_store_because_writes_precede_it() {
+    let owner = caller(OWNER, ROLE_USER);
+    let failing = reader(InMemoryUsers::failing());
+
+    let error = loaded_by_the_gate(OWNER)
+        .await
+        .scope(async { failing.item(OWNER, Some(&owner)).await })
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        error,
+        UserReadError::Unavailable(UserRepositoryError::Unavailable)
+    );
 }

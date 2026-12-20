@@ -81,7 +81,7 @@ pub async fn confirm(
     token: &str,
 ) -> Result<UserView, Problem> {
     check(token)?;
-    let view = queries
+    let found = queries
         .ask(ConfirmationTarget {
             token: token.to_owned(),
         })
@@ -89,13 +89,14 @@ pub async fn confirm(
         .map_err(of_confirm)?;
     commands
         .dispatch(ConfirmUser {
-            token: token.to_owned(),
+            token_hash: found.token_hash,
+            user: found.user,
         })
         .await
         .map_err(of_confirm)?;
     Ok(UserView {
         confirmed: true,
-        ..view
+        ..found.view
     })
 }
 

@@ -91,6 +91,8 @@ fn the_defaults_are_the_documented_ones() {
         "postgres://app:a-production-password@localhost:5432/app?sslmode=require"
     );
     assert_eq!(config.database.max_connections, 10);
+    assert_eq!(config.database.min_connections, 0);
+    assert!(config.database.test_before_acquire);
     assert_eq!(config.database.acquire_timeout, Duration::from_secs(2));
     assert_eq!(config.database.statement_timeout, Duration::from_secs(5));
     assert_eq!(config.health_probe_timeout, Duration::from_secs(3));
@@ -111,6 +113,8 @@ fn every_variable_accepts_a_valid_value() {
         database: DatabaseArgs {
             url: some("postgresql://u:p@db:5433/name"),
             max_connections: some("25"),
+            min_connections: some("5"),
+            test_before_acquire: some("false"),
             acquire_timeout: some("1s"),
             statement_timeout: some("750ms"),
         },
@@ -131,6 +135,8 @@ fn every_variable_accepts_a_valid_value() {
     assert_eq!(config.log_level, "service=debug,warn");
     assert_eq!(config.database.url, "postgresql://u:p@db:5433/name");
     assert_eq!(config.database.max_connections, 25);
+    assert_eq!(config.database.min_connections, 5);
+    assert!(!config.database.test_before_acquire);
     assert_eq!(config.database.acquire_timeout, Duration::from_secs(1));
     assert_eq!(
         config.database.statement_timeout,
@@ -341,6 +347,77 @@ fn database_max_connections_rejects_values_outside_the_range(#[case] raw: &str) 
         [(
             "DATABASE_MAX_CONNECTIONS",
             "must be an integer from 1 to 100".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn the_pool_floor_and_the_acquire_ping_are_configurable() {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            max_connections: some("8"),
+            min_connections: some("8"),
+            test_before_acquire: some("false"),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    let config = Config::from_args(args).unwrap();
+
+    assert_eq!(config.database.min_connections, 8);
+    assert!(!config.database.test_before_acquire);
+}
+
+#[test]
+fn a_pool_floor_above_the_maximum_or_out_of_range_is_reported() {
+    let above = ServeArgs {
+        database: DatabaseArgs {
+            max_connections: some("4"),
+            min_connections: some("5"),
+            ..valid().database
+        },
+        ..valid()
+    };
+    let out_of_range = ServeArgs {
+        database: DatabaseArgs {
+            min_connections: some("101"),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(above),
+        [(
+            "DATABASE_MIN_CONNECTIONS",
+            "must not be above DATABASE_MAX_CONNECTIONS".to_owned()
+        )]
+    );
+    assert_eq!(
+        problems(out_of_range),
+        [(
+            "DATABASE_MIN_CONNECTIONS",
+            "must be an integer from 0 to 100".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn an_unparsable_acquire_ping_flag_names_its_variable() {
+    let args = ServeArgs {
+        database: DatabaseArgs {
+            test_before_acquire: some("maybe"),
+            ..valid().database
+        },
+        ..valid()
+    };
+
+    assert_eq!(
+        problems(args),
+        [(
+            "DATABASE_TEST_BEFORE_ACQUIRE",
+            "must be true or false".to_owned()
         )]
     );
 }
@@ -617,7 +694,7 @@ type Mutator = fn(&mut ServeArgs);
 
 /// One row per variable of `ServeArgs`: the variable, a way to make it the only problem, and the
 /// variable that the problem names.
-const FIELDS: [(&str, Mutator, &str); 14] = [
+const FIELDS: [(&str, Mutator, &str); 16] = [
     ("APP_ENV", |a| a.app_env = some("x"), "APP_ENV"),
     ("APP_HOST", |a| a.app_host = some("x"), "APP_HOST"),
     ("APP_PORT", |a| a.app_port = some("x"), "APP_PORT"),
@@ -632,6 +709,16 @@ const FIELDS: [(&str, Mutator, &str); 14] = [
         "DATABASE_MAX_CONNECTIONS",
         |a| a.database.max_connections = some("x"),
         "DATABASE_MAX_CONNECTIONS",
+    ),
+    (
+        "DATABASE_MIN_CONNECTIONS",
+        |a| a.database.min_connections = some("x"),
+        "DATABASE_MIN_CONNECTIONS",
+    ),
+    (
+        "DATABASE_TEST_BEFORE_ACQUIRE",
+        |a| a.database.test_before_acquire = some("x"),
+        "DATABASE_TEST_BEFORE_ACQUIRE",
     ),
     (
         "DATABASE_ACQUIRE_TIMEOUT",
@@ -1430,6 +1517,7 @@ fn a_command_that_reads_only_the_database_gets_its_settings_or_the_problems() {
         max_connections: Some("7".to_owned()),
         acquire_timeout: Some("3s".to_owned()),
         statement_timeout: Some("9s".to_owned()),
+        ..DatabaseArgs::default()
     })
     .unwrap();
 

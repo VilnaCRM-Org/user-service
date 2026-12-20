@@ -229,6 +229,21 @@ pub struct DatabaseArgs {
         hide_env_values = true
     )]
     pub max_connections: Option<String>,
+    /// Connections the pool keeps open when idle, 0 to the maximum (default 0).
+    #[arg(
+        long = "database-min-connections",
+        env = "DATABASE_MIN_CONNECTIONS",
+        hide_env_values = true
+    )]
+    pub min_connections: Option<String>,
+    /// Whether the pool pings an idle connection before it hands it out, `true` or `false`
+    /// (default `true`).
+    #[arg(
+        long = "database-test-before-acquire",
+        env = "DATABASE_TEST_BEFORE_ACQUIRE",
+        hide_env_values = true
+    )]
+    pub test_before_acquire: Option<String>,
     /// How long a caller waits for a free connection (default 2s).
     #[arg(
         long = "database-acquire-timeout",
