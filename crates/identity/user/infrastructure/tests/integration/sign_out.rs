@@ -258,7 +258,7 @@ async fn a_user_id_that_is_not_the_canonical_uuid_text_names_no_account_and_does
             .await
             .unwrap();
     }
-    assert!(revoker.seen().is_empty());
+    assert_eq!(revoker.seen(), Vec::<String>::new());
 
     sign_out
         .sign_out_all(&canonical, at(20), RevocationReason::UserInitiated, &|_| {
