@@ -404,7 +404,7 @@ What to do with the numbers: `dead_pct` above 20% on `outbox_messages` or `mail_
 
 #### Partitioning: not warranted
 
-On the seeded volumes the largest churn table, `password_reset_tokens`, holds 5M rows (1.9 GB) and is cleared at 6.6 ms per 1000 rows; the outbox at 100 events per second with 14 days of retention is about 120M rows, which batched deletes plus the settings above handle. A BRIN index on `outbox_messages (occurred_at, published_at)` was tried and rejected: the reaper batch went from 1.3 ms to 71 ms because the `published_at < cutoff LIMIT` pick with `SKIP LOCKED` cannot use it.
+On the seeded volumes the largest churn table, `password_reset_tokens`, holds 5M rows (1.9 GB) and is cleared at 6.6 ms per 1000 rows; the outbox at 100 events per second with 14 days of retention is about 120M rows, which batched deletes plus the settings above handle. A block-range index on `outbox_messages (occurred_at, published_at)` was tried and rejected: the reaper batch went from 1.3 ms to 71 ms because the `published_at < cutoff LIMIT` pick with `SKIP LOCKED` cannot use it.
 
 Revisit partitioning when a churn table passes about 100M rows, daily churn passes about 20M rows, vacuum cannot keep `n_dead_tup` under about 20% of the table, or the reaper regularly misses its 5-minute slot. The design then is to partition `outbox_messages` and `processed_messages` by day and drop partitions instead of deleting rows; the unique `(id, event_type)` key would have to include the partition key, which is a design change and not a tuning step. The review behind these numbers is `specs/621-rust-rewrite/dba-review.md`.
 
