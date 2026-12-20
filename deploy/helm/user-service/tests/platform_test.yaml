@@ -110,7 +110,7 @@ tests:
           value: starttls
       - equal:
           path: data.SMTP_PORT
-          value: "587"
+          value: '587'
       - equal:
           path: data.FEATURE_FLAGS_OFREP_URL
           value: http://flags.flags.svc:1031
