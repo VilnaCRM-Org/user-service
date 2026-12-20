@@ -614,3 +614,181 @@ async fn parallel_rotations_of_two_active_tokens_of_one_session_never_deadlock(
         }
     }
 }
+
+/// What a revocation that races a rotation must leave: the session revoked, no token of it active
+/// and, when the rotation lost to the revocation, no successor stored.
+async fn assert_revoked_whatever_the_rotation_did(
+    store: &PgSessionStore,
+    session_id: &str,
+    rotation_won: bool,
+) {
+    let stored_session = store
+        .find_session(session_id, at(100))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        stored_session.revoked_at.is_some(),
+        "{session_id}: the session is revoked"
+    );
+    let stored = store.refresh_tokens_of_session(session_id).await.unwrap();
+    assert!(
+        stored
+            .iter()
+            .all(|stored| stored.revoked_at.is_some() || stored.rotated_at.is_some()),
+        "{session_id}: no token stays active after the revocation"
+    );
+    let expected = if rotation_won { 2 } else { 1 };
+    assert_eq!(
+        stored.len(),
+        expected,
+        "{session_id}: a successor is stored only when the rotation won"
+    );
+}
+
+/// A sign-out of one session and a refresh of the same session used to take the rows in opposite
+/// orders (the tokens, then the session, against the session, then the tokens), which PostgreSQL
+/// ends with a deadlock error (40P01) for one of them.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_sign_out_racing_a_rotation_of_the_same_session_never_deadlocks(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const SESSIONS: usize = 20;
+    const ROUNDS: usize = 10;
+    let store = PgSessionStore::new(busy_pool(options, connect).await);
+
+    for round in 0..ROUNDS {
+        let mut tasks = tokio::task::JoinSet::new();
+        for index in 0..SESSIONS {
+            let session_id = format!("s{round}-{index}");
+            let session_index = round.saturating_mul(SESSIONS).saturating_add(index);
+            store
+                .insert_session(&session(&session_id, "u1"))
+                .await
+                .unwrap();
+            let old = numbered(
+                &format!("{session_id}-old"),
+                &session_id,
+                number_of(session_index, 0),
+            );
+            store.insert_refresh_token(&old).await.unwrap();
+            let successor = numbered(
+                &format!("{session_id}-new"),
+                &session_id,
+                number_of(session_index, 2),
+            );
+            let rotating = store.clone();
+            let rotating_session = session_id.clone();
+            tasks.spawn(async move {
+                let won = rotating
+                    .rotate_refresh_token(&old.token_hash, &successor, at(100))
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("the rotation of {rotating_session} failed (deadlock?)")
+                    });
+                (rotating_session, Some(won))
+            });
+            let revoking = store.clone();
+            tasks.spawn(async move {
+                revoking
+                    .revoke_session_and_tokens(&session_id, at(100), RevocationReason::Logout)
+                    .await
+                    .unwrap_or_else(|_| panic!("the sign-out of {session_id} failed (deadlock?)"));
+                (session_id, None)
+            });
+        }
+        let mut won = std::collections::BTreeMap::<String, bool>::new();
+        for (session, outcome) in tasks.join_all().await {
+            if let Some(outcome) = outcome {
+                won.insert(session, outcome);
+            }
+        }
+        for (session, won) in won {
+            assert_revoked_whatever_the_rotation_did(&store, &session, won).await;
+        }
+    }
+}
+
+/// A sign-out of every session of a user (which an account deletion, a password change and the
+/// enabling of a second factor share) racing a refresh. The session that the revocation spares is
+/// left exactly as it was.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_sign_out_of_all_sessions_racing_a_rotation_never_deadlocks(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const USERS: usize = 20;
+    const ROUNDS: usize = 10;
+    let store = PgSessionStore::new(busy_pool(options, connect).await);
+
+    for round in 0..ROUNDS {
+        let mut tasks = tokio::task::JoinSet::new();
+        for index in 0..USERS {
+            let user = format!("u{round}-{index}");
+            let target = format!("s{round}-{index}-target");
+            let spared = format!("s{round}-{index}-spared");
+            let user_index = round.saturating_mul(USERS).saturating_add(index);
+            for session_id in [&target, &spared] {
+                store
+                    .insert_session(&session(session_id, &user))
+                    .await
+                    .unwrap();
+            }
+            let mut old = numbered(&format!("{target}-old"), &target, number_of(user_index, 0));
+            old.user_id.clone_from(&user);
+            let mut kept = numbered(&format!("{spared}-old"), &spared, number_of(user_index, 1));
+            kept.user_id.clone_from(&user);
+            store.insert_refresh_token(&old).await.unwrap();
+            store.insert_refresh_token(&kept).await.unwrap();
+            let mut successor =
+                numbered(&format!("{target}-new"), &target, number_of(user_index, 2));
+            successor.user_id.clone_from(&user);
+            let rotating = store.clone();
+            let rotating_session = target.clone();
+            tasks.spawn(async move {
+                let won = rotating
+                    .rotate_refresh_token(&old.token_hash, &successor, at(100))
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("the rotation of {rotating_session} failed (deadlock?)")
+                    });
+                (rotating_session, Some(won))
+            });
+            let revoking = store.clone();
+            tasks.spawn(async move {
+                revoking
+                    .revoke_by_user(&user, Some(&spared), at(100), RevocationReason::Logout)
+                    .await
+                    .unwrap_or_else(|_| panic!("the sign-out of {user} failed (deadlock?)"));
+                (spared, None)
+            });
+        }
+        let mut spared_sessions = Vec::new();
+        let mut won = std::collections::BTreeMap::<String, bool>::new();
+        for (session, outcome) in tasks.join_all().await {
+            match outcome {
+                Some(outcome) => {
+                    won.insert(session, outcome);
+                }
+                None => spared_sessions.push(session),
+            }
+        }
+        for (session, won) in won {
+            assert_revoked_whatever_the_rotation_did(&store, &session, won).await;
+        }
+        for session in spared_sessions {
+            let stored_session = store
+                .find_session(&session, at(100))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(stored_session.revoked_at.is_none(), "{session} is spared");
+            let stored = store.refresh_tokens_of_session(&session).await.unwrap();
+            assert!(
+                stored.iter().all(|stored| stored.revoked_at.is_none()),
+                "{session}: the tokens of the spared session stay"
+            );
+        }
+    }
+}

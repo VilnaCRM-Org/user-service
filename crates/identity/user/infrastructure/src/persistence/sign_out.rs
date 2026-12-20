@@ -7,12 +7,11 @@ use async_trait::async_trait;
 use shared_domain::port::outbox::OutboxMessage;
 use shared_infrastructure::persistence::{UnitOfWork, outbox};
 use sqlx::PgPool;
-use time::OffsetDateTime;
 use user_domain::session::sign_out::AllSessionsEvents;
 use user_domain::session::{RevocationReason, RevokedCount, SessionSignOut, SignOutError};
 
 use super::credentials_revocation::CredentialsRevocation;
-use super::sessions::{REVOKE_SESSION_AND_TOKENS, revoke_on, store_failed};
+use super::sessions::{revoke_on, revoke_session_on, store_failed};
 
 /// Signs out over PostgreSQL.
 #[derive(Debug, Clone)]
@@ -46,17 +45,8 @@ impl PgSessionSignOut {
         outbox: &[OutboxMessage],
     ) -> Result<bool, sqlx::Error> {
         let mut work = UnitOfWork::begin(&self.pool).await?;
-        let exists = sqlx::query("SELECT 1 FROM auth_sessions WHERE id = $1")
-            .bind(session_id)
-            .fetch_optional(&mut *work.connection())
-            .await?
-            .is_some();
-        sqlx::query(REVOKE_SESSION_AND_TOKENS)
-            .bind(session_id)
-            .bind(OffsetDateTime::from(at))
-            .bind(RevocationReason::Logout.as_str())
-            .execute(&mut *work.connection())
-            .await?;
+        let exists =
+            revoke_session_on(work.connection(), session_id, at, RevocationReason::Logout).await?;
         if exists {
             outbox::append(work.connection(), outbox).await?;
         }
