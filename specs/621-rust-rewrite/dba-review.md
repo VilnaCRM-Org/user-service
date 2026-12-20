@@ -17,7 +17,7 @@ A database administrator's review of the Rust user-service: the connection path,
 
 The schema is sound: timestamps are `timestamptz`, ids are UUIDv7, statuses carry `CHECK` constraints, every guard is a single conditional statement, and every per-user table has a `user_id`-leading index. The problems were in how statements meet the types, and in the connection path.
 
-1. **One critical defect, fixed.** Token-hash lookups bound `text` against `CHAR(64)` columns, so the primary key could not serve them. A public password-reset endpoint cost a 0.5 s parallel scan of a 750 MB table per guessed token, and the mail relay paid 2.8 s per password-reset mail. After the fix, 0.03 to 0.3 ms. One call site (`confirmations.rs`) is owned by another session and still open in this branch.
+1. **One critical defect, fixed.** Token-hash lookups bound `text` against `CHAR(64)` columns, so the primary key could not serve them. A public password-reset endpoint cost a 0.5 s parallel scan of a 750 MB table per guessed token, and the mail relay paid 2.8 s per password-reset mail. After the fix, 0.03 to 0.3 ms. One call site (`confirmations.rs`) is owned by the optimization session; its fix is in that session's branch and arrives with the merge before push.
 2. **`users.id::text = …` scanned the whole users table** on sign-out-all and in four currency joins (84 to 115 ms at 1M rows). Fixed with a guarded uuid comparison that keeps the old semantics for malformed ids.
 3. **The connection path had no budget.** Defaults of ten connections per role reach about 150 clients against an assumed `max_client_conn` of 100. The chart now sets a pool size per role (64 clients in steady state, 82 on a rollout), and the compose pooler fails a saturated queue after 5 s instead of 120 s.
 4. **Churn tables had no fillfactor and the default autovacuum.** Mail claims and refresh-token rotations were 0% HOT; at fillfactor 85 they are 87% and 78%. Autovacuum no longer waits for a fifth of a 5M-row table (1M dead tuples) to die.
@@ -35,7 +35,7 @@ Owner column: **this session** means a commit of this branch; **pool & delete ow
 | C1b | Critical | The same trap inside the mail relay's currency check, once per mail | password-reset currency join 2,825 → 0.12; email-change currency join 2,006 → 0.34 (nested loop over `users_pkey` → pkey lookup, seeded 1M users) | As C1, plus H1 | b0c7dbc3, e4306809 (this session) |
 | H1 | High | `users.id::text = <varchar or $1>` casts the PK of 1M rows | sign-out user lookup 115 → 0.054 (Parallel Seq Scan → `users_pkey`); password-reset currency 14.9 → 0.17; email-change cancel currency 81.6 → 0.11 | `users.id = (CASE WHEN <text> ~ '<canonical uuid>' THEN <text>::uuid END)`: identical behaviour for malformed values, no `22P02` | e4306809 (this session) |
 | H2 | High | `OR` of an indexed column and `IN (subquery)` in revoke-by-user forces a seq scan | session revoke-by-user 279 → 5.4 (seq scan of 1.5M refresh tokens → index); OAuth user refresh revoke 147 → 1.1; user+client 104 → 0.31. Client-wide revoke 1,158 → 3,178: do not rewrite | `UNION` of two index-served selects inside `IN` (the rewrite is in the findings; client-wide revocation should be batched instead) | routed to pool & delete owner; the other session owns and fixes it; this branch still has the `OR` form |
-| H3 | High | Outbox relay holds a transaction with `FOR UPDATE` across the Kafka publish: a stall pins the xmin horizon and blocks vacuum | Static (no broker in the bench); the code is `outbox.rs` `select … FOR UPDATE` then `publisher.publish().await` per row | Owner decision of 2026-12-20: leased claim | owner decision; see the relay section |
+| H3 | High | Outbox relay holds a transaction with `FOR UPDATE` across the Kafka publish: a stall pins the xmin horizon and blocks vacuum | Static before the fix. After: no idle-in-transaction backend, `backend_xid`/`backend_xmin` NULL during an 18 s broker stall; claim 4.2 ms, selection 3.7 → 0.57 ms | Leased claim (owner decision of 2026-12-20); see the relay section | fixed: 804ceaeb |
 | H4 | High (assumed) | The production Pooler may drop the `options` startup parameter and leave `statement_timeout` at 0 | Compose honours it (`SHOW statement_timeout` = 1500ms through the pooler); the prod Pooler is not in the repository | Pooler parameters and the deploy smoke check in `docs/operations.md` | documented, ab97e197 (this session); platform owner must apply |
 | H5 | High | No connection budget: defaults of 10 per role against an assumed `max_client_conn` 100 | 110 clients steady, 150 on a rollout surge (assumed CloudNativePG defaults); now 64 and 82 | `database.maxConnections` per role in the chart, Pooler sizing in the docs | 24ea70fe, ab97e197 (this session) |
 | H6 | High | `lock_timeout` and `idle_in_transaction_session_timeout` are set nowhere; `options` carried them to the compose pooler as `FATAL: unsupported startup parameter` | Live on PgBouncer 1.26.2 before the change | Pooler tracks them now in compose; server backstop documented; the pool still sends only `statement_timeout` | 24cf3a5f (this session); `pool.rs` routed to pool & delete owner |
@@ -129,7 +129,7 @@ Two consequences. The wait for a server slot happens inside PgBouncer, where sql
 
 | Table | Notes |
 | --- | --- |
-| `outbox_messages` | Five indexes: pkey, unique `(id, event_type)`, partial pending (128 kB), `occurred_at` (11 MB, serves only the admin replay), partial `published_at` (11 MB). The relay UPDATE changes `published_at`, indexed twice, so it is never HOT. No index on `record_key` (M3). |
+| `outbox_messages` | Five indexes: pkey, unique `(id, event_type)`, partial pending (128 kB), `occurred_at` (11 MB, serves only the admin replay), partial `published_at` (11 MB). The mark UPDATE changes `published_at`, indexed twice, so it is never HOT; the claim UPDATE touches only unindexed columns and can be (fillfactor 85). No index on `record_key` (M3). |
 | `processed_messages` | pkey plus `expires_at`. `finish()` updates `expires_at`, an indexed column: non-HOT, fine. |
 | `mail_deliveries` | Partial `due_idx` (144 kB) serves claims well. `settled_at` partial (17 MB). Claim and renew update only unindexed columns, so they are HOT-eligible when the page has room (hence fillfactor 85). |
 | `password_reset_tokens` | Five indexes on a 5M-row table; 1.2 GB of its 1.9 GB is indexes. |
@@ -259,7 +259,7 @@ Keep `idx_passkey_challenges_user_purpose`, `idx_users_email` (until the sign-in
 
 ## Routed items
 
-These belong to other owners. The recommendations are written down here; this branch does not change them.
+These belong to other owners. The recommendations are written down here; this branch does not change them. Each routed fix is owned by and fixed in the optimization session's branch and arrives with the merge before push.
 
 | Area | Recommendation | Evidence |
 | --- | --- | --- |
@@ -275,7 +275,46 @@ These belong to other owners. The recommendations are written down here; this br
 
 ## Outbox relay: leased claim (owner decision of 2026-12-20, relayed by the orchestrator)
 
-<!-- relay-section -->
+### The problem
+
+The relay read its batch with `SELECT … ORDER BY position LIMIT n FOR UPDATE` and kept that transaction open while it called `publisher.publish().await` for each row. A broker stall left a backend `idle in transaction` for as long as the publish timeouts added up. That backend held its row locks and one PgBouncer server connection, and because a transaction that has written (`FOR UPDATE` takes an xid) has a `backend_xid` and a snapshot, it pinned the xmin horizon of the whole database: no vacuum could remove a dead tuple of any table (`auth_sessions`, the token tables, the outbox itself) until the stall ended. Finding H3 recorded this statically, because the bench had no broker. The lock had no `SKIP LOCKED`, so a second relay waited behind the first; that was how the order of one user's events was kept.
+
+### The decision
+
+Owner decision of 2026-12-20, relayed by the orchestrator: replace the held transaction with a **leased claim**. It is commit `804ceaeb` (ADR [0013](../../docs/adr/0013-leased-claim-outbox-relay.md); 17 files: the relay, the store and its port, the configuration rule, two migrations and the tests).
+
+### Claim, publish, mark
+
+- **Claim.** One `UPDATE` (one short implicit transaction) sets `claim_token` (a new UUID per claim) and `claimed_until = now() + OUTBOX_LEASE_MS` on up to `OUTBOX_BATCH_SIZE` rows. The rows come from `WHERE position = ANY(ARRAY(SELECT candidate.position … WHERE published_at IS NULL AND (claimed_until IS NULL OR claimed_until < now()) AND NOT EXISTS (SELECT 1 … earlier … earlier.record_key = candidate.record_key AND earlier.position < candidate.position AND earlier.published_at IS NULL) ORDER BY candidate.position LIMIT $n FOR UPDATE SKIP LOCKED))`. The sub-select runs once, so `SKIP LOCKED` locks exactly the rows that are updated, and concurrent relays take disjoint rows.
+- **Publish.** In order of position, through the idempotent producer, with no transaction and no pooled connection. A batch stops when the lease left no longer covers one more publish.
+- **Lease.** `OUTBOX_LEASE_MS` defaults to 30000 and must exceed `KAFKA_DELIVERY_TIMEOUT_MS` (default 5000); `0` is rejected, and `serve`, `check-config` and every worker check the rule.
+- **Mark.** One `UPDATE` sets `published_at` on the acknowledged rows (`CASE WHEN position = ANY($acknowledged)`) and clears the claim on the rest, with `WHERE position = ANY($claimed) AND claim_token = $token AND claimed_until = $until AND published_at IS NULL`. The token guard means a relay that stalled past its lease, and whose rows another relay claimed, matches nothing: it reports them as not marked (`user_service_outbox_publish_failures_total{reason="lease_lost"}` and a warning) and the other relay publishes them.
+- **Per-key order** is a property of the claim, not of a lock: a row is claimable only when no earlier unpublished row of the same `record_key` exists, claimed or not. Rows of one key leave one at a time, in order, whatever the number of relays; a batch holds at most one row per key, so the relay asks again at once after a batch that published something.
+
+### The index and the numbers
+
+Migration `20271221005100` builds `outbox_messages_unsent_key_idx (record_key, position) WHERE published_at IS NULL` with `CREATE INDEX CONCURRENTLY` (a `-- no-transaction` file, one statement). It holds only the unpublished rows, so it stays as small as the backlog, and the guard is one probe per candidate. Migration `20271221005000` adds the two nullable columns; nothing is rewritten. PostgreSQL 19.0, 500,000 rows, 1% unsent (evidence `outbox-lease.txt`):
+
+| Statement | Before the index | After | Note |
+| --- | --- | --- | --- |
+| Whole claim (100 rows) | 8.8 ms | 4.2 ms | claim columns present, guard probes the new index |
+| Row selection of the claim | 3.7 ms | 0.57 ms | |
+| Mark (100 rows, 90 acknowledged) | n/a | about 2 ms | driven through the primary key by the claimed positions |
+| Worst case: 30,000 unsent rows of one key at the head of the backlog | 587 ms | 223 ms | every later row needs a probe; a single key does not produce such a run in practice |
+
+The old relay query (`SELECT … FOR UPDATE`, 0.19 ms) was cheaper per statement; what it cost was the transaction held across the publish. The claim adds two writes per row, so `outbox_messages` also gets `fillfactor = 85` (b0c121c5): the claim touches only unindexed columns and can be HOT, the mark sets `published_at` (used by the partial indexes) and cannot; measured 2.3% HOT at fillfactor 100 against 11.7% at 85 over 100k rows (`outbox-fillfactor.txt`).
+
+### Evidence under a Kafka stall
+
+Evidence `outbox-kafka-stall.txt`: the compose database, Kafka 4.3.1 single node, `service outbox-relay` with `OUTBOX_BATCH_SIZE=20`, `OUTBOX_LEASE_MS=10000` and `KAFKA_DELIVERY_TIMEOUT_MS=3000`. The broker container was paused for 18 s (15:03:24 to 15:03:42) while 60 rows arrived. In every sample of `pg_stat_activity` the relay backend was `idle` with `backend_xid` and `backend_xmin` NULL, and no backend was idle in transaction. Publish failures were counted (`reason="broker"` 5). After the resume, 90 of 90 rows were published; the topic held 91 records for 90 distinct event ids, so **one duplicate**: delivery is at least once, and per-key order held for every key. The previous pattern, emulated in psql with the same statements, showed one idle-in-transaction backend with a `backend_xid` for the same wait (the old binary was not run).
+
+### Duplicates and consumers
+
+A duplicate appears when a relay publishes and loses its lease before the mark, or the process dies between the acknowledgement and the mark. Within this service every consumer deduplicates on `(event_id, event_type)` through `processed_messages`: `crates/shared/application/src/consumer/worker.rs` claims each message in that log before it runs a handler. The external notification-service reads the `notifications` topic; its side could not be verified here. Its ADR 0017 (at least once, client-side deduplication) says it deduplicates by envelope `id`. That holds only if a row published again carries the **identical envelope id and a byte-identical payload**. It does: the envelope (`id`, `type`, `occurredAt`, `data`) is built once when the row is appended, the notification id is the UUID v5 of `<event id>|<type>`, the relay builds the record from the stored row (key, payload, and the `x-event-id` and `x-event-type` headers from the stored id and type) and generates no uuid or timestamp at publish time. The integration test `a_row_published_again_after_its_lease_ran_out_carries_the_identical_envelope_id_and_bytes` (`crates/shared/infrastructure/tests/integration/outbox.rs`) guards it: the first relay publishes and loses its lease, a second relay claims and publishes the row again, and the two records are equal in key, headers and payload.
+
+### The mail relay
+
+The mail relay holds no lock across the SMTP call: it claims `mail_deliveries` with a lease (`FOR UPDATE SKIP LOCKED` in a short statement) and sends outside any transaction, so it never pinned the horizon. Only the outbox relay did.
 
 ## Open items needing an owner decision
 
@@ -292,7 +331,7 @@ These belong to other owners. The recommendations are written down here; this br
 
 ## Appendix A: the 76-statement inventory
 
-Custom = what production does today. Generic = what a statement cache would do. "After" is the measured rewrite or index candidate; where a row says routed or owner decision, the rewrite was measured but is not in this branch. Rows without an "after" had no issue to fix. Plans are the first scan node of the custom plan.
+Custom = what production does today. Generic = what a statement cache would do. "After" is the measured rewrite or index candidate; where a row says routed or owner decision, the rewrite was measured; the routed fix is owned by and fixed in the optimization session's branch and arrives with the merge before push. Rows without an "after" had no issue to fix. Plans are the first scan node of the custom plan.
 
 | Statement | Before custom / generic (ms) | Plan before (custom) | After custom / generic (ms) | Status |
 | --- | --- | --- | --- | --- |
