@@ -129,7 +129,7 @@ pub struct Adapters {
     pub verifier: Arc<dyn AccessTokenVerifier>,
     /// The buckets of the in-app rate limiters; `None` leaves every request unlimited.
     pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
-    /// The users, behind their read cache.
+    /// The users, read from the database and written with the cached keys forgotten.
     pub users: Arc<dyn UserRepository>,
     /// The connection pool of the repositories; `None` leaves the routes that need the database
     /// answering 503.
@@ -205,12 +205,16 @@ pub fn password_hasher(config: &Config) -> Arc<dyn PasswordHasher> {
 
 /// The Argon2id hasher with the parameters of the environment.
 #[must_use]
-pub const fn argon2_hasher(config: &Config) -> Argon2PasswordHasher {
-    Argon2PasswordHasher::with_params(
+pub fn argon2_hasher(config: &Config) -> Argon2PasswordHasher {
+    let hasher = Argon2PasswordHasher::with_params(
         config.auth.password_hash_memory_kib,
         config.auth.password_hash_iterations,
         config.auth.password_hash_parallelism,
-    )
+    );
+    match usize::try_from(config.auth.password_hash_max_waiters) {
+        Ok(waiters) if waiters > 0 => hasher.with_max_waiters(waiters),
+        _ => hasher,
+    }
 }
 
 /// The Valkey client of `url` with the timeouts of the configuration.
@@ -404,6 +408,14 @@ fn register_commands(
         .register::<ConfirmPasswordReset, _>(confirm_password_reset)?)
 }
 
+/// The permits of the avatar decodes: one per unit of parallelism of the machine, so that the
+/// decodes that run at once never exceed the cores that can run them, and the uploads over that
+/// wait for a permit.
+fn decode_permits() -> Arc<tokio::sync::Semaphore> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    Arc::new(tokio::sync::Semaphore::new(cores))
+}
+
 /// Registers the handlers of the avatar uploads and removals.
 ///
 /// # Errors
@@ -418,6 +430,7 @@ fn register_avatar_commands(
         processor: Arc::clone(&adapters.avatars.processor),
         store: Arc::clone(&adapters.avatars.store),
         ids: Arc::clone(&adapters.uuid_generator),
+        decodes: decode_permits(),
     });
     let remove = RemoveAvatarHandler::new(RemoveAvatarPorts {
         users: Arc::clone(&adapters.users),
@@ -497,6 +510,13 @@ fn register_queries(
         .register::<ListUsers, _>(ListUsersHandler::new(users.clone()))?
         .register::<MeUser, _>(MeUserHandler::new(users.clone()))?
         .register::<EmailTaken, _>(EmailTakenHandler::new(Arc::clone(repository)))?)
+}
+
+/// The users as the reads of the profile and of the session gate see them: answered from the cache,
+/// which holds no credential. Every path that judges or changes a credential uses
+/// [`Adapters::users`], which always reads the database.
+pub(crate) fn cached_reads(adapters: &Adapters) -> Arc<dyn UserRepository> {
+    Arc::new(adapters.user_cache.reading(Arc::clone(&adapters.users)))
 }
 
 /// The lookup of a confirmation token over the adapters.
@@ -654,7 +674,7 @@ fn buses(
     let commands = social_identity::register_commands(commands, adapters, config)?;
     let commands: Arc<dyn CommandBus> = Arc::new(register_avatar_commands(commands, adapters)?);
     let repository = Arc::clone(&adapters.users);
-    let reader = UserReader::new(Arc::clone(&adapters.users), avatar_urls(config));
+    let reader = UserReader::new(cached_reads(adapters), avatar_urls(config));
     let registered = register_queries(InMemoryQueryBus::new(), &reader, &repository);
     let queries = register_confirmation_queries(registered?, adapters, config)?;
     let queries = profile::register_queries(queries, &repository, adapters)?;

@@ -11,14 +11,16 @@ use shared_infrastructure::persistence::MIGRATOR;
 use shared_infrastructure::valkey::ValkeyStore;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgPool, Row as _};
+use user_domain::email_change::{EmailChangeRequest, RequestedChange};
 use user_domain::password_reset::{
     ConfirmationError, CredentialResetHook, PasswordResetConfirmation, PasswordResetConfirmer as _,
     PasswordResetStore as _, ResetTransaction, TokenRefusal,
 };
-use user_domain::session::SessionStore as _;
+use user_domain::session::{PendingTwoFactor, SessionStore as _};
 use user_domain::user::{User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::cache::keys::{email_key, id_key};
+use user_infrastructure::persistence::email_change_requests::replace_on;
 use user_infrastructure::persistence::{
     PgPasswordResetConfirmer, PgResetTransaction, PgSessionStore, PgUserRepository,
 };
@@ -181,6 +183,121 @@ async fn a_confirmation_consumes_the_token_replaces_the_password_and_revokes_the
         row.get::<Option<String>, _>("revoked_reason").as_deref(),
         Some("password_reset")
     );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn confirming_one_token_spends_every_other_outstanding_token_of_the_user(pool: PgPool) {
+    let stack = stack(&pool);
+    let owner = populated(&pool).await;
+    crate::password_reset_tokens::seed_owners(&pool).await;
+    store(&pool).issue(&issue(1, 'b')).await.unwrap();
+    crate::password_reset_tokens::seed_owners(&pool).await;
+    store(&pool).issue(&issue(2, 'c')).await.unwrap();
+
+    stack
+        .confirmer
+        .confirm(&confirmation(owner, 'a', 10), &[])
+        .await
+        .unwrap();
+
+    assert!(
+        stack
+            .confirmer
+            .find(&hash('b'))
+            .await
+            .unwrap()
+            .unwrap()
+            .is_used
+    );
+    assert!(
+        !stack
+            .confirmer
+            .find(&hash('c'))
+            .await
+            .unwrap()
+            .unwrap()
+            .is_used,
+        "the token of another user stays"
+    );
+    let error = stack
+        .confirmer
+        .confirm(&confirmation(user(1, EMAIL), 'b', 11), &[])
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        ConfirmationError::Refused(TokenRefusal::AlreadyUsed)
+    ));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_confirmation_withdraws_the_pending_email_change(pool: PgPool) {
+    let stack = stack(&pool);
+    let owner = populated(&pool).await;
+    sqlx::query("UPDATE users SET pending_email = 'new@example.com' WHERE id = $1")
+        .bind(id(1).as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let request = EmailChangeRequest::issue(
+        RequestedChange {
+            confirmation_token_hash: hash('x'),
+            cancellation_token_hash: hash('y'),
+            user_id: id(1),
+            old_email: EMAIL.to_owned(),
+            new_email: "new@example.com".to_owned(),
+        },
+        at(0),
+    );
+    let mut connection = pool.acquire().await.unwrap();
+    assert!(replace_on(&mut connection, &request).await.unwrap());
+    drop(connection);
+
+    stack
+        .confirmer
+        .confirm(&confirmation(owner, 'a', 10), &[])
+        .await
+        .unwrap();
+
+    let pending: Option<String> = sqlx::query_scalar("SELECT pending_email FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(pending, None);
+    let requests: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM email_change_requests")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(requests, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_confirmation_ends_the_pending_second_steps_of_the_user_only(pool: PgPool) {
+    let stack = stack(&pool);
+    let owner = populated(&pool).await;
+    let sessions = PgSessionStore::new(pool.clone());
+    for (step, user_id) in [("p1", id(1).to_string()), ("p2", "someone-else".to_owned())] {
+        sessions
+            .save_pending_two_factor(&PendingTwoFactor::begin(
+                step.to_owned(),
+                user_id,
+                at(1_000),
+            ))
+            .await
+            .unwrap();
+    }
+
+    stack
+        .confirmer
+        .confirm(&confirmation(owner, 'a', 10), &[])
+        .await
+        .unwrap();
+
+    let left: Vec<String> = sqlx::query_scalar("SELECT id FROM pending_two_factor")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, ["p2"]);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

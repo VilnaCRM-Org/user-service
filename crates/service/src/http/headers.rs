@@ -12,17 +12,18 @@ use axum::response::Response;
 /// Default value of `content-security-policy`; a page with its own policy sets it first.
 pub const DEFAULT_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; frame-ancestors 'none'";
 
+/// Default value of `referrer-policy`; a response that carries a code or a token sets a stricter one.
+const DEFAULT_REFERRER_POLICY: &str = "strict-origin-when-cross-origin";
 const PERMISSIONS_POLICY: HeaderName = HeaderName::from_static("permissions-policy");
 const AVATAR_PREFIX: &str = "/api/avatars/";
 
-const FIXED: [(HeaderName, &str); 5] = [
+const FIXED: [(HeaderName, &str); 4] = [
     (
         STRICT_TRANSPORT_SECURITY,
         "max-age=31536000; includeSubDomains",
     ),
     (X_CONTENT_TYPE_OPTIONS, "nosniff"),
     (X_FRAME_OPTIONS, "DENY"),
-    (REFERRER_POLICY, "strict-origin-when-cross-origin"),
     (
         PERMISSIONS_POLICY,
         "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
@@ -32,7 +33,8 @@ const FIXED: [(HeaderName, &str); 5] = [
 /// Sets the security headers, removes `Server` and makes the response uncacheable.
 ///
 /// A successful avatar serve keeps its own cache headers. The content security policy is only
-/// set when the handler gave none, so the documentation and the explorer keep their own.
+/// set when the handler gave none, so the documentation and the explorer keep their own; so is
+/// the referrer policy, so a redirect that carries an authorization code can say `no-referrer`.
 pub async fn secure_response(request: Request, next: Next) -> Response {
     let avatar = request.uri().path().starts_with(AVATAR_PREFIX);
     let mut response = next.run(request).await;
@@ -41,6 +43,9 @@ pub async fn secure_response(request: Request, next: Next) -> Response {
     for (name, value) in FIXED {
         headers.insert(name, HeaderValue::from_static(value));
     }
+    headers
+        .entry(REFERRER_POLICY)
+        .or_insert(HeaderValue::from_static(DEFAULT_REFERRER_POLICY));
     headers
         .entry(CONTENT_SECURITY_POLICY)
         .or_insert(HeaderValue::from_static(DEFAULT_CONTENT_SECURITY_POLICY));

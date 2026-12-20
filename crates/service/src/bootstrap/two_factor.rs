@@ -29,6 +29,7 @@ use user_infrastructure::totp::{RandomRecoveryCodeGenerator, RandomTotpGenerator
 
 use super::{Adapters, BootstrapError, mail_outbox};
 use crate::config::{AppEnv, Config};
+use crate::oauth_revocation::account_revocation;
 
 /// The identifier of the key that encrypts the secrets. The payloads of the PHP service have no
 /// identifier; they are migrated by re-encrypting them under this one.
@@ -107,13 +108,19 @@ impl TwoFactorPorts {
         Ok(Self {
             store: Arc::new(PgTwoFactorStore::new(pool.clone())),
             enrollment: Arc::new(PgTwoFactorEnrollment::new(pool.clone(), users.clone())),
-            profile: Arc::new(PgProfileStore::new(
-                pool.clone(),
-                users.clone(),
-                mail_outbox(config),
-                Arc::new(SystemClock),
-            )),
-            email_changes: Arc::new(PgEmailChangeRequests::new(pool, mail_outbox(config), users)),
+            profile: Arc::new(
+                PgProfileStore::new(
+                    pool.clone(),
+                    users.clone(),
+                    mail_outbox(config),
+                    Arc::new(SystemClock),
+                )
+                .with_credentials_revocation(account_revocation()),
+            ),
+            email_changes: Arc::new(
+                PgEmailChangeRequests::new(pool, mail_outbox(config), users)
+                    .with_credentials_revocation(account_revocation()),
+            ),
             cipher: secret_cipher(config)?,
         })
     }

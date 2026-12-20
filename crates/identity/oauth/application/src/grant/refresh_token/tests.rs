@@ -1,14 +1,16 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
-use oauth_domain::client::Client;
-use oauth_domain::repository::{AccessTokenRepository, OAuthStoreError, RefreshTokenRepository};
+use oauth_domain::client::{Client, ClientId};
+use oauth_domain::repository::{
+    AccessTokenRepository, CredentialsRevoker, OAuthStoreError, RefreshTokenRepository,
+};
 use oauth_domain::token::{AccessToken, RefreshToken, TokenId};
 use serde_json::{Value, json};
 use test_support::id::SequenceUuidGenerator;
 
 use super::*;
-use crate::authorize_endpoint::owner::ResourceOwner;
+use crate::authorize_endpoint::owner::{OwnerDirectoryUnavailable, ResourceOwner};
 use crate::fakes::{FakeTokens, Fault, SETTINGS, client_id, confidential, fixture, now, public};
 use crate::fakes_authorization::{
     FakeRefreshTokens, FakeSealer, REFRESH_TTL, Server, parameter, working_server,
@@ -56,6 +58,75 @@ impl AccessTokenRepository for AccessStore {
 
     async fn clear_expired(&self) -> Result<u64, OAuthStoreError> {
         Ok(0)
+    }
+}
+
+/// Records the families that the grant revoked, and fails when told to.
+#[derive(Debug, Default)]
+struct Credentials {
+    revoked: Mutex<Vec<String>>,
+    failing: bool,
+    /// Every read of the generation of the family answers a new number: a revocation of the
+    /// family ran between two reads.
+    drifting: bool,
+    reads: Mutex<i64>,
+}
+
+#[async_trait::async_trait]
+impl CredentialsRevoker for Credentials {
+    async fn revoke_for_user(&self, _user_identifier: &str) -> Result<(), OAuthStoreError> {
+        Err(OAuthStoreError)
+    }
+
+    async fn revoke_for_client(&self, _client: &ClientId) -> Result<(), OAuthStoreError> {
+        Err(OAuthStoreError)
+    }
+
+    async fn revoke_for_user_and_client(
+        &self,
+        user_identifier: &str,
+        client: &ClientId,
+    ) -> Result<(), OAuthStoreError> {
+        self.revoked
+            .lock()
+            .unwrap()
+            .push(format!("{user_identifier} at {client}"));
+        if self.failing {
+            return Err(OAuthStoreError);
+        }
+        Ok(())
+    }
+
+    async fn family_generation(
+        &self,
+        _user_identifier: &str,
+        _client: &ClientId,
+    ) -> Result<i64, OAuthStoreError> {
+        if self.failing {
+            return Err(OAuthStoreError);
+        }
+        let mut reads = self.reads.lock().unwrap();
+        if self.drifting {
+            *reads = reads.saturating_add(1);
+        }
+        Ok(*reads)
+    }
+}
+
+/// The accounts of the owners: only the one named is present, or the directory fails.
+#[derive(Debug)]
+struct Directory {
+    present: Option<&'static str>,
+    failing: bool,
+}
+
+#[async_trait::async_trait]
+impl OwnerDirectory for Directory {
+    async fn has_account(&self, identifier: &str) -> Result<bool, OwnerDirectoryUnavailable> {
+        if self.failing {
+            return Err(OwnerDirectoryUnavailable);
+        }
+        Ok(self.present == Some(identifier))
     }
 }
 
@@ -114,6 +185,10 @@ enum Break {
     AccessFind,
     AccessSave,
     Signer,
+    /// The revocation of a family fails.
+    Credentials,
+    /// A revocation of the family runs while the new tokens are stored.
+    FamilyRevokedMeanwhile,
 }
 
 /// What a test changes about the working setup.
@@ -124,12 +199,16 @@ struct Setup {
     /// The `scope` of the authorization request.
     scope: &'static str,
     broken: Break,
+    /// The directory of the owners, when it is not the one that knows `OWNER`.
+    directory: Option<Directory>,
 }
 
 struct Rig {
     server: Server,
     grant: RefreshTokenGrant,
     access: Arc<AccessStore>,
+    /// The families that the grant revoked.
+    credentials: Arc<Credentials>,
     /// The access tokens that the grant issued.
     issued: Arc<FakeTokens>,
     /// The refresh token that the authorization code was traded for.
@@ -209,14 +288,27 @@ async fn rig(clients: Vec<Client>, setup: Setup) -> Rig {
             | Break::RefreshSave
             | Break::AccessFind
             | Break::AccessSave
-            | Break::Signer => Revoke::Delegate,
+            | Break::Signer
+            | Break::Credentials
+            | Break::FamilyRevokedMeanwhile => Revoke::Delegate,
         },
+    });
+    let credentials = Arc::new(Credentials {
+        revoked: Mutex::default(),
+        failing: setup.broken == Break::Credentials,
+        drifting: setup.broken == Break::FamilyRevokedMeanwhile,
+        reads: Mutex::default(),
     });
     let grant = RefreshTokenGrant::new(RefreshTokenPorts {
         clients: Arc::clone(&grant_fixture.authenticator),
         sealer: Arc::clone(&sealer),
         refresh_tokens: Arc::<Refresh>::clone(&store),
         access_token_store: Arc::<AccessStore>::clone(&access),
+        owners: Arc::new(setup.directory.unwrap_or(Directory {
+            present: Some(OWNER),
+            failing: false,
+        })),
+        credentials: Arc::<Credentials>::clone(&credentials),
         access_tokens: Arc::clone(&grant_fixture.issuance),
         issuance: Arc::new(RefreshTokenIssuance::new(
             store,
@@ -235,6 +327,7 @@ async fn rig(clients: Vec<Client>, setup: Setup) -> Rig {
         },
         grant,
         access,
+        credentials,
         issued: Arc::clone(&grant_fixture.tokens),
     }
 }
@@ -850,4 +943,237 @@ async fn a_failing_store_is_unavailable() {
         };
         assert_eq!(result.err(), Some(expected));
     }
+}
+
+fn families(rig: &Rig) -> Vec<String> {
+    rig.credentials.revoked.lock().unwrap().clone()
+}
+
+#[tokio::test]
+async fn presenting_a_rotated_refresh_token_again_revokes_the_credentials_of_the_user_at_the_client()
+ {
+    let rig = working_rig().await;
+    rig.grant
+        .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+        .await
+        .unwrap();
+    assert_eq!(families(&rig), Vec::<String>::new());
+
+    let error = error_of(
+        rig.grant
+            .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+            .await,
+    );
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_refresh_token("Token has been revoked")
+    );
+    assert_eq!(families(&rig), [format!("{OWNER} at ClientCredId")]);
+}
+
+#[tokio::test]
+async fn a_request_that_loses_the_race_for_a_refresh_token_revokes_the_family_too() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            broken: Break::RefreshRevokeLost,
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let result = rig
+        .grant
+        .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+        .await;
+
+    assert!(result.is_err());
+    assert_eq!(families(&rig), [format!("{OWNER} at ClientCredId")]);
+}
+
+#[tokio::test]
+async fn a_refresh_token_that_is_unknown_forged_expired_or_unattributed_revokes_nothing() {
+    let rig = working_rig().await;
+    let unknown = crafted(
+        &rig,
+        &payload("ClientCredId", "never-stored", &["email"]),
+        None,
+    );
+    let malformed = crafted(
+        &rig,
+        &payload("ClientCredId", "not an id", &["email"]),
+        None,
+    );
+    let mut expired_payload = payload("ClientCredId", "expired", &["email"]);
+    expired_payload["expire_time"] = json!(1);
+    let expired = crafted(&rig, &expired_payload, Some("expired"));
+    let mut anonymous_payload = payload("ClientCredId", "anonymous", &["email"]);
+    anonymous_payload["user_id"] = Value::Null;
+    let anonymous = crafted(&rig, &anonymous_payload, Some("anonymous"));
+    rig.server
+        .refresh_tokens
+        .stored
+        .lock()
+        .unwrap()
+        .last_mut()
+        .unwrap()
+        .revoked = true;
+    let forged = "oauth-refresh-token~not json".to_owned();
+    let other_client = rig.refresh_token.clone();
+
+    for token in [unknown, malformed, expired, anonymous, forged] {
+        let result = rig
+            .grant
+            .respond(&request(&token, Some(AUTH), &json!({})))
+            .await;
+        assert!(result.is_err());
+    }
+    let result = rig
+        .grant
+        .respond(&request(&other_client, Some(OTHER_AUTH), &json!({})))
+        .await;
+
+    assert!(result.is_err());
+    assert_eq!(families(&rig), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_family_that_cannot_be_revoked_makes_the_reuse_unavailable() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            broken: Break::Credentials,
+            ..Setup::default()
+        },
+    )
+    .await;
+    rig.server.refresh_tokens.stored.lock().unwrap()[0].revoked = true;
+
+    let result = rig
+        .grant
+        .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+        .await;
+
+    assert_eq!(result.err(), Some(TokenError::Unavailable));
+}
+
+#[tokio::test]
+async fn a_token_whose_owner_changed_the_address_or_is_gone_is_refused_and_its_family_revoked() {
+    for present in [None, Some("renamed@example.com")] {
+        let rig = rig(
+            vec![confidential()],
+            Setup {
+                directory: Some(Directory {
+                    present,
+                    failing: false,
+                }),
+                ..Setup::default()
+            },
+        )
+        .await;
+
+        let error = error_of(
+            rig.grant
+                .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+                .await,
+        );
+
+        assert_eq!(error.error(), "invalid_grant");
+        assert_eq!(families(&rig), [format!("{OWNER} at ClientCredId")]);
+        assert!(tail(&rig).revoked);
+        assert!(rig.issued.saved.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_directory_that_fails_makes_the_refresh_unavailable() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            directory: Some(Directory {
+                present: None,
+                failing: true,
+            }),
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let result = rig
+        .grant
+        .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+        .await;
+
+    assert_eq!(result.err(), Some(TokenError::Unavailable));
+    assert_eq!(families(&rig), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_token_without_a_user_needs_no_owner() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            directory: Some(Directory {
+                present: None,
+                failing: true,
+            }),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let mut anonymous = payload("ClientCredId", "anonymous", &["email"]);
+    anonymous["user_id"] = Value::Null;
+    let token = crafted(&rig, &anonymous, Some("anonymous"));
+
+    let result = rig
+        .grant
+        .respond(&request(&token, Some(AUTH), &json!({})))
+        .await;
+
+    assert!(result.is_ok());
+}
+
+#[tokio::test]
+async fn a_family_revoked_while_the_new_tokens_are_stored_revokes_them_too() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            broken: Break::FamilyRevokedMeanwhile,
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let error = error_of(
+        rig.grant
+            .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+            .await,
+    );
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_refresh_token("Token has been revoked")
+    );
+    assert_eq!(families(&rig), [format!("{OWNER} at ClientCredId")]);
+}
+
+#[tokio::test]
+async fn a_generation_that_cannot_be_read_makes_the_refresh_unavailable() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            broken: Break::Credentials,
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let result = rig
+        .grant
+        .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+        .await;
+
+    assert_eq!(result.err(), Some(TokenError::Unavailable));
+    assert!(rig.issued.saved.lock().unwrap().is_empty());
 }

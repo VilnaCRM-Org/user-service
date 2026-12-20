@@ -7,7 +7,9 @@ use user_application::command::passkey_registration::{
     PasskeyRegistrationHandler, PasskeyRegistrationPorts,
 };
 use user_application::http::passkey_registration::PasskeyRegistrationState;
-use user_infrastructure::persistence::{PgPasskeyChallenges, PgPasskeyCredentials};
+use user_infrastructure::persistence::{
+    PgPasskeyChallenges, PgPasskeyCredentials, PgPasskeyEvents,
+};
 use user_infrastructure::webauthn::WebauthnPasskeys;
 
 use super::configuration;
@@ -35,7 +37,10 @@ pub(in crate::bootstrap) fn state(
     let handler = PasskeyRegistrationHandler::new(PasskeyRegistrationPorts {
         users: Arc::clone(&adapters.users),
         challenges: Arc::new(PgPasskeyChallenges::new(pool.clone())),
-        credentials: Arc::new(PgPasskeyCredentials::new(pool)),
+        credentials: Arc::new(PgPasskeyCredentials::new(pool.clone())),
+        events: Arc::new(PgPasskeyEvents::new(pool)),
+        events_topic: config.kafka.events_topic.clone(),
+        audit: Arc::clone(&adapters.audit),
         verifier: Arc::new(verifier),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),

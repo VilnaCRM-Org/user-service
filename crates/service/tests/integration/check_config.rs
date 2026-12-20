@@ -161,6 +161,101 @@ fn production_refuses_an_empty_or_development_secret_and_never_prints_it(
 }
 
 #[rstest]
+#[case::short_app_secret(
+    "APP_SECRET",
+    "0123456789012345678901234567890",
+    "must be at least 32 bytes long in prod"
+)]
+#[case::short_oauth_key(
+    "OAUTH_ENCRYPTION_KEY",
+    "0123456789012345678901234567890",
+    "must be at least 32 bytes long in prod"
+)]
+#[case::short_mail_key(
+    "MAIL_PAYLOAD_ENCRYPTION_KEY",
+    "0123456789012345678901234567890",
+    "must be at least 32 bytes long in prod"
+)]
+#[case::two_factor_not_base64(
+    "TWO_FACTOR_ENCRYPTION_KEY",
+    "integration-test-two-factor-key-not-b64",
+    "must be 32 bytes in base64 in prod"
+)]
+#[case::two_factor_wrong_length(
+    "TWO_FACTOR_ENCRYPTION_KEY",
+    "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh",
+    "must be 32 bytes in base64 in prod"
+)]
+fn production_refuses_a_weak_key_and_never_prints_it(
+    #[case] variable: &str,
+    #[case] value: &str,
+    #[case] reason: &str,
+) {
+    let scratch = Scratch::new();
+    let variables = valid_with(&[(variable, value)]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), "");
+    assert_eq!(stderr(&output), format!("{variable}: {reason}\n"));
+}
+
+#[rstest]
+#[case::jwt_private("JWT_PRIVATE_KEY_FILE", "private")]
+#[case::jwt_public("JWT_PUBLIC_KEY_FILE", "public")]
+#[case::oauth_private("OAUTH_PRIVATE_KEY_FILE", "other-private")]
+fn production_refuses_the_key_pairs_committed_for_the_tests(
+    #[case] variable: &str,
+    #[case] fixture: &str,
+) {
+    let scratch = Scratch::new();
+    let path = format!(
+        "{}/../../tests/support/fixtures/jwt/{fixture}.pem",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let variables = valid_with(&[(variable, path.as_str())]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        format!("{variable}: must not be a key pair that is committed for the tests\n")
+    );
+}
+
+#[rstest]
+#[case::substring("https://app.example.com")]
+#[case::start_only("^https://app\\.example\\.com")]
+#[case::end_only("https://app\\.example\\.com$")]
+#[case::loose_branch("^https://app\\.example\\.com$|example")]
+fn production_refuses_a_cors_pattern_that_is_not_anchored(#[case] value: &str) {
+    let scratch = Scratch::new();
+    let variables = valid_with(&[("CORS_ALLOW_ORIGIN", value)]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(2));
+    let errors = stderr(&output);
+    assert!(
+        errors.starts_with("CORS_ALLOW_ORIGIN: must be anchored"),
+        "{errors}"
+    );
+    assert_eq!(errors.lines().count(), 1);
+}
+
+#[test]
+fn production_accepts_an_anchored_cors_pattern() {
+    let scratch = Scratch::new();
+    let variables = valid_with(&[("CORS_ALLOW_ORIGIN", "^https://app\\.example\\.com$")]);
+
+    let output = scratch.run(&["check-config"], &variables);
+
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[rstest]
 #[case::empty("")]
 #[case::blank("   ")]
 fn production_refuses_the_s3_driver_without_an_endpoint(#[case] value: &str) {
@@ -269,6 +364,7 @@ fn the_help_lists_every_flag_and_never_a_value() {
         "--gateway-trusted-cidrs",
         "--health-probe-timeout",
         "--http-request-timeout",
+        "--http-header-read-timeout",
         "--http-max-body-bytes",
         "--shutdown-grace-period",
     ] {

@@ -13,7 +13,9 @@ use user_domain::session::{
     SessionStore, SessionStoreError,
 };
 use user_domain::two_factor::TwoFactorStore;
-use user_domain::user::{SavedUser, User, UserRecord, UserRepository, UserRepositoryError};
+use user_domain::user::{
+    SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError,
+};
 
 use super::{CompletePorts, CompleteTwoFactorHandler, CompleteTwoFactorRequest};
 use crate::command::sign_in::SessionPorts;
@@ -50,6 +52,9 @@ pub(crate) struct PendingSessions {
     pub(crate) failing: Option<Failing>,
     /// Another request takes the step between the lookup and the consume.
     pub(crate) taken_first: bool,
+    /// The lookup answers a stale snapshot without the attempts that parallel requests already
+    /// reserved.
+    pub(crate) stale_snapshot: bool,
 }
 
 impl PendingSessions {
@@ -175,7 +180,15 @@ impl SessionStore for PendingSessions {
         now: SystemTime,
     ) -> Result<Option<PendingTwoFactor>, SessionStoreError> {
         self.refuse(Failing::Find)?;
-        Ok(self.step(id).filter(|pending| pending.expires_at >= now))
+        Ok(self
+            .step(id)
+            .filter(|pending| pending.expires_at >= now)
+            .map(|mut pending| {
+                if self.stale_snapshot {
+                    pending.failed_attempts = 0;
+                }
+                pending
+            }))
     }
 
     async fn consume_pending_two_factor(
@@ -193,16 +206,21 @@ impl SessionStore for PendingSessions {
         Ok(steps.len() < before)
     }
 
-    async fn record_pending_failure(
+    async fn reserve_pending_attempt(
         &self,
         id: &str,
         now: SystemTime,
+        max_attempts: u32,
     ) -> Result<Option<u32>, SessionStoreError> {
         self.refuse(Failing::CountFailure)?;
         let mut steps = locked(&self.pending);
         Ok(steps
             .iter_mut()
-            .find(|pending| pending.id == id && pending.expires_at >= now)
+            .find(|pending| {
+                pending.id == id
+                    && pending.expires_at >= now
+                    && pending.failed_attempts < max_attempts
+            })
             .map(|pending| {
                 pending.record_failed_attempt();
                 pending.failed_attempts
@@ -268,6 +286,14 @@ pub(crate) struct UnavailableUsers;
 #[async_trait]
 impl UserRepository for UnavailableUsers {
     async fn save(&self, _user: &User) -> Result<SavedUser, UserRepositoryError> {
+        Err(UserRepositoryError::Unavailable)
+    }
+
+    async fn update_column(
+        &self,
+        _user: &User,
+        _column: UserColumn<'_>,
+    ) -> Result<(), UserRepositoryError> {
         Err(UserRepositoryError::Unavailable)
     }
 

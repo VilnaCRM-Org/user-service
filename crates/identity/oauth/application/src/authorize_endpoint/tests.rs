@@ -1,6 +1,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use oauth_domain::client::RedirectUri;
+use oauth_domain::grant::Grant;
 use oauth_domain::scope::Scope;
 use test_support::clock::FakeClock;
 
@@ -182,6 +183,55 @@ async fn an_unknown_or_malformed_client_is_an_invalid_client() {
 
         assert_eq!(error, OAuthError::invalid_client());
     }
+}
+
+#[tokio::test]
+async fn an_inactive_client_is_refused_like_an_unknown_one() {
+    let mut client = public_client();
+    client.active = false;
+    let server = server_of(vec![client]);
+
+    let error = error_of(
+        server
+            .endpoint
+            .authorize(&request("PublicId", ""), &owner())
+            .await,
+    );
+
+    assert_eq!(error, OAuthError::invalid_client());
+    assert_eq!(error.redirect(), None);
+    assert!(server.codes.stored.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_client_that_may_not_use_the_authorization_code_grant_is_refused() {
+    let client = public_client().with_grants(vec![Grant::ClientCredentials, Grant::RefreshToken]);
+    let server = server_of(vec![client]);
+
+    let error = error_of(
+        server
+            .endpoint
+            .authorize(&request("PublicId", ""), &owner())
+            .await,
+    );
+
+    assert_eq!(error, OAuthError::invalid_client());
+    assert_eq!(error.redirect(), None);
+    assert!(server.codes.stored.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_client_that_lists_the_authorization_code_grant_is_served() {
+    let client = confidential().with_grants(vec![Grant::AuthorizationCode]);
+    let server = server_of(vec![client]);
+
+    let uri = server
+        .endpoint
+        .authorize(&request("ClientCredId", ""), &owner())
+        .await
+        .unwrap();
+
+    assert!(uri.contains("code="), "{uri}");
 }
 
 #[tokio::test]

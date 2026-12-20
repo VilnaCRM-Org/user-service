@@ -98,7 +98,7 @@ async fn every_operation_reports_a_failed_database_as_the_store_error() {
         Err(SessionStoreError)
     );
     assert_eq!(
-        store.record_pending_failure("p", at(2)).await,
+        store.reserve_pending_attempt("p", at(2), 5).await,
         Err(SessionStoreError)
     );
     assert_eq!(

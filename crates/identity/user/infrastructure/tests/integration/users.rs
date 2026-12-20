@@ -1,7 +1,7 @@
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use user_domain::user::{User, UserRecord, UserRepository as _, UserRepositoryError};
+use user_domain::user::{User, UserColumn, UserRecord, UserRepository as _, UserRepositoryError};
 use user_infrastructure::persistence::PgUserRepository;
 
 use crate::support::{busy_pool, id, record, user};
@@ -274,4 +274,221 @@ async fn saving_with_a_database_that_is_not_there_is_unavailable() {
         users.save(&user(1, "ann@example.com")).await,
         Err(UserRepositoryError::Unavailable)
     );
+}
+
+/// The record of `n` with the secret `secret` and the replay watermark `step`.
+fn with_watermark(n: u128, secret: Option<&str>, step: Option<i64>) -> User {
+    User::restore(UserRecord {
+        two_factor_secret: secret.map(str::to_owned),
+        last_accepted_totp_timestep: step,
+        ..record(n, "watermark@example.com")
+    })
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_save_of_a_stale_copy_never_moves_the_watermark_of_the_same_secret_back(pool: PgPool) {
+    let users = PgUserRepository::new(pool);
+    users
+        .save(&with_watermark(1, Some("sealed-secret"), Some(100)))
+        .await
+        .unwrap();
+    // A second factor was accepted meanwhile: the watermark moved on in the database only.
+    users
+        .save(&with_watermark(1, Some("sealed-secret"), Some(105)))
+        .await
+        .unwrap();
+
+    users
+        .save(&with_watermark(1, Some("sealed-secret"), Some(100)))
+        .await
+        .unwrap();
+
+    let found = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    assert_eq!(found.last_accepted_totp_timestep(), Some(105));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_new_or_removed_secret_takes_the_watermark_that_is_saved_with_it(pool: PgPool) {
+    let users = PgUserRepository::new(pool);
+    users
+        .save(&with_watermark(1, Some("old-secret"), Some(105)))
+        .await
+        .unwrap();
+
+    users
+        .save(&with_watermark(1, Some("new-secret"), None))
+        .await
+        .unwrap();
+    let renewed = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    users.save(&with_watermark(1, None, None)).await.unwrap();
+    let removed = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+
+    assert_eq!(renewed.last_accepted_totp_timestep(), None);
+    assert_eq!(removed.last_accepted_totp_timestep(), None);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_avatar_write_from_an_old_copy_keeps_the_password_a_reset_wrote_since(pool: PgPool) {
+    let users = PgUserRepository::new(pool);
+    users.save(&user(1, "ann@example.com")).await.unwrap();
+    let mut stale = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    let mut reset = User::restore(stale.record().clone());
+    reset.set_password_hash("$2y$12$reset".to_owned());
+    users.save(&reset).await.unwrap();
+    stale.set_avatar(None);
+
+    users
+        .update_column(&stale, UserColumn::AvatarKey)
+        .await
+        .unwrap();
+
+    let stored = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    assert_eq!(stored.password_hash(), "$2y$12$reset");
+    assert_eq!(stored.avatar_key(), None);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_rehash_replaces_only_the_hash_it_was_computed_from(pool: PgPool) {
+    let users = PgUserRepository::new(pool);
+    users.save(&user(1, "ann@example.com")).await.unwrap();
+    let mut stale = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    let read_with = stale.password_hash().to_owned();
+    stale.upgrade_password_hash("$argon2id$rehash".to_owned());
+
+    users
+        .update_column(
+            &stale,
+            UserColumn::PasswordHash {
+                replacing: &read_with,
+            },
+        )
+        .await
+        .unwrap();
+    let rehashed = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    let mut reset = User::restore(rehashed.record().clone());
+    reset.set_password_hash("$2y$12$reset".to_owned());
+    users.save(&reset).await.unwrap();
+    users
+        .update_column(
+            &stale,
+            UserColumn::PasswordHash {
+                replacing: &read_with,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(rehashed.password_hash(), "$argon2id$rehash");
+    let stored = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    assert_eq!(stored.password_hash(), "$2y$12$reset");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_secret_write_does_not_replace_the_secret_of_an_enabled_factor(pool: PgPool) {
+    let users = PgUserRepository::new(pool);
+    users
+        .save(&with_watermark(1, Some("enabled-secret"), Some(7)))
+        .await
+        .unwrap();
+    let mut stale = with_watermark(1, Some("new-secret"), None);
+    stale.set_two_factor_secret(Some("new-secret".to_owned()));
+
+    users
+        .update_column(&stale, UserColumn::TwoFactorSecret)
+        .await
+        .unwrap();
+
+    let stored = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    assert_eq!(stored.two_factor_secret(), Some("enabled-secret"));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_secret_write_replaces_the_secret_while_the_factor_is_off(pool: PgPool) {
+    let users = PgUserRepository::new(pool);
+    let off = User::restore(UserRecord {
+        two_factor_enabled: false,
+        two_factor_secret: None,
+        last_accepted_totp_timestep: None,
+        ..record(1, "ann@example.com")
+    });
+    users.save(&off).await.unwrap();
+    let mut setup = User::restore(off.record().clone());
+    setup.set_two_factor_secret(Some("sealed".to_owned()));
+
+    users
+        .update_column(&setup, UserColumn::TwoFactorSecret)
+        .await
+        .unwrap();
+
+    let stored = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    assert_eq!(stored.two_factor_secret(), Some("sealed"));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_write_after_the_deletion_does_not_create_the_row_again(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let gone = user(1, "gone@example.com");
+    users.save(&gone).await.unwrap();
+    users.delete(&gone).await.unwrap();
+    let mut connection = pool.acquire().await.unwrap();
+
+    for column in [UserColumn::AvatarKey, UserColumn::TwoFactorSecret] {
+        users.update_column(&gone, column).await.unwrap();
+    }
+    users
+        .update_column(&gone, UserColumn::PasswordHash { replacing: "x" })
+        .await
+        .unwrap();
+    let full = users.update_on(&mut connection, &gone).await;
+
+    assert_eq!(full.unwrap_err(), UserRepositoryError::Unavailable);
+    assert!(
+        users
+            .find_by_id(&id(1).to_string())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_full_update_keeps_the_watermark_and_reports_the_previous_address(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    users
+        .save(&with_watermark(1, Some("sealed-secret"), Some(105)))
+        .await
+        .unwrap();
+    let mut connection = pool.acquire().await.unwrap();
+
+    let saved = users
+        .update_on(
+            &mut connection,
+            &with_watermark(1, Some("sealed-secret"), Some(100)),
+        )
+        .await
+        .unwrap();
+
+    let stored = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
+    assert_eq!(
+        saved.previous_email.as_deref(),
+        Some("watermark@example.com")
+    );
+    assert_eq!(stored.last_accepted_totp_timestep(), Some(105));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_column_write_fails_as_unavailable_when_the_database_does(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let ann = user(1, "ann@example.com");
+    pool.close().await;
+
+    for column in [
+        UserColumn::AvatarKey,
+        UserColumn::PasswordHash { replacing: "x" },
+        UserColumn::TwoFactorSecret,
+    ] {
+        let written = users.update_column(&ann, column).await;
+
+        assert_eq!(written.unwrap_err(), UserRepositoryError::Unavailable);
+    }
 }

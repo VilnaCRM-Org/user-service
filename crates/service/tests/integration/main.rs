@@ -29,6 +29,10 @@ mod migrations;
 #[cfg(test)]
 mod oauth_deletion;
 #[cfg(test)]
+mod oauth_refresh_race;
+#[cfg(test)]
+mod oauth_revocation;
+#[cfg(test)]
 mod oauth_token;
 #[cfg(test)]
 mod panic;
@@ -40,6 +44,8 @@ mod seed_oauth_client;
 mod seed_schemathesis;
 #[cfg(test)]
 mod serve;
+#[cfg(test)]
+mod social_reset;
 #[cfg(test)]
 mod support;
 #[cfg(test)]

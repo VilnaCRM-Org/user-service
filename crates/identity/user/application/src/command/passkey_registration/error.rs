@@ -1,6 +1,6 @@
 //! Why a passkey registration failed.
 
-use user_domain::passkey::{PasskeyError, PasskeyStoreError};
+use user_domain::passkey::{PasskeyError, PasskeyEventsFailed, PasskeyStoreError};
 use user_domain::user::UserRepositoryError;
 
 /// A registration could not be started or completed.
@@ -36,6 +36,9 @@ pub enum PasskeyRegistrationFailure {
     /// The challenge or the credential store failed.
     #[error("the passkey store failed")]
     Store(#[source] PasskeyStoreError),
+    /// The event of the registration could not be built or stored.
+    #[error("the registration event could not be stored")]
+    Events(#[source] PasskeyEventsFailed),
     /// The options of the verifier are not JSON.
     #[error("the creation options are not JSON: {0}")]
     Options(String),
@@ -56,5 +59,11 @@ impl From<PasskeyStoreError> for PasskeyRegistrationError {
 impl From<UserRepositoryError> for PasskeyRegistrationError {
     fn from(error: UserRepositoryError) -> Self {
         Self::Failed(PasskeyRegistrationFailure::Users(error))
+    }
+}
+
+impl From<PasskeyEventsFailed> for PasskeyRegistrationError {
+    fn from(error: PasskeyEventsFailed) -> Self {
+        Self::Failed(PasskeyRegistrationFailure::Events(error))
     }
 }

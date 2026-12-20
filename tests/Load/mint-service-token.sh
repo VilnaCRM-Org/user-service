@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# Print a service JWT (role ROLE_SERVICE) for the load scenarios that seed accounts through the batch endpoint.
+# Print a service access token (role ROLE_SERVICE) for the load scenarios that seed accounts through the batch endpoint.
 #
 # Usage: token="$(mint-service-token.sh)"
-# Reads: serviceToken (printed as it is when set), LOAD_TEST_PROJECT (the isolated environment whose volume
-#   `<project>_load_test_keys` holds the signing key; required when serviceToken is not set).
-# The token is signed inside the pinned openssl image of docker-compose.load_test.override.yml by
-# generate-service-token.sh, so the private key never leaves the volume.
+# Reads: serviceToken (printed as it is when set), LOAD_TEST_PROJECT (the isolated environment; required when
+#   serviceToken is not set), API_PORT (the port of the service on localhost; default LOAD_TEST_APP_PORT, else 18081), and
+#   LOAD_TEST_CLIENT_ID and LOAD_TEST_CLIENT_SECRET (default the confidential client that the seed-oauth-client
+#   service of docker-compose.load_test.override.yml creates).
+# The token is issued by the service itself through the client_credentials grant, so it has the stored record that
+# the session gate checks on every request; a token signed outside the service is refused.
 set -euo pipefail
-
-LOAD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${LOAD_DIR}/../.." && pwd)"
 
 if [[ -n "${serviceToken:-}" ]]; then
   printf '%s' "${serviceToken}"
@@ -21,11 +20,35 @@ if [[ -z "${LOAD_TEST_PROJECT:-}" ]]; then
   exit 2
 fi
 
-openssl_image="$(sed -n 's/^ *image: \(mirror.gcr.io\/alpine\/openssl:[^ ]*\).*/\1/p' "${REPO_ROOT}/docker-compose.load_test.override.yml" | head -n 1)"
-if [[ -z "${openssl_image}" ]]; then
-  echo "mint-service-token.sh: no openssl image found in docker-compose.load_test.override.yml." >&2
+port="${API_PORT:-${LOAD_TEST_APP_PORT:-18081}}"
+client_id="${LOAD_TEST_CLIENT_ID:-ID123}"
+client_secret="${LOAD_TEST_CLIENT_SECRET:-Secret1}"
+
+# The value of a form field, percent-encoded.
+form_value() {
+  local text=$1 encoded='' character index
+  for ((index = 0; index < ${#text}; index++)); do
+    character="${text:index:1}"
+    case "${character}" in
+      [A-Za-z0-9._~-]) encoded+="${character}" ;;
+      *) printf -v character '%%%02X' "'${character}"; encoded+="${character}" ;;
+    esac
+  done
+  printf '%s' "${encoded}"
+}
+
+# The isolated environment publishes the service on the loopback interface only; the form travels on stdin.
+if ! answer="$(curl --silent --show-error --fail-with-body --max-time 30 --data @- "http://localhost:${port}/api/oauth/token" <<FORM
+grant_type=client_credentials&client_id=$(form_value "${client_id}")&client_secret=$(form_value "${client_secret}")
+FORM
+)"; then
+  echo "mint-service-token.sh: the token endpoint on port ${port} refused the client_credentials grant: ${answer:-no answer}" >&2
   exit 1
 fi
 
-docker run --rm -v "${LOAD_TEST_PROJECT}_load_test_keys:/secrets:ro" \
-  -v "${LOAD_DIR}/generate-service-token.sh:/generate.sh:ro" --entrypoint sh "${openssl_image}" /generate.sh
+token="$(printf '%s' "${answer}" | sed -n 's/.*"access_token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+if [[ -z "${token}" ]]; then
+  echo "mint-service-token.sh: the token endpoint answered without an access token." >&2
+  exit 1
+fi
+printf '%s' "${token}"

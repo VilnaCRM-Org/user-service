@@ -66,3 +66,115 @@ fn the_listening_addresses_the_mode_and_the_version_are_logged() {
     assert_eq!(lines[0].field("env"), Some("test"));
     assert_eq!(lines[0].field("version"), Some(env!("CARGO_PKG_VERSION")));
 }
+
+mod connections {
+    use axum::extract::ConnectInfo;
+    use axum::routing::get;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::TcpStream;
+
+    use super::*;
+
+    const HEADER_READ_TIMEOUT: Duration = Duration::from_millis(300);
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    async fn peer(ConnectInfo(peer): ConnectInfo<SocketAddr>) -> String {
+        peer.to_string()
+    }
+
+    async fn started() -> (
+        SocketAddr,
+        watch::Sender<bool>,
+        JoinHandle<std::io::Result<()>>,
+    ) {
+        let listener = bind(IpAddr::from([127, 0, 0, 1]), 0).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, stopping) = watch::channel(false);
+        let router = axum::Router::new().route("/peer", get(peer));
+        let server = spawn_server(listener, router, HEADER_READ_TIMEOUT, stopping);
+        (address, stop, server)
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test is the client of the server it started"
+    )]
+    async fn connect(address: SocketAddr) -> std::io::Result<TcpStream> {
+        TcpStream::connect(address).await
+    }
+
+    async fn read_to_end(stream: &mut TcpStream) -> String {
+        let mut answer = Vec::new();
+        drop(
+            tokio::time::timeout(PATIENCE, stream.read_to_end(&mut answer))
+                .await
+                .expect("the server kept the connection open"),
+        );
+        String::from_utf8_lossy(&answer).into_owned()
+    }
+
+    #[tokio::test]
+    async fn a_client_that_does_not_finish_the_request_head_is_disconnected() {
+        let (address, stop, server) = started().await;
+        let mut stream = connect(address).await.unwrap();
+        stream
+            .write_all(b"GET /peer HTTP/1.1\r\nHost: localhost\r\nX-Slow: 1\r\n")
+            .await
+            .unwrap();
+        let started = tokio::time::Instant::now();
+
+        let answer = read_to_end(&mut stream).await;
+
+        assert!(started.elapsed() < PATIENCE, "{answer}");
+        assert!(
+            !answer.contains("200 OK"),
+            "an incomplete request was answered: {answer}"
+        );
+        stop.send_replace(true);
+        assert!(server.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_client_that_sends_a_complete_head_is_served_with_its_address() {
+        let (address, stop, server) = started().await;
+        let mut stream = connect(address).await.unwrap();
+        stream
+            .write_all(b"GET /peer HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let local = stream.local_addr().unwrap();
+
+        let answer = read_to_end(&mut stream).await;
+
+        assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+        assert!(answer.ends_with(&local.to_string()), "{answer}");
+        stop.send_replace(true);
+        assert!(server.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_stop_waits_for_the_connections_that_are_open() {
+        let (address, stop, server) = started().await;
+        let mut stream = connect(address).await.unwrap();
+        stream
+            .write_all(b"GET /peer HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .await
+            .unwrap();
+        let mut head = [0_u8; 15];
+        stream.read_exact(&mut head).await.unwrap();
+        assert_eq!(&head, b"HTTP/1.1 200 OK");
+
+        stop.send_replace(true);
+
+        drop(read_to_end(&mut stream).await);
+        assert!(
+            tokio::time::timeout(PATIENCE, server)
+                .await
+                .is_ok_and(|joined| joined.is_ok_and(|served| served.is_ok()))
+        );
+        assert!(
+            connect(address).await.is_err(),
+            "the listener still accepts"
+        );
+    }
+}

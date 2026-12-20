@@ -3,6 +3,13 @@
 
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use sha2::{Digest as _, Sha256};
+
+use super::avatars::AvatarsSettings;
+use super::kafka::KafkaSettings;
+use super::mail::MailSettings;
 use super::read::{Collector, Secret};
 use super::{AppEnv, Config};
 
@@ -24,22 +31,112 @@ pub const DEVELOPMENT_SECRETS: &[&str] = &[
 /// The origin the dev and test environments use when `FRONTEND_BASE_URL` is empty.
 pub const DEVELOPMENT_FRONTEND_BASE_URL: &str = "http://localhost:3000";
 
+/// The fewest bytes of an application secret or an encryption key in production.
+pub const MIN_SECRET_BYTES: usize = 32;
+
+/// The length of the key of the two-factor cipher (AES-256), in bytes.
+const TWO_FACTOR_KEY_BYTES: usize = 32;
+
+/// SHA-256 fingerprints (lower-case hexadecimal, the PEM without trailing white space) of the key
+/// pairs that are committed under `tests/support/fixtures/jwt/`. No production key may be one.
+pub const FIXTURE_KEY_FINGERPRINTS: &[&str] = &[
+    "5a7393b446b742002d4f95ce64cb32ea66b9613cec39fb5f799b98564613c8bf",
+    "3d2acc28c8bf788c05d41f7d798c2424e7e67ec138b781ce11fba9a2c0471cc5",
+    "18236471ab99e03059daaf4baef7713c438bca07dcbdab9fcb2215eb9d25022d",
+];
+
+/// What a secret must be in production besides set and not a development value.
+#[derive(Clone, Copy)]
+enum Strength {
+    /// Nothing more.
+    Any,
+    /// At least this many bytes.
+    Bytes(usize),
+    /// Base64 of exactly this many bytes.
+    Base64Key(usize),
+}
+
+impl Strength {
+    /// Why `value` is too weak, if it is.
+    fn weakness(self, value: &str) -> Option<String> {
+        match self {
+            Self::Any => None,
+            Self::Bytes(least) => (value.len() < least)
+                .then(|| format!("must be at least {least} bytes long in prod")),
+            Self::Base64Key(bytes) => (STANDARD.decode(value).map(|key| key.len()).ok()
+                != Some(bytes))
+            .then(|| format!("must be {bytes} bytes in base64 in prod")),
+        }
+    }
+}
+
 /// A secret the service cannot run without in production.
 struct Required<'a> {
     variable: &'static str,
     secret: &'a Secret,
+    strength: Strength,
+}
+
+impl<'a> Required<'a> {
+    const fn any(variable: &'static str, secret: &'a Secret) -> Self {
+        Self {
+            variable,
+            secret,
+            strength: Strength::Any,
+        }
+    }
 }
 
 /// Applies every rule of the finished configuration.
 pub(super) fn check(collector: &mut Collector, config: &mut Config) {
     frontend(collector, config);
     if config.app_env == AppEnv::Prod {
-        production_secrets(collector, config);
-        database_password(collector, config);
+        production_secrets(collector, &required_secrets(config));
+        database_password(collector, config.database.url.as_str());
         provider_base_url(collector, config);
         avatar_endpoint(collector, config);
+        fixture_keys(collector, config);
+        cors_origin(collector, &config.app.cors_allow_origin);
     }
     timeouts(collector, config);
+}
+
+/// What `outbox-relay`, `consume`, `reap`, `redrive` and `replay-outbox` hold: the same rules as
+/// `serve` for the secrets that they read.
+pub(super) fn check_worker(
+    collector: &mut Collector,
+    app_env: AppEnv,
+    database_url: &str,
+    (kafka, avatars): (&KafkaSettings, &AvatarsSettings),
+) {
+    if app_env == AppEnv::Prod {
+        let secrets: Vec<_> = kafka_secret(kafka)
+            .into_iter()
+            .chain(avatar_secret(avatars))
+            .collect();
+        production_secrets(collector, &secrets);
+        database_password(collector, database_url);
+    }
+}
+
+/// What `mail-relay` holds: the key of the payloads, the SMTP password and the database.
+pub(super) fn check_mail_worker(
+    collector: &mut Collector,
+    app_env: AppEnv,
+    database_url: &str,
+    mail: &MailSettings,
+) {
+    if app_env == AppEnv::Prod {
+        let secrets: Vec<_> = std::iter::once(Required {
+            variable: "MAIL_PAYLOAD_ENCRYPTION_KEY",
+            secret: &mail.payload_encryption_key,
+            strength: Strength::Bytes(MIN_SECRET_BYTES),
+        })
+        .chain(smtp_secret(mail))
+        .collect();
+        production_secrets(collector, &secrets);
+        database_password(collector, database_url);
+    }
 }
 
 /// `FRONTEND_BASE_URL`: an `https` origin without a path in prod; `http` is also allowed in dev
@@ -67,14 +164,16 @@ fn frontend(collector: &mut Collector, config: &mut Config) {
     }
 }
 
-fn production_secrets(collector: &mut Collector, config: &Config) {
-    for required in required_secrets(config) {
+fn production_secrets(collector: &mut Collector, secrets: &[Required<'_>]) {
+    for required in secrets {
         let value = required.secret.expose();
         if value.trim().is_empty() || DEVELOPMENT_SECRETS.contains(&value) {
             collector.reject(
                 required.variable,
                 "must be set to a production secret, not an empty or a development value",
             );
+        } else if let Some(reason) = required.strength.weakness(value) {
+            collector.reject(required.variable, reason);
         }
     }
 }
@@ -86,18 +185,22 @@ fn required_secrets(config: &Config) -> Vec<Required<'_>> {
         Required {
             variable: "APP_SECRET",
             secret: &config.app.secret,
+            strength: Strength::Bytes(MIN_SECRET_BYTES),
         },
         Required {
             variable: "OAUTH_ENCRYPTION_KEY",
             secret: &config.auth.oauth_encryption_key,
+            strength: Strength::Bytes(MIN_SECRET_BYTES),
         },
         Required {
             variable: "TWO_FACTOR_ENCRYPTION_KEY",
             secret: &config.auth.two_factor_encryption_key,
+            strength: Strength::Base64Key(TWO_FACTOR_KEY_BYTES),
         },
         Required {
             variable: "MAIL_PAYLOAD_ENCRYPTION_KEY",
             secret: &config.mail.payload_encryption_key,
+            strength: Strength::Bytes(MIN_SECRET_BYTES),
         },
     ];
     secrets.extend(integration_secrets(config));
@@ -106,22 +209,7 @@ fn required_secrets(config: &Config) -> Vec<Required<'_>> {
 
 fn integration_secrets(config: &Config) -> Vec<Required<'_>> {
     let social = &config.social;
-    [
-        (
-            !config.mail.smtp_username.is_empty(),
-            "SMTP_PASSWORD",
-            &config.mail.smtp_password,
-        ),
-        (
-            !config.kafka.sasl_mechanism.is_empty(),
-            "KAFKA_SASL_PASSWORD",
-            &config.kafka.sasl_password,
-        ),
-        (
-            !config.avatars.s3_access_key_id.is_empty(),
-            "AVATAR_S3_SECRET_ACCESS_KEY",
-            &config.avatars.s3_secret_access_key,
-        ),
+    let providers = [
         (
             !social.github_client_id.is_empty(),
             "OAUTH_GITHUB_CLIENT_SECRET",
@@ -142,16 +230,36 @@ fn integration_secrets(config: &Config) -> Vec<Required<'_>> {
             "OAUTH_TWITTER_CLIENT_SECRET",
             &social.twitter_client_secret,
         ),
-    ]
-    .into_iter()
-    .filter(|(enabled, _, _)| *enabled)
-    .map(|(_, variable, secret)| Required { variable, secret })
-    .collect()
+    ];
+    smtp_secret(&config.mail)
+        .into_iter()
+        .chain(kafka_secret(&config.kafka))
+        .chain(avatar_secret(&config.avatars))
+        .chain(
+            providers
+                .into_iter()
+                .filter(|(enabled, _, _)| *enabled)
+                .map(|(_, variable, secret)| Required::any(variable, secret)),
+        )
+        .collect()
+}
+
+fn smtp_secret(mail: &MailSettings) -> Option<Required<'_>> {
+    (!mail.smtp_username.is_empty()).then(|| Required::any("SMTP_PASSWORD", &mail.smtp_password))
+}
+
+fn kafka_secret(kafka: &KafkaSettings) -> Option<Required<'_>> {
+    (!kafka.sasl_mechanism.is_empty())
+        .then(|| Required::any("KAFKA_SASL_PASSWORD", &kafka.sasl_password))
+}
+
+fn avatar_secret(avatars: &AvatarsSettings) -> Option<Required<'_>> {
+    (!avatars.s3_access_key_id.is_empty())
+        .then(|| Required::any("AVATAR_S3_SECRET_ACCESS_KEY", &avatars.s3_secret_access_key))
 }
 
 /// The password of the database URL must not be a development value either.
-fn database_password(collector: &mut Collector, config: &Config) {
-    let url = config.database.url.as_str();
+fn database_password(collector: &mut Collector, url: &str) {
     if DEVELOPMENT_SECRETS
         .iter()
         .any(|development| url.contains(&format!(":{development}@")))
@@ -161,6 +269,75 @@ fn database_password(collector: &mut Collector, config: &Config) {
             "must not use a development password in prod",
         );
     }
+}
+
+/// The key files of production must not be the key pairs that are committed for the tests. A file
+/// that cannot be read is left to the readiness check.
+fn fixture_keys(collector: &mut Collector, config: &Config) {
+    let auth = &config.auth;
+    for (variable, path) in [
+        ("JWT_PRIVATE_KEY_FILE", &auth.jwt_private_key_file),
+        ("JWT_PUBLIC_KEY_FILE", &auth.jwt_public_key_file),
+        ("OAUTH_PRIVATE_KEY_FILE", &auth.oauth_private_key_file),
+        ("OAUTH_PUBLIC_KEY_FILE", &auth.oauth_public_key_file),
+    ] {
+        let is_fixture = std::fs::read(path)
+            .is_ok_and(|pem| FIXTURE_KEY_FINGERPRINTS.contains(&fingerprint(&pem).as_str()));
+        if is_fixture {
+            collector.reject(
+                variable,
+                "must not be a key pair that is committed for the tests",
+            );
+        }
+    }
+}
+
+/// The SHA-256 of `pem` without its trailing white space, in lower-case hexadecimal.
+#[must_use]
+pub fn fingerprint(pem: &[u8]) -> String {
+    Sha256::digest(pem.trim_ascii_end())
+        .iter()
+        .flat_map(|byte| [byte >> 4, byte & 0x0f])
+        .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
+        .collect()
+}
+
+/// `CORS_ALLOW_ORIGIN` is matched anywhere in the origin, so in prod it must be anchored at both
+/// ends and must not be an alternation of which one branch is not; the default, which matches
+/// nothing, stays valid.
+fn cors_origin(collector: &mut Collector, pattern: &str) {
+    if pattern == "(?!)" || anchored(pattern) {
+        return;
+    }
+    collector.reject(
+        "CORS_ALLOW_ORIGIN",
+        "must be anchored with ^ and $ in prod, such as ^https://app\\.example\\.com$",
+    );
+}
+
+fn anchored(pattern: &str) -> bool {
+    pattern.starts_with('^')
+        && pattern.ends_with('$')
+        && !pattern.ends_with("\\$")
+        && !has_top_level_alternation(pattern)
+}
+
+/// Whether a `|` outside every group and class splits the pattern in branches.
+fn has_top_level_alternation(pattern: &str) -> bool {
+    let (mut depth, mut in_class, mut escaped) = (0_usize, false, false);
+    for character in pattern.chars() {
+        match (escaped, in_class, character) {
+            (true, ..) => escaped = false,
+            (false, _, '\\') => escaped = true,
+            (false, true, ']') => in_class = false,
+            (false, false, '[') => in_class = true,
+            (false, false, '(') => depth = depth.saturating_add(1),
+            (false, false, ')') => depth = depth.saturating_sub(1),
+            (false, false, '|') if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// A stand-in for the social providers is for the load-test and Schemathesis stacks only.

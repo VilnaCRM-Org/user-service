@@ -30,6 +30,8 @@ use user_domain::session::{RevocationReason, RevokedCount};
 use user_domain::user::{User, UserRepositoryError, normalize_email};
 
 use super::account_removal::PgDeletionTransaction;
+use super::credentials_revocation::CredentialsRevocation;
+use super::password_reset_tokens::invalidate_for_user;
 use super::sessions::revoke_on;
 use super::users::{self, PgUserRepository};
 use crate::cache::CachedUserRepository;
@@ -194,6 +196,7 @@ pub struct PgEmailChangeRequests {
     pool: PgPool,
     mail: MailOutbox,
     cache: CachedUserRepository,
+    credentials: CredentialsRevocation,
 }
 
 impl PgEmailChangeRequests {
@@ -201,7 +204,20 @@ impl PgEmailChangeRequests {
     /// keys of a changed account.
     #[must_use]
     pub const fn new(pool: PgPool, mail: MailOutbox, cache: CachedUserRepository) -> Self {
-        Self { pool, mail, cache }
+        Self {
+            pool,
+            mail,
+            cache,
+            credentials: CredentialsRevocation::none(),
+        }
+    }
+
+    /// The store that also revokes the credentials of other contexts, which they key by the old
+    /// address, when a confirmation replaces it.
+    #[must_use]
+    pub fn with_credentials_revocation(mut self, credentials: CredentialsRevocation) -> Self {
+        self.credentials = credentials;
+        self
     }
 
     async fn find_owner(
@@ -314,23 +330,29 @@ impl PgEmailChangeRequests {
         settlement: Settlement,
     ) -> Result<RevokedCount, BoxError> {
         let revoked = if matches!(settlement, Settlement::Confirmed(_)) {
+            // The credentials of other contexts are keyed by the address that is going away.
+            self.credentials
+                .revoke(connection, locked.user.email())
+                .await?;
             locked
                 .user
                 .complete_email_change(&locked.request.new_email, claim.context);
-            revoke_on(
+            let revoked = revoke_on(
                 connection,
                 &locked.user.id().to_string(),
                 None,
                 claim.now,
                 RevocationReason::EmailChange,
             )
-            .await?
+            .await?;
+            invalidate_for_user(connection, &locked.user.id().to_string()).await?;
+            revoked
         } else {
             locked.user.cancel_email_change();
             RevokedCount::default()
         };
         PgUserRepository::new(self.pool.clone())
-            .save_on(connection, &locked.user)
+            .update_on(connection, &locked.user)
             .await?;
         Ok(revoked)
     }

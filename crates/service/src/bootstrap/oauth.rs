@@ -24,12 +24,14 @@ use oauth_application::token_endpoint::client::ClientAuthenticator;
 use oauth_application::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
 use oauth_application::token_endpoint::sealer::{OpenFailed, PayloadSealer, Purpose, SealFailed};
 use oauth_domain::repository::{
-    AccessTokenRepository, AuthorizationCodeRepository, ClientRepository, RefreshTokenRepository,
+    AccessTokenRepository, AuthorizationCodeRepository, ClientRepository, CredentialsRevoker,
+    RefreshTokenRepository,
 };
 use oauth_domain::token::AccessToken;
 use oauth_infrastructure::persistence::access_token::PgAccessTokenRepository;
 use oauth_infrastructure::persistence::authorization_code::PgAuthorizationCodeRepository;
 use oauth_infrastructure::persistence::client::PgClientRepository;
+use oauth_infrastructure::persistence::credentials_revoker::PgCredentialsRevoker;
 use oauth_infrastructure::persistence::refresh_token::PgRefreshTokenRepository;
 use oauth_infrastructure::pkce::Sha256Challenges;
 use oauth_infrastructure::secret::Sha256ClientSecrets;
@@ -43,7 +45,8 @@ use user_domain::user::UserRepository;
 
 use super::Adapters;
 use crate::config::Config;
-use crate::oauth_resource_owner::PrincipalResourceOwners;
+use crate::oauth_resource_owner::{PrincipalResourceOwners, UserOwnerDirectory};
+use crate::service_tokens::{OAuthServiceTokens, ServiceTokens, UnavailableServiceTokens};
 
 /// Signs the access tokens of the OAuth server with the access-token issuer of the service, so
 /// that the verifier of the service accepts them as tokens with the role `ROLE_SERVICE`.
@@ -153,6 +156,20 @@ pub(super) fn state_of(
     })
 }
 
+/// The judge of the service tokens over the OAuth stores; without a pool no token is vouched for.
+pub(super) fn service_tokens(adapters: &Adapters) -> Arc<dyn ServiceTokens> {
+    match &adapters.pool {
+        Some(pool) => Arc::new(OAuthServiceTokens::new(
+            Arc::new(PgAccessTokenRepository::new(
+                pool.clone(),
+                Arc::clone(&adapters.clock),
+            )),
+            Arc::new(PgClientRepository::new(pool.clone())),
+        )),
+        None => Arc::new(UnavailableServiceTokens),
+    }
+}
+
 /// The state of the OAuth routes over the pool; without a pool they answer 503.
 pub(super) fn state(dependencies: &Dependencies<'_>) -> OAuthState {
     let resource_owners = Arc::new(PrincipalResourceOwners::new(
@@ -219,6 +236,7 @@ struct Issuers {
     refresh_store: Arc<dyn RefreshTokenRepository>,
     access_tokens: Arc<AccessTokenIssuance>,
     refresh_tokens: Arc<RefreshTokenIssuance>,
+    credentials: Arc<dyn CredentialsRevoker>,
 }
 
 fn issuers(
@@ -234,6 +252,8 @@ fn issuers(
         pool.clone(),
         Arc::clone(clock),
     ));
+    let credentials: Arc<dyn CredentialsRevoker> =
+        Arc::new(PgCredentialsRevoker::new(pool.clone()));
     let refresh_store: Arc<dyn RefreshTokenRepository> =
         Arc::new(PgRefreshTokenRepository::new(pool, Arc::clone(clock)));
     let access_tokens = Arc::new(AccessTokenIssuance::new(
@@ -265,6 +285,7 @@ fn issuers(
         refresh_store,
         access_tokens,
         refresh_tokens,
+        credentials,
     }
 }
 
@@ -291,6 +312,8 @@ fn token_endpoint(
         sealer,
         refresh_tokens: issuers.refresh_store,
         access_token_store: issuers.access_store,
+        owners: Arc::new(UserOwnerDirectory::new(Arc::clone(dependencies.users))),
+        credentials: issuers.credentials,
         access_tokens: Arc::clone(&issuers.access_tokens),
         issuance: issuers.refresh_tokens,
         clock: Arc::clone(clock),

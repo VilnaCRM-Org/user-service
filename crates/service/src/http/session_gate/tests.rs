@@ -11,6 +11,18 @@ use user_domain::access_token::{Principal, ROLE_SERVICE, ROLE_USER};
 use user_domain::session::{ClientContext, RevocationReason, Session};
 
 use super::*;
+use crate::service_tokens::ServiceTokensUnavailable;
+
+/// Judges every service token the same way, or fails.
+#[derive(Debug, Clone, Copy)]
+struct Tokens(Result<bool, ServiceTokensUnavailable>);
+
+#[async_trait::async_trait]
+impl ServiceTokens for Tokens {
+    async fn is_usable(&self, _id: &str, _client: &str) -> Result<bool, ServiceTokensUnavailable> {
+        self.0
+    }
+}
 
 const NOW: u64 = 1_000;
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
@@ -59,9 +71,19 @@ async fn status_with(
     users: InMemoryUsers,
     principal: Option<Principal>,
 ) -> StatusCode {
+    status_over(sessions, users, Tokens(Ok(true)), principal).await
+}
+
+async fn status_over(
+    sessions: InMemorySessions,
+    users: InMemoryUsers,
+    tokens: Tokens,
+    principal: Option<Principal>,
+) -> StatusCode {
     let gate = SessionGate::new(
         Arc::new(sessions),
         Arc::new(users),
+        Arc::new(tokens),
         Arc::new(FakeClock::at(at(NOW))),
     );
     let app = Router::new()
@@ -96,16 +118,60 @@ async fn a_request_without_a_principal_is_let_through() {
 }
 
 #[tokio::test]
-async fn a_service_token_needs_no_session() {
-    let service = Principal::new(
+async fn a_usable_service_token_needs_no_session() {
+    assert_eq!(service_status(Tokens(Ok(true))).await, StatusCode::OK);
+}
+
+fn service() -> Principal {
+    Principal::new(
         "client".to_owned(),
         Some("token-id".to_owned()),
         vec![ROLE_SERVICE.to_owned()],
+    )
+}
+
+async fn service_status(tokens: Tokens) -> StatusCode {
+    status_over(
+        InMemorySessions::default(),
+        InMemoryUsers::new(),
+        tokens,
+        Some(service()),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_revoked_unknown_or_deactivated_service_token_is_refused() {
+    assert_eq!(
+        service_status(Tokens(Ok(false))).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_service_token_store_that_fails_refuses_the_request_with_503() {
+    assert_eq!(
+        service_status(Tokens(Err(ServiceTokensUnavailable))).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[tokio::test]
+async fn a_session_of_another_user_refuses_the_token() {
+    let sessions = InMemorySessions::default().with(session("s1"));
+    let users = InMemoryUsers::new().with(record(
+        "a7a7a7a7-9840-4235-a6da-39b8debfb220",
+        "x@example.com",
+    ));
+    let stranger = Principal::new(
+        "a7a7a7a7-9840-4235-a6da-39b8debfb220".to_owned(),
+        Some("s1".to_owned()),
+        vec![ROLE_USER.to_owned()],
     );
 
     assert_eq!(
-        status(InMemorySessions::default(), Some(service)).await,
-        StatusCode::OK
+        status_with(sessions, users, Some(stranger)).await,
+        StatusCode::UNAUTHORIZED
     );
 }
 

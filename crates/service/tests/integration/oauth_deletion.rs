@@ -28,14 +28,14 @@ use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::{PgAccountRemover, PgUserRepository};
 
 /// The instant of the test.
-fn now() -> SystemTime {
+pub(crate) fn now() -> SystemTime {
     SystemTime::UNIX_EPOCH
         .checked_add(Duration::from_hours(498_514))
         .unwrap()
 }
 
-const ANN: &str = "ann@example.com";
-const BOB: &str = "bob@example.com";
+pub(crate) const ANN: &str = "ann@example.com";
+pub(crate) const BOB: &str = "bob@example.com";
 
 fn id(text: &str) -> TokenId {
     TokenId::parse(text).unwrap()
@@ -46,7 +46,7 @@ fn later(clock: &Arc<dyn Clock>) -> SystemTime {
 }
 
 /// A user with an access token, a code and a refresh token.
-async fn issue(pool: &PgPool, clock: &Arc<dyn Clock>, suffix: &str, email: &str) {
+pub(crate) async fn issue(pool: &PgPool, clock: &Arc<dyn Clock>, suffix: &str, email: &str) {
     let client = ClientId::parse("alpha").unwrap();
     let expiry = later(clock);
     PgAccessTokenRepository::new(pool.clone(), Arc::clone(clock))
@@ -79,7 +79,7 @@ async fn issue(pool: &PgPool, clock: &Arc<dyn Clock>, suffix: &str, email: &str)
         .unwrap();
 }
 
-async fn revoked(pool: &PgPool, clock: &Arc<dyn Clock>, suffix: &str) -> [bool; 3] {
+pub(crate) async fn revoked(pool: &PgPool, clock: &Arc<dyn Clock>, suffix: &str) -> [bool; 3] {
     [
         PgAccessTokenRepository::new(pool.clone(), Arc::clone(clock))
             .find(&id(&format!("access-{suffix}")))

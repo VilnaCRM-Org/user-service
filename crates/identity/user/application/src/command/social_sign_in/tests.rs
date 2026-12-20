@@ -1,4 +1,6 @@
-use shared_domain::{AuditKind, AuditSubject};
+use std::time::Duration;
+
+use shared_domain::{AuditKind, AuditSubject, Uuid};
 use user_domain::social::{
     SocialFlowError, SocialIdentity, SocialIdentityError, SocialProvider, UnlinkedSocialIdentity,
 };
@@ -9,7 +11,7 @@ use super::doubles::{
 };
 use super::{SocialDenial, SocialOutcome, SocialSignInError};
 use crate::command::sign_in::SignedIn;
-use crate::command::sign_in::doubles::Failing;
+use crate::command::sign_in::doubles::{CountingLockout, Failing};
 use crate::command::two_factor::doubles::caller;
 
 const SUBJECT: &str = "gh-1";
@@ -206,6 +208,71 @@ async fn a_linked_account_signs_in_without_a_verified_address_and_records_its_us
     let identities = rig.identities.identities.lock().unwrap().clone();
     assert_eq!(identities.len(), 1);
     assert_ne!(identities[0].last_used_at, identities[0].created_at);
+}
+
+fn linked_known_user(lockout: CountingLockout) -> Parts {
+    let mut parts = with_known_user(github("other@example.com", false));
+    parts.lockout = lockout;
+    parts
+        .identities
+        .identities
+        .lock()
+        .unwrap()
+        .push(stored_identity(USER_ID));
+    parts
+}
+
+#[tokio::test]
+async fn a_linked_identity_of_a_locked_account_gets_no_session() {
+    let rig = linked_known_user(CountingLockout::new(0)).rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        SocialSignInError::Locked { retry_after } if retry_after == Duration::from_mins(15)
+    ));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+    assert!(rig.sessions.pending.lock().unwrap().is_empty());
+    let events = rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, AuditKind::Lockout);
+    assert_eq!(
+        events[0].subject,
+        AuditSubject::User(Uuid::parse(USER_ID).unwrap())
+    );
+}
+
+#[tokio::test]
+async fn a_locked_account_with_two_factor_gets_no_pending_step() {
+    let mut parts = linked_known_user(CountingLockout::new(0));
+    parts.users = parts.users.with(user_domain::user::UserRecord {
+        two_factor_enabled: true,
+        ..known_user()
+    });
+    let rig = parts.rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(matches!(error, SocialSignInError::Locked { .. }));
+    assert!(rig.sessions.pending.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_lockout_store_that_cannot_answer_opens_no_session() {
+    let rig = linked_known_user(CountingLockout {
+        failing: true,
+        ..CountingLockout::new(3)
+    })
+    .rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        SocialSignInError::LockoutUnavailable { .. }
+    ));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -524,7 +591,7 @@ fn debug_output_names_no_code_state_or_binding() {
 async fn a_state_store_that_is_down_fails_the_callback_closed() {
     let mut parts = github(EMAIL, true);
     parts.flows.fault = FlowFault::Consume(SocialFlowError::StateStoreUnavailable {
-        retry_after: std::time::Duration::from_secs(1),
+        retry_after: Duration::from_secs(1),
     });
     let rig = parts.rig();
 

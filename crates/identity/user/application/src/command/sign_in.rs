@@ -74,8 +74,9 @@ pub enum SignInError {
         /// How long the client should wait.
         retry_after: Duration,
     },
-    /// The lockout store cannot answer, so the sign-in is refused.
-    #[error("the sign-in cannot be decided while the lockout store is unavailable")]
+    /// The lockout store cannot answer, or too many password hashes are waiting, so the sign-in
+    /// is refused.
+    #[error("the sign-in cannot be decided while the lockout store or the hasher is unavailable")]
     Unavailable {
         /// How long the client should wait.
         retry_after: Duration,
@@ -114,9 +115,18 @@ impl From<SessionStoreError> for SignInError {
     }
 }
 
+/// How long a client is asked to wait when the queue of password hashes is full.
+const HASHER_BUSY_RETRY_AFTER: Duration = Duration::from_secs(1);
+
 impl From<HashingFailed> for SignInError {
     fn from(error: HashingFailed) -> Self {
-        Self::Failed(SignInFailure::Hashing(error))
+        if error.is_busy() {
+            Self::Unavailable {
+                retry_after: HASHER_BUSY_RETRY_AFTER,
+            }
+        } else {
+            Self::Failed(SignInFailure::Hashing(error))
+        }
     }
 }
 

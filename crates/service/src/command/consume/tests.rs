@@ -11,6 +11,7 @@ use crate::config::kafka::KafkaArgs;
 /// Worker arguments whose database and broker are not there.
 fn unreachable_args() -> WorkerArgs {
     WorkerArgs {
+        app_env: Some("test".to_owned()),
         database: DatabaseArgs {
             url: Some("postgres://app:pw@127.0.0.1:1/app".to_owned()),
             acquire_timeout: Some("100ms".to_owned()),
@@ -44,7 +45,7 @@ async fn the_subscribers_are_registered_over_the_real_adapters() {
 
     let registered = handlers(&worker, &pool, Arc::new(PrometheusMetrics::new())).unwrap();
 
-    assert_eq!(registered.len(), 12);
+    assert_eq!(registered.len(), 13);
 }
 
 #[tokio::test]

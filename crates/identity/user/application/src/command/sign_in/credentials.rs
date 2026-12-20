@@ -7,7 +7,7 @@ use shared_domain::{
 };
 use user_domain::credential::PasswordHasher;
 use user_domain::lockout::LockoutStore;
-use user_domain::user::{User, UserRepository, normalize_email};
+use user_domain::user::{User, UserColumn, UserRepository, normalize_email};
 
 use super::{SignInError, SignInRequest, unknown_subject, with_client};
 
@@ -56,7 +56,8 @@ impl Credentials {
 
     /// The account whose address and password the request holds.
     ///
-    /// A locked account is refused before the password is looked at. A wrong password or an
+    /// A locked account is refused before the password is looked at, and again after the
+    /// verification when a parallel request locked it meanwhile, whatever the password was. A wrong password or an
     /// unknown address counts as a failure and ends in 401, or in 423 when it is the failure that
     /// locks the account. A correct password forgets the failures and replaces a hash that is not
     /// in the current form.
@@ -66,13 +67,30 @@ impl Credentials {
             return Err(self.locked(&email, None, request));
         }
         let found = self.find(&email).await?;
-        match self.verify(found, &request.password).await? {
+        let verdict = self.verify(found, &request.password).await?;
+        self.settle(&email, verdict, request).await
+    }
+
+    /// Ends the check once the password is verified. The lock is read again here, because the
+    /// first read ran before the slow verification and a parallel burst may have locked the
+    /// account meanwhile: then the answer is the same 423 whatever the password was, and the lock
+    /// is neither cleared nor extended.
+    async fn settle(
+        &self,
+        email: &str,
+        verdict: Verdict,
+        request: &SignInRequest,
+    ) -> Result<User, SignInError> {
+        if self.ports.lockout.is_locked(email).await? {
+            return Err(self.locked(email, None, request));
+        }
+        match verdict {
             Verdict::Accepted(user) => {
                 let user = self.rehashed(*user, &request.password).await?;
-                self.ports.lockout.clear(&email).await?;
+                self.ports.lockout.clear(email).await?;
                 Ok(user)
             }
-            Verdict::Rejected(account) => Err(self.failed(&email, account, request).await?),
+            Verdict::Rejected(account) => Err(self.failed(email, account, request).await?),
         }
     }
 
@@ -115,8 +133,17 @@ impl Credentials {
 
     async fn rehashed(&self, mut user: User, password: &str) -> Result<User, SignInError> {
         if self.ports.passwords.needs_rehash(user.password_hash()) {
+            let replaced = user.password_hash().to_owned();
             user.upgrade_password_hash(self.ports.passwords.hash(password).await?);
-            self.ports.users.save(&user).await?;
+            self.ports
+                .users
+                .update_column(
+                    &user,
+                    UserColumn::PasswordHash {
+                        replacing: &replaced,
+                    },
+                )
+                .await?;
         }
         Ok(user)
     }

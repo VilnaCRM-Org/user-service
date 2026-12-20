@@ -15,17 +15,19 @@
 pub mod resolve;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::audit;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Uuid, UuidGenerator};
 use user_domain::access_token::Principal;
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator};
+use user_domain::lockout::{LockoutStore, LockoutStoreError};
 use user_domain::session::ClientContext;
 use user_domain::social::{
     FlowRequest, SocialFlowError, SocialFlows, SocialIdentityError, SocialIdentityRepository,
     SocialProviders, SocialUnlinkRepository, StartedFlow,
 };
-use user_domain::user::{User, UserRepository, UserRepositoryError};
+use user_domain::user::{User, UserRepository, UserRepositoryError, normalize_email};
 
 use crate::command::sign_in::session::SessionIssuer;
 use crate::command::sign_in::{SessionPorts, SessionSettings, SignInFailure, SignedIn};
@@ -120,6 +122,26 @@ pub enum SocialSignInError {
     /// The session could not be opened.
     #[error("the session could not be opened")]
     Session(#[source] SignInFailure),
+    /// The account is locked after failed sign-ins; no session is opened.
+    #[error("the account is locked")]
+    Locked {
+        /// How long the lock lasts.
+        retry_after: Duration,
+    },
+    /// The lockout store could not answer, so the sign-in cannot be decided.
+    #[error("the lockout store is unavailable")]
+    LockoutUnavailable {
+        /// How long a client should wait before it tries again.
+        retry_after: Duration,
+    },
+}
+
+impl From<LockoutStoreError> for SocialSignInError {
+    fn from(error: LockoutStoreError) -> Self {
+        Self::LockoutUnavailable {
+            retry_after: error.retry_after,
+        }
+    }
 }
 
 impl From<UserRepositoryError> for SocialSignInError {
@@ -164,6 +186,8 @@ pub struct SocialSignInPorts {
     pub clock: Arc<dyn Clock>,
     /// The identifiers of new accounts and links.
     pub ids: Arc<dyn UuidGenerator>,
+    /// The lock of the account after failed sign-ins, which a social sign-in honours too.
+    pub lockout: Arc<dyn LockoutStore>,
 }
 
 /// Signs users in with a social account.
@@ -291,8 +315,29 @@ impl SocialSignInHandler {
         let resolved = Resolver::new(&self.ports)
             .resolve(client.provider(), &profile)
             .await?;
+        self.assert_not_locked(&resolved.user, &callback.client)
+            .await?;
         let signed_in = self.finish(&resolved.user, &callback.client).await?;
         Ok(SocialOutcome::SignedIn(signed_in))
+    }
+
+    /// Refuses a locked account before a session or a pending step is opened, with the event of
+    /// a locked password sign-in.
+    async fn assert_not_locked(
+        &self,
+        user: &User,
+        client: &ClientContext,
+    ) -> Result<(), SocialSignInError> {
+        let email = normalize_email(user.email());
+        if !self.ports.lockout.is_locked(&email).await? {
+            return Ok(());
+        }
+        let event = AuditEvent::new(AuditKind::Lockout, AuditSubject::User(user.id()));
+        self.audit
+            .record(&audit::from_address(event, &client.ip_address));
+        Err(SocialSignInError::Locked {
+            retry_after: self.ports.lockout.policy().lock_duration,
+        })
     }
 
     async fn finish(

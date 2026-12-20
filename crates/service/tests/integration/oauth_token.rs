@@ -258,3 +258,87 @@ async fn bad_credentials_the_password_grant_and_unknown_grants_are_refused(pool:
         .unwrap();
     assert_eq!(stored, 0);
 }
+
+/// A service token that the token endpoint issued, and the router that checks it.
+async fn issued(pool: &PgPool) -> String {
+    seed(pool).await;
+    let (_, body) = post(
+        app(pool.clone()),
+        "application/json",
+        Some(BASIC),
+        r#"{"grant_type":"client_credentials"}"#,
+    )
+    .await;
+    body["access_token"].as_str().unwrap().to_owned()
+}
+
+async fn batch(app: Router, token: &str) -> StatusCode {
+    app.oneshot(
+        Request::post("/api/users/batch")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{\"users\":[]}"))
+            .unwrap(),
+    )
+    .await
+    .unwrap()
+    .status()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_valid_service_token_passes_the_gate_of_the_batch_endpoint(pool: PgPool) {
+    let token = issued(&pool).await;
+
+    let status = batch(app(pool), &token).await;
+
+    assert_ne!(status, StatusCode::UNAUTHORIZED);
+    assert_ne!(status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_revoked_service_token_is_refused_with_401(pool: PgPool) {
+    let token = issued(&pool).await;
+    sqlx::query("UPDATE oauth2_access_tokens SET revoked = TRUE")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(batch(app(pool), &token).await, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_service_token_whose_record_is_gone_is_refused_with_401(pool: PgPool) {
+    let token = issued(&pool).await;
+    sqlx::query("DELETE FROM oauth2_access_tokens")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(batch(app(pool), &token).await, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_token_of_a_deactivated_or_deleted_client_is_refused_with_401(pool: PgPool) {
+    let token = issued(&pool).await;
+    sqlx::query("UPDATE oauth2_clients SET active = FALSE")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let deactivated = batch(app(pool.clone()), &token).await;
+    sqlx::query("DELETE FROM oauth2_clients")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(deactivated, StatusCode::UNAUTHORIZED);
+    assert_eq!(batch(app(pool), &token).await, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_store_that_fails_answers_503_to_a_service_token(pool: PgPool) {
+    let token = issued(&pool).await;
+    let router = app(pool.clone());
+    pool.close().await;
+
+    assert_eq!(batch(router, &token).await, StatusCode::SERVICE_UNAVAILABLE);
+}

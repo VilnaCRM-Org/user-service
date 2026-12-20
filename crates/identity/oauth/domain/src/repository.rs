@@ -108,4 +108,23 @@ pub trait CredentialsRevoker: Debug + Send + Sync {
     /// Revokes the access tokens, the authorization codes and, through their access tokens, the
     /// refresh tokens of the client. A client that is not in the registry has nothing revoked.
     async fn revoke_for_client(&self, client: &ClientId) -> Result<(), OAuthStoreError>;
+
+    /// Revokes the access tokens, the authorization codes and the refresh tokens that `client`
+    /// issued to the user `user_identifier` (the e-mail of the user), and nothing of the same user
+    /// at other clients: the family of a refresh token whose reuse was detected.
+    async fn revoke_for_user_and_client(
+        &self,
+        user_identifier: &str,
+        client: &ClientId,
+    ) -> Result<(), OAuthStoreError>;
+
+    /// The generation of the family of `user_identifier` at `client`: it grows before
+    /// [`Self::revoke_for_user_and_client`] revokes anything, so a refresh that reads it before it
+    /// rotates the family and again after it stored the new tokens knows whether a revocation
+    /// ran in between, and then revokes the tokens it just stored.
+    async fn family_generation(
+        &self,
+        user_identifier: &str,
+        client: &ClientId,
+    ) -> Result<i64, OAuthStoreError>;
 }

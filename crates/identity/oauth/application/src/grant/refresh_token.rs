@@ -2,7 +2,10 @@
 //! refresh token (League's `RefreshTokenGrant::respondToAccessTokenRequest`).
 //!
 //! A refresh token is used once. Redeeming it revokes it and the access token it was issued with
-//! before the new pair is issued, so a second use of the same token answers `invalid_grant`.
+//! before the new pair is issued, so a second use of the same token answers `invalid_grant` and
+//! revokes every credential that the client issued to the user (RFC 9700 §4.14.2): the reuse of a
+//! rotated token means that a copy of it leaked. A token that is unknown, expired or forged
+//! revokes nothing, because it cannot be attributed to a user.
 //! The new token may have the scopes of the old one or fewer, never more.
 
 use std::sync::Arc;
@@ -10,13 +13,14 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use oauth_domain::client::Client;
 use oauth_domain::grant::Grant;
-use oauth_domain::repository::{AccessTokenRepository, RefreshTokenRepository};
+use oauth_domain::repository::{AccessTokenRepository, CredentialsRevoker, RefreshTokenRepository};
 use oauth_domain::scope::Scope;
 use oauth_domain::token::TokenId;
 use serde::Deserialize;
 use shared_domain::Clock;
 
 use super::GrantHandler;
+use crate::authorize_endpoint::owner::OwnerDirectory;
 use crate::token_endpoint::access_token::AccessTokenIssuance;
 use crate::token_endpoint::client::ClientAuthenticator;
 use crate::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
@@ -28,6 +32,7 @@ const CANNOT_DECRYPT: &str = "Cannot decrypt the refresh token";
 const NOT_LINKED: &str = "Token is not linked to client";
 const EXPIRED: &str = "Token has expired";
 const REVOKED: &str = "Token has been revoked";
+const OWNER_CHANGED: &str = "The resource owner of the token no longer exists";
 
 /// The payload of a sealed refresh token, as `RefreshTokenIssuance` writes it.
 #[derive(Debug, Deserialize)]
@@ -61,6 +66,12 @@ pub struct RefreshTokenPorts {
     pub refresh_tokens: Arc<dyn RefreshTokenRepository>,
     /// The store of the access tokens.
     pub access_token_store: Arc<dyn AccessTokenRepository>,
+    /// Revokes the credentials of a user at a client when a rotated refresh token is presented
+    /// again.
+    pub credentials: Arc<dyn CredentialsRevoker>,
+    /// The accounts of the resource owners: a user token is refused once its owner is gone or has
+    /// another address.
+    pub owners: Arc<dyn OwnerDirectory>,
     /// Issues the new access token.
     pub access_tokens: Arc<AccessTokenIssuance>,
     /// Issues the new refresh token.
@@ -110,8 +121,15 @@ impl RefreshTokenGrant {
         let id = TokenId::parse(&payload.refresh_token_id).map_err(|_malformed| revoked())?;
         // A token that is not stored (removed by the reaper) counts as revoked, as in the bundle.
         let stored = self.ports.refresh_tokens.find(&id).await?;
-        if stored.is_none_or(|token| token.revoked) {
-            return Err(revoked().into());
+        match stored {
+            None => return Err(revoked().into()),
+            Some(token) if token.revoked => {
+                // A stored token that was revoked is a rotated one presented again.
+                self.reuse_detected(client, payload.user_id.as_deref())
+                    .await?;
+                return Err(revoked().into());
+            }
+            Some(_) => {}
         }
         Ok(Redeemable {
             id,
@@ -119,6 +137,23 @@ impl RefreshTokenGrant {
             scopes: payload.scopes,
             user: payload.user_id,
         })
+    }
+
+    /// A refresh token that rotation already revoked came back (RFC 9700 §4.14.2): either the
+    /// client or a thief holds a copy of it, and the two cannot be told apart, so everything that
+    /// `client` issued to the user is revoked, the tokens that the rotation issued included.
+    ///
+    /// The user comes from the sealed payload of a token that is stored, so it is authentic. A
+    /// token without a user (it was issued to the client itself) has no family to revoke.
+    async fn reuse_detected(&self, client: &Client, user: Option<&str>) -> Result<(), TokenError> {
+        let Some(user) = user else {
+            return Ok(());
+        };
+        self.ports
+            .credentials
+            .revoke_for_user_and_client(user, &client.id)
+            .await?;
+        Ok(())
     }
 
     /// The current time in seconds since the epoch.
@@ -152,12 +187,62 @@ impl RefreshTokenGrant {
         Ok(scopes::finalize(requested, client)?)
     }
 
+    /// A refresh token of a user is good only while that user still exists with the address the
+    /// token was issued for; otherwise its whole family is revoked.
+    async fn confirm_owner(&self, client: &Client, token: &Redeemable) -> Result<(), TokenError> {
+        let Some(user) = token.user.as_deref() else {
+            return Ok(());
+        };
+        let present = self
+            .ports
+            .owners
+            .has_account(user)
+            .await
+            .map_err(|_unavailable| TokenError::Unavailable)?;
+        if present {
+            return Ok(());
+        }
+        self.reuse_detected(client, Some(user)).await?;
+        self.ports.refresh_tokens.revoke(&token.id).await?;
+        Err(OAuthError::invalid_refresh_token(OWNER_CHANGED).into())
+    }
+
+    /// The generation of the family of the user of `token` at `client`, before the rotation.
+    async fn generation(&self, client: &Client, token: &Redeemable) -> Result<i64, TokenError> {
+        match token.user.as_deref() {
+            Some(user) => Ok(self
+                .ports
+                .credentials
+                .family_generation(user, &client.id)
+                .await?),
+            None => Ok(0),
+        }
+    }
+
+    /// The new tokens are stored; when a revocation of the family ran since the rotation began,
+    /// a concurrent reuse of the rotated token revoked the family before they existed, so they are
+    /// revoked now and the request is refused.
+    async fn confirm_family(
+        &self,
+        client: &Client,
+        token: &Redeemable,
+        before: i64,
+    ) -> Result<(), TokenError> {
+        if self.generation(client, token).await? == before {
+            return Ok(());
+        }
+        self.reuse_detected(client, token.user.as_deref()).await?;
+        Err(OAuthError::invalid_refresh_token(REVOKED).into())
+    }
+
     /// Revokes the old refresh token, then the access token it came with.
     ///
     /// The refresh token is revoked in one step that tells whether this request won it, so of two
     /// requests with the same token only one is answered.
-    async fn expire(&self, token: &Redeemable) -> Result<(), TokenError> {
+    async fn expire(&self, client: &Client, token: &Redeemable) -> Result<(), TokenError> {
         if !self.ports.refresh_tokens.revoke(&token.id).await? {
+            // Another request redeemed the same token first: a second use all the same.
+            self.reuse_detected(client, token.user.as_deref()).await?;
             return Err(OAuthError::invalid_refresh_token(REVOKED).into());
         }
         // An access token that was not stored, or is gone, needs no revocation.
@@ -186,7 +271,9 @@ impl GrantHandler for RefreshTokenGrant {
             .await?;
         let token = self.validate(request, &client).await?;
         let scopes = Self::scopes(request, &token, &client)?;
-        self.expire(&token).await?;
+        self.confirm_owner(&client, &token).await?;
+        let generation = self.generation(&client, &token).await?;
+        self.expire(&client, &token).await?;
         let access = self
             .ports
             .access_tokens
@@ -197,6 +284,7 @@ impl GrantHandler for RefreshTokenGrant {
             .issuance
             .issue(&client, &access, token.user.as_deref(), &scopes)
             .await?;
+        self.confirm_family(&client, &token, generation).await?;
         Ok(TokenResponse {
             access_token: access.token,
             expires_in: access.expires_in,

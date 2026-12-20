@@ -7,11 +7,13 @@
 pub mod account_removal;
 pub mod confirmation_tokens;
 pub mod confirmations;
+pub mod credentials_revocation;
 pub mod email_change_requests;
 pub mod mail_records;
 pub mod notification_queue;
 pub mod passkey_challenges;
 pub mod passkey_credentials;
+pub mod passkey_events;
 pub mod passkey_sign_up;
 pub mod password_reset_confirmation;
 pub mod password_reset_tokens;
@@ -32,6 +34,7 @@ pub mod users_batch;
 pub use account_removal::{PgAccountRemover, PgDeletionTransaction};
 pub use confirmation_tokens::{PgConfirmationTokens, PgRegistrationStore};
 pub use confirmations::PgConfirmationStore;
+pub use credentials_revocation::{AccountCredentialsRevoker, CredentialsRevocation};
 pub use email_change_requests::{
     EmailChangeRequestsCleanup, PgEmailChangeRequests, PgEmailChangeTokens,
 };
@@ -41,6 +44,7 @@ pub use passkey_challenges::PgPasskeyChallenges;
 pub use passkey_credentials::{
     PasskeyCredentialsCleanup, PasskeyCredentialsReset, PgPasskeyCredentials,
 };
+pub use passkey_events::PgPasskeyEvents;
 pub use passkey_sign_up::PgPasskeySignUpStore;
 pub use password_reset_confirmation::{PgPasswordResetConfirmer, PgResetTransaction};
 pub use password_reset_tokens::{
@@ -51,7 +55,7 @@ pub use recovery_codes::PgTwoFactorStore;
 pub use sessions::PgSessionStore;
 pub use sign_out::PgSessionSignOut;
 pub use social_events::PgSocialEvents;
-pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup};
+pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup, unlink_all};
 pub use social_identity_unlinks::PgSocialUnlinks;
 pub use two_factor_enrollment::PgTwoFactorEnrollment;
 pub use users::PgUserRepository;

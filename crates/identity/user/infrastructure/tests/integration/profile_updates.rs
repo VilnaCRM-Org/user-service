@@ -9,6 +9,7 @@ use test_support::clock::FakeClock;
 use user_domain::email_change::{
     EmailChangeIssue, EmailChangeRequest, EmailChangeWrite, RequestedChange,
 };
+use user_domain::password_reset::PasswordResetStore as _;
 use user_domain::profile::{
     EventsFailed, OtherSessions, ProfileChange, ProfileError, ProfileStore as _,
 };
@@ -17,10 +18,12 @@ use user_domain::user::{User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::email_change_requests::replace_on;
 use user_infrastructure::persistence::users::address_taken_on;
-use user_infrastructure::persistence::{PgProfileStore, PgSessionStore, PgUserRepository};
+use user_infrastructure::persistence::{
+    CredentialsRevocation, PgProfileStore, PgSessionStore, PgUserRepository,
+};
 
 use crate::sessions::{session, token};
-use crate::support::{at, id, record, valkey_settings};
+use crate::support::{RecordingRevoker, at, id, record, valkey_settings};
 
 fn store(pool: &PgPool) -> PgProfileStore {
     let valkey =
@@ -125,6 +128,55 @@ async fn a_password_change_stores_the_account_and_revokes_the_other_sessions(poo
         count(
             &pool,
             "SELECT COUNT(*) FROM auth_sessions WHERE id = 'current' AND revoked_at IS NULL"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_password_change_deletes_the_pending_second_steps_of_the_user_only(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    for (step, owner) in [("mine", id(1).to_string()), ("theirs", id(2).to_string())] {
+        sqlx::query(
+            "INSERT INTO pending_two_factor (id, user_id, created_at, expires_at) \
+             VALUES ($1, $2, now(), now() + interval '1 hour')",
+        )
+        .bind(step)
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    user.set_password_hash("$2y$12$new".to_owned());
+
+    store(&pool)
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: Some(OtherSessions {
+                    keep_session_id: None,
+                    at: at(5),
+                }),
+                email_change: EmailChangeWrite::Withdraw,
+            },
+            &|_revoked| Ok(vec![message("user.all_sessions_revoked")]),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT COUNT(*) FROM pending_two_factor WHERE id = 'mine'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT COUNT(*) FROM pending_two_factor WHERE id = 'theirs'"
         )
         .await,
         1
@@ -518,4 +570,135 @@ async fn an_address_is_taken_by_another_user_but_not_by_its_own_owner(pool: PgPo
         .unwrap();
 
     assert_eq!((taken, own, unknown), (true, false, false));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_password_change_spends_the_outstanding_reset_tokens_of_the_account_only(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    crate::password_reset_tokens::seed_owners(&pool).await;
+    let resets = crate::password_reset_tokens::store(&pool);
+    resets
+        .issue(&crate::password_reset_tokens::issue(1, 'a'))
+        .await
+        .unwrap();
+    resets
+        .issue(&crate::password_reset_tokens::issue(2, 'b'))
+        .await
+        .unwrap();
+    user.set_password_hash("$2y$12$new".to_owned());
+
+    store(&pool)
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: Some(OtherSessions {
+                    keep_session_id: None,
+                    at: at(5),
+                }),
+                email_change: EmailChangeWrite::Withdraw,
+            },
+            &|_revoked| Ok(vec![message("user.updated")]),
+        )
+        .await
+        .unwrap();
+
+    let used: Vec<(String, bool)> =
+        sqlx::query_as("SELECT user_id, is_used FROM password_reset_tokens ORDER BY user_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        used,
+        [(id(1).to_string(), true), (id(2).to_string(), false)]
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_update_that_keeps_the_password_leaves_the_reset_tokens(pool: PgPool) {
+    let user = stored_user(&pool).await;
+    crate::password_reset_tokens::store(&pool)
+        .issue(&crate::password_reset_tokens::issue(1, 'a'))
+        .await
+        .unwrap();
+
+    store(&pool)
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: None,
+                email_change: EmailChangeWrite::Withdraw,
+            },
+            &|_revoked| Ok(vec![message("user.updated")]),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT COUNT(*) FROM password_reset_tokens WHERE is_used = FALSE"
+        )
+        .await,
+        1
+    );
+}
+
+async fn change_password(
+    pool: &PgPool,
+    revoker: Arc<RecordingRevoker>,
+    revoke_others: bool,
+) -> Result<(), ProfileError> {
+    let mut user = stored_user(pool).await;
+    user.set_password_hash("$2y$12$new".to_owned());
+    store(pool)
+        .with_credentials_revocation(CredentialsRevocation::through(revoker))
+        .store(
+            &ProfileChange {
+                user: &user,
+                revoke_others: revoke_others.then_some(OtherSessions {
+                    keep_session_id: None,
+                    at: at(5),
+                }),
+                email_change: EmailChangeWrite::Withdraw,
+            },
+            &|_| Ok(vec![message("user.updated")]),
+        )
+        .await
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_password_change_asks_for_the_credentials_of_the_address_and_another_update_does_not(
+    pool: PgPool,
+) {
+    let changed = RecordingRevoker::new();
+    let unchanged = RecordingRevoker::new();
+
+    change_password(&pool, Arc::clone(&changed), true)
+        .await
+        .unwrap();
+    change_password(&pool, Arc::clone(&unchanged), false)
+        .await
+        .unwrap();
+
+    assert_eq!(changed.seen(), ["ann@example.com"]);
+    assert_eq!(unchanged.seen(), Vec::<String>::new());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_revoker_that_fails_rolls_the_password_change_back(pool: PgPool) {
+    let error = change_password(&pool, RecordingRevoker::failing(), true)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, ProfileError::Unavailable));
+    let found = PgUserRepository::new(pool.clone())
+        .find_by_id(&id(1).to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.password_hash(), "$2y$12$hash");
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM outbox_messages").await,
+        0
+    );
 }

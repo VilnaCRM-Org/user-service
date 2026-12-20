@@ -8,7 +8,7 @@
 //!
 //! The account, the revocation of the other sessions (reason `password_change`) and the events go
 //! to the store in one transaction; the read cache of the account is forgotten with it. A pending
-//! e-mail change stays as it is.
+//! e-mail change is withdrawn with it, as a password change through the profile update does.
 
 use std::sync::Arc;
 
@@ -137,6 +137,7 @@ impl SetPasswordHandler {
             occurred_at: now,
         };
         user.set_initial_password(hash, context)?;
+        user.cancel_email_change();
         user.record_user_updated(None, false, context);
         let raised = Raised {
             recorded: user.pull_domain_events(),
@@ -152,7 +153,7 @@ impl SetPasswordHandler {
                 keep_session_id: command.caller.session_id(),
                 at: now,
             }),
-            email_change: EmailChangeWrite::Keep,
+            email_change: EmailChangeWrite::Withdraw,
         };
         self.ports
             .store

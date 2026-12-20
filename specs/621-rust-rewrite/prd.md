@@ -162,6 +162,7 @@ Feature text may change only where a scenario asserts a PHP-only artefact. Analy
 | `data_protection.feature` | User response does not expose a database internal ID | The title, the user and the comment named MongoDB and now say "database". | The no-legacy gate scans `features/` (commit a5b8bf02); there is no MongoDB. |
 | `error_format.feature` | Error responses do not contain database details | The title and the user say "database", and the absent text is "PostgreSQL" instead of "MongoDB". | The same gate; the scenario still asserts that no storage name leaks. |
 | `token_refresh.feature` | Concurrent token refresh; the error text check | A comment says "database operations" instead of "MongoDB operations", and the absent text is "PostgreSQL". | The same gate. |
+| `profile_changes_without_password.feature` (added) | A code that served as the step-up of an e-mail change cannot complete a sign-in | New scenario: the TOTP code that confirmed an e-mail change is refused at the sign-in second step with 401. | The replay watermark fix of cfee523; no PHP counterpart. |
 
 ## Traceability: issue mapping requirements
 

@@ -45,8 +45,8 @@ fn only(queue: &Queue) -> Value {
 }
 
 #[test]
-fn it_listens_to_nine_event_types() {
-    assert_eq!(EVENT_TYPES.len(), 9);
+fn it_listens_to_ten_event_types() {
+    assert_eq!(EVENT_TYPES.len(), 10);
 }
 
 #[rstest]
@@ -56,6 +56,7 @@ fn it_listens_to_nine_event_types() {
 #[case("user.updated", json!({ "fullNameChanged": true }), "name_changed")]
 #[case("user.two_factor_enabled", json!({}), "two_factor_enabled")]
 #[case("user.two_factor_disabled", json!({}), "two_factor_disabled")]
+#[case("user.passkey_registered", json!({}), "passkey_registered")]
 #[tokio::test]
 async fn an_account_change_queues_one_record_with_its_code(
     #[case] event_type: &str,

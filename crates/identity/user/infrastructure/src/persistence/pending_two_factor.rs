@@ -59,18 +59,21 @@ pub(super) async fn consume(pool: &PgPool, id: &str, now: SystemTime) -> Result<
         .map(|done| done.rows_affected() > 0)
 }
 
-/// Counts a wrong code on a live step in one statement and answers the new count.
-pub(super) async fn record_failure(
+/// Reserves an attempt on a live step in one statement and answers the new count; the cap is in
+/// the predicate, so of parallel reservations at most `max_attempts` find a row.
+pub(super) async fn reserve_attempt(
     pool: &PgPool,
     id: &str,
     now: SystemTime,
+    max_attempts: u32,
 ) -> Result<Option<u32>, sqlx::Error> {
     sqlx::query(
-        "UPDATE pending_two_factor SET failed_attempts = LEAST(failed_attempts, 2147483646) + 1 \
-         WHERE id = $1 AND expires_at >= $2 RETURNING failed_attempts",
+        "UPDATE pending_two_factor SET failed_attempts = failed_attempts + 1 \
+         WHERE id = $1 AND expires_at >= $2 AND failed_attempts < $3 RETURNING failed_attempts",
     )
     .bind(id)
     .bind(OffsetDateTime::from(now))
+    .bind(i32::try_from(max_attempts).unwrap_or(i32::MAX))
     .fetch_optional(pool)
     .await?
     .map(|row| attempts_of(&row, "failed_attempts"))

@@ -257,7 +257,11 @@ fn failure(error: &OAuthError, authorization: Option<&HeaderValue>) -> Response 
     let status = StatusCode::from_u16(error.status()).unwrap_or(StatusCode::BAD_REQUEST);
     let mut answer = (
         status,
-        [(CONTENT_TYPE, HeaderValue::from_static("application/json"))],
+        [
+            (CONTENT_TYPE, HeaderValue::from_static("application/json")),
+            (PRAGMA, HeaderValue::from_static("no-cache")),
+            (CACHE_CONTROL, HeaderValue::from_static("no-store, private")),
+        ],
         php_json(&ErrorBody::from(error)),
     )
         .into_response();

@@ -8,10 +8,10 @@
 use async_trait::async_trait;
 use shared_domain::port::outbox::OutboxMessage;
 use shared_infrastructure::persistence::{UnitOfWork, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use user_domain::session::RevocationReason;
 use user_domain::two_factor::{Enabling, EnablingEvents, EnrollmentError, TwoFactorEnrollment};
-use user_domain::user::{User, UserRepositoryError};
+use user_domain::user::{SavedUser, User, UserRepositoryError};
 
 use super::{recovery_codes, sessions, users::PgUserRepository};
 use crate::cache::CachedUserRepository;
@@ -56,11 +56,7 @@ impl PgTwoFactorEnrollment {
             Some(true) => return Err(EnrollmentError::AlreadyEnabled),
             None => return Err(EnrollmentError::Unavailable),
         }
-        let saved = self
-            .users
-            .save_on(work.connection(), enabling.user)
-            .await
-            .map_err(failed)?;
+        let saved = save_enabled(&self.users, work.connection(), enabling.user).await?;
         recovery_codes::replace_on(work.connection(), &user_id, enabling.codes)
             .await
             .map_err(unavailable)?;
@@ -87,7 +83,7 @@ impl PgTwoFactorEnrollment {
         let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
         let saved = self
             .users
-            .save_on(work.connection(), user)
+            .update_on(work.connection(), user)
             .await
             .map_err(failed)?;
         recovery_codes::delete_on(work.connection(), &user.id().to_string())
@@ -102,6 +98,24 @@ impl PgTwoFactorEnrollment {
             .await;
         Ok(())
     }
+}
+
+/// Saves the account that turns the factor on and sets its replay watermark to the one of the
+/// confirming code. The save never moves the watermark back for the same secret, and an old
+/// value can be ahead: it belongs to the secret that is gone.
+async fn save_enabled(
+    users: &PgUserRepository,
+    connection: &mut PgConnection,
+    user: &User,
+) -> Result<SavedUser, EnrollmentError> {
+    let saved = users.update_on(connection, user).await.map_err(failed)?;
+    sqlx::query("UPDATE users SET last_accepted_totp_timestep = $2 WHERE id = $1")
+        .bind(user.id().as_uuid())
+        .bind(user.last_accepted_totp_timestep())
+        .execute(connection)
+        .await
+        .map_err(unavailable)?;
+    Ok(saved)
 }
 
 #[expect(

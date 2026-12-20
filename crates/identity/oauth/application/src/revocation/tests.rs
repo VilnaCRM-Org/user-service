@@ -40,6 +40,23 @@ impl CredentialsRevoker for Recorder {
     async fn revoke_for_client(&self, client: &ClientId) -> Result<(), OAuthStoreError> {
         self.record(&format!("client {client}"), 0).map(drop)
     }
+
+    async fn revoke_for_user_and_client(
+        &self,
+        user_identifier: &str,
+        client: &ClientId,
+    ) -> Result<(), OAuthStoreError> {
+        self.record(&format!("user {user_identifier} at client {client}"), 0)
+            .map(drop)
+    }
+
+    async fn family_generation(
+        &self,
+        _user_identifier: &str,
+        _client: &ClientId,
+    ) -> Result<i64, OAuthStoreError> {
+        Ok(0)
+    }
 }
 
 #[async_trait::async_trait]

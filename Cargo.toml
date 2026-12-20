@@ -60,6 +60,12 @@ dotenvy = "0.15.7"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 hmac = "0.13.0"
 humantime = "2.4.0"
+hyper-util = { version = "0.1.21", default-features = false, features = [
+    "server-auto",
+    "server-graceful",
+    "service",
+    "tokio",
+] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["use_pem", "aws_lc_rs"] }
 kamadak-exif = "0.6.2"
@@ -158,6 +164,16 @@ strip = "symbols"
 # is built once, so the slower link is paid by the build and not by a request.
 lto = "fat"
 codegen-units = 1
+
+# Development and test builds keep line tables for the workspace crates (backtraces and panics still name file and
+# line) and no debuginfo for the dependencies: the cold test build, the rebuild after an edit and target/ all shrink
+# (measured in docs/performance/build-and-ci-speed.md). A debugger session that needs variables sets
+# CARGO_PROFILE_DEV_DEBUG=full for that build.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # bcrypt at the production cost is seconds of work unoptimised: the tests that hash at it and the one
 # hash that every start of the service makes stay fast with the hash functions optimised.

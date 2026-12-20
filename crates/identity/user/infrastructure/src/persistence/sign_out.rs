@@ -11,19 +11,32 @@ use time::OffsetDateTime;
 use user_domain::session::sign_out::AllSessionsEvents;
 use user_domain::session::{RevocationReason, RevokedCount, SessionSignOut, SignOutError};
 
+use super::credentials_revocation::CredentialsRevocation;
 use super::sessions::{REVOKE_SESSION_AND_TOKENS, revoke_on, store_failed};
 
 /// Signs out over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgSessionSignOut {
     pool: PgPool,
+    credentials: CredentialsRevocation,
 }
 
 impl PgSessionSignOut {
     /// The adapter over `pool`.
     #[must_use]
     pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            credentials: CredentialsRevocation::none(),
+        }
+    }
+
+    /// The adapter that also revokes the credentials of other contexts on a sign-out of every
+    /// session.
+    #[must_use]
+    pub fn with_credentials_revocation(mut self, credentials: CredentialsRevocation) -> Self {
+        self.credentials = credentials;
+        self
     }
 
     async fn one(
@@ -60,10 +73,31 @@ impl PgSessionSignOut {
     ) -> Result<RevokedCount, Failure> {
         let mut work = UnitOfWork::begin(&self.pool).await?;
         let revoked = revoke_on(work.connection(), user_id, None, at, reason).await?;
+        self.revoke_credentials(work.connection(), user_id).await?;
         let messages = events(revoked).map_err(Failure::Events)?;
         outbox::append(work.connection(), &messages).await?;
         work.commit().await?;
         Ok(revoked)
+    }
+
+    /// Revokes the credentials that the account holds in other contexts, which they key by the
+    /// e-mail address; an account that is gone has none.
+    async fn revoke_credentials(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        user_id: &str,
+    ) -> Result<(), Failure> {
+        let email = sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id::text = $1")
+            .bind(user_id)
+            .fetch_optional(&mut *connection)
+            .await?;
+        if let Some(email) = email {
+            self.credentials
+                .revoke(connection, &email)
+                .await
+                .map_err(Failure::Events)?;
+        }
+        Ok(())
     }
 }
 

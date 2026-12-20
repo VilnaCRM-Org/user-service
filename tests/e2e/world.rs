@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
+use tokio::sync::OnceCell;
 use tokio::time::Instant;
 
 use axum::body::Body;
@@ -44,6 +45,7 @@ use test_support::probe::StubProbe;
 use test_support::provider::FakeProvider;
 use tower::ServiceExt as _;
 use user_domain::user::normalize_email;
+use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::users::PgUserRepository;
 
 use crate::steps::auth::{claims, sign};
@@ -343,6 +345,42 @@ pub(crate) async fn drop_leftover_databases() {
     }
 }
 
+/// The name of the template database of this process, migrated once.
+static TEMPLATE: OnceCell<String> = OnceCell::const_new();
+
+/// The name of the migrated template database, which the first caller creates and migrates.
+///
+/// Creating a database from a template needs no other session on the template, so the connection
+/// that migrates it is closed before the name is returned. The role of the run owns the template,
+/// which is all `CREATE DATABASE ... TEMPLATE` asks of a role that may create databases.
+async fn migrated_template() -> &'static str {
+    TEMPLATE
+        .get_or_init(async || {
+            let name = format!("e2e_{}_template", std::process::id());
+            let statement = format!("CREATE DATABASE \"{name}\"");
+            sqlx::query(AssertSqlSafe(statement))
+                .execute(&mut admin().await)
+                .await
+                .expect("create the template database");
+            let mut connection = server_options()
+                .database(&name)
+                .connect()
+                .await
+                .expect("connect to the template database");
+            MIGRATOR.run(&mut connection).await.expect("migrate");
+            connection.close().await.expect("close");
+            name
+        })
+        .await
+}
+
+/// Drops the template database, if this process made one.
+pub(crate) async fn drop_template_database() {
+    if let Some(name) = TEMPLATE.get() {
+        drop_named(&mut admin().await, name).await;
+    }
+}
+
 /// The error code of a refusal for lack of privilege.
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
@@ -504,22 +542,22 @@ impl AppWorld {
     }
 
     /// Creates the scenario database on first use and returns its URL.
+    ///
+    /// The database is a copy of the migrated template, so it is as fresh and as migrated as one
+    /// that the migrations ran on, and no scenario shares it with another.
     pub(crate) async fn database_url(&mut self) -> String {
-        let options = server_options();
         if self.database.is_none() {
+            let template = migrated_template().await;
             let name = format!(
                 "e2e_{}_{}",
                 std::process::id(),
                 DATABASES.fetch_add(1, Ordering::SeqCst)
             );
-            let statement = format!("CREATE DATABASE \"{name}\"");
+            let statement = format!("CREATE DATABASE \"{name}\" TEMPLATE \"{template}\"");
             sqlx::query(AssertSqlSafe(statement))
                 .execute(&mut admin().await)
                 .await
-                .expect("create the scenario database");
-            let mut connection = options.clone().database(&name).connect().await.unwrap();
-            MIGRATOR.run(&mut connection).await.expect("migrate");
-            connection.close().await.expect("close");
+                .expect("create the scenario database from the template");
             self.database = Some(name);
         }
         url_with_database(self.database.as_deref().expect("created above"))
@@ -604,7 +642,7 @@ impl AppWorld {
         });
         let url = self.database_url().await;
         if self.authorization.is_some() || self.principal.is_some() {
-            open_session(&url, SESSION_ID, FORGED_TOKENS_USER).await;
+            open_session(&url, SESSION_ID, FORGED_ACCOUNT).await;
             // As the PHP test contexts do, the account of a forged token exists.
             ensure_account(&url, FORGED_ACCOUNT, "forged-token@example.test").await;
         }
@@ -612,6 +650,9 @@ impl AppWorld {
             // The session belongs to the account the token names, as the session of a sign-in does.
             let owner = principal.id.as_deref().unwrap_or(FORGED_TOKENS_USER);
             open_session(&url, &principal.session_id(), owner).await;
+            if principal.role.as_deref() == Some("ROLE_SERVICE") {
+                store_service_token(&url, principal.subject(), &principal.session_id()).await;
+            }
         }
         let mut config = base_config();
         config.database.url = url;
@@ -631,9 +672,17 @@ impl AppWorld {
             .rate_limits
             .clone()
             .map(|buckets| -> Arc<dyn TokenBucketStore> { buckets });
-        adapters.users = Arc::new(PgUserRepository::new(
+        let users = Arc::new(PgUserRepository::new(
             connect_lazy(&config.database).expect("a lazy pool"),
         ));
+        // The cache of the reads sits on a store that is down, so every read reaches the database.
+        adapters.user_cache = CachedUserRepository::new(
+            Arc::<PgUserRepository>::clone(&users),
+            Arc::new(FakeKeyValueStore::failing(Arc::<FakeClock>::clone(
+                &self.fakes.clock,
+            ))),
+        );
+        adapters.users = users;
         // The avatars live in the fake store, which serves them like the local driver.
         config.avatars.storage_driver = "local".to_owned();
         config.avatars.public_base_url = "https://localhost/api/avatars".to_owned();
@@ -771,6 +820,34 @@ async fn open_session(url: &str, session_id: &str, user_id: &str) {
     .execute(&mut connection)
     .await
     .expect("open the session");
+    connection.close().await.expect("close");
+}
+
+/// Stores, once, the OAuth client `client_id` and its access token `token_id`, as the token
+/// endpoint leaves them, so that the token of a service passes the check of its record.
+async fn store_service_token(url: &str, client_id: &str, token_id: &str) {
+    let options = PgConnectOptions::from_str(url).expect("the scenario database url");
+    let mut connection = options
+        .connect()
+        .await
+        .expect("connect to the scenario database");
+    sqlx::query(
+        "INSERT INTO oauth2_clients (identifier, name, active, allow_plain_text_pkce) \
+         VALUES ($1, 'e2e service', TRUE, FALSE) ON CONFLICT DO NOTHING",
+    )
+    .bind(client_id)
+    .execute(&mut connection)
+    .await
+    .expect("store the client of the token");
+    sqlx::query(
+        "INSERT INTO oauth2_access_tokens (identifier, expiry, revoked, client) \
+         VALUES ($1, TIMESTAMPTZ '2100-01-01 00:00:00+00', FALSE, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(token_id)
+    .bind(client_id)
+    .execute(&mut connection)
+    .await
+    .expect("store the access token");
     connection.close().await.expect("close");
 }
 

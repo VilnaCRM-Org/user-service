@@ -7,6 +7,15 @@
 //! caller answers 204 in every case, so a client learns nothing but the limit, which counts
 //! unknown addresses too.
 //!
+//! The storing runs after the answer, on a task of its own, so that the time of the answer does
+//! not tell a known address from an unknown one (CWE-208). The tasks that are alive at once are
+//! bounded: a request that finds every permit taken is answered as any other and logged as
+//! dropped, without the address. A store that fails is logged, without the address, and the
+//! request is not retried: the caller has been answered, as for an unknown address, and asks
+//! again. A task that is still running when the process stops is dropped with the runtime, as
+//! one that was never started: nothing is stored and the caller asks again; the service does not
+//! wait for these tasks at shutdown.
+//!
 //! The token, its two events and the intent of the mail are stored in one transaction, so a
 //! request that is visible has its mail queued and a failed one leaves nothing behind. The mail
 //! carries the token and a link; the database keeps only the SHA-256 digest of the token.
@@ -16,6 +25,8 @@ pub mod mail;
 
 use std::sync::Arc;
 use std::time::Duration;
+
+use tokio::sync::Semaphore;
 
 use serde_json::json;
 use shared_application::outbox::user_event_message;
@@ -90,6 +101,8 @@ pub struct RequestPasswordResetSettings {
     pub token_bytes: usize,
     /// How long a token stays valid (`PASSWORD_RESET_TOKEN_EXPIRATION_HOURS`).
     pub token_lifetime: Duration,
+    /// How many stores may run in the background at once; a request beyond it is dropped.
+    pub max_pending_stores: usize,
 }
 
 /// Handles [`RequestPasswordReset`].
@@ -97,16 +110,19 @@ pub struct RequestPasswordResetSettings {
 pub struct RequestPasswordResetHandler {
     ports: RequestPasswordResetPorts,
     settings: RequestPasswordResetSettings,
+    pending: Arc<Semaphore>,
 }
 
 impl RequestPasswordResetHandler {
     /// The handler over `ports`.
     #[must_use]
-    pub const fn new(
-        ports: RequestPasswordResetPorts,
-        settings: RequestPasswordResetSettings,
-    ) -> Self {
-        Self { ports, settings }
+    pub fn new(ports: RequestPasswordResetPorts, settings: RequestPasswordResetSettings) -> Self {
+        let pending = Arc::new(Semaphore::new(settings.max_pending_stores));
+        Self {
+            ports,
+            settings,
+            pending,
+        }
     }
 
     async fn request(
@@ -125,7 +141,31 @@ impl RequestPasswordResetHandler {
         let Some(user) = user else {
             return Ok(());
         };
-        let issue = self.issue(&user, &secret, digest)?;
+        // The write is the one step that takes visibly longer for a known address, so it runs
+        // after the answer: both cases return after the limiter, the lookup and the token.
+        let Ok(permit) = Arc::clone(&self.pending).try_acquire_owned() else {
+            tracing::warn!("a password-reset request was dropped: too many stores are pending");
+            return Ok(());
+        };
+        let handler = self.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            if let Err(error) = handler.store_issue(&user, &secret, digest).await {
+                // The error names the step that failed, never the address or the token.
+                tracing::warn!(%error, "a password-reset request could not be stored");
+            }
+        });
+        Ok(())
+    }
+
+    /// Stores the token with its events and its mail, then counts and audits the request.
+    async fn store_issue(
+        &self,
+        user: &User,
+        secret: &str,
+        digest: String,
+    ) -> Result<(), RequestPasswordResetError> {
+        let issue = self.issue(user, secret, digest)?;
         self.ports.store.issue(&issue).await?;
         self.ports
             .metrics
@@ -162,6 +202,7 @@ impl RequestPasswordResetHandler {
         let event_id = self.ports.ids.generate();
         let url = mail::reset_url(&self.settings.frontend_base_url, secret);
         Ok(PasswordResetIssue {
+            email: user.email().to_owned(),
             outbox: self.outbox(user.id(), event_id, now)?,
             mails: vec![mail::reset_intent(
                 event_id,

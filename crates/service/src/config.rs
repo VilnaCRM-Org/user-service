@@ -102,6 +102,8 @@ pub struct Config {
     pub health_probe_timeout: Duration,
     /// Budget of one HTTP request.
     pub request_timeout: Duration,
+    /// Time a client gets to send the head of a request before its connection is closed.
+    pub header_read_timeout: Duration,
     /// Largest accepted request body in bytes.
     pub max_body_bytes: usize,
     /// Time the in-flight requests get to finish after a termination signal.
@@ -231,6 +233,7 @@ impl Config {
             database,
             health_probe_timeout: http.health_probe_timeout,
             request_timeout: http.request_timeout,
+            header_read_timeout: http.header_read_timeout,
             max_body_bytes: http.max_body_bytes,
             shutdown_grace_period: http.shutdown_grace_period,
             app: groups.app,
@@ -333,6 +336,7 @@ impl WorkerSettings {
     /// Returns every problem found, each naming its environment variable.
     pub fn from_args(args: &WorkerArgs) -> Result<Self, ConfigErrors> {
         let mut collector = Collector::default();
+        let app_env = collector.collect("APP_ENV", app_env(args.app_env.as_deref()));
         let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
         let database = database(&mut collector, &args.database);
         let kafka = KafkaSettings::parse(&mut collector, &args.kafka);
@@ -346,24 +350,38 @@ impl WorkerSettings {
         });
         let avatars = AvatarsSettings::parse(&mut collector, &args.avatars);
         let management = management(&mut collector, &args.management);
-        match (log_level, database, kafka, client, avatars, management) {
-            (
-                Some(log_level),
-                Some(database),
-                Some(kafka),
-                Some(client),
-                Some(avatars),
-                Some(management),
-            ) => Ok(Self {
-                log_level,
-                database,
-                kafka,
-                client,
-                avatars,
-                management,
-            }),
-            _ => Err(ConfigErrors(collector.problems)),
+        if let (Some(app_env), Some(database), Some(kafka), Some(avatars)) =
+            (app_env, &database, &kafka, &avatars)
+        {
+            rules::check_worker(
+                &mut collector,
+                app_env,
+                database.url.as_str(),
+                (kafka, avatars),
+            );
         }
+        let (
+            Some(log_level),
+            Some(database),
+            Some(kafka),
+            Some(client),
+            Some(avatars),
+            Some(management),
+        ) = (log_level, database, kafka, client, avatars, management)
+        else {
+            return Err(ConfigErrors(collector.problems));
+        };
+        if !collector.problems.is_empty() {
+            return Err(ConfigErrors(collector.problems));
+        }
+        Ok(Self {
+            log_level,
+            database,
+            kafka,
+            client,
+            avatars,
+            management,
+        })
     }
 }
 
@@ -391,6 +409,7 @@ impl MailWorkerSettings {
     /// Returns every problem found, each naming its environment variable.
     pub fn from_args(args: &MailRelayArgs) -> Result<Self, ConfigErrors> {
         let mut collector = Collector::default();
+        let app_env = collector.collect("APP_ENV", app_env(args.app_env.as_deref()));
         let log_level = collector.collect("LOG_LEVEL", log_level(args.log_level.as_deref()));
         let database = database(&mut collector, &args.database);
         let mail = MailSettings::parse(&mut collector, &args.mail);
@@ -409,23 +428,30 @@ impl MailWorkerSettings {
             ),
         );
         let management = management(&mut collector, &args.management);
-        match (log_level, database, mail, key, heartbeat_file, management) {
-            (
-                Some(log_level),
-                Some(database),
-                Some(mail),
-                Some(_key),
-                Some(heartbeat_file),
-                Some(management),
-            ) => Ok(Self {
-                log_level,
-                database,
-                mail,
-                heartbeat_file,
-                management,
-            }),
-            _ => Err(ConfigErrors(collector.problems)),
+        if let (Some(app_env), Some(database), Some(mail)) = (app_env, &database, &mail) {
+            rules::check_mail_worker(&mut collector, app_env, database.url.as_str(), mail);
         }
+        let (
+            Some(log_level),
+            Some(database),
+            Some(mail),
+            Some(_key),
+            Some(heartbeat_file),
+            Some(management),
+        ) = (log_level, database, mail, key, heartbeat_file, management)
+        else {
+            return Err(ConfigErrors(collector.problems));
+        };
+        if !collector.problems.is_empty() {
+            return Err(ConfigErrors(collector.problems));
+        }
+        Ok(Self {
+            log_level,
+            database,
+            mail,
+            heartbeat_file,
+            management,
+        })
     }
 }
 
@@ -461,6 +487,7 @@ struct Server {
 struct HttpLimits {
     health_probe_timeout: Duration,
     request_timeout: Duration,
+    header_read_timeout: Duration,
     max_body_bytes: usize,
     shutdown_grace_period: Duration,
 }
@@ -524,6 +551,13 @@ fn http_limits(collector: &mut Collector, args: &ServeArgs) -> Option<HttpLimits
             Duration::from_secs(10),
         ),
     );
+    let header_read = collector.collect(
+        "HTTP_HEADER_READ_TIMEOUT",
+        duration(
+            args.http_header_read_timeout.as_deref(),
+            Duration::from_secs(10),
+        ),
+    );
     let body = collector.collect(
         "HTTP_MAX_BODY_BYTES",
         bounded(
@@ -542,6 +576,7 @@ fn http_limits(collector: &mut Collector, args: &ServeArgs) -> Option<HttpLimits
     Some(HttpLimits {
         health_probe_timeout: probe?,
         request_timeout: request?,
+        header_read_timeout: header_read?,
         max_body_bytes: body?,
         shutdown_grace_period: grace?,
     })

@@ -94,6 +94,22 @@ async fn a_token_without_a_session_is_a_401_error() {
 }
 
 #[tokio::test]
+async fn a_principal_without_the_user_role_is_a_403_error_and_nothing_is_revoked() {
+    let rig = Rig::default();
+    let service = Principal::new(
+        USER_ID.to_owned(),
+        Some(SESSION_ID.to_owned()),
+        vec!["ROLE_SERVICE".to_owned()],
+    );
+
+    let response = sign_out(&rig, json!({}), Some(service)).await;
+
+    let error = serde_json::to_value(&response.errors[0]).unwrap();
+    assert_eq!(error["extensions"]["status"], 403);
+    assert_eq!(rig.calls().len(), 0);
+}
+
+#[tokio::test]
 async fn a_failing_store_is_a_500_error() {
     let rig = Rig::over(FakeSignOut {
         failing: true,

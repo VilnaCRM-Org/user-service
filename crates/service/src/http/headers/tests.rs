@@ -99,3 +99,25 @@ async fn a_page_keeps_its_own_content_security_policy() {
         "default-src 'self'"
     );
 }
+
+#[tokio::test]
+async fn a_response_keeps_a_referrer_policy_of_its_own() {
+    async fn redirect() -> Response {
+        ([("referrer-policy", "no-referrer")], "").into_response()
+    }
+    let headers = Router::new()
+        .route("/api/oauth/authorize", get(redirect))
+        .layer(from_fn(secure_response))
+        .oneshot(
+            Request::get("/api/oauth/authorize")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .headers()
+        .clone();
+
+    assert_eq!(headers["referrer-policy"], "no-referrer");
+    assert_eq!(headers[CACHE_CONTROL], "no-store");
+}

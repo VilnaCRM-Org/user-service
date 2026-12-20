@@ -4,7 +4,7 @@ use rstest::rstest;
 
 use super::{
     BearerIdentity, Callers, NoIdentity, NoPendingSessions, PendingSessions as _, RequestFacts,
-    bearer_token, client_id, pending_session_id, sign_in_email, top_level_email,
+    bearer_token, client_id, pending_session_id, top_level_email,
 };
 
 #[derive(Debug)]
@@ -97,7 +97,12 @@ async fn without_pending_sessions_no_user_is_known() {
 #[case(r#"{"client_id":"web"}"#, "", "web")]
 #[case("client_id=form", "", "form")]
 #[case("", "Basic d2ViOnNlY3JldA==", "web")]
-#[case("", "Basic d2Vi", "web")]
+#[case("", "Basic d2Vi", "anonymous")]
+#[case("", "basic d2ViOnNlY3JldA==", "web")]
+#[case(r#"{"nested":{"client_id":"evil"}}"#, "Basic d2ViOnNlY3JldA==", "web")]
+#[case(r#"{"nested":{"client_id":"evil"},"client_id":" top "}"#, "", "top")]
+#[case(r#"{"client_id":"  "}"#, "Basic d2ViOnNlY3JldA==", "web")]
+#[case("a[client_id]=evil&client_id=real", "", "real")]
 #[case("", "Basic Og==", "anonymous")]
 #[case("", "Basic !!!", "anonymous")]
 #[case("", "Basic ", "anonymous")]
@@ -121,7 +126,6 @@ fn the_sign_in_email_is_trimmed_and_lower_cased() {
     let mut request = facts();
     request.body = r#"{"data":{"email":"  Ada@Example.COM "}}"#;
 
-    assert_eq!(sign_in_email(&request).as_deref(), Some("ada@example.com"));
     assert_eq!(top_level_email(&request), None);
 
     request.body = r#"{"email":" Top@Example.com"}"#;

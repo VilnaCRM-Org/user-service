@@ -8,7 +8,9 @@ use shared_domain::{
 };
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
+use test_support::log::LogRecorder;
 use test_support::users::{InMemoryUsers, record};
+use tokio::sync::Semaphore;
 use user_domain::credential::{TokenGenerator, TokenHash};
 use user_domain::password_reset::{
     Admission, LimiterUnavailable, PasswordResetIssue, PasswordResetLimiter, PasswordResetStore,
@@ -44,6 +46,8 @@ struct Kept {
 struct Store {
     kept: Mutex<Kept>,
     fails: bool,
+    /// When set, `issue` waits for a permit before it keeps anything.
+    gate: Option<Arc<Semaphore>>,
 }
 
 impl Store {
@@ -51,6 +55,15 @@ impl Store {
         Arc::new(Self {
             kept: Mutex::default(),
             fails,
+            gate: None,
+        })
+    }
+
+    fn gated(gate: Arc<Semaphore>) -> Arc<Self> {
+        Arc::new(Self {
+            kept: Mutex::default(),
+            fails: false,
+            gate: Some(gate),
         })
     }
 
@@ -62,6 +75,9 @@ impl Store {
 #[async_trait]
 impl PasswordResetStore for Store {
     async fn issue(&self, issue: &PasswordResetIssue) -> Result<(), PasswordResetStoreError> {
+        if let Some(gate) = &self.gate {
+            gate.acquire().await.unwrap().forget();
+        }
         if self.fails {
             return Err(PasswordResetStoreError);
         }
@@ -207,8 +223,10 @@ struct Fixture {
 struct Setup {
     users: InMemoryUsers,
     store_fails: bool,
+    gate: Option<Arc<Semaphore>>,
     limiter: Result<Admission, LimiterUnavailable>,
     start: SystemTime,
+    max_pending: usize,
 }
 
 impl Setup {
@@ -216,13 +234,17 @@ impl Setup {
         Self {
             users: InMemoryUsers::new().with(record(OWNER, "Owner@Example.com")),
             store_fails: false,
+            gate: None,
             limiter: Ok(Admission::Allowed),
             start: SystemTime::UNIX_EPOCH.checked_add(NOW).unwrap(),
+            max_pending: 8,
         }
     }
 
     fn build(self) -> Fixture {
-        let store = Store::new(self.store_fails);
+        let store = self
+            .gate
+            .map_or_else(|| Store::new(self.store_fails), Store::gated);
         let limiter = Limiter::answering(self.limiter);
         let tokens = Arc::new(Tokens {
             generated: Mutex::default(),
@@ -249,6 +271,7 @@ impl Setup {
                 events_topic: "user.events.v1".to_owned(),
                 token_bytes: 32,
                 token_lifetime: Duration::from_hours(1),
+                max_pending_stores: self.max_pending,
             },
         );
         Fixture {
@@ -260,6 +283,14 @@ impl Setup {
             metrics,
             audit,
         }
+    }
+}
+
+/// Lets the issue that the handler started in the background run to its end: the doubles never
+/// wait for anything but each other, so a few turns of the executor are enough.
+async fn settle() {
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
     }
 }
 
@@ -278,6 +309,7 @@ async fn a_known_address_stores_the_token_the_events_and_the_mail_together() {
         .handle(RequestPasswordReset::new(" OWNER@example.com"))
         .await
         .unwrap();
+    settle().await;
 
     let kept = fixture.store.kept();
     assert_eq!(kept.issues, 1);
@@ -323,6 +355,7 @@ async fn a_known_address_is_counted_audited_and_limited_by_its_normalised_form()
         .handle(RequestPasswordReset::new("Owner@Example.com"))
         .await
         .unwrap();
+    settle().await;
 
     assert_eq!(fixture.limiter.asked(), vec!["owner@example.com"]);
     assert_eq!(
@@ -371,6 +404,7 @@ async fn a_known_address_makes_the_same_token_work_as_an_unknown_one() {
         .handle(RequestPasswordReset::new("nobody@example.com"))
         .await
         .unwrap();
+    settle().await;
 
     assert_eq!(
         *lock(&known.tokens.generated),
@@ -401,6 +435,7 @@ async fn an_address_of_two_accounts_that_differ_in_case_is_treated_as_unknown() 
         .handle(RequestPasswordReset::new("owner@example.com"))
         .await
         .unwrap();
+    settle().await;
 
     assert_eq!(fixture.store.kept().issues, 0);
     assert!(lock(&fixture.metrics.0).is_empty());
@@ -467,29 +502,44 @@ async fn an_unavailable_user_store_fails_the_lookup_of_the_address() {
 }
 
 #[tokio::test]
-async fn a_store_that_fails_fails_the_request_without_counting_it() {
+async fn a_store_that_fails_is_logged_without_the_address_and_does_not_fail_the_request() {
+    let (log, _guard) = LogRecorder::install();
     let fixture = Setup {
         store_fails: true,
         ..Setup::new()
     }
     .build();
 
-    let error = fixture
+    fixture
         .handler
         .handle(RequestPasswordReset::new("owner@example.com"))
         .await
-        .unwrap_err();
+        .unwrap();
+    settle().await;
 
-    assert_eq!(
-        error,
-        RequestPasswordResetError::Store(PasswordResetStoreError)
-    );
     assert!(lock(&fixture.metrics.0).is_empty());
     assert!(lock(&fixture.audit.0).is_empty());
+    let lines = log.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "a password-reset request could not be stored"
+    );
+    assert_eq!(
+        lines[0].field("error"),
+        Some("the password-reset token could not be stored")
+    );
+    assert!(
+        !format!("{:?}", lines[0])
+            .to_lowercase()
+            .contains("example.com")
+    );
 }
 
 #[tokio::test]
-async fn an_event_that_cannot_be_written_stores_nothing() {
+async fn an_event_that_cannot_be_written_stores_nothing_and_is_logged() {
+    let (log, _guard) = LogRecorder::install();
     let before_1970 = SystemTime::UNIX_EPOCH - Duration::from_secs(1);
     let fixture = Setup {
         start: before_1970,
@@ -497,13 +547,88 @@ async fn an_event_that_cannot_be_written_stores_nothing() {
     }
     .build();
 
-    let error = fixture
+    fixture
         .handler
         .handle(RequestPasswordReset::new("owner@example.com"))
         .await
-        .unwrap_err();
+        .unwrap();
+    settle().await;
 
-    assert!(matches!(error, RequestPasswordResetError::Event(_)));
     assert_eq!(fixture.store.kept().issues, 0);
     assert!(lock(&fixture.metrics.0).is_empty());
+    let lines = log.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0].message,
+        "a password-reset request could not be stored"
+    );
+}
+
+#[tokio::test]
+async fn a_known_address_is_answered_before_its_token_is_stored_and_is_stored_after() {
+    let gate = Arc::new(Semaphore::new(0));
+    let fixture = Setup {
+        gate: Some(Arc::clone(&gate)),
+        ..Setup::new()
+    }
+    .build();
+
+    let answered = tokio::time::timeout(
+        Duration::from_millis(500),
+        fixture
+            .handler
+            .handle(RequestPasswordReset::new("owner@example.com")),
+    )
+    .await;
+
+    assert!(
+        answered
+            .expect("the request is answered while the store is busy")
+            .is_ok()
+    );
+    settle().await;
+    assert_eq!(fixture.store.kept().issues, 0);
+    assert!(lock(&fixture.metrics.0).is_empty());
+    gate.add_permits(1);
+    settle().await;
+    assert_eq!(fixture.store.kept().issues, 1);
+    assert_eq!(
+        *lock(&fixture.metrics.0),
+        vec![Counter::PasswordResetRequests]
+    );
+    assert_eq!(lock(&fixture.audit.0).len(), 1);
+}
+
+#[tokio::test]
+async fn a_request_beyond_the_pending_stores_is_answered_the_same_and_dropped() {
+    let gate = Arc::new(Semaphore::new(0));
+    let fixture = Setup {
+        gate: Some(Arc::clone(&gate)),
+        max_pending: 1,
+        ..Setup::new()
+    }
+    .build();
+
+    let first = fixture
+        .handler
+        .handle(RequestPasswordReset::new("owner@example.com"))
+        .await;
+    let second = fixture
+        .handler
+        .handle(RequestPasswordReset::new("owner@example.com"))
+        .await;
+    settle().await;
+    gate.add_permits(2);
+    settle().await;
+
+    assert!(first.is_ok());
+    assert!(second.is_ok());
+    assert_eq!(fixture.store.kept().issues, 1);
+    let third = fixture
+        .handler
+        .handle(RequestPasswordReset::new("owner@example.com"))
+        .await;
+    settle().await;
+    assert!(third.is_ok());
+    assert_eq!(fixture.store.kept().issues, 2);
 }

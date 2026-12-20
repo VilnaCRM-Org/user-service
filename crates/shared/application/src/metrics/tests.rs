@@ -9,7 +9,7 @@ use rstest::rstest;
 use shared_domain::{Counter, Gauge, Histogram, Label, Metrics};
 use tower::ServiceExt as _;
 
-use super::{count_requests, status_class};
+use super::{count_requests, operation_label, status_class};
 
 type Recorded = Vec<(Counter, Vec<(Label, String)>)>;
 type Observed = Vec<(Histogram, Vec<(Label, String)>, f64)>;
@@ -198,4 +198,44 @@ async fn counts_nothing_else(#[case] uri: &str) {
 #[case(503, "5xx")]
 fn names_the_status_class(#[case] status: u16, #[case] class: &str) {
     assert_eq!(status_class(StatusCode::from_u16(status).unwrap()), class);
+}
+
+#[rstest]
+#[case("GET", "get")]
+#[case("HEAD", "head")]
+#[case("POST", "post")]
+#[case("PUT", "put")]
+#[case("PATCH", "patch")]
+#[case("DELETE", "delete")]
+#[case("OPTIONS", "options")]
+#[case("TRACE", "other")]
+#[case("CONNECT", "other")]
+#[case("PURGE", "other")]
+#[case("X-RANDOM-9f3a", "other")]
+fn names_the_method_from_a_fixed_set(#[case] method: &str, #[case] label: &str) {
+    let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+    assert_eq!(operation_label(&method), label);
+}
+
+#[tokio::test]
+async fn an_extension_method_is_counted_as_other() {
+    let recorded = send("PURGE", "/api/users/8be90127-9840-4235-a6da-39b8debfb290").await;
+
+    assert_eq!(
+        recorded
+            .iter()
+            .map(|(_, labels)| labels.clone())
+            .collect::<Vec<_>>(),
+        [
+            labels(&[
+                (Label::Endpoint, "/api/users/{id}"),
+                (Label::Operation, "other")
+            ]),
+            labels(&[
+                (Label::Endpoint, "/api/users/{id}"),
+                (Label::Operation, "other"),
+                (Label::Status, "4xx")
+            ]),
+        ]
+    );
 }

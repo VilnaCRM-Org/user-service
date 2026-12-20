@@ -8,7 +8,7 @@ use user_domain::avatar::{
     SERVING_BUDGET_BYTES,
 };
 
-use super::ImageAvatarProcessor;
+use super::{ImageAvatarProcessor, decode_limits, decode_within};
 
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -306,4 +306,77 @@ fn refuses_an_image_whose_data_is_cut_off() {
         processor().process(cut),
         Err(invalid(AvatarError::Undecodable))
     );
+}
+
+/// A PNG header that claims `width` × `height` RGBA pixels, followed by a truncated data chunk.
+fn png_claiming(width: u32, height: u32) -> Vec<u8> {
+    let mut header = Vec::new();
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (kind, data) in [(b"IHDR", header.as_slice()), (b"IDAT", &[0x78, 0x01][..])] {
+        bytes.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+        let mut chunk = kind.to_vec();
+        chunk.extend_from_slice(data);
+        bytes.extend_from_slice(&chunk);
+        bytes.extend_from_slice(&crc32(&chunk).to_be_bytes());
+    }
+    bytes
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+#[test]
+fn the_decoder_may_allocate_only_what_the_pixel_limit_needs() {
+    let limits = decode_limits(&LIMITS);
+
+    assert_eq!(limits.max_image_width, Some(4096));
+    assert_eq!(limits.max_image_height, Some(4096));
+    assert_eq!(limits.max_alloc, Some(16_000_000 * 8 + 16 * 1024 * 1024));
+}
+
+#[test]
+fn a_header_that_claims_more_than_the_allocation_limit_is_not_decoded() {
+    let mut limits = decode_limits(&LIMITS);
+    limits.max_alloc = Some(1024 * 1024);
+
+    let outcome = decode_within(&png_claiming(4000, 4000), ImageFormat::Png, limits);
+
+    assert_eq!(outcome.unwrap_err(), AvatarError::Undecodable);
+}
+
+#[test]
+fn a_header_that_claims_a_huge_image_is_the_invalid_image_answer() {
+    assert_eq!(
+        processor().process(&png_claiming(60_000, 60_000)),
+        Err(invalid(AvatarError::TooLargeDimension {
+            max_dimension: 4096
+        }))
+    );
+}
+
+#[test]
+fn an_image_over_the_decoder_limits_is_undecodable() {
+    let decoder = decode_limits(&AvatarLimits {
+        dimension: 32,
+        ..LIMITS
+    });
+
+    let outcome = decode_within(&png(&quadrants(64, 64)), ImageFormat::Png, decoder);
+
+    assert_eq!(outcome.unwrap_err(), AvatarError::Undecodable);
 }

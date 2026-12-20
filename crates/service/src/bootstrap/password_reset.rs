@@ -25,9 +25,14 @@ use user_infrastructure::persistence::{
 use super::{Adapters, BootstrapError, mail_outbox};
 use crate::config::Config;
 use crate::config::limits::RateLimitsSettings;
+use crate::oauth_revocation::OAuthCredentialsReset;
+use crate::social_reset::SocialIdentitiesReset;
 
 /// The bytes of a token when the configured length cannot be a count of bytes of this platform.
 const DEFAULT_TOKEN_BYTES: usize = 32;
+
+/// How many stores of reset requests may run in the background at once.
+const MAX_PENDING_STORES: usize = 256;
 
 /// The limiter of the requests of one address: the `password_reset` bucket of the configuration
 /// over `store`, or no limit when the application has no buckets, as for the gate.
@@ -97,6 +102,7 @@ pub(super) fn handler(
         token_bytes: usize::try_from(config.tokens.password_reset_token_length)
             .unwrap_or(DEFAULT_TOKEN_BYTES),
         token_lifetime: config.tokens.password_reset_token_lifetime,
+        max_pending_stores: MAX_PENDING_STORES,
     };
     Ok(RequestPasswordResetHandler::new(ports, settings))
 }
@@ -106,7 +112,7 @@ pub(super) fn handler(
 /// The confirmer works over the pool of the adapters; without a pool it works over one that
 /// connects on first use, so that the handler is built for a test that never reaches it. The
 /// registry of the credential-reset hooks holds the hook that removes the passkeys of the user;
-/// a story that keeps other credentials registers its hook here.
+/// a story that keeps other credentials registers its hook here. The OAuth hook revokes the tokens of the user in the same transaction.
 ///
 /// # Errors
 ///
@@ -127,7 +133,14 @@ pub(super) fn confirm_handler(
                 mail_outbox(config),
                 adapters.user_cache.clone(),
             )),
-            hooks: CredentialResetHooks::new().with(Arc::new(PasskeyCredentialsReset)),
+            hooks: CredentialResetHooks::new()
+                .with(Arc::new(PasskeyCredentialsReset))
+                .with(Arc::new(OAuthCredentialsReset))
+                .with(Arc::new(SocialIdentitiesReset::new(
+                    config.kafka.events_topic.clone(),
+                    Arc::clone(&adapters.clock),
+                    Arc::clone(&adapters.uuid_generator),
+                ))),
             hasher: Arc::clone(&adapters.hasher),
             token_hash: Arc::new(Sha256TokenHash::new()),
             lockout: Arc::clone(&adapters.sign_in.lockout),

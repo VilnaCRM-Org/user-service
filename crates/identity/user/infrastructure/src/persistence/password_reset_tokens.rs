@@ -107,6 +107,30 @@ pub async fn consume(
     .await
 }
 
+/// Spends every reset token of the user `user_id` that is still unused, on `connection`, and
+/// answers how many it spent.
+///
+/// A token is marked used and not deleted, as [`consume`] does, so a later confirmation reads it as
+/// already used and the reaper removes it once it has expired. Every transaction that changes the
+/// credentials or the address of an account calls it, so that a reset mail issued before the change
+/// cannot be used after it.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn invalidate_for_user(
+    connection: &mut PgConnection,
+    user_id: &str,
+) -> Result<u64, sqlx::Error> {
+    sqlx::query(
+        "UPDATE password_reset_tokens SET is_used = TRUE WHERE user_id = $1 AND is_used = FALSE",
+    )
+    .bind(user_id)
+    .execute(connection)
+    .await
+    .map(|spent| spent.rows_affected())
+}
+
 /// The reset tokens over PostgreSQL, as the currency check of the mail relay.
 #[derive(Debug, Clone)]
 pub struct PgPasswordResetTokens {
@@ -163,6 +187,16 @@ impl PgPasswordResetStore {
 
     async fn store(&self, issue: &PasswordResetIssue) -> Result<(), BoxError> {
         let mut work = UnitOfWork::begin(&self.pool).await?;
+        // The row of the account is locked until the commit: a change of the address or of the
+        // password that commits first shows here, and one that follows invalidates this token.
+        let owner: Option<String> =
+            sqlx::query_scalar("SELECT email FROM users WHERE id = $1::uuid FOR UPDATE")
+                .bind(issue.token.user_id.to_string())
+                .fetch_optional(work.connection())
+                .await?;
+        if owner.as_deref() != Some(issue.email.as_str()) {
+            return Err("the account is gone or has another address".into());
+        }
         insert(work.connection(), &issue.token).await?;
         outbox::append(work.connection(), &issue.outbox).await?;
         self.mail

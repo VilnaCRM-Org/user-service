@@ -6,7 +6,7 @@ use std::sync::Arc;
 use user_domain::access_token::Principal;
 use user_domain::credential::SecretCipher;
 use user_domain::two_factor::{TotpGenerator, TotpSetup};
-use user_domain::user::UserRepository;
+use user_domain::user::{UserColumn, UserRepository};
 
 use super::two_factor::{TwoFactorError, resolve};
 
@@ -50,7 +50,10 @@ impl SetupTwoFactorHandler {
         }
         let setup = self.ports.totp.create(user.email());
         user.set_two_factor_secret(Some(self.ports.cipher.encrypt(&setup.secret)?));
-        self.ports.users.save(&user).await?;
+        self.ports
+            .users
+            .update_column(&user, UserColumn::TwoFactorSecret)
+            .await?;
         Ok(setup)
     }
 }

@@ -15,6 +15,9 @@ use serde_json::Value;
 /// The longest wait between two attempts.
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(8);
 
+/// The longest answer of a provider that is read: 1 MiB.
+const MAX_BODY_BYTES: usize = 1024 * 1024;
+
 /// The user agent of the calls; GitHub refuses a call without one.
 const USER_AGENT: &str = "VilnaCRM-user-service";
 
@@ -30,7 +33,7 @@ pub enum ProviderHttpError {
     /// The provider answered with a status that is not a success.
     #[error("the provider answered with status {0}")]
     Status(u16),
-    /// The answer is not a JSON document, or it is an error document.
+    /// The answer is not a JSON document, it is an error document, or it is longer than 1 MiB.
     #[error("the provider answered with an unusable document")]
     Document,
 }
@@ -120,7 +123,7 @@ impl ProviderHttp {
         if !status.is_success() {
             return Err(ProviderHttpError::Status(status.as_u16()));
         }
-        let body = response.bytes().await?;
+        let body = read_capped(response).await?;
         let document: Value =
             serde_json::from_slice(&body).map_err(|_invalid| ProviderHttpError::Document)?;
         if document.get("error").is_some() {
@@ -179,11 +182,31 @@ impl From<reqwest::Error> for ProviderHttpError {
     }
 }
 
+/// The body of `response`, at most [`MAX_BODY_BYTES`] long: a provider (or whoever answers in its
+/// name) cannot make the service buffer an unbounded document. The announced length is checked
+/// first, then the chunks as they arrive, because the announced length may be absent or a lie.
+async fn read_capped(mut response: reqwest::Response) -> Result<Vec<u8>, ProviderHttpError> {
+    let announced_too_long = response.content_length().is_some_and(|length| {
+        usize::try_from(length).map_or(true, |length| length > MAX_BODY_BYTES)
+    });
+    if announced_too_long {
+        return Err(ProviderHttpError::Document);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if body.len().saturating_add(chunk.len()) > MAX_BODY_BYTES {
+            return Err(ProviderHttpError::Document);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 async fn into_http(response: reqwest::Response) -> Result<HttpResponse, ProviderHttpError> {
     let status = response.status();
     let headers = response.headers().clone();
-    let body = response.bytes().await?;
-    let mut answer = http::Response::new(body.to_vec());
+    let body = read_capped(response).await?;
+    let mut answer = http::Response::new(body);
     *answer.status_mut() = status;
     *answer.headers_mut() = headers;
     Ok(answer)

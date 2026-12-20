@@ -135,6 +135,18 @@ impl Case {
             .collect()
     }
 
+    /// The events since `mark` once there are `count` of them, or after 10 s: a reset request is
+    /// stored, and audited, after the service answered.
+    async fn events_settled(&self, mark: usize, count: usize) -> Vec<String> {
+        for _ in 0..200 {
+            if self.events_since(mark).len() >= count {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        self.events_since(mark)
+    }
+
     fn account_ref(&mut self, email: &str) -> String {
         let hash = TracingAuditLog::new(self.stack.config.app.secret.expose())
             .account_hash(&NormalizedEmail::parse(email).expect("an address"));
@@ -489,7 +501,10 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
     // Password reset: requested, then completed.
     let mark = case.mark();
     assert!(case.request_reset(&alice).await);
-    assert_eq!(case.events_since(mark), ["auth.password_reset.requested"]);
+    assert_eq!(
+        case.events_settled(mark, 1).await,
+        ["auth.password_reset.requested"]
+    );
     let token = mailed_token(&pool, &case).await;
     case.secrets.push(token.clone());
     let mark = case.mark();

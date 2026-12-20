@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use axum::http::Extensions;
-use oauth_application::authorize_endpoint::owner::{OwnerError, ResourceOwner};
+use oauth_application::authorize_endpoint::owner::{
+    OwnerDirectory, OwnerDirectoryUnavailable, OwnerError, ResourceOwner,
+};
 use oauth_application::http::authorize::ResourceOwners;
 use shared_domain::Clock;
 use user_domain::access_token::Principal;
@@ -71,6 +73,30 @@ impl ResourceOwners for PrincipalResourceOwners {
             return Err(OwnerError::Unauthenticated(USER_REJECTED));
         };
         self.owner(principal).await
+    }
+}
+
+/// The accounts that a refresh token is checked against: the user context, asked by address.
+#[derive(Debug)]
+pub struct UserOwnerDirectory {
+    users: Arc<dyn UserRepository>,
+}
+
+impl UserOwnerDirectory {
+    /// The directory over the users.
+    #[must_use]
+    pub fn new(users: Arc<dyn UserRepository>) -> Self {
+        Self { users }
+    }
+}
+
+#[async_trait::async_trait]
+impl OwnerDirectory for UserOwnerDirectory {
+    async fn has_account(&self, identifier: &str) -> Result<bool, OwnerDirectoryUnavailable> {
+        match self.users.find_by_email(identifier).await {
+            Ok(found) => Ok(found.is_some_and(|user| user.email() == identifier)),
+            Err(_failed) => Err(OwnerDirectoryUnavailable),
+        }
     }
 }
 

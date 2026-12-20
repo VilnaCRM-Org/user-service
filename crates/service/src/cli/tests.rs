@@ -51,6 +51,8 @@ fn serve_takes_every_setting_as_a_flag() {
         "4s",
         "--http-request-timeout",
         "5s",
+        "--http-header-read-timeout",
+        "4s",
         "--http-max-body-bytes",
         "2048",
         "--shutdown-grace-period",
@@ -72,6 +74,7 @@ fn serve_takes_every_setting_as_a_flag() {
     assert_eq!(args.valkey.url.as_deref(), Some("redis://cache:6379"));
     assert_eq!(args.health_probe_timeout.as_deref(), Some("4s"));
     assert_eq!(args.http_request_timeout.as_deref(), Some("5s"));
+    assert_eq!(args.http_header_read_timeout.as_deref(), Some("4s"));
     assert_eq!(args.http_max_body_bytes.as_deref(), Some("2048"));
     assert_eq!(args.shutdown_grace_period.as_deref(), Some("6s"));
 }
@@ -212,6 +215,7 @@ fn serve_declares_exactly_the_variables_of_the_configuration_table() {
         "DATABASE_STATEMENT_TIMEOUT",
         "DATABASE_URL",
         "HEALTH_PROBE_TIMEOUT",
+        "HTTP_HEADER_READ_TIMEOUT",
         "HTTP_MAX_BODY_BYTES",
         "HTTP_REQUEST_TIMEOUT",
         "LOG_LEVEL",

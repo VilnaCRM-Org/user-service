@@ -56,11 +56,12 @@ fn config(app_env: &str) -> Config {
         ..ServeArgs::default()
     };
     args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
-    args.app.secret = Some("a-production-application-secret".to_owned());
+    args.app.secret = Some("a-production-application-secret-of-32-bytes".to_owned());
     args.app.frontend_base_url = Some("https://app.example.com".to_owned());
-    args.auth.oauth_encryption_key = Some("a-production-oauth-key".to_owned());
-    args.auth.two_factor_encryption_key = Some("a-production-two-factor-key".to_owned());
-    args.mail.payload_encryption_key = Some("a-production-mail-key".to_owned());
+    args.auth.oauth_encryption_key = Some("a-production-oauth-encryption-key".to_owned());
+    args.auth.two_factor_encryption_key =
+        Some("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=".to_owned());
+    args.mail.payload_encryption_key = Some("a-production-mail-payload-key-of-32-bytes".to_owned());
     args.avatars.s3_endpoint = Some("https://account.r2.cloudflarestorage.com".to_owned());
     Config::from_args(args).unwrap()
 }
@@ -83,15 +84,29 @@ fn sign_in_ports(config: &Config) -> SignInPorts {
     SignInPorts::unconnected(config, Arc::new(FakeKeyValueStore::new(clock)))
         .unwrap()
         .with_sessions(Arc::new(
-            InMemorySessions::default().with(session("session-1")),
+            [
+                ("user-1", SIGNED_IN),
+                (OWNER, OWNER),
+                (OTHER, OTHER),
+                (GHOST, GHOST),
+            ]
+            .into_iter()
+            .fold(InMemorySessions::default(), |sessions, (subject, owner)| {
+                sessions.with(session(&session_id(subject), owner))
+            }),
         ))
 }
 
-/// The session that the tokens of [`request_as`] name.
-fn session(id: &str) -> Session {
+/// The session that the token of `subject` names.
+fn session_id(subject: &str) -> String {
+    format!("session-{subject}")
+}
+
+/// The session `id` of the account `owner`, as the tokens of [`request_as`] name it.
+fn session(id: &str, owner: &str) -> Session {
     Session::open(
         id.to_owned(),
-        "user-1".to_owned(),
+        owner.to_owned(),
         ClientContext {
             ip_address: "203.0.113.9".to_owned(),
             user_agent: "agent".to_owned(),
@@ -184,7 +199,7 @@ fn request_as(subject: &str, method: Method, path: &str, body: Option<&str>) -> 
         Arc::new(SequenceUuidGenerator::starting_at(1)),
     )
     .unwrap()
-    .issue(subject, "session-1")
+    .issue(subject, &session_id(subject))
     .unwrap();
     let builder = Request::builder()
         .method(method)
@@ -894,6 +909,7 @@ async fn a_client_ip_header_that_is_not_a_header_name_falls_back_to_x_forwarded_
 const SIGNED_IN: &str = "8be90127-9840-4235-a6da-39b8debfb990";
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 const OTHER: &str = "8be90127-9840-4235-a6da-39b8debfb221";
+const GHOST: &str = "8be90127-9840-4235-a6da-39b8debfb998";
 
 fn with_users() -> Adapters {
     let mut adapters = adapters();
@@ -1081,7 +1097,7 @@ async fn graphql_refuses_an_anonymous_caller(#[case] query: &str) {
 
 #[tokio::test]
 async fn a_token_of_a_deleted_account_is_the_401_problem() {
-    let ghost = "8be90127-9840-4235-a6da-39b8debfb998";
+    let ghost = GHOST;
     let app = router(with_users(), &config("test")).unwrap();
     let body = r#"{"query":"{ meUser { id } }"}"#;
 
@@ -1101,7 +1117,7 @@ async fn a_token_of_a_deleted_account_is_the_401_problem() {
 
 #[tokio::test]
 async fn a_token_whose_session_was_revoked_is_the_401_problem_until_it_expires() {
-    let mut revoked = session("session-1");
+    let mut revoked = session(&session_id(OWNER), OWNER);
     revoked.revoke(SystemTime::UNIX_EPOCH, RevocationReason::Logout);
     let mut adapters = with_users();
     adapters.sign_in = adapters

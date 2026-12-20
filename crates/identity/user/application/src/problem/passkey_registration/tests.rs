@@ -1,5 +1,5 @@
 use rstest::rstest;
-use user_domain::passkey::{PasskeyError, PasskeyStoreError};
+use user_domain::passkey::{PasskeyError, PasskeyEventsFailed, PasskeyStoreError};
 use user_domain::user::UserRepositoryError;
 
 use super::{body_rejected, of_passkey_registration};
@@ -51,6 +51,7 @@ fn a_refusal_keeps_the_status_and_the_message_of_the_php_exception(
     UserRepositoryError::Unavailable
 )))]
 #[case(PasskeyRegistrationError::Failed(PasskeyRegistrationFailure::Store(PasskeyStoreError)))]
+#[case(PasskeyRegistrationError::Failed(PasskeyRegistrationFailure::Events(PasskeyEventsFailed)))]
 #[case(PasskeyRegistrationError::Failed(PasskeyRegistrationFailure::Options("x".to_owned())))]
 fn a_failure_of_a_dependency_is_a_500(#[case] error: PasskeyRegistrationError) {
     assert_eq!(of_passkey_registration(error).problem().status, 500);

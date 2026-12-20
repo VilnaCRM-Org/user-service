@@ -448,7 +448,10 @@ async fn the_store_double_answers_empty_to_what_a_refresh_does_not_use() {
             .is_none()
     );
     assert!(!store.consume_pending_two_factor("p", now).await.unwrap());
-    assert_eq!(store.record_pending_failure("p", now).await.unwrap(), None);
+    assert_eq!(
+        store.reserve_pending_attempt("p", now, 5).await.unwrap(),
+        None
+    );
     assert!(!store.delete_pending_two_factor("p").await.unwrap());
 }
 

@@ -36,20 +36,44 @@ fn bare() -> UserRecord {
 #[rstest]
 #[case::every_field(record())]
 #[case::no_optional_field(bare())]
-fn a_user_reads_back_as_written(#[case] record: UserRecord) {
+fn a_user_reads_back_without_its_credentials(#[case] record: UserRecord) {
     let text = CachedUser::encode(&User::restore(record.clone()));
 
     let user = CachedUser::decode(&text).unwrap();
 
-    assert_eq!(user.record(), &record);
+    assert_eq!(
+        user.record(),
+        &UserRecord {
+            password_hash: String::new(),
+            two_factor_secret: None,
+            last_accepted_totp_timestep: None,
+            ..record
+        }
+    );
 }
 
 #[test]
-fn the_text_is_json_with_the_hash_under_its_own_name() {
-    let text = CachedUser::encode(&User::restore(bare()));
+fn the_text_holds_no_credential_field() {
+    let text = CachedUser::encode(&User::restore(record()));
 
-    assert!(text.contains(r#""password_hash":"$2y$12$hash""#));
     assert!(text.contains(r#""id":"00000000-0000-0000-0000-000000000005""#));
+    for forbidden in [
+        "password_hash",
+        "$2y$12$hash",
+        "two_factor_secret",
+        "secret",
+        "last_accepted_totp_timestep",
+        "123",
+    ] {
+        assert!(!text.contains(forbidden), "{forbidden} is in {text}");
+    }
+}
+
+#[test]
+fn an_entry_that_carries_a_credential_field_is_not_one() {
+    let text = r#"{"id":"00000000-0000-0000-0000-000000000005","email":"e","initials":"i","password_hash":"$2y$12$forged","confirmed":false,"two_factor_enabled":false,"has_password":null,"pending_email":null,"avatar_key":null}"#;
+
+    assert!(CachedUser::decode(text).is_none());
 }
 
 #[rstest]
@@ -57,10 +81,10 @@ fn the_text_is_json_with_the_hash_under_its_own_name() {
 #[case::empty("")]
 #[case::missing_fields(r#"{"id":"00000000-0000-0000-0000-000000000005"}"#)]
 #[case::bad_id(
-    r#"{"id":"x","email":"e","initials":"i","password_hash":"p","confirmed":false,"two_factor_enabled":false,"two_factor_secret":null,"last_accepted_totp_timestep":null,"has_password":null,"pending_email":null,"avatar_key":null}"#
+    r#"{"id":"x","email":"e","initials":"i","confirmed":false,"two_factor_enabled":false,"has_password":null,"pending_email":null,"avatar_key":null}"#
 )]
 #[case::bad_avatar_key(
-    r#"{"id":"00000000-0000-0000-0000-000000000005","email":"e","initials":"i","password_hash":"p","confirmed":false,"two_factor_enabled":false,"two_factor_secret":null,"last_accepted_totp_timestep":null,"has_password":null,"pending_email":null,"avatar_key":"x.png"}"#
+    r#"{"id":"00000000-0000-0000-0000-000000000005","email":"e","initials":"i","confirmed":false,"two_factor_enabled":false,"has_password":null,"pending_email":null,"avatar_key":"x.png"}"#
 )]
 fn text_that_is_not_a_cached_user_reads_as_nothing(#[case] text: &str) {
     assert!(CachedUser::decode(text).is_none());

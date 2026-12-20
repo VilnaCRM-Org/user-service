@@ -159,6 +159,7 @@ fn sign_in_ports(adapters: &Adapters, flows: Arc<dyn SocialFlows>) -> SocialSign
         tokens: Arc::clone(&ports.tokens),
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
+        lockout: Arc::clone(&ports.lockout),
     }
 }
 

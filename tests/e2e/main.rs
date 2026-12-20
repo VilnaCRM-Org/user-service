@@ -8,6 +8,7 @@ mod steps;
 #[cfg(test)]
 mod world;
 
+use cucumber::writer::Stats as _;
 use cucumber::{World as _, runner::basic::ScenarioType};
 use world::AppWorld;
 
@@ -16,7 +17,7 @@ const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../features");
 #[tokio::main]
 async fn main() {
     world::drop_leftover_databases().await;
-    AppWorld::cucumber()
+    let writer = AppWorld::cucumber()
         .max_concurrent_scenarios(8)
         // A scenario that compares response times runs alone: the password hashing of the scenarios
         // that run beside it would otherwise show up as a difference in time (NFR-01).
@@ -42,6 +43,15 @@ async fn main() {
                 }
             })
         })
-        .run_and_exit(FEATURES)
+        .filter_run(FEATURES, |_feature, _rule, _scenario| true)
         .await;
+    // `run_and_exit` would end the run before the template can be dropped, so its check is made here.
+    world::drop_template_database().await;
+    assert!(
+        !writer.execution_has_failed(),
+        "{} step(s) failed, {} parsing error(s), {} hook error(s)",
+        writer.failed_steps(),
+        writer.parsing_errors(),
+        writer.hook_errors()
+    );
 }

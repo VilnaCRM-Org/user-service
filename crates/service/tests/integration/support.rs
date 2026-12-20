@@ -78,6 +78,16 @@ impl Scratch {
         fs::write(self.path.join(name), contents).unwrap();
     }
 
+    /// A copy of a key of the JWT fixtures with a comment line in front, so that it is no longer
+    /// the committed file that production refuses by its fingerprint.
+    fn key_copy(&self, name: &str) -> PathBuf {
+        let path = self.path.join(format!("copy-{name}"));
+        let mut contents = b"# a copy for the test\n".to_vec();
+        contents.extend(fs::read(jwt_fixture(name)).unwrap());
+        fs::write(&path, contents).unwrap();
+        path
+    }
+
     /// The binary with a cleared environment plus `variables`, and `LLVM_PROFILE_FILE` when the
     /// test process has it, so that coverage of the child is recorded.
     pub(crate) fn service(&self, arguments: &[&str], variables: &[(&str, &str)]) -> Command {
@@ -86,10 +96,10 @@ impl Scratch {
         if let Some(profile) = from_environment("LLVM_PROFILE_FILE") {
             command.env("LLVM_PROFILE_FILE", profile);
         }
-        command.env("JWT_PRIVATE_KEY_FILE", jwt_fixture("private.pem"));
-        command.env("JWT_PUBLIC_KEY_FILE", jwt_fixture("public.pem"));
-        command.env("OAUTH_PRIVATE_KEY_FILE", jwt_fixture("other-private.pem"));
-        command.env("OAUTH_PUBLIC_KEY_FILE", jwt_fixture("public.pem"));
+        command.env("JWT_PRIVATE_KEY_FILE", self.key_copy("private.pem"));
+        command.env("JWT_PUBLIC_KEY_FILE", self.key_copy("public.pem"));
+        command.env("OAUTH_PRIVATE_KEY_FILE", self.key_copy("other-private.pem"));
+        command.env("OAUTH_PUBLIC_KEY_FILE", self.key_copy("public.pem"));
         command.envs(variables.iter().copied());
         command
     }

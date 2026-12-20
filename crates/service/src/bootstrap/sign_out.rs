@@ -45,7 +45,8 @@ pub(super) fn state_all(adapters: &Adapters, config: &Config) -> SignOutAllState
 pub(super) fn gate(adapters: &Adapters) -> SessionGate {
     SessionGate::new(
         Arc::clone(&adapters.sign_in.sessions),
-        Arc::clone(&adapters.users),
+        super::cached_reads(adapters),
+        super::oauth::service_tokens(adapters),
         Arc::clone(&adapters.clock),
     )
 }

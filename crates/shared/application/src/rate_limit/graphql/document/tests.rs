@@ -163,3 +163,47 @@ fn an_empty_text_input_is_no_text() {
 
     assert_eq!(found[0].text("email"), None);
 }
+
+#[test]
+fn braces_in_comments_and_strings_do_not_count_as_nesting() {
+    let noise = "{".repeat(100);
+    let document = format!(
+        "# {noise}\nmutation {{ signInUser(input: {{email: \"{noise}\", note: \"\"\"{noise}\"\"\"}}) {{ x }} }}"
+    );
+
+    assert_eq!(nesting(&document), 2);
+    let found = invocations(&document, None, &none());
+    assert_eq!(fields(&found), vec!["signInUser"]);
+    assert_eq!(found[0].text("email"), Some(noise.as_str()));
+}
+
+#[rstest]
+#[case("\"a\\\"{{{\" {", 1)]
+#[case("\"\"\"a\\\"\"\"{{{\"\"\" {", 1)]
+#[case("\"open {{ \n {", 1)]
+#[case("\"open {{ \r{", 1)]
+#[case("\"\"\"open {{ {", 0)]
+#[case("\"trail\\", 0)]
+#[case("\"trail\\\n{", 1)]
+#[case("{ # {{\r{ }", 2)]
+#[case("\"é{\" {", 1)]
+#[case("\"\"\"é\"\"\" {", 1)]
+fn comments_and_strings_end_where_graphql_ends_them(#[case] text: &str, #[case] levels: usize) {
+    assert_eq!(nesting(text), levels);
+}
+
+#[test]
+fn a_document_over_the_guard_counts_the_throttled_mutations_it_names() {
+    let noise = "{ ".repeat(70);
+    let document = format!(
+        "mutation {{ a: createUser(input: {noise}x{}) {{ x }} createUser {{ x }} # signOutUser\n \
+         b: \"updateUser\" deleteUser {{ x }} unknown {{ x }} }}",
+        "} ".repeat(70)
+    );
+
+    assert!(nesting(&document) > 64);
+    assert_eq!(
+        fields(&invocations(&document, None, &none())),
+        vec!["createUser", "createUser", "deleteUser"]
+    );
+}

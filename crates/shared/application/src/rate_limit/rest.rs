@@ -4,8 +4,7 @@
 //! doc which PHP pattern it is.
 
 use super::request::{
-    Callers, PendingSessions, RequestFacts, client_id, pending_session_id, sign_in_email,
-    top_level_email,
+    Callers, PendingSessions, RequestFacts, client_id, pending_session_id, top_level_email,
 };
 use super::target::Target;
 
@@ -161,8 +160,8 @@ fn token_exchange(facts: &RequestFacts<'_>, path: &str, method: &str) -> Option<
 fn user_mutation(path: &str, method: &str) -> Option<Target> {
     let id = user_item_id(path)?;
     match method {
-        "PATCH" | "PUT" => Some(Target::user("user_update", id)),
-        "DELETE" => Some(Target::user("user_delete", id)),
+        "PATCH" | "PUT" => Some(Target::user_path("user_update", id)),
+        "DELETE" => Some(Target::user_path("user_delete", id)),
         _ => None,
     }
 }
@@ -173,7 +172,7 @@ fn resend(facts: &RequestFacts<'_>, path: &str, method: &str) -> Vec<Target> {
         .map_or_else(Vec::new, |id| {
             vec![
                 Target::ip("resend_confirmation", facts.client_ip),
-                Target::user("resend_confirmation_target", id),
+                Target::user_path("resend_confirmation_target", id),
             ]
         })
 }
@@ -203,8 +202,12 @@ fn by_subject(
     if method != "POST" {
         return None;
     }
-    let subject = callers.subject(facts)?;
-    Some(Target::user(limiter, &subject))
+    let subject = callers.subject(facts);
+    Some(Target::subject_or_ip(
+        limiter,
+        subject.as_deref(),
+        facts.client_ip,
+    ))
 }
 
 fn sign_in(facts: &RequestFacts<'_>, path: &str, method: &str) -> Vec<Target> {
@@ -212,12 +215,10 @@ fn sign_in(facts: &RequestFacts<'_>, path: &str, method: &str) -> Vec<Target> {
     if method != "POST" || !(with_email || path == PASSKEY_SIGNIN_COMPLETE) {
         return Vec::new();
     }
-    let email = if !with_email {
-        None
-    } else if path == PASSKEY_SIGNIN_OPTIONS {
+    let email = if with_email {
         top_level_email(facts)
     } else {
-        sign_in_email(facts)
+        None
     };
     let mut targets = vec![Target::ip("signin_ip", facts.client_ip)];
     targets.extend(email.map(|email| Target::email("signin_email", &email)));
@@ -266,8 +267,12 @@ pub fn avatar(facts: &RequestFacts<'_>, callers: &Callers) -> Option<Target> {
     if !matches!(facts.method().as_str(), "POST" | "DELETE") || !is_avatar(&facts.decoded_path()) {
         return None;
     }
-    let subject = callers.subject(facts)?;
-    Some(Target::user("user_avatar", &subject))
+    let subject = callers.subject(facts);
+    Some(Target::subject_or_ip(
+        "user_avatar",
+        subject.as_deref(),
+        facts.client_ip,
+    ))
 }
 
 #[cfg(test)]

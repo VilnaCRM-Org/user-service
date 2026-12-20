@@ -303,7 +303,9 @@ fn bearer(headers: &HeaderMap) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn cookie(headers: &HeaderMap) -> Option<String> {
+/// The access token of the auth cookie, read over every `Cookie` header as the authentication
+/// does; the rate limiters use it too, so they see the caller that the authentication sees.
+pub(crate) fn cookie(headers: &HeaderMap) -> Option<String> {
     headers
         .get_all(COOKIE)
         .iter()

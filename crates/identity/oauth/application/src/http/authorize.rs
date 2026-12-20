@@ -11,7 +11,9 @@
 use std::fmt::Debug;
 
 use axum::extract::{Request, State};
-use axum::http::header::{AUTHORIZATION, LOCATION, WWW_AUTHENTICATE};
+use axum::http::header::{
+    AUTHORIZATION, CACHE_CONTROL, LOCATION, REFERRER_POLICY, WWW_AUTHENTICATE,
+};
 use axum::http::{Extensions, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use shared_application::http::Problem;
@@ -145,11 +147,22 @@ pub async fn authorize(State(state): State<OAuthState>, request: Request) -> Res
     }
 }
 
-/// The 302 to `location`.
+/// The 302 to `location`. The location carries a code or an error: no cache keeps it and no
+/// request that follows names the page it came from.
 pub(super) fn redirect(location: &str) -> Response {
     HeaderValue::from_str(location).map_or_else(
         |_invalid| Problem::new(StatusCode::INTERNAL_SERVER_ERROR).into_response(),
-        |location| (StatusCode::FOUND, [(LOCATION, location)]).into_response(),
+        |location| {
+            (
+                StatusCode::FOUND,
+                [
+                    (LOCATION, location),
+                    (CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                    (REFERRER_POLICY, HeaderValue::from_static("no-referrer")),
+                ],
+            )
+                .into_response()
+        },
     )
 }
 

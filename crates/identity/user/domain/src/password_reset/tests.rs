@@ -58,6 +58,7 @@ fn marking_a_token_used_is_remembered() {
 #[test]
 fn the_debug_form_of_an_issue_names_the_user_and_hides_the_rest() {
     let issue = PasswordResetIssue {
+        email: "owner@example.com".to_owned(),
         token: token(),
         outbox: vec![OutboxMessage {
             id: user(),

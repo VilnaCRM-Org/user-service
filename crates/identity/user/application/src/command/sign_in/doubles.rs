@@ -81,6 +81,10 @@ pub(crate) struct CountingLockout {
     pub(crate) limit: u32,
     pub(crate) failures: Mutex<u32>,
     pub(crate) failing: bool,
+    /// The read of `is_locked` (1-based) from which the account counts as locked, as when a
+    /// parallel request locks it meanwhile.
+    pub(crate) locked_from_read: Option<u32>,
+    pub(crate) reads: Mutex<u32>,
 }
 
 impl CountingLockout {
@@ -89,6 +93,8 @@ impl CountingLockout {
             limit,
             failures: Mutex::new(0),
             failing: false,
+            locked_from_read: None,
+            reads: Mutex::new(0),
         }
     }
 
@@ -115,7 +121,13 @@ impl LockoutStore for CountingLockout {
 
     async fn is_locked(&self, _email: &str) -> Result<bool, LockoutStoreError> {
         self.check()?;
-        Ok(*locked(&self.failures) >= self.limit)
+        let read = {
+            let mut reads = locked(&self.reads);
+            *reads = reads.saturating_add(1);
+            *reads
+        };
+        let raced = self.locked_from_read.is_some_and(|from| read >= from);
+        Ok(raced || *locked(&self.failures) >= self.limit)
     }
 
     async fn record_failure(&self, _email: &str) -> Result<bool, LockoutStoreError> {
@@ -341,10 +353,11 @@ impl SessionStore for MemorySessions {
         Ok(false)
     }
 
-    async fn record_pending_failure(
+    async fn reserve_pending_attempt(
         &self,
         _id: &str,
         _now: SystemTime,
+        _max_attempts: u32,
     ) -> Result<Option<u32>, SessionStoreError> {
         Ok(None)
     }
