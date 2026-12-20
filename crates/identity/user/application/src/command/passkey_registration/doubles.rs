@@ -4,14 +4,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use shared_domain::port::outbox::OutboxMessage;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record as user_record};
 use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::passkey::{
     PasskeyChallenge, PasskeyChallengeStore, PasskeyCredential, PasskeyCredentialStore,
-    PasskeyPurpose, PasskeyStoreError, PasskeyUsage,
+    PasskeyEventSink, PasskeyEventsFailed, PasskeyPurpose, PasskeyStoreError, PasskeyUsage,
 };
+
+use crate::command::sign_in::doubles::RecordedAudit;
 
 use super::{CompletePasskeyRegistration, PasskeyRegistrationHandler, PasskeyRegistrationPorts};
 pub(crate) use crate::command::passkey_sign_up::doubles::{
@@ -37,6 +40,31 @@ pub(crate) fn signed_in(subject: &str) -> Principal {
 /// A caller without `ROLE_USER`.
 pub(crate) fn service() -> Principal {
     Principal::new("billing".to_owned(), None, vec!["ROLE_SERVICE".to_owned()])
+}
+
+/// The outbox: keeps the messages, or refuses them.
+#[derive(Debug, Default)]
+pub(crate) struct RecordedEvents {
+    pub(crate) messages: Mutex<Vec<OutboxMessage>>,
+    pub(crate) failing: bool,
+}
+
+#[async_trait]
+impl PasskeyEventSink for RecordedEvents {
+    async fn append(&self, message: OutboxMessage) -> Result<(), PasskeyEventsFailed> {
+        if self.failing {
+            return Err(PasskeyEventsFailed);
+        }
+        locked(&self.messages).push(message);
+        Ok(())
+    }
+}
+
+impl RecordedEvents {
+    /// The stored messages.
+    pub(crate) fn all(&self) -> Vec<OutboxMessage> {
+        locked(&self.messages).clone()
+    }
 }
 
 /// Which call of a store fails.
@@ -228,6 +256,7 @@ pub(crate) struct Parts {
     pub(crate) challenges: MemoryChallenges,
     pub(crate) credentials: MemoryCredentials,
     pub(crate) verifier: FakeVerifier,
+    pub(crate) events: RecordedEvents,
 }
 
 impl Default for Parts {
@@ -237,6 +266,7 @@ impl Default for Parts {
             challenges: MemoryChallenges::default(),
             credentials: MemoryCredentials::default(),
             verifier: FakeVerifier::default(),
+            events: RecordedEvents::default(),
         }
     }
 }
@@ -248,6 +278,8 @@ pub(crate) struct Rig {
     pub(crate) credentials: Arc<MemoryCredentials>,
     pub(crate) verifier: Arc<FakeVerifier>,
     pub(crate) clock: Arc<FakeClock>,
+    pub(crate) events: Arc<RecordedEvents>,
+    pub(crate) audit: Arc<RecordedAudit>,
 }
 
 impl Parts {
@@ -257,6 +289,8 @@ impl Parts {
         let credentials = Arc::new(self.credentials);
         let verifier = Arc::new(self.verifier);
         let clock = Arc::new(FakeClock::at(start()));
+        let events = Arc::new(self.events);
+        let audit = Arc::new(RecordedAudit::default());
         let handler = PasskeyRegistrationHandler::new(PasskeyRegistrationPorts {
             users: Arc::new(self.users),
             challenges: Arc::<MemoryChallenges>::clone(&challenges),
@@ -264,6 +298,9 @@ impl Parts {
             verifier: Arc::<FakeVerifier>::clone(&verifier),
             clock: Arc::<FakeClock>::clone(&clock),
             ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+            events: Arc::<RecordedEvents>::clone(&events),
+            events_topic: "user.events.v1".to_owned(),
+            audit: Arc::<RecordedAudit>::clone(&audit),
         });
         Rig {
             handler,
@@ -271,6 +308,8 @@ impl Parts {
             credentials,
             verifier,
             clock,
+            events,
+            audit,
         }
     }
 }
@@ -281,11 +320,22 @@ impl Rig {
         locked(&self.challenges.rows).push(challenge(user_id));
         self
     }
+
+    /// Puts a registration challenge of `user_id` that stays valid for `ttl` into the store.
+    pub(crate) fn with_challenge_lasting(self, user_id: &str, ttl: std::time::Duration) -> Self {
+        locked(&self.challenges.rows).push(challenge_lasting(user_id, ttl));
+        self
+    }
 }
 
 /// A registration challenge of the tests, issued at the start of the clock, valid for five
 /// minutes.
 pub(crate) fn challenge(user_id: &str) -> PasskeyChallenge {
+    challenge_lasting(user_id, std::time::Duration::from_mins(5))
+}
+
+/// The registration challenge of the tests, valid for `ttl` from the start of the clock.
+pub(crate) fn challenge_lasting(user_id: &str, ttl: std::time::Duration) -> PasskeyChallenge {
     use user_domain::passkey::{ChallengeContext, StartedCeremony};
     PasskeyChallenge::issue(
         CHALLENGE_ID.to_owned(),
@@ -296,7 +346,7 @@ pub(crate) fn challenge(user_id: &str) -> PasskeyChallenge {
             state: "{}".to_owned(),
         },
         start(),
-        std::time::Duration::from_mins(5),
+        ttl,
     )
     .with_context(ChallengeContext {
         email: Some("ann@example.com".to_owned()),

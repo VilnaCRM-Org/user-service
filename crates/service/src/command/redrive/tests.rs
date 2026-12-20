@@ -5,6 +5,7 @@ use crate::config::kafka::KafkaArgs;
 fn args(dry_run: bool) -> RedriveArgs {
     RedriveArgs {
         worker: WorkerArgs {
+            app_env: Some("test".to_owned()),
             database: DatabaseArgs {
                 url: Some("postgres://app:pw@127.0.0.1:1/app".to_owned()),
                 ..DatabaseArgs::default()

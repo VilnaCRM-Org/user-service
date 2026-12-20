@@ -6,6 +6,7 @@ use crate::cli::{DatabaseArgs, WorkerArgs};
 fn args(from: &str, to: &str) -> ReplayArgs {
     ReplayArgs {
         worker: WorkerArgs {
+            app_env: Some("test".to_owned()),
             database: DatabaseArgs {
                 url: Some("postgres://app:pw@127.0.0.1:1/app".to_owned()),
                 acquire_timeout: Some("100ms".to_owned()),

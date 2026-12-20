@@ -2,14 +2,12 @@ use rstest::rstest;
 use user_domain::credential::PasswordHasher as _;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use tokio::sync::Semaphore;
-
 use super::{
-    Argon2PasswordHasher, ITERATIONS, MEMORY_KIB, PARALLELISM, failed, permits, run_blocking,
-    run_bounded,
+    Argon2PasswordHasher, ITERATIONS, Limiter, MEMORY_KIB, PARALLELISM, QUEUE_PER_PERMIT, failed,
+    limiter, run_blocking, run_bounded,
 };
 
 /// A hash that PHP's `password_hash` produced, from the PHP manual (cost 7).
@@ -164,12 +162,12 @@ fn the_permits_are_one_per_cpu() {
     let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
 
     // Hashes that run in parallel tests hold permits, so only the capacity can be compared.
-    assert!((1..=cpus).contains(&permits().available_permits()));
+    assert!((1..=cpus).contains(&limiter().permits.available_permits()));
 }
 
 #[tokio::test]
 async fn a_burst_of_hashing_runs_at_most_as_many_tasks_as_there_are_permits() {
-    let limit = Arc::new(Semaphore::new(2));
+    let limit = Arc::new(Limiter::new(2));
     let running = Arc::new(AtomicUsize::new(0));
     let peak = Arc::new(AtomicUsize::new(0));
 
@@ -178,7 +176,7 @@ async fn a_burst_of_hashing_runs_at_most_as_many_tasks_as_there_are_permits() {
             let (limit, running, peak) =
                 (Arc::clone(&limit), Arc::clone(&running), Arc::clone(&peak));
             tokio::spawn(async move {
-                run_bounded(&limit, move || {
+                run_bounded(&limit, 100, move || {
                     let now = running.fetch_add(1, Ordering::SeqCst) + 1;
                     peak.fetch_max(now, Ordering::SeqCst);
                     std::thread::sleep(Duration::from_millis(20));
@@ -193,17 +191,116 @@ async fn a_burst_of_hashing_runs_at_most_as_many_tasks_as_there_are_permits() {
     }
 
     assert_eq!(peak.load(Ordering::SeqCst), 2);
-    assert_eq!(limit.available_permits(), 2);
+    assert_eq!(limit.permits.available_permits(), 2);
 }
 
 #[tokio::test]
 async fn a_closed_limit_reports_a_failure_instead_of_waiting() {
-    let limit = Semaphore::new(1);
-    limit.close();
+    let limit = Limiter::new(1);
+    limit.permits.close();
 
-    let error = run_bounded(&limit, || ()).await.unwrap_err();
+    let error = run_bounded(&limit, 1, || ()).await.unwrap_err();
 
     assert_ne!(error.reason, "");
+    assert!(!error.is_busy());
+}
+
+/// Counts itself in and holds its thread until `open`.
+fn hold_until(open: &AtomicBool, started: &AtomicUsize) {
+    started.fetch_add(1, Ordering::SeqCst);
+    while !open.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[tokio::test]
+async fn the_request_after_the_permits_and_the_queue_fails_at_once() {
+    const PERMITS: usize = 2;
+    const QUEUE: usize = 3;
+    let limit = Arc::new(Limiter::new(PERMITS));
+    let open = Arc::new(AtomicBool::new(false));
+    let started = Arc::new(AtomicUsize::new(0));
+
+    let tasks: Vec<_> = (0..PERMITS + QUEUE)
+        .map(|_| {
+            let (limit, open, started) =
+                (Arc::clone(&limit), Arc::clone(&open), Arc::clone(&started));
+            tokio::spawn(async move {
+                run_bounded(&limit, QUEUE, move || hold_until(&open, &started)).await
+            })
+        })
+        .collect();
+    while started.load(Ordering::SeqCst) < PERMITS || limit.waiting.load(Ordering::SeqCst) < QUEUE {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    let refused = run_bounded(&limit, QUEUE, || ()).await.unwrap_err();
+
+    assert!(refused.is_busy());
+    assert_eq!(limit.waiting.load(Ordering::SeqCst), QUEUE);
+    open.store(true, Ordering::SeqCst);
+    for task in tasks {
+        task.await.unwrap().unwrap();
+    }
+    assert_eq!(limit.waiting.load(Ordering::SeqCst), 0);
+    assert!(run_bounded(&limit, QUEUE, || ()).await.is_ok());
+}
+
+#[tokio::test]
+async fn an_abandoned_wait_gives_its_place_back() {
+    let limit = Arc::new(Limiter::new(1));
+    let held = limit.permits.acquire().await.unwrap();
+    let waiter = {
+        let limit = Arc::clone(&limit);
+        tokio::spawn(async move { run_bounded(&limit, 1, || ()).await })
+    };
+    while limit.waiting.load(Ordering::SeqCst) < 1 {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+
+    waiter.abort();
+    assert!(waiter.await.unwrap_err().is_cancelled());
+    drop(held);
+
+    assert_eq!(limit.waiting.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_hasher_without_waiting_room_refuses_a_check_when_every_cpu_is_busy() {
+    let hasher = fast().with_max_waiters(0);
+    let stored = hasher.hash_now("Passw0rd!").unwrap();
+    let held = limiter()
+        .permits
+        .acquire_many(u32::try_from(limiter().permits.available_permits()).unwrap())
+        .await
+        .unwrap();
+
+    let error = hasher.verify(&stored, "Passw0rd!").await.unwrap_err();
+    drop(held);
+
+    assert!(error.is_busy());
+}
+
+#[tokio::test]
+async fn a_new_hash_waits_for_a_cpu_however_full_the_queue_is() {
+    let hasher = fast().with_max_waiters(0);
+    let held = limiter()
+        .permits
+        .acquire_many(u32::try_from(limiter().permits.available_permits()).unwrap())
+        .await
+        .unwrap();
+
+    let pending = tokio::spawn(async move { hasher.hash("Passw0rd!").await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!pending.is_finished());
+    drop(held);
+
+    assert!(pending.await.unwrap().is_ok());
+}
+
+#[test]
+fn the_default_queue_is_four_times_the_permits() {
+    assert_eq!(QUEUE_PER_PERMIT, 4);
 }
 
 /// Time of one hash per algorithm and setting, on this machine:

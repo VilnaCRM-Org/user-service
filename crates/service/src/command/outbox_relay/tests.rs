@@ -77,6 +77,7 @@ fn a_worker_with_a_valid_configuration_starts_and_stops_on_a_signal() {
             .status()
     });
     let args = WorkerArgs {
+        app_env: Some("test".to_owned()),
         database: DatabaseArgs {
             url: Some("postgres://app:pw@127.0.0.1:1/app".to_owned()),
             acquire_timeout: Some("100ms".to_owned()),

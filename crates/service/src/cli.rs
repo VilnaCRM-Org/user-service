@@ -145,6 +145,10 @@ pub struct ManagementArgs {
 /// the management listener.
 #[derive(Debug, Clone, Default, Args)]
 pub struct WorkerArgs {
+    /// Deployment environment: `dev`, `test` or `prod` (default `prod`); in `prod` the secrets of
+    /// the worker must be production values.
+    #[arg(long = "app-env", env = "APP_ENV", hide_env_values = true)]
+    pub app_env: Option<String>,
     /// `tracing` filter directives of the log output (default `info`).
     #[arg(long = "log-level", env = "LOG_LEVEL", hide_env_values = true)]
     pub log_level: Option<String>,
@@ -166,6 +170,10 @@ pub struct WorkerArgs {
 /// payloads, and the heartbeat file of the worker.
 #[derive(Debug, Clone, Default, Args)]
 pub struct MailRelayArgs {
+    /// Deployment environment: `dev`, `test` or `prod` (default `prod`); in `prod` the secrets of
+    /// the worker must be production values.
+    #[arg(long = "app-env", env = "APP_ENV", hide_env_values = true)]
+    pub app_env: Option<String>,
     /// `tracing` filter directives of the log output (default `info`).
     #[arg(long = "log-level", env = "LOG_LEVEL", hide_env_values = true)]
     pub log_level: Option<String>,

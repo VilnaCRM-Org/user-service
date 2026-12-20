@@ -8,6 +8,7 @@ use crate::config::avatars::AvatarsArgs;
 
 pub(crate) fn settings() -> WorkerSettings {
     WorkerSettings::from_args(&WorkerArgs {
+        app_env: Some("test".to_owned()),
         database: DatabaseArgs {
             url: Some("postgres://app:pw@127.0.0.1:1/app".to_owned()),
             acquire_timeout: Some("100ms".to_owned()),

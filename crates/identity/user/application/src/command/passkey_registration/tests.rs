@@ -1,11 +1,11 @@
-use shared_domain::Clock as _;
+use shared_domain::{AuditKind, AuditSubject, Clock as _, Uuid};
 use std::time::Duration;
 
 use user_domain::passkey::{PasskeyCredential, PasskeyError, PasskeyPurpose};
 
 use super::doubles::{
     CHALLENGE_ID, CREDENTIAL_ID, Failing, FakeVerifier, MemoryChallenges, MemoryCredentials, Parts,
-    Rig, USER_ID, challenge, complete, record, service, signed_in, start,
+    RecordedEvents, Rig, USER_ID, challenge, complete, record, service, signed_in, start,
 };
 use super::{PasskeyRegistrationError, PasskeyRegistrationFailure};
 use crate::command::passkey_sign_up::doubles::StartedWith;
@@ -202,6 +202,122 @@ async fn the_second_step_stores_the_credential_and_removes_the_challenge() {
     assert_eq!(stored[0].record.credential_id, CREDENTIAL_ID);
     assert_eq!(stored[0].created_at, rig.clock.now());
     assert_eq!(rig.challenges.len(), 0);
+}
+
+#[tokio::test]
+async fn a_registration_is_audited_and_announced_to_the_owner() {
+    let rig = ready();
+
+    rig.handler
+        .complete(Some(&signed_in(USER_ID)), &complete("Laptop"))
+        .await
+        .unwrap();
+
+    let audited = rig.audit.events();
+    assert_eq!(audited.len(), 1);
+    assert_eq!(audited[0].kind, AuditKind::PasskeyRegistered);
+    assert_eq!(
+        audited[0].subject,
+        AuditSubject::User(Uuid::parse(USER_ID).unwrap())
+    );
+    let messages = rig.events.all();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].topic, "user.events.v1");
+    assert_eq!(messages[0].event_type, "user.passkey_registered");
+    let payload: serde_json::Value = serde_json::from_str(&messages[0].payload).unwrap();
+    assert_eq!(payload["data"], serde_json::json!({ "userId": USER_ID }));
+    assert!(!messages[0].payload.contains(CREDENTIAL_ID));
+}
+
+#[tokio::test]
+async fn a_failed_registration_writes_no_audit_line_and_no_event() {
+    let rig = Parts {
+        credentials: MemoryCredentials {
+            failing: true,
+            ..MemoryCredentials::default()
+        },
+        ..Parts::default()
+    }
+    .rig()
+    .with_challenge(USER_ID);
+
+    rig.handler
+        .complete(Some(&signed_in(USER_ID)), &complete(""))
+        .await
+        .unwrap_err();
+
+    assert_eq!(rig.audit.events(), []);
+    assert_eq!(rig.events.all(), []);
+}
+
+#[tokio::test]
+async fn an_outbox_that_refuses_the_event_fails_the_registration() {
+    let rig = Parts {
+        events: RecordedEvents {
+            failing: true,
+            ..RecordedEvents::default()
+        },
+        ..Parts::default()
+    }
+    .rig()
+    .with_challenge(USER_ID);
+
+    let error = rig
+        .handler
+        .complete(Some(&signed_in(USER_ID)), &complete(""))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            error,
+            PasskeyRegistrationError::Failed(PasskeyRegistrationFailure::Events(_))
+        ),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_time_that_the_envelope_cannot_write_fails_the_announcement() {
+    let century = Duration::from_hours(876_600);
+    let rig = Parts::default()
+        .rig()
+        .with_challenge_lasting(USER_ID, century.saturating_mul(100));
+    rig.clock.advance(century.saturating_mul(90));
+
+    let error = rig
+        .handler
+        .complete(Some(&signed_in(USER_ID)), &complete(""))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            error,
+            PasskeyRegistrationError::Failed(PasskeyRegistrationFailure::Events(_))
+        ),
+        "{error:?}"
+    );
+    assert_eq!(rig.events.all(), []);
+}
+
+#[tokio::test]
+async fn a_subject_that_is_not_an_identifier_fails_the_announcement() {
+    let rig = Parts::default().rig().with_challenge("not-a-uuid");
+
+    let error = rig
+        .handler
+        .complete(Some(&signed_in("not-a-uuid")), &complete(""))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            error,
+            PasskeyRegistrationError::Failed(PasskeyRegistrationFailure::Events(_))
+        ),
+        "{error:?}"
+    );
 }
 
 #[tokio::test]
