@@ -102,7 +102,7 @@ def write_report(data, defects, notes):
         L += table([(c.id, c.result, esc(c.title), esc(c.detail)[:260]) for c in bad], ["ID", "Result", "Title", "Detail"])
     else:
         L.append("None.")
-    L += ["", "## 8. Contract conformance observations", "", "Every response of the system cases was validated against the OpenAPI response schema of its operation (status, content type, body).", ""]
+    L += ["", "## 8. Contract conformance observations", "", "Every response of a system case was validated against the OpenAPI response schema of its operation (status, content type, body), except in the cases that pass `contract=False`: they send malformed or out-of-contract requests on purpose, and only their status and problem format are asserted.", ""]
     cf = collections.Counter((f["op"], f["problem"][:120]) for f in data["contract"])
     if cf:
         L += table([(n_, op, pr) for (op, pr), n_ in cf.most_common(25)], ["Count", "Operation", "Observation"])
@@ -112,20 +112,24 @@ def write_report(data, defects, notes):
     import yaml
     spec = yaml.safe_load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "openapi-spec", "spec.yaml")))
     seen = {(m, p, s) for m, p, s in data.get("observed", [])}
-    seen_ops = {(m, p) for m, p, _s in seen}
     miss = []
     total = 0
+    operations = 0
+    exercised = 0
     for p, item in spec["paths"].items():
         for m, op in item.items():
             if m not in ("get", "post", "put", "patch", "delete"):
                 continue
+            operations += 1
+            if any((mm, pp) == (m.upper(), p) for mm, pp, _s in seen):
+                exercised += 1
             for code in op["responses"]:
                 if code == "default":
                     continue
                 total += 1
                 if (m.upper(), p, int(code)) not in seen:
                     miss.append((f"{m.upper()} {p}", code))
-    L.append(f"{total - len(miss)} of {total} documented operation/status pairs were observed ({len(seen_ops)} of 35 operations exercised).")
+    L.append(f"{total - len(miss)} of {total} documented operation/status pairs were observed ({exercised} of {operations} documented operations had at least one observed status).")
     L.append("")
     if miss:
         by = collections.defaultdict(list)

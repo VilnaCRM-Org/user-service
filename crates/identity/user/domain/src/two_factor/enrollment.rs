@@ -70,8 +70,9 @@ pub trait TwoFactorEnrollment: std::fmt::Debug + Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`EnrollmentError::Events`] when `events` fails and [`EnrollmentError::Unavailable`] when
-    /// the store fails; nothing is stored then.
+    /// [`EnrollmentError::Events`] when `events` fails, [`EnrollmentError::AlreadyEnabled`] when
+    /// two-factor authentication was already on (another confirmation of the account won) and
+    /// [`EnrollmentError::Unavailable`] when the store fails; nothing is stored then.
     async fn enable(
         &self,
         enabling: &Enabling<'_>,

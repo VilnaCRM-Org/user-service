@@ -131,7 +131,7 @@ A case that failed because of a defect of the harness was corrected and the whol
 
 ## 8. Contract conformance observations
 
-Every response of the system cases was validated against the OpenAPI response schema of its operation (status, content type, body).
+Every response of a system case was validated against the OpenAPI response schema of its operation (status, content type, body), except in the cases that pass `contract=False`: they send malformed or out-of-contract requests on purpose, and only their status and problem format are asserted.
 
 | Count | Operation | Observation |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ Every response of the system cases was validated against the OpenAPI response sc
 
 ### Documented statuses that no case observed
 
-143 of 221 documented operation/status pairs were observed (52 of 35 operations exercised).
+143 of 221 documented operation/status pairs were observed.
 
 | Operation | Documented statuses not observed (5xx cannot be provoked from outside; others need a real provider, authenticator or object store) |
 | --- | --- |
