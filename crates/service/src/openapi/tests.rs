@@ -68,14 +68,14 @@ fn documents_every_operation(
     "post",
     "setup_2fa_http",
     "Authentication",
-    ("Set up two-factor authentication", "Generates a TOTP secret and provisioning URI for the authenticated user.", "200 400 401 409 500")
+    ("Set up two-factor authentication", "Generates a TOTP secret and provisioning URI for the authenticated user.", "200 400 401 403 409 500")
 )]
 #[case(
     "/api/2fa/confirm",
     "post",
     "confirm_2fa_http",
     "Authentication",
-    ("Confirm two-factor authentication setup", "Validates TOTP code, enables 2FA, generates recovery codes, and revokes other sessions.", "200 400 401 409 415 422 500")
+    ("Confirm two-factor authentication setup", "Validates TOTP code, enables 2FA, generates recovery codes, and revokes other sessions.", "200 400 401 403 409 415 422 500")
 )]
 #[case(
     "/api/2fa/disable",
@@ -392,7 +392,9 @@ fn documents_the_start_of_a_social_link_as_the_snapshot_does() {
     documented.sort_unstable();
     assert_eq!(
         documented,
-        ["200", "400", "401", "403", "409", "429", "500", "503"]
+        [
+            "200", "400", "401", "403", "409", "422", "429", "500", "503"
+        ]
     );
     let schema = &operation["responses"]["200"]["content"]["application/json"]["schema"];
     assert_eq!(schema["properties"]["authorization_url"]["format"], "uri");
