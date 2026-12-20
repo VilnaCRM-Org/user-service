@@ -45,6 +45,22 @@ pub struct SavedUser {
     pub previous_email: Option<String>,
 }
 
+/// The one aspect of a stored user that [`UserRepository::update_column`] writes, so that a copy of
+/// the user read earlier never writes back the columns that changed since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserColumn<'a> {
+    /// The avatar key.
+    AvatarKey,
+    /// The password hash, replaced only while the stored one is still `replacing`: a hash that a
+    /// reset or a change wrote in the meantime stays.
+    PasswordHash {
+        /// The hash the user was read with.
+        replacing: &'a str,
+    },
+    /// The sealed two-factor secret, while two-factor authentication is still off.
+    TwoFactorSecret,
+}
+
 /// Stores and finds users.
 #[async_trait::async_trait]
 pub trait UserRepository: std::fmt::Debug + Send + Sync {
@@ -55,6 +71,18 @@ pub trait UserRepository: std::fmt::Debug + Send + Sync {
     /// [`UserRepositoryError::DuplicateEmail`] when another user owns the normalised address,
     /// [`UserRepositoryError::Unavailable`] when the store fails.
     async fn save(&self, user: &User) -> Result<SavedUser, UserRepositoryError>;
+
+    /// Writes one column of the stored user and no other, from the value `user` holds. A user that
+    /// was removed in the meantime is not stored again.
+    ///
+    /// # Errors
+    ///
+    /// [`UserRepositoryError::Unavailable`] when the store fails.
+    async fn update_column(
+        &self,
+        user: &User,
+        column: UserColumn<'_>,
+    ) -> Result<(), UserRepositoryError>;
 
     /// Removes the user.
     ///

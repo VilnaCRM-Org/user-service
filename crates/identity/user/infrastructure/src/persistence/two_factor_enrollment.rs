@@ -83,7 +83,7 @@ impl PgTwoFactorEnrollment {
         let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
         let saved = self
             .users
-            .save_on(work.connection(), user)
+            .update_on(work.connection(), user)
             .await
             .map_err(failed)?;
         recovery_codes::delete_on(work.connection(), &user.id().to_string())
@@ -108,7 +108,7 @@ async fn save_enabled(
     connection: &mut PgConnection,
     user: &User,
 ) -> Result<SavedUser, EnrollmentError> {
-    let saved = users.save_on(connection, user).await.map_err(failed)?;
+    let saved = users.update_on(connection, user).await.map_err(failed)?;
     sqlx::query("UPDATE users SET last_accepted_totp_timestep = $2 WHERE id = $1")
         .bind(user.id().as_uuid())
         .bind(user.last_accepted_totp_timestep())

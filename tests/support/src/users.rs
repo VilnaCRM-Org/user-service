@@ -6,7 +6,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use async_trait::async_trait;
 use shared_domain::Uuid;
 use user_domain::user::{
-    SavedUser, User, UserRecord, UserRepository, UserRepositoryError, normalize_email,
+    SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError, normalize_email,
 };
 
 /// An in-memory user repository.
@@ -84,6 +84,29 @@ impl UserRepository for InMemoryUsers {
         Ok(SavedUser {
             previous_email: previous,
         })
+    }
+
+    async fn update_column(
+        &self,
+        user: &User,
+        column: UserColumn<'_>,
+    ) -> Result<(), UserRepositoryError> {
+        self.check()?;
+        if let Some(stored) = self.lock().get_mut(&user.id()) {
+            match column {
+                UserColumn::AvatarKey => stored.avatar_key = user.record().avatar_key.clone(),
+                UserColumn::PasswordHash { replacing } => {
+                    if stored.password_hash == replacing {
+                        stored.password_hash = user.password_hash().to_owned();
+                    }
+                }
+                UserColumn::TwoFactorSecret => {
+                    stored.two_factor_secret = user.record().two_factor_secret.clone();
+                    stored.last_accepted_totp_timestep = user.record().last_accepted_totp_timestep;
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn delete(&self, user: &User) -> Result<(), UserRepositoryError> {

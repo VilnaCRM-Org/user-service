@@ -176,6 +176,21 @@ Feature: Profile changes without the current password
     Then the response status code should be 200
     And user with id "8be90127-9840-4235-a6da-39b8debfb517" should have pending email "profile-rest-2fa-ok-new@test.com"
 
+  Scenario: A code that served as the step-up of an e-mail change cannot complete a sign-in
+    Given I am authenticated as user "profile-totp-replay@test.com" with id "8be90127-9840-4235-a6da-39b8debfb540"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb540" and password "passWORD1" exists
+    And user "profile-totp-replay@test.com" has 2FA enabled with recovery codes
+    And updating user with email "profile-totp-replay-new@test.com" and the current TOTP code
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb540"
+    Then the response status code should be 200
+    And signing in with email "profile-totp-replay@test.com" and password "passWORD1"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 200
+    And the response should contain "pending_session_id"
+    And completing 2FA with stored pending session and secret "JBSWY3DPEHPK3PXP"
+    When POST request is send to "/api/signin/2fa"
+    Then the response status code should be 401
+
   # The switch happens only after the new address is confirmed
 
   Scenario: Confirming the new address switches the account and confirms it

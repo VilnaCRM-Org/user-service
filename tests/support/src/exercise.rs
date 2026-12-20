@@ -18,7 +18,7 @@ use user_domain::social::{
     SocialIdentity, SocialIdentityRepository, SocialProvider, SocialProviderClient,
     SocialUnlinkRepository, UnlinkedSocialIdentity,
 };
-use user_domain::user::{User, UserRepository};
+use user_domain::user::{User, UserColumn, UserRepository};
 
 use crate::users::record as user_record;
 
@@ -86,6 +86,7 @@ async fn pending_steps(store: &dyn SessionStore) {
 pub async fn user_repository(users: &dyn UserRepository) {
     let user = User::restore(user_record("018dd6ba-e901-7a8c-b27d-65d122caca6b", "a@b.c"));
     let _answer = users.save(&user).await;
+    let _answer = users.update_column(&user, UserColumn::AvatarKey).await;
     let _answer = users.delete(&user).await;
     let _answer = users.find_by_id("u").await;
     let _answer = users.find_by_email("a@b.c").await;

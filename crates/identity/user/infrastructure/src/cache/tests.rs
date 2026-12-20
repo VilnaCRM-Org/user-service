@@ -9,11 +9,13 @@ use test_support::clock::FakeClock;
 use test_support::kv::FakeKeyValueStore;
 use test_support::log::LogRecorder;
 use tracing::Level;
-use user_domain::user::{SavedUser, User, UserRecord, UserRepository, UserRepositoryError};
+use user_domain::user::{
+    SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError,
+};
 
-use super::CachedUserRepository;
 use super::entry::CachedUser;
 use super::keys::{email_key, id_key};
+use super::{CachedUserReads, CachedUserRepository};
 
 const ID: u128 = 7;
 
@@ -104,6 +106,33 @@ impl UserRepository for FakeUsers {
         })
     }
 
+    async fn update_column(
+        &self,
+        user: &User,
+        column: UserColumn<'_>,
+    ) -> Result<(), UserRepositoryError> {
+        if self.fail_writes {
+            return Err(UserRepositoryError::Unavailable);
+        }
+        if let Some(row) = self
+            .row
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            match column {
+                UserColumn::AvatarKey => row.avatar_key = user.record().avatar_key.clone(),
+                UserColumn::PasswordHash { .. } => {
+                    row.password_hash = user.password_hash().to_owned();
+                }
+                UserColumn::TwoFactorSecret => {
+                    row.two_factor_secret = user.record().two_factor_secret.clone();
+                }
+            }
+        }
+        Ok(())
+    }
+
     async fn delete(&self, _user: &User) -> Result<(), UserRepositoryError> {
         if self.fail_writes {
             return Err(UserRepositoryError::Unavailable);
@@ -141,6 +170,7 @@ struct Fixture {
     store: Arc<FakeKeyValueStore>,
     users: Arc<FakeUsers>,
     cached: CachedUserRepository,
+    reads: CachedUserReads,
 }
 
 fn fixture(users: Arc<FakeUsers>) -> Fixture {
@@ -152,12 +182,14 @@ fn fixture(users: Arc<FakeUsers>) -> Fixture {
     let store = Arc::new(FakeKeyValueStore::new(Arc::<FakeClock>::clone(&clock)));
     let inner: Arc<dyn UserRepository> = Arc::<FakeUsers>::clone(&users);
     let port: Arc<dyn KeyValueStore> = Arc::<FakeKeyValueStore>::clone(&store);
-    let cached = CachedUserRepository::new(inner, port);
+    let cached = CachedUserRepository::new(Arc::clone(&inner), port);
+    let reads = cached.reading(inner);
     Fixture {
         clock,
         store,
         users,
         cached,
+        reads,
     }
 }
 
@@ -167,12 +199,14 @@ fn down() -> Fixture {
     let users = FakeUsers::holding("a@example.com");
     let inner: Arc<dyn UserRepository> = Arc::<FakeUsers>::clone(&users);
     let port: Arc<dyn KeyValueStore> = Arc::<FakeKeyValueStore>::clone(&store);
-    let cached = CachedUserRepository::new(inner, port);
+    let cached = CachedUserRepository::new(Arc::clone(&inner), port);
+    let reads = cached.reading(inner);
     Fixture {
         clock,
         store,
         users,
         cached,
+        reads,
     }
 }
 
@@ -184,9 +218,9 @@ async fn is_cached(store: &FakeKeyValueStore, key: &str) -> bool {
 async fn a_read_by_id_fills_the_key_and_the_next_read_skips_the_database() {
     let f = fixture(FakeUsers::holding("a@example.com"));
 
-    let first = f.cached.find_by_id(&id().to_string()).await.unwrap();
+    let first = f.reads.find_by_id(&id().to_string()).await.unwrap();
     f.users.remove_row();
-    let second = f.cached.find_by_id(&id().to_string()).await.unwrap();
+    let second = f.reads.find_by_id(&id().to_string()).await.unwrap();
 
     assert_eq!(first.unwrap().email(), "a@example.com");
     assert_eq!(second.unwrap().email(), "a@example.com");
@@ -197,7 +231,7 @@ async fn a_read_by_id_fills_the_key_and_the_next_read_skips_the_database() {
 #[tokio::test]
 async fn the_id_key_lives_for_600_seconds() {
     let f = fixture(FakeUsers::holding("a@example.com"));
-    f.cached.find_by_id(&id().to_string()).await.unwrap();
+    f.reads.find_by_id(&id().to_string()).await.unwrap();
 
     f.clock.advance(Duration::from_secs(599));
     assert!(is_cached(&f.store, &id_key(id())).await);
@@ -209,9 +243,9 @@ async fn the_id_key_lives_for_600_seconds() {
 async fn a_read_by_email_fills_the_key_for_300_seconds() {
     let f = fixture(FakeUsers::holding("a@example.com"));
 
-    let first = f.cached.find_by_email("a@example.com").await.unwrap();
+    let first = f.reads.find_by_email("a@example.com").await.unwrap();
     f.users.remove_row();
-    let second = f.cached.find_by_email("A@Example.com").await.unwrap();
+    let second = f.reads.find_by_email("A@Example.com").await.unwrap();
 
     assert!(first.is_some());
     assert!(second.is_some());
@@ -226,7 +260,7 @@ async fn a_read_by_email_fills_the_key_for_300_seconds() {
 async fn a_malformed_id_is_not_found_without_a_query_or_a_key() {
     let f = fixture(FakeUsers::holding("a@example.com"));
 
-    let found = f.cached.find_by_id("not-a-uuid").await.unwrap();
+    let found = f.reads.find_by_id("not-a-uuid").await.unwrap();
 
     assert!(found.is_none());
     assert_eq!(f.users.reads(), 0);
@@ -237,14 +271,14 @@ async fn a_user_that_does_not_exist_is_not_cached() {
     let f = fixture(FakeUsers::empty());
 
     assert!(
-        f.cached
+        f.reads
             .find_by_id(&id().to_string())
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        f.cached
+        f.reads
             .find_by_email("a@example.com")
             .await
             .unwrap()
@@ -259,8 +293,8 @@ async fn a_user_that_does_not_exist_is_not_cached() {
 async fn a_save_forgets_the_id_the_address_and_the_previous_address() {
     let f = fixture(FakeUsers::holding("old@example.com"));
     *f.users.previous_email.lock().unwrap() = Some("old@example.com".to_owned());
-    f.cached.find_by_id(&id().to_string()).await.unwrap();
-    f.cached.find_by_email("old@example.com").await.unwrap();
+    f.reads.find_by_id(&id().to_string()).await.unwrap();
+    f.reads.find_by_email("old@example.com").await.unwrap();
     f.store
         .set(&email_key("new@example.com"), "{}", Duration::from_secs(60))
         .await
@@ -277,14 +311,47 @@ async fn a_save_forgets_the_id_the_address_and_the_previous_address() {
 #[tokio::test]
 async fn a_delete_forgets_the_id_and_the_address() {
     let f = fixture(FakeUsers::holding("a@example.com"));
-    f.cached.find_by_id(&id().to_string()).await.unwrap();
-    f.cached.find_by_email("a@example.com").await.unwrap();
+    f.reads.find_by_id(&id().to_string()).await.unwrap();
+    f.reads.find_by_email("a@example.com").await.unwrap();
 
     f.cached.delete(&user("a@example.com")).await.unwrap();
 
     assert!(!is_cached(&f.store, &id_key(id())).await);
     assert!(!is_cached(&f.store, &email_key("a@example.com")).await);
     assert!(f.users.row().is_none());
+}
+
+#[tokio::test]
+async fn a_column_update_writes_through_and_forgets_the_id_and_the_address() {
+    let f = fixture(FakeUsers::holding("a@example.com"));
+    f.reads.find_by_id(&id().to_string()).await.unwrap();
+    f.reads.find_by_email("a@example.com").await.unwrap();
+
+    f.cached
+        .update_column(&user("a@example.com"), UserColumn::AvatarKey)
+        .await
+        .unwrap();
+
+    assert!(!is_cached(&f.store, &id_key(id())).await);
+    assert!(!is_cached(&f.store, &email_key("a@example.com")).await);
+    assert!(f.users.row().is_some());
+}
+
+#[tokio::test]
+async fn a_failed_column_update_keeps_the_cache() {
+    let f = fixture(FakeUsers::rejecting_writes());
+    f.store
+        .set(&id_key(id()), "{}", Duration::from_secs(60))
+        .await
+        .unwrap();
+
+    let updated = f
+        .cached
+        .update_column(&user("a@example.com"), UserColumn::TwoFactorSecret)
+        .await;
+
+    assert_eq!(updated.unwrap_err(), UserRepositoryError::Unavailable);
+    assert!(is_cached(&f.store, &id_key(id())).await);
 }
 
 #[tokio::test]
@@ -317,7 +384,7 @@ async fn an_unreadable_entry_is_removed_and_the_database_answers() {
         .unwrap();
     let (recorder, _guard) = LogRecorder::install();
 
-    let found = f.cached.find_by_id(&id().to_string()).await.unwrap();
+    let found = f.reads.find_by_id(&id().to_string()).await.unwrap();
 
     assert_eq!(found.unwrap().email(), "a@example.com");
     assert_eq!(f.users.reads(), 1);
@@ -334,7 +401,7 @@ async fn an_entry_of_another_address_is_removed_and_the_database_answers() {
         .await
         .unwrap();
 
-    let found = f.cached.find_by_email("a@example.com").await.unwrap();
+    let found = f.reads.find_by_email("a@example.com").await.unwrap();
 
     assert_eq!(found.unwrap().email(), "a@example.com");
     assert_eq!(f.users.reads(), 1);
@@ -345,8 +412,8 @@ async fn when_valkey_is_down_the_database_answers_and_a_warning_is_logged() {
     let f = down();
     let (recorder, _guard) = LogRecorder::install();
 
-    let by_id = f.cached.find_by_id(&id().to_string()).await.unwrap();
-    let by_email = f.cached.find_by_email("a@example.com").await.unwrap();
+    let by_id = f.reads.find_by_id(&id().to_string()).await.unwrap();
+    let by_email = f.reads.find_by_email("a@example.com").await.unwrap();
 
     assert!(by_id.is_some());
     assert!(by_email.is_some());
@@ -386,4 +453,84 @@ async fn the_lookups_without_a_key_go_straight_to_the_database() {
     assert_eq!(any_case.len(), 1);
     assert_eq!(many.len(), 1);
     assert_eq!(f.users.reads(), 2);
+    assert_eq!(
+        f.reads
+            .find_by_email_case_insensitive("a@example.com")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        f.reads
+            .find_by_emails(&["a@example.com".to_owned()])
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn the_credential_reads_never_touch_the_cache() {
+    let f = fixture(FakeUsers::holding("a@example.com"));
+    let mut forged = record("a@example.com");
+    forged.password_hash = "forged".to_owned();
+    f.store
+        .set(
+            &id_key(id()),
+            &CachedUser::encode(&User::restore(forged.clone())),
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+    f.store
+        .set(
+            &email_key("a@example.com"),
+            &CachedUser::encode(&User::restore(forged)),
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+
+    let by_id = f.cached.find_by_id(&id().to_string()).await.unwrap();
+    let by_email = f.cached.find_by_email("a@example.com").await.unwrap();
+
+    assert_eq!(by_id.unwrap().record().password_hash, "hash");
+    assert_eq!(by_email.unwrap().record().password_hash, "hash");
+    assert_eq!(f.users.reads(), 2);
+}
+
+#[tokio::test]
+async fn a_cached_user_carries_no_credential_and_the_stored_entry_neither() {
+    let f = fixture(FakeUsers::holding("a@example.com"));
+
+    f.reads.find_by_id(&id().to_string()).await.unwrap();
+    let second = f
+        .reads
+        .find_by_id(&id().to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    let text = f.store.get(&id_key(id())).await.unwrap().unwrap();
+
+    assert_eq!(second.record().password_hash, "");
+    assert!(!text.contains("hash"));
+}
+
+#[tokio::test]
+async fn the_cached_reads_refuse_a_write() {
+    let f = fixture(FakeUsers::holding("a@example.com"));
+
+    let saved = f.reads.save(&user("a@example.com")).await;
+    let deleted = f.reads.delete(&user("a@example.com")).await;
+    let updated = f
+        .reads
+        .update_column(&user("a@example.com"), UserColumn::AvatarKey)
+        .await;
+
+    assert_eq!(saved.unwrap_err(), UserRepositoryError::Unavailable);
+    assert_eq!(deleted.unwrap_err(), UserRepositoryError::Unavailable);
+    assert_eq!(updated.unwrap_err(), UserRepositoryError::Unavailable);
+    assert!(f.users.row().is_some());
 }
