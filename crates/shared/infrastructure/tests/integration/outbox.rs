@@ -116,9 +116,14 @@ async fn an_empty_batch_writes_nothing_and_a_batch_keeps_the_rows_that_were_alre
     append(work.connection(), &[]).await.unwrap();
     append(work.connection(), &[message(2, 1)]).await.unwrap();
 
+    // The second `2` has another payload and time: a row that was overwritten would show them.
+    let duplicate = OutboxMessage {
+        payload: r#"{"n":99}"#.to_owned(),
+        ..message(2, 9)
+    };
     append(
         work.connection(),
-        &[message(3, 2), message(2, 9), message(1, 0)],
+        &[message(3, 2), duplicate, message(1, 0)],
     )
     .await
     .unwrap();

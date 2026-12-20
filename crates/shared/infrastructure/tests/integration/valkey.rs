@@ -329,3 +329,86 @@ async fn several_keys_are_deleted_in_one_call_and_the_live_ones_are_counted() {
     assert_eq!(store.get(&keys[1]).await, Ok(None));
     assert_eq!(store.delete_many(&keys).await, Ok(0));
 }
+
+/// Serves one connection: the handshake is accepted, a `DEL` ends the connection when `drops`
+/// and is answered `:2` otherwise.
+async fn serve_dropping(mut stream: tokio::net::TcpStream, drops: bool) {
+    let mut pending = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    while let Ok(read) = stream.read(&mut chunk).await {
+        if read == 0 {
+            return;
+        }
+        pending.extend_from_slice(chunk.get(..read).unwrap_or_default());
+        while let Some((words, used)) = take_command(&pending) {
+            pending.drain(..used);
+            let is_delete = words
+                .first()
+                .is_some_and(|word| word.eq_ignore_ascii_case("DEL"));
+            if is_delete && drops {
+                return;
+            }
+            let answer: &[u8] = if is_delete {
+                b":2\r\n"
+            } else {
+                answer_to(&words)
+            };
+            if stream.write_all(answer).await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// A server that drops the first connection at its first `DEL`; later connections answer it.
+/// The counter is the connections accepted.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a server that fails on purpose needs a listener of its own"
+)]
+async fn dropping_server() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("redis://{}/0", listener.local_addr().unwrap());
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&accepted);
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _peer)) = listener.accept().await else {
+                return;
+            };
+            let first = counter.fetch_add(1, Ordering::SeqCst) == 0;
+            tokio::spawn(serve_dropping(stream, first));
+        }
+    });
+    (url, accepted)
+}
+
+fn dropping_store(url: String) -> ValkeyStore {
+    ValkeyStore::new(ValkeySettings {
+        url,
+        connect_timeout: Duration::from_secs(5),
+        command_timeout: Duration::from_secs(5),
+        retry_after: Duration::from_secs(1),
+        ca_pem: None,
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn deleting_many_keys_is_sent_again_once_after_a_lost_connection() {
+    let (url, accepted) = dropping_server().await;
+    let store = dropping_store(url);
+    let keys = ["a".to_owned(), "b".to_owned()];
+
+    assert_eq!(store.delete_many(&keys).await, Ok(2));
+    assert_eq!(accepted.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn deleting_one_key_is_not_sent_again_because_its_answer_decides() {
+    let (url, accepted) = dropping_server().await;
+    let store = dropping_store(url);
+
+    assert!(store.delete("a").await.is_err());
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+}

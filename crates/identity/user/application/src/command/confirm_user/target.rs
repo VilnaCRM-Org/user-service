@@ -81,7 +81,7 @@ impl std::fmt::Debug for ConfirmationTarget {
 
 /// What a [`ConfirmationTarget`] found: the account as the REST and GraphQL adapters answer it, and
 /// what [`ConfirmUser`](super::ConfirmUser) needs so that the confirmation does not read it again.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConfirmationFound {
     /// The account as it is before the confirmation.
     pub view: UserView,
@@ -89,6 +89,15 @@ pub struct ConfirmationFound {
     pub token_hash: String,
     /// The stored state of the account.
     pub user: UserRecord,
+}
+
+impl std::fmt::Debug for ConfirmationFound {
+    /// The digest of the token and the address of the account stay out of logs.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfirmationFound")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Query for ConfirmationTarget {
