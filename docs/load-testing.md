@@ -79,6 +79,10 @@ One row per measurement. Add a row for every new measurement; do not overwrite o
 | `health` | `average` | local, 4 vCPU and 15 GB Linux virtual machine shared with other work, production image, `BUILD_IMAGE=0`, `make load-tests` | 2026-11-11 | 35.63 | not derived; the rule uses the hosted-runner value | 200 |
 | `health` | `stress` | local, 4 vCPU and 15 GB Linux virtual machine shared with other work, production image, `BUILD_IMAGE=0`, `make load-tests` | 2026-11-11 | 399.22 | not derived; the rule uses the hosted-runner value | 1000 |
 | `health` | `spike` | local, 4 vCPU and 15 GB Linux virtual machine shared with other work, production image, `BUILD_IMAGE=0`, `make load-tests` | 2026-11-11 | 394.73 | not derived; the rule uses the hosted-runner value | 5000 |
+| `createUserBatch` | `smoke` | local, 4 vCPU and 15 GB Linux virtual machine, production image, `BUILD_IMAGE=0`, `make load-tests` (all four profiles in one run, 544 of 544 checks, 0 failed requests) | 2026-12-20 | 872 | not derived; the rule uses the hosted-runner value | 6000 |
+| `createUserBatch` | `average` | local, 4 vCPU and 15 GB Linux virtual machine, production image, `BUILD_IMAGE=0`, `make load-tests` (all four profiles in one run, 544 of 544 checks, 0 failed requests) | 2026-12-20 | 407 | not derived; the rule uses the hosted-runner value | 10000 |
+| `createUserBatch` | `stress` | local, 4 vCPU and 15 GB Linux virtual machine, production image, `BUILD_IMAGE=0`, `make load-tests` (all four profiles in one run, 544 of 544 checks, 0 failed requests) | 2026-12-20 | 1510 | not derived; the rule uses the hosted-runner value | 50000 |
+| `createUserBatch` | `spike` | local, 4 vCPU and 15 GB Linux virtual machine, production image, `BUILD_IMAGE=0`, `make load-tests` (all four profiles in one run, 544 of 544 checks, 0 failed requests) | 2026-12-20 | 1950 | not derived; the rule uses the hosted-runner value | 60000 |
 
 ## Running the tests
 
@@ -118,6 +122,40 @@ The assistant skill `load-testing` shows the same steps with the example resourc
 `tests/Load/scripts` holds one script for each operation of the PHP service's load suite (56 of 56; `oauthSocialCallback` runs against the provider stand-in, see below): the REST operations, the GraphQL operations, the OAuth and passkey routes, the documentation routes and `health`. Each has the four profiles in `config.json.dist`, a p99 budget (`threshold`, the PHP suite's value) and a p95 budget. The p95 budget is `p95` of the profile when it states one, otherwise 70% of its p99 budget, so that a slow median cannot hide behind a generous tail. The error budget is the checks rate (above 99%) of `utils/thresholdsBuilder.js`; scenarios that expect an error status (the unauthenticated routes expect 401) check that status, and K6's own `http_req_failed` is not a budget there.
 
 The scenarios that need accounts create them in `setup()` through `POST /api/users/batch` with a service token (`serviceToken`; `execute-load-test.sh` and `run-soak-flow.sh` both get it from `mint-service-token.sh`, which asks the service of the isolated environment for one through the `client_credentials` grant of the seeded client `ID123`, because the service accepts only service tokens it issued and stored; a `serviceToken` already set is used as it is), sign them in when the scenario needs tokens, and hand them to the iterations as setup data; nothing is written to disk, so the stock K6 image is enough. The scenarios that read mails (`confirmUser`, `resetPasswordConfirm`, the GraphQL equivalents) read them from the web API of Mailpit, published on `LOAD_TEST_MAILPIT_PORT` (default `18025`) of the isolated environment, after `setup()` has waited for a quiet mailbox, so that the mails of an earlier step cannot be taken for their own. The isolated environment runs the `outbox-relay`, `mail-relay` and `consumer` workers for them (the consumer with `ACCOUNT_NOTIFICATIONS_ENABLED=true`).
+
+### `createUserBatch`: the offered rate
+
+`POST /api/users/batch` hashes the password of every member of a batch with Argon2id, at the OWASP minimum (19,456 KiB of memory, 2 passes, 1 lane). One hash costs about 20 to 25 ms of CPU. The hashing runs on the blocking pool, at most one hash per CPU, so a 4-vCPU pod hashes roughly 160 to 200 passwords per second in theory. Measured with K6, with the service and its dependencies on the same 4-vCPU virtual machine, the app used 200 to 300% CPU and sustained about 10 to 11 batches of ten per second (100 to 110 hashes per second).
+
+The profiles of the PHP template offered 10, 50, 100 and 200 batches per second (100 to 2000 hashes per second). On the 4-vCPU and 15 GB virtual machine, in two runs, `smoke` and `average` passed (average p50 4.6 to 5.2 s, p99 5.8 to 6.4 s), and `stress` and `spike` failed the checks threshold, because their requests reached the 10 s request budget of the service:
+
+| Run | `stress` checks passing | `spike` checks passing | Failed requests overall |
+| --- | --- | --- | --- |
+| A | 79.32% | 43.06% | 26.8% |
+| B | 60.15% | 31.92% | 37.4% |
+
+The p50 of `stress` and `spike` was 8.6 to 10 s in both runs.
+
+A probe of the `stress` profile alone (local 4-vCPU and 15 GB virtual machine, production image, `BUILD_IMAGE=0`, 2026-12-20) found the single-pod maximum:
+
+| Offered batches per second | p95 | p99 | Errors | Dropped iterations | Served batches per second |
+| --- | --- | --- | --- | --- | --- |
+| 8 | 724 ms | 798 ms | 0 | 0 | 8 |
+| 12 | 1.46 s | 1.53 s | 0 | 50 | about 10 |
+| 16 | 1.98 s | 2.07 s | 0 | 131 | about 11 |
+
+The owner decided on 2026-12-20 to size the profile to one pod. The rule: `stress` is 70 to 80% of the measured single-pod maximum (8 per second), `spike` is at most 1.5 times `stress` (12 per second), `average` is below `stress` (5 per second), and `smoke` stays at 10 per second, which passes because its burst lasts 10 seconds. The virtual users are twice the rate, so that K6 does not drop iterations while a batch takes about one second:
+
+| Profile | Batches per second (before, now) | Virtual users (before, now) |
+| --- | --- | --- |
+| `smoke` | 10, 10 | 10, 10 |
+| `average` | 50, 5 | 50, 10 |
+| `stress` | 100, 8 | 100, 16 |
+| `spike` | 200, 12 | 200, 24 |
+
+The thresholds and the `batchSize` did not change. All four profiles then ran in one run on the same machine (2026-12-20): 544 of 544 checks passed with no failed request, and the p99 values were 872 ms (`smoke`), 407 ms (`average`), 1.51 s (`stress`) and 1.95 s (`spike`), within the budgets of 6000, 10000, 50000 and 60000 ms, which did not change.
+
+The capacity grows horizontally: each pod added to the deployment adds about 10 batches per second at this hashing cost. The batch endpoint is a service-to-service seeding path, so a higher rate is met by adding replicas, and not by lowering the Argon2id cost. The decision is recorded in `specs/621-rust-rewrite/deviations.md`.
 
 ### `oauthSocialCallback` and the provider stand-in
 
