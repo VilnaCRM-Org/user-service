@@ -398,6 +398,55 @@ async fn a_relay_that_lost_its_lease_cannot_mark_the_rows_another_relay_claimed(
     assert_eq!(claimed(&pool).await, 0);
 }
 
+/// The condition of the consumers that deduplicate by envelope id (notification-service ADR 0017, at
+/// least once, client-side deduplication): a row published again after its lease ran out carries the
+/// identical key, envelope id (the stored event id) and bytes. The relay builds the record from the
+/// stored row only; it generates no uuid and no timestamp.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_row_published_again_after_its_lease_ran_out_carries_the_identical_envelope_id_and_bytes(
+    pool: PgPool,
+) {
+    let id = uuid::Uuid::from_u128(7);
+    let envelope = format!(
+        r#"{{"id":"{id}","type":"user.registered","occurredAt":"2026-12-20T10:00:00Z","data":{{"n":7}}}}"#
+    );
+    let mut original = message(7, 0);
+    original.payload = envelope.clone();
+    seed(&pool, &[original]).await;
+    let stalled = Gate::closed();
+    let first = {
+        let (store, gate) = (store_at(&pool, 1000), Arc::clone(&stalled));
+        tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
+    };
+    stalled.entered.notified().await;
+    let_every_lease_run_out(&pool).await;
+    let again = Recorder::default();
+    store_at(&pool, 2000)
+        .relay_batch(10, &again)
+        .await
+        .unwrap();
+    stalled.open();
+    let lost = first.await.unwrap().unwrap();
+
+    assert_eq!(lost.unmarked, 1);
+    let before = stalled.records.lock().unwrap().clone();
+    let after = again.records.lock().unwrap().clone();
+    assert_eq!((before.len(), after.len()), (1, 1));
+    assert_eq!(before, after);
+    assert_eq!(before[0].key.as_deref(), Some("user-7"));
+    assert_eq!(before[0].payload, envelope.as_bytes());
+    assert!(
+        before[0]
+            .headers
+            .contains(&("x-event-id".to_owned(), id.to_string().into_bytes()))
+    );
+    let stored: String = sqlx::query_scalar("SELECT payload FROM outbox_messages")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, envelope);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_relay_whose_lease_ran_out_but_whose_rows_nobody_took_still_marks_them(pool: PgPool) {
     seed(&pool, &[message(1, 0)]).await;
