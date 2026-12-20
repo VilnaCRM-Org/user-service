@@ -175,13 +175,17 @@ fn confirmed_step(world: &AppWorld) -> Option<u64> {
 }
 
 /// After a confirmation in the scenario, the first step that is not spent: the confirmation spends
-/// the step of its code (RFC 6238 section 5.2), so a sign-in needs a code of a later step. The step
-/// is recorded as spent. The window accepts one step ahead of the clock; a step further ahead moves
-/// the clock on.
+/// the step of its code (RFC 6238 section 5.2), so a sign-in needs a code of a later step. The
+/// window accepts the current and the previous step only, so the clock of the scenario moves to
+/// the start of that step. The step is recorded as spent.
 fn next_unspent_step(world: &mut AppWorld) -> Option<u64> {
     let step = confirmed_step(world)?.saturating_add(1);
-    if step > (world.now() / TIME_STEP_SECONDS).saturating_add(1) {
-        world.fakes().clock.advance_minutes(1);
+    let target = step.saturating_mul(TIME_STEP_SECONDS);
+    if let Some(wait) = target.checked_sub(world.now()) {
+        world
+            .fakes()
+            .clock
+            .advance(std::time::Duration::from_secs(wait));
     }
     world
         .sign_in
