@@ -7,6 +7,7 @@
 //! `FOR UPDATE SKIP LOCKED`, which holds no lock beyond the statement and is safe behind a pooler.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
@@ -22,6 +23,50 @@ use time::OffsetDateTime;
 
 use super::cipher::PayloadCipher;
 use super::payload::{self, associated_data};
+
+/// The rows of several intents, one array per column, for [`INSERT_MANY`].
+#[derive(Default)]
+struct Columns {
+    event_ids: Vec<uuid::Uuid>,
+    event_types: Vec<String>,
+    subscribers: Vec<String>,
+    roles: Vec<String>,
+    message_ids: Vec<String>,
+    token_kinds: Vec<Option<&'static str>>,
+    token_hashes: Vec<Option<String>>,
+    payloads: Vec<String>,
+    record_keys: Vec<String>,
+}
+
+impl Columns {
+    fn push(&mut self, intent: &MailIntent, sealed: String, record_key: &str, domain: &str) {
+        self.event_ids.push(intent.key.event_id.as_uuid());
+        self.event_types.push(intent.key.event_type.clone());
+        self.subscribers.push(intent.key.subscriber.clone());
+        self.roles.push(intent.key.role.clone());
+        self.message_ids
+            .push(payload::message_id(&intent.key, domain));
+        self.token_kinds
+            .push(intent.token.as_ref().map(|token| token.kind.name()));
+        self.token_hashes
+            .push(intent.token.as_ref().map(|token| token.hash.clone()));
+        self.payloads.push(sealed);
+        self.record_keys.push(record_key.to_owned());
+    }
+}
+
+/// Appends many intents: the statement of [`MailOutbox::append`] reading its rows from arrays, in
+/// the order of the arrays.
+const INSERT_MANY: &str = "INSERT INTO mail_deliveries (id, event_id, event_type, subscriber, role, \
+    message_id, token_kind, token_hash, payload, next_attempt_at, created_at, updated_at, \
+    record_key) \
+    SELECT gen_random_uuid(), event_id, event_type, subscriber, role, message_id, token_kind, \
+    token_hash, payload, $9, $9, $9, record_key \
+    FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], \
+    $7::text[], $8::text[], $10::text[]) \
+    WITH ORDINALITY AS batch(event_id, event_type, subscriber, role, message_id, token_kind, \
+    token_hash, payload, record_key, ordinal) \
+    ORDER BY ordinal ON CONFLICT (event_id, event_type, subscriber, role) DO NOTHING";
 
 /// Writes intents.
 #[derive(Debug, Clone)]
@@ -79,6 +124,47 @@ impl MailOutbox {
         Ok(())
     }
 
+    /// Appends the intents of several records in one statement: `records` pairs the key of a record
+    /// with the intents that belong to it, and the rows are written in that order. The result is
+    /// that of [`MailOutbox::append`] called once per record.
+    ///
+    /// # Errors
+    ///
+    /// [`AppendError`] when a payload cannot be sealed or the database refuses a row.
+    pub async fn append_for_records(
+        &self,
+        connection: &mut PgConnection,
+        records: &[(&str, &[MailIntent])],
+        now: SystemTime,
+    ) -> Result<(), AppendError> {
+        let mut columns = Columns::default();
+        for (record_key, intents) in records {
+            for intent in *intents {
+                let sealed = self
+                    .cipher
+                    .seal(&payload::encode(intent), &associated_data(&intent.key))?;
+                columns.push(intent, sealed, record_key, &self.domain);
+            }
+        }
+        if columns.payloads.is_empty() {
+            return Ok(());
+        }
+        sqlx::query(INSERT_MANY)
+            .bind(&columns.event_ids)
+            .bind(&columns.event_types)
+            .bind(&columns.subscribers)
+            .bind(&columns.roles)
+            .bind(&columns.message_ids)
+            .bind(&columns.token_kinds)
+            .bind(&columns.token_hashes)
+            .bind(&columns.payloads)
+            .bind(OffsetDateTime::from(now))
+            .bind(&columns.record_keys)
+            .execute(&mut *connection)
+            .await?;
+        Ok(())
+    }
+
     async fn insert(
         &self,
         connection: &mut PgConnection,
@@ -111,12 +197,57 @@ impl MailOutbox {
     }
 }
 
+/// How often a store runs the sweep that fails the deliveries whose last lease ran out.
+///
+/// A lease lasts minutes, so a sweep every 10 seconds fails such a row at most 10 seconds late, and
+/// the sweep no longer costs one extra statement for every claim.
+pub const LEASE_SWEEP_INTERVAL: Duration = Duration::from_secs(10);
+
+/// Remembers when the last sweep ran and says when the next one is due. The clones of a store share
+/// it, so one process sweeps once per interval whichever clone claims.
+#[derive(Debug)]
+struct SweepThrottle {
+    interval_millis: i64,
+    /// Milliseconds since the epoch of the last sweep; `i64::MIN` before the first one.
+    last: AtomicI64,
+}
+
+impl SweepThrottle {
+    fn new(interval: Duration) -> Self {
+        Self {
+            interval_millis: i64::try_from(interval.as_millis()).unwrap_or(i64::MAX),
+            last: AtomicI64::new(i64::MIN),
+        }
+    }
+
+    /// Whether a sweep is due at `now`; when it is, the sweep counts as run from `now` on. Of
+    /// several callers at once exactly one is told to sweep.
+    fn due(&self, now: OffsetDateTime) -> bool {
+        let now = i64::try_from(now.unix_timestamp_nanos() / 1_000_000).unwrap_or(i64::MAX);
+        let last = self.last.load(Ordering::SeqCst);
+        let waited = now.saturating_sub(last);
+        // A clock that went back sweeps too: `waited` is negative then and no longer than a sweep.
+        if last != i64::MIN && (0..self.interval_millis).contains(&waited) {
+            return false;
+        }
+        self.last
+            .compare_exchange(last, now, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+
+    /// Forgets the sweep that just failed, so that the next claim tries again.
+    fn failed(&self, before: i64) {
+        self.last.store(before, Ordering::SeqCst);
+    }
+}
+
 /// The deliveries over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgMailDeliveryStore {
     pool: PgPool,
     clock: Arc<dyn Clock>,
     cipher: Arc<PayloadCipher>,
+    sweep: Arc<SweepThrottle>,
 }
 
 impl PgMailDeliveryStore {
@@ -127,6 +258,7 @@ impl PgMailDeliveryStore {
             pool,
             clock,
             cipher,
+            sweep: Arc::new(SweepThrottle::new(LEASE_SWEEP_INTERVAL)),
         }
     }
 
@@ -141,9 +273,42 @@ impl PgMailDeliveryStore {
             .unwrap_or_else(|| OffsetDateTime::from(SystemTime::UNIX_EPOCH))
     }
 
-    /// Fails the rows whose last attempt's lease ran out, then claims the oldest due row.
+    /// Fails the rows whose last attempt's lease ran out (at most once per
+    /// [`LEASE_SWEEP_INTERVAL`]), then claims the oldest due row. A row whose lease ran out with
+    /// no attempt left is never claimed again, swept yet or not.
     async fn take(&self, terms: LeaseTerms) -> Result<Option<Claim>, sqlx::Error> {
         let now = self.now();
+        let before = self.sweep.last.load(Ordering::SeqCst);
+        if self.sweep.due(now)
+            && let Err(error) = self.sweep_expired(now, terms).await
+        {
+            self.sweep.failed(before);
+            return Err(error);
+        }
+        let row = sqlx::query(
+            "UPDATE mail_deliveries SET attempts = attempts + 1, fence = fence + 1, \
+             lease_until = $2, updated_at = $1 \
+             WHERE id = (SELECT id FROM mail_deliveries WHERE status = 'pending' \
+             AND next_attempt_at <= $1 AND (lease_until IS NULL OR lease_until <= $1) \
+             AND NOT (lease_until <= $1 AND attempts >= $3) \
+             ORDER BY next_attempt_at, created_at LIMIT 1 FOR UPDATE SKIP LOCKED) \
+             RETURNING id, event_id, event_type, subscriber, role, message_id, token_kind, \
+             token_hash, payload, attempts, rcpt_failures, fence",
+        )
+        .bind(now)
+        .bind(self.after(terms.lease))
+        .bind(i32::try_from(terms.max_attempts).unwrap_or(i32::MAX))
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| self.claim_of(&row)).transpose()
+    }
+
+    /// Fails the rows whose last attempt's lease ran out and that have no attempt left.
+    async fn sweep_expired(
+        &self,
+        now: OffsetDateTime,
+        terms: LeaseTerms,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE mail_deliveries SET status = 'failed', failure_reason = 'lease_expired', \
              lease_until = NULL, settled_at = $1, updated_at = $1, payload = '' \
@@ -152,21 +317,8 @@ impl PgMailDeliveryStore {
         .bind(now)
         .bind(i32::try_from(terms.max_attempts).unwrap_or(i32::MAX))
         .execute(&self.pool)
-        .await?;
-        let row = sqlx::query(
-            "UPDATE mail_deliveries SET attempts = attempts + 1, fence = fence + 1, \
-             lease_until = $2, updated_at = $1 \
-             WHERE id = (SELECT id FROM mail_deliveries WHERE status = 'pending' \
-             AND next_attempt_at <= $1 AND (lease_until IS NULL OR lease_until <= $1) \
-             ORDER BY next_attempt_at, created_at LIMIT 1 FOR UPDATE SKIP LOCKED) \
-             RETURNING id, event_id, event_type, subscriber, role, message_id, token_kind, \
-             token_hash, payload, attempts, rcpt_failures, fence",
-        )
-        .bind(now)
-        .bind(self.after(terms.lease))
-        .fetch_optional(&self.pool)
-        .await?;
-        row.map(|row| self.claim_of(&row)).transpose()
+        .await
+        .map(|_swept| ())
     }
 
     fn claim_of(&self, row: &PgRow) -> Result<Claim, sqlx::Error> {
@@ -317,3 +469,6 @@ impl MailDeliveryStore for PgMailDeliveryStore {
             .map_err(|error| store_failed(&error))
     }
 }
+
+#[cfg(test)]
+mod tests;

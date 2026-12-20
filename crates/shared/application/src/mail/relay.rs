@@ -245,8 +245,21 @@ impl MailRelay {
     }
 
     /// Claims the next delivery into `flight`, or starts the idle wait when none is due.
+    ///
+    /// The deliveries in flight keep progressing while the claim runs: the claim is one statement
+    /// on the database, which can take as long as the pool makes it wait, and a mail that was sent
+    /// must not wait for it to be recorded.
     async fn claim_into<'a>(&'a self, flight: &mut Flight<'a>) {
-        if let Some(claim) = self.claim_next().await {
+        let claimed = {
+            let mut claiming = pin!(self.claim_next());
+            loop {
+                tokio::select! {
+                    claimed = &mut claiming => break claimed,
+                    Some(_settled) = flight.working.next(), if !flight.working.is_empty() => {}
+                }
+            }
+        };
+        if let Some(claim) = claimed {
             flight
                 .working
                 .push(Box::pin(async move { self.settle_claim(&claim).await }));

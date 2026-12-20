@@ -70,3 +70,93 @@ async fn an_empty_batch_writes_nothing(pool: PgPool) {
 
     assert_eq!(counts(&pool).await, [0, 0, 0, 0]);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_address_that_an_account_owns_is_named_in_the_refusal(pool: PgPool) {
+    let store = store(&pool);
+    store.register(&distinct(9)).await.unwrap();
+    let mut batch: Vec<Registration> = (1..=3).map(distinct).collect();
+    batch.push(registration(19, "USER9@example.com"));
+    batch[3].token.token_hash = format!("{:064x}", 99_u32);
+
+    let result = store.register_all(&batch).await;
+
+    assert_eq!(
+        result,
+        Err(UserRepositoryError::DuplicateEmail {
+            email: "USER9@example.com".to_owned()
+        })
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_address_that_two_registrations_of_the_batch_share_names_the_later_one(pool: PgPool) {
+    let mut batch: Vec<Registration> = (1..=3).map(distinct).collect();
+    batch.push(registration(30, "USER2@example.com"));
+    batch[3].token.token_hash = format!("{:064x}", 99_u32);
+
+    let result = store(&pool).register_all(&batch).await;
+
+    assert_eq!(
+        result,
+        Err(UserRepositoryError::DuplicateEmail {
+            email: "USER2@example.com".to_owned()
+        })
+    );
+    assert_eq!(counts(&pool).await, [0, 0, 0, 0]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_events_and_the_mails_follow_the_order_of_the_batch(pool: PgPool) {
+    let batch: Vec<Registration> = (1..=5).map(distinct).collect();
+    let expected: Vec<String> = batch
+        .iter()
+        .map(|registration| registration.user.id().to_string())
+        .collect();
+
+    store(&pool).register_all(&batch).await.unwrap();
+
+    let events: Vec<String> =
+        sqlx::query_scalar("SELECT record_key FROM outbox_messages ORDER BY position")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let mails: Vec<String> =
+        sqlx::query_scalar("SELECT record_key FROM mail_deliveries ORDER BY created_at, event_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(events, expected);
+    let mut sorted_mails = mails;
+    sorted_mails.sort();
+    let mut sorted_expected = expected;
+    sorted_expected.sort();
+    assert_eq!(sorted_mails, sorted_expected);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_batch_stores_the_same_rows_as_the_registrations_one_by_one(pool: PgPool) {
+    let single = store(&pool);
+    for number in 1..=3 {
+        single.register(&distinct(number)).await.unwrap();
+    }
+    let batch: Vec<Registration> = (4..=6).map(distinct).collect();
+    single.register_all(&batch).await.unwrap();
+
+    let users: Vec<(String, bool, Option<bool>)> = sqlx::query_as(
+        "SELECT initials, confirmed, has_password FROM users ORDER BY normalized_email",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let tokens: Vec<(i32, bool)> = sqlx::query_as(
+        "SELECT times_sent, expires_at > allowed_to_send_after FROM confirmation_tokens \
+         ORDER BY email",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(users.windows(2).all(|pair| pair[0] == pair[1]));
+    assert!(tokens.windows(2).all(|pair| pair[0] == pair[1]));
+    assert_eq!(counts(&pool).await, [6, 6, 6, 6]);
+}
