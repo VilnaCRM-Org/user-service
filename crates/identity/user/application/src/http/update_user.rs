@@ -35,13 +35,15 @@ use crate::query::email_taken_by_other::EmailTakenByOther;
 use crate::query::get_user::{GetUser, UserView};
 use input::{Field, Mode, Resolved, Sent, check, resolve, resolve_patch};
 
-/// The two buses of the update, taken from the application state.
+/// The two buses of the update, taken from the application state, and the client that asks.
 #[derive(Debug, Clone)]
 pub struct UpdateBuses {
     /// Reads the record and checks the address.
     pub queries: Arc<dyn QueryBus>,
     /// Takes the update.
     pub commands: Arc<dyn CommandBus>,
+    /// The client of the request, whose network the lockout of a wrong current password counts.
+    pub client: ClientDetails,
 }
 
 impl<S> FromRequestParts<S> for UpdateBuses
@@ -53,13 +55,20 @@ where
     type Rejection = Infallible;
 
     fn from_request_parts(
-        _parts: &mut Parts,
+        parts: &mut Parts,
         state: &S,
     ) -> impl Future<Output = Result<Self, Self::Rejection>> {
-        std::future::ready(Ok(Self {
-            queries: FromRef::from_ref(state),
-            commands: FromRef::from_ref(state),
-        }))
+        let queries = FromRef::from_ref(state);
+        let commands = FromRef::from_ref(state);
+        let client = ClientDetails::from_request_parts(parts, state);
+        async move {
+            let Ok(client) = client.await;
+            Ok(Self {
+                queries,
+                commands,
+                client,
+            })
+        }
     }
 }
 
@@ -209,12 +218,10 @@ pub async fn validated(
 ///
 /// The rejection of a failed update; see [`of_update`].
 pub async fn apply(
-    queries: &Arc<dyn QueryBus>,
-    commands: &Arc<dyn CommandBus>,
+    buses: &UpdateBuses,
     caller: Principal,
     target: &UserView,
     resolved: Resolved,
-    client: &ClientDetails,
 ) -> Result<UserView, UpdateRejection> {
     let command = UpdateUser {
         id: target.id.clone(),
@@ -224,10 +231,10 @@ pub async fn apply(
         new_password: resolved.new_password,
         old_password: resolved.old_password,
         two_factor_code: resolved.two_factor_code,
-        client_address: client.ip_address.clone(),
+        client_address: buses.client.ip_address.clone(),
     };
-    commands.dispatch(command).await.map_err(of_update)?;
-    Ok(read_target(queries, &caller, &target.id).await?)
+    buses.commands.dispatch(command).await.map_err(of_update)?;
+    Ok(read_target(&buses.queries, &caller, &target.id).await?)
 }
 
 /// Updates the record of the caller with the fields that the body holds.
@@ -266,18 +273,24 @@ pub async fn apply(
     ),
 )]
 pub async fn update_user_http(
-    UpdateBuses { queries, commands }: UpdateBuses,
+    buses: UpdateBuses,
     Caller(principal): Caller,
-    client: ClientDetails,
     ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, UpdateRejection> {
     let format = Format::negotiate(&headers)?;
-    let target = read_target(&queries, &principal, &id).await?;
+    let target = read_target(&buses.queries, &principal, &id).await?;
     let dto: UserPatchDto = parse_body(&headers, &body).await?;
-    let resolved = validated(&queries, &target, Mode::Patch, dto.sent(), dto.first_null()).await?;
-    let updated = apply(&queries, &commands, principal, &target, resolved, &client).await?;
+    let resolved = validated(
+        &buses.queries,
+        &target,
+        Mode::Patch,
+        dto.sent(),
+        dto.first_null(),
+    )
+    .await?;
+    let updated = apply(&buses, principal, &target, resolved).await?;
     Ok(format.item(&updated))
 }
 

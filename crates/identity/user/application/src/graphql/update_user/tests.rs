@@ -39,6 +39,10 @@ async fn run(
     if let Some(principal) = caller {
         request = request.data(principal);
     }
+    request = request.data(shared_application::http::ClientDetails {
+        ip_address: "203.0.113.7".to_owned(),
+        user_agent: String::new(),
+    });
     schema.execute(request).await
 }
 
@@ -182,4 +186,30 @@ fn the_debug_form_of_the_input_hides_the_passwords_and_the_code() {
 
     assert!(text.contains("a@b.c") && text.contains("Ab"));
     assert!(!text.contains("secret"));
+}
+
+#[tokio::test]
+async fn the_command_carries_the_client_and_a_locked_account_is_reported_as_423() {
+    let mut buses = Buses::new();
+    buses.refusal = || {
+        Some(UpdateUserError::Locked {
+            retry_after: std::time::Duration::from_mins(15),
+        })
+    };
+    let buses = Arc::new(buses);
+
+    let response = run(
+        &buses,
+        json!({"id": iri(), "password": "x", "newPassword": "Passw0rd1"}),
+        Some(signed_in(OWNER)),
+    )
+    .await;
+
+    assert_eq!(message(&response), "Account temporarily locked");
+    let extensions = response.errors[0].extensions.as_ref().unwrap();
+    assert_eq!(
+        extensions.get("status"),
+        Some(&async_graphql::Value::from(423))
+    );
+    assert_eq!(buses.dispatched()[0].client_address, "203.0.113.7");
 }

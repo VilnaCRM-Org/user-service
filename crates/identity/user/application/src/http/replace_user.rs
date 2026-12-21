@@ -9,7 +9,7 @@ use axum::extract::FromRef;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use serde::Deserialize;
-use shared_application::http::{ApiPath, ClientDetails, Problem, ValidationProblem};
+use shared_application::http::{ApiPath, Problem, ValidationProblem};
 use shared_domain::{CommandBus, QueryBus};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -120,18 +120,17 @@ impl UserPutDto {
     ),
 )]
 pub async fn replace_user_http(
-    UpdateBuses { queries, commands }: UpdateBuses,
+    buses: UpdateBuses,
     Caller(principal): Caller,
-    client: ClientDetails,
     ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, UpdateRejection> {
     let format = Format::negotiate(&headers)?;
-    let target = read_target(&queries, &principal, &id).await?;
+    let target = read_target(&buses.queries, &principal, &id).await?;
     let dto: UserPutDto = parse_body(&headers, &body).await?;
-    let resolved = validated(&queries, &target, Mode::Replace, dto.sent(), None).await?;
-    let updated = apply(&queries, &commands, principal, &target, resolved, &client).await?;
+    let resolved = validated(&buses.queries, &target, Mode::Replace, dto.sent(), None).await?;
+    let updated = apply(&buses, principal, &target, resolved).await?;
     Ok(format.item(&updated))
 }
 

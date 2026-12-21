@@ -1922,7 +1922,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
         '423':
-          description: The second factor of the account is locked after too many wrong codes
+          description: The account is locked after too many wrong current passwords or wrong second-factor codes; Retry-After tells how long
           content:
             application/problem+json:
               schema:
@@ -1935,6 +1935,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The lockout cannot be checked
           content:
             application/problem+json:
               schema:
@@ -2064,7 +2070,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
         '423':
-          description: The second factor of the account is locked after too many wrong codes
+          description: The account is locked after too many wrong current passwords or wrong second-factor codes; Retry-After tells how long
           content:
             application/problem+json:
               schema:
@@ -2077,6 +2083,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The lockout cannot be checked
           content:
             application/problem+json:
               schema:

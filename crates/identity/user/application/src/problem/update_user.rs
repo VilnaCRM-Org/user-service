@@ -91,9 +91,10 @@ const fn step_up_wait(error: &StepUpError) -> Option<Duration> {
     }
 }
 
-/// The rejection of a failed update: 404, 403, 401, 400 for a wrong current password, 423 while
-/// wrong current passwords lock the account, 503 while the lockout cannot be checked, or the 500
-/// problem, whose cause is logged once.
+/// The rejection of a failed update.
+///
+/// 404, 403, 401, 400 for a wrong current password, 423 while wrong current passwords lock the
+/// account, 503 while the lockout cannot be checked, or the 500 problem, whose cause is logged once.
 #[must_use]
 pub fn of_update(error: BusError<UpdateUserError>) -> UpdateRejection {
     let mut wait = None;

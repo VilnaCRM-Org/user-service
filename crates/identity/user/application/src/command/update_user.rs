@@ -6,12 +6,17 @@
 //! is one. The handler decides which proof the caller owes:
 //!
 //! - initials: the signed-in owner is enough;
-//! - a password change: the current password, and only for an account whose owner knows its
-//!   password (the first password goes through story 8.3);
+//! - a password change: a recent sign-in, the second factor when it is on, and the current
+//!   password, and only for an account whose owner knows its password (the first password goes
+//!   through story 8.3);
 //! - an e-mail change: a recent sign-in, the current password when the account has one and no
 //!   second factor, and the second factor when it is on. The change itself is only requested:
 //!   the address becomes the pending one and `EmailChangeRequested` is queued;
-//! - a current password that is sent is always verified.
+//! - a current password that is sent is always verified, and a wrong one counts as a failed attempt
+//!   in the lockout of the sign-in (same store, threshold and window): while the account is locked
+//!   for the client network the update is refused with 423 before the password is looked at, the
+//!   failure that reaches the limit writes the audit line of the lockout, and a correct password
+//!   forgets the failures of the network, as a successful sign-in does.
 //!
 //! An address change issues the confirmation token (mailed to the new address) and the cancellation
 //! token (mailed to the old one) with the request that holds their digests; resubmitting the
@@ -22,28 +27,31 @@
 //! account is forgotten with it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
 use shared_application::outbox::{EnvelopeError, user_event_message};
 use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{
     AggregateRoot as _, AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Command,
-    CommandHandler, DomainEvent, Uuid, UuidGenerator,
+    CommandHandler, Counter, DomainEvent, Metrics, Uuid, UuidGenerator,
 };
 use user_domain::access_token::Principal;
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::email_change::{
     EmailChangeIssue, EmailChangeRequest, EmailChangeWrite, RequestedChange, TOKEN_BYTES,
 };
+use user_domain::lockout::{LockoutStore, LockoutStoreError};
 use user_domain::profile::{
     EventsFailed, OtherSessions, ProfileChange, ProfileError, ProfileStore,
 };
 use user_domain::session::{RevocationReason, RevokedCount};
 use user_domain::user::{
     AllSessionsRevoked, EventContext, Initials, User, UserRepository, UserRepositoryError,
-    UserUpdated,
+    UserUpdated, normalize_email,
 };
 
+use crate::audit;
 use crate::command::email_change::{Addresses, Tokens, request_intents};
 use crate::query::get_user::access::{owns, user_role};
 use crate::step_up::{StepUp, StepUpError};
@@ -65,6 +73,8 @@ pub struct UpdateUser {
     pub old_password: Option<String>,
     /// The second-factor code, when the client sent it.
     pub two_factor_code: Option<String>,
+    /// The address of the client as the service read it, which the lockout reduces to its network.
+    pub client_address: String,
 }
 
 impl std::fmt::Debug for UpdateUser {
@@ -106,7 +116,19 @@ pub enum UpdateUserError {
     /// address change: missing or wrong for an account with a password and no second factor).
     #[error("Old password is invalid")]
     InvalidPassword,
-    /// The step-up check of an e-mail change refused it.
+    /// The account is locked by wrong current passwords: the same lock as of the sign-in.
+    #[error("the account is temporarily locked; retry after {retry_after:?}")]
+    Locked {
+        /// How long the client should wait (the `Retry-After` of the sign-in).
+        retry_after: Duration,
+    },
+    /// The lockout store cannot answer, so the current password cannot be decided.
+    #[error("the lockout store is unavailable; retry after {retry_after:?}")]
+    Unavailable {
+        /// How long the client should wait before it tries again.
+        retry_after: Duration,
+    },
+    /// The step-up check of an e-mail or password change refused it.
     #[error(transparent)]
     StepUp(#[from] StepUpError),
     /// The password could not be hashed or checked.
@@ -134,7 +156,7 @@ pub struct UpdateUserPorts {
     pub users: Arc<dyn UserRepository>,
     /// Hashes and verifies passwords.
     pub hasher: Arc<dyn PasswordHasher>,
-    /// The step-up checks of an e-mail change.
+    /// The step-up checks of an e-mail or password change.
     pub step_up: StepUp,
     /// Stores the update, the revocation and the events in one transaction.
     pub store: Arc<dyn ProfileStore>,
@@ -144,6 +166,10 @@ pub struct UpdateUserPorts {
     pub ids: Arc<dyn UuidGenerator>,
     /// The `auth_audit` channel.
     pub audit: Arc<dyn AuditLog>,
+    /// The counters of failed passwords, shared with the sign-in.
+    pub lockout: Arc<dyn LockoutStore>,
+    /// The counters of the service.
+    pub metrics: Arc<dyn Metrics>,
     /// The topic of the events of the users.
     pub events_topic: String,
     /// Generates the tokens of an e-mail change.
@@ -266,13 +292,14 @@ impl UpdateUserHandler {
         }
     }
 
-    /// The proof the update owes, in the order of the other sensitive changes: for an address
-    /// change a recent sign-in, then the current password when it is sent, when the password
-    /// changes or when the address of an account with a password and no second factor changes, and
-    /// last the second factor of an address change, so a refusal before it spends no code.
+    /// The proof the update owes, in the order of the other sensitive changes: for an address or a
+    /// password change a recent sign-in, then the current password when it is sent, when the
+    /// password changes or when the address of an account with a password and no second factor
+    /// changes, and last the second factor of an address or password change, so a refusal before
+    /// it spends no code.
     async fn authorize(&self, command: &UpdateUser, user: &User) -> Result<(), UpdateUserError> {
-        let changes_email = user.is_email_change(&command.email);
-        if changes_email {
+        let sensitive = user.is_email_change(&command.email) || command.changes_password();
+        if sensitive {
             self.ports
                 .step_up
                 .assert_recent_sign_in(&command.caller)
@@ -281,13 +308,11 @@ impl UpdateUserHandler {
         if (command.changes_password()
             || command.old_password.is_some()
             || owes_password_for_address(command, user))
-            && !self
-                .is_current_password(user, command.old_password.as_deref())
-                .await?
+            && !self.is_current_password(command, user).await?
         {
             return Err(UpdateUserError::InvalidPassword);
         }
-        if changes_email {
+        if sensitive {
             self.ports
                 .step_up
                 .assert_second_factor(user, command.two_factor_code.as_deref())
@@ -296,22 +321,67 @@ impl UpdateUserHandler {
         Ok(())
     }
 
+    /// Whether the current password is the password of the account, under the lockout of the
+    /// sign-in: a locked account is refused before the password is looked at, and again after the
+    /// verification when a parallel request locked it meanwhile; a wrong password is counted; a
+    /// correct one forgets the failures of the client network. A missing password is no guess and
+    /// is not counted.
     async fn is_current_password(
         &self,
+        command: &UpdateUser,
         user: &User,
-        old_password: Option<&str>,
     ) -> Result<bool, UpdateUserError> {
-        let Some(old_password) = old_password else {
+        let email = normalize_email(user.email());
+        let network = command.client_address.as_str();
+        let lockout = &self.ports.lockout;
+        if lockout
+            .is_locked(&email, network)
+            .await
+            .map_err(unavailable)?
+        {
+            return Err(self.locked(user, network));
+        }
+        let Some(old_password) = command.old_password.as_deref() else {
             return Ok(false);
         };
-        if !user.has_password() {
-            return Ok(false);
-        }
-        self.ports
-            .hasher
-            .verify(user.password_hash(), old_password)
+        let correct = user.has_password()
+            && self
+                .ports
+                .hasher
+                .verify(user.password_hash(), old_password)
+                .await
+                .map_err(UpdateUserError::Hashing)?;
+        if lockout
+            .is_locked(&email, network)
             .await
-            .map_err(UpdateUserError::Hashing)
+            .map_err(unavailable)?
+        {
+            return Err(self.locked(user, network));
+        }
+        if correct {
+            lockout.clear(&email, network).await.map_err(unavailable)?;
+            return Ok(true);
+        }
+        if lockout
+            .record_failure(&email, network)
+            .await
+            .map_err(unavailable)?
+        {
+            self.ports.metrics.increment(Counter::AccountLockouts, &[]);
+            return Err(self.locked(user, network));
+        }
+        Ok(false)
+    }
+
+    /// The refusal of a locked account, with the audit line of the sign-in's lockout.
+    fn locked(&self, user: &User, network: &str) -> UpdateUserError {
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(AuditKind::Lockout, AuditSubject::User(user.id())),
+            network,
+        ));
+        UpdateUserError::Locked {
+            retry_after: self.ports.lockout.policy().lock_duration,
+        }
     }
 
     async fn hash_new_password(
@@ -332,6 +402,13 @@ impl UpdateUserHandler {
                 .map_err(UpdateUserError::Hashing),
             None => Ok(None),
         }
+    }
+}
+
+/// The refusal that the unreachable lockout store earns: the sign-in fails closed in the same way.
+const fn unavailable(error: LockoutStoreError) -> UpdateUserError {
+    UpdateUserError::Unavailable {
+        retry_after: error.retry_after,
     }
 }
 
