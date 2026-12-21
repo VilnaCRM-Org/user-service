@@ -193,22 +193,26 @@ export default class MailCatcherUtils {
   getConfirmationTokensFor(emails, concurrency = 20) {
     const wanted = new Set(emails.map(email => email.toLowerCase()));
     const maxWaitSeconds = this.secondsToDeliver(wanted.size);
-    // The count is one cheap request: the whole mailbox is listed only once it holds enough mails, and then at
-    // most every 2 s, so that a large mailbox does not keep Mailpit busy.
-    this.waitForEmails(wanted.size, maxWaitSeconds);
+    // The setup runs once per scenario. The count is one cheap request: the whole mailbox is listed again only when
+    // it holds enough mails and its count changed since the last listing, all within one time budget.
     let firstMails = new Map();
-    for (let waited = 0; waited <= maxWaitSeconds; waited += 2) {
-      firstMails = new Map();
-      this.getAllMessages().forEach(message => {
-        const recipient = (message.To?.[0]?.Address ?? '').toLowerCase();
-        if (wanted.has(recipient) && !firstMails.has(recipient)) {
-          firstMails.set(recipient, message.ID);
+    let listedAt = -1;
+    for (let waited = 0; waited <= maxWaitSeconds; waited += 0.5) {
+      const count = this.getMessageCount();
+      if (count >= wanted.size && count !== listedAt) {
+        listedAt = count;
+        firstMails = new Map();
+        this.getAllMessages().forEach(message => {
+          const recipient = (message.To?.[0]?.Address ?? '').toLowerCase();
+          if (wanted.has(recipient) && !firstMails.has(recipient)) {
+            firstMails.set(recipient, message.ID);
+          }
+        });
+        if (firstMails.size === wanted.size) {
+          break;
         }
-      });
-      if (firstMails.size === wanted.size) {
-        break;
       }
-      sleep(2);
+      sleep(0.5);
     }
     const ids = [...firstMails.values()];
     const tokens = [];
