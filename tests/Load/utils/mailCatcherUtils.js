@@ -194,13 +194,16 @@ export default class MailCatcherUtils {
     const wanted = new Set(emails.map(email => email.toLowerCase()));
     const maxWaitSeconds = this.secondsToDeliver(wanted.size);
     // The setup runs once per scenario. The count is one cheap request: the whole mailbox is listed again only when
-    // it holds enough mails and its count changed since the last listing, all within one time budget.
+    // it holds enough mails and its count changed, or 2 s after the last listing (a listing that came back short
+    // is retried), all within one time budget.
     let firstMails = new Map();
     let listedAt = -1;
+    let lastListing = -Infinity;
     for (let waited = 0; waited <= maxWaitSeconds; waited += 0.5) {
       const count = this.getMessageCount();
-      if (count >= wanted.size && count !== listedAt) {
+      if (count >= wanted.size && (count !== listedAt || waited - lastListing >= 2)) {
         listedAt = count;
+        lastListing = waited;
         firstMails = new Map();
         this.getAllMessages().forEach(message => {
           const recipient = (message.To?.[0]?.Address ?? '').toLowerCase();
