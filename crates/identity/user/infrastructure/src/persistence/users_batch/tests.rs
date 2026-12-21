@@ -10,6 +10,7 @@ use shared_infrastructure::mail::{AppendError, CipherError};
 
 use super::{
     BatchError, Entry, NORMALIZED_EMAIL_INDEX, duplicate, first_refused, is_duplicate_email,
+    refusal,
 };
 
 fn entry(number: u128, normalized: &'static str, email: &'static str) -> Entry<'static> {
@@ -53,6 +54,41 @@ fn a_batch_without_a_clash_refuses_nothing() {
     ];
 
     assert_eq!(first_refused(&entries, &HashSet::new()), None);
+}
+
+#[test]
+fn a_lookup_that_finds_an_owned_address_refuses_it() {
+    let entries = [
+        entry(1, "a@example.com", "a@example.com"),
+        entry(2, "b@example.com", "B@Example.com"),
+    ];
+
+    assert_eq!(
+        refusal(&entries, Ok(vec!["b@example.com".to_owned()])),
+        UserRepositoryError::DuplicateEmail {
+            email: "B@Example.com".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn a_lookup_that_finds_no_owned_address_reports_unavailable() {
+    let entries = [entry(1, "a@example.com", "a@example.com")];
+
+    assert_eq!(
+        refusal(&entries, Ok(Vec::new())),
+        UserRepositoryError::Unavailable
+    );
+}
+
+#[test]
+fn a_failed_lookup_reports_unavailable() {
+    let entries = [entry(1, "a@example.com", "a@example.com")];
+
+    assert_eq!(
+        refusal(&entries, Err(sqlx::Error::PoolTimedOut)),
+        UserRepositoryError::Unavailable
+    );
 }
 
 #[tokio::test]

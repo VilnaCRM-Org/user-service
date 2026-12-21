@@ -288,6 +288,12 @@ async fn duplicate(pool: &PgPool, entries: &[Entry<'_>]) -> UserRepositoryError 
     .bind(&ids)
     .fetch_all(pool)
     .await;
+    refusal(entries, owned)
+}
+
+/// The error that the lookup of the owned addresses (`owned`) gives the batch: the first refused
+/// address, or `Unavailable` when the lookup failed or found none.
+fn refusal(entries: &[Entry<'_>], owned: Result<Vec<String>, sqlx::Error>) -> UserRepositoryError {
     match owned {
         Ok(owned) => {
             let owned: HashSet<&str> = owned.iter().map(String::as_str).collect();
