@@ -32,7 +32,15 @@ impl CredentialResetHook for OAuthCredentialsReset {
     ) -> Result<(), BoxError> {
         let transaction = PgResetTransaction::of(transaction)
             .ok_or("the password reset does not run on PostgreSQL")?;
-        revoke_user_credentials(transaction.connection(), user.email()).await?;
+        // The address is read again inside the transaction, where the row of the user is locked:
+        // the copy of the confirmation was read before it and may name an address that changed.
+        let address: Option<String> = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+            .bind(user.id().as_uuid())
+            .fetch_optional(transaction.connection())
+            .await?;
+        if let Some(address) = address {
+            revoke_user_credentials(transaction.connection(), &address).await?;
+        }
         Ok(())
     }
 }

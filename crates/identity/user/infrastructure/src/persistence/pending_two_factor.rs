@@ -11,7 +11,10 @@ use time::OffsetDateTime;
 use user_domain::session::PendingTwoFactor;
 
 /// Stores a step or replaces the stored step of the same identifier.
-pub(super) async fn save(pool: &PgPool, pending: &PendingTwoFactor) -> Result<(), sqlx::Error> {
+pub(super) async fn save<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    pending: &PendingTwoFactor,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO pending_two_factor (id, user_id, created_at, expires_at, remember_me, \
          failed_attempts) VALUES ($1, $2, $3, $4, $5, $6) \
@@ -25,7 +28,7 @@ pub(super) async fn save(pool: &PgPool, pending: &PendingTwoFactor) -> Result<()
     .bind(OffsetDateTime::from(pending.expires_at))
     .bind(pending.remember_me)
     .bind(i32::try_from(pending.failed_attempts).unwrap_or(i32::MAX))
-    .execute(pool)
+    .execute(executor)
     .await
     .map(|_saved| ())
 }

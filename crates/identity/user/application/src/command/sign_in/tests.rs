@@ -557,6 +557,51 @@ async fn a_failing_pending_store_is_a_failure() {
 }
 
 #[tokio::test]
+async fn a_password_that_changed_after_it_was_verified_opens_no_session_and_looks_like_a_wrong_one()
+{
+    let rig = Parts {
+        sessions: MemorySessions {
+            failing: Some(Failing::PasswordChanged),
+            ..MemorySessions::default()
+        },
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignInError::InvalidCredentials));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_password_that_changed_after_it_was_verified_starts_no_second_step() {
+    let rig = Parts {
+        users: test_support::users::InMemoryUsers::new()
+            .with(user(true, &format!("plain:{PASSWORD}"))),
+        sessions: MemorySessions {
+            failing: Some(Failing::PasswordChanged),
+            ..MemorySessions::default()
+        },
+        ..Parts::default()
+    }
+    .rig();
+
+    let error = rig
+        .handler
+        .sign_in(&request(EMAIL, PASSWORD, false))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SignInError::InvalidCredentials));
+    assert!(rig.sessions.pending.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_signer_that_fails_is_a_failure() {
     let rig = Parts {
         issuer: FixedIssuer { failing: true },

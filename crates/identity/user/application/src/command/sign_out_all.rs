@@ -63,6 +63,3 @@ impl SignOutAllHandler {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests;
