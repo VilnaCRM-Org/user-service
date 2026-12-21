@@ -174,15 +174,21 @@ async fn authenticated_with_tracked_session(world: &mut AppWorld, email: String)
 }
 
 #[given(expr = "I am authenticated on session {int} for user {string}")]
-fn authenticated_on_session(world: &mut AppWorld, number: usize, identifier: String) {
+async fn authenticated_on_session(world: &mut AppWorld, number: usize, identifier: String) {
     assert!(!identifier.is_empty(), "the step names a user");
+    // The signed-in user is confirmed: a second factor is set up only on a confirmed account.
+    sqlx::query("UPDATE users SET confirmed = true WHERE normalized_email = $1")
+        .bind(normalize_email(&identifier))
+        .execute(&mut world.connect().await)
+        .await
+        .expect("the account is confirmed");
     let session = session_at(world, number);
     track(world, session);
 }
 
 #[given(expr = "I am authenticated as user {string} on device {int}")]
-fn authenticated_on_device(world: &mut AppWorld, identifier: String, number: usize) {
-    authenticated_on_session(world, number, identifier);
+async fn authenticated_on_device(world: &mut AppWorld, identifier: String, number: usize) {
+    authenticated_on_session(world, number, identifier).await;
 }
 
 // Tokens.

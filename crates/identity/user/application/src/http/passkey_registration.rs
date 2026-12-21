@@ -161,7 +161,7 @@ fn is_empty_body(body: &[u8]) -> bool {
     operation_id = "passkey_register_options_http",
     tag = "Authentication",
     summary = "Start authenticated passkey registration",
-    description = "Creates WebAuthn public key creation options for the authenticated user. Requires a recent sign-in: an older session answers 403, `Re-authentication required.`",
+    description = "Creates WebAuthn public key creation options for the authenticated user. Requires a confirmed account (an unconfirmed one answers 403, `account_unconfirmed`) and a recent sign-in (an older session answers 403, `Re-authentication required.`).",
     request_body(
         content(
             (PasskeyRegistrationOptionsBody = "application/json"),
@@ -174,7 +174,7 @@ fn is_empty_body(body: &[u8]) -> bool {
         (status = 200, description = "Passkey creation options generated", body = inline(PasskeyRegistrationOptionsOutput), content_type = "application/json"),
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Authentication required"),
-        (status = 403, description = "Re-authentication required", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The account is not confirmed (`account_unconfirmed`) or re-authentication is required", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Production passkey traffic disabled until monitoring is ready", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
@@ -213,7 +213,7 @@ pub async fn passkey_register_options_http(
     operation_id = "passkey_register_complete_http",
     tag = "Authentication",
     summary = "Complete authenticated passkey registration",
-    description = "Verifies WebAuthn attestation and stores the passkey for the authenticated user.",
+    description = "Verifies WebAuthn attestation and stores the passkey for the authenticated user. Requires a confirmed account: an unconfirmed one answers 403, `account_unconfirmed`, and the challenge stays unused.",
     request_body(
         content(
             (PasskeyRegistrationCompleteBody = "application/json"),
@@ -226,6 +226,7 @@ pub async fn passkey_register_options_http(
         (status = 200, description = "Passkey registered", body = inline(PasskeyRegistrationCredentialOutput), content_type = "application/json"),
         (status = 400, description = "Invalid request payload"),
         (status = 401, description = "Authentication required or invalid passkey challenge"),
+        (status = 403, description = "The account is not confirmed (`account_unconfirmed`)", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Passkey credential is already registered"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),

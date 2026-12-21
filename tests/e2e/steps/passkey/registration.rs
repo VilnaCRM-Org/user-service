@@ -169,6 +169,13 @@ async fn register(world: &mut AppWorld, authenticator: &Authenticator, label: &s
 async fn passkey_user_signed_up(world: &mut AppWorld, email: String) {
     let authenticator = Authenticator::new();
     let token = sign_up(world, &email, &authenticator).await;
+    // The sign-up leaves the account unconfirmed. A passkey is added only to a confirmed account,
+    // so the owner follows the link of the confirmation mail before these scenarios go on.
+    sqlx::query("UPDATE users SET confirmed = TRUE WHERE lower(email) = lower($1)")
+        .bind(&email)
+        .execute(&mut world.connect().await)
+        .await
+        .expect("the account is confirmed");
     world.present_authorization(format!("Bearer {token}"));
     world
         .passkey_registration

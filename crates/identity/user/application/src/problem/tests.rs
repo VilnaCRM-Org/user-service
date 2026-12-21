@@ -1,4 +1,5 @@
 use axum::http::StatusCode;
+use axum::http::header::WWW_AUTHENTICATE;
 use shared_application::outbox::EnvelopeError;
 use shared_domain::BusError;
 use user_domain::deletion::AccountRemovalError;
@@ -140,4 +141,24 @@ fn a_locked_second_factor_is_the_423_problem_of_a_deletion() {
     )));
 
     assert_eq!(locked.status, 423);
+}
+
+#[test]
+fn the_insufficient_scope_answer_names_the_scope_of_the_batch() {
+    let response = super::insufficient_scope_users_create();
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        response
+            .headers()
+            .get(WWW_AUTHENTICATE)
+            .and_then(|value| value.to_str().ok()),
+        Some(
+            format!(
+                "Bearer error=\"insufficient_scope\", scope=\"{}\"",
+                user_domain::access_token::SCOPE_USERS_CREATE
+            )
+            .as_str()
+        )
+    );
 }

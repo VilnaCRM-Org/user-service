@@ -9,7 +9,7 @@ pub mod principal;
 use std::fmt::Debug;
 use std::time::Duration;
 
-pub use principal::{Principal, ROLE_SERVICE, ROLE_USER};
+pub use principal::{Principal, ROLE_SERVICE, ROLE_USER, SCOPE_USERS_CREATE};
 
 /// The message of a token that is not a well-formed, correctly signed RS256 token.
 pub const MESSAGE_INVALID_TOKEN: &str = "Invalid access token.";

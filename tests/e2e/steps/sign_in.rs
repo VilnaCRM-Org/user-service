@@ -259,11 +259,12 @@ async fn user_has_two_factor_with_secret(world: &mut AppWorld, email: String, se
 }
 
 /// Enables two-factor authentication for `email` with the TOTP secret `secret`, sealed as the service seals it.
+/// The account is confirmed too: a second factor is set up only on a confirmed account.
 pub(crate) async fn store_two_factor_secret(world: &mut AppWorld, email: &str, secret: &str) {
     let cipher = AesGcmSecretCipher::new("v1", TWO_FACTOR_KEY).expect("the key of the scenarios");
     let sealed = cipher.encrypt(secret).expect("the secret is sealed");
     sqlx::query(
-        "UPDATE users SET two_factor_enabled = true, two_factor_secret = $1 WHERE normalized_email = $2",
+        "UPDATE users SET two_factor_enabled = true, two_factor_secret = $1, confirmed = true WHERE normalized_email = $2",
     )
     .bind(sealed)
     .bind(normalize_email(email))

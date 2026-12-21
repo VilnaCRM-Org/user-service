@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use test_support::users::InMemoryUsers;
 use user_domain::access_token::{Principal, ROLE_USER};
-use user_domain::user::UserRepository as _;
+use user_domain::user::{UserRecord, UserRepository as _};
 
 use crate::command::regenerate_recovery_codes::SUDO_MODE_TTL;
 use crate::command::two_factor::TwoFactorError;
@@ -144,4 +144,19 @@ async fn an_account_that_is_gone_requires_authentication() {
         result,
         Err(TwoFactorError::AuthenticationRequired)
     ));
+}
+
+#[tokio::test]
+async fn an_unconfirmed_account_cannot_set_up_and_nothing_is_stored() {
+    let rig = Parts::of(UserRecord {
+        confirmed: false,
+        ..user_record(false, None)
+    })
+    .rig();
+
+    let result = rig.setup.setup(&caller()).await;
+
+    assert!(matches!(result, Err(TwoFactorError::AccountUnconfirmed)));
+    let stored = rig.users.find_by_id(USER_ID).await.unwrap().unwrap();
+    assert_eq!(stored.two_factor_secret(), None);
 }
