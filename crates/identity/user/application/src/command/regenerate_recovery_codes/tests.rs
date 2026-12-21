@@ -121,7 +121,10 @@ async fn a_failing_session_store_hasher_or_code_store_fails_the_use_case() {
         ..Parts::enabled()
     };
     let hasher = Parts {
-        hasher: PrefixHasher { failing: true },
+        hasher: PrefixHasher {
+            failing: true,
+            ..PrefixHasher::default()
+        },
         ..parts_with_session(Some(Duration::from_secs(10)))
     };
     let store = Parts {

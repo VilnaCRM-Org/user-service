@@ -116,7 +116,7 @@ impl From<SessionStoreError> for SignInError {
 }
 
 /// How long a client is asked to wait when the queue of password hashes is full.
-const HASHER_BUSY_RETRY_AFTER: Duration = Duration::from_secs(1);
+pub(crate) const HASHER_BUSY_RETRY_AFTER: Duration = Duration::from_secs(1);
 
 impl From<HashingFailed> for SignInError {
     fn from(error: HashingFailed) -> Self {

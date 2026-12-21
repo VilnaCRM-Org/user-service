@@ -33,6 +33,12 @@ pub enum StepUpError {
         /// How long the client should wait.
         retry_after: std::time::Duration,
     },
+    /// The queue of the hasher is full: the code was not looked at, and the client may retry.
+    #[error("The service is temporarily unavailable. Please try again later.")]
+    Unavailable {
+        /// How long the client should wait.
+        retry_after: std::time::Duration,
+    },
     /// The session store or a two-factor store failed.
     #[error("the step-up check failed")]
     Failed(#[source] TwoFactorError),
@@ -51,6 +57,7 @@ impl From<TwoFactorError> for StepUpError {
             TwoFactorError::TooManyAttempts { retry_after } => {
                 Self::TooManyAttempts { retry_after }
             }
+            TwoFactorError::Unavailable { retry_after } => Self::Unavailable { retry_after },
             other @ (TwoFactorError::AuthenticationRequired
             | TwoFactorError::AccessDenied
             | TwoFactorError::AlreadyEnabled

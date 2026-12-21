@@ -9,7 +9,10 @@ use crate::command::two_factor::doubles::{CountingCodes, PrefixHasher, USER_ID};
 fn issuer(failing: bool) -> RecoveryCodeIssuer {
     RecoveryCodeIssuer::new(
         Arc::new(CountingCodes::default()),
-        Arc::new(PrefixHasher { failing }),
+        Arc::new(PrefixHasher {
+            failing,
+            ..PrefixHasher::default()
+        }),
         Arc::new(SequenceUuidGenerator::starting_at(1)),
     )
 }

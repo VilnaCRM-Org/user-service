@@ -43,6 +43,7 @@ use body::RegenerateRecoveryCodesBody;
         (status = 401, description = "Authentication required"),
         (status = 403, description = "2FA not enabled or re-authentication required"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub async fn regenerate_recovery_codes_http(

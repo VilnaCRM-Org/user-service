@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use shared_application::http::Problem;
 
 use crate::command::two_factor::TwoFactorError;
-use crate::problem::sign_in::retry_after_seconds;
+use crate::problem::sign_in::{TEMPORARILY_UNAVAILABLE, retry_after_seconds};
 
 /// The challenge of a 401: the access token is a bearer token.
 const BEARER: &str = "Bearer";
@@ -51,7 +51,7 @@ fn plain(status: StatusCode, error: &TwoFactorError, code: &'static str) -> Prob
         .with_code(code)
 }
 
-/// The rejection of a failed use case: 401, 403, 409, or the 500 problem, whose cause is logged
+/// The rejection of a failed use case: 401, 403, 409, 423, 503 or the 500 problem, whose cause is logged
 /// once.
 #[must_use]
 pub fn of_two_factor(error: &TwoFactorError) -> TwoFactorRejection {
@@ -92,9 +92,14 @@ pub fn of_two_factor(error: &TwoFactorError) -> TwoFactorRejection {
             error,
             TwoFactorError::TOO_MANY_ATTEMPTS_CODE,
         ),
+        TwoFactorError::Unavailable { .. } => {
+            Problem::new(StatusCode::SERVICE_UNAVAILABLE).with_detail(TEMPORARILY_UNAVAILABLE)
+        }
         TwoFactorError::Failed(_) => Problem::internal(error),
     };
-    let wait = if let TwoFactorError::TooManyAttempts { retry_after } = error {
+    let wait = if let TwoFactorError::TooManyAttempts { retry_after }
+    | TwoFactorError::Unavailable { retry_after } = error
+    {
         Some(*retry_after)
     } else {
         None
