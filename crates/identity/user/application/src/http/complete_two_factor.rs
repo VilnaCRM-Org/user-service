@@ -14,6 +14,7 @@ use shared_application::http::{ClientDetails, Problem, ValidatedJson};
 use shared_domain::Clock;
 use user_domain::session::ClientContext;
 
+use super::two_factor::RetryAfterSeconds;
 use crate::command::complete_two_factor::{
     CompleteTwoFactorHandler, CompleteTwoFactorRequest, Completed,
 };
@@ -109,7 +110,7 @@ impl CompleteTwoFactorRequest {
         (status = 422, description = "Validation error"),
         (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),
 )]
 pub async fn signin_2fa_http(

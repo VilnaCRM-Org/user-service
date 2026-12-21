@@ -65,6 +65,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '503':
           description: The hasher is busy, retry after the delay of Retry-After
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header of a 503.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -120,6 +128,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '503':
           description: The hasher is busy, retry after the delay of Retry-After
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header of a 503.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -160,6 +176,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '503':
           description: The hasher is busy, retry after the delay of Retry-After
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header of a 503.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -1341,6 +1365,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '503':
           description: The hasher is busy, retry after the delay of Retry-After
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header of a 503.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:

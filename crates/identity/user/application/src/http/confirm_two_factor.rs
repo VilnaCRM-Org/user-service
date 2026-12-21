@@ -10,6 +10,7 @@ use serde::Serialize;
 use shared_application::http::{Problem, ValidatedJson};
 
 use super::caller::Caller;
+use super::two_factor::RetryAfterSeconds;
 use super::two_factor::TwoFactorState;
 use crate::problem::two_factor::of_two_factor;
 use body::ConfirmTwoFactorBody;
@@ -59,7 +60,7 @@ impl std::fmt::Debug for RecoveryCodesOutput {
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),
 )]
 pub async fn confirm_two_factor_http(
