@@ -4,6 +4,10 @@
 //! with ordered scripts of at most 16 keys each: every script is atomic and one round trip, the
 //! sequence is not atomic as a whole. The clock is passed in so that the bucket refills by the
 //! clock of the caller and tests stand still.
+//!
+//! A script that names several keys runs on one Valkey node: the deployment is single-node, so the
+//! keys of one script never live in different hash slots (no `CROSSSLOT` error). A cluster would need
+//! hash tags on the keys of a sequence.
 
 use std::time::{Duration, SystemTime};
 

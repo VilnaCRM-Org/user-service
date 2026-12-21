@@ -277,6 +277,8 @@ pub(crate) enum Failing {
     Sessions,
     Tokens,
     Pending,
+    /// The password changed after it was verified: nothing is stored, and the store says so.
+    PasswordChanged,
 }
 
 impl MemorySessions {
@@ -331,6 +333,32 @@ impl SessionStore for MemorySessions {
         _reason: RevocationReason,
     ) -> Result<RevokedCount, SessionStoreError> {
         Ok(RevokedCount::default())
+    }
+
+    async fn open_session(
+        &self,
+        session: &Session,
+        refresh_token: &RefreshToken,
+        _expected_password_hash: &str,
+    ) -> Result<bool, SessionStoreError> {
+        if self.failing == Some(Failing::PasswordChanged) {
+            return Ok(false);
+        }
+        self.insert_refresh_token(refresh_token).await?;
+        self.insert_session(session).await?;
+        Ok(true)
+    }
+
+    async fn save_pending_two_factor_if_password(
+        &self,
+        pending: &PendingTwoFactor,
+        _expected_password_hash: &str,
+    ) -> Result<bool, SessionStoreError> {
+        if self.failing == Some(Failing::PasswordChanged) {
+            return Ok(false);
+        }
+        self.save_pending_two_factor(pending).await?;
+        Ok(true)
     }
 
     async fn insert_refresh_token(&self, token: &RefreshToken) -> Result<(), SessionStoreError> {

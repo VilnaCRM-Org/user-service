@@ -94,6 +94,22 @@ async fn every_operation_reports_a_failed_database_as_the_store_error() {
         Err(SessionStoreError)
     );
     assert_eq!(
+        store
+            .reuse_refresh_token_in_grace(&hash, at(1), &token, at(2))
+            .await,
+        Err(SessionStoreError)
+    );
+    assert_eq!(
+        store.open_session(&session, &token, "hash").await,
+        Err(SessionStoreError)
+    );
+    assert_eq!(
+        store
+            .save_pending_two_factor_if_password(&pending, "hash")
+            .await,
+        Err(SessionStoreError)
+    );
+    assert_eq!(
         store.save_pending_two_factor(&pending).await,
         Err(SessionStoreError)
     );

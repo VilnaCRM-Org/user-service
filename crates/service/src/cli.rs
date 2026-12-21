@@ -191,8 +191,8 @@ pub struct MailRelayArgs {
     )]
     pub heartbeat_file: Option<String>,
     /// How many mails the relay sends at once, from 1 to 64 (default 8). Every delivery in flight
-    /// needs the pool, so a value above `DATABASE_MAX_CONNECTIONS` minus one is refused when it is
-    /// set, and the default is lowered to that when the pool is smaller. The limit never drops below
+    /// needs the pool, and one connection is kept free as a safety margin, so a value above
+    /// `DATABASE_MAX_CONNECTIONS` minus one is refused when it is set, and the default is lowered to that when the pool is smaller. The limit never drops below
     /// 1: with a pool of one connection the relay still sends one mail at a time, and
     /// `MAIL_RELAY_CONCURRENCY=1` is accepted.
     #[arg(

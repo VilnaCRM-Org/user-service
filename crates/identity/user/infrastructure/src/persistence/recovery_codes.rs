@@ -15,6 +15,12 @@ use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::two_factor::{RecoveryCode, TwoFactorStore, TwoFactorStoreError};
 
+/// Locks the row of the user and reads whether two-factor authentication is on; an id that is not
+/// a UUID matches no row.
+const LOCK_USER_FOR_CODES: &str = "SELECT two_factor_enabled FROM users WHERE id = CASE WHEN \
+    $1::varchar ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+    THEN $1::varchar::uuid END FOR UPDATE";
+
 /// The recovery codes and the replay guard over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgTwoFactorStore {
@@ -29,8 +35,18 @@ impl PgTwoFactorStore {
     }
 
     async fn replace(&self, user_id: &str, codes: &[RecoveryCode]) -> Result<(), sqlx::Error> {
-        // Two statements: the delete and the insert are atomic only inside a transaction.
+        // The delete and the insert are atomic only inside a transaction, and two replacements
+        // would still leave both batches valid under READ COMMITTED (each delete misses the rows
+        // that the other inserts), so the row of the user is locked first: the second replacement
+        // starts when the first has committed and deletes its batch.
         let mut work = UnitOfWork::begin(&self.pool).await?;
+        let two_factor_enabled: Option<bool> = sqlx::query_scalar(LOCK_USER_FOR_CODES)
+            .bind(user_id)
+            .fetch_optional(work.connection())
+            .await?;
+        if two_factor_enabled != Some(true) {
+            return Err(sqlx::Error::RowNotFound);
+        }
         replace_on(work.connection(), user_id, codes).await?;
         work.commit().await
     }

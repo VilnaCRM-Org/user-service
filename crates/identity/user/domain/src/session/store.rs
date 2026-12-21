@@ -66,7 +66,8 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
         reason: RevocationReason,
     ) -> Result<bool, SessionStoreError>;
 
-    /// Revokes the session `id` and every active refresh token of it, in one statement.
+    /// Revokes the session `id` and every active refresh token of it, in one transaction under the
+    /// lock of the session row.
     ///
     /// # Errors
     ///
@@ -79,7 +80,9 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
     ) -> Result<(), SessionStoreError>;
 
     /// Revokes every active session of `user_id`, except `except_session_id`, and every active
-    /// refresh token of those sessions and of the user, recording `reason`, in one statement.
+    /// refresh token of those sessions and of the user, recording `reason`, in one transaction that
+    /// locks the user row, then the sessions, before it revokes (no session of the user can be
+    /// opened meanwhile, see [`Self::open_session`]).
     ///
     /// # Errors
     ///
@@ -200,6 +203,78 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
         except_token_id: &str,
         at: SystemTime,
     ) -> Result<u64, SessionStoreError>;
+
+    /// The reuse of a rotated token inside its grace window, in one step: spends the reuse as
+    /// [`Self::mark_grace_used_if_eligible`] does and, only if this call won, stores `successor` and
+    /// supersedes every other active token of its session as [`Self::supersede_active`] does;
+    /// answers whether this call won.
+    ///
+    /// A store with transactions must run the three writes in one transaction, under the lock of
+    /// the session row that a rotation and a revocation take first, so that a reuse neither
+    /// deadlocks with them nor leaves an active token on a revoked session. The provided body runs
+    /// them one after the other, which is right for a store without concurrency.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionStoreError`] when the store fails.
+    async fn reuse_refresh_token_in_grace(
+        &self,
+        token_hash: &str,
+        window_started_at: SystemTime,
+        successor: &RefreshToken,
+        now: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        if !self
+            .mark_grace_used_if_eligible(token_hash, window_started_at, now)
+            .await?
+        {
+            return Ok(false);
+        }
+        self.insert_refresh_token(successor).await?;
+        self.supersede_active(&successor.session_id, &successor.id, now)
+            .await?;
+        Ok(true)
+    }
+
+    /// Stores a first refresh token and its session, but only while the stored password hash of
+    /// the user `session.user_id` still equals `expected_password_hash`, the hash that the caller
+    /// verified; answers whether the rows were stored. A password that changed meanwhile makes the
+    /// answer `false` and stores nothing.
+    ///
+    /// A store with transactions must read the hash `FOR SHARE` in the transaction of the two
+    /// inserts, so that a change of the credentials and the revocation that follows it are ordered
+    /// against this call: a session is either revoked by the change or refused. The provided body
+    /// stores the rows without the check.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionStoreError`] when the store fails.
+    async fn open_session(
+        &self,
+        session: &Session,
+        refresh_token: &RefreshToken,
+        _expected_password_hash: &str,
+    ) -> Result<bool, SessionStoreError> {
+        self.insert_refresh_token(refresh_token).await?;
+        self.insert_session(session).await?;
+        Ok(true)
+    }
+
+    /// Stores a pending step as [`Self::save_pending_two_factor`] does, but only while the stored
+    /// password hash of its user still equals `expected_password_hash`; answers whether it was
+    /// stored. The check of [`Self::open_session`] applies.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionStoreError`] when the store fails.
+    async fn save_pending_two_factor_if_password(
+        &self,
+        pending: &PendingTwoFactor,
+        _expected_password_hash: &str,
+    ) -> Result<bool, SessionStoreError> {
+        self.save_pending_two_factor(pending).await?;
+        Ok(true)
+    }
 
     /// Stores a pending step, or replaces the stored step of the same identifier.
     ///

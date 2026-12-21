@@ -14,7 +14,15 @@
 //!    left on its lease no longer covers one more publish.
 //! 3. **Mark.** One `UPDATE` sets `published_at` on the rows that were acknowledged and clears the
 //!    claim on the rest, but only on rows that still carry this claim's token and expiry. A relay
-//!    whose lease ran out and whose rows another relay claimed marks nothing.
+//!    whose lease ran out and whose rows another relay claimed marks nothing. A statement that
+//!    fails is tried once more; if it fails again the rows stay claimed until their lease runs out.
+//!
+//! **A refused row.** A broker that cannot be reached ends the batch. A broker that refuses one
+//! record (`MessagingError::Rejected`) does not: the row is released with `attempts` raised by one
+//! and the relay goes on with the rest of the batch. A batch holds one row per key, so the rows
+//! after the refused one are of other keys, and the order within a key is kept (the later rows of
+//! the refused key stay blocked behind it). The row is tried again on every round and never
+//! dropped or parked.
 //!
 //! **Order.** A row is claimable only when no row with a lower position and the same `record_key`
 //! is unpublished, claimed or not, so the rows of a key go out one at a time, in order, however
@@ -122,6 +130,7 @@ const CLAIM: &str = "\
 const SETTLE: &str = "\
     UPDATE outbox_messages \
     SET published_at = CASE WHEN position = ANY($3) THEN $1 END, \
+        attempts = attempts + CASE WHEN position = ANY($6) THEN 1 ELSE 0 END, \
         claim_token = NULL, claimed_until = NULL \
     WHERE position = ANY($5) AND claim_token = $2 AND claimed_until = $4 \
       AND published_at IS NULL \
@@ -181,6 +190,9 @@ enum Step {
 /// What publishing a claim did.
 struct Published {
     positions: Vec<i64>,
+    /// The rows the broker refused.
+    rejected: Vec<i64>,
+    /// The failure that ended the batch: the broker could not be reached.
     failure: Option<MessagingError>,
 }
 
@@ -211,12 +223,26 @@ impl PgOutboxStore {
             return Ok(RelayReport::IDLE);
         };
         let outcome = self.publish(&claim, publisher).await;
-        let marked = self.settle(&claim, &outcome.positions).await?;
+        let (marked, settle_failed) = self.settle_or_report(&claim, &outcome).await;
         Ok(RelayReport {
             published: marked,
-            unmarked: outcome.positions.len().saturating_sub(marked),
+            unmarked: if settle_failed {
+                0
+            } else {
+                outcome.positions.len().saturating_sub(marked)
+            },
             failure: outcome.failure,
+            rejected: outcome.rejected.len(),
+            settle_failed,
         })
+    }
+
+    /// Marks the rows, twice if the first try fails; a second failure is reported, not raised: the
+    /// rows stay claimed until their lease runs out and are published again.
+    async fn settle_or_report(&self, claim: &Claim, outcome: &Published) -> (usize, bool) {
+        self.settle_twice(claim, outcome)
+            .await
+            .map_or_else(|error| settle_gave_up(&error), |marked| (marked, false))
     }
 
     /// Takes up to `limit` rows under a new token, in one statement and so in one short
@@ -244,22 +270,30 @@ impl PgOutboxStore {
         }))
     }
 
-    /// Publishes the rows in order while the lease covers one more publish. It stops at the first
-    /// failure; the rows it did not reach stay unpublished and are given back by [`Self::settle`].
+    /// Publishes the rows in order while the lease covers one more publish. It stops when the
+    /// broker cannot be reached; a row that the broker refuses is skipped (released by
+    /// [`Self::settle`] with its attempts counted) and the rows of the other keys go on. The rows
+    /// it did not reach stay unpublished and are given back by [`Self::settle`].
     async fn publish(&self, claim: &Claim, publisher: &dyn MessagePublisher) -> Published {
         let mut positions = Vec::with_capacity(claim.rows.len());
+        let mut rejected = Vec::new();
         let mut failure = None;
         for row in &claim.rows {
             match self.publish_row(claim, row, publisher).await {
                 Step::Published => positions.push(row.position),
                 Step::LeaseSpent => break,
-                Step::Failed(error) => {
+                Step::Failed(MessagingError::Rejected) => rejected.push(row.position),
+                Step::Failed(error @ MessagingError::Unavailable) => {
                     failure = Some(error);
                     break;
                 }
             }
         }
-        Published { positions, failure }
+        Published {
+            positions,
+            rejected,
+            failure,
+        }
     }
 
     async fn publish_row(
@@ -287,14 +321,22 @@ impl PgOutboxStore {
             < self.lease.duration
     }
 
-    /// Marks `positions` published and gives back the rest of the claim. Returns how many rows
+    /// [`Self::settle`], and once more if it failed.
+    async fn settle_twice(&self, claim: &Claim, outcome: &Published) -> Result<usize, sqlx::Error> {
+        match self.settle(claim, outcome).await {
+            Ok(marked) => Ok(marked),
+            Err(_first) => self.settle(claim, outcome).await,
+        }
+    }
+
+    /// Marks the published rows and gives back the rest of the claim. Returns how many rows
     /// were marked: fewer than `positions` when the lease ran out and another relay took rows.
-    async fn settle(&self, claim: &Claim, positions: &[i64]) -> Result<usize, sqlx::Error> {
+    async fn settle(&self, claim: &Claim, outcome: &Published) -> Result<usize, sqlx::Error> {
         let published_at = OffsetDateTime::from(self.clock.now());
         let answers: Vec<bool> = sqlx::query_scalar(SETTLE)
             .bind(published_at)
             .bind(claim.token)
-            .bind(positions)
+            .bind(&outcome.positions)
             .bind(claim.until)
             .bind(
                 claim
@@ -303,6 +345,7 @@ impl PgOutboxStore {
                     .map(|row| row.position)
                     .collect::<Vec<_>>(),
             )
+            .bind(&outcome.rejected)
             .fetch_all(&self.pool)
             .await?;
         Ok(answers.into_iter().filter(|marked| *marked).count())
@@ -392,6 +435,12 @@ fn record_of(message: OutboxMessage) -> OutgoingRecord {
 
 fn log_lease_nearly_spent() {
     tracing::warn!("the outbox lease is nearly spent; the rest of the batch is given back");
+}
+
+/// Logs that the marking failed twice and answers nothing marked, with the failure flagged.
+fn settle_gave_up(error: &sqlx::Error) -> (usize, bool) {
+    tracing::warn!(error = %error, "the outbox relay could not mark its rows twice");
+    (0, true)
 }
 
 fn store_failed(error: &sqlx::Error) -> OutboxStoreError {

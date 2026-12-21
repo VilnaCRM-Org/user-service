@@ -167,12 +167,27 @@ impl PgPasswordResetConfirmer {
         Ok(revoked.sessions)
     }
 
+    /// Locks the row of the user first, as every writer of the credentials does (lock order: user,
+    /// sessions, tokens), before the token: a confirmation and a change of the password of the same
+    /// user cannot wait for each other. A user that is gone is reported by the next steps.
+    async fn lock_user(
+        connection: &mut PgConnection,
+        confirmation: &PasswordResetConfirmation,
+    ) -> Result<(), Failure> {
+        sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+            .bind(confirmation.user.id().as_uuid())
+            .fetch_optional(connection)
+            .await?;
+        Ok(())
+    }
+
     /// Consumes the token. A token that cannot be consumed is read again to tell why; one that
     /// reads as usable lost a race to a parallel confirmation, so it counts as used.
     async fn take_token(
         connection: &mut PgConnection,
         confirmation: &PasswordResetConfirmation,
     ) -> Result<(), Failure> {
+        Self::lock_user(connection, confirmation).await?;
         let taken = consume(connection, &confirmation.token_hash, confirmation.now).await?;
         if taken.is_some() {
             return Ok(());

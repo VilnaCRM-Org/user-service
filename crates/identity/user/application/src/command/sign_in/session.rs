@@ -105,7 +105,7 @@ impl SessionIssuer {
     ) -> Result<(Uuid, IssuedTokens), SignInError> {
         self.open_for(user, &request.client, request.remember_me)
             .await
-            .map_err(SignInError::Failed)
+            .map_err(failed_or_invalid)
     }
 
     /// Opens a session for `user` from `client`, as [`Self::open`] does for a sign-in, for a caller
@@ -123,16 +123,19 @@ impl SessionIssuer {
         let prepared = self
             .prepare(user, remember_me, client)
             .map_err(SignInFailure::Signing)?;
-        self.ports
+        let stored = self
+            .ports
             .sessions
-            .insert_refresh_token(&prepared.refresh_token)
+            .open_session(
+                &prepared.session,
+                &prepared.refresh_token,
+                user.password_hash(),
+            )
             .await
             .map_err(SignInFailure::Sessions)?;
-        self.ports
-            .sessions
-            .insert_session(&prepared.session)
-            .await
-            .map_err(SignInFailure::Sessions)?;
+        if !stored {
+            return Err(SignInFailure::CredentialsChanged);
+        }
         Ok((prepared.session_id, prepared.tokens))
     }
 
@@ -179,7 +182,7 @@ impl SessionIssuer {
     ) -> Result<String, SignInError> {
         self.begin_two_factor_for(user, request.remember_me)
             .await
-            .map_err(SignInError::Failed)
+            .map_err(failed_or_invalid)
     }
 
     /// Stores the step that waits for the second factor of `user`, as [`Self::begin_two_factor`]
@@ -203,11 +206,15 @@ impl SessionIssuer {
         if remember_me {
             pending = pending.with_remember_me();
         }
-        self.ports
+        let stored = self
+            .ports
             .sessions
-            .save_pending_two_factor(&pending)
+            .save_pending_two_factor_if_password(&pending, user.password_hash())
             .await
             .map_err(SignInFailure::Sessions)?;
+        if !stored {
+            return Err(SignInFailure::CredentialsChanged);
+        }
         Ok(pending.id)
     }
 
@@ -246,6 +253,18 @@ impl SessionIssuer {
             (now, after(now, ttl)),
             remember_me,
         )
+    }
+}
+
+/// A password that changed during the sign-in is answered as a wrong password, which does not say
+/// why; every other failure stays a failure.
+fn failed_or_invalid(failure: SignInFailure) -> SignInError {
+    match failure {
+        SignInFailure::CredentialsChanged => SignInError::InvalidCredentials,
+        other @ (SignInFailure::Users(_)
+        | SignInFailure::Sessions(_)
+        | SignInFailure::Hashing(_)
+        | SignInFailure::Signing(_)) => SignInError::Failed(other),
     }
 }
 
